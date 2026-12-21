@@ -48,10 +48,10 @@ import { recordConfigChange } from "../shared-node/config-known.mjs";
 import { settleKnownConfigs } from "../shared-node/config-settle.mjs";
 import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, planQuestionsPathOf, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, queueAtGate, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
-import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, cycleBaseOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
+import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, cycleBaseOf, earlierRoundOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
 import { normalizeApproach } from "../shared-node/mistake-check.mjs";
-import { addedSkipMarkers } from "../shared-node/skip-markers.mjs";
+import { addedSkipMarkers, taskOwnStart } from "../shared-node/skip-markers.mjs";
 import { configDiff } from "../shared-node/config-seen.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
 import { StackRefused, dependencyChainOf, stackFor } from "../shared-node/stack.mjs";
@@ -72,13 +72,13 @@ import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
 import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
 import { PUBLISH_TRIES, STAGE_TRIES, conflictRunStep, doneSendBackMayGo, edgeSendBackMayGo, mendAskMayGo, pausedOver, publishTriesLeft, retryLater, retryOnNewBase, retryOnNewBuild, sendBackMayGo, suiteMendMayOpen, takeBaseHold, takeInStep, takeInWay, triesSpentAt } from "../shared-node/auto-route.mjs";
-import { clearPause, readPause, writePause } from "../shared-node/pause.mjs";
+import { clearPause, limitHold, readPause, writePause } from "../shared-node/pause.mjs";
 import { noteBuildDrift, readDriftMarker } from "../shared-node/session-build.mjs";
 import { parseProblem, parseRefusalText } from "../shared-node/parse-check.mjs";
 import { autoParkInfo, futileOf, runStatus, stageStopOf, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection, returnFileKey } from "../shared-node/stage-graph.mjs";
-import { LENS_MAP, buildReport, deferredOfBuild, rolledBackCount, closeStage, finishProblems, handoffProblem, unkeepableFixProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, suiteRedProblem, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
+import { LENS_MAP, lensRoundAt, buildReport, deferredOfBuild, rolledBackCount, closeStage, finishProblems, handoffProblem, unkeepableFixProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, suiteRedProblem, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
 import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-node/cycle-rules.mjs";
 import { droppedCaseRowIds, familyRows, fixesToSetAside, isStandingScenarios, standingKeysAmong } from "../shared-node/standing-scenarios.mjs";
 import { failingBlock, failingIdsInTask, failingTestIds, handedOnProblem, isHandedRow, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
@@ -107,7 +107,7 @@ import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approval
 import { MAX_TRIES } from "../shared-node/limits.mjs";
 import { refusalRoute } from "../shared-node/step-recovery.mjs";
 import { isLongVerb, recordJobExit, runAsJob, takeJobEnv } from "../shared-node/long-job.mjs";
-import { stageDead } from "../shared-node/stage-liveness.mjs";
+import { stageDead, stageLimit } from "../shared-node/stage-liveness.mjs";
 import { nextStalledRuns, watchDecision, watchGate } from "../shared-node/watch.mjs";
 import { headlessEnv } from "../shared-node/headless-env.mjs";
 import { changedSince, dirtyOids, ownChanges, runLeftovers, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
@@ -1927,7 +1927,8 @@ function withGreenBefore(record, root, config) {
 
 // A full run judged against the task's baseline: its failures the baseline had are excused (baseline.mjs), and a suite
 // that runs fewer tests than the baseline did, or leaves a test file no runner reaches, does not pass (suite-shrink.mjs).
-const judgedFull = (run, baseline, { root, config, task }) => judgedShrink(judgedRecord(run, baseline, baselineFacts(root, baseline)), { baseline, reach: suiteReach(config, repoFiles(root)), task, config });
+const judgedFull = (run, baseline, { root, config, ledger }) => judgedShrink(judgedRecord(run, baseline, baselineFacts(root, baseline)), { baseline, reach: suiteReach(config, repoFiles(root)), task: ledger.task, approvals: shrinkApprovals(root, ledger), config });
+const shrinkApprovals = (root, ledger) => ({ scope: { approved: isHumanApproved(ledger, "G:scope"), issues: standingScope(artifactsDirOf(root), ledger)?.content.test_issues ?? [] }, cuts: ledger.tests?.cut ?? [] });
 
 // What git says of a baseline for the excuse rule (baseline.mjs): whether a merge came since it was taken. Its head is
 // HEAD (or both are unborn): none. A merge between them, a head git cannot read, or one HEAD does not hold: one did.
@@ -1971,7 +1972,8 @@ function testPlans(kind, config, root, stage) {
 async function runTests(args) {
   const kind = runKind(args);
   const { root, path } = runLedgerPath();
-  const { configHash, stage, tests, task } = readLedger(path);
+  const ledger = readLedger(path);
+  const { configHash, stage, tests } = ledger;
   const config = readTestConfig(root, configHash);
   const { key, plans, selection } = testPlans(kind, config, root, stage);
   const head = headOf(root);
@@ -1980,9 +1982,9 @@ async function runTests(args) {
   const tree = kind === null ? null : workingTreeOf(root);
   const ranOn = tree === null ? {} : { tree, configHash };
   const reuse = kind === "full" ? reusableFull(tests, { tree, configHash }) : null;
-  if (reuse !== null) return reusedFull(path, reuse, { root, config, stage, task, baseline: tests?.baseline, head, ranOn });
+  if (reuse !== null) return reusedFull(path, reuse, { root, config, stage, ledger, baseline: tests?.baseline, head, ranOn });
   const run = { ...(await (kind === null ? suiteRecord(plans, root, stage) : settledSuiteRecord(plans, root, stage, kind === "full" ? notInBaseline(root, tests?.baseline) : undefined))), ...selection, head, ...ranOn };
-  const record = kind === "full" ? judgedFull(run, tests?.baseline, { root, config, task }) : kind === "baseline" ? withReach(run, root, config) : run;
+  const record = kind === "full" ? judgedFull(run, tests?.baseline, { root, config, ledger }) : kind === "baseline" ? withReach(run, root, config) : run;
   updateLedger(path, (ledger) => withGreenAt({ ...ledger, tests: { ...ledger.tests, [key]: record } }, kind === null ? [] : record.runs, head, true));
   // The first use of the config: whether each runner names its failing tests, kept, with a reporter proposed for one that
   // does not (a RED it cannot judge then stands on its failing exit, with advice to set the reporter).
@@ -1996,9 +1998,9 @@ async function runTests(args) {
 // changed, or a merge come since). It is stamped with this stage and attempt, and says where it came from (reused), so
 // the safety net's end after a review that changed nothing, or a refactoring's scope right after the baseline, costs no
 // second suite.
-function reusedFull(path, { from, record: kept }, { root, config, stage, task, baseline, head, ranOn }) {
+function reusedFull(path, { from, record: kept }, { root, config, stage, ledger, baseline, head, ranOn }) {
   const { reach: _reach, reused: _earlier, preexisting: _excused, shrink: _shrink, greenBefore: _green, greenReach: _greenReach, ...run } = kept;
-  const judged = judgedFull({ ...run, key: "full", passed: !run.runs.some(failed) }, baseline, { root, config, task });
+  const judged = judgedFull({ ...run, key: "full", passed: !run.runs.some(failed) }, baseline, { root, config, ledger });
   const record = { ...judged, stage: stage.name, attempt: stage.attempt, head, ...ranOn, reused: { from, stage: kept.stage, attempt: kept.attempt } };
   updateLedger(path, (ledger) => withGreenAt({ ...ledger, tests: { ...ledger.tests, full: record } }, record.runs, head, true));
   return { ok: true, key: "full", ...record };
@@ -2495,7 +2497,7 @@ async function placeholdersCheckpoint(context) {
   assertNamesAsDeclared(context, scope.rows);
   assertExistingRows(context, readTestConfig(context.root, context.ledger.configHash), base, scope.rows);
   // Every edge gap handed at this attempt gets a test case of its own, whose RED writes a test or names existing ones.
-  const noCase = gapsWithNoTestCase({ tests: context.ledger.tests, rows: scope.rows, stage: context.ledger.stage, docs: inRepoDocs(context.root) });
+  const noCase = gapsWithNoTestCase({ ...edgeGapFacts(context.root, context.ledger), rows: scope.rows, stage: context.ledger.stage });
   if (noCase.length > 0) advise(context, noTestCaseText(noCase));
   const recorded = { ...context, record: { base } };
   const plan = planFor(context, scope);
@@ -3939,14 +3941,15 @@ function stageBack(args) {
       const task = `${String(ledger.task ?? "").trimEnd()}\n\n${pbTypeLine("bug_fix", "the full suite fails after the conflicts were resolved")}${handed === "" ? "" : `\n\n${handed}`}`;
       return { ...closed, task, taskType: null, sentBack: [...(ledger.sentBack ?? []), { from, to: "intake", seq: ledger.seq + 1 }] };
     }
-    const problem = upstream === undefined ? null : handoffProblem(upstream, artifactsDir, ledger);
+    const edgeFacts = edgeGapFacts(root, ledger);
+    const problem = upstream === undefined ? null : handoffProblem(upstream, artifactsDir, ledger, edgeFacts);
     if (problem === null) throw new Refusal(`what ${ledger.stage.name} was handed is usable, so there is nothing to send back`);
     const from = ledger.stage.name;
     // Behaviour handed back to the build, with the suite green: gaps no build was handed yet go to it on a later attempt
     // too, until the build's attempts are spent (edgeSendBackMayGo, once more for each answer of the human to its ask);
     // past that, the stop names each gap and what was tried and sets the unit aside, as the task's end does
     // (assertEdgeGapsBuilt). A rerun of the same review would only hand them back again.
-    const gaps = upstream === TDD_STAGE && suiteRedProblem({ ledger }) === null ? pendingEdgeGaps(ledger.tests) : [];
+    const gaps = upstream === TDD_STAGE && suiteRedProblem({ ledger }) === null ? pendingEdgeGaps(edgeFacts) : [];
     if (gaps.length > 0 ? !edgeSendBackMayGo({ sentBack: ledger.sentBack, asks: ledger.tests?.edgeGapAsks ?? 0, fresh: true }) : !sendBackMayGo(ledger.sentBack, upstream)) {
       if (gaps.length > 0) {
         const edge = edgeGapsStop(gaps, { sentBack: (ledger.sentBack ?? []).filter(({ to }) => to === TDD_STAGE).length });
@@ -4479,7 +4482,7 @@ async function fullSuiteNow(root, path, ledger, treeGiven, keyOf = () => "full")
   const plans = fullSuiteFresh(config, root);
   const tree = treeGiven ?? workingTreeOf(root);
   const run = { ...(await settledSuiteRecord(plans, root, ledger.stage, notInBaseline(root, ledger.tests?.baseline))), ...lintNote(config, root), head: headOf(root), tree, ...(tree === null ? {} : { configHash: ledger.configHash }) };
-  const record = judgedFull(run, ledger.tests?.baseline, { root, config, task: ledger.task });
+  const record = judgedFull(run, ledger.tests?.baseline, { root, config, ledger });
   updateLedger(path, (current) => withGreenAt({ ...current, tests: { ...current.tests, [keyOf(record)]: record } }, record.runs, record.head, true));
   return record;
 }
@@ -4625,29 +4628,35 @@ function stageFail(args) {
   const crash = join(dirname(path), CRASH_FILE);
   const crashed = existsSync(crash);
   let failed;
+  let hold = null;
   updateLedger(path, (current) => {
     assertNotHumanStop(current, root);
+    // A try a usage or rate limit cut short is nobody's failure: it is not counted, and the run holds until the reset.
+    const limit = stageLimit(current);
+    hold = limit === null ? null : limitHold(limit);
+    const counted = (ledger, name) => (limit === null ? withClearCounted(ledger, name) : ledger);
     const ledger = current.stop === null ? current : withHumanCommits(root, current);
     const { name, attempt } = ledger.stage;
     // A crash with no stage active and no stop: clearing it is all there is, and the verb that crashed runs again.
     if (!isStageActive(ledger) && ledger.stop === null && crashed) {
       failed = { stage: name, attempt, nextAttempt: null, clearedCrash: true };
-      return withClearCounted(ledger, name);
+      return counted(ledger, name);
     }
     if (!isStageActive(ledger) && ledger.stop !== null) {
       failed = { stage: name, attempt, nextAttempt: null, clearedStop: ledger.stop.reason };
-      return withClearCounted(withStopCleared(ledger), name);
+      return counted(withStopCleared(ledger), name);
     }
     // A dead stage (its workflow ended without finishing or stopping) is cleared like a stop; every failed run counts.
     const result = failActiveStage(root, ledger);
     failed = result.failed;
-    return withClearCounted(result.ledger, name);
+    return counted(result.ledger, name);
   });
   // A crash is cleared as a stop is: the step that crashed runs again, and crashes again only if pb still has the bug.
   if (crashed) rmSync(crash, { force: true });
+  if (hold !== null) writePause(root, undefined, hold);
   // The tree is left as it is: the next attempt starts from the last commit, and its start puts away what the run left
   // uncommitted (shared-node/attempt-start.mjs).
-  return { ok: true, ...failed };
+  return { ok: true, ...failed, ...(hold === null ? {} : { held: hold.why }) };
 }
 
 // A human may commit while the run is stopped, say to clear what stopped it. When the stop is cleared, those commits
@@ -5429,9 +5438,17 @@ function markTaskQuestions(opened, ledger) {
   writeJsonAtomic(opened.path, markLikelySettled(unit, opened.record.title));
 }
 
-// Where the task's own commits start: the unit's last task, else the unit's base. With no unit, the parent of the run's
+// The task's own change since from (taskOwnStart): what a base merge brought in is never the task's, its resolution is.
+const ownStart = (root, from) => taskOwnStart(from, branchBaseOf(root), (sha, of) => isAncestor(root, sha, of), (a, b) => mergeTreeOf(root, a, b));
+const taskStart = (root, ledger, opened) => ownStart(root, commitsStart(root, ledger, opened));
+// git merge-tree exits 1 on a conflict and still writes the tree, conflicts marked.
+function mergeTreeOf(root, a, b) {
+  const out = spawnSync("git", ["merge-tree", "--write-tree", "--no-messages", a, b], { cwd: unitGitCwd(root), encoding: "utf8" });
+  return out.status === 0 || out.status === 1 ? out.stdout.split("\n")[0] || null : null;
+}
+// Where the task's commits start: the unit's last task, else the unit's base. With no unit, the parent of the run's
 // first commit (the ledger records no start commit), or null when the run committed nothing.
-function taskStart(root, { commits }, opened) {
+function commitsStart(root, { commits }, opened) {
   if (opened !== null) return opened.unit.tasks.at(-1)?.headSha ?? opened.unit.baseSha;
   if (commits.length === 0) return null;
   const parent = `${commits[0]}^`;
@@ -5473,7 +5490,7 @@ function assertConfigChangeInGlobs(root, path, ledger, opened) {
 function assertNoSkipMarkersAdded(root, ledger, opened) {
   const start = taskStart(root, ledger, opened);
   if (start === null) return;
-  const found = addedSkipMarkers(tryGit(root, ["diff", "-U0", "--no-color", "--no-renames", start, "HEAD"]) ?? "");
+  const found = addedSkipMarkers(tryGit(root, ["diff", "-U0", "--no-color", "--no-renames", start, "HEAD"]) ?? "", (file) => bytesAt(root)("HEAD", file)?.toString("utf8") ?? null);
   if (found.length === 0) return;
   const shown = found.slice(0, 5).map(({ file, line, text }) => `${file}:${line} ${text}`).join("; ") + (found.length > 5 ? `; … and ${found.length - 5} more` : "");
   throw new Refusal(`the task added a marker that skips or narrows tests, and pb never ends a task with a test disabled: ${shown}. Nothing was touched. A test may be disabled only for a while inside the task: take the marker out (make the test pass, or have the human cut it with a reason), commit, then end the task`);
@@ -6875,7 +6892,7 @@ function parkOpenUnit(root) {
   // A stage whose tries are spent answers to the stop pb stage fail cleared from its last try, so the ask shows its evidence.
   const answers = stopped?.record ?? (kind === "decision" && ledger !== null && triesSpentAt(ledger, ledger.stage?.name) ? stageStopOf(ledger) : null);
   if (answers && ledger.stop === null) record.stopRecord = answers;
-  // pb's own refusal with nothing that feeds the stage changed: the ask offers no Go on, and pb does not retry it on its own.
+  // A stop with nothing that feeds the stage changed: the ask offers no Go on, and pb does not retry it on its own.
   const futile = kind === "decision" && ledger !== null ? futileOf(ledger, root) : { futile: false };
   if (futile.futile) record.futile = { code: stageStopOf(ledger).code, why: futile.why };
   // pb's own failure is tried again on its own later (shared-node/auto-route.mjs retryLater): the entry says so, with how many
@@ -7273,7 +7290,11 @@ function snapshot(args) {
   // A task run reviews its own changes, a TDD cycle its own RED and GREEN; the PR (publish, refresh) and a snapshot outside
   // a run review the whole unit.
   // A cycle pb has no commit of reads the task's changes instead: a review step never stops the build over its subject.
-  const base = (cycle === null ? null : cycleBaseOf(ledger?.tests?.perTest?.[cycle])) ?? reviewBaseOf({ unit: subject, ledger, holds: (sha, of) => isAncestor(root, sha, of) });
+  // A later safety-net round reviews only what changed since the HEAD the round before it reviewed (earlierRoundOf).
+  // What a base merge brought in is never the subject; a Mend's resolution of its conflicts is (ownStart).
+  const holds = (sha, of) => isAncestor(root, sha, of);
+  const earlier = cycle === null ? earlierRoundOf({ ledger, stage: SAFETY_NET_STAGE, holds }) : null;
+  const base = ownStart(root, earlier?.head ?? (cycle === null ? null : cycleBaseOf(ledger?.tests?.perTest?.[cycle])) ?? reviewBaseOf({ unit: subject, ledger }));
   const runDir = join(root, ".pairingbuddy", "run");
   const { diff, pieces } = writeSubjectPieces(runDir, git(subjectDiffArgv(base)), () => git(subjectStatArgv(base)), `${base}..HEAD`);
   const changed = parseChanged(git(changedArgv(base)));
@@ -7281,13 +7302,13 @@ function snapshot(args) {
   const nearest = nearestFiles(tracked, changed.map((c) => c.path));
   const named = namedFiles(tracked, ledger?.task);
   const corpus = buildCorpus(insideRepo(root, [...inRepoDocs(root), ...conventionPaths(root), "CLAUDE.md", ...named, ...nearest]), (p) => existsSync(join(root, p)));
-  const paths = withDeferredFindings(runDir, ledger, cycle, corpus);
+  const paths = withDeferredFindings(runDir, ledger, cycle, corpus, earlier === null ? null : earlierRoundNote(root, ledger, earlier));
   replaceFiles([[join(runDir, SUBJECT_DIFF_FILE), diff], [join(runDir, CHANGED_FILE), jsonText(changed)], [join(runDir, CORPUS_FILE), jsonText({ paths })]]);
   // The task's done conditions as pb judges them, for the review's done-conditions lens: a code run's stage review only.
   if (ledger !== null && cycle === null && !isPublishRun(ledger) && !isRefreshRun(ledger)) writeFileSync(join(runDir, DONE_CONDITIONS_FILE), jsonText({ conditions: doneConditionRows(root, ledger).map(shownRow), ...acceptanceRowsOf(ledger) }));
   writeUnitSummary(runDir, ledger !== null && cycle === null && isPublishRun(ledger) ? readUnitOrRefuse(root) : null);
   if (ledger !== null && ledger.stage.name !== "") recordUntrackedAtStart(ledgerPath, root, ledger.stage);
-  if (ledger !== null && readsPieces(ledger.stage.name) && cycle === null) recordStageSubject(ledgerPath, ledger.stage, pieces);
+  if (ledger !== null && readsPieces(ledger.stage.name) && cycle === null) recordStageSubject(ledgerPath, ledger.stage, pieces, headOf(root));
   const taskType = ledger === null ? null : ledger.taskType;
   const suite = ledger !== null && isPublishRun(ledger) ? { suiteMissing: suiteMissingInRun(root, ledger) } : {};
   // Said either way inside a run, so a relay that lost it reads as unread, never as a green suite.
@@ -7313,15 +7334,23 @@ function writeUnitSummary(runDir, unit) {
 // net's review as the first file of its corpus, so they are judged at the edge instead of lost. Any other snapshot, or a
 // build that deferred none, leaves the corpus as it is and no such file behind.
 const DEFERRED_FINDINGS_FILE = "deferred-findings.json";
-function withDeferredFindings(runDir, ledger, cycle, corpus) {
+// A later safety-net round's file carries the round before it too (earlier): its findings and the edge gaps pb tracks.
+function withDeferredFindings(runDir, ledger, cycle, corpus, earlier) {
   const deferred = cycle === null && ledger?.stage?.name === SAFETY_NET_STAGE && Array.isArray(ledger.lenses?.deferred) ? ledger.lenses.deferred : [];
   const file = join(runDir, DEFERRED_FINDINGS_FILE);
-  if (deferred.length === 0) {
+  if (deferred.length === 0 && earlier === null) {
     rmSync(file, { force: true });
     return corpus;
   }
-  writeFileSync(file, jsonText({ about: "Low findings the build's per-cycle reviews left for this review instead of fixing them in the cycle. Judge each one that falls in your focus against the change as it stands, and report it as your own finding when it still holds.", deferred }));
+  writeFileSync(file, jsonText({ about: "Low findings the build's per-cycle reviews left for this review instead of fixing them in the cycle, and in earlier the round before this one: the subject is only what changed since its reviewedHead. Judge each finding that falls in your focus against the change as it stands, and report it as your own finding when it still holds. Each gap is behaviour already handed to the build, which pb checks by its tests: never report one again.", deferred, ...(earlier === null ? {} : { earlier }) }));
   return [`.pairingbuddy/run/${DEFERRED_FINDINGS_FILE}`, ...corpus];
+}
+
+// What a later round checks of the round before it: the HEAD it reviewed, its surviving findings and the edge gaps.
+function earlierRoundNote(root, ledger, { attempt, head }) {
+  const findings = lensRoundAt(artifactsDirOf(root), { name: ledger.stage.name, attempt }, ledger.taskType, LENS_MAP, ledger).survivors;
+  const gaps = edgeGapStates(edgeGapFacts(root, ledger)).map(({ id, text, built }) => ({ id, text, built }));
+  return { reviewedHead: head, findings: findings.map(({ id, severity, title, claim, where }) => ({ id, severity, title, claim, where })), gaps };
 }
 
 // The subject in pieces a reviewer reads whole, under run/subject/, replacing the last snapshot's. Returns the pieces' paths
@@ -7361,10 +7390,10 @@ const MAX_UNTRACKED_BASELINE = 1000;
 // The pieces this stage attempt's review reads, one record per attempt (the last snapshot's): the stage report, the pane and
 // the HTML report rebuild the review's coverage record (pieceCoverage) from them and the reviewers' pieces_read. A cycle's
 // light review is not recorded: its coverage is in its own lightReviews entry.
-function recordStageSubject(ledgerPath, { name, attempt }, pieces) {
+function recordStageSubject(ledgerPath, { name, attempt }, pieces, head) {
   updateLedger(ledgerPath, (current) => {
     const others = (current.subjects ?? []).filter((one) => !(one.stage === name && one.attempt === attempt));
-    return { ...current, subjects: [...others, { stage: name, attempt, pieces }] };
+    return { ...current, subjects: [...others, { stage: name, attempt, pieces, head }] };
   });
 }
 
@@ -7863,6 +7892,12 @@ function humanWatch(args) {
     unread = typeof now.action === "string" ? 0 : unread + 1;
     if (unread >= 2) throw new Refusal(`pb human watch stopped after ${runs} runs: pb status --action did not answer, so the run cannot be read. Run it by hand to see why`);
     const gate = watchGate(now);
+    const resetIn = Date.parse(readPause(root)?.until ?? "") - Date.now();
+    if (gate === "paused" && resetIn > 0) {
+      watchLog(`waiting ${Math.round(resetIn / 60_000)} minutes: the usage limit resets`);
+      sleepFor(resetIn + 60_000);
+      continue;
+    }
     if (gate === "paused") {
       watchLog("paused by the human (pb human pause)");
       return { ok: true, result: "paused", runs };

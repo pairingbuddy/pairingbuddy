@@ -295,6 +295,24 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
     assertRunKept(repo);
   });
 
+  // Live: a mend task merged its base, which brought in a marker; what the task added is its own change against the base.
+  test("a marker a base merge brought in is not the task's, and the task ends", () => {
+    const repo = makeRepo();
+    writeFileSync(join(repo.dir, ".pairingbuddy", "git-config.json"), JSON.stringify({ config_globs: ["**"], pr: { base_branch: "main" } }));
+    git(repo.dir, "checkout", "-q", "-b", "main");
+    mkdirSync(join(repo.dir, "tests"), { recursive: true });
+    writeFileSync(join(repo.dir, "tests", "x.test.mjs"), "it.todo('later');\n");
+    git(repo.dir, "add", "tests/x.test.mjs");
+    git(repo.dir, "commit", "-q", "-m", "base work");
+    git(repo.dir, "checkout", "-q", "feature");
+    const own = committed(repo);
+    git(repo.dir, "merge", "-q", "--no-edit", "main");
+    withLedger(repo, { commits: [own, headOf(repo)] });
+    greenAtHead(repo);
+
+    ok(repo);
+  });
+
   const greenRun = (head, over = {}) => ({ stage: NET, attempt: 1, passed: true, red: false, runs: [], head, ...over });
 
   // The stage already went again once for a moved HEAD, so a second move is the human's.

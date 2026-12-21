@@ -248,7 +248,7 @@ export const routeOf = (hold) => (hold.kind === "stop" ? (STOP_ROUTES[hold.code]
 // setting the unit aside lets other work go on (the parking rule), else null. The human's own uncommitted changes are no
 // reason to wait: setting a unit aside never touches them.
 // Returns null (the normal next action stands), { do: "retry" }, { do: "park" } or { do: "wait", why }.
-// A futile stop (shared-node/futile-rerun.mjs: pb's own refusal with nothing that feeds the stage changed) is never rerun:
+// A futile stop (shared-node/futile-rerun.mjs: any stop with nothing that feeds the stage changed) is never rerun:
 // another attempt would refuse the same way, so it is set aside for the human's evidence ask at once ({ do: "park",
 // futile: true }), whether or not other work goes on meanwhile.
 // A stage's tries (stageTriesLeft) are spent when the hold's own failed run was its last: it is set aside the same way
@@ -408,7 +408,9 @@ export function pausedOver(run, pause) {
   if (run.running === true) return { ...run, paused: true };
   const hold = { kind: "paused", why: "paused by you" };
   const waits = routeOf(hold) === HARD;
-  return { ...run, paused: true, humanHolds: waits, nothingCanGoOn: waits, action: `The run is ${hold.why} (pb human pause): no new stage starts. Nothing was pushed. Tell the human in plain words that the run is paused and that it goes on when they say go on or type ! pb human resume, then end the turn.` };
+  // A usage limit's hold (pause.mjs limitHold) says why and when it ends; pb status --action lifts it at the reset.
+  const said = typeof pause.why === "string" ? `The run holds: ${pause.why}. No new stage starts. Nothing was pushed. Tell the human that in plain words, then end the turn.` : `The run is ${hold.why} (pb human pause): no new stage starts. Nothing was pushed. Tell the human in plain words that the run is paused and that it goes on when they say go on or type ! pb human resume, then end the turn.`;
+  return { ...run, paused: true, humanHolds: waits, nothingCanGoOn: waits, action: said };
 }
 
 // The next step is this session's: no stage runs, an action stands, and no other session owns the run.

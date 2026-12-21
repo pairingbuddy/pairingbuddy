@@ -597,6 +597,7 @@ const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
 const FAILURE_LINE = /^(?:FAIL|FAILED|ERROR|×|✗|✖|●|not ok \d+ -|--- FAIL:|\(fail\))\s+\S/;
 // A reporter's heading over the failures it lists again, not a failure of its own (node's spec reporter).
 const SUMMARY_LINE = /^✖ failing tests:$/;
+const NODE_FAILURE = /^(?:✖|not ok \d+ -)\s/;
 const normalFailure = (line) =>
   line
     .replace(/^(FAILED|ERROR)(\s+\S+::\S+?)\s+-\s.*$/, "$1$2")
@@ -617,22 +618,34 @@ export function failureScanner() {
   const wrappers = new Set();
   let section = null;
   let partial = "";
+  // node --test prints a subtest's failure, then its describe's, less indented: the describe is no failing test of its own,
+  // here or where the reporter lists it again, flat, under "failing tests".
+  const indents = { found: 0, nested: 0 };
+  const parents = new Set();
+  const isParent = (stream, text) => {
+    if (!NODE_FAILURE.test(text.trim())) return false;
+    const indent = text.length - text.trimStart().length;
+    if (indent < indents[stream]) parents.add(normalFailure(text));
+    indents[stream] = indent;
+    return parents.has(normalFailure(text));
+  };
   const take = (line) => {
-    const clean = line.replace(ANSI, "").trim();
+    const raw = line.replace(ANSI, "").trimEnd();
+    const clean = raw.trim();
     const heading = PYTEST_SECTION.exec(clean);
     if (heading !== null) {
       section = heading[1];
       return;
     }
     if (PYTEST_E_LINE.test(clean)) {
-      const inner = clean.replace(PYTEST_E_LINE, "");
-      if (nested.size < MAX_FAILURE_LINES && FAILURE_LINE.test(inner) && !SUMMARY_LINE.test(inner)) {
+      const inner = clean.replace(/^E/, "");
+      if (nested.size < MAX_FAILURE_LINES && FAILURE_LINE.test(inner.trim()) && !SUMMARY_LINE.test(inner.trim()) && !isParent("nested", inner)) {
         nested.add(normalFailure(inner));
         if (section !== null) wrappers.add(section);
       }
       return;
     }
-    if (found.size < MAX_FAILURE_LINES && FAILURE_LINE.test(clean) && !SUMMARY_LINE.test(clean)) found.add(normalFailure(clean));
+    if (found.size < MAX_FAILURE_LINES && FAILURE_LINE.test(clean) && !SUMMARY_LINE.test(clean) && !isParent("found", raw)) found.add(normalFailure(clean));
   };
   return {
     add(chunk) {

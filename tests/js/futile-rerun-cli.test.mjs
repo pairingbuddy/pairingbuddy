@@ -82,7 +82,7 @@ test("a stage stopped on pb's own refusal with nothing changed gets no other att
 
   assert.doesNotMatch(said, /stage fail/, "no rerun is offered");
   assert.match(said, /unit park/);
-  assert.match(said, /nothing that feeds the stage changed/);
+  assert.match(said, /nothing changed since the last try/);
   const parked = pb(repo, "unit", "park");
   assert.equal(parked.code, 0, `${parked.stderr}${parked.stdout}`);
   const entry = parkedEntry(repo);
@@ -92,6 +92,16 @@ test("a stage stopped on pb's own refusal with nothing changed gets no other att
   const listed = JSON.parse(pb(repo, "human", "parked", "list").stdout).parked[0];
   assert.ok(!listed.answers.some((line) => /go-on\b/.test(line)), "Go on is not offered: it would replay the refusal");
   assert.match(action(repo), /\/pb-questions/);
+});
+
+test("a stage stopped tests-red at the same HEAD and tree gets no other try: the rule holds whatever the stop code", () => {
+  const repo = makeRepo({ stop: { reason: "tests-red: the full suite fails", seq: 1, code: "tests-red", why: "final check: the suite shrank" } });
+
+  const said = action(repo);
+
+  assert.doesNotMatch(said, /stage fail/, "no rerun is offered");
+  assert.match(said, /nothing changed since the last try: final check: the suite shrank/);
+  assert.match(said, /unit park/);
 });
 
 test("the same stop is rerun once an input changed (here the human's guidance)", () => {
@@ -106,7 +116,7 @@ test("without auto, the stop names that a rerun is futile and how to set the uni
 
   const said = action(repo);
 
-  assert.match(said, /nothing that feeds the stage changed/);
+  assert.match(said, /nothing changed since the last try/);
   assert.match(said, /unit park/);
 });
 

@@ -3039,12 +3039,12 @@ function cycleFixSides(findings) {
 // the C locale, so the same commit gives the same bytes on any machine.
 const GIT_ENV = { LC_ALL: "C" };
 const GIT_RAW = ["-c", "core.quotepath=off"];
-const subjectDiffArgv = (baseSha) => [...GIT_RAW, "diff", "--no-color", "--no-ext-diff", "--no-textconv", `${baseSha}..HEAD`];
-const subjectStatArgv = (baseSha) => [...GIT_RAW, "diff", "--stat=120", "--no-color", "--no-ext-diff", "--no-textconv", `${baseSha}..HEAD`];
+const subjectDiffArgv = (baseSha) => [...GIT_RAW, "diff", "--no-color", "--no-ext-diff", "--no-textconv", baseSha, "HEAD"];
+const subjectStatArgv = (baseSha) => [...GIT_RAW, "diff", "--stat=120", "--no-color", "--no-ext-diff", "--no-textconv", baseSha, "HEAD"];
 const SUBJECT_DIFF_FILE = "subject.diff";
 const CHANGED_FILE = "changed.json";
 const CORPUS_FILE = "corpus.json";
-const changedArgv = (baseSha) => [...GIT_RAW, "diff", "--name-status", "-z", "--no-ext-diff", "--no-textconv", "--no-renames", `${baseSha}..HEAD`];
+const changedArgv = (baseSha) => [...GIT_RAW, "diff", "--name-status", "-z", "--no-ext-diff", "--no-textconv", "--no-renames", baseSha, "HEAD"];
 
 // Code point order, the same on every machine. The default sort compares UTF-16 units, which puts a character outside the BMP before U+E000..U+FFFF.
 const byCodePoint = (a, b) => {
@@ -3106,21 +3106,25 @@ const namedFiles = (tracked, taskText) => {
   return [...new Set(named)].sort(byCodePoint).slice(0, NEAREST_TOTAL_CAP);
 };
 
-// Where a review's subject starts. A task run in a unit reviews its own changes: from where the unit's last ended task left
-// HEAD, or the unit's base for its first task. Only publish and refresh runs (the PR) and a snapshot outside a run review the
-// whole unit, so a rework on a long branch is never reviewed as the whole branch. What a base merge brought in is no part
-// of the task either: the newest base merge HEAD holds past that start, taken in before any commit of the run, starts the
-// subject instead (holds(sha, of): whether of holds sha; without it no merge is looked at). A merge taken in after the
-// run's own commits leaves the start where it was, so none of them goes unreviewed.
-const reviewBaseOf = ({ unit, ledger, holds = null }) => {
+// Where a review's subject starts, before what a base merge brought in is taken out of it (taskOwnStart). A task run in a
+// unit reviews its own changes: from where the unit's last ended task left HEAD, or the unit's base for its first task.
+// Only publish and refresh runs (the PR) and a snapshot outside a run review the whole unit.
+const reviewBaseOf = ({ unit, ledger }) => {
   if (ledger === null || ledger === undefined || ledger.kind === "publish" || ledger.kind === "refresh") return unit.baseSha;
   const last = Array.isArray(unit.tasks) ? unit.tasks.at(-1) : undefined;
-  const start = typeof last?.headSha === "string" && last.headSha !== "" ? last.headSha : unit.baseSha;
-  if (holds === null) return start;
-  const own = Array.isArray(ledger.commits) ? ledger.commits : [];
-  const merges = [...(unit.baseMerges ?? []), ...(unit.mergeConflicts ?? [])].map((merge) => merge?.sha).filter((sha) => typeof sha === "string" && sha !== "");
-  const past = merges.filter((sha) => sha !== start && holds(sha, "HEAD") && !holds(sha, start) && !own.some((commit) => holds(commit, sha)));
-  return past.find((sha) => past.every((other) => holds(other, sha))) ?? start;
+  return typeof last?.headSha === "string" && last.headSha !== "" ? last.headSha : unit.baseSha;
+};
+
+// The round before a later attempt of a review stage, whose HEAD (ledger subjects, as each snapshot records it) starts this
+// round's subject: it reviews only what changed since, and checks that round's findings and gaps (live: each safety-net
+// round re-reviewed the whole task, found 3 to 4 new gaps, and never converged). null for the first round, another stage,
+// or a HEAD that HEAD no longer holds (a rollback past it): the round reviews the whole task.
+const earlierRoundOf = ({ ledger, stage, holds }) => {
+  const { name, attempt } = ledger?.stage ?? {};
+  if (name !== stage) return null;
+  const rounds = (Array.isArray(ledger.subjects) ? ledger.subjects : []).filter((one) => one.stage === name && one.attempt < attempt && typeof one.head === "string");
+  const earlier = rounds.sort((a, b) => a.attempt - b.attempt).at(-1);
+  return earlier !== undefined && holds(earlier.head, "HEAD") ? earlier : null;
 };
 
 // Where a TDD cycle's light review starts: the parent of the cycle's RED commit, else of its GREEN commit (no RED commit
@@ -3244,7 +3248,9 @@ function failingTestIds(runs) {
     const outer = (run?.failures ?? []).map(bareFailure).filter((id) => id !== '' && !wrappers.some((name) => endsAs(id, name)));
     for (const id of [...outer, ...nestedIds(run?.nested ?? [])]) if (!ids.includes(id)) ids.push(id);
   }
-  return ids.slice(0, FAILING_HANDED_MAX);
+  // Each real failing test once: a bare name gives way to its file::name, and a parent (a pytest class) to the test under it.
+  const stands = (id) => !ids.some((other) => other !== id && ((!id.includes('::') && other.endsWith(`::${id}`)) || other.startsWith(`${id}::`)));
+  return ids.filter(stands).slice(0, FAILING_HANDED_MAX);
 }
 
 // The lines a task carries them in; empty for none. A backtick in an id is written as a quote, so the list reads back.
@@ -3267,24 +3273,26 @@ function failingIdsInTask(text) {
   return ids;
 }
 
-const existingIdOf = (testCase) => {
-  const named = testCase?.existing_test;
-  return typeof named?.test_file === 'string' && typeof named?.test_function === 'string' ? `${named.test_file}::${named.test_function}` : null;
-};
+// Whether a handed id names this test ({ test_file, test_function }): by its name, and by its file too when the id has one
+// (file::name). A nested runner's failure can come out as a bare name, with no file (live, 2026-12-18).
+function namesHanded(id, test) {
+  const at = String(id).indexOf('::');
+  return typeof test?.test_function === 'string' && (at === -1 ? id === test.test_function : id.slice(0, at) === test.test_file && id.slice(at + 2) === test.test_function);
+}
 
 // Why the scenarios leave a handed failing test uncovered, or null: each must be a test case's existing_test, so its RED is
 // that test failing and its GREEN makes it pass. A new test, or a case that only names it in words, may already pass at
 // RED and proves nothing about the failure.
 function failingCoverageProblem(result, failing) {
   if (!Array.isArray(failing) || failing.length === 0) return null;
-  const named = new Set((Array.isArray(result?.scenarios) ? result.scenarios : []).flatMap((scenario) => (Array.isArray(scenario?.test_cases) ? scenario.test_cases.map(existingIdOf) : [])));
-  const missing = failing.filter((id) => !named.has(id));
+  const named = (Array.isArray(result?.scenarios) ? result.scenarios : []).flatMap((scenario) => (Array.isArray(scenario?.test_cases) ? scenario.test_cases.map((testCase) => testCase?.existing_test) : []));
+  const missing = failing.filter((id) => !named.some((test) => namesHanded(id, test)));
   if (missing.length === 0) return null;
-  return `the full suite fails on tests the scenarios do not cover: ${missing.join('; ')}. Give each a test case whose existing_test names it (test_file is the part before the first ::, test_function the rest), so its RED is that test failing and its GREEN makes it pass. A new test, or a case that already passes at RED, is no cover for a failing test`;
+  return `the full suite fails on tests the scenarios do not cover: ${missing.join('; ')}. Give each a test case whose existing_test names it (test_file is the part before the first ::, test_function the rest; a bare name is the test_function, in the file that declares it), so its RED is that test failing and its GREEN makes it pass. A new test, or a case that already passes at RED, is no cover for a failing test`;
 }
 
-// Whether a build row is a handed failing test: an older test (existing) the task did not write, named by its exact id.
-const isHandedRow = (row, failing) => row?.existing === true && Array.isArray(failing) && failing.includes(`${row.test_file}::${row.test_function}`);
+// Whether a build row is a handed failing test: an older test (existing) the task did not write, named by its id (namesHanded).
+const isHandedRow = (row, failing) => row?.existing === true && Array.isArray(failing) && failing.some((id) => namesHanded(id, row));
 
 // The build's test ids with the handed failing tests first, in their own order otherwise: they are the build's first work.
 function handedFirst(rows, failing) {

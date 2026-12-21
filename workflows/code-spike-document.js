@@ -2185,7 +2185,9 @@ function failingTestIds(runs) {
     const outer = (run?.failures ?? []).map(bareFailure).filter((id) => id !== '' && !wrappers.some((name) => endsAs(id, name)));
     for (const id of [...outer, ...nestedIds(run?.nested ?? [])]) if (!ids.includes(id)) ids.push(id);
   }
-  return ids.slice(0, FAILING_HANDED_MAX);
+  // Each real failing test once: a bare name gives way to its file::name, and a parent (a pytest class) to the test under it.
+  const stands = (id) => !ids.some((other) => other !== id && ((!id.includes('::') && other.endsWith(`::${id}`)) || other.startsWith(`${id}::`)));
+  return ids.filter(stands).slice(0, FAILING_HANDED_MAX);
 }
 
 // The lines a task carries them in; empty for none. A backtick in an id is written as a quote, so the list reads back.
@@ -2208,24 +2210,26 @@ function failingIdsInTask(text) {
   return ids;
 }
 
-const existingIdOf = (testCase) => {
-  const named = testCase?.existing_test;
-  return typeof named?.test_file === 'string' && typeof named?.test_function === 'string' ? `${named.test_file}::${named.test_function}` : null;
-};
+// Whether a handed id names this test ({ test_file, test_function }): by its name, and by its file too when the id has one
+// (file::name). A nested runner's failure can come out as a bare name, with no file (live, 2026-12-18).
+function namesHanded(id, test) {
+  const at = String(id).indexOf('::');
+  return typeof test?.test_function === 'string' && (at === -1 ? id === test.test_function : id.slice(0, at) === test.test_file && id.slice(at + 2) === test.test_function);
+}
 
 // Why the scenarios leave a handed failing test uncovered, or null: each must be a test case's existing_test, so its RED is
 // that test failing and its GREEN makes it pass. A new test, or a case that only names it in words, may already pass at
 // RED and proves nothing about the failure.
 function failingCoverageProblem(result, failing) {
   if (!Array.isArray(failing) || failing.length === 0) return null;
-  const named = new Set((Array.isArray(result?.scenarios) ? result.scenarios : []).flatMap((scenario) => (Array.isArray(scenario?.test_cases) ? scenario.test_cases.map(existingIdOf) : [])));
-  const missing = failing.filter((id) => !named.has(id));
+  const named = (Array.isArray(result?.scenarios) ? result.scenarios : []).flatMap((scenario) => (Array.isArray(scenario?.test_cases) ? scenario.test_cases.map((testCase) => testCase?.existing_test) : []));
+  const missing = failing.filter((id) => !named.some((test) => namesHanded(id, test)));
   if (missing.length === 0) return null;
-  return `the full suite fails on tests the scenarios do not cover: ${missing.join('; ')}. Give each a test case whose existing_test names it (test_file is the part before the first ::, test_function the rest), so its RED is that test failing and its GREEN makes it pass. A new test, or a case that already passes at RED, is no cover for a failing test`;
+  return `the full suite fails on tests the scenarios do not cover: ${missing.join('; ')}. Give each a test case whose existing_test names it (test_file is the part before the first ::, test_function the rest; a bare name is the test_function, in the file that declares it), so its RED is that test failing and its GREEN makes it pass. A new test, or a case that already passes at RED, is no cover for a failing test`;
 }
 
-// Whether a build row is a handed failing test: an older test (existing) the task did not write, named by its exact id.
-const isHandedRow = (row, failing) => row?.existing === true && Array.isArray(failing) && failing.includes(`${row.test_file}::${row.test_function}`);
+// Whether a build row is a handed failing test: an older test (existing) the task did not write, named by its id (namesHanded).
+const isHandedRow = (row, failing) => row?.existing === true && Array.isArray(failing) && failing.some((id) => namesHanded(id, row));
 
 // The build's test ids with the handed failing tests first, in their own order otherwise: they are the build's first work.
 function handedFirst(rows, failing) {

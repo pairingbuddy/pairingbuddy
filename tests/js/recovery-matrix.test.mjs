@@ -179,6 +179,8 @@ const NET_STOPS = [
     kind: "a reply from pb the stage can never read",
     code: "relay-unread",
     first: (repo, act) => runScript(SAFETY_NET_SCRIPT, { ...stageArgs(1), agent: withRunner(repo, docsWith(repo, act), (commands) => (commands.at(-1) === "snapshot" ? UNREAD : undefined)) }),
+    // Nothing changed since the try is no rerun (shared-node/futile-rerun.mjs): the human's answer is the change.
+    human: (repo) => repo.write(".pairingbuddy/human-guidance.json", JSON.stringify({ guidance: [{ text: "the runner is back" }] })),
   },
   {
     kind: "a workflow that died after its docs edit (crash)",

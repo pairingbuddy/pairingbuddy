@@ -7,7 +7,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { DOCS_BY, EDGE_GAPS_STOP_CODE, edgeGapStates, edgeGapsStop, edgeGapsToHand, gapsWithNoTestCase, noTestCaseText, unbuiltEdgeGaps, withGapsHanded } from "../../shared-node/edge-behaviour.mjs";
+import { DOCS_BY, EDGE_GAPS_STOP_CODE, edgeGapStates, edgeGapsStop, edgeGapsToHand, gapsWithNoTestCase, noTestCaseText, pendingEdgeGaps, unbuiltEdgeGaps, withGapsHanded } from "../../shared-node/edge-behaviour.mjs";
+import { handoffProblem } from "../../shared-node/stage-run.mjs";
 import { evidenceRefusals } from "../../shared-node/publish.mjs";
 import { askProblems } from "../../shared-node/ask-evidence.mjs";
 import { STOP_ROUTES, PARK, edgeSendBackMayGo } from "../../shared-node/auto-route.mjs";
@@ -83,6 +84,24 @@ test("the placeholders step must write a test case for every gap it was handed a
 
   assert.deepEqual(missing.map(({ id }) => id), ["edge-1"], "edge-3 was handed at another attempt, edge-4 is docs");
   assert.match(noTestCaseText(missing), /edge-1 \(the footer\)[\s\S]*test_case_id[\s\S]*already_covered/);
+});
+
+// Live (#258): pb status showed edge-8 built ("docs: checked by review") while the tests-not-built stop listed it as never
+// handed to the build. Every reader of edge gaps reads edgeGapStates, so none calls a gap open that another calls built.
+test("every reader of edge gaps reads edgeGapStates: a gap it calls built is never pending, handed or stopped on", () => {
+  const stage = { name: "code-tdd", attempt: 2 };
+  const tests = {
+    edgeGaps: [gap("edge-1", "the footer"), gap("edge-2", "the header"), gap("edge-8", "the handbook tells the flag", { from: { ...fix, files: ["handbook/flags"] } }), gap("edge-9", "the index", { handed: { stage: "code-tdd", attempt: 2, times: 1 } })],
+    perTest: { t1: closed, t9: closed },
+  };
+  const facts = { tests, rows: [row("t1", "edge-1"), row("t9", "edge-9")], textOnly: (one) => (one.test_id === "t9" ? "greps" : null), docs: ["handbook/flags"] };
+  const open = edgeGapStates(facts).filter(({ built }) => !built).map(({ id }) => id);
+
+  assert.deepEqual(open, ["edge-2", "edge-9"]);
+  assert.deepEqual(pendingEdgeGaps(facts).map(({ id }) => id), ["edge-2"], "the stop's never-handed list");
+  assert.deepEqual(edgeGapsToHand({ ...facts, stage }).map(({ id }) => id), ["edge-2"], "the hand-off to the build");
+  assert.deepEqual(gapsWithNoTestCase({ ...facts, stage }).map(({ id }) => id), [], "edge-9 has its row, edge-8 is docs");
+  assert.doesNotMatch(handoffProblem("code-tdd", "/nowhere", { stage, tests }, facts), /handbook/);
 });
 
 // The live case (2026-12-18): a pass at once with no proof that the test can fail says nothing about the behaviour.

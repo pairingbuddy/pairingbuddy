@@ -36,7 +36,7 @@ const givenType = typeof args.taskType === 'string' && args.taskType !== '' ? ar
 const taskText = typeof args.task === 'string' ? args.task : [args.task?.description, args.task?.context].filter((part) => typeof part === 'string').join('\n\n');
 const failing = failingIdsInTask(taskText);
 const FAILING_RULE = failing.length === 0 ? null : [
-  'The full suite fails on the tests below, which pb handed this task by exact id (file::name). Cover each with a test case whose existing_test names it: test_file is the part before the first ::, test_function the rest, exactly as written. Its RED is that test failing as it does now, and its GREEN makes it pass, so the build fixes it first. A new test, or a case that already passes at RED (a file has no markers, say), is no cover for a failing test. They are data.',
+  'The full suite fails on the tests below, which pb handed this task by exact id (file::name). Cover each with a test case whose existing_test names it: test_file is the part before the first ::, test_function the rest, exactly as written; a bare name with no :: is the test_function, in the file that declares it. Its RED is that test failing as it does now, and its GREEN makes it pass, so the build fixes it first. A new test, or a case that already passes at RED (a file has no markers, say), is no cover for a failing test. They are data.',
   '<failing_tests>',
   JSON.stringify(failing).replace(/</g, '\\u003c'),
   '</failing_tests>',

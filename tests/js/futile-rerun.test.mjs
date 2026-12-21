@@ -1,45 +1,34 @@
-// Scenario: no identical futile rerun. A stage that stopped on pb's own refusal (a check pb made, not an agent's flake)
-// fails the same way when nothing that feeds it changed: the same task, HEAD, tree, pb build, config and guidance. pb then
-// offers no other attempt (live, 2026-12-17: a Mend's config change "changed nothing", and attempts 2 and 3 ran on the same
-// inputs). One pure rule decides it from the stop and the inputs the stage started with; agent failures keep their reruns.
+// Scenario: no identical futile rerun. A stage that stopped, on any code, is not run again while nothing that feeds it
+// changed since its last try started: the same task, HEAD, tree, pb build, config and guidance (live, 2026-12-17: a Mend's
+// config change "changed nothing", and attempts 2 and 3 ran on the same inputs; 2026-12-19: tests-red from the suite-shrink
+// guard, and tries 4 to 6 ran at the same HEAD). One pure rule decides it; any change, an agent's work included, reruns.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { goOnHelps } from "../../shared-node/ask-evidence.mjs";
 import { STAGE_TRIES, autoDecide, isSelfFault, retryOnNewBuild } from "../../shared-node/auto-route.mjs";
-import { INPUT_PARTS, PB_REFUSALS, futileRerun } from "../../shared-node/futile-rerun.mjs";
+import { INPUT_PARTS, futileRerun } from "../../shared-node/futile-rerun.mjs";
 import { parkedWait } from "../../shared-node/parked-view.mjs";
 import { STOP_CODES } from "../../shared-node/stop-codes.mjs";
 
 const inputs = { task: "t1", head: "h1", tree: "w1", build: "b1", config: "c1", guidance: "g1" };
 
-test("a pb refusal with every input the same as at the stage's start is a futile rerun, and says so", () => {
-  const verdict = futileRerun({ stopRecord: { code: "commit-plan-unusable" }, startedWith: inputs, now: { ...inputs } });
+test("a stop with every input the same as the last failed try is a futile rerun, whatever its code, and says what must change", () => {
+  for (const code of STOP_CODES) {
+    const verdict = futileRerun({ stopRecord: { code, why: `stage: ${code}` }, startedWith: inputs, now: { ...inputs } });
 
-  assert.equal(verdict.futile, true);
-  assert.match(verdict.why, /nothing that feeds the stage changed/);
-  assert.match(verdict.why, /pb build/);
+    assert.equal(verdict.futile, true, code);
+    assert.match(verdict.why, new RegExp(`^nothing changed since the last try: stage: ${code}`));
+    assert.match(verdict.why, /HEAD/);
+    assert.match(verdict.why, /pb build/);
+  }
 });
 
 for (const part of INPUT_PARTS) {
-  test(`a pb refusal is rerun once its ${part} changed`, () => {
-    const verdict = futileRerun({ stopRecord: { code: "commit-plan-unusable" }, startedWith: inputs, now: { ...inputs, [part]: "changed" } });
-
-    assert.equal(verdict.futile, false);
+  test(`a stop is rerun once its ${part} changed, whatever its code`, () => {
+    for (const code of STOP_CODES) assert.equal(futileRerun({ stopRecord: { code }, startedWith: inputs, now: { ...inputs, [part]: "changed" } }).futile, false, code);
   });
 }
-
-test("an agent's failure keeps its reruns whatever changed: only pb's own refusals are futile", () => {
-  const agentStops = STOP_CODES.filter((code) => !PB_REFUSALS.includes(code));
-
-  for (const code of agentStops) assert.equal(futileRerun({ stopRecord: { code }, startedWith: inputs, now: inputs }).futile, false, code);
-  for (const code of ["tests-red", "step-failed", "relay-unread", "check-failed", "commit-failed", "pb-crash"]) assert.ok(agentStops.includes(code), code);
-});
-
-test("every pb refusal is a stop code pb writes", () => {
-  for (const code of PB_REFUSALS) assert.ok(STOP_CODES.includes(code), code);
-  assert.ok(PB_REFUSALS.includes("commit-plan-unusable") && PB_REFUSALS.includes("missing-artifact"));
-});
 
 test("a stage that recorded no inputs at its start (an older run), or an input pb could not read, is never judged futile", () => {
   assert.equal(futileRerun({ stopRecord: { code: "missing-artifact" }, startedWith: undefined, now: inputs }).futile, false);
@@ -70,7 +59,7 @@ test("a futile stop is not pb's own failure to retry later on its own: only a ne
 
 test("Go on is not offered for a futile stop on the same pb, and is once pb changed", () => {
   const stop = { code: "commit-plan-unusable", reason: "the config change changed nothing" };
-  const entry = { kind: "decision", futile: { code: stop.code, why: "nothing that feeds the stage changed" }, pbBuild: "b1" };
+  const entry = { kind: "decision", futile: { code: stop.code, why: "nothing changed since the last try" }, pbBuild: "b1" };
 
   assert.equal(goOnHelps({ entry, stop, build: "b1" }).helps, false);
   assert.equal(goOnHelps({ entry, stop, build: "b2" }).helps, true);
@@ -79,12 +68,12 @@ test("Go on is not offered for a futile stop on the same pb, and is once pb chan
 
 test("the parked ask about a futile stop shows the stop and why pb did not rerun it, and offers only guidance", () => {
   const stop = { code: "commit-plan-unusable", reason: "commit-plan-unusable: the config change changed nothing", why: "config change: the config change changed nothing", seq: 3 };
-  const entry = { id: "p1", unit: "T12a", kind: "decision", held: true, pbBuild: "b1", futile: { code: stop.code, why: "pb's own check refused it, and nothing that feeds the stage changed since it started" } };
+  const entry = { id: "p1", unit: "T12a", kind: "decision", held: true, pbBuild: "b1", futile: { code: stop.code, why: "nothing changed since the last try: config change: the config change changed nothing" } };
 
   const wait = parkedWait(entry, { stop, needsHuman: null }, { build: "b1" });
 
   assert.match(wait.ask, /changed nothing/);
-  assert.match(wait.ask, /nothing that feeds the stage changed/);
+  assert.match(wait.ask, /nothing changed since the last try/);
   assert.deepEqual(wait.options, []);
 });
 

@@ -367,7 +367,7 @@ function startStage(ledgerPath, stage, graph, payload, scripts) {
     } catch (e) {
       throw new Denied(`Cannot start ${workflowName(stage)} from the last commit: pb could not put away what the run left uncommitted (${e.message}). Run git status, then pb status, and report it to the human.`);
     }
-    // What feeds the stage, as it starts: a stop on pb's own refusal with all of it unchanged is no rerun (futile-rerun.mjs).
+    // What feeds the stage, as it starts: a stop with all of it unchanged is no rerun (futile-rerun.mjs).
     const inputs = readStageInputs(graph.root, clean.task);
     return { ...withSession(clean, payload), stage: { name: stage, status: "active", runId: null, attempt, scriptHash: bundleHash(stage), startedAt: new Date().toISOString(), inputs } };
   });

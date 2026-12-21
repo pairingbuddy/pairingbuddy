@@ -21,6 +21,17 @@ export function standingKeysAmong(files, match) {
 // The return that stands among the file names that match accepts (standingOrder), or null.
 export const newestKeyAmong = (files, match) => standingKeysAmong(files, match)[0]?.pbKey ?? null;
 
+// The stages whose fix loop rewrites an artifact, each with the producer of its first version.
+export const ARTIFACT_PRODUCERS = { intake: "classify-task", "code-scenarios": "enumerate-scenarios-and-test-cases", "code-spike-document": "document-spike", "pr-draft": "draft-pull-request" };
+
+// The current version of a stage attempt's artifact among the file names: its last kept fix, else the producer's return
+// (standingOrder). A fix the ledger rolled back never is. Every gate and gate fact judges this version, never one it replaced.
+export function currentVersionKey(files, { name, attempt }, ledger) {
+  const rolledBack = new Set((ledger?.fixes?.rollbacks ?? []).map((rollback) => rollback?.key));
+  const isVersion = ({ pbKey, role, item, stage, attempt: at }) => stage === name && at === attempt && ((role === ARTIFACT_PRODUCERS[name] && item === null) || role === "fix") && !rolledBack.has(pbKey);
+  return newestKeyAmong(files, isVersion);
+}
+
 // The fixes of this attempt to set aside so the newest version the stage can finish with stands, newest first: walking the
 // versions as they stand (standingKeysAmong), each fix problemOf finds a problem in, up to the first version it finds none
 // in. None when the newest version can finish, or when no version this attempt's fixes sit on top of can: a fix is set
