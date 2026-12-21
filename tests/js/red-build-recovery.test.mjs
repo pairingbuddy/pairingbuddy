@@ -82,8 +82,8 @@ test("a build that ended red and a safety net out of fixes recover with one go-o
   assert.equal(rebuilt.result.stopReason, null, JSON.stringify(repo.ledger().stop));
   assert.equal(greens.t0, 2, "t0's GREEN ran again, told why");
   const reopenedGreen = order.indexOf("code-tdd.implement-code.t0.r1.a2");
-  const coverageAgain = order.indexOf("code-tdd.verify-test-coverage.-.r1.a2");
-  assert.ok(reopenedGreen >= 0 && reopenedGreen < coverageAgain, `the build opened t0 as it started, so its cycles built it: ${order.join(", ")}`);
+  assert.ok(reopenedGreen >= 0, `the build opened t0 as it started, so its cycles built it: ${order.join(", ")}`);
+  assert.equal(order.indexOf("code-tdd.verify-test-coverage.-.r1.a2"), -1, "the first pass's coverage check, which found no gap, is carried");
 
   assert.deepEqual(startNamed(repo), { name: "code-safety-net", attempt: 3 });
   const reviewed = await runScript(SAFETY_NET_SCRIPT, { args: { attempt: 3, pluginRoot: ROOT, task: { description: "the change" } }, agent: agents(repo, build) });

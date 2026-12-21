@@ -262,6 +262,7 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
 ```json
 {
   "pb_key": "string (copied exactly from the prompt)",
+  "pb_call": "object (leave it out: pb's hook sets it, its record of the checkpoint that judged this return)",
   "ambiguity": "string (only a question a human must answer before the work can be trusted, phrased as a question, or empty string)",
   "notes": "string (explanations of your choices, or empty string; no gate reads it)",
   "commit_subject": "string (proposed commit subject line, or empty string when nothing changed)",

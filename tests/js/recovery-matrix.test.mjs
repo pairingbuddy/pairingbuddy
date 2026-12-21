@@ -24,8 +24,8 @@ const commandsOf = (prompt) => blockOf(prompt, "commands").split("\n").map((line
 const UNREAD = { cli_exit_code: 0, cli_output: "the runner said something else" };
 
 // The runner relays pb's reply as the stand-in says: a reply of its own, a throw (the workflow dies), or pb's real one.
-function withRunner(repo, act, runner) {
-  const real = agents(repo, act);
+function withRunner(repo, act, runner, hookless = undefined) {
+  const real = agents(repo, act, undefined, { hookless });
   return async (prompt, opts) => {
     if (opts.agentType !== "pairingbuddy:runner") return real(prompt, opts);
     const reply = runner(commandsOf(prompt));
@@ -92,7 +92,7 @@ const BUILD_STOPS = [
   {
     kind: "a reply from pb the stage can never read",
     code: "relay-unread",
-    first: (repo) => runScript(STAGE_SCRIPT, { ...stageArgs(1), agent: withRunner(repo, stand(repo, greenWithHelper(repo)).act, (commands) => (isGreenOfT0(commands) ? UNREAD : undefined)) }),
+    first: (repo) => runScript(STAGE_SCRIPT, { ...stageArgs(1), agent: withRunner(repo, stand(repo, greenWithHelper(repo)).act, (commands) => (isGreenOfT0(commands) ? UNREAD : undefined), (key) => key.startsWith("code-tdd.implement-code.t0.")) }),
   },
   {
     // The session's workflow died after GREEN's agent returned and before its checkpoint: the stage is still active, with
@@ -154,6 +154,36 @@ for (const { kind, code, first } of BUILD_STOPS) {
     assert.deepEqual(status(repo), [], "nothing left uncommitted");
   });
 }
+
+// A restart on the same branch with a test already built (live, 3.5-hour task: 7 restarts, each one walking 15 built tests
+// RED to GREEN again): pb carries the list it accepted, proves the built test in its one recheck, and builds only the rest.
+test("build: a restart after t0 was built carries the list, proves t0 in one recheck, and builds only t1", async () => {
+  const repo = buildRepo();
+  const s = stand(repo);
+  for (const [role, key, step] of [["create-test-placeholders", "code-tdd.create-test-placeholders.-.r1.a1", "placeholders"], ["implement-tests", "code-tdd.implement-tests.t0.r1.a1", "red"], ["implement-code", "code-tdd.implement-code.t0.r1.a1", "green"]]) {
+    repo.artifact(key, s.act(role, key, ""));
+    pb(repo, "checkpoint", "--step", step, "--from", key);
+  }
+  pb(repo, "stage", "fail");
+  const next = startNamed(repo);
+  const state = pb(repo, "tdd", "state");
+  assert.deepEqual(state.carry, ["t0", "t1"]);
+  assert.equal(state.recheckFirst, true, "the built test is proven before anything else");
+
+  const roles = [];
+  const real = agents(repo, s.act);
+  const again = await runScript(STAGE_SCRIPT, { ...stageArgs(next.attempt), agent: async (prompt, opts) => {
+    roles.push(opts.agentType === "pairingbuddy:runner" ? commandsOf(prompt).join(" && ") : `${opts.agentType.replace("pairingbuddy:", "")} ${keyInPrompt(prompt).split(".")[2]}`);
+    return real(prompt, opts);
+  } });
+
+  assert.equal(again.result.stopReason ?? null, null, JSON.stringify(repo.ledger().stop));
+  assert.ok(!roles.some((role) => role.startsWith("create-test-placeholders")), roles.join("\n"));
+  assert.ok(!roles.some((role) => role.endsWith(" t0")), `t0 is not built again: ${roles.join("\n")}`);
+  assert.equal(roles.find((role) => role.endsWith(" t1")), "implement-tests t1", "t1 is built, RED first");
+  assert.equal(roles.filter((role) => role === "tdd recheck").length, 1, "one batched proof");
+  assert.equal(repo.ledger().tests.recheck.passed, true);
+});
 
 // ---------- the safety net ----------
 

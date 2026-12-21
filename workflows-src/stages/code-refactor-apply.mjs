@@ -56,8 +56,8 @@ async function spawnStop(prompt, options) {
 }
 
 // A call pb never answered, after runCommands ran it again, stops the stage.
-async function runStep(commands, item = null) {
-  const run = await runCommands(stage, commands, { item, round: nextRunnerRound(item), spawn });
+async function runStep(commands, item = null, ranByHook = null) {
+  const run = await runCommands(stage, commands, { item, round: nextRunnerRound(item), spawn, ranByHook });
   if (!pbAnswered(run.result)) throw new StageHalted(STEP_STOPS.relayUnread);
   return run;
 }
@@ -98,7 +98,7 @@ async function untilAccepted({ item, role, issue }) {
       tries += 1;
       continue;
     }
-    const { result: relay } = await runStep([`checkpoint --step refactor-step --from ${pbKey}`], item);
+    const { result: relay } = await runStep([`checkpoint --step refactor-step --from ${pbKey}`], item, result.pb_call);
     const routed = checkpointRoute(relay, 'refactor-step');
     if (routed.route === 'accepted') return;
     if (routed.route === 'halt') throw new StageHalted(routed.reason);
