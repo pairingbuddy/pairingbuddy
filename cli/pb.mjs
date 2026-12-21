@@ -1545,7 +1545,9 @@ function questionSettle(args) {
   if (branchHoldingRun(root) !== null) throw new Refusal("a task's run is open, so the answer waits: answers are settled between tasks, when pb plan next asks. Nothing was touched");
   const n = Number(number);
   try {
-    return { ok: true, n, ...settleQuestionInUnit(root, n, flag.slice(2)) };
+    const settled = settleQuestionInUnit(root, n, flag.slice(2));
+    // With no plan, no pb plan next ends the publish run the rework outgrew, so the settle does.
+    return { ok: true, n, ...settled, ...(namedStepTask(root) !== null && openRunOf(root)?.kind === "publish" ? { endedPublishRun: endIdlePublishRun(root) } : {}) };
   } catch (e) {
     if (e instanceof QuestionRefused) throw new Refusal(`${e.message}. Nothing was touched`);
     throw e;
