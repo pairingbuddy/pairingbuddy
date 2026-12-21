@@ -267,6 +267,7 @@ export function fullSuitePlans(config, root, tier = "full") {
     const env = fullEnvOf(id, config.runners[id]);
     return tier === "full" && env !== undefined ? { ...plan, env } : plan;
   });
+  setupWords(config);
   return [...tests, ...lintPlans(config)];
 }
 
@@ -403,22 +404,28 @@ export function lintNote(config, root) {
   return { lint: hook ? `no lint configured: ${hook} runs checks at commit that the full suite does not; add them to lint_commands in test-config.json` : "no lint configured" };
 }
 
-function lintPlans({ lint_commands: commands }) {
+// A list of commands, each split into words, refused unless each is a non-empty string. [] when the key is not set.
+function commandList(config, key) {
+  const commands = config[key];
   if (commands === undefined) return [];
   const words = Array.isArray(commands) ? commands.map((command) => (typeof command === "string" ? tokenize(command) : [])) : [];
-  if (words.length === 0 || words.some((argv) => argv.length === 0)) throw new TestRunRefused("test-config.json needs lint_commands to be a list of commands, each a non-empty string");
-  return words.map((argv) => ({ runner: LINT_RUNNER, argv, failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: DEFAULT_TIMEOUT_SECONDS * 1000 }));
+  if (words.length === 0 || words.some((argv) => argv.length === 0)) throw new TestRunRefused(`test-config.json needs ${key} to be a list of commands, each a non-empty string`);
+  return words;
+}
+
+// The setup_commands that make a fresh checkout ready to run its tests (shared-node/ready.mjs), each as its words.
+export const setupWords = (config) => commandList(config, "setup_commands");
+
+function lintPlans(config) {
+  return commandList(config, "lint_commands").map((argv) => ({ runner: LINT_RUNNER, argv, failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: DEFAULT_TIMEOUT_SECONDS * 1000 }));
 }
 
 // The project's acceptance checks (acceptance_commands): mechanical final checks, such as rendered output compared with a
 // reference, that pb runs as the build's outer acceptance check at its start and its end (shared-node/edge-behaviour.mjs).
 // Each keeps its command, so its run is told by it. No shell.
 const ACCEPTANCE_RUNNER = "acceptance";
-export function acceptancePlans({ acceptance_commands: commands }) {
-  if (commands === undefined) return [];
-  const words = Array.isArray(commands) ? commands.map((command) => (typeof command === "string" ? tokenize(command) : [])) : [];
-  if (words.length === 0 || words.some((argv) => argv.length === 0)) throw new TestRunRefused("test-config.json needs acceptance_commands to be a list of commands, each a non-empty string");
-  return words.map((argv, i) => ({ runner: ACCEPTANCE_RUNNER, command: commands[i], argv, failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: DEFAULT_TIMEOUT_SECONDS * 1000 }));
+export function acceptancePlans(config) {
+  return commandList(config, "acceptance_commands").map((argv, i) => ({ runner: ACCEPTANCE_RUNNER, command: config.acceptance_commands[i], argv, failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: DEFAULT_TIMEOUT_SECONDS * 1000 }));
 }
 
 // ---------- the tests artifact ----------

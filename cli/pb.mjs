@@ -103,6 +103,7 @@ import { parkedPaths } from "../shared-node/parked-paths.mjs";
 import { parkingAction, parkingFacts, unfinishedCap } from "../shared-node/park-route.mjs";
 import { failedTheSameWay } from "../shared-node/failure-signature.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
+import { readyProblem } from "../shared-node/ready.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
 import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approvalQuestion, configQuestion } from "../shared-node/config-wait.mjs";
 import { MAX_TRIES } from "../shared-node/limits.mjs";
@@ -6977,10 +6978,22 @@ function unitOpen(args) {
     rmSync(unitPathOf(root), { force: true });
     throw e;
   }
+  assertReady(root, configHash, branch);
   recordHomeRepo(root);
   takePlanQuestions(root);
   const headsUp = stacked?.overCap ? { headsUp: `unit "${unit.unit}" stacks at depth ${stacked.overCap.depth}, past the cap ${stacked.overCap.cap} (pr.stack_depth), because the units below it are parked waiting for the human's approval: their pull requests open as a stack that deep` } : {};
   return { ok: true, branch, base: parent, baseSha, ...headsUp, ...noticesField(planned ? openingNotices(planned) : []), doctor: doctorReport(root) };
+}
+
+// The unit's checkout made ready before its first step (shared-node/ready.mjs). One that cannot run its tests opens no unit:
+// its record goes, the branch stays checked out, so pb unit open adopts it once the human made the checkout ready.
+function assertReady(root, configHash, branch) {
+  const problem = readyProblem(root, readTestConfig(root, configHash));
+  if (problem === null) return;
+  rmSync(unitPathOf(root), { force: true });
+  const proposal = problem.install === undefined ? null : addProposal(root, "test-config.json", "setup_commands", [problem.install], "a fresh checkout has no installed packages, so its tests cannot start", JSON.parse(readFileSync(join(root, ".pairingbuddy", "test-config.json"), "utf8")));
+  const fix = proposal === null ? "set setup_commands in .pairingbuddy/test-config.json, or make the checkout ready by hand" : `apply the proposed setup_commands ${JSON.stringify(proposal.new)} by typing ${proposal.lines.apply}, or make the checkout ready by hand`;
+  throw new Refusal(`the checkout cannot run its tests, so no unit was opened (branch ${branch} stays checked out, and pb unit open adopts it): ${problem.error}. Ask the human one question with this error as it stands: ${fix}. Then run pb unit open again`);
 }
 
 // pb unit fix: a unit on a published branch whose pull request is still open, for a fix the PR needs (its CI failed, a

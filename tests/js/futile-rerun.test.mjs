@@ -11,7 +11,7 @@ import { INPUT_PARTS, futileRerun } from "../../shared-node/futile-rerun.mjs";
 import { parkedWait } from "../../shared-node/parked-view.mjs";
 import { STOP_CODES } from "../../shared-node/stop-codes.mjs";
 
-const inputs = { task: "t1", head: "h1", tree: "w1", build: "b1", config: "c1", guidance: "g1" };
+const inputs = { task: "t1", head: "h1", tree: "w1", env: "e1", build: "b1", config: "c1", guidance: "g1" };
 
 test("a stop with every input the same as the last failed try is a futile rerun, whatever its code, and says what must change", () => {
   for (const code of STOP_CODES) {

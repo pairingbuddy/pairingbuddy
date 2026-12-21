@@ -78,6 +78,7 @@ JS_TEST_FILES = [
     "tests/js/futile-rerun.test.mjs",
     "tests/js/check-red.test.mjs",
     "tests/js/futile-rerun-cli.test.mjs",
+    "tests/js/worktree-ready.test.mjs",
     "tests/js/retry-caps.test.mjs",
     "tests/js/stage-tries-cli.test.mjs",
     "tests/js/skip-markers.test.mjs",

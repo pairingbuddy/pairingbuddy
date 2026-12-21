@@ -71,6 +71,7 @@ Also reads `.pairingbuddy/test-config.json`:
     }
   },
   "default_runner": "string (runner ID to use when not specified)",
+  "setup_commands": ["optional array of strings (commands that make a fresh checkout ready to run its tests, such as a package install; pb unit open runs them)"],
   "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"],
   "acceptance_commands": ["optional array of strings (the project's mechanical acceptance checks, such as rendered output compared with a reference, which pb runs at the build's start and end)"],
   "lint_changed_commands": ["optional array of strings (check-only lint, format and type checks a step runs on the files it changed: pb adds the files)"],

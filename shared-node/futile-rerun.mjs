@@ -9,7 +9,9 @@
 
 // What feeds a stage, each as a fingerprint string, with the words the human reads. The human's answers reach a stage as
 // its guidance, so a new answer is a changed input.
-export const INPUT_NAMES = { task: "task text", head: "HEAD", tree: "working tree", build: "pb build", config: "config", guidance: "human guidance or answers" };
+// The environment (what git ignores: installed packages, builds) feeds it too, so a failure the environment caused, such
+// as a test runner that was not installed, is never futile once the environment changed (live, 2026-12-21).
+export const INPUT_NAMES = { task: "task text", head: "HEAD", tree: "working tree", env: "installed packages or builds", build: "pb build", config: "config", guidance: "human guidance or answers" };
 export const INPUT_PARTS = Object.keys(INPUT_NAMES);
 
 const complete = (inputs) => inputs !== null && typeof inputs === "object" && INPUT_PARTS.every((part) => typeof inputs[part] === "string" && inputs[part] !== "");

@@ -98,7 +98,7 @@ test("a start red the same way at the same HEAD as an earlier start of the stage
 });
 
 test("a check-red stop is a futile rerun while nothing that feeds the stage changed since pb raised it", () => {
-  const inputs = { task: "t", head: "h2", tree: "w", build: "b", config: "c", guidance: "g" };
+  const inputs = { task: "t", head: "h2", tree: "w", env: "e", build: "b", config: "c", guidance: "g" };
   const startedWith = { ...inputs, head: "h1" };
 
   assert.equal(futileRerun({ stopRecord: { code: CHECK_RED, inputs }, startedWith, now: inputs }).futile, true, "judged from the inputs at the stop, after pb's own mend moved HEAD");
