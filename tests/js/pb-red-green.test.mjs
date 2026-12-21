@@ -1477,6 +1477,20 @@ describe("stage finish and the report", IN_PARALLEL, () => {
     assert.match(repo.ledger().stop.why, /tests not built/);
   });
 
+  // Live, T14 Task 140 (2026-12-21): the test sent back to RED once was rewritten with a new flaw GREEN named exactly, and
+  // the build's end ran only its GREEN again, which pb refused as before, so the unit parked. Once more means its RED too.
+  test("a test whose GREEN never passed goes back to its RED at the build's end, with what GREEN said", () => {
+    const repo = finishable();
+    placeholdersDone(repo);
+    greenReady(repo, { outcomes: { "tests/a.mjs::t1": 1 }, over: { ambiguity: "the test reads a file publish deletes" } });
+    step(repo, "green", greenKey());
+
+    const first = assertPasses(pb(repo, "stage", "finish"));
+
+    assert.match(first.rebuild[0].why, /GREEN said: the test reads a file publish deletes/);
+    assert.equal(repo.ledger().tests.perTest.t1.red, undefined, "its RED is open again");
+  });
+
   test("a test the human cut, still in the test list, does not keep the stage from finishing", () => {
     const repo = finishable([row("t1"), row("t2")]);
     placeholdersDone(repo);

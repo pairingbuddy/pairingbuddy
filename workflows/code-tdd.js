@@ -3694,14 +3694,15 @@ const lightReviews = [];
 async function redThenGreen(id, state, testsPath, refactors) {
   const next = nextCycleStep({ red: { done: state.red.includes(id) }, green: { done: state.green.includes(id) }, covered: { done: state.covered.includes(id) } });
   if (next === null) return state.covered.includes(id) ? null : { done: true };
-  const red = next === 'red' ? await redStep(id, testsPath, state.scenarios) : null;
+  const red = next === 'red' ? await redStep(id, testsPath, state.scenarios, openedWhy[id] ?? null) : null;
   if (red?.skipped) return { skipped: true };
   if (red !== null && isCovered(red.relay)) return null;
-  return greenThenSentBack(id, state, testsPath, red, await greenStep(id, testsPath, reopenedWhy[id] ?? null, refactors), refactors);
+  return greenThenSentBack(id, state, testsPath, red, await greenStep(id, testsPath, red === null ? openedWhy[id] ?? null : null, refactors), refactors);
 }
 
-// What a reopened test's GREEN is told first: the failure that opened it again.
-const reopenedWhy = {};
+// What a test pb opened again tells its first step: the failure that reopened it for GREEN, or why the build's end
+// hands it back to its RED.
+const openedWhy = {};
 const reopenedText = (evidence) => `The tests already done ran again, and this one fails now. Make it pass again, and keep the others passing. ${evidence ?? ''}`;
 
 // A GREEN's outcome, and what follows a send-back to RED.
@@ -3757,7 +3758,8 @@ async function finishStage(state) {
         await greenThenSentBack(id, state, testsArtifact, null, await greenStep(id, testsArtifact, reopenedText(printed.evidence)));
       }
     } else if (Array.isArray(printed?.rebuild) && printed.rebuild.length > 0) {
-      // Tests whose records no longer held (a row moved to a new file, a commit gone): each goes back to its RED.
+      // Tests whose records no longer held, or whose cycle never closed: each goes back to its RED, told why.
+      for (const { id, why } of printed.rebuild) openedWhy[id] = why;
       await runCycles(printed.rebuild.map(({ id }) => id), await readState(), testsArtifact, false);
     } else if (Array.isArray(printed?.mend?.failing)) {
       await mendSuite(printed.mend);
@@ -3849,7 +3851,7 @@ async function recheckFirst(state) {
   if (state.recheckFirst !== true) return state;
   const { result } = await runStep(['tdd recheck']);
   const printed = okDoc(result);
-  for (const id of Array.isArray(printed?.reopened) ? printed.reopened : []) reopenedWhy[id] = reopenedText(printed.evidence);
+  for (const id of Array.isArray(printed?.reopened) ? printed.reopened : []) openedWhy[id] = reopenedText(printed.evidence);
   return readState();
 }
 
