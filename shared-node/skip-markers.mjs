@@ -9,6 +9,25 @@ import { codeLines, parseKindOf } from "./parse-check.mjs";
 export const taskOwnStart = (start, base, isAncestor, mergeTree) =>
   start === null || base === null || isAncestor(base, start) ? start : (mergeTree(start, base) ?? base);
 
+// Whether a task's own diff (git diff -U0) only resolves conflicts a base merge left: it adds no line, and every line it
+// drops is a conflict marker or lies between a dropped <<<<<<< and its >>>>>>> (one side kept, or both). Anything else
+// (a new, deleted or binary file, a mode change) is a real change.
+export function onlyResolvesConflicts(diff) {
+  let inside = false;
+  let dropped = 0;
+  for (const raw of String(diff ?? "").split("\n")) {
+    if (raw.startsWith("diff --git ")) inside = false;
+    if (raw === "" || /^(?:diff --git |index |@@ |--- a\/|\+\+\+ b\/|\\ )/.test(raw)) continue;
+    if (!raw.startsWith("-")) return false;
+    const line = raw.slice(1);
+    dropped += 1;
+    if (line.startsWith("<<<<<<< ")) inside = true;
+    else if (line.startsWith(">>>>>>> ")) inside = false;
+    else if (!inside) return false;
+  }
+  return dropped > 0;
+}
+
 // A marker at the start of a line (after indentation), so a word or a string that only names a skip is none.
 const MARKERS = [
   /^@pytest\.mark\.(?:skip|skipif|xfail)\b/,
