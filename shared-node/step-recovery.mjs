@@ -136,6 +136,12 @@ export function checkpointRoute(relay, step) {
   return { route: 'retry', refusal };
 }
 
+// pb's word on a refused try that made progress (limits.mjs stallAfter): it left fewer failing tests than any try of the
+// step before it, so the step's tries start over, in pb's count and in the stage's loop alike.
+const PROGRESSED = /^pb: progress: /m;
+export const progressLine = (state) => (state?.progressed === true ? `\npb: progress: this try left ${state.best} failing, fewer than any try before, so the step's tries start over` : '');
+export const triesAfter = (tries, refusal) => (PROGRESSED.test(refusal ?? '') ? 0 : tries + 1);
+
 // A step whose tries all ran out. A test's RED or GREEN never stops the stage: pb puts its tries away and leaves the test
 // for the build's end (pb tdd skip), which builds it once more and asks the human only then. A mend goes back to the
 // build's finish, which hands the next way its turn. Any other step stops the stage as step-failed.

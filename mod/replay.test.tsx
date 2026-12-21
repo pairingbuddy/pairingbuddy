@@ -155,7 +155,7 @@ test('with the pane open, every row in order, the step list in plain names with 
   expect(lastPane.some(text => /only watches/.test(text)), 'no "only watches" footer').toBe(false)
 })
 
-test('replaying probe-2, STATUS tells the 2nd try and the 3rd as the last before it asks, and the band says nothing of looping', HEAVY, async ($, on) => {
+test('replaying probe-2, STATUS counts the 2nd try and the 3rd with no cap, as nothing says they stall, and the band says nothing of looping', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const steps = await drawn($, rig, probe2, TESTS['probe-2'])
 
@@ -163,8 +163,8 @@ test('replaying probe-2, STATUS tells the 2nd try and the 3rd as the last before
   const second = at(steps, 121.827)
   const pane = third.lines
   expect(third.band, 'band at the 3rd RED try').toEqual(expect.arrayContaining(['● RED · zero percent keeps full price · 2/2']))
-  expect(pane, `pane STATUS row in ${JSON.stringify(pane)}`).toEqual(expect.arrayContaining(['STATUS   ● working · test 2 of 2 · try 3 of 3 · last try before it asks you']))
-  expect(second.lines, `STATUS at the 2nd try: ${JSON.stringify(second.lines)}`).toEqual(expect.arrayContaining(['STATUS   ● working · test 2 of 2 · try 2 of 3']))
+  expect(pane, `pane STATUS row in ${JSON.stringify(pane)}`).toEqual(expect.arrayContaining(['STATUS   ● working · test 2 of 2 · try 3']))
+  expect(second.lines, `STATUS at the 2nd try: ${JSON.stringify(second.lines)}`).toEqual(expect.arrayContaining(['STATUS   ● working · test 2 of 2 · try 2']))
   expect(steps.flatMap(step => [...step.lines, ...step.band]).some(line => /looping|LOOPING/.test(line)), 'neither the pane nor the band speaks of looping').toBe(false)
   expect(steps.flatMap(step => step.lines).some(line => line.includes('try 1 of')), 'a first try is never spelled out').toBe(false)
 })

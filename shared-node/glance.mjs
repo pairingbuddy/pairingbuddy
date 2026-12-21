@@ -148,12 +148,13 @@ function spentRow({ ledger, spawns, agents: recorded, earlierAgents, now, ranFor
   return (leaveOutUnknown ? parts.filter((part) => !part.endsWith(UNKNOWN)) : parts).join(" · ");
 }
 
-// A retry in plain words: nothing on a first try, "try N of 3" on a later one, and on the last allowed try a word that the
-// human may be needed soon. A try past the limit (the human let it go on) is only counted.
-function retryPart(tries) {
+// A retry in plain words: nothing on a first try, "try N" on a later one. Only tries with no progress head for a stop
+// (limits.mjs stallAfter), so pb's count of the step's refused tries (its last refusal, which the pane reads as
+// ledger.lastRefusal) adds "(progress)" when the last one made progress, and "no progress K of 3" once tries stall.
+function retryPart(tries, refusal) {
   if (tries < 2) return "";
-  if (tries > MAX_TRIES) return ` · try ${tries}`;
-  return ` · try ${tries} of ${MAX_TRIES}${tries === MAX_TRIES ? " · last try before it asks you" : ""}`;
+  if (refusal?.progressed === true) return ` · try ${tries} (progress)`;
+  return ` · try ${tries}${refusal?.count >= 2 ? ` · no progress ${refusal.count} of ${MAX_TRIES}` : ""}`;
 }
 
 function nowRow(step, tests, ledger, complete) {
@@ -161,7 +162,8 @@ function nowRow(step, tests, ledger, complete) {
   if (!step) return plainName(ledger?.stage?.name) ?? UNKNOWN;
   const position = testPosition(step, tests);
   const where = position > 0 ? ` · test ${position}${complete ? ` of ${tests.length}` : ""}` : "";
-  return `${plainName(step.role) ?? UNKNOWN} for ${step.item.replace(/[-_]/g, " ")}${where}${retryPart(step.tries)}`;
+  const refusal = ledger?.lastRefusal?.item === step.item ? ledger.lastRefusal : null;
+  return `${plainName(step.role) ?? UNKNOWN} for ${step.item.replace(/[-_]/g, " ")}${where}${retryPart(step.tries, refusal)}`;
 }
 
 function leftRow(step, tests, complete) {

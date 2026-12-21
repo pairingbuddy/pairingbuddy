@@ -46,7 +46,8 @@ function stageReturns(artifactsDir, name) {
     .sort((a, b) => a.pbKey.localeCompare(b.pbKey));
 }
 
-export const returnsAt = (artifactsDir, { name, attempt }) => stageReturns(artifactsDir, name).filter((key) => key.attempt === attempt);
+const fixReturnKeys = (artifactsDir, name) => stageReturns(artifactsDir, name).filter(({ role }) => role === "fix").map(({ pbKey }) => pbKey);
+export const returnsAt =(artifactsDir, { name, attempt }) => stageReturns(artifactsDir, name).filter((key) => key.attempt === attempt);
 
 // The return filed under this key, or null when it cannot be read or names another key.
 export function readReturn(artifactsDir, pbKey) {
@@ -487,9 +488,18 @@ function coverageGaps(current, returns) {
 // a redo, a restart after a stop) starts over: its earlier attempts' fixes are put away under rollback refs, and the code
 // they were tried on has moved. Live, 2026-12-08: five rollbacks of a first safety-net attempt, made on a suite already
 // red, left the seventh attempt one try, and its real findings were left as is.
-export const rolledBackCount = (ledger, stage) => (ledger.fixes?.rollbacks ?? [])
-  .filter((r) => r.kind !== "lint" && parseKey(r.key).stage === stage)
-  .filter((r) => ledger.stage?.name !== stage || parseKey(r.key).attempt === ledger.stage.attempt).length;
+// With sinceKept, only the rollbacks since the last kept fix count: a kept fix closed its group's findings, which is
+// progress, so the undos before it no longer count toward the cap (shared-node/limits.mjs stallAfter). artifactsDir: where
+// an artifact-mode fix, which has no checkpoint, shows as kept by its return; undoing: the fix being rolled back now.
+export function rolledBackCount(ledger, stage, { sinceKept = false, artifactsDir = null, undoing = null } = {}) {
+  const ofAttempt = (key) => parseKey(key).stage === stage && (ledger.stage?.name !== stage || parseKey(key).attempt === ledger.stage.attempt);
+  const rollbacks = (ledger.fixes?.rollbacks ?? []).filter((r) => r.kind !== "lint" && ofAttempt(r.key));
+  if (!sinceKept) return rollbacks.length;
+  const undone = new Set([...(ledger.fixes?.rollbacks ?? []).map(({ key }) => key), undoing]);
+  const kept = [...(ledger.checkpoints ?? []).filter(({ step }) => step === "fix").map(({ key }) => key), ...(artifactsDir === null ? [] : fixReturnKeys(artifactsDir, stage))];
+  const lastKept = Math.max(0, ...kept.filter((key) => ofAttempt(key) && !undone.has(key)).map((key) => parseKey(key).round));
+  return rollbacks.filter((r) => parseKey(r.key).round > lastKept).length;
+}
 
 export function fixesOf(ledger, artifactsDir, lensMap = LENS_MAP) {
   const { name } = ledger.stage;
@@ -497,7 +507,7 @@ export function fixesOf(ledger, artifactsDir, lensMap = LENS_MAP) {
   // rolled back; the rollback cap counts only the rolled-back ones.
   const keys = [...(ledger.checkpoints ?? []).filter(({ step, stage }) => step === "fix" && stage === name).map(({ key }) => key),
     ...(ledger.fixes?.rollbacks ?? []).map(({ key }) => key).filter((key) => parseKey(key).stage === name),
-    ...stageReturns(artifactsDir, name).filter(({ role }) => role === "fix").map(({ pbKey }) => pbKey)];
+    ...fixReturnKeys(artifactsDir, name)];
   const notes = join(dirname(artifactsDir), "notes", `${name}.md`);
   return { attempts: new Set(keys).size, rolledBack: rolledBackCount(ledger, name), maxAttempts: lensMap.maxAttempts, lessons: existsSync(notes) ? parseFixNotes(readFileSync(notes, "utf8")) : [] };
 }

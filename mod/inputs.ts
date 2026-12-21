@@ -33,6 +33,8 @@ const HUMAN_WAIT = '.pairingbuddy/run/human-wait.json'
 const UNIT_STALL = `.pairingbuddy/run/${UNIT_STALL_FILE}`
 // A pb verb that failed with a bug in pb (shared-node/crash.mjs).
 const CRASH = '.pairingbuddy/run/task/crash.json'
+// The stage's newest refused try, with pb's count of the step's tries that made no progress (shared-node/limits.mjs).
+const LAST_REFUSAL = '.pairingbuddy/run/task/last-refusal.json'
 // The project's shim for pb (shared-node/verbs.mjs SHIM), which the take-over line names.
 const SHIM = '.pairingbuddy/bin/pb'
 
@@ -65,6 +67,8 @@ export type Ledger = {
   pausedAt?: number
   // The config changes the session proposed that wait on the human's line (pendingProposals); set by the mod, never by pb.
   configWaits?: { n?: number; change: string; apply: string | null; refuse: string | null }[]
+  // pb's count of the current step's refused tries (cli/pb.mjs noteRefusal), which NOW reads; set by the mod, never by pb.
+  lastRefusal?: { item?: string | null; count?: number; progressed?: boolean }
 } | undefined
 
 export type Call = { agentId?: unknown; at?: string; input: Record<string, unknown> }
@@ -363,7 +367,7 @@ async function readGateOff($: EngineInterface): Promise<unknown> {
 // Claude Code's permission prompt, while it stands, reads as the question waiting on the human (withPermissionAsk), so STATUS,
 // the band and the alert treat it as any NEEDS YOU.
 async function readInputsAndTests($: EngineInterface, spawns: Spawn[]): Promise<Inputs> {
-  const [read, legacyFile, now, gateOff, ledgerWrittenMs, shim, proposalsFile, refusal, crash, unitStall, self, pbChanged] = await Promise.all([readJson($, LEDGER) as Promise<Ledger>, readJson($, TESTS), readClock($), readGateOff($), writtenMs($, LEDGER), exists($, SHIM), readJson($, PROPOSALS), readJson($, HUMAN_WAIT), readJson($, CRASH), readJson($, UNIT_STALL), readSelf($), readJson($, PB_CHANGED)])
+  const [read, legacyFile, now, gateOff, ledgerWrittenMs, shim, proposalsFile, refusal, crash, unitStall, self, pbChanged, lastRefusal] = await Promise.all([readJson($, LEDGER) as Promise<Ledger>, readJson($, TESTS), readClock($), readGateOff($), writtenMs($, LEDGER), exists($, SHIM), readJson($, PROPOSALS), readJson($, HUMAN_WAIT), readJson($, CRASH), readJson($, UNIT_STALL), readSelf($), readJson($, PB_CHANGED), readJson($, LAST_REFUSAL)])
   // The unit record is read only for a kept stall, which stands while the unit is where it stopped.
   const unitFile = unitStall === undefined ? undefined : await readJson($, UNIT)
   const last = spawns.at(-1)
@@ -372,10 +376,16 @@ async function readInputsAndTests($: EngineInterface, spawns: Spawn[]): Promise<
   const quietSeen = { now, ledgerWrittenMs, spawnAt: last?.startedAt, spawnRunning: spawns.some(spawn => !spawn.finished), shim, stageRanHere, self }
   // ownerProbe: what this machine says of the owner's recorded process, asked only when the gone rule would claim it gone.
   const seen = { ...quietSeen, ownerProbe: await probeOwner($, ownerProbePid(read, quietSeen)) }
-  const ledger = withConfigWaits(pausedAtLastWrite(withBuildDrift(withGateOff(withStranded(withHumanWait(withStall(withCrash(withPermissionAsk(read), crash), { unitStall, unitFile }) as Ledger, { refusal }), seen), gateOff), pbChanged) as Ledger, ledgerWrittenMs), proposalsFile)
+  const ledger = withLastRefusal(withConfigWaits(pausedAtLastWrite(withBuildDrift(withGateOff(withStranded(withHumanWait(withStall(withCrash(withPermissionAsk(read), crash), { unitStall, unitFile }) as Ledger, { refusal }), seen), gateOff), pbChanged) as Ledger, ledgerWrittenMs), proposalsFile), lastRefusal)
   const testsFile = (await readStandingReturn($, ledger, isStandingTests)) ?? legacyFile
   const standing = standingUnitStall(unitStall, unitFile) as UnitStall | undefined
   return { ...inputsOf({ ledger, testsFile, now, spawns }), ...(standing ? { unitStall: standing } : {}) }
+}
+
+// A run's ledger with its stage's newest refused try, when that is of the stage attempt running now.
+function withLastRefusal(ledger: Ledger, file: unknown): Ledger {
+  const last = file as { stage?: string; attempt?: number } | undefined
+  return ledger && typeof last?.stage === 'string' && last.stage === ledger.stage?.name && last.attempt === ledger.stage?.attempt ?{ ...ledger, lastRefusal: last as NonNullable<Ledger>['lastRefusal'] } : ledger
 }
 
 // A run's ledger with the config changes still waiting on the human's line, which STATUS names while the run goes on.

@@ -367,7 +367,7 @@ function autoRun(base, contract, ledger, root, pluginRoot) {
     return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${hold.kind === "tries-spent" ? "no try is left" : what}. ${RECOMMEND_FIRST} ${spentStep(stage)}` };
   }
   if (decided.do === "retry") {
-    return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${what}. Run ${pbCommand("stage fail")} to clear it, and the stage runs try ${clears + 2} of ${STAGE_TRIES}, then run ${pbCommand("status --action")} and do what it says.` };
+    return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${what}. Run ${pbCommand("stage fail")} to clear it, and the stage runs again (${clears + 1} of its ${STAGE_TRIES} runs with no progress spent), then run ${pbCommand("status --action")} and do what it says.` };
   }
   if (decided.do === "park") return { ...base, humanHolds: false, nothingCanGoOn: false, action: `${RECOMMEND_FIRST} ${parked.action}` };
   return { ...base, humanHolds: true, nothingCanGoOn: true, action: waitAction(root, decided.why) };

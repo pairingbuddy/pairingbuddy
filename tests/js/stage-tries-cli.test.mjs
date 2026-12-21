@@ -116,7 +116,7 @@ test("a stop on the last try is never cleared for a rerun under auto; one with a
   assert.match(lastSaid.action, /unit park/);
 
   const earlier = makeRepo({ stage: active(1), stages: [...STAGES, active(1)], stop: STEP_FAILED });
-  assert.match(status(earlier).action, new RegExp(`stage fail.*try 2 of ${STAGE_TRIES}`));
+  assert.match(status(earlier).action, new RegExp(`stage fail.*runs again \\(1 of its ${STAGE_TRIES} runs with no progress spent\\)`));
 });
 
 test("pb stage fail counts a failed run with no stop too, so a stage failed by hand over and over still meets the cap", () => {
@@ -131,6 +131,23 @@ test("pb stage fail counts a failed run with no stop too, so a stage failed by h
 
   assert.deepEqual(readLedger(repo.ledgerPath).stopsCleared, { "code-tdd": STAGE_TRIES });
   assert.doesNotMatch(status(repo).action, /Start the workflow/);
+});
+
+// A cap stops loops, not work (shared-node/limits.mjs): a failed run whose red suite fails fewer tests than any before it
+// starts the count over; runs stuck at the same count spend it as before.
+test("pb stage fail counts only failed runs that made no progress: failures going 4 to 0 never spend the tries", () => {
+  const failRuns = (counts) => {
+    const repo = makeRepo();
+    counts.forEach((failing, i) => {
+      const ledger = readLedger(repo.ledgerPath);
+      const full = { stage: "code-tdd", attempt: i + 1, runs: [{ runner: "node", exitCode: 1, failures: Array.from({ length: failing }, (_, n) => `t${n}`) }] };
+      writeLedger(repo.ledgerPath, { ...ledger, stage: active(i + 1), stages: [...ledger.stages, active(i + 1)], tests: { full } });
+      assert.equal(pb(repo, "stage", "fail").code, 0);
+    });
+    return readLedger(repo.ledgerPath).stopsCleared["code-tdd"];
+  };
+  assert.ok(failRuns([4, 3, 2, 1]) < STAGE_TRIES);
+  assert.equal(failRuns([2, 2, 2]), STAGE_TRIES);
 });
 
 test("the gate refuses to start a stage past its tries", () =>
