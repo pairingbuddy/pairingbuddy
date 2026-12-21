@@ -120,6 +120,7 @@ import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeI
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
+import { baseStep, baseStepWords, isBranchWork, planBaseOf, withBasePr } from "../shared-node/plan-base.mjs";
 import { checkRedText, mendChoice, redCause, redChecks, redSignature, sameRedStart, withGreenChecks } from "../shared-node/check-red.mjs";
 import { readStageInputs } from "../shared-node/stage-inputs.mjs";
 
@@ -160,6 +161,7 @@ export const USAGE = {
   "human task": "pb human task done <task number or title> [--plan <plan.md>] | pb human task skip <task number or title> ['<reason>'] [--plan <plan.md>]",
   "human allow-folder": "pb human allow-folder add <folder> | remove <folder> | list",
   "human take-base": "pb human take-base",
+  "human base": "pb human base create|update|land [--plan <plan.md>]",
   test: "pb test [--full | --baseline]",
   checkpoint: `pb checkpoint --step ${checkpointVerbSteps().join("|")} --from <key>`,
   "plan next": "pb plan next [<plan id> | <plan.md>] [--dry-run]",
@@ -212,6 +214,7 @@ export const EFFECTS = {
   "human abandon": "Leaves the unit: everything under .pairingbuddy/run/ goes (the unit's record and its open run). Commits, the branch and the working tree are not touched.",
   "human cut-test": "Takes the named tests off the code run's list, evidence and all; each cut keeps its reason and evidence and becomes a final check a person still runs, listed in the report.",
   "human take-base": "Merges the open unit's moved base in now; a merge rewrites no recorded commit. Conflicts stay marked and recorded for the Mend. Refused while a stage runs or on a dirty tree.",
+  "human base": "Your approval for the plan's base branch (its Base branch: line): create pushes it from the trunk; update merges the trunk into it in a temporary worktree and pushes the merge, refused with nothing pushed on a conflict; land opens its pull request into the trunk and writes the plan's Base PR: line. Never a force push; your tree and branch are not touched.",
   "human adopt": "Makes this session the open run's owner; nothing else changes. --force takes it from an owner seen recently.",
   "human pause": "The running stage finishes, then no new stage starts until pb human resume. Nothing is cleared or undone: the run stays as it is.",
 };
@@ -1503,7 +1506,7 @@ function readPlan(plan) {
 function readPlanContext(plan) {
   const { root, ref, planId, text } = readPlan(plan);
   const { units, problems } = parsePlan(text);
-  return { root, units, problems, context: { plan: ref, planId, openUnit: readOpenUnit(root), parked: parkedUnitNames(root), blocked: blockedUnitNames(root) } };
+  return { root, units, problems, context: { plan: ref, planId, planBase: planBaseOf(text), openUnit: readOpenUnit(root), parked: parkedUnitNames(root), blocked: blockedUnitNames(root) } };
 }
 
 // Refuses, writing nothing, when the plan has format problems.
@@ -5090,9 +5093,16 @@ function readUnitJson(root, consequence, outcome) {
 
 const readOpenUnit = (root) => readUnitJson(root, "the plan cannot be read", "Nothing was written");
 
+// An older plan's [HUMAN] task that asks for git branch work never waits on the human for it: pb does that work once the
+// plan names its base, and the human only approves each push. What only a person can do stays theirs.
+function branchWorkNote(root, plan, title) {
+  const skip = humanCommand(root, `task skip ${shellWord(TASK_NUMBER.exec(title)?.[1] ?? title)} ${shellWord("pb does the branch work")} --plan ${shellWord(plan)}`);
+  return `\nGit branch work is pb's, not the human's. Write the line Base branch: <name> under the plan's title, and pb creates that branch from the trunk, merges the trunk into it and opens its pull request into the trunk, each once the human approves by typing its line, the first being ${humanCommand(root, `base create --plan ${shellWord(plan)}`)}. Units then open their pull requests into it. If the task also holds a step only a person can do (an outside system, access, a check), the human does that part; then the human types ${skip}`;
+}
+
 function planStopMessage(root, plan, { reason, unit, tasks, title, body, humanLeft }) {
   const acceptCommand = humanCommand(root, `accept --legacy ${shellWord(unit)} --plan ${shellWord(plan)}`);
-  if (reason === "human") return `unit "${unit}"'s next task "${title}" is a human task: only a person does it and ticks its box. Nothing was written. Its steps:\n${body}`;
+  if (reason === "human") return `unit "${unit}"'s next task "${title}" is a human task: only a person does it and ticks its box. Nothing was written. Its steps:\n${body}${isBranchWork(title, body) ? branchWorkNote(root, plan, title) : ""}`;
   if (reason === "legacy") return `unit "${unit}" is fully checked with no PR: line. Nothing was written: ask the human to type ${acceptCommand}`;
   if (reason === "hand-ticked") {
     const doneCommands = tasks.map((title) => humanCommand(root, `task done ${shellWord(TASK_NUMBER.exec(title)?.[1] ?? title)} --plan ${shellWord(plan)}`)).join(", then ");
@@ -5157,6 +5167,8 @@ function planNext(args) {
     // Finish before starting: with no unit open, the plan's next task opens a new unit, which the cap may hold.
     assertUnderCap(root);
     let open = openRunOf(root);
+    // Between units, a plan base waits for the human's approval of what it needs: created, the trunk taken in, or landed.
+    if (open === null && context.openUnit === null) assertPlanBase(root, plan);
     // A publish run nothing runs in holds no task: the unit waits there, and gives way when it needs one.
     const idlePublish = open?.kind === "publish" && branchHoldingRun(root) === null;
     // Conflicts a base merge left marked get the unit's next task, before anything else the unit has to do.
@@ -6465,6 +6477,90 @@ async function humanTakeBase(args) {
   return { ...done, merged: target, next };
 }
 
+// The plan's base branch (shared-node/plan-base.mjs): where the remote has it, against the trunk, and the step it needs
+// before the plan goes on; null when the plan names no base. The trunk is where pull requests go without a plan base.
+function planBaseState(root, planPath) {
+  const { units, context } = readPlanContext(planPath);
+  const base = context.planBase;
+  if (base === null) return null;
+  const gitConfig = loadGitConfigOrRefuse(root);
+  const { remote } = gitConfig;
+  const trunk = baseBranch(gitConfig, defaultBranchOf(root, remote));
+  if (trunk === null) throw new Refusal(unknownBaseMessage(root, remote));
+  if (trunk === base.branch) throw new Refusal(`the plan's Base branch: line names ${trunk}, the trunk itself. Nothing was touched: name the feature branch the plan builds on, or remove the line`);
+  runGit(root, ["fetch", "-q", remote], { context: "nothing was touched" });
+  const tip = tryGit(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/${base.branch}`]) || null;
+  const trunkRef = `refs/remotes/${remote}/${trunk}`;
+  const count = (range) => Number(tryGit(root, ["rev-list", "--count", range]) ?? 0);
+  const codeLeft = units.flatMap((u) => u.tasks).filter((t) => !t.human && !t.checked && !t.skipped).length;
+  const facts = { codeLeft, onRemote: tip !== null, behind: tip !== null && count(`${tip}..${trunkRef}`) > 0, ahead: tip !== null && count(`${trunkRef}..${tip}`) > 0, landed: base.pr !== null };
+  return { branch: base.branch, trunk, remote, trunkRef, tip, step: baseStep(facts) };
+}
+
+// Waits for the human's approval of the base's next step: a refusal naming the line they type, or nothing when none is due.
+function assertPlanBase(root, planPath) {
+  const state = planBaseState(root, planPath);
+  if (state?.step == null) return;
+  const why = { create: `The plan builds on ${state.branch}, which ${state.remote} does not have yet`, update: `${state.trunk} has commits ${state.branch} lacks`, land: "Every code task of the plan is done" }[state.step];
+  throw new Refusal(`${why}: ${baseStepWords(state.step, state)} once the human approves. Nothing was pushed. The human types:\n${humanCommand(root, `base ${state.step} --plan ${shellWord(planPath)}`)}`);
+}
+
+// pb human base create|update|land [--plan <plan.md>]: the human approves the step the plan's base needs now, and pb does
+// the git work. The human's tree and branch are never touched, and nothing is force-pushed.
+function humanBase(args) {
+  const [step, ...rest] = args;
+  const named = rest.length === 0 ? null : rest[0] === "--plan" && rest.length === 2 && !rest[1].startsWith("-") ? rest[1] : undefined;
+  if (!["create", "update", "land"].includes(step) || named === undefined) throw usageError("human base");
+  const root = toplevel();
+  const plan = chosenPlan(named, `human base ${step} --plan`);
+  const state = planBaseState(root, plan);
+  if (state === null) throw new Refusal(`the plan ${plan} names no base branch: write the line Base branch: <name> under its title first. Nothing was touched`);
+  if (state.step !== step) throw new Refusal(`the plan's base ${state.branch} needs ${state.step === null ? "nothing now" : `pb human base ${state.step}`}, not ${step}. Nothing was touched`);
+  const problem = branchProblemOf(root, state.branch);
+  if (problem !== null) throw new Refusal(`${problem}. Nothing was touched`);
+  if (step === "create") runGit(root, ["push", "-q", state.remote, `${state.trunkRef}:refs/heads/${state.branch}`], { context: "nothing was pushed" });
+  if (step === "update") pushTrunkMerge(root, state);
+  const pr = step === "land" ? openLandingPr(root, state, plan) : undefined;
+  return { ok: true, step, branch: state.branch, ...(pr && { pr }), next: `Done: ${baseStepWords(step, state)}. Run ${pbCommand("status --action")} to go on.` };
+}
+
+// Merges the trunk into the base in a worktree of its own and pushes the merge, a fast-forward. A conflict pushes nothing.
+function pushTrunkMerge(root, { branch, remote, trunk, trunkRef, tip }) {
+  ensureRunRoot(root);
+  const dir = join(root, ".pairingbuddy", "run", `base-merge.${process.pid}`);
+  try {
+    runGit(root, ["worktree", "add", "-q", "--detach", dir, tip], { context: "nothing was pushed" });
+    if (tryGit(dir, ["merge", "-q", "--no-edit", "-m", `Merge ${trunk} into ${branch}`, trunkRef]) === null) {
+      const files = (tryGit(dir, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n").filter(Boolean);
+      throw new Refusal(`merging ${trunk} into ${branch} conflicts in ${files.join(", ") || "some files"}, so nothing was pushed. The plan goes on without it: each unit takes its moved base in as it always does`);
+    }
+    rebuildBaseMerge(root, dir);
+    runGit(dir, ["push", "-q", remote, `HEAD:refs/heads/${branch}`], { context: "nothing was pushed" });
+  } finally {
+    tryGit(root, ["worktree", "remove", "--force", dir]);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// The plan base's own take-in rebuilds what git merged as text, as a unit's does (rebuildAfterTakeIn): the generated files
+// in one commit of their own on the merge. A generator that fails pushes nothing.
+function rebuildBaseMerge(root, dir) {
+  const { staged, failed } = rebuildGenerated(dir, declaredGenerators(root));
+  if (failed.length > 0) throw new Refusal(`the generated files could not be rebuilt after merging the trunk in (${failed.map(failedLine).join("; ")}), so nothing was pushed`);
+  if (staged.length > 0) runGit(dir, ["commit", "-q", "-m", REBUILD_SUBJECT, "--", ...staged], { context: "nothing was pushed" });
+}
+
+// Opens the base's pull request into the trunk and writes the plan's Base PR: line under its Base branch: line.
+function openLandingPr(root, { branch, trunk }, plan) {
+  const { realPlan, text } = readPlan(plan);
+  const title = /^#\s+(.+)$/m.exec(text)?.[1].trim() ?? `Land ${branch}`;
+  ensureRunRoot(root);
+  const body = `Lands ${branch}, the base branch of the plan ${plan}, into ${trunk}.\n`;
+  const url = withBodySnapshot(root, body, (bodyFile) => run(root, "gh", ["pr", "create", "--title", title, "--body-file", bodyFile, "--base", trunk, "--head", branch], { context: "no pull request was opened" })).split("\n").pop();
+  replaceFile(realPlan, withBasePr(readFileSync(realPlan, "utf8"), url));
+  return url;
+}
+
 // The task's baseline run again at the new HEAD after a take-in, as pb test --baseline records it; null when intake has
 // not recorded one yet (it then runs on the new base by itself).
 async function baselineAgain(root) {
@@ -6783,7 +6879,7 @@ function statusInputsOf(root, unit, gitConfig) {
   // A parent parked while it waits for its approval has no pull request: its local branch is the base, and it is open.
   if (unit.stackedOn.local === true) return { ...inputs, baseTip: tryGit(root, ["rev-parse", "--verify", `refs/heads/${unit.base}`]), dependencyState: "OPEN" };
   const dependencyState = prViewOf(root, unit.stackedOn, "so the dependency PR could not be checked").state;
-  const unstackedBase = baseBranch(gitConfig, defaultBranchOf(root, remote));
+  const unstackedBase = unit.planBase ?? baseBranch(gitConfig, defaultBranchOf(root, remote));
   if (unstackedBase === null) throw new Refusal("the base branch cannot be told, so the unit cannot move off its dependency. Nothing was touched");
   const unstackedTip = tipOf(unstackedBase);
   if (unstackedTip === null) throw new Refusal(`${unstackedBase} is gone from the remote, so the unit cannot move off its dependency. Nothing was touched`);
@@ -6848,6 +6944,8 @@ function unitOpen(args) {
   if (dirty.length > 0) throw new Refusal(`the tree is dirty, so the unit cannot open. Commit or remove these, nothing was touched: ${dirty.join(", ")}`);
   const planned = plan === null ? null : steppedPlan(plan);
   if (planned && !planned.next) throw new Refusal(`the plan ${plan} has no task left, nothing was touched`);
+  if (planned) assertPlanBase(root, plan);
+  const planBase = planned?.context.planBase?.branch;
   const gitConfig = loadGitConfigOrRefuse(root);
   const branch = chosen ?? renderBranchOrRefuse(gitConfig.branch_template, { type, slug });
   assertUsableBranch(root, gitConfig, branch);
@@ -6856,7 +6954,7 @@ function unitOpen(args) {
   if (branchExists(root, branch) && !adopting) throw new Refusal(`branch ${branch} already exists; choose another name`);
   const configHash = validatedConfigHash(root);
   const gitConfigHash = fileHash(gitConfigPath(root));
-  const base = baseBranch(gitConfig, defaultBranchOf(root, gitConfig.remote));
+  const base = planBase ?? baseBranch(gitConfig, defaultBranchOf(root, gitConfig.remote));
   if (base === null) throw new Refusal(unknownBaseMessage(root, gitConfig.remote));
   const git = (...a) => runGit(root, a);
   git("fetch", gitConfig.remote);
@@ -6869,6 +6967,7 @@ function unitOpen(args) {
   ensureRunRoot(root);
   const unit = { ...newUnit({ branch, base: parent, baseSha, configHash, gitConfigHash }), type };
   if (stackOn) unit.stackedOn = withoutDepth(stackOn);
+  if (planBase) unit.planBase = planBase;
   if (planned) Object.assign(unit, { unit: planned.next.unit, plan: planned.context.plan, ...planIdField(planned.context), tracer: planned.next.tracer });
   writeJsonAtomic(unitPathOf(root), unit, { exclusive: true });
   try {
@@ -7872,7 +7971,7 @@ export const VERBS = {
   rollback,
   snapshot,
   "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
-  "run open": runOpen, "run retask": runRetask, "run end": runEnd, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, test: runTests, checkpoint,
+  "run open": runOpen, "run retask": runRetask, "run end": runEnd, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, "human base": humanBase, test: runTests, checkpoint,
   "plan next": planNext, "plan new": planNew, "plan list": planList, "plan slices": planSlices, "plan draft": planDraft,"question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
 

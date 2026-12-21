@@ -191,8 +191,8 @@ const reasonsOf = (checks, facts) => checks.map((check) => check(facts)).filter(
 export const evidenceRefusals = (facts) => reasonsOf(EVIDENCE_CHECKS, facts);
 
 // The target branch: a stacked unit targets its own base (the branch it is stacked on), since pr.base_branch
-// would skip the PR below it; otherwise the configured pr.base_branch, else where the unit started.
-export const targetBranch = (gitConfig, unit) => (unit.stackedOn || unit.fixOf ? unit.base : (gitConfig.pr?.base_branch ?? unit.base));
+// would skip the PR below it; otherwise its plan's base branch, else the configured pr.base_branch, else where the unit started.
+export const targetBranch = (gitConfig, unit) => (unit.stackedOn || unit.fixOf ? unit.base : (unit.planBase ?? gitConfig.pr?.base_branch ?? unit.base));
 
 // A unit branch the argv can carry: not a flag, and neither a forced (+) nor a split (:) refspec. git's own
 // check-ref-format is the CLI's second half of this.

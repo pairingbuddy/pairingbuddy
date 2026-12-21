@@ -345,6 +345,8 @@ JS_TEST_FILES = [
     "tests/js/base-first-cli.test.mjs",
     "tests/js/human-take-base.test.mjs",
     "tests/js/human-take-base-cli.test.mjs",
+    "tests/js/plan-base.test.mjs",
+    "tests/js/plan-base-cli.test.mjs",
     "tests/js/mend-run.test.mjs",
     "tests/js/mend-run-cli.test.mjs",
     "tests/js/mend-task-cli.test.mjs",

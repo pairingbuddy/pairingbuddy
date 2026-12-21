@@ -1,0 +1,115 @@
+// A plan's base branch through the real CLI, with a local bare repo as origin. Git branch work is pb's, never a [HUMAN]
+// task (live: a plan asked the human to create a feature branch, push it and point the PR base at it). The plan names
+// its base with one line; pb plan next and pb unit open wait for the human to type pb human base <step>, which creates
+// the branch, merges main into it, or opens its landing pull request. The rules are tested in plan-base.test.mjs.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "./pb-in-process.mjs";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { env, makeRepo, pb, pbWithEnv, pushFromSecondClone, writePlan } from "./cli-repo-fixture.mjs";
+import { FAKE_PR_URL, flagValues, installGhShim } from "./gh-shim-fixture.mjs";
+
+const PLAN_PATH = "docs/plan.md";
+const outputOf = (result) => result.stderr + result.stdout;
+const git = (cwd, ...args) => execFileSync("git", args, { cwd, env: env(), encoding: "utf8" }).trim();
+const remoteTip = (repo, branch) => {
+  try {
+    return git(repo.remoteDir, "rev-parse", "--verify", `refs/heads/${branch}`);
+  } catch {
+    return null;
+  }
+};
+const planText = ({ base = "Base branch: feature/widgets", done = false, human = null } = {}) => [
+  "# Plan: Widgets", "", base, "", "## Tasks", "",
+  "### TB1: Add widget", "",
+  ...(done ? ["PR: https://github.com/example/repo/pull/3", ""] : []),
+  ...(human ? [`- [ ] **Task 1: [HUMAN] ${human.title}**`, "", `  ${human.body}`, ""] : []),
+  `- [${done ? "x" : " "}] **Task 2: Add widget**`, "", "  Build the widget.", "", "  Type: config_change", "",
+].join("\n");
+
+function repoWith(plan) {
+  const repo = makeRepo({ openTask: false, remote: true });
+  writePlan(repo, plan);
+  return repo;
+}
+
+test("a plan whose base branch is not on the remote waits for the human to approve pb creating it", () => {
+  const repo = repoWith(planText());
+
+  const next = pb(repo, "plan", "next", PLAN_PATH);
+  const open = pb(repo, "unit", "open", "--type", "chore", "--slug", "widget", "--plan", PLAN_PATH);
+
+  assert.notEqual(next.code, 0);
+  assert.match(outputOf(next), /pb creates feature\/widgets from main and pushes it to origin/);
+  assert.match(outputOf(next), /human base create --plan/);
+  assert.notEqual(open.code, 0);
+  assert.match(outputOf(open), /human base create --plan/);
+  assert.equal(remoteTip(repo, "feature/widgets"), null, "nothing was pushed before the human approved");
+});
+
+test("pb human base create pushes the base from main, and the plan's unit opens on it", () => {
+  const repo = repoWith(planText());
+
+  const created = pb(repo, "human", "base", "create", "--plan", PLAN_PATH);
+  const open = pb(repo, "unit", "open", "--type", "chore", "--slug", "widget", "--plan", PLAN_PATH);
+
+  assert.equal(created.code, 0, outputOf(created));
+  assert.equal(remoteTip(repo, "feature/widgets"), remoteTip(repo, "main"));
+  assert.equal(open.code, 0, outputOf(open));
+  const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
+  assert.equal(unit.base, "feature/widgets");
+  assert.equal(unit.planBase, "feature/widgets");
+});
+
+test("when main moves on, the plan waits for the human to approve pb merging main into the base, and goes on after", () => {
+  const repo = repoWith(planText());
+  assert.equal(pb(repo, "human", "base", "create", "--plan", PLAN_PATH).code, 0);
+  const newMain = pushFromSecondClone(repo, "newer.txt");
+
+  const waits = pb(repo, "plan", "next", PLAN_PATH);
+  const updated = pb(repo, "human", "base", "update", "--plan", PLAN_PATH);
+  const next = pb(repo, "plan", "next", PLAN_PATH);
+
+  assert.notEqual(waits.code, 0);
+  assert.match(outputOf(waits), /pb merges main into feature\/widgets and pushes it to origin/);
+  assert.match(outputOf(waits), /human base update --plan/);
+  assert.equal(updated.code, 0, outputOf(updated));
+  const tip = remoteTip(repo, "feature/widgets");
+  assert.equal(git(repo.remoteDir, "merge-base", "--is-ancestor", newMain, tip), "", "main's new tip is in the base");
+  assert.equal(next.code, 0, outputOf(next));
+  assert.equal(JSON.parse(next.stdout).next.title, "Task 2: Add widget");
+});
+
+test("once the plan's code is done, pb human base land opens the base's pull request into main and records it", () => {
+  const repo = repoWith(planText({ done: true }));
+  git(repo.dir, "push", "-q", "origin", "main:refs/heads/feature/widgets");
+  const clone = join(repo.dir, "..", `${repo.dir.split("/").pop()}-other`);
+  execFileSync("git", ["clone", "-q", "-b", "feature/widgets", repo.remoteDir, clone], { env: env() });
+  git(clone, "-c", "user.name=Other", "-c", "user.email=o@example.com", "commit", "-q", "--allow-empty", "-m", "widget");
+  git(clone, "push", "-q", "origin", "feature/widgets");
+  const shim = installGhShim();
+
+  const waits = pbWithEnv(repo, shim.env(), "plan", "next", PLAN_PATH);
+  const landed = pbWithEnv(repo, shim.env(), "human", "base", "land", "--plan", PLAN_PATH);
+  const after = pbWithEnv(repo, shim.env(), "plan", "next", PLAN_PATH);
+
+  assert.match(outputOf(waits), /human base land --plan/);
+  assert.equal(landed.code, 0, outputOf(landed));
+  const [create] = shim.prCreates();
+  assert.deepEqual(flagValues(create.argv, "--base"), ["main"]);
+  assert.deepEqual(flagValues(create.argv, "--head"), ["feature/widgets"]);
+  assert.match(readFileSync(join(repo.dir, PLAN_PATH), "utf8"), new RegExp(`Base branch: feature/widgets\nBase PR: ${FAKE_PR_URL}`));
+  assert.doesNotMatch(outputOf(after), /human base land/, "the landing PR is opened once");
+});
+
+test("an older plan's [HUMAN] task to create and push a branch does not block: the stop says pb does it and how", () => {
+  const repo = repoWith(planText({ base: "", human: { title: "Create the feature branch", body: "Create feature/widgets from main, push it and point the PR base at it." } }));
+
+  const next = pb(repo, "plan", "next", PLAN_PATH);
+
+  assert.match(outputOf(next), /Base branch: <name>/);
+  assert.match(outputOf(next), /human base create --plan/);
+  assert.match(outputOf(next), /human task skip 1/);
+});

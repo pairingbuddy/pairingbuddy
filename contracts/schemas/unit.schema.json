@@ -12,6 +12,7 @@
     "branch": { "type": "string" },
     "type": { "description": "The branch type pb unit open was given (feat, fix, chore, refactor, spike): the guess of the task type before intake, which pb run open checks the runners against. May be absent (units opened before it).", "type": "string" },
     "base": { "type": "string" },
+    "planBase": { "description": "The plan's base branch (its Base branch: line), set by pb unit open: the unit's pull request goes into it, and a stacked unit moves onto it when its dependency merges. May be absent (a plan with no base branch, or no plan).", "type": "string" },
     "baseSha": { "type": "string" },
     "configHash": { "type": "string" },
     "gitConfigHash": { "type": "string" },
