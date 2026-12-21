@@ -67,17 +67,14 @@ function withHint(text: string, hints: string[], width: number) {
 const TESTS_HINTS = [' · /pb-task shows all', ' · /pb-task']
 const GAP = '  '
 
-// The TESTS row's first line once the total is known: one sentence that adds up to the total while the build runs, then how
-// many pass (shared-node/test-words.mjs, the one wording the task page and the report read too).
-const countLine = (count: NonNullable<NonNullable<View['progress']>['count']>) => countSentence(count)
-
 // One TESTS row, a line per test: the folded counts first, then each test by its mark, the current one with its cycle marker and
 // step age, then "+n more" ("+n more so far" while the total is unknown). The current test's name gives way first, so its marker and age always fit the width.
 // short, for a short pane: the counts and the current test only.
 function testsParts({ progress, test }: Pick<View, 'progress' | 'test'>, width: number, short = false): Part[][] {
   const folded = foldedSentence({ done: progress?.folded ?? 0, covered: progress?.coveredFolded ?? 0 })
-  // Once the total is known its count leads, always on the first line, and stands for the folded tests too.
-  const head = progress?.count ? [countLine(progress.count)] : folded ? [folded] : []
+  // Once the total is known its count leads, always on the first line, and stands for the folded tests too: how many pass of
+  // the total, in the one wording the task page and the report read too (shared-node/test-words.mjs).
+  const head = progress?.count ? [countSentence(progress.count)] : folded ? [folded] : []
   const lines: Part[][] = head.map(text => [{ text }])
   const entries = progress?.entries ?? []
   const currentLine = (name: string): Part[] => {

@@ -47,7 +47,7 @@ test('pb-task writes the task page with each scenario and test case and its stat
   expect(path, 'under the reports folder, named for the task').toMatch(new RegExp(`^${ROOT}/${REPORTS_DIR}/\\d{4}-\\d{2}-\\d{2}-\\d{6}-task\\.html$`))
   expect(text, 'the scenario').toContain('<h3>An order sums its lines</h3>')
   expect(text, 'what is worked on now leads').toMatch(/<strong>Now<\/strong> <span class="pill is-running">● GREEN<\/span> <a href="#now">Two lines of 10 and 5 total 15<\/a>/)
-  expect(text, 'a test that passed before any code').toContain('<span class="pill is-done">✓ already passed</span>')
+  expect(text, 'a test that passed before any code').toContain('<span class="pill is-done">✓ needed no new code</span>')
   expect(calls.some(c => c.kind === 'run' && c.argv[0] === 'open' && c.argv[1] === path), 'and opens it').toBe(true)
   expect(result?.text).toBe(`Pairing Buddy task: ${path} · opened in your browser`)
 })
@@ -82,7 +82,7 @@ test('pb-report groups the tests under their scenarios, as the task page does', 
 
   const text = writes[0]?.text ?? ''
   expect(text, 'the scenario is a group').toContain('<summary><h3>An order sums its lines</h3>')
-  expect(text, 'its test case is a row with its state').toContain('<span class="pill is-done">✓ already passed</span>')
+  expect(text, 'its test case is a row with its state').toContain('<span class="pill is-done">✓ needed no new code</span>')
   expect(text, 'no separate SCENARIOS list').not.toContain('<h2>SCENARIOS</h2>')
 })
 

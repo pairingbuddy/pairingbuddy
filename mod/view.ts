@@ -34,7 +34,7 @@ export type Status = { state: StatusState; what?: string; fix?: string; cause?: 
 export type Tags = Pick<ElementTable, 'Box' | 'Text'>
 
 // count: how many of the planned tests are done (or covered), once the total is known; settled once the build step is over.
-export type Progress = { known?: boolean; count?: { total: number; done: number; covered: number; settled: boolean }; folded?: number; coveredFolded?: number; more?: number; entries: { id: string; name: string; mark: 'done' | 'current' | 'waiting' | 'covered' }[] }
+export type Progress = { known?: boolean; count?: { total: number; done: number; covered: number; settled: boolean; cut?: number }; folded?: number; coveredFolded?: number; more?: number; entries: { id: string; name: string; mark: 'done' | 'current' | 'waiting' | 'covered' }[] }
 export type TestLine = { current?: string; marker: { steps: { name: string; lit: boolean; mark: string }[] }; age?: string }
 
 export type View = {
@@ -237,11 +237,11 @@ function unitSteps({ ledger, unit }: Inputs, ended: boolean): string[] {
 const publishesAfter = ({ ledger, unit }: Pick<Inputs, 'ledger' | 'unit'>) => Boolean(unit) && !KEPT_LOCAL_TYPES.includes(ledger?.taskType ?? '')
 
 // The TESTS row's progress: each test by its mark and short name, or undefined when there is no test to show.
-function progressOf({ tests, perTest, spawns, testsComplete, stage, settled }: { tests: string[]; perTest: unknown; spawns: Inputs['spawns']; testsComplete: boolean; stage: unknown; settled: boolean }) {
+function progressOf({ tests, perTest, spawns, testsComplete, stage, settled, cut = [] }: { tests: string[]; perTest: unknown; spawns: Inputs['spawns']; testsComplete: boolean; stage: unknown; settled: boolean; cut?: unknown[] }) {
   const rows = tests.map(id => ({ test_id: id }))
   const row = progressRow({ tests: rows, perTest, spawns, testsComplete, stage, settled: settled && testsComplete })
   const named = row.entries.map((entry: { id: string; mark: Progress['entries'][number]['mark'] }) => ({ ...entry, name: shortName(entry.id) }))
-  const count = testsComplete && rows.length > 0 ? { count: { ...testCounts({ tests: rows, perTest }), settled } } : {}
+  const count = testsComplete && rows.length > 0 ? { count: { ...testCounts({ tests: rows, perTest }), settled, cut: cut.length } } : {}
   return named.length > 0 || row.folded || row.coveredFolded ? { ...row, known: testsComplete, ...count, entries: named } : undefined
 }
 
@@ -252,7 +252,7 @@ function codeRunProgress({ codeRun, tests }: Inputs): Pick<View, 'progress'> {
   const perTest = codeRun?.perTest ?? {}
   if (Object.keys(perTest).length === 0) return {}
   const list = testListOf(tests, codeRun ?? {})
-  return { progress: progressOf({ tests: list.tests, perTest, spawns: [], testsComplete: list.complete || codeRun?.taskEndPassed === true, stage: undefined, settled: true }) }
+  return { progress: progressOf({ tests: list.tests, perTest, spawns: [], testsComplete: list.complete || codeRun?.taskEndPassed === true, stage: undefined, settled: true, cut: codeRun?.cut }) }
 }
 
 const BUILD_STEP = 'code-tdd'
@@ -271,7 +271,7 @@ function buildTestRows(inputs: Inputs, ended: boolean): Pick<View, 'progress' | 
   const settled = ended || !isBuilding(ledger)
   // Once the build step is done, every test it ran is in the ledger: the seen tests are the whole list.
   const complete = testsComplete || (settled && buildDone(ledger))
-  const progress = progressOf({ tests, perTest, spawns: ended ? [] : spawns, testsComplete: complete, stage, settled })
+  const progress = progressOf({ tests, perTest, spawns: ended ? [] : spawns, testsComplete: complete, stage, settled, cut: Array.isArray(ledger?.tests?.cut) ? ledger.tests.cut : [] })
   const step = ended ? undefined : currentStep(spawns, stage)
   if (!step) return { progress }
   const test = { current: shortName(step.item), marker: cycleMarker({ spawns, ledger }), age: stepAge({ spawns, now, stage, pausedAt: pausedAtOf(ledger), ledger }) }

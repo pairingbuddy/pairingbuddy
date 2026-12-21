@@ -327,8 +327,7 @@ function testsSection({ ledger, spawns, tests, calls, tree, rows }) {
     order,
     started: order.filter((item) => details.get(item)?.tried),
   });
-  const { total, done, covered } = model.counts;
-  const count = total > 0 ? `<p>${escape(countSentence({ total, done, covered, settled: !building }))}</p>\n` : "";
+  const count = model.counts.total > 0 ? `<p>${escape(countSentence({ ...model.counts, settled: !building }))}</p>\n` : "";
   const html = testGroupsHtml(model, { detail: (id) => details.get(id), classes: (r) => (details.get(r.id)?.looped ? ["looped"] : []), anchor: false, settled: !building });
   return section("TESTS", `${count}${html}`, "tests");
 }
