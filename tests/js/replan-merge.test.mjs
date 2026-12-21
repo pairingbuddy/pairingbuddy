@@ -262,3 +262,11 @@ test("replan-open-unnumbered-task-does-not-shift-checked-ordinal", async () => {
   assert.ok(merged.plan.includes("- [x] Set up the repo"), "the re-planned task that was open stays as the re-plan wrote it");
   assert.equal(merged.notes.length, 1, "one note for the discarded edit, none for a dropped task");
 });
+
+test("edge-17-line-text-keys-pair-retitled-tasks-when-counts-match", async () => {
+  assert.fail("not implemented: edge-17 line-text keys, retitled unnumbered checked tasks paired only when counts match, dropped unnumbered tasks anchored after their predecessor");
+});
+
+test("edge-18-line-keys-primary-ordinal-fallback-for-unmatched", async () => {
+  assert.fail("not implemented: edge-18 line-based keying as the primary match, private ordinal fallback for unmatched checked unnumbered tasks");
+});
