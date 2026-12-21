@@ -4402,8 +4402,13 @@ function testsToRebuild(root, path) {
     throw new Refusal(`the run stopped: ${detail}`);
   }
   const healed = new Map([...(ledger.advice ?? []).filter((entry) => entry.step === "skip" && entry.stage === name && entry.attempt === attempt).map(({ item, text }) => [item, text]), ...(ledger.tests?.healed ?? []).map(({ id, why }) => [id, why])]);
-  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, rebuildAsked: { stage: name, attempt, ids: [...(asked?.ids ?? []), ...ids] } } }));
-  return ids.map((id) => ({ id, why: healed.get(id) ?? "its cycle never closed" }));
+  // Its RED opens too, told why and what GREEN last said: a GREEN alone would meet the test that already blocked it.
+  const said = (id) => saidText(perTestOf(ledger, id).green?.ambiguity);
+  updateLedger(path, (current) => {
+    const reopened = ids.reduce((next, id) => withPerTest(next, id, backToRedRecord(perTestOf(next, id))), current);
+    return { ...reopened, tests: { ...reopened.tests, rebuildAsked: { stage: name, attempt, ids: [...(asked?.ids ?? []), ...ids] } } };
+  });
+  return ids.map((id) => ({ id, why: `${healed.get(id) ?? "its cycle never closed"}${said(id) === "" ? "" : ` GREEN said: ${said(id)}`}` }));
 }
 
 // A build sent back for a red suite ends only on a green full suite: the failing tests may lie outside the task (a shared
