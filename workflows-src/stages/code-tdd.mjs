@@ -72,8 +72,8 @@ function nextAgentRound(role, item) {
 
 // A call pb never answered, after runCommands ran it again, stops the stage. A run the CLI already stopped, or set waiting
 // on the human (a changed test-config), ends the stage at once: no retry helps, and the ledger has it.
-async function runStep(commands, { tddPhase = null, item = null } = {}) {
-  const run = await runCommands(stage, commands, { tddPhase, item, round: nextRunnerRound(item), spawn });
+async function runStep(commands, { tddPhase = null, item = null } = {}, ranByHook = null) {
+  const run = await runCommands(stage, commands, { tddPhase, item, round: nextRunnerRound(item), spawn, ranByHook });
   const halt = runStepHalt(run.result);
   if (halt !== null) throw new StageHalted(halt);
   return run;
@@ -137,12 +137,13 @@ async function spawnRole({ role, schema, instruction, paths, tddPhase = null, it
 // A mend whose tries ran out goes back to the build's finish, which hands the next way its turn.
 // call.then: commands that ride in the checkpoint's runner call after it (a cycle's snapshot after its GREEN), so they
 // cost no runner of their own; pb reaches them only when the checkpoint passes, and their record comes back as then.
+// pb's hook runs the checkpoint as the agent returns (its pb_call), so most steps spawn no runner at all.
 async function untilAccepted(call, firstRefusal = null) {
   let refusal = firstRefusal;
   // Only a try that made no progress counts toward the step's tries, as in pb's own count (triesAfter).
   for (let tries = 0; tries < MAX_TRIES; tries = triesAfter(tries, refusal)) {
     const { pbKey, result } = await spawnRole(call, refusal);
-    const { whole } = await runStep([`checkpoint --step ${call.step} --from ${pbKey}`, ...(call.then ?? [])], call);
+    const { whole } = await runStep([`checkpoint --step ${call.step} --from ${pbKey}`, ...(call.then ?? [])], call, result?.pb_call);
     const { first: relay, rest } = firstAndRest(whole);
     const routed = checkpointRoute(relay, call.step);
     if (routed.route === 'accepted') return { pbKey, result: result ?? { files_changed: pbDoc(relay)?.paths ?? [] }, relay, then: rest };
@@ -506,9 +507,11 @@ try {
   const refactors = state.taskType === REFACTORS_FOR;
   const created = (await carried(state)) ?? await placeholders(state);
   tests = idsOf(created);
+  testsArtifact = artifactPathOf(created.pbKey);
   const built = withoutHealed(state, created);
-  await runCycles(tests, built, artifactPathOf(created.pbKey), refactors);
-  tests = await closeGaps(built, created, refactors);
+  await runCycles(tests, built, testsArtifact, refactors);
+  // The coverage check runs once per task: pb carries an earlier check that found no gap along with its list.
+  if (pbDoc(created.relay)?.coverageCarried !== true) tests = await closeGaps(built, created, refactors);
   const end = await settleEnd(stage, await finishStage(state), { spawn: spawnStop });
   return { started: true, stopReason: null, spawned, tests, covered, lightReviews, ...endOutcome(end) };
 } catch (error) {

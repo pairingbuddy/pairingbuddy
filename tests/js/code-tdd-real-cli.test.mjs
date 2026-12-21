@@ -84,6 +84,37 @@ test("a first GREEN that breaks nothing outside costs one full suite, and no GRE
   assert.doesNotMatch(greenPrompts.t1, /outside this task/);
   assert.deepEqual(repo.ledger().tests.early, { runs: 1, outside: [] });
 });
+
+// pb's hook judges each build agent's return as it lands (hooks/runner-return.mjs), so the build spawns no runner agent
+// for a checkpoint: only the stage's own reads and its finish take one.
+test("real CLI: every checkpoint runs in pb's hook as its agent returns, and no runner wraps one", async () => {
+  const repo = makeRepo();
+  repo.outcomes({ marks: true, byContent: { t0: ["the change"], t1: ["t1 code"] } });
+  const act = (role, key) => {
+    const id = key.split(".")[2];
+    if (role === "create-test-placeholders") {
+      repo.write("tests/a.mjs", "placeholder t0\nplaceholder t1\n");
+      return { commit_subject: "add placeholders", files_changed: ["tests/a.mjs"], tests: [row("t0"), row("t1")] };
+    }
+    if (role === "implement-tests") {
+      repo.write("tests/a.mjs", id === "t0" ? "real t0\nplaceholder t1\n" : "real t0\nreal t1\n");
+      return { commit_subject: `cover ${id}`, files_changed: ["tests/a.mjs"] };
+    }
+    if (role === "implement-code") {
+      repo.write("src.mjs", id === "t0" ? "the change\n" : "the change\nt1 code\n");
+      return { commit_subject: `make ${id} pass`, files_changed: ["src.mjs"] };
+    }
+    return { status: "complete", scenarios_covered: 1, scenarios_total: 1, test_cases_covered: 2, test_cases_total: 2, gaps: [] };
+  };
+
+  const { calls, result } = await runScript(STAGE_SCRIPT, { args: { attempt: 1, pluginRoot: ROOT, task: { description: "the change" } }, agent: agents(repo, act) });
+
+  assert.equal(result.stopReason, null, `no stop: ${JSON.stringify(repo.ledger().stop)}`);
+  const runners = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner").map(({ prompt }) => /<commands>\n\S+ \S+ (\S+ \S+)/.exec(prompt)[1]);
+  assert.deepEqual(runners, ["tdd state", "stage finish"]);
+  assert.deepEqual(Object.keys(repo.ledger().tests.perTest).sort(), ["t0", "t1"]);
+  for (const id of ["t0", "t1"]) assert.equal(repo.ledger().tests.perTest[id].green.done, true, id);
+});
 // t1 passes on the code t0's GREEN wrote, and fails without it: pb's proof puts src.mjs back as before the task.
 const T1_NEEDS_T0_CODE = { "tests/a.mjs::t1": [["src.mjs", "the change"]] };
 
@@ -298,20 +329,20 @@ test("a new_feature cycle snapshots in its GREEN call, and a low finding runs no
     throw new Error(`unexpected agent ${role}`);
   };
   const real = agents(repo, act);
-  const runners = [];
+  const returns = [];
   const agent = async (prompt, opts) => {
     const returned = await real(prompt, opts);
-    if (opts.agentType === "pairingbuddy:runner") runners.push({ prompt, returned });
+    returns.push({ agentType: opts.agentType, prompt, returned });
     return returned;
   };
 
   const { calls, result } = await runScript(STAGE_SCRIPT, { args: { attempt: 1, pluginRoot: ROOT, task: { description: "the change" } }, agent });
 
   assert.equal(result.stopReason, null, `no stop: ${JSON.stringify(repo.ledger().stop)}`);
-  const green = runners.find(({ prompt }) => prompt.includes("--step green"));
-  assert.match(green.prompt, /checkpoint --step green [^\n]*\n[^\n]*snapshot --cycle t0/, "the snapshot rides after the GREEN checkpoint");
-  assert.equal(green.returned.pb_ran, 2, "pb answered both");
-  assert.equal(runners.filter(({ prompt }) => prompt.includes(" snapshot ")).length, 1, "no runner of its own");
+  const green = returns.find(({ agentType }) => agentType === "pairingbuddy:implement-code").returned.pb_call;
+  assert.deepEqual(green.commands, ["checkpoint --step green --from code-tdd.implement-code.t0.r1.a1", "snapshot --cycle t0"], "the snapshot rides after the GREEN checkpoint, in pb's hook");
+  assert.equal(green.pb_ran, 2, "pb answered both");
+  assert.equal(returns.filter(({ agentType, prompt }) => agentType === "pairingbuddy:runner" && prompt.includes(" snapshot ")).length, 0, "no runner for either");
   assert.match(readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8"), /\+the change/, "pb cut the cycle's GREEN");
   assert.match(lensPrompt, /<corpus>\n(?!none)/, "the review got the snapshot's corpus");
   const ledger = repo.ledger();

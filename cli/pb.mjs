@@ -238,6 +238,7 @@ const PLUGIN_ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/,
 
 const FIX_ROLE = "fix";
 const TESTS_ROLE = "create-test-placeholders";
+const COVERAGE_ROLE = "verify-test-coverage";
 const SPIKE_UNIT_STAGE = "code-spike-unit";
 const SPIKE_SETUP_PATH = `.pairingbuddy/run/task/${SPIKE_SETUP_FILE}`;
 class UsageError extends Error {}
@@ -2587,12 +2588,8 @@ async function cutCheckpoint(context) {
 
 // No check of the closed tests here: a build sent back to mend a red one starts with placeholders, and the check would
 // refuse them for that red. The build's finish runs every closed test again (pb tdd recheck) and catches a break here.
-async function placeholdersCheckpoint(context) {
-  // The build's outer acceptance check, once per task, on the code as it stands before any test of it is written: the
-  // placeholders step is the build's first commit, and it commits tests alone.
-  await acceptanceAtStart(context.root, context.path);
-  putBackFinishedTests(context);
-  assertCutTestsGone(context, (text) => advise(context, text));
+// The checks a test list must pass to stand, whether an agent wrote it or pb carried it from an earlier pass.
+function assertListStands(context) {
   const scope = checkedRows(context);
   const base = placeholdersBase(context);
   assertRowsNew(context, base, scope.rows);
@@ -2601,6 +2598,16 @@ async function placeholdersCheckpoint(context) {
   // Every edge gap handed at this attempt gets a test case of its own, whose RED writes a test or names existing ones.
   const noCase = gapsWithNoTestCase({ ...edgeGapFacts(context.root, context.ledger), rows: scope.rows, stage: context.ledger.stage });
   if (noCase.length > 0) advise(context, noTestCaseText(noCase));
+  return { scope, base };
+}
+
+async function placeholdersCheckpoint(context) {
+  // The build's outer acceptance check, once per task, on the code as it stands before any test of it is written: the
+  // placeholders step is the build's first commit, and it commits tests alone.
+  await acceptanceAtStart(context.root, context.path);
+  putBackFinishedTests(context);
+  assertCutTestsGone(context, (text) => advise(context, text));
+  const { scope, base } = assertListStands(context);
   const recorded = { ...context, record: { base } };
   const plan = planFor(context, scope);
   const done = plan === null ? noChange(recorded) : commitPlan(recorded, plan, headOf(context.root));
@@ -4311,25 +4318,48 @@ function tddState(args) {
   const cutPresent = cutTestRows(root, ledger);
   const carry = cutPresent.length > 0 ? null : carriedList(root, ledger);
   const failing = handedFailing(root, ledger);
-  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(carry === null ? {} : { carry }), ...(recheckFirst(ledger) ? { recheckFirst: true } : {}), ...(healed.length === 0 ? {} : { healed }), ...(failing.length === 0 ? {} : { failing }), taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent, testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
+  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(carry === null ? {} : { carry }), ...(recheckFirst(ledger, carry) ? { recheckFirst: true } : {}), ...(healed.length === 0 ? {} : { healed }), ...(failing.length === 0 ? {} : { failing }), taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent, testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
 }
 
-// The newest earlier pass's test list of this build, when this pass has none of its own yet: { file, stage }, or null.
-// An earlier attempt's list stands as the build's list, as newestTestRows reads it: its records are what carried over.
+// The build's returns of one role from earlier passes, newest first.
+function earlierReturns(root, ledger, role) {
+  const dir = artifactsDirOf(root);
+  return readdirSync(dir)
+    .map((file) => ({ file: join(dir, file), key: returnFileKey(file) }))
+    .filter(({ key }) => key?.stage === TDD_STAGE && key.role === role && key.item === null && key.attempt < ledger.stage.attempt)
+    .sort((a, b) => b.key.attempt - a.key.attempt || b.key.round - a.key.round);
+}
+
+// The newest test list an earlier pass of this build had accepted, when this pass has none of its own yet: { file, stage },
+// or null. An earlier attempt's list stands as the build's list, as newestTestRows reads it: its records are what carried over.
 function earlierTestsList(root, ledger) {
   if (ledger.stage.name !== TDD_STAGE) return null;
-  const dir = artifactsDirOf(root);
-  const lists = readdirSync(dir)
-    .map((file) => ({ file, key: returnFileKey(file) }))
-    .filter(({ key }) => key?.stage === TDD_STAGE && key.role === TESTS_ROLE && key.item === null);
-  if (lists.some(({ key }) => key.attempt === ledger.stage.attempt)) return null;
-  const earlier = lists.filter(({ key }) => key.attempt < ledger.stage.attempt).sort((a, b) => b.key.attempt - a.key.attempt || b.key.round - a.key.round)[0];
-  return earlier === undefined ? null : { file: join(dir, earlier.file), stage: { name: TDD_STAGE, attempt: earlier.key.attempt } };
+  if (readdirSync(artifactsDirOf(root)).some((file) => { const key = returnFileKey(file); return key?.stage === TDD_STAGE && key.role === TESTS_ROLE && key.item === null && key.attempt === ledger.stage.attempt; })) return null;
+  const accepted = new Set((ledger.checkpoints ?? []).filter(({ step }) => step === "placeholders").map(({ key }) => key));
+  const earlier = earlierReturns(root, ledger, TESTS_ROLE).find(({ file }) => accepted.has(basename(file, ".json")));
+  return earlier === undefined ? null : { file: earlier.file, stage: { name: TDD_STAGE, attempt: earlier.key.attempt } };
 }
 
-// The ids pb tdd carry would carry over: an earlier pass's list whose every test is finished (shared-node/build-pass.mjs),
-// so a pass sent back to mend a red suite asks no agent to write its tests again. pb's own build, Rework 3 in T11w
-// (2026-12-14): asked for placeholders again, an agent stubbed 29 finished tests.
+// The coverage check runs once per task: an earlier pass's newest check that found no gap stands for the list it carries,
+// copied under this pass's key as the evidence its finish reads. Returns whether it was carried.
+function carryCoverage(root, ledger) {
+  const [newest] = earlierReturns(root, ledger, COVERAGE_ROLE);
+  const pbKey = `${TDD_STAGE}.${COVERAGE_ROLE}.-.r1.a${ledger.stage.attempt}`;
+  const target = join(artifactsDirOf(root), `${pbKey}.json`);
+  try {
+    const check = newest === undefined ? null : JSON.parse(readFileSync(newest.file, "utf8"));
+    if (!Array.isArray(check?.gaps) || check.gaps.length > 0 || existsSync(target)) return false;
+    writeJsonAtomic(target, { ...check, pb_key: pbKey });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// The ids pb tdd carry would carry over: the list an earlier pass accepted (shared-node/build-pass.mjs), so a pass that
+// starts again on the same branch asks no agent to write its tests again and builds only the tests not yet built. pb's own
+// build, Rework 3 in T11w (2026-12-14): asked for placeholders again, an agent stubbed 29 finished tests; a 3.5-hour task
+// restarted 7 times walked 15 built tests RED to GREEN again.
 function carriedList(root, ledger) {
   const earlier = earlierTestsList(root, ledger);
   if (earlier === null) return null;
@@ -4340,11 +4370,11 @@ function carriedList(root, ledger) {
     if (e instanceof TestRunRefused || e instanceof ConfigHashChanged) return null;
     throw e;
   }
-  return carriedTests({ rows, perTest: ledger.tests?.perTest ?? {}, cut: cutIdsOf(ledger) });
+  return carriedTests({ rows, cut: cutIdsOf(ledger) });
 }
 
-// pb tdd carry <key>: the earlier pass's finished test list becomes this pass's, under the key the stage gives, as the
-// placeholders step's return would. Refused when this pass already has a list, or a test on it is not finished.
+// pb tdd carry <key>: the earlier pass's accepted test list becomes this pass's, under the key the stage gives, as the
+// placeholders step's return would. Refused when this pass already has a list, or no earlier one was accepted.
 function tddCarry(args) {
   if (args.length !== 1 || !isKey(args[0])) throw usageError("tdd carry");
   const [pbKey] = args;
@@ -4355,16 +4385,23 @@ function tddCarry(args) {
   const key = parseKey(pbKey);
   if (key.stage !== ledger.stage.name || key.attempt !== ledger.stage.attempt || key.role !== TESTS_ROLE || key.item !== null) throw new Refusal(`${pbKey} is not a test list key of ${ledger.stage.name} attempt ${ledger.stage.attempt}`);
   const ids = carriedList(root, ledger);
-  if (ids === null) throw new Refusal("there is no earlier test list whose every test is finished, or this pass already has one, so nothing was carried: write the test list with the placeholders step");
+  if (ids === null) throw new Refusal("there is no earlier test list pb accepted, or this pass already has one, so nothing was carried: write the test list with the placeholders step");
   const earlier = earlierTestsList(root, ledger);
   const target = join(artifactsDirOf(root), `${pbKey}.json`);
   if (existsSync(target)) throw new Refusal(`${pbKey} already exists`);
   const source = JSON.parse(readFileSync(earlier.file, "utf8"));
   const from = basename(earlier.file, ".json");
   writeJsonAtomic(target, { ...source, pb_key: pbKey, ambiguity: "", files_changed: [], carried_from: from });
+  // A carried list passes the checks any list passes, or it is not carried and the placeholders step writes one.
+  try {
+    assertListStands({ step: "placeholders", key: pbKey, root, path, ledger, lastTry: false });
+  } catch (e) {
+    rmSync(target, { force: true });
+    throw e;
+  }
   // The pass's placeholders step, done with no change: the evidence the build's finish reads.
   noChange({ step: "placeholders", key: pbKey, path, record: { carriedFrom: from } });
-  return { ok: true, carried: ids, from };
+  return { ok: true, carried: ids, from, ...(carryCoverage(root, ledger) ? { coverageCarried: true } : {}) };
 }
 
 // Before the build stage ends, every test it closed runs again: a step after a test's GREEN (a RED that rewrote a shared
@@ -4668,12 +4705,15 @@ async function mendCheckpoint(context) {
   return commitPlan(context, plan, head);
 }
 
-// A build the safety net sent back for a red suite runs its closed tests first (pb tdd recheck), so the failing ones
-// open before any other step there: a RED's own check of the closed tests would otherwise refuse it for that red.
-function recheckFirst(ledger) {
+// The closed tests run first (pb tdd recheck), once per attempt, in one batched run: in a build the safety net sent back
+// for a red suite, so the failing ones open before any other step there (a RED's own check of the closed tests would
+// otherwise refuse it for that red), and in a pass that carries an earlier list with tests built, which stand on that
+// proof instead of being built again.
+function recheckFirst(ledger, carry = null) {
   const sentBack = (ledger.sentBack ?? []).some(({ to }) => to === TDD_STAGE);
   const recheck = ledger.tests?.recheck;
-  return sentBack && !(recheck?.stage === ledger.stage.name && recheck.attempt === ledger.stage.attempt);
+  const built = (carry ?? []).some((id) => isClosedCycle(perTestOf(ledger, id)));
+  return (sentBack || built) && !(recheck?.stage === ledger.stage.name && recheck.attempt === ledger.stage.attempt);
 }
 
 // What the refactor-apply stage cannot see for itself: the scope's issues as numbered steps, code issues first.

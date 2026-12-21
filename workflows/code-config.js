@@ -695,8 +695,11 @@ const cutOffItem = (item, n) => `${item ?? 'run'}-again${n}`;
 // return. spawn counts it, for a stage that keeps a count. A call pb did not answer to the end is run again from the first
 // command it did not answer, under its own key. result is the last return; whole is pb's record of every command of the
 // call, the ones answered before a cut included, for a step whose commands are read apart (firstAndRest).
-async function runCommands(stage, commands, { tddPhase = null, item = null, round = 1, spawn = pbAgent } = {}) {
-  let run = await runOnce(stage, commands, { tddPhase, item, round, spawn });
+// ranByHook: the record pb's hook kept as the step's agent returned (its pb_call, hooks/runner-return.mjs). When it ran
+// these very commands no runner is spawned for what pb answered there: only what it left runs, as after a cut.
+async function runCommands(stage, commands, { tddPhase = null, item = null, round = 1, spawn = pbAgent, ranByHook = null } = {}) {
+  const hooked = ranByHook?.commands?.[0] === commands[0] && pbAnswered(ranByHook);
+  let run = hooked ? { result: ranByHook } : await runOnce(stage, commands, { tddPhase, item, round, spawn });
   let whole = run.result;
   let left = commands;
   for (let n = 1, at = resumeAt(run.result, left.length); n <= MAX_CUT_OFFS && at !== -1; n += 1, at = resumeAt(run.result, left.length)) {

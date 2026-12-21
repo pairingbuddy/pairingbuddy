@@ -20,6 +20,10 @@ const PLACEHOLDERS_SCHEMA = {
       "type": "string",
       "description": "The key from the prompt, copied exactly"
     },
+    "pb_call": {
+      "type": "object",
+      "description": "Set by pb's hook as the return lands: pb's record of the checkpoint that judged it (the commands, and pb_ran, pb_docs, cli_exit_code and cli_output as a runner's return has them). The agent leaves it out"
+    },
     "ambiguity": {
       "type": "string",
       "description": "Only a question a human must answer before the work can be trusted, phrased as a question (such as what a test case means to test), or an empty string. Explanations of your choices go in notes, never here"
@@ -110,6 +114,10 @@ const TESTS_SCHEMA = {
       "type": "string",
       "description": "The key from the prompt, copied exactly"
     },
+    "pb_call": {
+      "type": "object",
+      "description": "Set by pb's hook as the return lands: pb's record of the checkpoint that judged it (the commands, and pb_ran, pb_docs, cli_exit_code and cli_output as a runner's return has them). The agent leaves it out"
+    },
     "ambiguity": {
       "type": "string",
       "description": "Only a question a human must answer before the work can be trusted, phrased as a question (such as what to do about a test the agent could not get to fail for the right reason), or an empty string. Explanations of your choices go in notes, never here"
@@ -189,6 +197,10 @@ const CODE_SCHEMA = {
     "pb_key": {
       "type": "string",
       "description": "The key from the prompt, copied exactly"
+    },
+    "pb_call": {
+      "type": "object",
+      "description": "Set by pb's hook as the return lands: pb's record of the checkpoint that judged it (the commands, and pb_ran, pb_docs, cli_exit_code and cli_output as a runner's return has them). The agent leaves it out"
     },
     "ambiguity": {
       "type": "string",
@@ -912,6 +924,10 @@ const REFACTOR_TESTS_SCHEMA = {
       "type": "string",
       "description": "The key from the prompt, copied exactly"
     },
+    "pb_call": {
+      "type": "object",
+      "description": "Set by pb's hook as the return lands: pb's record of the checkpoint that judged it (the commands, and pb_ran, pb_docs, cli_exit_code and cli_output as a runner's return has them). The agent leaves it out"
+    },
     "ambiguity": {
       "type": "string",
       "description": "Only a question a human must answer before the work can be trusted, phrased as a question (such as whether to change behaviour to fix an issue, or what to do about an edit that was refused or failed), or an empty string. pb gate eval shows every non-empty one to the human as a doubt. Explanations of your choices go in notes, never here"
@@ -1001,6 +1017,10 @@ const REFACTOR_CODE_SCHEMA = {
     "pb_key": {
       "type": "string",
       "description": "The key from the prompt, copied exactly"
+    },
+    "pb_call": {
+      "type": "object",
+      "description": "Set by pb's hook as the return lands: pb's record of the checkpoint that judged it (the commands, and pb_ran, pb_docs, cli_exit_code and cli_output as a runner's return has them). The agent leaves it out"
     },
     "ambiguity": {
       "type": "string",
@@ -2085,8 +2105,11 @@ const cutOffItem = (item, n) => `${item ?? 'run'}-again${n}`;
 // return. spawn counts it, for a stage that keeps a count. A call pb did not answer to the end is run again from the first
 // command it did not answer, under its own key. result is the last return; whole is pb's record of every command of the
 // call, the ones answered before a cut included, for a step whose commands are read apart (firstAndRest).
-async function runCommands(stage, commands, { tddPhase = null, item = null, round = 1, spawn = pbAgent } = {}) {
-  let run = await runOnce(stage, commands, { tddPhase, item, round, spawn });
+// ranByHook: the record pb's hook kept as the step's agent returned (its pb_call, hooks/runner-return.mjs). When it ran
+// these very commands no runner is spawned for what pb answered there: only what it left runs, as after a cut.
+async function runCommands(stage, commands, { tddPhase = null, item = null, round = 1, spawn = pbAgent, ranByHook = null } = {}) {
+  const hooked = ranByHook?.commands?.[0] === commands[0] && pbAnswered(ranByHook);
+  let run = hooked ? { result: ranByHook } : await runOnce(stage, commands, { tddPhase, item, round, spawn });
   let whole = run.result;
   let left = commands;
   for (let n = 1, at = resumeAt(run.result, left.length); n <= MAX_CUT_OFFS && at !== -1; n += 1, at = resumeAt(run.result, left.length)) {
@@ -3507,8 +3530,8 @@ function nextAgentRound(role, item) {
 
 // A call pb never answered, after runCommands ran it again, stops the stage. A run the CLI already stopped, or set waiting
 // on the human (a changed test-config), ends the stage at once: no retry helps, and the ledger has it.
-async function runStep(commands, { tddPhase = null, item = null } = {}) {
-  const run = await runCommands(stage, commands, { tddPhase, item, round: nextRunnerRound(item), spawn });
+async function runStep(commands, { tddPhase = null, item = null } = {}, ranByHook = null) {
+  const run = await runCommands(stage, commands, { tddPhase, item, round: nextRunnerRound(item), spawn, ranByHook });
   const halt = runStepHalt(run.result);
   if (halt !== null) throw new StageHalted(halt);
   return run;
@@ -3572,12 +3595,13 @@ async function spawnRole({ role, schema, instruction, paths, tddPhase = null, it
 // A mend whose tries ran out goes back to the build's finish, which hands the next way its turn.
 // call.then: commands that ride in the checkpoint's runner call after it (a cycle's snapshot after its GREEN), so they
 // cost no runner of their own; pb reaches them only when the checkpoint passes, and their record comes back as then.
+// pb's hook runs the checkpoint as the agent returns (its pb_call), so most steps spawn no runner at all.
 async function untilAccepted(call, firstRefusal = null) {
   let refusal = firstRefusal;
   // Only a try that made no progress counts toward the step's tries, as in pb's own count (triesAfter).
   for (let tries = 0; tries < MAX_TRIES; tries = triesAfter(tries, refusal)) {
     const { pbKey, result } = await spawnRole(call, refusal);
-    const { whole } = await runStep([`checkpoint --step ${call.step} --from ${pbKey}`, ...(call.then ?? [])], call);
+    const { whole } = await runStep([`checkpoint --step ${call.step} --from ${pbKey}`, ...(call.then ?? [])], call, result?.pb_call);
     const { first: relay, rest } = firstAndRest(whole);
     const routed = checkpointRoute(relay, call.step);
     if (routed.route === 'accepted') return { pbKey, result: result ?? { files_changed: pbDoc(relay)?.paths ?? [] }, relay, then: rest };
@@ -3941,9 +3965,11 @@ try {
   const refactors = state.taskType === REFACTORS_FOR;
   const created = (await carried(state)) ?? await placeholders(state);
   tests = idsOf(created);
+  testsArtifact = artifactPathOf(created.pbKey);
   const built = withoutHealed(state, created);
-  await runCycles(tests, built, artifactPathOf(created.pbKey), refactors);
-  tests = await closeGaps(built, created, refactors);
+  await runCycles(tests, built, testsArtifact, refactors);
+  // The coverage check runs once per task: pb carries an earlier check that found no gap along with its list.
+  if (pbDoc(created.relay)?.coverageCarried !== true) tests = await closeGaps(built, created, refactors);
   const end = await settleEnd(stage, await finishStage(state), { spawn: spawnStop });
   return { started: true, stopReason: null, spawned, tests, covered, lightReviews, ...endOutcome(end) };
 } catch (error) {

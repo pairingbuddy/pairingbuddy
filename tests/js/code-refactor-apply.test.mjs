@@ -59,6 +59,16 @@ function standIn({ steps = STEPS, runner = () => undefined, worker = () => undef
 
 const runStage = (options, args = ARGS) => runScript(stagePath(), { args, agent: standIn(options) });
 
+// pb's hook runs a step's checkpoint as its agent returns (pb_call in the return), so the step spawns no runner.
+test("apply-a-step-pb-checked-as-its-agent-returned-spawns-no-runner", async () => {
+  const { calls, result } = await runStage({
+    worker: (agentType, pb_key) => ({ pb_key, ambiguity: "", commit_subject: "refactor: x", files_changed: ["a.py"], approach: "rename", pb_call: { commands: [`checkpoint --step refactor-step --from ${pb_key}`], cli_exit_code: 0, cli_output: "", pb_ran: 1, pb_docs: [{ ok: true, committed: true }] } }),
+  });
+
+  assert.deepEqual(stepsOf(calls).filter((step) => step.startsWith("runner")), ["runner [refactor state]", "runner [stage finish]"]);
+  assert.equal(result.stopReason, null);
+});
+
 test("apply-runs-state-then-each-step-then-finish", async () => {
   const key1 = "code-refactor-apply.refactor-code.step1.r1.a1";
   const key2 = "code-refactor-apply.refactor-tests.step2.r1.a1";

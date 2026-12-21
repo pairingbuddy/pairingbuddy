@@ -21,6 +21,10 @@ const REFACTOR_CODE_SCHEMA = {
       "type": "string",
       "description": "The key from the prompt, copied exactly"
     },
+    "pb_call": {
+      "type": "object",
+      "description": "Set by pb's hook as the return lands: pb's record of the checkpoint that judged it (the commands, and pb_ran, pb_docs, cli_exit_code and cli_output as a runner's return has them). The agent leaves it out"
+    },
     "ambiguity": {
       "type": "string",
       "description": "Only a question a human must answer before the work can be trusted, phrased as a question (such as whether to change behaviour to fix an issue, or what to do about an edit that was refused or failed), or an empty string. pb gate eval shows every non-empty one to the human as a doubt. Explanations of your choices go in notes, never here"
@@ -78,6 +82,10 @@ const REFACTOR_TESTS_SCHEMA = {
     "pb_key": {
       "type": "string",
       "description": "The key from the prompt, copied exactly"
+    },
+    "pb_call": {
+      "type": "object",
+      "description": "Set by pb's hook as the return lands: pb's record of the checkpoint that judged it (the commands, and pb_ran, pb_docs, cli_exit_code and cli_output as a runner's return has them). The agent leaves it out"
     },
     "ambiguity": {
       "type": "string",
@@ -1111,8 +1119,11 @@ const cutOffItem = (item, n) => `${item ?? 'run'}-again${n}`;
 // return. spawn counts it, for a stage that keeps a count. A call pb did not answer to the end is run again from the first
 // command it did not answer, under its own key. result is the last return; whole is pb's record of every command of the
 // call, the ones answered before a cut included, for a step whose commands are read apart (firstAndRest).
-async function runCommands(stage, commands, { tddPhase = null, item = null, round = 1, spawn = pbAgent } = {}) {
-  let run = await runOnce(stage, commands, { tddPhase, item, round, spawn });
+// ranByHook: the record pb's hook kept as the step's agent returned (its pb_call, hooks/runner-return.mjs). When it ran
+// these very commands no runner is spawned for what pb answered there: only what it left runs, as after a cut.
+async function runCommands(stage, commands, { tddPhase = null, item = null, round = 1, spawn = pbAgent, ranByHook = null } = {}) {
+  const hooked = ranByHook?.commands?.[0] === commands[0] && pbAnswered(ranByHook);
+  let run = hooked ? { result: ranByHook } : await runOnce(stage, commands, { tddPhase, item, round, spawn });
   let whole = run.result;
   let left = commands;
   for (let n = 1, at = resumeAt(run.result, left.length); n <= MAX_CUT_OFFS && at !== -1; n += 1, at = resumeAt(run.result, left.length)) {
@@ -1764,8 +1775,8 @@ async function spawnStop(prompt, options) {
 }
 
 // A call pb never answered, after runCommands ran it again, stops the stage.
-async function runStep(commands, item = null) {
-  const run = await runCommands(stage, commands, { item, round: nextRunnerRound(item), spawn });
+async function runStep(commands, item = null, ranByHook = null) {
+  const run = await runCommands(stage, commands, { item, round: nextRunnerRound(item), spawn, ranByHook });
   if (!pbAnswered(run.result)) throw new StageHalted(STEP_STOPS.relayUnread);
   return run;
 }
@@ -1806,7 +1817,7 @@ async function untilAccepted({ item, role, issue }) {
       tries += 1;
       continue;
     }
-    const { result: relay } = await runStep([`checkpoint --step refactor-step --from ${pbKey}`], item);
+    const { result: relay } = await runStep([`checkpoint --step refactor-step --from ${pbKey}`], item, result.pb_call);
     const routed = checkpointRoute(relay, 'refactor-step');
     if (routed.route === 'accepted') return;
     if (routed.route === 'halt') throw new StageHalted(routed.reason);
