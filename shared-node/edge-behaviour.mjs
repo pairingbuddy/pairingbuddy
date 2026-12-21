@@ -199,11 +199,11 @@ const gapsOf = (tests) => (Array.isArray(tests?.edgeGaps) ? tests.edgeGaps : [])
 // it) that the cycle closed as pb status shows it (isClosedCycle): RED, then GREEN, or a pass at once, new test or
 // existing (live, build unit T12d: a new test passed at once; live, 2026-12-18: the behaviours already had tests in the
 // repo, which the row's RED names in already_covered), once pb's proof took each test, whatever it found
-// (shared-node/mutation-proof.mjs: proven, predates the branch, or a doubt for publish). Never by a test the human cut,
+// (shared-node/mutation-proof.mjs: proven by a tiny mutation, or a doubt for publish). Never by a test the human cut,
 // or by a test that only reads source text (textOnly(row): why, or null; sourceTextOnly).
 // tests: the ledger's tests record; rows: the build's latest test rows; docs: the doc-config's in-repo docs. Returns each
 // gap with built: the one rule pb status, the task's end and its record read.
-const isProven = (record) => (record?.proof !== null && typeof record?.proof === "object") || typeof record?.doubt === "string" || typeof record?.predates === "string";
+const isProven = (record) => (record?.proof !== null && typeof record?.proof === "object") || typeof record?.doubt === "string";
 const provenCover = (covered) => (covered?.guard === "existing" ? Array.isArray(covered.proofs) && covered.proofs.length > 0 && covered.proofs.every(isProven) : isProven(covered));
 
 // ---------- docs are not behaviour ----------

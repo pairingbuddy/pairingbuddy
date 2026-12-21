@@ -98,26 +98,44 @@ test("a RED whose run of the test alone exits outside the failure codes naming n
   assert.match(tests.perTest.t0.red.excerpt ?? "", /a run of its file/);
 });
 
-test("a RED whose run of the test alone fails naming nothing, while a run of its file names it passing, is a test that passes at once, which pb cannot prove can fail here: taken with a doubt", async () => {
+test("a RED whose run of the test alone fails naming nothing, while a run of its file names it passing, is a test that passes at once: with no mutation, asked once, then taken with a doubt", async () => {
   // marks: the runner names each test it ran, "✔ name" or "✖ name", as node --test does.
   const repo = repoWith({ byContent: { t0: [""] }, marks: true, selectedExit: 1 });
   const stand = build(repo);
   await run(repo, stand);
   const { stop, tests } = repo.ledger();
   assert.equal(stop?.code === "check-failed", false, JSON.stringify(stop));
-  assert.match(tests.perTest.t0.covered.doubt, /test t0 passes at once; pb could not prove it fails without its code/);
+  assert.equal(stand.refusals.filter(({ name, text }) => name === "implement-tests t0" && /names no mutation/.test(text)).length, 1, "asked for a mutation once");
+  assert.match(tests.perTest.t0.covered.doubt, /test t0 passes at once, and pb could not see it fail: its return names no mutation/);
 });
 
-// pb's proof runs the test with its code taken away. When the run of the test alone does not speak for it (it exits
-// naming nothing, whatever the code), that run would "fail" with or without the code; the proof reads the file's run
-// instead, as the RED did, and the test counts as failing only when that run names it failing.
-test("a pass at once that its file's run still names passing with the task's code taken away predates the branch, though the run of it alone fails", async () => {
-  // t1 needs nothing of the task's code: it passes whatever src.mjs holds.
-  const repo = repoWith({ byContent: { t0: ["the change"], t1: [""] }, marks: true, selectedExit: 3 });
-  const stand = build(repo);
+// pb's proof runs the test under the tiny mutation RED's return names. When the run of the test alone does not speak for
+// it (it exits naming nothing, whatever the code), that run would "fail" with or without the mutation; the proof reads the
+// file's run instead, as the RED did, and the test counts as failing only when that run names it failing.
+const withMutation = (repo) => ({
+  "implement-tests": (id) => {
+    if (id !== "t1") return undefined;
+    repo.write("tests/a.mjs", "real t0\nreal t1\n");
+    return { commit_subject: "cover t1", files_changed: ["tests/a.mjs"], mutation: { file: "src.mjs", diff: "@@ -1 +1 @@\n-the change\n+broken\n" } };
+  },
+});
+
+test("a pass at once that its file's run names failing under its mutation is proven, though the run of it alone fails", async () => {
+  // t1 checks the task's code: it passes while src.mjs holds the change t0's GREEN wrote.
+  const repo = repoWith({ byContent: { t0: ["the change"], t1: ["the change"] }, marks: true, selectedExit: 3 });
+  const stand = build(repo, withMutation(repo));
   await run(repo, stand);
   assert.equal(stand.refusals.find(({ name }) => name === "implement-tests t1"), undefined, "never sent back");
-  assert.match(repo.ledger().tests.perTest.t1?.covered?.predates ?? "", /test t1 passes at once and still passes without this branch's code/, "the file's run read it passing without the code: it predates the branch");
+  assert.equal(repo.ledger().tests.perTest.t1?.covered?.proof?.file, "src.mjs");
+});
+
+test("a pass at once that its file's run still names passing under its mutation goes back to RED once, then is taken with a doubt", async () => {
+  // t1 needs nothing of the task's code: it passes whatever src.mjs holds.
+  const repo = repoWith({ byContent: { t0: ["the change"], t1: [""] }, marks: true, selectedExit: 3 });
+  const stand = build(repo, withMutation(repo));
+  await run(repo, stand);
+  assert.match(stand.refusals.find(({ name }) => name === "implement-tests t1")?.text ?? "", /does not check the code it claims to/);
+  assert.match(repo.ledger().tests.perTest.t1?.covered?.doubt ?? "", /test t1 passes at once and still passes with src\.mjs changed by its mutation/);
 });
 
 test("a GREEN whose run of the test alone exits outside the failure codes naming nothing, while its file names it passing, stands on the file's run", async () => {

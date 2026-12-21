@@ -30,6 +30,9 @@ function repoFor() {
   return repo;
 }
 
+// t1 may pass at once on t0's code, so its RED names the tiny change that breaks it.
+const T1_MUTATION = { file: "src.mjs", diff: "-the change\n+broken\n" };
+
 // The well-behaved build: each step does its job and lists what it changed. hooks change a step.
 function stand(repo, hooks = {}) {
   const tries = {};
@@ -45,7 +48,7 @@ function stand(repo, hooks = {}) {
     }
     if (role === "implement-tests") {
       repo.write("tests/a.mjs", id === "t0" ? "real t0\nplaceholder t1\n" : "real t0\nreal t1\n");
-      return { commit_subject: `cover ${id}`, files_changed: ["tests/a.mjs"] };
+      return { commit_subject: `cover ${id}`, files_changed: ["tests/a.mjs"], ...(id === "t1" ? { mutation: T1_MUTATION } : {}) };
     }
     if (role === "implement-code") {
       repo.write("src.mjs", "the change\n");
@@ -177,7 +180,7 @@ test("real CLI: a change no step listed is put away before a RED runs, so the te
     "implement-tests": (id, tries) => {
       repo.write("tests/a.mjs", id === "t0" ? "real t0\nplaceholder t1\n" : "real t0\nreal t1\n");
       if (id === "t1" && tries === 1) repo.write("stray.txt", "not listed\n");
-      return { commit_subject: `cover ${id}`, files_changed: ["tests/a.mjs"] };
+      return { commit_subject: `cover ${id}`, files_changed: ["tests/a.mjs"], ...(id === "t1" ? { mutation: T1_MUTATION } : {}) };
     },
   });
   const first = await runAttempt(repo, s.act, 1);

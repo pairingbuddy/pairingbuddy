@@ -177,6 +177,27 @@ const TESTS_SCHEMA = {
           "description": "In plain words, why these tests already cover the case"
         }
       }
+    },
+    "mutation": {
+      "type": "object",
+      "description": "Only when the test (or the existing tests already_covered names) passes at once: a tiny temporary change to the production code the test exercises that breaks the behaviour it checks (flip a condition, return early, drop a field). pb applies it, runs the test, expects it to fail, then puts the file back byte for byte. Never a test file. Leave it out otherwise",
+      "required": [
+        "file",
+        "diff"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": "string",
+          "pattern": "^(?!/)",
+          "description": "Repo-relative path of the production file the mutation changes"
+        },
+        "diff": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A unified diff of one small hunk of that file: its removed and context lines must appear in the file exactly once"
+        }
+      }
     }
   },
   "additionalProperties": false

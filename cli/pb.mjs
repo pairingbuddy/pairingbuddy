@@ -19,7 +19,7 @@ import { backToRedRecord, cycleRefusal, rebuildStop, reopenedRecord } from "../s
 import { baselineFailures, excusedByBaseline, failed, greenBefore, judgedRecord, runKey, suiteGreen, suiteRed, testsOnly } from "../shared-node/baseline.mjs";
 import { judgedShrink, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { doneConditionsStop, judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
-import { RestoreFailed, branchCodeFiles, predatesText, proofDoubtText, proveCanFail } from "../shared-node/mutation-proof.mjs";
+import { RestoreFailed, proofDoubtText, proveByMutation, sendBackText } from "../shared-node/mutation-proof.mjs";
 import { GAPS_NO_BUILD, GAPS_SPENT, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
@@ -2673,7 +2673,7 @@ const noTestCollected = (run) => (collectedNoTest(run) ? ", which is pytest coll
 const stepNotMet = (step, id, run) => `test ${id} is not ${step.toUpperCase()}: exit ${run.exitCode}${provesNothing(step, run.exitCode)}${noTestCollected(run)}, so nothing was committed. Its output:\n${excerptTail(run.excerpt)}`;
 
 // guard: "no-human" marked a test kept as a regression guard because it passed before any code twice (no longer made:
-// every pass at once now needs pb's proof). taken: how pb's proof took it, { proof } or { doubt } (takenByProof).
+// every pass at once now needs pb's proof). taken: how pb's proof took it, { proof } or { doubt } (takenByProofs).
 const withCovered = (id, { exitCodes, timedOut, excerpt, head }, after, guard = null, taken = {}) => (sha) => (ledger) => {
   const entry = perTestOf(ledger, id);
   const covered = { stage: ledger.stage.name, attempt: ledger.stage.attempt, done: true, exitCodes, timedOut, excerpt, head, sha: sha ?? entry.covered?.sha ?? null, after, ...(guard === null ? {} : { guard }), ...taken };
@@ -2745,12 +2745,9 @@ async function existingCoveredCheckpoint(context, config, row, claim) {
   }
   recordCycleRun(context, row, { ...record, passed: true });
   // Each existing test that stands for it passed at once too, so each needs pb's proof that it can fail.
-  const proofs = [];
-  for (const [i, one] of existing.entries()) {
-    const name = `${one.test_function} in ${one.test_file}`;
-    const proof = await provedToFail(context, { plan: plans[i] });
-    proofs.push({ test_file: one.test_file, test_function: one.test_function, ...takenByProof(context, name, proof) });
-  }
+  const found = [];
+  for (const [i, one] of existing.entries()) found.push({ name: `${one.test_function} in ${one.test_file}`, proof: await provedByMutation(context, { config, plan: plans[i], testFiles: existing.map((t) => t.test_file) }) });
+  const proofs = takenByProofs(context, id, found).map((taken, i) => ({ test_file: existing[i].test_file, test_function: existing[i].test_function, ...taken }));
   await requireEarlierTestsPass(context, config, id, "red");
   const plan = planFor(context, { testDirectories: allTestDirectories(config, [row]), testFile: row.test_file });
   const evidence = (sha) => (current) => {
@@ -2777,7 +2774,7 @@ function assertNoSuiteRun(root, config, row) {
 
 // ---------- a test that passes at once must be proven to fail (shared-node/mutation-proof.mjs) ----------
 
-// The tree as the proof reads and writes it: each file's bytes and mode, written and taken out directly (no git stash).
+// The tree as the proof reads and writes it: each file's bytes and mode, written directly (no git stash).
 const treeIo = (root) => ({
   read: (path) => {
     try {
@@ -2797,7 +2794,6 @@ const treeIo = (root) => ({
     writeFileSync(join(root, path), bytes);
     if (mode !== null && mode !== undefined) chmodSync(join(root, path), mode);
   },
-  remove: (path) => rmSync(join(root, path), { force: true }),
 });
 
 // A file's bytes at a commit, or null when it has none there.
@@ -2805,6 +2801,7 @@ const bytesAt = (root) => (sha, path) => {
   const { status, stdout } = spawnSync("git", ["show", `${sha}:${path}`], { cwd: unitGitCwd(root), stdio: ["ignore", "pipe", "ignore"], maxBuffer: OUTPUT_MAX_BUFFER });
   return status === 0 ? stdout : null;
 };
+
 // The tracked files' state: the proof must leave it as it found it.
 const trackedStatus = (root) => tryGit(root, ["status", "--porcelain=v1", "--untracked-files=no"]);
 
@@ -2837,38 +2834,49 @@ function branchBaseOf(root) {
   return recorded === undefined ? null : tryGit(root, ["rev-parse", "--verify", "--quiet", `${recorded}^{commit}`]) || null;
 }
 
-// pb's own proof that a test that passed can fail (shared-node/mutation-proof.mjs): every code file the branch changed
-// since its merge-base is put back as it was there while just that test runs (plan, or run), then every file is put back
-// byte for byte, checked file by file and against git's view of the tracked files. No agent can claim it: pb runs it.
-// path: the ledger to stop on when the tree is left changed (null: refuse only). Returns { proven: true, record },
-// { proven: false, predates } (it still passes), or { proven: false, cannot } (pb could not run the proof). Never the
-// test's to mend, so never a refusal.
-async function provedToFail({ root, ledger, path = null }, { plan, run = () => runPlan(plan, root) }) {
-  const base = branchBaseOf(root);
-  if (base === null) return { proven: false, cannot: "this branch has no merge-base with its base" };
-  const changed = (tryGit(root, ["diff", "--name-only", "--no-renames", "-z", base, "HEAD"]) ?? "").split("\0").filter(Boolean);
-  const files = branchCodeFiles({ changed, isGenerated: isGeneratedOf(declaredGenerators(root)) });
-  if (files.length === 0) return { proven: false, cannot: "this branch changed no code file since its merge-base" };
+// The tiny mutation the step's return names for a test that passes at once ({ file, diff }), or undefined.
+function mutationOf(root, key) {
+  try {
+    return readReturnOf(root, key)?.mutation;
+  } catch {
+    return undefined;
+  }
+}
+
+// pb's own proof that a test that passed can fail (shared-node/mutation-proof.mjs): the mutation the return names is
+// applied to its production file while just that test runs (plan, or run), then the file is put back byte for byte,
+// checked, and checked against git's view of the tracked files. No agent can claim it: pb runs it. A production file is a
+// code file, not generated, outside the test directories and none of testFiles. path: the ledger to stop on when the tree
+// is left changed (null: refuse only). Returns { proven: true, record }, { proven: false, survived, file }, or
+// { proven: false, missing }.
+async function provedByMutation({ root, key, path = null }, { config, plan, run = () => runPlan(plan, root), testFiles }) {
+  const isGenerated = isGeneratedOf(declaredGenerators(root));
+  const testDirs = allTestDirectories(config).map((dir) => String(dir).replace(/\/+$/, "")).filter((dir) => dir !== "" && dir !== ".");
+  const isProduction = (file) => codeFilesOf([file]).length === 1 && !isGenerated(file) && !testFiles.includes(file) && !testDirs.some((dir) => file.startsWith(`${dir}/`));
   const tracked = trackedStatus(root);
   let proof;
   try {
-    proof = await proveCanFail({ files, base, io: treeIo(root), at: (file) => bytesAt(root)(base, file), run });
+    proof = await proveByMutation({ mutation: mutationOf(root, key), io: treeIo(root), run, isProduction });
   } catch (e) {
     if (e instanceof RestoreFailed) proofBroke(path, e.message);
-    proof = { proven: false, cannot: `its run failed to start: ${e.message}` };
+    proof = { proven: false, missing: `its run under the mutation failed to start: ${e.message}` };
   }
   if (trackedStatus(root) !== tracked) proofBroke(path, `git's view of the tracked files differs after the proof: it was\n${tracked}\nand is now\n${trackedStatus(root)}`);
   return proof;
 }
 
-// What a test pb's proof took keeps on its record: the proof, the note that it predates the branch, or the doubt pb could
-// not run it, which also waits on the unit's questions at G:publish. Never a stop and never a retry.
-function takenByProof({ root, ledger }, name, proof) {
-  if (proof.proven) return { proof: proof.record };
-  if (proof.predates) return { predates: predatesText(name) };
-  const doubt = proofDoubtText(name, proof.cannot);
-  if (unitIsOpen(root)) deferQuestionsInUnit(root, { gate: PUBLISH_GATE, task: ledger.task, doubts: [{ step: "pb's proof", ambiguity: doubt }] });
-  return { doubt };
+// What pb's proofs of one step's tests ([{ name, proof }]) make of it. Each proven test keeps its proof. Any other sends
+// RED back once, with why (the test does not check the code, or no mutation pb could apply); once that send-back is spent,
+// each is taken with a doubt that waits on the unit's questions at G:publish. pb never blocks on its own proof.
+function takenByProofs({ root, ledger, path }, id, proofs) {
+  const unproven = proofs.filter(({ proof }) => !proof.proven);
+  if (unproven.length > 0 && perTestOf(ledger, id).proofSentBack !== true) {
+    updateLedger(path, (current) => withPerTest(current, id, { ...perTestOf(current, id), proofSentBack: true }));
+    throw new Refusal(`${unproven.map(({ name, proof }) => sendBackText(name, proof)).join("\n\n")}. Nothing was committed`);
+  }
+  const doubts = unproven.map(({ name, proof }) => ({ step: "pb's proof", ambiguity: proofDoubtText(name, proof) }));
+  if (doubts.length > 0 && unitIsOpen(root)) deferQuestionsInUnit(root, { gate: PUBLISH_GATE, task: ledger.task, doubts });
+  return proofs.map(({ name, proof }) => (proof.proven ? { proof: proof.record } : { doubt: proofDoubtText(name, proof) }));
 }
 
 // A run of the test's whole file, read for this test as judgedCycleRun reads it: failing (exit 1) only when the runner
@@ -2882,8 +2890,8 @@ async function fileRunOfTest(config, row, root) {
 
 // The RED principle: a test for this behaviour exists and fails for the right reason (on the missing behaviour, not a
 // syntax, import or setup error). Who wrote it and when does not matter: new, older, shared or parameterised; one that
-// already fails rightly is RED with no edit. A test that passes at once is the proof's (provedToFail): it fails without
-// the branch's code, proven; it still passes, already passed; the proof cannot run, a doubt at publish. Never a refusal.
+// already fails rightly is RED with no edit. A test that passes at once is the proof's (provedByMutation): it fails under
+// the tiny mutation its return names, proven; else back to RED once, then a doubt at publish.
 // RED refuses only what breaks the principle: a test that does not run, a failure for the wrong reason (a placeholder
 // checks no behaviour), and pb's guards (a test that starts the suite, a test over max_test_seconds).
 // The run decides, and the key decides what runs. Nothing a caller says reaches the selection.
@@ -2924,8 +2932,9 @@ async function cycleCheckpoint(context) {
     // When the run of the test alone did not speak for it (its file's run did, judgedCycleRun), it fails whatever the
     // code, so the proof reads the file's run as the RED did: failing only when it names this test failing.
     const proofRun = judged.run === undefined ? undefined : () => fileRunOfTest(config, row, root);
-    const proof = await provedToFail(context, { plan: test, run: proofRun });
-    return coveredCheckpoint(context, config, plan, head, id, record, coveredBy(step, run, ledger), null, takenByProof(context, `test ${id}`, proof));
+    const proof = await provedByMutation(context, { config, plan: test, run: proofRun, testFiles: [row.test_file] });
+    const [taken] = takenByProofs(context, id, [{ name: `test ${id}`, proof }]);
+    return coveredCheckpoint(context, config, plan, head, id, record, coveredBy(step, run, ledger), null, taken);
   }
   if (!passed && step === "green") sendBackWhenStuck(context, id, perTestOf(ledger, id), record, run);
   if (!passed) throw new Refusal(stepNotMet(step, id, run));
@@ -3591,7 +3600,7 @@ function assertEdgeGapsBuilt(root, path, ledger) {
       const reopened = net === undefined ? current : reopenStage(current, net.name, gates);
       return { ...withStageStatus(reopened, TDD_STAGE, REDO_STATUS), sentBack: [...(current.sentBack ?? []), { from: EDGE_SENDER, to: TDD_STAGE, seq: current.seq + 1, open: unbuilt.length }] };
     });
-    throw new Refusal(`behaviour pb handed back to the build has no test that went RED, then GREEN, or passed at once and then failed with its code taken away: ${named}. So the task cannot end yet. The run was sent back to the build, which writes a failing test for each first, then the ${plainName(SAFETY_NET_STAGE)} runs again: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
+    throw new Refusal(`behaviour pb handed back to the build has no test that went RED, then GREEN, or passed at once and then failed under a tiny change to its code: ${named}. So the task cannot end yet. The run was sent back to the build, which writes a failing test for each first, then the ${plainName(SAFETY_NET_STAGE)} runs again: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
   }
   const left = withGapsLeft(ledger.tests, unbuilt.map(({ id }) => id), hasBuild ? GAPS_SPENT : GAPS_NO_BUILD);
   if (unbuilt.length > 0) updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, edgeGaps: left.edgeGaps } }));

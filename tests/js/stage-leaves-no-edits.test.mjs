@@ -56,7 +56,8 @@ function build(repo, hooks = {}) {
     }
     if (role === "implement-tests") {
       repo.write("tests/a.mjs", id === "t0" ? "real t0\nplaceholder t1\n" : "real t0\nreal t1\n");
-      return { commit_subject: `cover ${id}`, files_changed: ["tests/a.mjs"] };
+      // t1 passes at once on t0's code, so its RED names the tiny change that breaks it.
+      return { commit_subject: `cover ${id}`, files_changed: ["tests/a.mjs"], ...(id === "t1" ? { mutation: { file: "src.mjs", diff: "-the change\n+broken\n" } } : {}) };
     }
     if (role === "implement-code") {
       repo.write("src.mjs", "the change\n");
