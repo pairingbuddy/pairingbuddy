@@ -100,8 +100,8 @@ if plan_id:
         # Open the run first, as the fresh flow does. The plan stage then does the work, once.
         merged = _open_plan_run(plan_id, replan=True, plan_text=plan_md)  # returns the stage result {plan, notes}
         # Inside that stage: replanInput(plan_md), then replanStages() (solidify_architecture(...),
-        # decompose_tracer_bullets(...), _check_slices(...), sequence_tasks(...), plan-check),
-        # then mergeReplan(plan_md, the sequenced plan text).
+        # decompose_tracer_bullets(...), sequence_tasks(...), plan-check), then
+        # mergeReplan(plan_md, the sequenced plan text). The stage does not run the Slice Check.
         # Do not run those agents or the merge again here.
         _write_file(plan_config.output_path, merged.plan)
         _ask_gate("G:plan-done")  # the re-plan ends with the same final human round
