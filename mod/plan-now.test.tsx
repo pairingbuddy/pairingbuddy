@@ -126,6 +126,23 @@ test('at the cap on unfinished units, PLAN says no new unit opens and FOR YOU sa
   expect(forYou?.trim(), `the FOR YOU head:\n${lines.join('\n')}`).toBe('FOR YOU  3 units wait for you; no new unit until one finishes · /pb-questions')
 })
 
+// A linked worktree with no git-config.json of its own runs on the main checkout's (shared-node/plan-store.mjs configFileOf).
+test('in a linked worktree with no config of its own, the cap is the one the main checkout\'s git-config.json sets', HEAVY, async ($, on) => {
+  const parkedOn = (unit: string, slug: string) => ({ unit, plan: PLAN_PATH, kind: 'decision', held: true, branch: `feat/${slug}`, why: 'pb set it aside' })
+  const { rig } = setupPlanReplay(on, LIVE_PLAN)
+  rig.served.delete(LEDGER_PATH)
+  rig.served.set(`${ROOT}/.pairingbuddy/parked/001-t9a/parked.json`, JSON.stringify(parkedOn('T9a Review lenses', 't9a')))
+  rig.served.set(`${ROOT}/.pairingbuddy/parked/002-t12c1/parked.json`, JSON.stringify(parkedOn('T12c1 Guardian', 't12c1')))
+  rig.served.set(`${ROOT}/.git`, 'gitdir: /work/main/.git/worktrees/project\n')
+  rig.served.set('/work/main/.git/worktrees/project/commondir', '../..\n')
+  rig.served.set('/work/main/.pairingbuddy/git-config.json', JSON.stringify({ unfinished_units: 2 }))
+  await start($)
+  await rig.clock.advance(POLL_MS * 2)
+  const lines = await paneLines($, { bodyColumns: 100 })
+
+  expect(lines.find(line => line.startsWith('PLAN')), `the PLAN block's first line:\n${lines.join('\n')}`).toBe('PLAN     nothing running · no new unit: 2 unfinished, cap 2')
+})
+
 test('in a narrow pane every PLAN row keeps to the width, a cut title ending in …', HEAVY, async ($, on) => {
   const columns = 40
   const rows = await planBlock($, on, LIVE_FILES, { columns })

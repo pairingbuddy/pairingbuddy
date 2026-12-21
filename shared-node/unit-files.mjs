@@ -1,5 +1,6 @@
 // Closing a unit on disk (D19): the I/O half of the unit rules in unit.mjs, which stays pure. Node built-ins, and the pure questions list.
 import { planFileOf } from "./plan-store.mjs";
+import { appendGuidance } from "./gates.mjs";
 import { addQuestions, taskTitle, answerQuestion, answerAct, closeLikelySettled, openQuestions, QuestionRefused, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { openNotes, settlesAsNote } from "./rework-cap.mjs";
@@ -237,10 +238,7 @@ export function answerQuestionInUnit(root, n, text, at = new Date().toISOString(
   const unit = answerQuestion(JSON.parse(readFileSync(path, "utf8")), n, text, at);
   writeJson(path, unit);
   const question = unit.questions[n - 1];
-  const guidancePath = join(root, ".pairingbuddy", "human-guidance.json");
-  const file = existsSync(guidancePath) ? JSON.parse(readFileSync(guidancePath, "utf8")) : { guidance: [] };
-  const entry = { agent: "all", timestamp: at, context: `answer to a question for you, raised at ${question.gate} in ${question.task}`, feedback: `Question: ${question.ambiguity}\nAnswer: ${question.answer}` };
-  writeJson(guidancePath, { ...file, guidance: [...(Array.isArray(file.guidance) ? file.guidance : []), entry] });
+  appendGuidance(root, [{ agent: "all", timestamp: at, context: `answer to a question for you, raised at ${question.gate} in ${question.task}`, feedback: `Question: ${question.ambiguity}\nAnswer: ${question.answer}` }]);
   return { question, open: openQuestions(unit).count };
 }
 

@@ -18,6 +18,7 @@ import { applyRenames } from "./test-renames.mjs";
 import { humanCommand } from "./verbs.mjs";
 import { isKnownConfig } from "./config-known.mjs";
 import { keepConfigSeen } from "./config-seen.mjs";
+import { configFileOf } from "./plan-store.mjs";
 
 // A suite runs as a detached job (shared-node/long-job.mjs), so no Bash call's cap bounds it: the limit is what stops a
 // runner that hangs. 540s cut off pb's own ten-minute full suite (T11w, 2026-12-12), and 1800s let a node runner with no
@@ -74,7 +75,7 @@ export function tokenize(command) {
   return words;
 }
 
-const configPathOf = (root) => join(root, ".pairingbuddy", "test-config.json");
+const configPathOf = (root) => configFileOf(root, "test-config.json");
 
 function configBytes(path) {
   if (!existsSync(path)) throw new TestRunRefused(`missing ${path}`);

@@ -678,6 +678,14 @@ test("The safety net fix prompt's paths hold exactly the test config and the hum
   const fix = calls.find(({ opts }) => opts.agentType === "pairingbuddy:refactor-code");
   assert.deepEqual(JSON.parse(blockOf(fix.prompt, "paths")), { test_config: ".pairingbuddy/test-config.json", human_guidance: ".pairingbuddy/human-guidance.json" });
 });
+// A linked worktree with no config of its own: pb hands the main checkout's files as args.homes (plan-store.mjs homesOf).
+test("The safety net fix prompt's paths are the homes pb hands, for a linked worktree with no config of its own", async () => {
+  const homes = { "test-config.json": "/main/.pairingbuddy/test-config.json", "human-guidance.json": "/main/.pairingbuddy/human-guidance.json" };
+  const { calls } = await runStage({ ...ARGS, homes }, fixingAgent([]));
+
+  const fix = calls.find(({ opts }) => opts.agentType === "pairingbuddy:refactor-code");
+  assert.deepEqual(JSON.parse(blockOf(fix.prompt, "paths")), { test_config: homes["test-config.json"], human_guidance: homes["human-guidance.json"] });
+});
 // Test case: safety-net-unjudged-fix-return-is-the-finish
 test("The safety net with a fix it could never judge returns its finishing runner, not a stop", async () => {
   const failingFix = async (prompt, opts) => (opts.agentType === "pairingbuddy:runner" && runnerRole(prompt, opts.agentType) === "checkpoint" ? { pb_key: "k", cli_exit_code: 1, cli_output: UNFORESEEN_REFUSAL } : fixingAgent([])(prompt, opts));

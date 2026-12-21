@@ -34,8 +34,8 @@ const MAX_COVERAGE_LOOPS = 2;
 const REFACTORS_FOR = 'new_feature';
 const NO_STOP_NEEDED = STEP_STOPS.runStopped;
 
-const TEST_CONFIG = '.pairingbuddy/test-config.json';
-const HUMAN_GUIDANCE = '.pairingbuddy/human-guidance.json';
+const TEST_CONFIG = homeOf('test-config.json');
+const HUMAN_GUIDANCE = homeOf('human-guidance.json');
 
 class StageHalted extends Error {}
 

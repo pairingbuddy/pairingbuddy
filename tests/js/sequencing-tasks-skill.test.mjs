@@ -66,3 +66,17 @@ test("coding-skill-shows-opening-notices-and-goes-on", () => {
 
   sentencesSaying("the session shows each notice to the human and goes on", coding, /`notices`/, /show/i, /never a stop/i);
 });
+
+// Every task leaves the whole suite green, or pb cannot end it and the plan stops (live: a task dropped old storage while
+// the code that read it moved over only in later slices). A removal or rename others still use takes two steps.
+const leavesSuiteGreen = (what, text) => {
+  sentencesSaying(`${what}: every task leaves the whole test suite green`, text, /every task/i, /whole test suite green/i);
+  sentencesSaying(`${what}: the old thing is removed in a later task once nothing reads it`, text, /next to the old/i, /later task/i, /nothing (still )?(reads|uses) it/i);
+};
+
+test("skill-keeps-every-task-green-with-removals-in-two-steps", () => leavesSuiteGreen("the skill", skillText()));
+
+test("sequence-tasks-agent-keeps-every-task-green-with-removals-in-two-steps", () => leavesSuiteGreen("the agent", agentText()));
+
+test("tracer-bullet-skill-keeps-every-task-green-with-removals-in-two-steps", () =>
+  leavesSuiteGreen("the tracer-bullet skill", readFileSync(join(ROOT, "skills", "decomposing-tracer-bullets", "SKILL.md"), "utf8")));

@@ -30,12 +30,13 @@ import { adoptNeedsForce, ownerProcessAlive } from "../shared-node/stranded.mjs"
 import { ownerProbe } from "../shared-node/owner-process.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
+import { remoteOf } from "../shared-node/git-files.mjs";
 import { isChangelogPath, keepBothChangelog } from "../shared-node/changelog-merge.mjs";
 import { GENERATOR_TIMEOUT_MS, GeneratedRefused, REBUILD_SUBJECT, declaredGenerators, generatorFailedSuite, generatorsOf, isGeneratedOf, mendSweep, mergeSplit, rebuildDue } from "../shared-node/generated-files.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
 import { PlanRefused, boxesUnder, checkboxes, planFile, planLocation, replaceFile, tickPlanBox, withHandDone, withSkipped, withTicked, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { humanTasksLeft, insertTaskInUnit, replaceTask } from "../shared-node/plan-text.mjs";
-import { choosePlan, createPlan, listPlans, planDirOf, planFileOf } from "../shared-node/plan-store.mjs";
+import { choosePlan, configFileOf, createPlan, listPlans, planDirOf, planFileOf } from "../shared-node/plan-store.mjs";
 import { sliceProblems } from "../shared-node/slice-check.mjs";
 import { draftSteps, renderPlanDraftPage } from "../shared-node/plan-draft-page.mjs";
 import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPureRebase, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, SUITE_STAGE, suiteMissingOnHead, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
@@ -1367,7 +1368,7 @@ function acceptedEdit(path) {
 // A human's own change to test-config. Only a config every test run can use is pinned, so this cannot strand the run.
 // The open unit pins it too, so pb publish, which checks the unit's hash after this run has ended, sees the acceptance.
 function acceptedConfig(root, path) {
-  const configPath = join(root, ".pairingbuddy", "test-config.json");
+  const configPath = configFileOf(root, "test-config.json");
   if (!existsSync(configPath) || fileHash(configPath) === readLedger(path).configHash) return null;
   const newHash = validatedConfigHash(root);
   let accepted;
@@ -1661,7 +1662,7 @@ function refuseLikelyRepeat(candidates) {
 
 // The config file's own object with the change made, checked as pb checks the file when it loads it. Throws a Refusal.
 function proposedFile(root, file, key, value) {
-  const path = join(root, ".pairingbuddy", file);
+  const path = configFileOf(root, file);
   const own = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
   try {
     const changed = withValue(own, key, value);
@@ -1678,7 +1679,7 @@ function proposedFile(root, file, key, value) {
 function checks(args) {
   if (args.length > 0) throw usageError("checks");
   const root = toplevel();
-  const config = JSON.parse(readFileSync(join(root, ".pairingbuddy", "test-config.json"), "utf8"));
+  const config = JSON.parse(readFileSync(configFileOf(root, "test-config.json"), "utf8"));
   const missing = missingChecks(config, root);
   const lintCommands = [...(config.lint_commands ?? []), ...missing];
   const add = proposeLine({ file: "test-config.json", key: "lint_commands", value: lintCommands, reason: "run the project checks with the full suite" });
@@ -1697,7 +1698,7 @@ function configPropose(args) {
   const root = toplevel();
   if (!existsSync(join(root, ".pairingbuddy", "run"))) throw new Refusal(`no run or unit is open, so ${file} is not pinned: edit .pairingbuddy/${file} directly`);
   // git-config's old value is the one in force, a default included; test-config has no defaults.
-  const current = file === "git-config.json" ? loadGitConfigOrRefuse(root) : JSON.parse(readFileSync(join(root, ".pairingbuddy", file), "utf8"));
+  const current = file === "git-config.json" ? loadGitConfigOrRefuse(root) : JSON.parse(readFileSync(configFileOf(root, file), "utf8"));
   const proposal = addProposal(root, file, key, parsedValue(value), reason, current);
   return { ok: true, proposal, apply: proposal.lines.apply, refuse: proposal.lines.refuse, next: "Show the human the file, key, old and new value and the reason, with both lines. Then go on with the run on the config as it stands: nothing waits for their answer but the publish gate, and an applied change takes effect at the next check run" };
 }
@@ -1730,7 +1731,7 @@ function humanConfig(args) {
   const at = new Date().toISOString();
   if (action === "refuse") return finishProposal(root, proposals, n, { status: "refused", at });
   const changed = proposedFile(root, proposal.file, proposal.key, proposal.new);
-  const path = join(root, ".pairingbuddy", proposal.file);
+  const path = configFileOf(root, proposal.file);
   const oldHash = existsSync(path) ? fileHash(path) : null;
   writeFileSync(path, `${JSON.stringify(changed, null, 2)}\n`);
   // Recorded for every unit's runs, parked ones too, so none holds on the change the human made through pb.
@@ -3020,7 +3021,7 @@ function proposalFor(root, config, id, argv) {
   const args = namingRunArgs(argv, config.runners[id].run_args ?? []);
   if (args === null) return {};
   try {
-    const current = JSON.parse(readFileSync(join(root, ".pairingbuddy", "test-config.json"), "utf8"));
+    const current = JSON.parse(readFileSync(configFileOf(root, "test-config.json"), "utf8"));
     return { proposal: addProposal(root, "test-config.json", `runners.${id}.run_args`, args, `runner ${id} names no failing test, so pb cannot tell a test that fails for the wrong reason from one that fails on its assertion`, current) };
   } catch (e) {
     if (e instanceof Refusal) return {};
@@ -6991,7 +6992,7 @@ function assertReady(root, configHash, branch) {
   const problem = readyProblem(root, readTestConfig(root, configHash));
   if (problem === null) return;
   rmSync(unitPathOf(root), { force: true });
-  const proposal = problem.install === undefined ? null : addProposal(root, "test-config.json", "setup_commands", [problem.install], "a fresh checkout has no installed packages, so its tests cannot start", JSON.parse(readFileSync(join(root, ".pairingbuddy", "test-config.json"), "utf8")));
+  const proposal = problem.install === undefined ? null : addProposal(root, "test-config.json", "setup_commands", [problem.install], "a fresh checkout has no installed packages, so its tests cannot start", JSON.parse(readFileSync(configFileOf(root, "test-config.json"), "utf8")));
   const fix = proposal === null ? "set setup_commands in .pairingbuddy/test-config.json, or make the checkout ready by hand" : `apply the proposed setup_commands ${JSON.stringify(proposal.new)} by typing ${proposal.lines.apply}, or make the checkout ready by hand`;
   throw new Refusal(`the checkout cannot run its tests, so no unit was opened (branch ${branch} stays checked out, and pb unit open adopts it): ${problem.error}. Ask the human one question with this error as it stands: ${fix}. Then run pb unit open again`);
 }
@@ -7078,8 +7079,7 @@ function parkOpenUnit(root) {
   // times it was tried again already and what went wrong, for the note the next try gets.
   if (info?.selfFault === true && kind === "decision" && !futile.futile) Object.assign(record,{ selfFault: true, autoRetries: ledger.autoRetries ?? 0, failure: info.why, ...(info.key ? { failureKey: info.key } : {}) });
   // The base tip it stopped on: once the base moves over the unit's own files, it is taken up once more on that base.
-  const remote = readStateJson(join(root, ".pairingbuddy", "git-config.json"))?.remote;
-  const baseTip = kind === "decision" && typeof unit.base === "string" && unit.stackedOn?.local !== true ? tryGit(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/${typeof remote === "string" && remote !== "" ? remote : "origin"}/${unit.base}`]) : null;
+  const baseTip = kind === "decision" && typeof unit.base === "string" && unit.stackedOn?.local !== true ? tryGit(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remoteOf(root)}/${unit.base}`]) : null;
   if (typeof baseTip === "string" && baseTip !== "") record.baseTip = baseTip;
   // A unit whose last task ended on a green suite, with nothing after it, is finished code: its dependants go on, stacked on it.
   if (kind === "decision" && greenAtLastTask(root, unit, ledger)) record.green = true;
@@ -7430,7 +7430,7 @@ function refusing(fn) {
 
 function inRepoDocs(root) {
   try {
-    const docs = JSON.parse(readFileSync(join(root, ".pairingbuddy", "doc-config.json"), "utf8")).in_repo_docs;
+    const docs = JSON.parse(readFileSync(configFileOf(root, "doc-config.json"), "utf8")).in_repo_docs;
     return Array.isArray(docs) ? docs : [];
   } catch {
     return [];

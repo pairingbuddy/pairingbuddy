@@ -20,6 +20,7 @@ Reference material for breaking tracer bullets into sequenced, self-contained ta
 2. Subsequent tasks add one behaviour along that path at a time, one test case at a time
 3. Each task builds naturally on the previous; a cross-cutting fix the path needs (logging, a migration) is a task here, where the path needs it
 4. Verification task is always last in the TB: it runs the slice's entry point on the real path and checks the slice's demo, never only the test suite
+5. Every task leaves the whole test suite green, or pb cannot end it and the plan stops. A change that removes or renames something others still use (a table, a column, an API, a file) takes two steps: add the new one next to the old one and move its readers over, then remove the old one in a later task, once nothing reads it
 
 ### Rich Task Description Format
 

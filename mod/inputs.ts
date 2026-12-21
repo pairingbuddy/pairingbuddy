@@ -203,9 +203,9 @@ async function mainCheckout($: EngineInterface, root: string): Promise<string | 
   return mainCheckoutFrom({ root, dotGit, commondir })
 }
 
-// A plan's text (path relative to a checkout): the session checkout's own copy, else the main checkout's, since a linked
-// worktree has no copy of a plan git ignores (.pairingbuddy/plans/<id>/). Null when neither reads. Never throws.
-export async function readPlanText($: EngineInterface, path: string): Promise<string | null> {
+// A plan's or a persistent .pairingbuddy file's text (path relative to a checkout): the checkout's own copy, else the main
+// checkout's, which a linked worktree with none of its own shares (plan-store.mjs). Null when neither reads. Never throws.
+export async function readHomeText($: EngineInterface, path: string): Promise<string | null> {
   const root = await sessionHome($)
   try {
     return await $.fs.read(`${root}/${path}`)
@@ -239,7 +239,7 @@ export async function readParked($: EngineInterface): Promise<ParkedWait[]> {
   }))).filter((entry): entry is Record<string, unknown> & { id: string } => entry !== null)
   // A unit opened from its pull request has no plan of its own: the plan another unit or the open one names is the one.
   const plan = [...entries.map(entry => entry.plan), ((await readJson($, UNIT)) as { plan?: unknown } | undefined)?.plan].find(inRepoPath)
-  const planText = plan === undefined ? null : await readPlanText($, plan)
+  const planText = plan === undefined ? null : await readHomeText($, plan)
   const build = entries.some(entry => entry.kind === 'decision' && typeof entry.pbBuild === 'string') ? await pbBuildOf($) : null
   // The names of the units parked now: a [HUMAN] task that depends on one of them is later, not the human's now.
   const parked = entries.map(entry => entry.unit).filter((name): name is string => typeof name === 'string')
@@ -254,11 +254,10 @@ export async function readParked($: EngineInterface): Promise<ParkedWait[]> {
 // The cap on unfinished units as it stands (shared-node/unfinished-cap.mjs): how many units are open or parked, but those
 // only queued for their [HUMAN] task, and the cap git-config.json sets. Never throws: what does not read counts as absent.
 export type Unfinished = { count: number; cap: number }
-const GIT_CONFIG = '.pairingbuddy/git-config.json'
 type ParkedEntry = { kind?: unknown; branch?: unknown; plan?: unknown }
 export async function readUnfinished($: EngineInterface, unitOpen: boolean, entries: ParkedEntry[]): Promise<Unfinished> {
   const counted = entries.map(entry => (entry.kind === 'human-task' && typeof entry.branch !== 'string' ? { queued: true } : {}))
-  return { count: unfinishedCount({ open: unitOpen, entries: counted }), cap: capOf(await readJson($, GIT_CONFIG)) }
+  return { count: unfinishedCount({ open: unitOpen, entries: counted }), cap: capOf(await readHomeText($, '.pairingbuddy/git-config.json').then(text => JSON.parse(text ?? '')).catch(() => undefined)) }
 }
 
 // Every parked unit's parked.json, oldest first, whether it waits or not. Never throws.
@@ -428,7 +427,7 @@ const inRepo = (path: unknown): path is string => typeof path === 'string' && pa
 async function withHumanLeft($: EngineInterface, unit: Unit | null, file: unknown): Promise<Unit | null> {
   const { plan, unit: name } = (file ?? {}) as { plan?: unknown; unit?: unknown }
   if (!unit || !inRepo(plan) || typeof name !== 'string' || name === '') return unit
-  const text = await readPlanText($, plan)
+  const text = await readHomeText($, plan)
   if (text === null) return unit
   const left = humanTasksLeft(boxesUnder(text, name))
   return left.length > 0 ? { ...unit, humanLeft: left } : unit
@@ -456,7 +455,7 @@ async function planPathOf($: EngineInterface, ledger: Ledger | null, unitFile: u
 // The plan MD at `path`, parsed, or null when there is no path or the file is missing, empty or unreadable. Never throws.
 async function readPlan($: EngineInterface, path: string | null): Promise<PlanRead | null> {
   if (path === null) return null
-  const text = await readPlanText($, path)
+  const text = await readHomeText($, path)
   return text === null || text.trim() === '' ? null : parsePlan(text)
 }
 

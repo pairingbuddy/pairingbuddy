@@ -48,7 +48,7 @@ phase(role);
 
 const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
-const paths = { spike: state.spike, findings: state.findings, human_guidance: '.pairingbuddy/human-guidance.json' };
+const paths = { spike: state.spike, findings: state.findings, human_guidance: homeOf('human-guidance.json') };
 
 const prompt = [
   'Write up the spike below. The paths are your inputs.',

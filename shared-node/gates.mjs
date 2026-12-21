@@ -1,6 +1,6 @@
 // Gates: which gate is due, why it must ask, and what counts as passing it. The policy itself is
 // recorded by the gate hook and read here from the ledger, so no caller can supply it. Node built-ins only.
-import { planFileOf } from "./plan-store.mjs";
+import { configFileOf, planFileOf } from "./plan-store.mjs";
 import { notPostedLine, postableComment, toPostLine } from "./pr-comment.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
@@ -825,7 +825,7 @@ function retriesStop({ retries }) {
 export function changedConfigs({ configHash, gitConfigHash, acceptedConfigHash = null }, root) {
   const differs = (path, file, ...recorded) => !existsSync(path) || !recorded.some((pinned) => isKnownConfig(root, file, pinned, fileHash(path)));
   return [
-    ...(differs(join(root, ".pairingbuddy", "test-config.json"), "test-config.json", configHash, ...(acceptedConfigHash === null ? [] : [acceptedConfigHash])) ? ["test-config.json"] : []),
+    ...(differs(configFileOf(root, "test-config.json"), "test-config.json", configHash, ...(acceptedConfigHash === null ? [] : [acceptedConfigHash])) ? ["test-config.json"] : []),
     ...(gitConfigHash !== undefined && differs(gitConfigPath(root), "git-config.json", gitConfigHash) ? ["git-config.json"] : []),
   ];
 }
@@ -1376,14 +1376,12 @@ function writtenWith(toolResponse, asked) {
   return written.length > 0 ? written.join("\n") : null;
 }
 
-const guidancePath = (root) => join(root, ".pairingbuddy", "human-guidance.json");
-
 // The guidance entries root holds, [] with no file. Throws on a file that holds no guidance list: it is someone's.
-export const guidanceIn = (root) => guidanceFile(guidancePath(root)).guidance;
+export const guidanceIn = (root) => guidanceFile(configFileOf(root, "human-guidance.json")).guidance;
 
 // root's guidance as change makes it from the list there, keeping the rest of the file.
 function changeGuidance(root, change) {
-  const path = guidancePath(root);
+  const path = configFileOf(root, "human-guidance.json");
   const file = guidanceFile(path);
   mkdirSync(dirname(path), { recursive: true });
   const temp = `${path}.${process.pid}.tmp`;

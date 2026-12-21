@@ -1974,6 +1974,9 @@ function asPromptData(value) {
   return JSON.stringify(value).replace(/</g, '\\u003c');
 }
 
+// A persistent .pairingbuddy file where pb found it: in a linked worktree with none of its own, the main checkout's (args.homes).
+const homeOf = (file) => args.homes?.[file] ?? `.pairingbuddy/${file}`;
+
 // The corpus paths are evidence to read, one escaped JSON line per path, or 'none' when the corpus is empty or not an array.
 function corpusBlock(corpus) {
   return Array.isArray(corpus) && corpus.length > 0 ? corpus.map(asPromptData).join('\n') : 'none';
@@ -3434,8 +3437,8 @@ const MAX_COVERAGE_LOOPS = 2;
 const REFACTORS_FOR = 'new_feature';
 const NO_STOP_NEEDED = STEP_STOPS.runStopped;
 
-const TEST_CONFIG = '.pairingbuddy/test-config.json';
-const HUMAN_GUIDANCE = '.pairingbuddy/human-guidance.json';
+const TEST_CONFIG = homeOf('test-config.json');
+const HUMAN_GUIDANCE = homeOf('human-guidance.json');
 
 class StageHalted extends Error {}
 

@@ -38,7 +38,7 @@ phase('classify-task');
 const role = 'classify-task';
 const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
-const paths = { human_guidance: '.pairingbuddy/human-guidance.json' };
+const paths = { human_guidance: homeOf('human-guidance.json') };
 
 const prompt = [
   'Classify the task below into one task type. The paths are your inputs.',

@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { remoteHeadFromFiles } from "./git-files.mjs";
+import { configFileOf } from "./plan-store.mjs";
 
 export class GitConfigRefused extends Error {}
 
@@ -29,7 +30,7 @@ export const DEFAULTS = {
   },
 };
 
-export const gitConfigPath = (root) => join(root, ".pairingbuddy", "git-config.json");
+export const gitConfigPath = (root) => configFileOf(root, "git-config.json");
 
 export function loadGitConfig(root) {
   const file = gitConfigPath(root);

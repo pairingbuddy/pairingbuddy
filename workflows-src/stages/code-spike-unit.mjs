@@ -17,7 +17,7 @@ const stage = 'code-spike-unit';
 const role = 'explore-spike-unit';
 const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const NO_STOP_NEEDED = STEP_STOPS.runStopped;
-const paths = { human_guidance: '.pairingbuddy/human-guidance.json' };
+const paths = { human_guidance: homeOf('human-guidance.json') };
 
 const runnerRounds = {};
 const nextRunnerRound = (item) => {

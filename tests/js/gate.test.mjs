@@ -1296,6 +1296,16 @@ for (const config of ["test-config.json", "git-config.json"]) {
     withRepo({}, (repo) => assertDeniedNamingWithoutWrite(repo, editCall(repo.dir, join(repo.dir, ".pairingbuddy", config)), new RegExp(`pb config propose ${config.replace(".", "\\.")} <key> <value>`))));
 }
 
+// A linked worktree with no config of its own runs on the main checkout's (configFileOf), so that file is the pinned one.
+test("an edit of the main checkout's test-config.json from a linked worktree with none of its own is denied during a run", () =>
+  withRepo({ git: false }, (repo) => withElsewhere((main) => {
+    touch(main, ".git/worktrees/wt/commondir", "../..\n");
+    writeFileSync(join(repo.dir, ".git"), `gitdir: ${join(main, ".git", "worktrees", "wt")}\n`);
+    const config = touch(main, ".pairingbuddy/test-config.json");
+
+    return assertDeniedNamingWithoutWrite(repo, editCall(repo.dir, config), TEST_CONFIG_PATTERN);
+  })));
+
 // The pane says "between runs" when no stage is active, so the deny must not say a run is going on.
 test("between stages, the deny for a protected config says the run is open with no stage running", () =>
   withRepo({}, (repo) => assertDeniedNamingWithoutWrite(repo, editCall(repo.dir, join(repo.dir, ".pairingbuddy", "git-config.json")), /the run is open between stages/)));
