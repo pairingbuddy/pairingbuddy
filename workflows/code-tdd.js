@@ -3248,7 +3248,9 @@ function failingTestIds(runs) {
     const outer = (run?.failures ?? []).map(bareFailure).filter((id) => id !== '' && !wrappers.some((name) => endsAs(id, name)));
     for (const id of [...outer, ...nestedIds(run?.nested ?? [])]) if (!ids.includes(id)) ids.push(id);
   }
-  return ids.slice(0, FAILING_HANDED_MAX);
+  // Each real failing test once: a bare name gives way to its file::name, and a parent (a pytest class) to the test under it.
+  const stands = (id) => !ids.some((other) => other !== id && ((!id.includes('::') && other.endsWith(`::${id}`)) || other.startsWith(`${id}::`)));
+  return ids.filter(stands).slice(0, FAILING_HANDED_MAX);
 }
 
 // The lines a task carries them in; empty for none. A backtick in an id is written as a quote, so the list reads back.

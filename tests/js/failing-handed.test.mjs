@@ -57,6 +57,36 @@ test("the scanner names the pytest test whose output held the nested failures", 
   assert.deepEqual(scanner.wrappers(), ["test_listed_js_files_pass"]);
 });
 
+// Live (#243 follow-up, 2026-12-21): a describe that failed only through its one subtest was handed on as a failing test,
+// bare and file::name both, and pb's own older-test check then refused the case that covered it.
+const LEDGER = "tests/js/pb-task-end.test.mjs";
+const scanned = (lines) => {
+  const scanner = failureScanner();
+  scanner.add(Buffer.from(`${lines.join("\n")}\n`));
+  return { failures: scanner.lines(), nested: scanner.nested() };
+};
+
+test("a describe that fails through its subtest is not a failing test of its own, in node's spec and TAP output", () => {
+  const spec = ["  ✖ keeps the gate (1.0ms)", "  ✔ ok one (0.1ms)", "✖ what the ledger recorded must still stand (1.7ms)", "✖ top fails (0.1ms)", "✖ failing tests:", "✖ keeps the gate (1.0ms)", "✖ what the ledger recorded must still stand (1.7ms)"];
+  const tap = ["    not ok 1 - keeps the gate", "    ok 2 - ok one", "not ok 1 - what the ledger recorded must still stand", "not ok 2 - top fails"];
+
+  assert.deepEqual(scanned(spec).failures, ["✖ keeps the gate", "✖ top fails"]);
+  assert.deepEqual(scanned(tap).failures, ["not ok 1 - keeps the gate", "not ok 2 - top fails"]);
+});
+
+test("behind a wrapper, the describe and the bare duplicates collapse to each real failing test once, by file::name", () => {
+  const { nested } = scanned([`E   FAILED ${LEDGER}:`, "E     ✖ keeps the gate (1ms)", "E   ✖ what the ledger recorded must still stand (2ms)"]);
+  const run = { failures: ["✖ keeps the gate"], nested };
+
+  assert.deepEqual(failingTestIds([run]), [`${LEDGER}::keeps the gate`]);
+});
+
+test("a listed id that is the parent of another (a pytest class) is dropped, and a bare name gives way to its file::name", () => {
+  const run = { failures: ["FAILED t/test_a.py::TestC", "FAILED t/test_a.py::TestC::test_x", "test_y", "FAILED t/test_b.py::test_y"] };
+
+  assert.deepEqual(failingTestIds([run]), ["t/test_a.py::TestC::test_x", "t/test_b.py::test_y"]);
+});
+
 test("the failing ids go into a task and come back out of it, indented as a plan task is", () => {
   const block = failingBlock([HOOK, JS, "a `quoted` name"]);
   const task = `Mend 1 in T12c1: resolve it\n\n${block.split("\n").map((line) => `  ${line}`).join("\n")}\n\nType: bug_fix (pb's own: x)`;
