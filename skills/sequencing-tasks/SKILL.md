@@ -72,6 +72,25 @@ No agent runs a human task, and it needs no task record.
 Only a person does the work and ticks its box.
 Give it a stop line and Steps and Done when, like any other task.
 
+A `[HUMAN]` task is only for what needs a person: access, an outside system or environment (staging data, a console), or a judgment call.
+Git branch work is never a human task: creating a branch, pushing it, merging the trunk into it, pointing the PR base at it, or merging it back is pb's.
+When a task mixes the two, split it: the git part goes to pb, and the person's part (the staging check) stays a `[HUMAN]` task.
+
+### Base Branch
+
+A plan that builds on a feature branch names it once, on its own line under the plan's title:
+
+```markdown
+# Plan: Widgets
+
+Base branch: feature/widgets
+```
+
+Write no task for the branch: every unit of the plan opens on it and opens its pull request into it, and the trunk stays the PR base of everything else.
+pb creates the branch from the trunk before the first unit, merges the trunk into it when the trunk moves, and opens its pull request into the trunk once every code task is done, writing `Base PR: <url>` under the line.
+Each of these pushes waits for the human, who approves it by typing the one line pb names (`pb human base create|update|land`).
+A `[HUMAN]` check that comes after the feature lands (data in staging) is the plan's last task.
+
 ### Task Sizing
 
 | Guideline | Rationale |
