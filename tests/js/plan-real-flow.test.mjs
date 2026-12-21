@@ -1,6 +1,25 @@
 // Scenario: the real plan flow (re-plan, G:plan-done, S7) is wired through the production helpers, not only the pure rules.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+
+import { keyInPrompt, runScript } from "./harness.mjs";
+
+const GO = "go plan and then execute";
+const stagePath = fileURLToPath(new URL("../../workflows/plan.js", import.meta.url));
+const OLD_PLAN = "## Tasks\n\n- [x] **Task 1: Done work**\n  - Files: a.mjs\n\n- [ ] **Task 2: Open work**\n  - Files: b.mjs\n";
+const NEW_PLAN = "## Tasks\n\n- [ ] **Task 1: Done work, reworded**\n  - Files: z.mjs\n\n- [ ] **Task 2: Open work, replanned**\n  - Files: c.mjs\n";
+
+// Runs the built plan stage with stand-in agents: the node agents answer quietly, the plan-file read returns `replanned`.
+async function runPlan(args, replanned = NEW_PLAN) {
+  const agent = async (prompt, opts) => (opts.agentType === undefined && opts.schema
+    ? { plan_text: replanned }
+    : { pb_key: keyInPrompt(prompt), cli_exit_code: 0, cli_output: "" });
+  const run = await runScript(stagePath, { args: { attempt: 1, planId: "p1", pluginRoot: "/pl", ...args }, agent });
+  const nodeCalls = run.calls.filter(({ opts }) => opts.agentType !== undefined && opts.agentType !== "pairingbuddy:runner");
+  const finishes = run.calls.filter(({ prompt }) => /stage finish/.test(prompt));
+  return { ...run, nodeCalls, finishes };
+}
 
 test("edge-1-replan-path-calls-merge-helpers", async () => {
   const { readFile } = await import("node:fs/promises");
@@ -16,30 +35,21 @@ test("edge-1-replan-path-calls-merge-helpers", async () => {
 });
 
 test("edge-2-plan-stage-reaches-plan-done-and-records-plan-go", async () => {
-  const { readFile } = await import("node:fs/promises");
-  const { fileURLToPath } = await import("node:url");
   const { loadStages } = await import("../../shared-node/stages.mjs");
   const contract = loadStages(fileURLToPath(new URL("../..", import.meta.url)));
   const nodes = contract.taskTypes.plan.nodes;
   const stageNodes = nodes.filter((node) => !node.gate).map((node) => node.name);
   const gateNodes = nodes.filter((node) => node.gate);
-
-  let stage;
-  try {
-    stage = await readFile(new URL("../../workflows-src/stages/plan.mjs", import.meta.url), "utf8");
-  } catch {
-    assert.fail("a plan stage exists at workflows-src/stages/plan.mjs");
-  }
-
-  const declared = stage.match(/const NODES = \[([^\]]*)\];/);
-  assert.ok(declared, "the plan stage declares the NODES it runs");
-  const runNodes = [...declared[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
-  assert.deepEqual(runNodes, stageNodes, "the plan stage runs the contract's non-gate nodes, in the contract's order");
   assert.equal(gateNodes.length, 1, "the contract's plan task type ends in one gate node");
   assert.equal(gateNodes[0].name, "plan-done", "the contract's gate node is plan-done");
-  assert.ok(stage.includes(`const GATE = '${gateNodes[0].gate}';`), "the plan stage reaches G:plan-done");
-  assert.ok(stage.includes("planGo"), "the plan stage records the human's answer as ledger.planGo");
-  assert.ok(stage.includes("go plan and then execute"), "planGo is recorded from the explicit 'go plan and then execute' answer");
+
+  const fresh = await runPlan({});
+  const answered = await runPlan({ answer: GO });
+
+  assert.deepEqual(fresh.phases.slice(0, stageNodes.length), stageNodes, "the plan stage runs the contract's non-gate nodes, in the contract's order");
+  assert.equal(fresh.result.gate, gateNodes[0].gate, "the plan stage reaches G:plan-done");
+  assert.equal(fresh.result.planGo, null, "with no human answer no planGo is recorded");
+  assert.deepEqual(answered.result.planGo, { source: "human", answer: GO }, "the explicit go answer is recorded as planGo from the human");
 });
 
 test("edge-3-s7-smoke-entry-runs-tiny-plan-within-cap", async () => {
@@ -64,41 +74,32 @@ test("edge-3-s7-smoke-entry-runs-tiny-plan-within-cap", async () => {
 });
 
 test("edge-4-real-replan-flow-reads-sections-and-merges", async () => {
-  const { readFile } = await import("node:fs/promises");
-  let stage;
-  try {
-    stage = await readFile(new URL("../../workflows-src/stages/plan.mjs", import.meta.url), "utf8");
-  } catch {
-    assert.fail("a plan stage exists at workflows-src/stages/plan.mjs");
-  }
+  const run = await runPlan({ replan: true, planText: OLD_PLAN });
 
-  assert.ok(stage.includes("pb-inline-module shared-node/replan.mjs"), "the plan stage inlines the re-plan helpers");
-  assert.ok(stage.includes("replanInput("), "the real re-plan flow reads the sections plus unchecked tasks with replanInput");
-  assert.ok(stage.includes("replanStages("), "the real re-plan flow runs the stages from replanStages");
-  assert.ok(stage.includes("mergeReplan("), "the real re-plan flow rewrites only unchecked tasks with mergeReplan");
+  assert.deepEqual(run.phases.slice(0, 4), ["plan-architecture", "decompose-tracer-bullets", "sequence-tasks", "plan-check"], "a re-plan runs from plan-architecture onward");
+  for (const { prompt } of run.nodeCalls) {
+    assert.ok(prompt.includes("Re-plan input"), "each node gets the re-plan input");
+    assert.ok(prompt.includes("Task 2: Open work") && !prompt.includes("Done work"), "the re-plan input carries the unchecked task and not the checked one");
+    assert.ok(prompt.includes("## Tasks"), "the re-plan input carries the plan's sections");
+  }
+  assert.ok(run.result.plan.includes("- [x] **Task 1: Done work**\n  - Files: a.mjs"), "the checked task comes back byte for byte");
+  assert.ok(run.result.plan.includes("Task 2: Open work, replanned") && !run.result.plan.includes("reworded"), "only the unchecked task is rewritten");
 });
 
 test("edge-5-plan-go-recorded-only-from-human-answer", async () => {
-  const { readFile, mkdtemp, mkdir, writeFile } = await import("node:fs/promises");
+  const { mkdtemp, mkdir, writeFile } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const { fileURLToPath } = await import("node:url");
   const { baseLedger } = await import("./ledger-fixture.mjs");
   const { askReason, fileHash } = await import("../../shared-node/gates.mjs");
   const { loadStages } = await import("../../shared-node/stages.mjs");
   const contract = loadStages(fileURLToPath(new URL("../..", import.meta.url)));
 
-  let stage;
-  try {
-    stage = await readFile(new URL("../../workflows-src/stages/plan.mjs", import.meta.url), "utf8");
-  } catch {
-    assert.fail("a plan stage exists at workflows-src/stages/plan.mjs");
+  for (const answer of ["go", "Go plan and then execute", `${GO} `, "approve", undefined]) {
+    const run = await runPlan({ answer });
+    assert.equal(run.result.planGo, null, `the answer ${JSON.stringify(answer)} records no planGo`);
   }
-  assert.match(
-    stage,
-    /const planGo = args\.answer === GO_ANSWER \? \{ source: 'human', answer: GO_ANSWER \} : null;/,
-    "the stage records planGo as {source: 'human', answer} only when args.answer is exactly the explicit go answer, else null",
-  );
+  assert.deepEqual((await runPlan({ answer: GO })).result.planGo, { source: "human", answer: GO }, "only the exact go answer records planGo, from the human");
 
   const root = await mkdtemp(join(tmpdir(), "plan-go-"));
   await mkdir(join(root, ".pairingbuddy", "run", "task"), { recursive: true });
@@ -189,17 +190,19 @@ test("edge-5-gap-plan-go-honoured-only-from-human", async () => {
 
 test("edge-6-sequence-tasks-merged-and-plan-check-course-checker", async () => {
   const { readFile } = await import("node:fs/promises");
-  const stage = await readFile(new URL("../../workflows-src/stages/plan.mjs", import.meta.url), "utf8");
   const skill = await readFile(new URL("../../skills/planning/SKILL.md", import.meta.url), "utf8");
 
-  assert.match(stage, /const replanned = replan \? await readReplannedText\(\)/, "the stage reads the re-planned plan text from the plan file sequence-tasks wrote, not from its plan_config return");
-  assert.match(stage, /mergeReplan\(args\.planText, typeof replanned === 'string' \? replanned : args\.planText\)/, "the captured text is merged into the old plan with mergeReplan");
-  assert.match(stage, /'plan-check': 'course-checker'/, "plan-check runs as a real course-checker agent");
+  const run = await runPlan({ replan: true, planText: OLD_PLAN });
+  const read = run.calls.find(({ opts }) => opts.agentType === undefined && opts.schema);
+  const planCheck = run.nodeCalls.at(-1);
 
-  const call = stage.match(/pbAgent\(`([^`]*)`/);
-  assert.ok(call, "the stage calls pbAgent with a prompt template");
-  assert.ok(call[1].includes("plan_id: ${args.planId}"), "every plan agent's prompt names the plan_id");
-  assert.match(call[1], /contracts\//, "every plan agent's prompt names the contract paths");
+  assert.ok(read.prompt.includes(".pairingbuddy/plans/p1/plan-config.json"), "the re-planned text is read from the plan file named by the plan config, not from sequence-tasks' return");
+  assert.ok(run.result.plan.includes("Task 2: Open work, replanned"), "the text read from the plan file is the one merged into the old plan");
+  assert.equal(planCheck.opts.agentType, "pairingbuddy:course-checker", "plan-check runs as a real course-checker agent");
+  for (const { prompt } of run.nodeCalls) {
+    assert.ok(prompt.includes("plan_id: p1"), "every plan agent's prompt names the plan_id");
+    assert.match(prompt, /contracts\//, "every plan agent's prompt names the contract paths");
+  }
 
   const start = skill.indexOf('elif choice == "re-plan":');
   const end = skill.indexOf("# else: fall through to fresh plan");
@@ -376,17 +379,16 @@ test("edge-13-plan-run-opened-and-plan-stage-started-by-skill", async () => {
 });
 
 test("edge-14-plan-workflow-records-stage-names-s7-asserts", async () => {
-  const { readFile } = await import("node:fs/promises");
   const { default: contract } = await import("../../shared-node/stages-contract.mjs");
   const s7 = await import("../smoke/s7.mjs");
-  const stage = await readFile(new URL("../../workflows-src/stages/plan.mjs", import.meta.url), "utf8");
   const contractNames = contract.taskTypes.plan.nodes.map((node) => node.name);
 
   // S7 reads stage names from the ledger, so the plan workflow must record each node under its own name, not only as "plan".
   const ledger = s7.ledgerOfSnapshots(contractNames.map((name) => ({ kind: "plan", stage: { name } })));
   assert.doesNotThrow(() => s7.assertOrder({ ...ledger, gates: ["G:plan-done"] }), "S7 accepts the contract's node names as the recorded stage names");
   // pb stage finish ends the one active stage (named plan) whatever key it is called with, so a per-node finish would end
-  // the stage after the first node. The workflow finishes the stage once, under its own name, after the last node.
-  assert.doesNotMatch(stage, /endStage\(\s*role\b/, "the plan workflow does not finish a stage per node");
-  assert.equal(stage.match(/endStage\(/g)?.length, 1, "the plan workflow finishes its stage once");
+  // the stage after the first node. The workflow finishes the stage once, after the last node.
+  const run = await runPlan({});
+  assert.equal(run.finishes.length, 1, "the plan workflow finishes its stage once");
+  assert.equal(run.calls.at(-1), run.finishes[0], "the one finish comes after the last node");
 });

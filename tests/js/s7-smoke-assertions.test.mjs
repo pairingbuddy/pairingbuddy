@@ -49,6 +49,29 @@ test("s7-checked-bytes-assertion", async () => {
   assert.throws(changedBytes, /Task 1/, "a re-plan that changes a checked task fails and the message names the task");
 });
 
+test("s7-checked-bytes-assertion-rejects-grown-and-shrunk-blocks", async () => {
+  const s7 = await loadS7();
+  const before = ["### T1", "", "- [x] **Task 1: Finished work**", "  Files: a.mjs", "", "#### PR: Next", "", "- [ ] **Task 2: Open work**"].join("\n");
+  const grown = before.replace("  Files: a.mjs", "  Files: a.mjs\n  Extra: line");
+  const shrunk = before.replace("\n  Files: a.mjs", "");
+  const headingChanged = before.replace("#### PR: Next", "#### PR: Renamed");
+
+  assert.throws(() => s7.assertCheckedBytes(before, grown), /Task 1/, "a checked task that gained a line fails");
+  assert.throws(() => s7.assertCheckedBytes(before, shrunk), /Task 1/, "a checked task that lost a line fails");
+  assert.doesNotThrow(() => s7.assertCheckedBytes(before, headingChanged), "a changed heading after the task is not part of the checked task");
+});
+
+test("s7-pr-lines-stay-assertion", async () => {
+  const s7 = await loadS7();
+  const after = s7.SAMPLE_PLAN.replace("Add line_total with", "x").replace("Add line_total(price, quantity) to discount.py.", "Rewritten.");
+  const dropped = s7.SAMPLE_PLAN.replace("#### PR: Discount fix\n", "");
+  const renamed = s7.SAMPLE_PLAN.replace("PR: Discount fix", "PR: Other");
+
+  assert.doesNotThrow(() => s7.assertPrLinesStay(s7.SAMPLE_PLAN, after), "a re-plan that keeps the PR line passes");
+  assert.throws(() => s7.assertPrLinesStay(s7.SAMPLE_PLAN, dropped), /PR: Discount fix/, "a dropped PR line fails and the message names it");
+  assert.throws(() => s7.assertPrLinesStay(s7.SAMPLE_PLAN, renamed), /PR: Discount fix/, "a changed PR line fails");
+});
+
 test("s7-budget-cap-six-dollars", async () => {
   const s7 = await loadS7();
   assert.ok(s7, "tests/smoke/s7.mjs exists and exports S7_BUDGET_USD, parseOptions and assertWithinCap");

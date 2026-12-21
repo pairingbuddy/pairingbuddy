@@ -26,15 +26,36 @@ export function assertOrder(ledger) {
   return { stages, lastGate };
 }
 
-function checkedBlocks(plan) {
-  return plan.split(/\n(?=- \[[ x]\] )/).filter((block) => block.startsWith("- [x] "));
+// A task block is its task line plus the indented and blank lines after it, up to the next line that is neither,
+// without the blank lines at its end: a heading after the task is not part of it.
+function taskBlocks(plan) {
+  const blocks = [];
+  let open = null;
+  for (const line of plan.split("\n")) {
+    if (/^- \[[ x]\] /.test(line)) {
+      open = [line];
+      blocks.push(open);
+    } else if (open && (line === "" || /^\s/.test(line))) open.push(line);
+    else open = null;
+  }
+  return blocks.map((lines) => lines.join("\n").replace(/\n+$/, ""));
 }
 
+// A checked task must come back as a whole task block, byte for byte: a grown or shrunk block does not match.
 export function assertCheckedBytes(before, after) {
-  for (const block of checkedBlocks(before)) {
-    if (after.includes(block)) continue;
+  const kept = new Set(taskBlocks(after));
+  for (const block of taskBlocks(before).filter((task) => task.startsWith("- [x] "))) {
+    if (kept.has(block)) continue;
     const title = block.match(/\*\*(Task \d+)/)?.[1] ?? block.split("\n")[0];
     throw new Error(`S7: checked ${title} changed in the re-plan`);
+  }
+}
+
+// Every `PR:` heading of the plan before the re-plan is still a line of the plan after it.
+export function assertPrLinesStay(before, after) {
+  const kept = new Set(after.split("\n"));
+  for (const line of before.split("\n").filter((text) => /^#{1,6} PR:/.test(text))) {
+    if (!kept.has(line)) throw new Error(`S7: the line "${line}" is gone after the re-plan`);
   }
 }
 
@@ -113,7 +134,9 @@ async function runS7(budget, record, pluginDir) {
       if (resume === null) throw new SmokeError("the run's stream has no session id to resume");
     }
     assertOrder(ledgerOfSnapshots(recorder.snapshots));
-    assertCheckedBytes(SAMPLE_PLAN, readFileSync(join(repo, PLAN_PATH), "utf8"));
+    const replanned = readFileSync(join(repo, PLAN_PATH), "utf8");
+    assertCheckedBytes(SAMPLE_PLAN, replanned);
+    assertPrLinesStay(SAMPLE_PLAN, replanned);
     assertWithinCap(Number(budget.spent.toFixed(6)));
     result.passed = true;
   } catch (e) {
