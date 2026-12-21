@@ -69,12 +69,11 @@ test("the planning skill runs the slice check after the decomposer and sends its
   const skill = read("skills", "planning", "SKILL.md");
   const workflow = skill.split("## Workflow")[1].split("## Orchestrator Behavior")[0];
   const fresh = workflow.split("# Fresh plan flow")[1];
-  for (const flow of [workflow.split("# Fresh plan flow")[0], fresh]) {
-    const decompose = flow.indexOf("decompose_tracer_bullets(");
-    const check = flow.indexOf("_check_slices(");
-    const sequence = flow.indexOf("sequence_tasks(");
-    assert.ok(decompose >= 0 && decompose < check && check < sequence, flow);
-  }
+  // The re-plan branch opens the run and leaves the agents to the plan stage, so only the fresh flow orders them here.
+  const decompose = fresh.indexOf("decompose_tracer_bullets(");
+  const check = fresh.indexOf("_check_slices(");
+  const sequence = fresh.indexOf("sequence_tasks(");
+  assert.ok(decompose >= 0 && decompose < check && check < sequence, fresh);
   assert.match(skill, /### Slice Check/);
   assert.match(skill, /plan slices <plan_id>/);
 });
