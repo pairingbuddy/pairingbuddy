@@ -2189,6 +2189,10 @@ function failingCoverageProblem(result, failing) {
   return `the full suite fails on tests the scenarios do not cover: ${missing.join('; ')}. Give each a test case whose existing_test names it (test_file is the part before the first ::, test_function the rest; a bare name is the test_function, in the file that declares it), so its RED is that test failing and its GREEN makes it pass. A new test, or a case that already passes at RED, is no cover for a failing test`;
 }
 
+// The failing test ids that are none of the task's own tests (rows: the build's test list, a row's whole file too): a
+// break the task made outside itself, which the full suite after its first GREEN hands to the next GREEN.
+const outsideFailures = (ids, rows) => ids.filter((id) => !rows.some((row) => id === row.test_file || namesHanded(id, row)));
+
 // Whether a build row is a handed failing test: an older test (existing) the task did not write, named by its id (namesHanded).
 const isHandedRow = (row, failing) => row?.existing === true && Array.isArray(failing) && failing.some((id) => namesHanded(id, row));
 

@@ -929,7 +929,7 @@ describe("what counts as a run", IN_PARALLEL, () => {
   test("during a run the main context's pb question add with its single-quoted text is auto-allowed", async () => {
     assertMainAutoAllowed(await runGate(bashCall(QUESTION_ADD)));
   });
-  for (const flag of ["--same-as 3", "--new"]) {
+  for (const flag of ["--same-as 3", "--new", "--recommend 'Keep widgets beside orders_v2'", "--new --recommend 'Keep widgets beside orders_v2'"]) {
     test(`during a run pb question add ${flag} with its single-quoted text is auto-allowed`, async () => {
       assertMainAutoAllowed(await runGate(bashCall(`${PB} question add ${flag} --text 'Should the report count re-runs?'`)));
     });

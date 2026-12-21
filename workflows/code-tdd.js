@@ -3309,6 +3309,10 @@ function failingCoverageProblem(result, failing) {
   return `the full suite fails on tests the scenarios do not cover: ${missing.join('; ')}. Give each a test case whose existing_test names it (test_file is the part before the first ::, test_function the rest; a bare name is the test_function, in the file that declares it), so its RED is that test failing and its GREEN makes it pass. A new test, or a case that already passes at RED, is no cover for a failing test`;
 }
 
+// The failing test ids that are none of the task's own tests (rows: the build's test list, a row's whole file too): a
+// break the task made outside itself, which the full suite after its first GREEN hands to the next GREEN.
+const outsideFailures = (ids, rows) => ids.filter((id) => !rows.some((row) => id === row.test_file || namesHanded(id, row)));
+
 // Whether a build row is a handed failing test: an older test (existing) the task did not write, named by its id (namesHanded).
 const isHandedRow = (row, failing) => row?.existing === true && Array.isArray(failing) && failing.some((id) => namesHanded(id, row));
 
@@ -3621,18 +3625,27 @@ const redStep = (testId, testsPath, scenarios, refusal = null) => untilAccepted(
   item: testId,
 }, refusal);
 
+// Tests outside the task that pb's full suite found failing after a GREEN (it runs once after the task's first GREEN, and
+// once more after the GREEN told of them): the next GREEN fixes them as well as its own test.
+let outside = null;
+const outsideNote = () => (outside === null ? '' : `\nThe full suite pb ran after an earlier GREEN of this task fails on the tests outside this task listed below: this task's change broke them. Fix that in this step too, so they pass again and still check what they checked, without weakening any test.\n<outside_failing>\n${escapedText(JSON.stringify(outside.failing))}\n</outside_failing>\n<outside_runs>\n${escapedText(String(outside.evidence ?? '').slice(-4000))}\n</outside_runs>`);
+
 // A cycle that refactors takes its snapshot in its GREEN checkpoint's call (snapshots true): the same command pb ran
 // right after it in a runner of its own, one agent fewer per cycle.
-const greenStep = (testId, testsPath, refusal = null, snapshots = false) => untilAccepted({
-  role: 'implement-code',
-  schema: CODE_SCHEMA,
-  instruction: 'Write the least production code that makes the one test named below pass. Every test an earlier cycle of this task closed must still pass: the commit check runs them, and names any that fails. When your change breaks one, fix your code so both pass. Change an earlier test only when the task itself requires behaviour that it contradicts, and say in notes which test and why. If the named test cannot pass without a change to its own test file, leave that file as it is and say so in ambiguity, naming the change: pb sends the test back to RED, which writes that file. The paths are your inputs.',
-  paths: { tests: testsPath, ...SHARED_PATHS },
-  step: 'green',
-  tddPhase: 'GREEN',
-  item: testId,
-  ...(snapshots ? { then: [`snapshot --cycle ${testId}`] } : {}),
-}, refusal);
+async function greenStep(testId, testsPath, refusal = null, snapshots = false) {
+  const green = await untilAccepted({
+    role: 'implement-code',
+    schema: CODE_SCHEMA,
+    instruction: `Write the least production code that makes the one test named below pass. Every test an earlier cycle of this task closed must still pass: the commit check runs them, and names any that fails. When your change breaks one, fix your code so both pass. Change an earlier test only when the task itself requires behaviour that it contradicts, and say in notes which test and why. If the named test cannot pass without a change to its own test file, leave that file as it is and say so in ambiguity, naming the change: pb sends the test back to RED, which writes that file. The paths are your inputs.${outsideNote()}`,
+    paths: { tests: testsPath, ...SHARED_PATHS },
+    step: 'green',
+    tddPhase: 'GREEN',
+    item: testId,
+    ...(snapshots ? { then: [`snapshot --cycle ${testId}`] } : {}),
+  }, refusal);
+  if (green.relay !== undefined) outside = pbDoc(green.relay)?.outside ?? null;
+  return green;
+}
 
 // ---------- the per-cycle refactor ----------
 
