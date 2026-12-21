@@ -33,23 +33,18 @@ export function mutatedText(text, diff) {
   return { text: text.slice(0, at) + after + text.slice(at + before.length) };
 }
 
-// The file holds bytes while run runs, then is put back exactly as it was: its bytes and mode recorded first, put back in
-// a finally, read again, put back once more if they differ, and a file still not as it was is named (RestoreFailed), never
-// left changed silently. git stash is not used: it would touch the index and every other change.
+// The file holds bytes while run runs, then is put back exactly as it was: its bytes and mode recorded first, written back
+// in a finally (twice at most) until it reads as it was, else named (RestoreFailed), never left changed silently. No git
+// stash: it would touch the index and every other change.
 // io: { read(path) -> Buffer|null, mode(path), write(path, bytes, mode) }.
 export async function withFileAs({ io, path, bytes, run }) {
-  const original = io.read(path);
-  const mode = io.mode(path);
-  const putBack = () => io.write(path, original, mode);
+  const [original, mode] = [io.read(path), io.mode(path)];
   try {
     io.write(path, bytes, mode);
     return await run();
   } finally {
-    putBack();
-    if (!same(io.read(path), original)) {
-      putBack();
-      if (!same(io.read(path), original)) throw new RestoreFailed(`pb could not put back ${path} as it was before its proof ran: the tree is changed. This is a pb bug: report it, and restore the file with git before anything else`);
-    }
+    for (let tries = 0; tries < 2 && !same(io.read(path), original); tries += 1) io.write(path, original, mode);
+    if (!same(io.read(path), original)) throw new RestoreFailed(`pb could not put back ${path} as it was before its proof ran: the tree is changed. This is a pb bug: report it, and restore the file with git before anything else`);
   }
 }
 

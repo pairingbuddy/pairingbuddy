@@ -2834,17 +2834,8 @@ function branchBaseOf(root) {
   return recorded === undefined ? null : tryGit(root, ["rev-parse", "--verify", "--quiet", `${recorded}^{commit}`]) || null;
 }
 
-// The tiny mutation the step's return names for a test that passes at once ({ file, diff }), or undefined.
-function mutationOf(root, key) {
-  try {
-    return readReturnOf(root, key)?.mutation;
-  } catch {
-    return undefined;
-  }
-}
-
 // pb's own proof that a test that passed can fail (shared-node/mutation-proof.mjs): the mutation the return names is
-// applied to its production file while just that test runs (plan, or run), then the file is put back byte for byte,
+// ({ file, diff }) applied to its production file while just that test runs (plan, or run), then the file is put back byte for byte,
 // checked, and checked against git's view of the tracked files. No agent can claim it: pb runs it. A production file is a
 // code file, not generated, outside the test directories and none of testFiles. path: the ledger to stop on when the tree
 // is left changed (null: refuse only). Returns { proven: true, record }, { proven: false, survived, file }, or
@@ -2856,7 +2847,7 @@ async function provedByMutation({ root, key, path = null }, { config, plan, run 
   const tracked = trackedStatus(root);
   let proof;
   try {
-    proof = await proveByMutation({ mutation: mutationOf(root, key), io: treeIo(root), run, isProduction });
+    proof = await proveByMutation({ mutation: readReturnOf(root, key).mutation, io: treeIo(root), run, isProduction });
   } catch (e) {
     if (e instanceof RestoreFailed) proofBroke(path, e.message);
     proof = { proven: false, missing: `its run under the mutation failed to start: ${e.message}` };
