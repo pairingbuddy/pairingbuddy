@@ -206,6 +206,8 @@ Should I proceed with this approach?"
 
 **Important:** Descriptions must include ALL relevant details the human needs to make an informed decision. Do not use generic placeholders - provide specific names, configurations, file paths, or other context-specific information so the human can validate your analysis.
 
+**Show the draft first.** Before every question you ask the human, here and in Step 2, write what you have so far to the plan markdown at `plan_config.output_path` in the Step 4 format, then run `<pb> plan draft <plan_id>` as its own Bash command, where `<pb>` is the pb command your prompt names. It writes the whole plan so far, every planning step, as one readable page, and opens it the first time: the open page reloads itself after that, so no new tab opens. Put the `page` path it prints in the question, say the full draft is on the page, and ask about it: the page carries the details, so the question needs only what you want settled. After each revision, run it again before you ask. When the human asks to open or see the files, run it again and give them the page, never the JSON files.
+
 For task sequencing, this means presenting:
 - The complete task list grouped by TB, with task numbers, each TB led by its demo and entry point
 - Each task's title, goal, and acceptance criteria summary

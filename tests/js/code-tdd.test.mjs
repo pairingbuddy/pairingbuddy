@@ -654,6 +654,30 @@ test("code-tdd-a-done-test-the-finish-reopens-gets-its-green-with-the-failure-th
   assert.equal(result.stopReason, null);
 });
 
+test("code-tdd-a-test-the-finish-hands-back-to-be-built-gets-its-red-with-why-then-its-green", async () => {
+  let finishes = 0;
+  const rebuildOutput = JSON.stringify({ ok: true, finished: false, stage: "code-tdd", rebuild: [{ id: "t1", why: "Left for the build's end. GREEN said: the test reads a file publish deletes" }] });
+  const { calls, result } = await runStage({
+    runner: (commands) => {
+      if (commands[0] !== "stage finish") return undefined;
+      finishes += 1;
+      return finishes === 1 ? { cli_exit_code: 0, cli_output: rebuildOutput } : undefined;
+    },
+  });
+
+  assert.deepEqual(stepsOf(calls).slice(-7, -1), [
+    "stage finish",
+    "tdd state",
+    "implement-tests code-tdd.implement-tests.t1.r2.a1",
+    "checkpoint --step red --from code-tdd.implement-tests.t1.r2.a1",
+    "implement-code code-tdd.implement-code.t1.r2.a1",
+    "checkpoint --step green --from code-tdd.implement-code.t1.r2.a1",
+  ]);
+  const red = calls.find((call) => !isRunner(call) && pbKeyOf(call) === "code-tdd.implement-tests.t1.r2.a1");
+  assert.match(blockOf(red.prompt, "previous_refusal"), /GREEN said: the test reads a file publish deletes/);
+  assert.equal(result.stopReason, null);
+});
+
 test("code-tdd-a-build-sent-back-for-a-red-suite-runs-the-check-first-and-builds-the-reopened-tests-green", async () => {
   let states = 0;
   const reopenedOutput = JSON.stringify({ ok: true, reopened: ["t1"], evidence: "test t1 (test_t1 in tests/test_a.py) failed with exit code 1" });

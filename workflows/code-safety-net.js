@@ -500,7 +500,7 @@ const LENSES = {
         {
           "name": "claims",
           "model": "sonnet",
-          "brief": "Check every statement in the title and body against the unit diff (subject_diff) and the recorded runs in the unit record (reportSummary, gateSources, blocking, lessons). Flag any claim the diff or the record does not show, and any claim stated more strongly than they show. In a refresh there is no unit record: check against the diff and the Findings and Verification sections of the old body (old_body)."
+          "brief": "Check every statement in the title and body against the unit diff (subject_diff) and the recorded runs in the unit summary (unit_summary: each task's reportSummary, gateSources, blocking, lessons and fullSuite, the open questions and the accepted findings). When subject_diff is an index of pieces, Read only the pieces a claim needs. Flag any claim the diff or the record does not show, and any claim stated more strongly than they show. In a refresh there is no unit record: check against the diff and the Findings and Verification sections of the old body (old_body)."
         },
         {
           "name": "permanence",
@@ -978,7 +978,8 @@ const STAGES = {
   "defaultTaskType": "config_change",
   "maxAgents": 1000,
   "stageMaxAgents": {
-    "code-tdd": 600
+    "code-tdd": 600,
+    "pr-draft": 40
   },
   "migratedTypes": [
     "config_change",
@@ -1420,7 +1421,7 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 // The fix loop of lensAttack: one fix agent per group of surviving findings, run one group at a time.
 // It needs these names from elsewhere:
 //   buildKey, buildLabel, fixAttemptRound: the stage's pb-inline-module lines (keys, labels)
-//   lensOfFinding: the pb-inline-module line for shared-node/lens-merge.mjs
+//   lensOfPart, fixGroupsOf (one group per lens, whatever its parts): the pb-inline-module line for shared-node/lens-merge.mjs
 //   fixKeepProblem: the pb-inline-module line for shared-node/handoffs.mjs (artifact mode only)
 //   mistakeKey, normalizeApproach: the pb-inline-module line for shared-node/mistake-check.mjs
 //   asPromptData, taskBlock: the other shared sources
@@ -1440,6 +1441,7 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 //     fix.beforeKey (required in artifact mode): the name under which the fix agent is given the latest kept artifact's path among its inputs; without it the key becomes the string 'undefined'
 //     fix.lint (optional, true for a lint loop): each kept-or-not decision starts with a lone 'pr lint' run after the fix
 //     fix.taskType (optional): the run's task type, which the keep check reads (only a bug fix's scenarios name a family)
+//     fix.failing (optional): the failing test ids the task was handed, which the keep check reads (the scenarios cover each)
 //   fix.requiredPaths (optional): input names fix.paths must hold; a fix without one is refused before any agent is spawned
 
 // The lens whose findings are lint failures. pr-draft names its lint findings `${LINT_LENS}-<n>` and lensOfFinding strips the number, so the stage and this loop meet on this name.
@@ -1448,16 +1450,6 @@ const LINT_LENS = 'lint';
 // The most agents one fix attempt can spawn (see fixLoop): a code-mode checkpoint may run twice.
 const attemptAgents = (artifactMode) => (artifactMode ? 4 : 5);
 const FIX_DIFF_PATH = '.pairingbuddy/run/fix.diff';
-// Survivors grouped by the lens that found them (lensOfFinding), in survivor order, as g1, g2, ...
-function fixGroupsOf(survivors) {
-  const byLens = new Map();
-  survivors.forEach((finding) => {
-    const lens = lensOfFinding(finding);
-    byLens.set(lens, [...(byLens.get(lens) ?? []), finding]);
-  });
-  return [...byLens].map(([lens, findings], i) => ({ id: `g${i + 1}`, lens, findings }));
-}
-
 const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json`;
 
 // One fix attempt for attempt.group; attempt is { group, fixAttempt, notes, failedAttempts, before, artifactMode, retry, mustChangeApproach, rejectedApproaches (default []) }.
@@ -1519,7 +1511,7 @@ async function fixGroup(config, attempt, spent) {
   const normalized = normalizeApproach(approach);
   if (normalized !== '' && rejectedApproaches.some((rejected) => normalizeApproach(rejected) === normalized)) return { blocker, outcome: 'repeated', key, approach };
   // A fix whose return the stage's finish would refuse is never kept, whatever a checker would say of it.
-  const unkeepable = artifactMode ? fixKeepProblem(config.stage, fixed, fix.taskType) : null;
+  const unkeepable = artifactMode ? fixKeepProblem(config.stage, fixed, fix.taskType, fix.failing ?? []) : null;
   if (unkeepable !== null) return { blocker, outcome: 'finish-refused', key, approach, why: unkeepable };
   let handedToBuild = 0;
   if (!artifactMode) {
@@ -1710,11 +1702,13 @@ async function lensAttack(config) {
     ...(config.schema === undefined ? {} : { schema: config.schema }),
   });
   // Every piece goes to one part of each lens, and a part that skipped pieces reads them once more (cover-pieces.mjs).
-  const { parts, results, answered, healed, unreadLines } = await coverPieces({ readers: config.lenses, pieces: config.pieces, callPart });
+  // Only a piece stage's review is split over pieces (piecesOfReview): any other runs each lens once, whatever pieces it is given.
+  const { parts, results, answered, healed, unreadLines } = await coverPieces({ readers: config.lenses, pieces: piecesOfReview(config.stage, config.pieces), callPart });
   const lensReturns = parts.map((part, i) => ({ lens: part.lens, result: results[i] }));
   const ranked = rankLensReturns(lensReturns, config);
   const plan = { ...ranked, uncovered: ranked.uncovered.filter((name) => !healed.has(name)) };
   plan.trimmed.forEach(({ lens, dropped }) => log(`lens ${lens} trimmed ${dropped} finding(s) past its cap`));
+  if (plan.duplicates.length > 0) log(`${plan.duplicates.length} finding(s) said again by another lens or part go on once`);
   // config.agentBudget is what is left of the stage's maxAgents for this call; the lenses are already spawned and count
   // against it, and they are never capped. Findings the budget leaves no refuter for stay unrefuted.
   const budget = config.agentBudget ?? Infinity;
@@ -2212,9 +2206,15 @@ function unfinishedRoute(relay) {
 }
 
 // A red suite's send-back (pb stage back): the stage the run goes back to, a stop pb already recorded (held), or the
-// stage's own stop: tests-red when pb refused the send-back, relay-unread when its reply said nothing of the suite.
+// stage's own stop: tests-red when pb refused the send-back, relay-unread when its reply said nothing of the suite. A check
+// red at the start that pb's own commit caused is mended before any of that (shared-node/check-red.mjs): reverted (the
+// stage runs its suite again), or handed to a fixer first with the check's error (fix-first: checks, why, output).
 function sendBackRoute(relay) {
   const printed = okDoc(relay);
+  if (printed?.ok === true && printed.stop === undefined && printed.route === 'reverted') return { route: 'reverted' };
+  if (printed?.ok === true && printed.stop === undefined && printed.route === 'fix-first' && Array.isArray(printed.checks) && printed.checks.length > 0) {
+    return { route: 'fix-first', checks: printed.checks, why: String(printed.why ?? ''), output: String(printed.output ?? '') };
+  }
   if (printed?.ok === true && printed.stop === undefined && typeof printed.to === 'string') return { route: 'sent-back', to: printed.to };
   if (printed?.ok === true && printed.stop !== undefined) return { route: 'held', reason: STEP_STOPS.stepFailed };
   return { route: 'stop', reason: unusableReplyStop(relay) === STEP_STOPS.relayUnread ? STEP_STOPS.relayUnread : STEP_STOPS.testsRed };
@@ -2576,8 +2576,13 @@ function pieceCoverage({ readers, pieces, resultOf, kind = 'lens' }) {
 // The stages whose lens round reads the subject in pieces: their workflow passes pb snapshot's pieces to the lens attack,
 // which covers every piece (coverPieces). Every other review reads its subject as one, never split, so pb records no
 // pieces for it and no surface counts parts of its lenses: a piece pb cut and no reader was given is never "uncovered".
-const PIECE_STAGES = ['code-safety-net', 'pr-draft'];
+// pr-draft is not one: its lenses check the body (a few hundred words) against the diff and the unit's summary, reading only
+// the pieces a claim needs, so each lens is one part whatever the unit's length (live, unit 002: 26 parts, 210 agents).
+const PIECE_STAGES = ['code-safety-net'];
 const readsPieces = (stage) => PIECE_STAGES.includes(stage);
+
+// The pieces a stage's review is split over: all of them in a piece stage, none (one part per lens) in any other.
+const piecesOfReview = (stage, pieces) => (readsPieces(stage) && Array.isArray(pieces) ? pieces : []);
 
 // The pieces of the subject a stage attempt reviewed, as pb snapshot recorded them in the ledger (the last snapshot of
 // that attempt); none when it recorded none (one piece or less is recorded too, and reads as one part per reader), and
@@ -2603,6 +2608,41 @@ function wiredLensConfig(lensMap, stage, taskType) {
   if (row === undefined) return { lenses: [] };
   const { refute, maxRefuters, maxFindingsPerLens } = row;
   return { lenses: row.taskTypes === undefined && row.wiresAll !== true ? row.lenses.slice(0, 1) : row.lenses, refute, maxRefuters, maxFindingsPerLens };
+}
+
+// What makes two findings one: the same place and the same claim, whichever lens or part said them. A place is a file and
+// its lines ("cart.py:11", "pr-body.md lines 5-7", ".pairingbuddy/run/pr-body.md:5-7 (Impact)" are told the same way);
+// a file alone names no place two findings can share, so such a finding is never merged. Two claims are the same when
+// at least SAME_CLAIM_OVERLAP of their words (the gist: the title, else the claim's first sentence) are shared.
+const SAME_CLAIM_OVERLAP = 0.5;
+const COMMON_WORDS = new Set(['the', 'and', 'for', 'this', 'that', 'with', 'are', 'was', 'its', 'but', 'from', 'only', 'into', 'than', 'has', 'have', 'not']);
+const plainText = (text) => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+function placeOfFinding(finding) {
+  const where = plainText(finding.where)
+    .replace(/\s*\([^()]*\)$/, '')
+    .replace(/,?\s+lines?\s+(\d+(?:-\d+)?)$/, ':$1')
+    .replace(/^(?:\.\/)?(?:\.pairingbuddy\/run\/)?/, '');
+  return /:\d+(-\d+)?$/.test(where) ? where : null;
+}
+const gistOfFinding = ({ title, claim }) => (typeof title === 'string' && title.trim() !== '' ? title : String(claim ?? '').split(/(?<=[.!?])\s/)[0]);
+const wordsOf = (finding) => new Set(plainText(gistOfFinding(finding)).split(/[^a-z0-9]+/).filter((word) => word.length > 2 && !COMMON_WORDS.has(word)));
+function sameClaim(a, b) {
+  if (a.size === 0 || b.size === 0) return a.size === b.size;
+  const shared = [...a].filter((word) => b.has(word)).length;
+  return shared / (a.size + b.size - shared) >= SAME_CLAIM_OVERLAP;
+}
+
+// The findings that are one finding, as groups in the order each was first said: the first of a group is the one kept.
+function sameFindingGroups(findings) {
+  const groups = [];
+  for (const finding of findings) {
+    const place = placeOfFinding(finding);
+    const words = wordsOf(finding);
+    const group = place === null ? undefined : groups.find((one) => one.place === place && sameClaim(one.words, words));
+    if (group === undefined) groups.push({ place, words, members: [finding] });
+    else group.members.push(finding);
+  }
+  return groups.map(({ members }) => members);
 }
 
 // A verdict counts only for the finding it was sent for: the refuter returns the finding_id it believes it attacked, and a
@@ -2652,12 +2692,17 @@ function rankLensReturns(returns, config) {
     const kept = config.maxFindingsPerLens === undefined ? ranked : ranked.slice(0, config.maxFindingsPerLens);
     return { lens: lens.name, covered, kept, dropped: ranked.length - kept.length };
   });
-  const ranked = perLens.flatMap(({ kept }) => kept).sort(byRank);
+  // The same finding said by several lenses or parts goes on once, as its highest ranked saying: one refuter, one fix,
+  // one line at the gate. duplicates names each saying left out and the one it is a duplicate of.
+  const groups = sameFindingGroups(perLens.flatMap(({ kept }) => kept).sort(byRank));
+  const ranked = groups.map(([first]) => first);
+  const duplicates = groups.flatMap(([first, ...rest]) => rest.map(({ id }) => ({ id, of: first.id })));
   const cut = refuterCount === null ? ranked.length : refuterCount;
   return {
     refuting: refuterCount !== null,
     uncovered: perLens.filter(({ covered }) => !covered).map(({ lens }) => lens),
     trimmed: perLens.filter(({ dropped }) => dropped > 0).map(({ lens, dropped }) => ({ lens, dropped })),
+    duplicates,
     sent: ranked.slice(0, cut),
     pastCut: ranked.slice(cut),
   };
@@ -2691,14 +2736,26 @@ function settleLensRound({ refuting, uncovered, sent, pastCut }, verdicts = []) 
 // since the fix loop is only given survivors. keptLenses: the lenses whose fix group a kept fix answered. The gate's
 // open-doubt check and the stage's return to the session both read this one rule.
 function findingOutcomes({ survivors = [], refuted = [], unrefuted = [] }, keptLenses = []) {
-  const kept = new Set(keptLenses);
+  // A fix group is one lens's survivors from all its parts, so a kept fix answers every part of that lens.
+  const kept = new Set([...keptLenses].map(lensOfPart));
   // The title is the gist a lens gives with each new finding; older returns carry none, so it is left out then.
   const outcomeOf = ({ id, title, claim, where }, outcome) => ({ id, ...(typeof title === 'string' ? { title } : {}), claim, where, outcome });
   return [
-    ...survivors.map((finding) => outcomeOf(finding, kept.has(lensOfFinding(finding)) ? 'fixed' : 'left as is')),
+    ...survivors.map((finding) => outcomeOf(finding, kept.has(lensOfPart(lensOfFinding(finding))) ? 'fixed' : 'left as is')),
     ...refuted.map((finding) => outcomeOf(finding, 'not a real problem')),
     ...unrefuted.map((finding) => outcomeOf(finding, 'left as is')),
   ];
+}
+
+// The fix groups of a round's survivors: one per lens, whatever parts of it said them, in survivor order, as g1, g2, ...
+// A lens read in parts is still one lens: its findings are fixed by one redraft or one fix, never one per part.
+function fixGroupsOf(survivors) {
+  const byLens = new Map();
+  survivors.forEach((finding) => {
+    const lens = lensOfPart(lensOfFinding(finding));
+    byLens.set(lens, [...(byLens.get(lens) ?? []), finding]);
+  });
+  return [...byLens].map(([lens, findings], i) => ({ id: `g${i + 1}`, lens, findings }));
 }
 
 // The report's one call: rank, then settle over the verdicts the tap recorded.
@@ -2760,6 +2817,8 @@ const CUT_ROUNDS = [3, 5, 6];
 const RESNAPSHOT_ROUND = 4;
 // The runner round that sends the run back, or stops it, when the suite was red before the first fix.
 const SUITE_RED_ROUND = 7;
+// The runner round of the suite and snapshot after pb mended its own commit that left a check red at the start.
+const MENDED_ROUND = 8;
 // The full suite runs before the snapshot and before any fix, in the same runner call: pb snapshot names the suite red
 // (suiteRed) when it failed, and says whether it ran at this attempt (suiteRun).
 const START_COMMANDS = ['test --full', 'snapshot'];
@@ -2817,23 +2876,65 @@ if (cutPresent.length > 0) {
   if (snapshot.stopped) return snapshot.stopped;
   cutSpawns += 1;
 }
-const { paths: corpus, taskType, rolledBack, suiteRed, pieces } = snapshot;
+// The fixer the review's findings go to, and a check red at the start when pb's own commit turned it red.
+const FIX = {
+  mode: 'commit',
+  agentType: 'pairingbuddy:refactor-code',
+  agentTypeByLens: { tests: 'pairingbuddy:refactor-tests' },
+  schemaByAgentType: { 'pairingbuddy:refactor-code': REFACTOR_CODE_SCHEMA, 'pairingbuddy:refactor-tests': REFACTOR_TESTS_SCHEMA },
+  instruction: 'Fix the findings below. Change only what the findings name. Fix what is wrong in the code that is there; never write behaviour the code does not have yet (a missing section, a new case, a new output): name each such behaviour in new_behaviour in your return and change nothing for it, and pb hands it to the build as a new test case, whose RED fails first and whose GREEN writes it. pb refuses a fix that adds more new code than a fix of existing code takes. Before it commits your fix, pb runs the test files this task touched and the ones that test the files you change (named for them, or mapped in test-config.json related_tests), and every final check in test-config.json lint_commands (a type check, a lint, a format or a build check), and the full suite runs once at this stage\'s end: a fix that fails any of them is rolled back. Run only those tests yourself, never the whole suite. When the fix rewords text that tests check by its exact wording (a skill, a doc, a message), find those tests and update them in the same fix, so they still check what they checked. A commit the repo\'s commit hook refuses is rolled back too: before you finish, run the project\'s lint and format checks on the files you changed, the ones its commit hook runs (see .pre-commit-config.yaml, .husky/ or .git/hooks/pre-commit) or the ones its CLAUDE.md or README names. Edit files with the Edit tool, never sed -i: on macOS it leaves a backup file the fix did not list.',
+  paths: { test_config: '.pairingbuddy/test-config.json', human_guidance: '.pairingbuddy/human-guidance.json' },
+};
+
+let { paths: corpus, taskType, rolledBack, suiteRed, pieces } = snapshot;
+
+// A check red at the start whose commit is pb's own is never the human's first (shared-node/check-red.mjs): pb stage back
+// reverts pb's lone review fix, or hands the check's error to a fixer as the stage's first work, and the suite runs again.
+// The fix loop's attempts, lessons and rollbacks carry on into the review's.
+let redFix = null;
+// The agents spent on it: the send-back runner, the fixer's loop, and the suite and snapshot after the mend.
+let redSpawns = 0;
+let back = null;
+let routed = null;
+if (suiteRed) {
+  back = await runCommands(stage, ['stage back'], { round: SUITE_RED_ROUND });
+  routed = sendBackRoute(back.result);
+  if (routed.route === 'reverted' || routed.route === 'fix-first') {
+    redSpawns += 1;
+    if (routed.route === 'fix-first') {
+      const finding = { id: 'check-red-1', rule: 'every final check passes', severity: 'high', kind: 'fix-here', title: 'a check is red at the start', claim: `${routed.why} Make it pass again, and keep what the commit meant to do. Its output:\n${routed.output}`, where: routed.checks.join(', ') };
+      redFix = await fixLoop({ stage, attempt: args.attempt, maxAttempts: LENSES.maxAttempts, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack, fix: FIX }, [finding], (STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents) - 3 - cutSpawns);
+      redSpawns += redFix.spawned;
+      const fixStopped = await fixStop(stage, { ...redFix, review: { findings: [], notCovered: [] } }, 2);
+      if (fixStopped !== null) return fixStopped;
+    }
+    snapshot = await suiteThenSnapshot(MENDED_ROUND);
+    if (snapshot.stopped) return snapshot.stopped;
+    redSpawns += 1;
+    ({ paths: corpus, taskType, rolledBack, suiteRed, pieces } = snapshot);
+    // Still red: pb is asked once more, and holds the stop it raises (its own mend did not turn the check green).
+    if (suiteRed) {
+      back = await runCommands(stage, ['stage back'], { round: SUITE_RED_ROUND, item: 'mended' });
+      routed = sendBackRoute(back.result);
+    }
+  }
+}
 
 // A red suite before the first fix means the build left a test failing, and every fix would fail on it. pb stage back
 // reruns the build, whose finish opens the failing tests again. With no build to rerun (pb refuses), the stage stops.
 if (suiteRed) {
-  const back = await runCommands(stage, ['stage back'], { round: SUITE_RED_ROUND });
-  const routed = sendBackRoute(back.result);
   if (routed.route === 'sent-back') return { started: true, stopReason: null, sentBack: routed.to, runner: back };
   if (routed.route === 'held') return { started: true, stopReason: routed.reason, runner: back };
-  // pb refused the send-back: the stage stops for its red suite. A reply it could not read says nothing of the suite.
-  const runner = await runCommands(stage, [`stage stop ${routed.reason}`], { round: 2 });
-  return { started: true, stopReason: routed.reason, runner };
+  // pb refused the send-back, or asked for a second mend: the stage stops for its red suite. A reply it could not read
+  // says nothing of the suite.
+  const reason = routed.route === 'stop' ? routed.reason : STEP_STOPS.testsRed;
+  const runner = await runCommands(stage, [`stage stop ${reason}`], { round: 2 });
+  return { started: true, stopReason: reason, runner };
 }
 
 // Spawns that are not lens agents: the suite and snapshot runner (already spawned), the docs agent and the finishing
-// runner (still to come), and any spent taking out a cut test.
-const reserved = 3 + cutSpawns;
+// runner (still to come), any spent taking out a cut test, and any spent mending a check red at the start.
+const reserved = 3 + cutSpawns + redSpawns;
 const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const agentBudget = maxAgents - reserved;
 
@@ -2842,7 +2943,8 @@ const lensResult = await lensAttack({
   attempt: args.attempt,
   ...wiredLensConfig(LENSES, stage, taskType),
   agentBudget,
-  priorRollbacks: rolledBack,
+  priorRollbacks: redFix === null ? rolledBack : redFix.failedAttempts,
+  ...(redFix === null ? {} : { priorAttempts: redFix.attempts, priorLessons: redFix.lessons }),
   corpus,
   subject: { subject_diff: '.pairingbuddy/run/subject.diff', changed: '.pairingbuddy/run/changed.json' },
   pieces,
@@ -2850,14 +2952,7 @@ const lensResult = await lensAttack({
   refuterSchema: REFUTER_SCHEMA,
   checkSchema: COURSE_VERDICT_SCHEMA,
   maxAttempts: LENSES.maxAttempts,
-  fix: {
-    mode: 'commit',
-    agentType: 'pairingbuddy:refactor-code',
-    agentTypeByLens: { tests: 'pairingbuddy:refactor-tests' },
-    schemaByAgentType: { 'pairingbuddy:refactor-code': REFACTOR_CODE_SCHEMA, 'pairingbuddy:refactor-tests': REFACTOR_TESTS_SCHEMA },
-    instruction: 'Fix the findings below. Change only what the findings name. Fix what is wrong in the code that is there; never write behaviour the code does not have yet (a missing section, a new case, a new output): name each such behaviour in new_behaviour in your return and change nothing for it, and pb hands it to the build as a new test case, whose RED fails first and whose GREEN writes it. pb refuses a fix that adds more new code than a fix of existing code takes. Before it commits your fix, pb runs the test files this task touched and the ones that test the files you change (named for them, or mapped in test-config.json related_tests), and the full suite runs once at this stage\'s end: a fix that fails them is rolled back. Run only those tests yourself, never the whole suite. When the fix rewords text that tests check by its exact wording (a skill, a doc, a message), find those tests and update them in the same fix, so they still check what they checked. A commit the repo\'s commit hook refuses is rolled back too: before you finish, run the project\'s lint and format checks on the files you changed, the ones its commit hook runs (see .pre-commit-config.yaml, .husky/ or .git/hooks/pre-commit) or the ones its CLAUDE.md or README names. Edit files with the Edit tool, never sed -i: on macOS it leaves a backup file the fix did not list.',
-    paths: { test_config: '.pairingbuddy/test-config.json', human_guidance: '.pairingbuddy/human-guidance.json' },
-  },
+  fix: FIX,
 });
 
 const stopped = await fixStop(stage, lensResult, 2);

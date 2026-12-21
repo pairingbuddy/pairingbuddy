@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 import { renderReport } from '../shared-node/report.mjs'
 import { taskCommitShas, taskRuns } from '../shared-node/task-runs.mjs'
-import { readInputs, readKeptRuns, readReportLists, type Call, type Inputs, type Spawn } from './inputs'
+import { readInputs, readKeptRuns, readReportLists, sessionHome, type Call, type Inputs, type Spawn } from './inputs'
 import { isRun } from '../shared-node/stall.mjs'
 
 
@@ -96,7 +96,7 @@ export async function openReport($: EngineInterface, spawns: Spawn[], calls: Cal
     // The ledger is gone or half-written now: write nothing rather than an empty report.
     const first = runs.find((run: { ledger?: Inputs['ledger'] }) => run.ledger?.kind !== 'publish')?.ledger ?? runs[0]?.ledger
     if (!first) return { none: true }
-    const path = `${await $.session.root()}/${REPORTS_DIR}/${stampOf(inputs.now ?? Date.now())}-${slugOf(first.task)}.html`
+    const path = `${await sessionHome($)}/${REPORTS_DIR}/${stampOf(inputs.now ?? Date.now())}-${slugOf(first.task)}.html`
     const commits = await readCommits($, taskCommitShas(runs))
     // Building and writing fail apart, so the note says which one did.
     let html: string

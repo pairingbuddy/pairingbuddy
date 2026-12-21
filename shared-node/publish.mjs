@@ -132,10 +132,11 @@ const openBlocking = ({ unit }) => {
 };
 
 // Behaviour a task's end found still unbuilt (shared-node/edge-behaviour.mjs): pb handed it back to the build and no test
-// written for it went RED, then GREEN. pb task end refuses such a task, so a record holding one is a task ended past that
-// check; it never goes out. A task recorded before pb kept its gaps holds none.
+// written for it was finished (edgeGapStates, the rule pb status shows). pb task end refuses such a task, so a record holding one is a task ended past that
+// check; it never goes out. A task recorded before pb kept its gaps holds none. A gap left to the human (doubt) is asked
+// at G:publish instead.
 const unbuiltEdgeGaps = ({ unit }) => {
-  const open = unit.tasks.flatMap((task) => (Array.isArray(task.edgeGaps) ? task.edgeGaps : []).filter(({ built }) => built !== true));
+  const open = unit.tasks.flatMap((task) => (Array.isArray(task.edgeGaps) ? task.edgeGaps : []).filter(({ built, doubt }) => built !== true && doubt === undefined));
   return open.length === 0 ? null : `behaviour the task needs has no test written for it (handed back to the build, never RED then GREEN): ${list(open.map(({ id, text }) => `${id} ${text}`))}. A new task of the unit writes a failing test for each first`;
 };
 

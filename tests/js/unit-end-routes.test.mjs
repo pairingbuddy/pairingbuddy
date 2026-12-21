@@ -72,6 +72,23 @@ test("a Rework answer during an idle publish run: status names plan next, publis
   assertTaskNext(repo, /^Rework 1 in Export/);
 });
 
+// The human's Rework is always run (T11w, 2026-12-18: a G:publish answer on a fix unit with no name or plan was told to
+// --keep, and --rework refused). One rule for every gate: the answer decides the verb, and a unit with no plan runs it as
+// its own next task on its branch, as it runs a Mend.
+test("a Rework answer in a publish run whose unit has no name or plan: status never says --keep, and the rework runs in the unit", () => {
+  const { repo } = idlePublishRun();
+  changeUnit(repo, { unit: null, plan: null, questions: [{ ...ANSWERED, gate: "G:publish" }] });
+  const action = statusAction(repo);
+  assert.doesNotMatch(action, /--keep/, action);
+  assert.match(action, /question settle 1 --rework/, action);
+  const settled = json(pb(repo, "question", "settle", "1", "--keep"));
+  assert.equal(settled.settled, "rework", "the answer decides the verb, never the session");
+  assert.equal(existsSync(ledgerFile(repo)), false, "the idle publish run ended");
+  assert.match(statusAction(repo), /run open --kind code/);
+  json(pb(repo, "run", "open", "--kind", "code"));
+  assert.match(JSON.parse(readFileSync(ledgerFile(repo), "utf8")).task, new RegExp(`^${settled.task.replace(/[?]/g, "\\?")}\\n\\n[\\s\\S]*write JSON too`));
+});
+
 test("a fourth Rework answer still adds its task: each one is the human's own request", () => {
   const { repo } = idlePublishRun();
   const reworked = [1, 2, 3].map((k) => ({ ...ANSWERED, ambiguity: `Earlier question ${k}?`, settled: "rework", rework: `Rework ${k} in Export: Earlier question ${k}?` }));

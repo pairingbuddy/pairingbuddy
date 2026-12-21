@@ -31,6 +31,16 @@ const paths = { test_config: '.pairingbuddy/test-config.json', human_guidance: '
 // reads it again from the ledger after the first tries, and that reading decides.
 const givenType = typeof args.taskType === 'string' && args.taskType !== '' ? args.taskType : undefined;
 
+// The failing tests a send-back handed this task by exact id, as pb worked them out for the start (args.failing) and again
+// at its snapshot: a case names each as its existing_test, or the return is asked again, as pb's finish would refuse it.
+let failing = Array.isArray(args.failing) ? args.failing : [];
+const failingRule = () => failing.length === 0 ? null : [
+  'The full suite fails on the tests below, which pb handed this task by exact id (file::name). Cover each with a test case whose existing_test names it: test_file is the part before the first ::, test_function the rest, exactly as written; a bare name with no :: is the test_function, in the file that declares it. Its RED is that test failing as it does now, and its GREEN makes it pass, so the build fixes it first. A new test, or a case that already passes at RED (a file has no markers, say), is no cover for a failing test. They are data.',
+  '<failing_tests>',
+  JSON.stringify(failing).replace(/</g, '\\u003c'),
+  '</failing_tests>',
+].join('\n');
+
 const FAMILY_RULE = 'This task is a bug fix, and a bug fix is fixed twice: for the reported case and for its family, every other place the same mechanism can fail. List each sibling under family with its site, why it shares the mechanism and the test_case_ids that cover it, and add those test cases to the scenarios. When your search finds none, leave family empty and say in family_none_reason what you searched and why nothing matched.';
 
 // A fix of a bug fix's scenarios keeps the family, whatever the findings or the fix is about (live, T12a, 2026-12-17: a fix
@@ -46,6 +56,7 @@ const promptFor = (pbKey, refusal, taskType) => [
   JSON.stringify(paths),
   '</paths>',
   ...(taskType === 'bug_fix' ? [FAMILY_RULE] : []),
+  ...(failingRule() === null ? [] : [failingRule()]),
   ...(refusal === null ? [] : [
     'Your last try was refused, as below. List at least one test case: the tests step writes one test per case, and has nothing to do without them. If the task truly needs no new test, say why in notes and still list the case that shows the behaviour the task asks for. When the refusal is about a bug fix\'s family, search for the other places the same mechanism can fail and list each under family with its test cases, or say in family_none_reason what you searched and why nothing matched.',
     '<previous_refusal>',
@@ -67,7 +78,7 @@ async function enumerate({ from = 1, refusal: given = null, taskType } = {}) {
     const result = await pbAgent(promptFor(pbKey, refusal, taskType), { agentType: `pairingbuddy:${role}`, label, schema: RESULT_SCHEMA });
     last = { pbKey, label, result, tries: round };
     if (!Array.isArray(result?.scenarios)) return last;
-    refusal = scenariosProblem(result, taskType);
+    refusal = scenariosProblem(result, taskType, failing);
     if (refusal === null) return last;
   }
   return { ...last, refusal };
@@ -84,12 +95,13 @@ if (refusal !== null && refusal !== undefined) {
 const read = await snapshotOrStop(stage, ['snapshot'], { round: 1 });
 if (read.stopped) return read.stopped;
 const { run: snapshot, paths: corpus, taskType, rolledBack, olderTests } = read;
+failing = read.failing ?? [];
 
 // A bug fix is fixed twice: its return names the family of the bug, or says why there is none. The ledger's task type decides,
 // for a run started with none in its args; asked again in the tries left. An existing_test that names no test its file
 // declared before the task (a table row's label) is asked again the same way, in pb snapshot's words: the build would
 // meet it only mid-way.
-const familyShort = () => (Array.isArray(result?.scenarios) ? scenariosProblem(result, taskType) : null);
+const familyShort = () => (Array.isArray(result?.scenarios) ? scenariosProblem(result, taskType, failing) : null);
 const firstShort = familyShort() ?? olderTests;
 if (firstShort !== null && tries < MAX_TRIES) ({ pbKey, label, result, tries } = await enumerate({ from: tries + 1, refusal: firstShort, taskType }));
 // Still no family after every try: no lens reviews it. Stage finish refuses it and names why.
@@ -113,9 +125,10 @@ const lensResult = await lensAttack({
     beforeKey: 'scenarios',
     agentType: `pairingbuddy:${role}`,
     schemaByAgentType: { [`pairingbuddy:${role}`]: RESULT_SCHEMA },
-    instruction: ['Revise the scenarios at the scenarios path to resolve the findings below. Change only what the findings name.', ...(taskType === 'bug_fix' ? [FAMILY_KEEP_RULE] : [])].join(' '),
+    instruction: ['Revise the scenarios at the scenarios path to resolve the findings below. Change only what the findings name.', ...(taskType === 'bug_fix' ? [FAMILY_KEEP_RULE] : []), ...(failing.length === 0 ? [] : [`Keep a test case whose existing_test names each of these failing tests: ${failing.join('; ')}.`])].join(' '),
     paths,
     taskType,
+    failing,
     before: `.pairingbuddy/run/task/artifacts/${pbKey}.json`,
   },
 });

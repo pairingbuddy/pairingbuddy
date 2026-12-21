@@ -46,7 +46,7 @@ Task tool:
   subagent_type: pairingbuddy:<agent-name>
 ```
 
-Agents are self-contained - they know what to read (Input section), what to do (Instructions), and what to write (Output section). The prompt only names the plan: `plan_id: <id>`.
+Agents are self-contained - they know what to read (Input section), what to do (Instructions), and what to write (Output section). The prompt only names the plan and pb: `plan_id: <id>` and `pb: node <root>/cli/pb.mjs` (`<root>` as in "Choose the plan").
 
 ### Control Flow
 
@@ -149,7 +149,7 @@ _stop("Plan complete. Find your plan at: " + plan_config.output_path + " (id " +
 2. When plans exist, show them and ask the human: revise one (name its id) or make a new plan. Revising writes only into that plan's own folder.
 3. For a new plan, ask the human for its title (a human-readable name), then run `pb plan new '<title>'` and keep the `id` it prints as `{plan_id}`. Its `plan-config.json` already names the plan's own `plan.md` as `output_path`.
 4. Ask the human for paths to any existing relevant documents (requirements, architecture, spike findings, design docs), and for each, what type it is (requirements, architecture, design, spike, other). Add them to that plan's `plan-config.json` as `existing_docs`. Leave `output_path` as pb wrote it.
-5. Pass `plan_id: <id>` in the prompt of every planning agent.
+5. Pass `plan_id: <id>` and `pb: node <root>/cli/pb.mjs` in the prompt of every planning agent.
 
 ### State File Management
 
@@ -185,6 +185,10 @@ After each agent:
 1. Present results to human
 2. Human decides: approve, provide feedback (agent redoes work), or stop
 3. This is built into each agent's Step 3: Human Review workflow
+
+### The Draft Page
+
+The human talks the plan through with the whole draft in front of them, never raw JSON. Before every question it asks, a planning agent writes its draft so far and runs `pb plan draft <plan_id>`: one page, `.pairingbuddy/plans/{plan_id}/draft.html`, in the look of every pb page, with each planning step written so far as a section, the newest first. It opens the page the first time; after that the open page reloads itself, so no new tab opens. The question names the page. When the human asks you to open or show the plan or its files, run `pb plan draft <plan_id>` yourself and give them the `page` it prints, never the JSON files. A page that is already open is not opened again: give its path.
 
 ### Error Handling
 

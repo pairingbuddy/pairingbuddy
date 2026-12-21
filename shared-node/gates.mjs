@@ -21,10 +21,12 @@ import { HUMAN_STOPPED } from "./stop-codes.mjs";
 import { GitConfigRefused, gitConfigPath, readGitConfig } from "./gitconf.mjs";
 import { isRefreshRun } from "./ledger.mjs";
 import { needsTestSelection } from "./stage-graph.mjs";
+import { ARTIFACT_PRODUCERS, currentVersionKey } from "./standing-scenarios.mjs";
 import { cycleDoubtSettled } from "./build-pass.mjs";
 import { readTestConfig, selectorAdvice } from "./test-run.mjs";
 import { targetBranch, unitHasLensRecords, handResolved, rewrittenBranch } from "./publish.mjs";
 import { headOf } from "./checkpoint.mjs";
+import { baseRefOf, changeIdOf, headMoveOf, headMoveReason } from "./approval-carry.mjs";
 import { publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
 import { settledLine } from "./needs-you.mjs";
 import { followUpAtCap, openNotes } from "./rework-cap.mjs";
@@ -309,7 +311,7 @@ const PLAIN_WHYS = [
   [/^the refactoring left \d+ refactoring steps? undone/, "Some refactoring steps could not land: each broke the tests on every try and was put away. Approve to end the task without them, or tell the session what to change."],
   [/^the review left \d+ real problems? unfixed/, "The review found real problems it could not fix. Approve only to accept them as they are; redo runs the review again with fresh fix tries."],
   [/cannot be read$/, "A step's result could not be read."],
-  [/approval no longer holds/, "Something changed since your last OK."],
+  [/approval no longer holds/, (reason) => `Something changed since your last OK: ${boundedWhy(reason.replace(/^.*approval no longer holds: /, ""))}.`],
   [/^the PR lint /, "The pull request text has not passed its checks."],
   [/^a pull request refresh is approved by a human/, "Updating a pull request always asks you."],
   [/^no lens record yet for the safety net/, "Not every task has had its safety-net review."],
@@ -327,6 +329,10 @@ function selectorWhy(reason) {
     ? `Runners ${named[1]} can't run one test on their own: add a selector_template to each in .pairingbuddy/test-config.json, and the run asks you to accept the change.`
     : `Runner ${named[1]} can't run one test on its own: add a selector_template to it in .pairingbuddy/test-config.json, and the run asks you to accept the change.`;
 }
+
+// A void reason in the ask, cut at a fixed length: the full reason stays in the ledger's voidedGates.
+const WHY_CHARS = 240;
+const boundedWhy = (text) => (text.length <= WHY_CHARS ? text : `${text.slice(0, WHY_CHARS - 1)}…`);
 
 const plainWhy = (reason) => {
   const why = PLAIN_WHYS.find(([pattern]) => pattern.test(reason))?.[1];
@@ -739,6 +745,9 @@ function doubtStands(file, artifact, dir, ledger) {
   if (key?.role === "refuter") return refuterDoubtStands(key, artifact, dir, ledger);
   if (key?.role === "lens") return lensDoubtStands(key, artifact, dir, ledger);
   if (key?.role === "fix") return keptCheckOf({ ...key, pbKey: file.replace(/\.json$/, "") }, dir, ledger) === null;
+  // A version a kept fix replaced is not the artifact any more: the gate judges the current one (live, an intake whose fix
+  // made spike bug_fix with no doubt left, and G:type still asked the first return's question).
+  if (key?.role === ARTIFACT_PRODUCERS[key?.stage] && currentVersionKey(readdirSync(dir), { name: key.stage, attempt: key.attempt }, ledger) !== file.replace(/\.json$/, "")) return false;
   // A refused RED or GREEN try's doubt is moot once a later step finished its test (shared-node/build-pass.mjs).
   if (key !== null && cycleDoubtSettled(file.replace(/\.json$/, ""), ledger)) return false;
   return true;
@@ -1196,7 +1205,8 @@ export const draftBinding = (draft) => ({
   coordinationHash: draft.coordination == null ? null : sha256(draft.coordination),
 });
 
-// What an approval is compared with: HEAD, base and target, the body bytes (null when there is no body) and the draft.
+// What an approval is compared with: HEAD and the unit's change id, base and target, the body bytes (null when there is no
+// body) and the draft.
 export const currentBinding = (root, draft, body) => ({ ...publishFacts(root), bodyHash: body === null ? null : sha256(body), ...draftBinding(draft) });
 
 // Whether a G:publish record carries a binding to HEAD or run/pr-body.md.
@@ -1208,12 +1218,14 @@ export const isPublishApproved = (ledger) => {
   return approval === "human" || (approval === "auto" && isBound(publishRecord(ledger)));
 };
 
-// Why a G:publish approval no longer matches the current binding, or null when it still does.
-export function staleBindingReason(record, current) {
+// Why a G:publish approval no longer matches the current binding, or null when it still does. A HEAD that moved by a
+// clean take-in of the base only (move, from headMoveOf; approval-carry.mjs) keeps it.
+export function staleBindingReason(record, current, move = null) {
   if (!isBound(record)) return "the G:publish approval no longer holds: it carries no binding to HEAD or run/pr-body.md";
   const moved = (name, was, now) => (was === now ? [] : [`${name} changed from ${was ?? "none"} to ${now}`]);
+  const head = headMoveReason({ was: record.headSha, now: current.headSha, changeWas: record.changeId, changeNow: current.changeId, move });
   const changes = [
-    ...(record.headSha === current.headSha ? [] : [`HEAD moved from ${short(record.headSha)} to ${short(current.headSha)}`]),
+    ...(head === null ? [] : [head]),
     ...(record.bodyHash === current.bodyHash ? [] : ["run/pr-body.md changed"]),
     ...(record.titleHash === current.titleHash ? [] : ["the PR title changed"]),
     ...(isDeepStrictEqual(record.labels, current.labels) ? [] : ["the PR labels changed"]),
@@ -1230,7 +1242,16 @@ export function publishVoidReason(ledger, root, current = null) {
   if (!["human", "auto"].includes(publishApproval(ledger))) return null;
   const draft = current === null ? readDraftArtifact(root, ledger.stage) : null;
   const bound = current ?? currentBinding(root, draft, existsSync(prBodyPath(root)) ? readFileSync(prBodyPath(root)) : null);
-  return staleBindingReason(publishRecord(ledger), bound);
+  const record = publishRecord(ledger);
+  return staleBindingReason(record, bound, headMoveSince(root, record, bound, ledger.tests?.full));
+}
+
+// What git holds between the commit an approval (or a question) bound and HEAD now, read only when HEAD moved and the
+// approval bound the unit's change; else null, and a moved HEAD lapses it.
+function headMoveSince(root, was, now, runSuite = null) {
+  if (typeof was?.headSha !== "string" || was.headSha === now.headSha || typeof was.changeId !== "string") return null;
+  const subject = readPrSubject(root);
+  return headMoveOf(root, { was: was.headSha, now: now.headSha, unit: subject, runSuite, baseRef: baseRefOf(root, subject, readGitConfig(root).remote) });
 }
 
 // The stale approval leaves the gates and is kept in voidedGates with the reason, so the audit trail shows it was given and then voided.
@@ -1286,20 +1307,26 @@ export function reopenStage(ledger, name, gates) {
 // causes leaves behind, so the next pr-draft run writes a new draft and the human is asked again.
 export const redoDraft = (ledger, gates, reason) => reopenStage(voidPublish(ledger, reason), PUBLISH_GATE, gates);
 
-// What the human is shown at G:publish and what an approval binds to: HEAD, where the unit started and where the PR goes.
+// What the human is shown at G:publish and what an approval binds to: HEAD, the unit's own change (changeId, which a
+// clean merge of the base leaves the same; approval-carry.mjs), where the unit started and where the PR goes.
 export function publishFacts(root) {
   const subject = readPrSubject(root);
-  return { headSha: currentHead(root), base: subject.base, target: isRefreshSubject(root) ? subject.base : targetBranch(readGitConfig(root), subject) };
+  const headSha = currentHead(root);
+  const config = readGitConfig(root);
+  return { headSha, changeId: changeIdOf(root, baseRefOf(root, subject, config.remote)), base: subject.base, target: isRefreshSubject(root) ? subject.base : targetBranch(config, subject) };
 }
 
 // What an approval at G:publish binds to, from a human or from the auto policy: the commit, the body, the title and the labels, and where
 // they go. It re-runs the lint, so a human approval also records when it was given over a failed one. `shown` is what gate eval showed
-// (needsHuman.shown): whenever it is passed, by a human answer or by the auto pass, HEAD must still be that commit, or what is approved is not what was shown. The body hash is not compared: the human may
-// edit the body at the gate (D20), so it binds at answer time, after the lint re-run.
+// (needsHuman.shown): whenever it is passed, by a human answer or by the auto pass, HEAD must still be that commit, or only
+// a clean take-in of the base may have moved it since (the rule an approval carries by, approval-carry.mjs), or what is
+// approved is not what was shown. The body hash is not compared: the human may edit the body at the gate (D20), so it
+// binds at answer time, after the lint re-run.
 export function publishBinding(root, ledger, shown = null) {
   const facts = publishFacts(root);
   if (shown?.headSha !== undefined && shown.headSha !== facts.headSha) {
-    throw new PublishRefused(`HEAD moved since the question: G:publish was shown ${short(shown.headSha)} and HEAD is ${short(facts.headSha)}, so nothing was approved`);
+    const why = headMoveReason({ was: shown.headSha, now: facts.headSha, changeWas: shown.changeId, changeNow: facts.changeId, move: headMoveSince(root, shown, facts, ledger?.tests?.full) });
+    if (why !== null) throw new PublishRefused(`HEAD moved since the question: G:publish was shown ${short(shown.headSha)} and HEAD is ${short(facts.headSha)}, so nothing was approved${why.includes(": ") ? ` (${why.slice(why.indexOf(": ") + 2)})` : ""}`);
   }
   const draft = readDraftArtifact(root, ledger.stage);
   const lint = runPrLint(root, draft.title, draft.labels ?? []);

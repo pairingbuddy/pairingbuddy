@@ -14,6 +14,7 @@ import { join } from "node:path";
 
 import { CLI, git, gitEnv, makeRepo, removeTempDirs } from "./real-cli-repo.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
+import { failingBlock } from "../../shared-node/handoffs.mjs";
 
 after(removeTempDirs);
 
@@ -187,4 +188,36 @@ test("real CLI: an existing_test that names a test is no problem where the scena
 
   assert.equal(snap.ok, true, String(snap.out));
   assert.equal(snap.out.olderTests, undefined);
+});
+
+// Live, T11w Mend 9 (2026-12-21): a run sent back before #269 carried its failing list in its task, frozen, with a
+// describe block and bare duplicates beside the real test. pb works the list out each time it reads it: each real
+// failing test once, and none its own existing_test check would refuse, which waits as a doubt for the human at publish.
+test("real CLI: a task sent back with an old-format failing list resumes under the current rule", () => {
+  const repo = scenariosStage("subagent is allowed");
+  const old = ["tests/b.mjs::subagent is allowed", "tests/b.mjs::a direct call", "subagent is allowed", "a direct call"];
+  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, task: `${ledger.task}\n\n${failingBlock(old)}` }));
+
+  const snap = pbCall(repo, "snapshot");
+  const finish = pbCall(repo, "stage", "finish");
+
+  assert.equal(snap.ok, true, String(snap.out));
+  assert.deepEqual(snap.out.failing, ["tests/b.mjs::subagent is allowed"]);
+  assert.equal(snap.out.olderTests, undefined);
+  assert.doesNotMatch(String(finish.out), /do not cover|no tests/);
+  assert.match(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"), /tests\/b\.mjs::a direct call/);
+});
+
+// Live, T11w Mend 9 on #271 (2026-12-21): the stage's agents still read the old list in the task beside pb's fresh one.
+// The start pb gives hands the task without its frozen list, and the fresh list apart.
+test("real CLI: the scenarios stage is started with one failing list, the one pb works out now", () => {
+  const repo = scenariosStage("subagent is allowed");
+  const old = ["tests/b.mjs::subagent is allowed", "tests/b.mjs::a direct call", "subagent is allowed", "a direct call"];
+  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, task: `${ledger.task}\n\n${failingBlock(old)}`, stage: { ...ledger.stage, status: "active", runId: null, startedAt: "2026-01-01T00:00:00.000Z" } }));
+
+  const { action } = pbCall(repo, "status", "--action").out;
+  const args = JSON.parse(/with the args (\{.*?\})\./.exec(action)[1]);
+
+  assert.doesNotMatch(args.task.description, /Failing tests|a direct call/);
+  assert.deepEqual(args.failing, ["tests/b.mjs::subagent is allowed"]);
 });

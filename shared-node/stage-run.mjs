@@ -7,11 +7,12 @@ import { basename, dirname, join } from "node:path";
 import { suiteGreen, suiteRed } from "./baseline.mjs";
 import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE } from "./checkpoint.mjs";
 import { pendingEdgeGaps } from "./edge-behaviour.mjs";
+import { isClosedCycle } from "./cycle-route.mjs";
 import { parseFixNotes } from "./fix-notes.mjs";
-import { fixKeepProblem, scenariosProblem } from "./handoffs.mjs";
+import { failingIdsInTask, fixKeepProblem, scenariosProblem } from "./handoffs.mjs";
 import { cycleFixSides } from "./light-review.mjs";
 import { plainName } from "./plain-names.mjs";
-import { isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
+import { currentVersionKey, isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
 import { lensSlug, parseKey } from "./keys.mjs";
 import { acceptVerdict, lensOfPart, mergeLensReturns, pieceCoverage, subjectPiecesAt, wiredLensConfig } from "./lens-merge.mjs";
 import { TOKENS_UNIT, isFinishCommand, returnKeyOf, spentTokensOf } from "./spent-line.mjs";
@@ -66,7 +67,7 @@ export const newestReturn = (artifactsDir, role, keep = () => true) => newestRet
 // The return the intake stage keeps standing at this attempt: its newest classify-task or fix return, as { role, content }, or null when none.
 // A rolled-back fix was moved to rejected/, so whatever stands here is the kept one.
 export function keptIntakeReturn(artifactsDir, attempt) {
-  const pbKey = newestReturnMatching(artifactsDir, (key) => key.stage === "intake" && key.attempt === attempt && (key.role === "classify-task" || key.role === "fix"));
+  const pbKey = currentVersionKey(artifactFiles(artifactsDir), { name: "intake", attempt });
   if (pbKey === null) return null;
   return { role: returnFileKey(`${pbKey}.json`).role, content: readReturn(artifactsDir, pbKey) };
 }
@@ -109,12 +110,16 @@ function artifactProblem(role, { artifactsDir, ledger, olderTests }) {
   return Object.hasOwn(HANDOFFS, role) ? HANDOFFS[role]({ artifactsDir, ledger, olderTests }) : null;
 }
 
+// The failing tests the task hands on: as pb worked them out against the repo (ledger.failing, pb's handedLedger), else as
+// the task's text gives them.
+const handedIds = (ledger) => ledger.failing ?? failingIdsInTask(ledger.task);
+
 // The scenarios that stand, judged as the tests stage would take them, or null while none stands. olderTests, when the
 // caller can read the repo: why an existing_test names no test its file declared before the task (pb's stage finish).
 function standingScenariosProblem({ artifactsDir, ledger, olderTests }) {
   const key = standingScenariosKey(artifactsDir, ledger);
   if (key === null) return null;
-  return scenariosProblem(readReturn(artifactsDir, key), ledger.taskType) ?? (typeof olderTests === "function" ? olderTests(ledger) : null);
+  return scenariosProblem(readReturn(artifactsDir, key), ledger.taskType, handedIds(ledger)) ?? (typeof olderTests === "function" ? olderTests(ledger) : null);
 }
 
 // Why the stage could not finish with this fix's return standing, in the words of the check the fix loop runs before it
@@ -122,7 +127,7 @@ function standingScenariosProblem({ artifactsDir, ledger, olderTests }) {
 export function unkeepableFixProblem(artifactsDir, ledger, key) {
   const { stage, role } = parseKey(key);
   if (role !== "fix") return null;
-  return fixKeepProblem(stage, readReturn(artifactsDir, key), ledger.taskType);
+  return fixKeepProblem(stage, readReturn(artifactsDir, key), ledger.taskType, handedIds(ledger));
 }
 
 // What the next stage needs from a return, checked where the return was made: a return the next stage cannot start
@@ -141,8 +146,8 @@ export function suiteRedProblem({ ledger }) {
 
 // Behaviour pb handed back to the build (edge-behaviour.mjs): a fix or a step after the build would have written it with
 // no failing test first, so the build writes it as a new test case.
-function edgeGapsProblem({ ledger }) {
-  const pending = pendingEdgeGaps(ledger.tests);
+function edgeGapsProblem({ ledger, edgeFacts = { tests: ledger.tests } }) {
+  const pending = pendingEdgeGaps(edgeFacts);
   if (pending.length === 0) return null;
   return `the review found behaviour the task needs that no test covers, so the build writes a failing test for each first: ${pending.map(({ text }) => text).join("; ")}`;
 }
@@ -150,7 +155,8 @@ function edgeGapsProblem({ ledger }) {
 // The same checks by the stage that made the return: why the stage after it cannot use what it stands with, or null.
 const STAGE_HANDOFFS = { "code-scenarios": standingScenariosProblem, "code-tdd": (context) => suiteRedProblem(context) ?? edgeGapsProblem(context) };
 
-export const handoffProblem = (stage, artifactsDir, ledger) => (Object.hasOwn(STAGE_HANDOFFS, stage) ? STAGE_HANDOFFS[stage]({ artifactsDir, ledger }) : null);
+// edgeFacts: what edgeGapStates reads (pb's edgeGapFacts), so the send-back names the gaps every other reader names.
+export const handoffProblem = (stage, artifactsDir, ledger, edgeFacts) => (Object.hasOwn(STAGE_HANDOFFS, stage) ? STAGE_HANDOFFS[stage]({ artifactsDir, ledger, edgeFacts }) : null);
 
 const attemptCheckpoints = ({ checkpoints = [], stage }) => checkpoints.filter((record) => record.stage === stage.name && record.attempt === stage.attempt);
 
@@ -180,10 +186,9 @@ function cycleProblem({ ledger, artifactsDir, config }) {
     if (e instanceof TestRunRefused) return `tests:cycle cannot read the tests: ${e.message}`;
     throw e;
   }
-  const isClosed = ({ red, green, covered }) => covered?.done || (red?.done && green?.done);
   // A test the human cut is off the list, whatever the test list still says.
   const cut = new Set(Array.isArray(ledger.tests?.cut) ? ledger.tests.cut.map(({ id }) => id) : []);
-  const open = rows.map(({ test_id: id }) => id).filter((id) => !cut.has(id) && !isClosed(perTestOf(ledger, id)));
+  const open = rows.map(({ test_id: id }) => id).filter((id) => !cut.has(id) && !isClosedCycle(perTestOf(ledger, id)));
   return open.length === 0 ? null : `tests:cycle has no RED and GREEN, and no covered pass, for ${open.join(", ")}`;
 }
 

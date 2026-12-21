@@ -13,6 +13,9 @@ import { LedgerShaMismatch, ownerAgeMs, readLedger, updateLedger } from "./ledge
 import { d17Denial } from "./d17.mjs";
 import { sessionProcess } from "./owner-process.mjs";
 import { readPause } from "./pause.mjs";
+import { driftLine } from "./build-drift.mjs";
+import { pbBuild } from "./pb-build.mjs";
+import { noteBuildDrift } from "./session-build.mjs";
 import { commonDirectory, findRepo } from "./git-files.mjs";
 import { checkboxes } from "./plan-boxes.mjs";
 import { bindSession, sessionsDirectory } from "./run-root.mjs";
@@ -50,10 +53,11 @@ const AUTO_ALLOW_REASON = "Runner CLI command, auto-allowed by the Pairing Buddy
 const MAIN_AUTO_ALLOW_REASON = "Main-context CLI command, auto-allowed by the Pairing Buddy gate during a run.";
 const noHumanAnswers = (payload) => payload?.permission_mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
 const STAGE_START_ALLOW_REASON = "Pairing Buddy stage start that passed the stage-order checks, auto-allowed by the Pairing Buddy gate.";
-const NO_RUN_AUTO_ALLOW_REASON = "Main-context CLI command, auto-allowed by the Pairing Buddy gate with no run open.";
+const SUBAGENT_AUTO_ALLOW_REASON = "Planning agent CLI command, auto-allowed by the Pairing Buddy gate.";
+const NO_RUN_AUTO_ALLOW_REASON ="Main-context CLI command, auto-allowed by the Pairing Buddy gate with no run open.";
 const PB_CALL = /(?<![\w.-])pb(?:\.mjs)?(?=\s+([\w.-]+)(?:\s+([\w.-]+))?)/g;
 const POLICY_ENV = "PAIRINGBUDDY_GATE_POLICY";
-const VERB_OWNERS = { runner: "the runner agent", main: "the main context" };
+const VERB_OWNERS = { runner: "the runner agent", main: "the main context", subagent: "a planning agent" };
 
 // Thrown inside updateLedger so that a deny leaves the ledger unwritten.
 class Denied extends Error {
@@ -370,7 +374,7 @@ function startStage(ledgerPath, stage, graph, payload, scripts) {
     } catch (e) {
       throw new Denied(`Cannot start ${workflowName(stage)} from the last commit: pb could not put away what the run left uncommitted (${e.message}). Run git status, then pb status, and report it to the human.`);
     }
-    // What feeds the stage, as it starts: a stop on pb's own refusal with all of it unchanged is no rerun (futile-rerun.mjs).
+    // What feeds the stage, as it starts: a stop with all of it unchanged is no rerun (futile-rerun.mjs).
     const inputs = readStageInputs(graph.root, clean.task);
     return { ...withSession(clean, payload), stage: { name: stage, status: "active", runId: null, attempt, scriptHash: bundleHash(stage), startedAt: new Date().toISOString(), inputs } };
   });
@@ -425,6 +429,10 @@ function checkWorkflow({ ledgerPath, ledger, graph, payload }) {
   const scripts = suppliedScripts(toolInput, cwd);
   const stage = calledStage(toolInput);
   if (stage !== undefined) {
+    // The session runs another pb build than this one (the plugin checkout moved under it): no stage starts or resumes on
+    // a mix of the two. Nothing changes, so a restart on this build goes on where the run held.
+    const drift = noteBuildDrift(dirname(dirname(dirname(dirname(ledgerPath)))), payload.session_id, () => pbBuild());
+    if (drift !== null) throw new Denied(`${driftLine(drift)}. The session runs an older pb than the one it calls, so stage ${stage} does not start. Nothing was lost: tell the human in plain words, then end the turn.`);
     if (toolInput.resumeFromRunId !== undefined) {
       resumeStage(ledgerPath, stage, payload, scripts);
       return;
@@ -483,6 +491,9 @@ const runStateOf = (root) => (existsSync(join(root, ".pairingbuddy", "run", "uni
 // Either agent key marks a subagent: platform drift is denied before this, and a lone key must not pass as the main context.
 const isSubagentCall = ({ agent_id: agentId, agent_type: agentType }) => agentId !== undefined || agentType !== undefined;
 
+// Each caller runs its own class of verbs; the main context also runs a planning agent's (pb plan draft).
+const callerMayRun = (caller, verbClass) => verbClass === caller || (caller === "main" && verbClass === "subagent");
+
 function checkBash(payload, _ledgerPath, root) {
   const { tool_input: toolInput, agent_type: agentType } = payload;
   const command = toolInput?.command;
@@ -491,7 +502,7 @@ function checkBash(payload, _ledgerPath, root) {
     throw new Denied("pb human commands are for the human alone. Ask the human to type the command, with its leading !, at the prompt: a pasted ! line reaches the model.");
   }
   const caller = callerClass(agentType);
-  const wrongVerb = pbInvocations(command).map(matchVerb).find((verb) => verb !== undefined && classOf(verb) !== caller);
+  const wrongVerb = pbInvocations(command).map(matchVerb).find((verb) => verb !== undefined && !callerMayRun(caller, classOf(verb)));
   if (wrongVerb !== undefined) {
     throw new Denied(`pb ${wrongVerb} belongs to ${VERB_OWNERS[classOf(wrongVerb)]}, so this caller cannot run it.`);
   }
@@ -567,15 +578,15 @@ function isRunnerCommand({ tool_name: tool, agent_type: agentType, tool_input: t
 }
 
 // The main verbs that push or edit a pull request keep their permission prompt, so the human sees the one call that reaches out.
-const MAIN_AUTO_VERBS = VERB_CLASSES.main.filter((verb) => !["publish", "pr refresh"].includes(verb));
+const MAIN_AUTO_VERBS = [...VERB_CLASSES.main.filter((verb) => !["publish", "pr refresh"].includes(verb)), ...VERB_CLASSES.subagent];
 const PB_START = `${PB_COMMAND} `;
 
 // A word a shell reads as itself: no quoting, redirect, operator, expansion or whitespace.
 const PLAIN_WORD = /^[A-Za-z0-9_][A-Za-z0-9_.\/:=@+,-]*$|^--?[A-Za-z0-9][A-Za-z0-9_.\/:=@+,-]*$/;
 
 // The main context's own pb command, by itself: this plugin's CLI, one of the verbs, plain words one space apart.
-function isMainCommand({ tool_name: tool, tool_input: toolInput, ...payload }, verbs = MAIN_AUTO_VERBS) {
-  if (tool !== "Bash" || isSubagentCall(payload) || typeof toolInput?.command !== "string" || !toolInput.command.startsWith(PB_START)) return false;
+function isMainCommand({ tool_name: tool, tool_input: toolInput, ...payload }, verbs = MAIN_AUTO_VERBS, fromSubagent = false) {
+  if (tool !== "Bash" || isSubagentCall(payload) !== fromSubagent || typeof toolInput?.command !== "string" || !toolInput.command.startsWith(PB_START)) return false;
   const rest = toolInput.command.slice(PB_START.length);
   if (QUOTED_QUESTION.test(rest)) return verbs.includes("question add");
   if (QUOTED_PROPOSAL.test(rest)) return verbs.includes("config propose");
@@ -598,10 +609,13 @@ const QUOTED_QUESTION = /^question add (?:--same-as \d+ |--new )?--text '[^'\n]+
 const QUOTED_PROPOSAL = new RegExp(String.raw`^config propose (?:test|git)-config\.json [A-Za-z0-9_.]+ (?:'[^'\n]*'|--value-file ${PLAIN_PATH}) (?:--reason '[^'\n]+'|--reason-file ${PLAIN_PATH})$`);
 
 // Before a run exists the main context starts or inspects one with these, so they need no prompt either.
-const NO_RUN_VERBS = ["status", "unit open", "unit status", "unit rebase", "run open", "plan next", "plan new", "plan list", "plan slices", "question settle", "question add", "guidance record"];
+const NO_RUN_VERBS = ["status", "unit open", "unit status", "unit rebase", "run open", "plan next", "plan new", "plan list", "plan slices", "plan draft", "question settle", "question add", "guidance record"];
 
 // With no run open, the reason to allow the main context's exact pb command, or null.
-export const noRunAllowReason = (payload) => (isMainCommand(payload, NO_RUN_VERBS) ? NO_RUN_AUTO_ALLOW_REASON : null);
+export function noRunAllowReason(payload) {
+  if (isSubagentCommand(payload)) return SUBAGENT_AUTO_ALLOW_REASON;
+  return isMainCommand(payload, NO_RUN_VERBS) ? NO_RUN_AUTO_ALLOW_REASON : null;
+}
 
 // ---------- entry ----------
 
@@ -657,5 +671,9 @@ export function checkCall({ runRoots, sessionRoot, payload, targets, reads = [],
   // classifier never denies the one step that moves the run, and never falls back to a prompt nobody answers. In a session
   // with a human the start's prompt is their consent to spend tokens on the stage, so pb never answers it for them.
   if (payload.tool_name === "Workflow" && payload.agent_id === undefined && noHumanAnswers(payload) && calledStage(payload.tool_input ?? {}) !== undefined) return STAGE_START_ALLOW_REASON;
+  if (isSubagentCommand(payload)) return SUBAGENT_AUTO_ALLOW_REASON;
   return isMainCommand(payload) ? MAIN_AUTO_ALLOW_REASON : null;
 }
+
+// A planning agent's own pb command (pb plan draft), by itself in plain words: it writes one page and asks nothing.
+const isSubagentCommand = (payload) => payload.agent_type !== RUNNER_AGENT && isMainCommand(payload, VERB_CLASSES.subagent, true);

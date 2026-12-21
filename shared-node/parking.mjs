@@ -32,7 +32,8 @@ const NAMED_WORK = ["mend", "rework"];
 function actionable(entries) {
   const approved = approvedReady(entries, null);
   const work = (kind) => firstOf(entries, (entry) => entry.needsWork && (kind === null ? !NAMED_WORK.includes(entry.work) : entry.work === kind));
-  const ready = firstOf(entries, (entry) => entry.kind !== "publish" && !entry.waiting && entry.retryLater !== true);
+  // A [HUMAN] task that comes after unfinished units (later) waits on nobody now, and is not taken up either.
+  const ready = firstOf(entries, (entry) => entry.kind !== "publish" && !entry.waiting && entry.retryLater !== true && entry.later !== true);
   return approved ?? work("mend") ?? work("rework") ?? work(null) ?? ready ?? null;
 }
 

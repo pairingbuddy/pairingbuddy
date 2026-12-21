@@ -3,7 +3,7 @@ import { renderTaskPage } from '../shared-node/task-page.mjs'
 import { taskRuns } from '../shared-node/task-runs.mjs'
 import { planNow } from '../shared-node/plan-now.mjs'
 import { isRun } from '../shared-node/stall.mjs'
-import { readInputs, readKeptRuns, readReportLists, type Spawn } from './inputs'
+import { readInputs, readKeptRuns, readReportLists, sessionHome, type Spawn } from './inputs'
 import { fromSnapshot, REPORTS_DIR } from './report'
 import { openPlan, planLine, planPageName, stampOf } from './plan-page'
 import type { View } from './view'
@@ -57,7 +57,7 @@ export async function writeTaskPage($: EngineInterface, spawns: Spawn[], now: nu
       tests: own ? inputs.tests : [],
       ...plan,
     })
-    const path = `${await $.session.root()}/${REPORTS_DIR}/${taskPageName(now)}`
+    const path = `${await sessionHome($)}/${REPORTS_DIR}/${taskPageName(now)}`
     try {
       await $.fs.write(path, html)
     } catch {

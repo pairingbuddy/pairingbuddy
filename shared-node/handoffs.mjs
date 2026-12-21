@@ -11,9 +11,119 @@ export function scenarioCaseCount(scenarios) {
 
 // Why the tests stage cannot write tests from this scenarios return, in plain words, or null when it can. A bug fix is
 // fixed twice: for the reported case and for its family, so its return must also name the family (familyProblem).
-export function scenariosProblem(result, taskType) {
+// failing: the ids of the failing tests a send-back handed the task (failingIdsInTask), each of which a case must name.
+export function scenariosProblem(result, taskType, failing = []) {
   if (scenarioCaseCount(result?.scenarios) === 0) return 'the scenarios step returned no test cases, so the tests step would have nothing to write tests from';
-  return finalCheckCasesProblem(result) ?? (taskType === 'bug_fix' ? familyProblem(result) : null);
+  return finalCheckCasesProblem(result) ?? failingCoverageProblem(result, failing) ?? (taskType === 'bug_fix' ? familyProblem(result) : null);
+}
+
+// ---------- the failing tests a send-back hands on ----------
+// A send-back a failing full suite caused (a Mend's red suite sent to intake as a bug fix, a red-suite Mend task) names the
+// failing tests by exact id in the task, so the scenarios cover each one and the build runs them first (live, T12c1 Mend 1,
+// 2026-12-17: the scenarios planned only "ARCHITECTURE.md has no markers", which already passed, and never the failing test).
+// An id is file::name: pytest's own id, and for a test a wrapping runner ran (pytest running node --test) the inner file
+// and the test's name.
+
+export const FAILING_HANDED_MAX = 20;
+const FAILING_HEAD = 'Failing tests (pb\'s own: the full suite fails on each, so a test case names each as its existing_test, and the build makes it pass):';
+const FAILURE_MARK = /^(?:FAIL|FAILED|ERROR|×|✗|✖|●|not ok \d+ -|--- FAIL:|\(fail\))\s+/;
+const NESTED_FILE = /^(?:FAIL|FAILED)\s+(\S+):$/;
+const bareFailure = (line) => String(line ?? '').trim().replace(FAILURE_MARK, '').trim();
+
+// A wrapping runner's inner failures: a file's heading line ("FAILED tests/js/x.test.mjs:") names the file of the tests
+// listed under it.
+function nestedIds(lines) {
+  const ids = [];
+  let file = null;
+  for (const line of lines) {
+    const heading = NESTED_FILE.exec(String(line ?? '').trim());
+    if (heading !== null) {
+      file = heading[1];
+      continue;
+    }
+    const bare = bareFailure(line);
+    if (bare !== '') ids.push(bare.includes('::') || file === null ? bare : `${file}::${bare}`);
+  }
+  return ids;
+}
+
+// pytest's heading for a failure ("TestC.test_x") as its id ends ("...::TestC::test_x").
+const endsAs = (id, name) => id.split('::').slice(1).join('.') === name;
+
+// The exact ids of the tests the failing runs name, the inner ones behind a wrapper too; the wrapper itself (a test whose
+// output held them, run.wrappers) is left out, as its inner tests stand for it. Bounded at FAILING_HANDED_MAX.
+export function failingTestIds(runs) {
+  const ids = [];
+  for (const run of Array.isArray(runs) ? runs : []) {
+    const wrappers = Array.isArray(run?.wrappers) ? run.wrappers : [];
+    const outer = (run?.failures ?? []).map(bareFailure).filter((id) => id !== '' && !wrappers.some((name) => endsAs(id, name)));
+    for (const id of [...outer, ...nestedIds(run?.nested ?? [])]) if (!ids.includes(id)) ids.push(id);
+  }
+  return eachOnce(ids).slice(0, FAILING_HANDED_MAX);
+}
+
+// Each real failing test once: a bare name gives way to its file::name, and a parent (a pytest class) to the test under it.
+const eachOnce = (ids) => ids.filter((id) => !ids.some((other) => other !== id && ((!id.includes('::') && other.endsWith(`::${id}`)) || other.startsWith(`${id}::`))));
+
+// The lines a task carries them in; empty for none. A backtick in an id is written as a quote, so the list reads back.
+export function failingBlock(ids) {
+  if (!Array.isArray(ids) || ids.length === 0) return '';
+  return [FAILING_HEAD, ...ids.map((id) => `- \`${String(id).replace(/`/g, "'")}\``)].join('\n');
+}
+
+// Where a task carries its failing test ids (failingBlock), at any indent: the heading's line and the line after the
+// last id, or null when it carries none.
+function failingSpan(lines) {
+  const at = lines.findIndex((line) => line.trim() === FAILING_HEAD);
+  if (at === -1) return null;
+  let end = at + 1;
+  while (end < lines.length && /^\s*- `.*`\s*$/.test(lines[end])) end += 1;
+  return { at, end };
+}
+
+// The failing test ids a task carries; [] when it carries none. The list is worked out each time it is read, so a task
+// sent back under an older rule resumes under this one: each real failing test once, and none that isTest (file::name),
+// pb's own existing_test check where it can read the repo, would refuse.
+export function failingIdsInTask(text, isTest = () => true) {
+  const lines = String(text ?? '').split('\n');
+  const span = failingSpan(lines);
+  if (span === null) return [];
+  const ids = lines.slice(span.at + 1, span.end).map((line) => /^\s*- `(.*)`\s*$/.exec(line)[1]);
+  return eachOnce(ids).filter((id) => !id.includes('::') || isTest(id));
+}
+
+// The task without its failing tests: pb hands them apart, worked out when read, so an agent reads one list.
+export function withoutFailing(text) {
+  const lines = String(text ?? '').split('\n');
+  const span = failingSpan(lines);
+  return span === null ? String(text ?? '') : [...lines.slice(0, span.at), ...lines.slice(span.end)].join('\n').trimEnd();
+}
+
+// Whether a handed id names this test ({ test_file, test_function }): by its name, and by its file too when the id has one
+// (file::name). A nested runner's failure can come out as a bare name, with no file (live, 2026-12-18).
+export function namesHanded(id, test) {
+  const at = String(id).indexOf('::');
+  return typeof test?.test_function === 'string' && (at === -1 ? id === test.test_function : id.slice(0, at) === test.test_file && id.slice(at + 2) === test.test_function);
+}
+
+// Why the scenarios leave a handed failing test uncovered, or null: each must be a test case's existing_test, so its RED is
+// that test failing and its GREEN makes it pass. A new test, or a case that only names it in words, may already pass at
+// RED and proves nothing about the failure.
+export function failingCoverageProblem(result, failing) {
+  if (!Array.isArray(failing) || failing.length === 0) return null;
+  const named = (Array.isArray(result?.scenarios) ? result.scenarios : []).flatMap((scenario) => (Array.isArray(scenario?.test_cases) ? scenario.test_cases.map((testCase) => testCase?.existing_test) : []));
+  const missing = failing.filter((id) => !named.some((test) => namesHanded(id, test)));
+  if (missing.length === 0) return null;
+  return `the full suite fails on tests the scenarios do not cover: ${missing.join('; ')}. Give each a test case whose existing_test names it (test_file is the part before the first ::, test_function the rest; a bare name is the test_function, in the file that declares it), so its RED is that test failing and its GREEN makes it pass. A new test, or a case that already passes at RED, is no cover for a failing test`;
+}
+
+// Whether a build row is a handed failing test: an older test (existing) the task did not write, named by its id (namesHanded).
+export const isHandedRow = (row, failing) => row?.existing === true && Array.isArray(failing) && failing.some((id) => namesHanded(id, row));
+
+// The build's test ids with the handed failing tests first, in their own order otherwise: they are the build's first work.
+export function handedFirst(rows, failing) {
+  const list = Array.isArray(rows) ? rows : [];
+  return [...list.filter((row) => isHandedRow(row, failing)), ...list.filter((row) => !isHandedRow(row, failing))].map((row) => row.test_id);
 }
 
 // Why the build must not write tests from the scenarios that stand now, or null: the scenarios stage recorded at its finish
@@ -98,15 +208,16 @@ export function spikeDocumentProblem(result) {
 
 export const FIX_KEEP_CHECKS = {
   intake: (result) => missingTextProblem(result, 'task_type', 'the run is typed from it'),
-  'code-scenarios': (result, taskType) => scenariosProblem(result, taskType),
+  'code-scenarios': (result, taskType, failing) => scenariosProblem(result, taskType, failing),
   'code-spike-document': (result) => spikeDocumentProblem(result),
   'pr-draft': (result) => missingTextProblem(result, 'title', 'the pull request is opened with it') ?? missingTextProblem(result, 'body', 'the pull request\'s description is its body'),
 };
 
 // Why the stage could not finish with this fix's return standing, as feedback for the next try, or null when it could (or
-// the stage has no keep check). taskType is the run's: only a bug fix must name its family.
-export function fixKeepProblem(stage, result, taskType) {
+// the stage has no keep check). taskType is the run's: only a bug fix must name its family. failing: the failing test ids
+// the task was handed, which the scenarios must still cover.
+export function fixKeepProblem(stage, result, taskType, failing = []) {
   if (!Object.hasOwn(FIX_KEEP_CHECKS, stage)) return null;
   if (result === null || typeof result !== 'object') return 'the fix returned nothing pb can read';
-  return FIX_KEEP_CHECKS[stage](result, taskType);
+  return FIX_KEEP_CHECKS[stage](result, taskType, failing);
 }

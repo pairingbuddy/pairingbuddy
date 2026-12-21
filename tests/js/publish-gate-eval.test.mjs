@@ -9,6 +9,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
 import { isGateQuestionCall } from "../../shared-node/gates.mjs";
+import { changeIdOf } from "../../shared-node/approval-carry.mjs";
 import { loadStages } from "../../shared-node/stages.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
 import { pb, ROOT } from "./cli-repo-fixture.mjs";
@@ -187,7 +188,8 @@ describe("publish-gate-shown", () => {
 
     const asked = evalGate(repo);
 
-    assert.deepEqual(repo.ledger().needsHuman.shown, { headSha: git(repo, "rev-parse", "HEAD"), base: "main", target: "main" });
+    assert.deepEqual(repo.ledger().needsHuman.shown, { headSha: git(repo, "rev-parse", "HEAD"), changeId: changeIdOf(repo.dir, "refs/remotes/origin/main"), base: "main", target: "main" });
+    assert.match(repo.ledger().needsHuman.shown.changeId, /^[0-9a-f]{40}$/, "the unit's change is bound as its patch id");
     assert.equal(asked.shown.headSha, repo.ledger().needsHuman.shown.headSha);
   });
 });

@@ -157,6 +157,9 @@ export const handledQuestions = (unit) => listed(unit)
 // the session settles each as rework (the answer changes work already done) or keep (it only guides what comes next).
 export const answeredQuestions = (unit) => listed(unit).map((question, i) => ({ ...question, n: i + 1 })).filter((question) => isAnswered(question) && question.settled === undefined);
 
+// The one rule at every gate: an answer that says Rework is settled as rework, whatever verb the session gives.
+export const isReworkAnswer = (answer) => /^\s*rework\b/i.test(String(answer ?? ""));
+
 // The unit with answered question n settled: "keep", or "rework" with the title of the task the rework runs as.
 export function settleQuestion(unit, n, how, reworkTitle) {
   const question = listed(unit)[n - 1];
@@ -178,24 +181,18 @@ export const FINAL_CHECK_CRITERION = "The full suite, lint and format pass: a fi
 
 const cut = (text, max) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 
-// The plan task rework number k of the unit runs as: its title and the markdown pb inserts into the plan.
+// The task rework number k of the unit runs as: its title, its body (context) and the markdown pb inserts into the plan.
 export function reworkTask(unitName, k, { task, ambiguity, answer }) {
   const title = cut(`Rework ${k} in ${flat(unitName)}: ${flat(ambiguity)}`, TITLE_MAX);
-  const text = [
-    `- [ ] **${title}**`,
-    "",
-    "  **Goal:** Change the work already done so it follows the human's answer to a question set aside for them.",
-    "",
-    `  **The question (from ${taskTitle(task)}):** ${flat(ambiguity)}`,
-    "",
-    `  **The human's answer:** ${flat(answer)}`,
-    "",
-    "  **Acceptance criteria:**",
-    "  - The work already done follows the answer.",
-    `  - ${FINAL_CHECK_CRITERION}`,
-    "",
-  ].join("\n");
-  return { title, text };
+  const context = ["**Goal:** Change the work already done so it follows the human's answer to a question set aside for them.", `**The question (from ${taskTitle(task)}):** ${flat(ambiguity)}`, `**The human's answer:** ${flat(answer)}`, `**Acceptance criteria:**\n- The work already done follows the answer.\n- ${FINAL_CHECK_CRITERION}`].join("\n\n");
+  return { title, context, text: `- [ ] **${title}**\n\n${context.replace(/^(?=.)/gm, "  ")}\n` };
+}
+
+// The unit's settled rework no task has run yet, as a run's task, or null: with no plan, its own next step, as a Mend is.
+export function pendingRework(unit) {
+  const done = new Set((unit.tasks ?? []).map(({ title }) => String(title ?? "").split("\n\n")[0]));
+  const question = listed(unit).find(({ settled, rework }) => settled === "rework" && !done.has(rework));
+  return question === undefined ? null : { description: question.rework, context: reworkTask("", 0, question).context };
 }
 
 export class QuestionRefused extends Error {}

@@ -1,6 +1,6 @@
 // What feeds a stage, read as fingerprints (shared-node/futile-rerun.mjs INPUT_PARTS): the run's task text, HEAD, the
 // working tree's changes, pb's build, the config files and the human's guidance. A stage's start records them, and a stop
-// on pb's own refusal is judged against them. A part that does not read is null, which is never judged futile.
+// is judged against them. A part that does not read is null, which is never judged futile.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";

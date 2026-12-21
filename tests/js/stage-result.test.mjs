@@ -10,10 +10,30 @@ import { describe, test } from "node:test";
 import { handedOnProblem } from "../../shared-node/handoffs.mjs";
 import { newestDraftKey } from "../../shared-node/pr-lint-run.mjs";
 import { keptIntakeReturn, standingScenariosKey } from "../../shared-node/stage-run.mjs";
-import { droppedCaseRowIds, isStandingScenarios, newestKeyAmong } from "../../shared-node/standing-scenarios.mjs";
+import { currentVersionKey, droppedCaseRowIds, isStandingScenarios, newestKeyAmong } from "../../shared-node/standing-scenarios.mjs";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const ledgerAt = (stage, attempt) => ({ stage: { name: "code-tdd", status: "active", attempt: 1 }, stages: [{ name: stage, status: "done", attempt }] });
+
+describe("the current version of an artifact, which every gate judges", () => {
+  const INTAKE = { name: "intake", attempt: 2 };
+  const ORIGINAL = "intake.classify-task.-.r1.a2";
+  const FIX = "intake.fix.g1.r2.a2";
+
+  test("the original return while no fix was kept", () => {
+    assert.equal(currentVersionKey([`${ORIGINAL}.json`], INTAKE, {}), ORIGINAL);
+  });
+
+  test("the kept fix once one replaced the original", () => {
+    assert.equal(currentVersionKey([`${ORIGINAL}.json`, `${FIX}.json`], INTAKE, {}), FIX);
+  });
+
+  test("a fix the ledger rolled back is never the current version", () => {
+    const ledger = { fixes: { rollbacks: [{ key: FIX }] } };
+
+    assert.equal(currentVersionKey([`${ORIGINAL}.json`, `${FIX}.json`], INTAKE, ledger), ORIGINAL);
+  });
+});
 
 describe("the scenarios that stand after a fix loop", () => {
   test("the kept fix outranks an enumerator return of the same round (the live tie)", () => {
