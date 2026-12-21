@@ -1231,8 +1231,10 @@ function keyedBlocks(blocks) {
   const counts = new Map();
   let ordinal = 0;
   return blocks.map((block) => {
-    const unnumberedChecked = numberedKey(block) === undefined && block.checked;
-    const base = numberedKey(block) ?? (unnumberedChecked ? `unnumbered checked ${++ordinal}` : block.lines[0]);
+    const unnumbered = numberedKey(block) === undefined;
+    // The ordinal counts every unnumbered task, checked or not, so checking or dropping an open one does not shift it.
+    const position = unnumbered ? ++ordinal : 0;
+    const base = numberedKey(block) ?? (block.checked ? `unnumbered ${position}` : block.lines[0]);
     const n = (counts.get(base) ?? 0) + 1;
     counts.set(base, n);
     return { key: n === 1 ? base : `${base}#${n}`, block };
