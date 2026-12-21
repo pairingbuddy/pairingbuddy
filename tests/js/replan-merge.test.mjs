@@ -264,7 +264,34 @@ test("replan-open-unnumbered-task-does-not-shift-checked-ordinal", async () => {
 });
 
 test("edge-17-line-text-keys-pair-retitled-tasks-when-counts-match", async () => {
-  assert.fail("not implemented: edge-17 line-text keys, retitled unnumbered checked tasks paired only when counts match, dropped unnumbered tasks anchored after their predecessor");
+  const { mergeReplan } = await import("../../shared-node/replan.mjs");
+  const setup = ["- [x] Set up the repo", "  Files: a.mjs"].join("\n");
+  const docs = ["- [x] Write the docs", "  Files: b.mjs"].join("\n");
+  const ship = ["- [x] Ship it", "  Files: c.mjs"].join("\n");
+  const open = ["- [ ] **Task 9: Old open work**", "  Files: o.mjs"].join("\n");
+  const at = (plan, text) => plan.indexOf(text);
+
+  // Counts match: the re-plan reordered two unchanged tasks and retitled the third, so only the retitled one is an edit.
+  const reordered = mergeReplan(
+    ["# Plan", "", setup, "", docs, "", ship, "", open, ""].join("\n"),
+    ["# Plan", "", ship, "", setup, "", "- [x] Write the documentation, retitled", "  Files: z.mjs", "", "- [ ] **Task 9: New open work**", "  Files: o.mjs", ""].join("\n"),
+  );
+
+  assert.ok(reordered.plan.includes(docs), "the retitled checked task is paired with the one original left over, and is back as that original");
+  assert.ok(!reordered.plan.includes("retitled") && !reordered.plan.includes("z.mjs"), "the edit to the retitled task is discarded");
+  assert.equal(reordered.plan.split("Write the docs").length - 1, 1, "the original is present once, not re-inserted as a dropped task");
+  assert.ok(at(reordered.plan, ship) < at(reordered.plan, setup), "tasks matched by their line text keep the order the re-plan gave them");
+  assert.equal(reordered.notes.length, 1, "one note, for the retitled task only: the tasks matched by line text are not edits");
+
+  // Counts differ: the re-plan dropped the middle task, which comes back right after its predecessor.
+  const dropped = mergeReplan(
+    ["# Plan", "", setup, "", docs, "", ship, "", open, ""].join("\n"),
+    ["# Plan", "", setup, "", ship, "", "- [ ] **Task 9: New open work**", "  Files: o.mjs", ""].join("\n"),
+  );
+
+  assert.ok(dropped.plan.includes(docs), "the dropped unnumbered checked task is kept");
+  assert.ok(at(dropped.plan, setup) < at(dropped.plan, docs) && at(dropped.plan, docs) < at(dropped.plan, ship), "the dropped task is anchored after its predecessor, before the task that followed it");
+  assert.equal(dropped.notes.length, 1, "one note for the dropped task, none for the tasks matched by their line text");
 });
 
 test("edge-18-line-keys-primary-ordinal-fallback-for-unmatched", async () => {
