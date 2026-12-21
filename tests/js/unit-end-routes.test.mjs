@@ -16,6 +16,8 @@ import { pb, pushFromSecondClone } from "./cli-repo-fixture.mjs";
 import { GATE, git, readUnitRecord } from "./publish-fixture.mjs";
 import { changeUnit, ledgerFile, planFile, publishRun, runDirOf, statusAction, taskDirOf, withPlan } from "./publishable-unit-fixture.mjs";
 import { withoutPaths } from "./path-words.mjs";
+import { WRITE_TESTS, finalChecksDoubt } from "../../shared-node/gates.mjs";
+import { publishTask } from "../../shared-node/run-task.mjs";
 
 const PLAN_PATH = ".pairingbuddy/plan.md";
 const PUBLISH_NAMED = /Run node \S+ publish\b/;
@@ -87,6 +89,44 @@ test("a Rework answer in a publish run whose unit has no name or plan: status ne
   assert.match(statusAction(repo), /run open --kind code/);
   json(pb(repo, "run", "open", "--kind", "code"));
   assert.match(JSON.parse(readFileSync(ledgerFile(repo), "utf8")).task, new RegExp(`^${settled.task.replace(/[?]/g, "\\?")}\\n\\n[\\s\\S]*write JSON too`));
+});
+
+// A human's answer that asks pb to act always runs (T8c Task 121, 2026-12-18: "Run them before the PR" for the live smoke
+// was settled as keep and pr-draft came next; #274 the same for Rework). One rule for the family: the option a question
+// offers carries its act in data, and settling queues that act whatever verb the session gives.
+const FAMILY = [
+  ["writing the missing tests", { step: "the coverage check", ambiguity: "Task A ended with coverage gaps. Should the missing tests be written?", ...WRITE_TESTS }, "rework", /Rework 1 in Export/],
+  ["running the live checks", finalChecksDoubt([{ description: "Smoke S7 passes live", command: "true" }]), "run", /final-check run/],
+];
+for (const [what, doubt, verb, queued] of FAMILY) {
+  test(`an answer that picks the option for ${what}: pb never offers only --keep for it, and settling with --keep still queues it`, () => {
+    const { repo } = idlePublishRun();
+    const { act, ...asked } = doubt;
+    changeUnit(repo, { questions: [{ gate: "G:task-end", task: "Task A", ...asked, act, answer: doubt.options[0], answeredAt: ANSWERED.answeredAt }] });
+    const listed = json(pb(repo, "plan", "next", PLAN_PATH));
+    assert.match(listed.answered[0].settle, new RegExp(`question settle 1 --${verb}$`), JSON.stringify(listed));
+    const settled = json(pb(repo, "question", "settle", "1", "--keep"));
+    assert.equal(settled.settled, verb, "the answer decides the verb, never the session");
+    if (verb === "run") json(pb(repo, "run", "open", "--kind", "publish"));
+    const next = verb === "rework" ? JSON.stringify(json(pb(repo, "plan", "next", PLAN_PATH)).next) : statusAction(repo);
+    assert.match(next, queued, "the act is the unit's next step");
+  });
+}
+
+test("the live checks the human asked for run before pr-draft: a pass is recorded for the draft, a failure is a G:publish question, a check with no command a note", () => {
+  const { repo } = idlePublishRun();
+  const checks = [{ description: "Smoke passes", command: "true" }, { description: "Cost cap holds", command: "exit 3" }, { description: "A person reads the page" }];
+  changeUnit(repo, { questions: [{ gate: "G:scenarios", task: "Task A", ...finalChecksDoubt(checks), answer: "Run them before the PR", answeredAt: ANSWERED.answeredAt, settled: "run" }] });
+  assert.match(statusAction(repo), /final-check run/);
+  const ran = json(pb(repo, "final-check", "run"));
+  assert.deepEqual(ran.ran.map(({ result }) => result), ["pass", "fail", "not run"]);
+  const unit = readUnitRecord(repo);
+  assert.deepEqual(unit.finalChecks.map(({ description, result }) => [description, result]), checks.map(({ description }, i) => [description, ran.ran[i].result]));
+  assert.match(unit.questions.at(-1).ambiguity, /Cost cap holds/);
+  assert.equal(unit.questions.at(-1).gate, "G:publish");
+  assert.match(unit.openNotes.at(-1).note, /A person reads the page/);
+  assert.doesNotMatch(statusAction(repo), /final-check run/, "the checks ran once");
+  assert.match(publishTask(unit, []).context, /Smoke passes: pass/, "the draft is told what ran");
 });
 
 test("a fourth Rework answer still adds its task: each one is the human's own request", () => {

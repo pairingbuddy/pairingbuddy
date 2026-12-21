@@ -150,11 +150,20 @@ const MAX_FINAL_CHECKS = 5;
 
 // The question auto mode leaves on the unit for the final checks: it never runs them (a live run costs money and time) and
 // never stops for them, so the human decides when they have time.
+// Picking yes runs them: pb runs each command before pr-draft (pb final-check run).
 export const finalChecksDoubt = (finalChecks) => ({
   step: "final checks",
   ambiguity: ["These checks need a live, paid or manual run, so no test covers them. Run them before the pull request?", ...finalChecks.slice(0, MAX_FINAL_CHECKS).map(finalCheckRow)].join("\n"),
-  options: ["Run them before the PR", "Skip them this time"],
+  ...acting("Run them before the PR", "Skip them this time", { does: "run", checks: finalChecks.map(({ description, command }) => ({ description, ...(command ? { command } : {}) })) }),
 });
+
+// A question's two options when the first asks pb to act: the act goes with it in data, so picking it always runs (answerAct).
+export function acting(yes, no, act) {
+  return { options: [yes, no], act: { answer: yes, ...act } };
+}
+const REWORK_ACT = { does: "rework" };
+export const WRITE_TESTS = acting("Write them in this unit", "Leave them as they are", REWORK_ACT);
+const REWORK_THEM = acting("Rework them in this unit", "Leave them as they are", REWORK_ACT);
 
 function testLines(scenarios, fullAt) {
   const tests = scenarios.reduce((sum, { tests: cases }) => sum + cases.length, 0);
@@ -691,7 +700,7 @@ export const reviewQueuedAtTaskEnd = (ledger) => {
 export const carriedReviewDoubt = (ledger, left) => ({
   step: "the final review",
   ambiguity: `${taskTitle(ledger.task) || "A task"} was ticked done while its review had found ${left.length === 1 ? "a real problem" : `${left.length} real problems`} that no fix answered: ${left.map(findingGist).join("; ")}. Should they be reworked?`,
-  options: ["Rework them in this unit", "Leave them as they are"],
+  ...REWORK_THEM,
 });
 
 const UNFIXED_PREFIX = "the review left";
@@ -997,25 +1006,24 @@ function hardStop(contract, ledger, root) {
   );
 }
 
-const REWORK_OPTIONS = ["Rework them in this unit", "Leave them as they are"];
-export const AUTO_REWORK_ANSWER = REWORK_OPTIONS[0];
+export const AUTO_REWORK_ANSWER = REWORK_THEM.act.answer;
 
 // The task's review and coverage decisions as questions, beyond the reviewers' own doubts (those come from gateFacts).
 function reviewItems(root, ledger, contract) {
   const items = [];
   const artifacts = artifactsDir(root);
   const coverage = coverageStop(artifacts, ledger, settledStages(contract, ledger));
-  if (typeof coverage === "string") items.push({ step: "the coverage check", ambiguity: `${taskTitle(ledger.task) || "A task"} ended with ${coverage}. Should the missing tests be written?`, options: ["Write them in this unit", "Leave them as they are"] });
+  if (typeof coverage === "string") items.push({ step: "the coverage check", ambiguity: `${taskTitle(ledger.task) || "A task"} ended with ${coverage}. Should the missing tests be written?`, ...WRITE_TESTS });
   const report = standingReport(taskReportPath(root), ledger);
   if (report !== null && report !== UNREADABLE) {
     const { survivors = [], gaps = [], unrefuted = [] } = report;
     const uncovered = openUncovered(report, ledger, contract);
     const decide = survivors.filter((finding) => finding?.class === "decide");
-    if (decide.length > 0) items.push({ step: "a reviewer", ambiguity: `A finding only you can decide survived the review: ${decide.map(findingGist).join("; ")}. Should it be reworked?`, options: REWORK_OPTIONS, findings: decide.map(findingGist) });
-    if (gaps.length > 0) items.push({ step: "a reviewer", ambiguity: `The review found ${counted(gaps.length, "coverage gap")}. Should the missing tests be written?`, options: ["Write them in this unit", "Leave them as they are"] });
-    if (uncovered.length > 0) items.push({ step: "a reviewer", ambiguity: `The review did not cover: ${uncovered.join(", ")}. Check that part by hand, or have it reviewed again?`, options: ["Review it again in this unit", "I checked it myself"] });
+    if (decide.length > 0) items.push({ step: "a reviewer", ambiguity: `A finding only you can decide survived the review: ${decide.map(findingGist).join("; ")}. Should it be reworked?`, ...REWORK_THEM, findings: decide.map(findingGist) });
+    if (gaps.length > 0) items.push({ step: "a reviewer", ambiguity: `The review found ${counted(gaps.length, "coverage gap")}. Should the missing tests be written?`, ...WRITE_TESTS });
+    if (uncovered.length > 0) items.push({ step: "a reviewer", ambiguity: `The review did not cover: ${uncovered.join(", ")}. Check that part by hand, or have it reviewed again?`, ...acting("Review it again in this unit", "I checked it myself", REWORK_ACT) });
     const high = unrefuted.filter((finding) => finding?.severity === "high");
-    if (high.length > 0) items.push({ step: "a reviewer", ambiguity: `A high-severity finding was past the refuter cap, so no one checked it: ${high.map(findingGist).join("; ")}. Should it be reworked?`, options: REWORK_OPTIONS, findings: high.map(findingGist) });
+    if (high.length > 0) items.push({ step: "a reviewer", ambiguity: `A high-severity finding was past the refuter cap, so no one checked it: ${high.map(findingGist).join("; ")}. Should it be reworked?`, ...REWORK_THEM, findings: high.map(findingGist) });
   }
   return items;
 }
@@ -1032,7 +1040,7 @@ export function losingDoubts(losing, reworkedOnce, title) {
     items.push({
       step: "the final review",
       ambiguity: `${title} left a problem that can lose your work: ${gist}. ${first ? "pb reworks it once on its own." : "pb's own rework did not fix it."} Should it be reworked?`,
-      options: REWORK_OPTIONS,
+      ...REWORK_THEM,
       distinct: true,
       findings: [gist],
       ...(first ? { autoAnswer: AUTO_REWORK_ANSWER } : {}),
@@ -1054,9 +1062,9 @@ function taskEndItems(root, ledger, contract, unit) {
   items.push(...losing.items);
   const autoReworked = losing.autoReworked;
   const failed = failedFinalChecks(ledger);
-  if (failed.length > 0) items.push({ step: "final checks", ambiguity: `${title}: ${failed.length === 1 ? "a final check failed" : `${failed.length} final checks failed`}: ${failed.map(({ id, note }) => `${id} (${String(note ?? "").trim() || "no note"})`).join("; ")}. Should the task be reworked so they pass?`, options: REWORK_OPTIONS });
+  if (failed.length > 0) items.push({ step: "final checks", ambiguity: `${title}: ${failed.length === 1 ? "a final check failed" : `${failed.length} final checks failed`}: ${failed.map(({ id, note }) => `${id} (${String(note ?? "").trim() || "no note"})`).join("; ")}. Should the task be reworked so they pass?`, ...REWORK_THEM });
   const undone = undoneRefactorReason(ledger);
-  if (undone !== null) items.push({ step: "the refactoring", ambiguity: `${title}: ${undone}. Should they be done in this unit?`, options: REWORK_OPTIONS });
+  if (undone !== null) items.push({ step: "the refactoring", ambiguity: `${title}: ${undone}. Should they be done in this unit?`, ...REWORK_THEM });
   return { items, accepted: accepted.map(({ finding, note }) => ({ finding: findingGist(finding), note })), autoReworked };
 }
 

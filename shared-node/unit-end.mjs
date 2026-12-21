@@ -14,7 +14,7 @@ import { remainingFiles } from "./checkpoint.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
 import { declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
 import { unitPlanStep, unitPlanTasks } from "./next-unit.mjs";
-import { FINAL_CHECK_CRITERION, answeredQuestions, isReworkAnswer, pendingRework } from "./questions.mjs";
+import { FINAL_CHECK_CRITERION, answeredQuestions, pendingChecks, pendingRework, settleVerb } from "./questions.mjs";
 import { pbTypeLine } from "./stated-type.mjs";
 import { publishTakeIn } from "./publish-take-in.mjs";
 import { limitOf, nestedOf, timedOutText } from "./test-run.mjs";
@@ -527,7 +527,7 @@ export function unitEndRoute(root, ledger) {
   if (takeIn !== null) return takeIn;
   const answered = answeredQuestions(unit);
   if (answered.length > 0) {
-    const how = planNext === null ? `settle each: ${answered.map(({ n, answer }) => pbCommand(`question settle ${n} ${isReworkAnswer(answer) ? "--rework" : "--keep"}`)).join("; ")}` : `run ${planNext}: it lists the answers to settle (${pbCommand("question settle <n> --rework")} when the answer means work already done must change, else --keep), and once they are settled it ends this publish run and names the next task, if there is one`;
+    const how = planNext === null ? `settle each: ${answered.map((question) => pbCommand(`question settle ${question.n} --${settleVerb(question) ?? "keep"}`)).join("; ")}` : `run ${planNext}: it lists the answers to settle (${pbCommand("question settle <n> --rework")} when the answer means work already done must change, else --keep), and once they are settled it ends this publish run and names the next task, if there is one`;
     return `The human answered ${answered.length === 1 ? "a question" : `${answered.length} questions`} set aside for them, and pb never publishes past an answer: ${how}. Then run ${pbCommand("status --action")} again.`;
   }
   const step = unitPlanStep(root, unit);
@@ -543,6 +543,8 @@ export function unitEndRoute(root, ledger) {
       return `The full suite at HEAD ${short(head)} did not finish: ${failingText(failing)}. A test that hangs on the code is the usual cause: find and mend it, then run ${pbCommand("test --full")}. Only if the suite passes when given longer, propose a higher limit with ${higherLimitCommand(failing[0])}, show the human the line it gives them to apply, and once they have, run ${pbCommand("test --full")}, then ${pbCommand("status --action")} again.`;
     }
   }
+  const checks = pendingChecks(unit).length;
+  if (checks > 0) return `The human asked for ${checks === 1 ? "a final check" : `${checks} final checks`} to run before the pull request, so the unit is not ready to publish. Run ${pbCommand("final-check run")}: pb runs each and records its result in the unit for the draft and ${PUBLISH_GATE_NAME}. Then run ${pbCommand("status --action")} again.`;
   let stale = null;
   try {
     stale = publishVoidReason(ledger, root);
