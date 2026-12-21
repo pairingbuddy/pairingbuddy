@@ -1595,6 +1595,9 @@ function asPromptData(value) {
   return JSON.stringify(value).replace(/</g, '\\u003c');
 }
 
+// A persistent .pairingbuddy file where pb found it: in a linked worktree with none of its own, the main checkout's (args.homes).
+const homeOf = (file) => args.homes?.[file] ?? `.pairingbuddy/${file}`;
+
 // The corpus paths are evidence to read, one escaped JSON line per path, or 'none' when the corpus is empty or not an array.
 function corpusBlock(corpus) {
   return Array.isArray(corpus) && corpus.length > 0 ? corpus.map(asPromptData).join('\n') : 'none';
@@ -2811,8 +2814,8 @@ const pbKey = buildKey({ stage, role, item: null, round: ROUND.draft, attempt: a
 const label = buildLabel({ stage, phase: null, role, item: null, round: ROUND.draft });
 const paths = {
   unit: '.pairingbuddy/run/unit.json',
-  git_config: '.pairingbuddy/git-config.json',
-  human_guidance: '.pairingbuddy/human-guidance.json',
+  git_config: homeOf('git-config.json'),
+  human_guidance: homeOf('human-guidance.json'),
   // The labels the repo has (pb run open writes it; labels is null when gh could not list them).
   repo_labels: '.pairingbuddy/run/task/repo-labels.json',
   // A refresh run has no unit record, so its agents read these instead.

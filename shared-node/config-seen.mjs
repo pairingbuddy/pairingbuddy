@@ -5,10 +5,10 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { lineDiff } from "./ask-evidence.mjs";
+import { configFileOf } from "./plan-store.mjs";
 
 export const SEEN_FILE = "config-seen.json";
 const seenPath = (root) => join(root, ".pairingbuddy", "run", SEEN_FILE);
-const configPath = (root) => join(root, ".pairingbuddy", "test-config.json");
 
 // Keeps bytes as the last good copy. With no run folder there is no run to keep it for; a copy that is the same is kept as is.
 export function keepConfigSeen(root, bytes) {
@@ -35,7 +35,7 @@ export function configDiff(root, message, git) {
   if (shown) return shown.slice(0, 4000);
   try {
     const seen = JSON.parse(readFileSync(seenPath(root), "utf8")).text;
-    const diff = lineDiff(seen, readFileSync(configPath(root), "utf8"));
+    const diff = lineDiff(seen, readFileSync(configFileOf(root, "test-config.json"), "utf8"));
     return diff === "" ? null : diff.slice(0, 4000);
   } catch {
     return null;

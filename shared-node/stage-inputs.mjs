@@ -4,9 +4,8 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { pbBuild } from "./pb-build.mjs";
+import { configFileOf } from "./plan-store.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 const CONFIG_FILES = ["test-config.json", "git-config.json", "doc-config.json"];
@@ -24,11 +23,10 @@ function fileText(path) {
   }
 }
 
-const filesHash = (dir, names) => hash(names.map((name) => `${name}\0${fileText(join(dir, name))}`).join("\0"));
+const filesHash = (root, names) => hash(names.map((name) => `${name}\0${fileText(configFileOf(root, name))}`).join("\0"));
 
 // task: the run's task text (ledger.task). Returns { task, head, tree, build, config, guidance }.
 export function readStageInputs(root, task) {
-  const state = join(root, ".pairingbuddy");
   let head = null;
   let tree = null;
   let env = null;
@@ -42,5 +40,5 @@ export function readStageInputs(root, task) {
   } catch {
     [head, tree, env] = [head, null, null];
   }
-  return { task: hash(String(task ?? "")), head, tree, env, build: pbBuild(), config: filesHash(state, CONFIG_FILES), guidance: filesHash(state, [GUIDANCE_FILE]) };
+  return { task: hash(String(task ?? "")), head, tree, env, build: pbBuild(), config: filesHash(root, CONFIG_FILES), guidance: filesHash(root, [GUIDANCE_FILE]) };
 }

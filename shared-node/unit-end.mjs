@@ -21,6 +21,7 @@ import { limitOf, nestedOf, timedOutText } from "./test-run.mjs";
 import { failingBlock, failingTestIds } from "./handoffs.mjs";
 import { pbCommand, taskDoneCommand } from "./verbs.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
+import { remoteOf } from "./git-files.mjs";
 
 const gitOr = (root, args) => {
   try {
@@ -31,15 +32,6 @@ const gitOr = (root, args) => {
 };
 
 const short = (sha) => String(sha).slice(0, 7);
-
-function remoteOf(root) {
-  try {
-    const remote = JSON.parse(readFileSync(join(root, ".pairingbuddy", "git-config.json"), "utf8")).remote;
-    return typeof remote === "string" && remote !== "" ? remote : "origin";
-  } catch {
-    return "origin";
-  }
-}
 
 // The base's tip as the last fetch left it has moved past the base the unit last took in. Read from the local remote-tracking
 // ref, never fetched here: pb unit status fetches, and pb publish refuses a base it finds moved after its own fetch.

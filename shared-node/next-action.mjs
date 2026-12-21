@@ -30,6 +30,7 @@ import { readStageInputs } from "./stage-inputs.mjs";
 import { answeredLine } from "./glance.mjs";
 import { handedFailing } from "./existing-tests.mjs";
 import { withoutFailing } from "./handoffs.mjs";
+import { homesOf } from "./plan-store.mjs";
 
 const STAGE_SILENT_MINUTES = Math.round(STAGE_SILENT_MS / 60_000);
 
@@ -99,7 +100,8 @@ const TYPED_STAGES = new Set(["code-scenarios"]);
 function startAction({ stage, attempt }, pluginRoot, ledger, root) {
   const start = (args) => `Start the workflow pairingbuddy:${stage} by name with the args ${JSON.stringify(args)}.`;
   const failing = TYPED_STAGES.has(stage) ? handedFailing(root, ledger) : [];
-  const typed = { ...(TYPED_STAGES.has(stage) && typeof ledger.taskType === "string" && ledger.taskType !== "" ? { taskType: ledger.taskType } : {}), ...(failing.length === 0 ? {} : { failing }) };
+  const homes = homesOf(root); // a linked worktree with no config of its own: the main checkout's files, for the agents
+  const typed = { ...(Object.keys(homes).length === 0 ? {} : { homes }), ...(TYPED_STAGES.has(stage) && typeof ledger.taskType === "string" && ledger.taskType !== "" ? { taskType: ledger.taskType } : {}), ...(failing.length === 0 ? {} : { failing }) };
   if (ledger.task === "") return `${start({ attempt, pluginRoot, ...typed })} This run stored no task, so add the human's task as args.task, an object with a description.`;
   return start({ attempt, pluginRoot, task: { description: withoutFailing(ledger.task) }, ...typed });
 }

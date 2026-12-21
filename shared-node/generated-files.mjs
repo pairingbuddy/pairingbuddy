@@ -6,10 +6,10 @@
 // at a Mend's commit (the outputs the resolution changed go in with it). The rules are pure; the reader is the one
 // function that touches the disk.
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 
 import { matchesGlob } from "./glob-match.mjs";
 import { tokenize } from "./test-run.mjs";
+import { configFileOf } from "./plan-store.mjs";
 
 export class GeneratedRefused extends Error {}
 
@@ -93,7 +93,7 @@ export function generatorFailedSuite({ failed, head }) {
 // or its declaration unusable (pb refuses that where it loads the config).
 export function declaredGenerators(root) {
   try {
-    return generatorsOf(JSON.parse(readFileSync(join(root, ".pairingbuddy", "git-config.json"), "utf8")));
+    return generatorsOf(JSON.parse(readFileSync(configFileOf(root, "git-config.json"), "utf8")));
   } catch {
     return [];
   }

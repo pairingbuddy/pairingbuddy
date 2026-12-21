@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, u
 import { join } from "node:path";
 
 import { planFileOf } from "./plan-store.mjs";
+import { remoteOf } from "./git-files.mjs";
 import { answeredGate, appendGuidance, gatesFor, guidanceIn } from "./gates.mjs";
 import { CRASH_FILE } from "./crash.mjs";
 import { movableNow } from "./movable.mjs";
@@ -203,11 +204,6 @@ function parentMoved(root, entry) {
 }
 
 const lines = (text) => (text ?? "").split("\n").filter(Boolean);
-
-const remoteOf = (root) => {
-  const remote = jsonOr(join(root, ".pairingbuddy", "git-config.json"), null)?.remote;
-  return typeof remote === "string" && remote !== "" ? remote : "origin";
-};
 
 // The base's move since the unit was parked on entry.baseTip: { tip, touched } (touched: the base's change holds a file the
 // unit changed), or null when the base did not move or the entry kept no tip. Read from the last fetch, never fetched here.

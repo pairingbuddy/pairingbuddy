@@ -94,7 +94,7 @@ const FIX = {
   agentTypeByLens: { tests: 'pairingbuddy:refactor-tests' },
   schemaByAgentType: { 'pairingbuddy:refactor-code': REFACTOR_CODE_SCHEMA, 'pairingbuddy:refactor-tests': REFACTOR_TESTS_SCHEMA },
   instruction: 'Fix the findings below. Change only what the findings name. Fix what is wrong in the code that is there; never write behaviour the code does not have yet (a missing section, a new case, a new output): name each such behaviour in new_behaviour in your return and change nothing for it, and pb hands it to the build as a new test case, whose RED fails first and whose GREEN writes it. pb refuses a fix that adds more new code than a fix of existing code takes. Before it commits your fix, pb runs the test files this task touched and the ones that test the files you change (named for them, or mapped in test-config.json related_tests), and every final check in test-config.json lint_commands (a type check, a lint, a format or a build check), and the full suite runs once at this stage\'s end: a fix that fails any of them is rolled back. Run only those tests yourself, never the whole suite. When the fix rewords text that tests check by its exact wording (a skill, a doc, a message), find those tests and update them in the same fix, so they still check what they checked. A commit the repo\'s commit hook refuses is rolled back too: before you finish, run the project\'s lint and format checks on the files you changed, the ones its commit hook runs (see .pre-commit-config.yaml, .husky/ or .git/hooks/pre-commit) or the ones its CLAUDE.md or README names. Edit files with the Edit tool, never sed -i: on macOS it leaves a backup file the fix did not list.',
-  paths: { test_config: '.pairingbuddy/test-config.json', human_guidance: '.pairingbuddy/human-guidance.json' },
+  paths: { test_config: homeOf('test-config.json'), human_guidance: homeOf('human-guidance.json') },
 };
 
 let { paths: corpus, taskType, rolledBack, suiteRed, pieces } = snapshot;
@@ -184,7 +184,7 @@ phase('update-documentation');
 const role = 'update-documentation';
 const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
-const paths = { doc_config: '.pairingbuddy/doc-config.json', returns_dir: '.pairingbuddy/run/task/artifacts' };
+const paths = { doc_config: homeOf('doc-config.json'), returns_dir: '.pairingbuddy/run/task/artifacts' };
 
 const prompt = [
   'Update the documentation for the task below. The paths are your inputs.',

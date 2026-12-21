@@ -1000,6 +1000,9 @@ function asPromptData(value) {
   return JSON.stringify(value).replace(/</g, '\\u003c');
 }
 
+// A persistent .pairingbuddy file where pb found it: in a linked worktree with none of its own, the main checkout's (args.homes).
+const homeOf = (file) => args.homes?.[file] ?? `.pairingbuddy/${file}`;
+
 // The corpus paths are evidence to read, one escaped JSON line per path, or 'none' when the corpus is empty or not an array.
 function corpusBlock(corpus) {
   return Array.isArray(corpus) && corpus.length > 0 ? corpus.map(asPromptData).join('\n') : 'none';
@@ -1695,7 +1698,7 @@ const stage = 'code-refactor-apply';
 const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const SCHEMAS = { 'refactor-code': REFACTOR_CODE_SCHEMA, 'refactor-tests': REFACTOR_TESTS_SCHEMA };
 const NO_STOP_NEEDED = STEP_STOPS.runStopped;
-const paths = { test_config: '.pairingbuddy/test-config.json', human_guidance: '.pairingbuddy/human-guidance.json' };
+const paths = { test_config: homeOf('test-config.json'), human_guidance: homeOf('human-guidance.json') };
 
 // Each item has its own run of runner rounds, so no two runner calls share a key.
 const runnerRounds = {};

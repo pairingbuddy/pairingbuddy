@@ -1266,6 +1266,9 @@ function asPromptData(value) {
   return JSON.stringify(value).replace(/</g, '\\u003c');
 }
 
+// A persistent .pairingbuddy file where pb found it: in a linked worktree with none of its own, the main checkout's (args.homes).
+const homeOf = (file) => args.homes?.[file] ?? `.pairingbuddy/${file}`;
+
 // The corpus paths are evidence to read, one escaped JSON line per path, or 'none' when the corpus is empty or not an array.
 function corpusBlock(corpus) {
   return Array.isArray(corpus) && corpus.length > 0 ? corpus.map(asPromptData).join('\n') : 'none';
@@ -2271,7 +2274,7 @@ phase(role);
 
 const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
-const paths = { test_config: '.pairingbuddy/test-config.json', human_guidance: '.pairingbuddy/human-guidance.json' };
+const paths = { test_config: homeOf('test-config.json'), human_guidance: homeOf('human-guidance.json') };
 
 const prompt = [
   'Scope the refactoring task below into code and test issues. The paths are your inputs.',

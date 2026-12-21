@@ -18,7 +18,7 @@ import { pbBuild } from "./pb-build.mjs";
 import { noteBuildDrift } from "./session-build.mjs";
 import { commonDirectory, findRepo } from "./git-files.mjs";
 import { checkboxes } from "./plan-boxes.mjs";
-import { planFileOf } from "./plan-store.mjs";
+import { configFileOf, planFileOf } from "./plan-store.mjs";
 import { bindSession, sessionsDirectory } from "./run-root.mjs";
 import { PLUGIN_ROOT, PREFIX, bundleHash, bundlePath, calledStage, matchesBundle, suppliedScripts, workflowName } from "./stage-calls.mjs";
 import { graphFor, isStageActive, isStageUnstarted, loadStages, nextAttempt, nextStage, pipelineAgents, startLeaseSecondsLeft } from "./stages.mjs";
@@ -126,7 +126,7 @@ function assertNotProtected(root, targets, canonicalPath) {
     // when a call names it, so the Write tools may reach it. The paths are resolved, so a link out of the folder stays denied.
     if (isWithin(target, runDir) && !isInputFile(root, target)) throw new Denied(`${target} is inside .pairingbuddy/run, which is denied during a run.`);
     if (isWithin(target, join(root, SHIM_DIR))) throw new Denied(`${target} holds the pb a human's typed line runs, so it cannot change during a run.`);
-    const config = PROTECTED_CONFIGS.find((name) => target === join(stateDir, name));
+    const config = PROTECTED_CONFIGS.find((name) => target === join(stateDir, name) || target === canonicalPath(configFileOf(root, name)));
     if (config !== undefined) throw new Denied(`${config} is pinned while ${runMoment(runDir)}, so it cannot be edited: ${target}. Propose the change instead, and do not ask the human to edit the file: pb config propose ${config} <key> <value> --reason <why>, or for a structured value (a JSON list or object) write it with the Write tool under ${INPUT_DIR}/ and pass --value-file <path> in place of <value>. pb checks it and prints the one line the human types to apply it.`);
     if (isClaudeSettings(target)) throw new Denied(`.claude/settings files can set the gate policy, so they cannot change during a run: ${target}.`);
     if (isWithin(target, canonicalPath(sessionsDirectory()))) throw new Denied(`${target} binds a session to its run, which is denied during a run.`);

@@ -11,6 +11,7 @@ import { isKnownConfig, settleKnownConfig } from "./config-known.mjs";
 import { HUMAN_WAIT_FILE } from "./human-wait.mjs";
 import { readLedger, updateLedger } from "./ledger.mjs";
 import { parkedEntries, parkedRootOf, writeEntry } from "./parked.mjs";
+import { configFileOf } from "./plan-store.mjs";
 
 const hashOr = (path) => (existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : undefined);
 
@@ -47,7 +48,7 @@ function settleRun(root, runRoot, current) {
 
 // Never throws for one run: a run it cannot read stays as it stands, and its ask still names the way on.
 export function settleKnownConfigs(root) {
-  const current = { "test-config.json": hashOr(join(root, ".pairingbuddy", "test-config.json")), "git-config.json": hashOr(join(root, ".pairingbuddy", "git-config.json")) };
+  const current = { "test-config.json": hashOr(configFileOf(root, "test-config.json")), "git-config.json": hashOr(configFileOf(root, "git-config.json")) };
   if (current["test-config.json"] === undefined) return;
   const attempt = (work) => {
     try {

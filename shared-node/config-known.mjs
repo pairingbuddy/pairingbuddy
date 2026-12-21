@@ -11,6 +11,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { PROPOSABLE, readProposals, valueAt, withValue } from "./config-propose.mjs";
+import { configFileOf } from "./plan-store.mjs";
 
 export const KNOWN_FILE = "config-known.json";
 const knownPath = (root) => join(root, ".pairingbuddy", "run", KNOWN_FILE);
@@ -106,7 +107,7 @@ function recordedChanges(root) {
 
 // The recorded changes, and those the applied proposals made (proposalChanges).
 export function readConfigChanges(root) {
-  const texts = Object.fromEntries(PROPOSABLE.map((file) => [file, textOr(join(root, ".pairingbuddy", file))]));
+  const texts = Object.fromEntries(PROPOSABLE.map((file) => [file, textOr(configFileOf(root, file))]));
   return [...recordedChanges(root), ...proposalChanges(proposalsOf(root), texts)];
 }
 

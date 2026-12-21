@@ -28,6 +28,7 @@ Every slice states its **demo** (in the human's terms, what they can do at its e
 | **Runnable** | Each TB ends in a demo the human runs, sees or uses, through a named entry point |
 | **The human's order** | Slices follow the order the human's own goal implies (local first, then the environment, then the automation) |
 | **Fixes ride along** | A cross-cutting fix (logging, a migration, a rename) is a task inside the slice whose path needs it, never a slice |
+| **Green at every task** | Every task leaves the whole test suite green. A removal or rename others still use is added next to the old one, its readers move over, and the old one goes in a later task, once nothing reads it |
 | **Minimal** | The thinnest useful slice — no gold-plating |
 | **YAGNI** | You can stop after any TB and have something useful |
 | **Verified** | Each TB ends with a verification task |

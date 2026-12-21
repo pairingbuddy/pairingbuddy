@@ -18,7 +18,7 @@ const stage = 'code-refactor-apply';
 const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const SCHEMAS = { 'refactor-code': REFACTOR_CODE_SCHEMA, 'refactor-tests': REFACTOR_TESTS_SCHEMA };
 const NO_STOP_NEEDED = STEP_STOPS.runStopped;
-const paths = { test_config: '.pairingbuddy/test-config.json', human_guidance: '.pairingbuddy/human-guidance.json' };
+const paths = { test_config: homeOf('test-config.json'), human_guidance: homeOf('human-guidance.json') };
 
 // Each item has its own run of runner rounds, so no two runner calls share a key.
 const runnerRounds = {};

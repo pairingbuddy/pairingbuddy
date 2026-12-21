@@ -4,12 +4,15 @@ import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { updateLedger } from "../../shared-node/ledger.mjs";
-import { readTestConfig } from "../../shared-node/test-run.mjs";
+import { loadGitConfig } from "../../shared-node/gitconf.mjs";
+import { readTestConfig, validatedConfigHash } from "../../shared-node/test-run.mjs";
 
 import { makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { spawnSync } from "./pb-in-process.mjs";
@@ -143,4 +146,25 @@ test("a structured value the Bash guard refuses inline arrives from the file the
   assert.deepEqual(JSON.parse(fromFile.stdout).proposal.new, generated);
   assert.equal(fromStdin.status, 0, fromStdin.stderr);
   assert.equal(JSON.parse(fromStdin.stdout).proposal.new, "{type}: {summary}?");
+});
+
+// Each persistent .pairingbuddy file has one home: a linked worktree with none of its own reads the main checkout's, and
+// the human's apply writes that same file (shared-node/plan-store.mjs configFileOf). Live: a run in a linked worktree read
+// a config the worktree lacked, and would have fallen back to pb's default branch names.
+test("a linked worktree with no config of its own reads the main checkout's, and the human's apply writes it there", () => {
+  const repo = makeRepo({ configGlobs: [] });
+  writeFileSync(gitConfigPath(repo), JSON.stringify({ config_globs: [], branch_template: "feat/{slug}" }));
+  const worktree = join(mkdtempSync(join(tmpdir(), "pb-wt-")), "wt");
+  execFileSync("git", ["worktree", "add", "-q", "-b", "wt", worktree], { cwd: repo.dir, stdio: "ignore" });
+  mkdirSync(join(worktree, ".pairingbuddy", "run"), { recursive: true });
+  const linked = { dir: worktree };
+
+  assert.equal(loadGitConfig(worktree).branch_template, "feat/{slug}");
+  assert.equal(validatedConfigHash(worktree), hashOf(join(repo.dir, ".pairingbuddy", "test-config.json")));
+  assert.equal(pb(linked, "config", "propose", "git-config.json", "pr.title_template", "KEY-1 {summary}", "--reason", "ticket key first").code, 0);
+  const { code, stderr } = pb(linked, "human", "config", "apply", "1");
+
+  assert.equal(code, 0, stderr);
+  assert.equal(JSON.parse(gitConfigText(repo)).pr.title_template, "KEY-1 {summary}");
+  assert.deepEqual(readdirSync(join(worktree, ".pairingbuddy")), ["run"], "the worktree keeps no copy of its own");
 });
