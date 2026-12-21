@@ -7,6 +7,7 @@ import { readParked, sessionHome, type ParkedWait } from './inputs'
 import { dialogHeader, parkedLine, replyWord } from '../shared-node/parked-view.mjs'
 import { forYou, forYouSummary } from '../shared-node/needs-you.mjs'
 import { answeredLine } from '../shared-node/glance.mjs'
+import { ask, askFailed } from './ask'
 
 // /pb-questions: the questions for you, one dialog at a time, starting with the first that needs an answer; "/pb-questions
 // see all" opens them all on a page instead. The mod only reads: an answer is recorded by pb human answer or pb human
@@ -64,8 +65,7 @@ export const parkedHow = (wait: ParkedWait) => (wait.choices ? `Choose "Type som
 
 function dialogText(question: Question): string {
   const where = [taskTitle(question.task), oneLine(question.step)].filter(Boolean).join(' · ')
-  const asked = where ? `${where}:\n${String(question.ambiguity ?? '')}` : String(question.ambiguity ?? '')
-  return `${asked}\n\n${HOW_TO_ANSWER}`
+  return where ? `${where}:\n${String(question.ambiguity ?? '')}` : String(question.ambiguity ?? '')
 }
 
 type Recorded = { ok: true } | { ok: false; why: string }
@@ -105,14 +105,13 @@ async function walk($: EngineInterface, unit: UnitRecord, opening: string | null
   let answered = 0
   let stopped = false
   for (const [i, { question, n }] of open.entries()) {
-    let reply: string
-    try {
-      reply = await $.ui.ask(`${i === 0 && opening ? `${opening}.\n\n` : ''}${dialogText(question)}`, { options: [...suggested(question), SKIP, STOP], header: dialogHeader('Q', i + 1, open.length) })
-    } catch (error) {
-      if (i === 0 && !isDismissal(error)) return dialogFailed($, unit, reasonOf(error))
+    const asked = await ask($, `${i === 0 && opening ? `${opening}.\n\n` : ''}${dialogText(question)}`, [...suggested(question), SKIP, STOP], dialogHeader('Q', i + 1, open.length), `\n\n${HOW_TO_ANSWER}`)
+    if (!asked.ok && !asked.dismissed) return dialogFailed($, unit, asked.why)
+    if (!asked.ok) {
       stopped = true
       break
     }
+    const reply = asked.reply
     if (reply === STOP) {
       stopped = true
       break
@@ -137,13 +136,9 @@ async function closeSettledAtEnd($: EngineInterface, unit: UnitRecord, settled: 
   const more = settled > names.length ? `\n· … and ${settled - names.length} more` : ''
   const text = `${opening ? `${opening}.\n\n` : ''}${settled === 1 ? '1 question is' : `${settled} questions are`} probably settled: ${settled === 1 ? 'its task' : 'their tasks'} ended with the full suite passing.\n${names.join('\n')}${more}`
   const still = `${answered > 0 ? `answered ${answered} · ` : ''}${settled} probably settled still open · /pb-questions to come back`
-  let choice: string
-  try {
-    choice = await $.ui.ask(text, { options: [`${close} (recommended)`, LEAVE_OPEN], header: 'Settled' })
-  } catch {
-    return `Pairing Buddy: ${still}`
-  }
-  if (choice !== `${close} (recommended)`) return `Pairing Buddy: ${still}`
+  const asked = await ask($, text, [`${close} (recommended)`, LEAVE_OPEN], 'Settled')
+  if (!asked.ok && !asked.dismissed) return askFailed(asked.why)
+  if (!asked.ok || asked.reply !== `${close} (recommended)`) return `Pairing Buddy: ${still}`
   return closeAllSettled($)
 }
 
@@ -190,12 +185,9 @@ async function walkParked($: EngineInterface, parked: ParkedWait[], opening: str
     if (wait.options.length === 0 && wait.typed === undefined) continue
     const lead = first ? `${opening}.\n\n` : ''
     first = false
-    let reply: string
-    try {
-      reply = await $.ui.ask(`${lead}${wait.ask}\n\n${parkedHow(wait)}`, { options: [...wait.options, SKIP, STOP].slice(0, 4), header: dialogHeader('Parked', i + 1, parked.length) })
-    } catch {
-      return { answered, stopped: `Pairing Buddy: ${answered} parked ${answered === 1 ? 'unit' : 'units'} answered · /pb-questions to come back` }
-    }
+    const asked = await ask($, `${lead}${wait.ask}`, [...wait.options, SKIP, STOP], dialogHeader('Parked', i + 1, parked.length), `\n\n${parkedHow(wait)}`)
+    if (!asked.ok && !asked.dismissed) return { answered, stopped: await dialogFailed($, (await unitRecord($)) ?? {}, asked.why) }
+    const reply = asked.ok ? asked.reply : STOP
     if (reply === STOP) return { answered, stopped: `Pairing Buddy: ${answered} parked ${answered === 1 ? 'unit' : 'units'} answered · /pb-questions to come back` }
     if (reply === SKIP || reply.trim() === '') continue
     const recorded = await recordParked($, wait, reply.trim())
@@ -219,10 +211,12 @@ const isAskable = (wait: ParkedWait) => wait.options.length > 0 || wait.typed !=
 export async function runQuestions($: EngineInterface, args = ''): Promise<string> {
   const parked = await readParked($)
   const unitFirst = await unitRecord($)
-  if (unitFirst !== null && openCount(unitFirst) > 0 && SAYS_SEE.test(args)) {
+  if (SAYS_SEE.test(args) && unitFirst !== null && openCount(unitFirst) > 0) {
     const count = openCount(unitFirst)
     return seePage($, unitFirst, `${count} ${count === 1 ? 'question' : 'questions'} for you`)
   }
+  // A parked ask cut short in its dialog says the page holds it in full.
+  if (SAYS_SEE.test(args) && parked.some(isAskable)) return seePage($, unitFirst ?? {}, summaryOf(unitFirst, parked))
   let walkedParked = false
   if (parked.some(isAskable)) {
     const { answered, stopped } = await walkParked($, parked, summaryOf(unitFirst, parked))
@@ -245,32 +239,23 @@ const SEE_ANSWERED = 'See what you answered'
 async function answeredOnly($: EngineInterface, unit: UnitRecord): Promise<string> {
   const answered = Array.isArray(unit.questions) ? unit.questions.filter(isAnswered).length : 0
   if (answered === 0) return 'Pairing Buddy: no questions for you right now'
-  let choice: string
-  try {
-    choice = await $.ui.ask(`No questions are open. You answered ${answered}.`, { options: [SEE_ANSWERED, 'Close'], header: 'Questions' })
-  } catch {
-    return 'Pairing Buddy: closed'
-  }
-  if (choice !== SEE_ANSWERED && !SAYS_SEE.test(choice)) return 'Pairing Buddy: closed'
+  const asked = await ask($, `No questions are open. You answered ${answered}.`, [SEE_ANSWERED, 'Close'], 'Questions')
+  if (!asked.ok && !asked.dismissed) return askFailed(asked.why)
+  if (!asked.ok || (asked.reply !== SEE_ANSWERED && !SAYS_SEE.test(asked.reply))) return 'Pairing Buddy: closed'
   return seePage($, unit, `${answered} ${answered === 1 ? 'question' : 'questions'} you answered`, '')
 }
 
-// ui.ask rejects both when the person dismisses the dialog and when it cannot open (a deny, or no one to ask in a -p run).
-// Only a dismissal is the person's Esc; anything else leaves them the page, so a dialog that never showed is not read as a no.
-const DISMISSAL = /dismiss|cancel|abort|interrupt|reject|declin/i
-const reasonOf = (error: unknown) => oneLine(error instanceof Error ? error.message : error).replace(/^.*?\$\.ui\.ask:\s*/, "")
-const isDismissal = (error: unknown) => DISMISSAL.test(reasonOf(error))
-
-// The line names why the dialog did not open, so a deny or a busy session is seen, not guessed.
+// A dialog that cannot open (a deny, or no one to ask in a -p run) is not the person's Esc: it leaves them the page, and the
+// line names why, so a deny or a busy session is seen, not guessed.
 async function dialogFailed($: EngineInterface, unit: UnitRecord, why: string): Promise<string> {
   const path = await writeQuestionsPage($, unit)
-  if (path === null) return "Pairing Buddy: couldn't open the dialog or write the questions page"
+  if (path === null) return `${askFailed(why)}; couldn't write the questions page either`
   try {
     await $.process.run(['open', path])
   } catch {
     // The line still names the page, opened or not.
   }
-  return `Pairing Buddy: couldn't open the dialog${why ? ` (${why})` : ''}; opened the page instead: ${path}`
+  return `${askFailed(why)}; opened the page instead: ${path}`
 }
 
 // Writes the questions page and opens it, in one line: what it holds, where it is, and how to answer when some are open.
