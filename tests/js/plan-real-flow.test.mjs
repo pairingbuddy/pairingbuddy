@@ -392,3 +392,7 @@ test("edge-14-plan-workflow-records-stage-names-s7-asserts", async () => {
   assert.equal(run.finishes.length, 1, "the plan workflow finishes its stage once");
   assert.equal(run.calls.at(-1), run.finishes[0], "the one finish comes after the last node");
 });
+
+test("edge-15-plan-nodes-recorded-by-name-in-ledger", () => {
+  assert.fail("not implemented: the plan workflow records each node's name (plan-architecture, decompose-tracer-bullets, sequence-tasks, plan-check, plan-done) in the ledger, so S7 can assert stage order");
+});
