@@ -2386,6 +2386,19 @@ const handedOnWhy = (problem) => ({
 
 // The record of what the scenarios stage handed on, from its entry, or undefined for a ledger from before the record.
 const handedOnRecord = (ledger) => ledger.stages.find(({ name }) => name === SCENARIOS_STAGE)?.handedOn;
+// The failing tests the task hands the stage, worked out now: none pb's own existing_test check would refuse at its base.
+// One it drops is no stop: it waits as a doubt for the human at publish (pb snapshot).
+function handedFailing(root, ledger) {
+  const base = placeholdersBase({ root, ledger });
+  const isTest = (id) => {
+    const [file, ...name] = id.split("::");
+    return resolveTestName({ test_file: file, test_function: name.join("::") }, { textAtBase: fileAtCommit(root, base, file) }).older !== null;
+  };
+  return failingIdsInTask(ledger.task, isTest);
+}
+// The ledger as a stage's checks read it, with the failing tests worked out now (stage-run handedIds).
+const handedLedger = (root, ledger) => ({ ...ledger, failing: handedFailing(root, ledger) });
+
 // The older-tests problem of the scenarios that stand, or of the return under key.
 function olderTestsProblem(root, ledger, key = undefined) {
   const base = placeholdersBase({ root, ledger });
@@ -2867,7 +2880,7 @@ async function cycleCheckpoint(context) {
   // rework): a test missing from its file, one still at its placeholder, or one GREEN sent back to be rewritten has to change.
   const written = placeholderStillIn(root, row) && !stillPlaceholder(root, ledger, row);
   // A failing test the task was handed (failingIdsInTask) needs no change at RED: its failure is the RED, and GREEN fixes it.
-  const handed = isHandedRow(row, failingIdsInTask(ledger.task));
+  const handed = isHandedRow(row, handedFailing(root, ledger));
   if (plan === null && step === "red" && !keyCommitted(ledger, key) && ((!written && !handed) || perTestOf(ledger, id).sentBackToRed !== undefined)) throw new Refusal(redChangedNothing(id, row));
   await requireEarlierTestsPass(context, config, id, step);
   if (plan === null) return noChange(context, withCycleDone(step, id));
@@ -3763,7 +3776,7 @@ async function stageFinish(args) {
   const artifactsDir = artifactsDirOf(root);
   if (isStageActive(active) && active.stop === null && active.stage.name === SCENARIOS_STAGE) setAsideUnfinishableFixes(root, path);
   // Only a stage that would finish settles what it leaves uncommitted: missing evidence or a red suite says more first.
-  if (isStageActive(active) && active.stop === null && finishProblems(contract, readLedger(path), artifactsDir, headOf(root), () => readTestConfig(root, active.configHash), (ledger) => olderTestsProblem(root, ledger)).length === 0) await settleUncommitted(root, path);
+  if (isStageActive(active) && active.stop === null && finishProblems(contract, handedLedger(root, readLedger(path)), artifactsDir, headOf(root), () => readTestConfig(root, active.configHash), (ledger) => olderTestsProblem(root, ledger)).length === 0) await settleUncommitted(root, path);
   const head = headOf(root);
   let missing = null;
   let suiteRed = null;
@@ -3772,7 +3785,7 @@ async function stageFinish(args) {
     assertStageActive(ledger, "finish");
     if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
     const { name, attempt } = ledger.stage;
-    const problems = finishProblems(contract, ledger, artifactsDir, head, () => readTestConfig(root, ledger.configHash), (current) => olderTestsProblem(root, current));
+    const problems = finishProblems(contract, handedLedger(root, ledger), artifactsDir, head, () => readTestConfig(root, ledger.configHash), (current) => olderTestsProblem(root, current));
     // A full suite that failed is no missing evidence: the stage before may have left it red, so the stage's workflow sends
     // the run back (pb stage back) or stops as tests-red. No stop is set here, or the send-back would be refused.
     if (problems.length > 0 && problems.every((problem) => problem.startsWith("tests:full failed"))) {
@@ -3808,7 +3821,7 @@ async function stageFinish(args) {
 function setAsideUnfinishableFixes(root, path) {
   const ledger = readLedger(path);
   const dir = artifactsDirOf(root);
-  const problemOf = (key) => scenariosProblem(readReturn(dir, key), ledger.taskType, failingIdsInTask(ledger.task)) ?? olderTestsProblem(root, ledger, key);
+  const problemOf = (key) => scenariosProblem(readReturn(dir, key), ledger.taskType, handedFailing(root, ledger)) ?? olderTestsProblem(root, ledger, key);
   const versions = standingKeysAmong(existsSync(dir) ? readdirSync(dir) : [], isStandingScenarios(ledger));
   for (const key of fixesToSetAside(versions, ledger.stage.attempt, problemOf)) {
     const account = `pb set this fix aside as the stage finished, because the stage could not finish with it: ${problemOf(key)}. The version before it stands.`;
@@ -3942,7 +3955,7 @@ function stageBack(args) {
       return { ...closed, task, taskType: null, sentBack: [...(ledger.sentBack ?? []), { from, to: "intake", seq: ledger.seq + 1 }] };
     }
     const edgeFacts = edgeGapFacts(root, ledger);
-    const problem = upstream === undefined ? null : handoffProblem(upstream, artifactsDir, ledger, edgeFacts);
+    const problem = upstream === undefined ? null : handoffProblem(upstream, artifactsDir, handedLedger(root, ledger), edgeFacts);
     if (problem === null) throw new Refusal(`what ${ledger.stage.name} was handed is usable, so there is nothing to send back`);
     const from = ledger.stage.name;
     // Behaviour handed back to the build, with the suite green: gaps no build was handed yet go to it on a later attempt
@@ -4184,11 +4197,11 @@ function tddState(args) {
   }
   ledger = cutOffTaskTests(root, path, ledger);
   // Scenarios the tests step cannot start from send the run back to the scenarios stage (pb stage back), once.
-  const problem = handoffProblem("code-scenarios", artifactsDir, ledger);
+  const problem = handoffProblem("code-scenarios", artifactsDir, handedLedger(root, ledger));
   // A cut test whose code is still in its file needs the placeholders step to take it out, so no list is carried past it.
   const cutPresent = cutTestRows(root, ledger);
   const carry = cutPresent.length > 0 ? null : carriedList(root, ledger);
-  const failing = failingIdsInTask(ledger.task);
+  const failing = handedFailing(root, ledger);
   return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(carry === null ? {} : { carry }), ...(recheckFirst(ledger) ? { recheckFirst: true } : {}), ...(healed.length === 0 ? {} : { healed }), ...(failing.length === 0 ? {} : { failing }), taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent, testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
 }
 
@@ -7319,11 +7332,16 @@ function snapshot(args) {
   // Said either way inside a run, so a relay that lost it reads as unread, never as a green suite.
   const atStage = ledger === null ? {} : { suiteRun: suiteRunAtStage(ledger), suiteRed: suiteRedAtStage(ledger) };
   // What the stage decides on comes before the path list, the longest part, which a runner is likeliest to cut short.
-  const older = ledger !== null && ledger.stage.name === SCENARIOS_STAGE ? olderTestsProblem(root, ledger) : null;
+  const scenarios = ledger !== null && ledger.stage.name === SCENARIOS_STAGE;
+  const older = scenarios ? olderTestsProblem(root, ledger) : null;
+  // The failing tests the task hands on, worked out now; one pb's own check drops waits as a doubt at publish.
+  const failing = scenarios ? handedFailing(root, ledger) : [];
+  const dropped = scenarios ? failingIdsInTask(ledger.task).filter((id) => !failing.includes(id)) : [];
+  if (dropped.length > 0 && unitIsOpen(root)) deferQuestionsInUnit(root, { gate: PUBLISH_GATE, task: ledger.task, doubts: [{ step: "failing tests handed on", ambiguity: `pb handed on ${dropped.join("; ")} as failing, but its own existing_test check finds no such test, so the scenarios need not cover it. Check that the full suite passes on what it ran` }] });
   // The safety net removes cut tests before its review, so pb takes its own cuts first: a build that read stale scenarios
   // left tests for cases they no longer hold.
   const current = ledger !== null && isStageActive(ledger) && ledger.stage.name === SAFETY_NET_STAGE ? cutOffTaskTests(root, ledgerPath, ledger) : ledger;
-  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: current === null ? [] : cutTestRows(root, current), ...suite, ...atStage, ...(older === null ? {} : { olderTests: older }), pieces, paths };
+  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: current === null ? [] : cutTestRows(root, current), ...suite, ...atStage, ...(older === null ? {} : { olderTests: older }), ...(failing.length === 0 ? {} : { failing }), pieces, paths };
 }
 
 // The unit record told short (unitSummary, under a fixed size), which the pull request's lenses read in place of the whole
@@ -7610,7 +7628,7 @@ function artifactAccount(root, parts, key, ledger) {
 }
 
 function unkeptAccount(root, ledger, key) {
-  const problem = unkeepableFixProblem(artifactsDirOf(root), ledger, key);
+  const problem = unkeepableFixProblem(artifactsDirOf(root), handedLedger(root, ledger), key);
   return problem === null ? null : `pb did not keep this fix, because the stage could not finish with it: ${problem}. Keep what the finish needs while you fix the findings.`;
 }
 

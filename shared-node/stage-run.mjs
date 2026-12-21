@@ -110,12 +110,16 @@ function artifactProblem(role, { artifactsDir, ledger, olderTests }) {
   return Object.hasOwn(HANDOFFS, role) ? HANDOFFS[role]({ artifactsDir, ledger, olderTests }) : null;
 }
 
+// The failing tests the task hands on: as pb worked them out against the repo (ledger.failing, pb's handedLedger), else as
+// the task's text gives them.
+const handedIds = (ledger) => ledger.failing ?? failingIdsInTask(ledger.task);
+
 // The scenarios that stand, judged as the tests stage would take them, or null while none stands. olderTests, when the
 // caller can read the repo: why an existing_test names no test its file declared before the task (pb's stage finish).
 function standingScenariosProblem({ artifactsDir, ledger, olderTests }) {
   const key = standingScenariosKey(artifactsDir, ledger);
   if (key === null) return null;
-  return scenariosProblem(readReturn(artifactsDir, key), ledger.taskType, failingIdsInTask(ledger.task)) ?? (typeof olderTests === "function" ? olderTests(ledger) : null);
+  return scenariosProblem(readReturn(artifactsDir, key), ledger.taskType, handedIds(ledger)) ?? (typeof olderTests === "function" ? olderTests(ledger) : null);
 }
 
 // Why the stage could not finish with this fix's return standing, in the words of the check the fix loop runs before it
@@ -123,7 +127,7 @@ function standingScenariosProblem({ artifactsDir, ledger, olderTests }) {
 export function unkeepableFixProblem(artifactsDir, ledger, key) {
   const { stage, role } = parseKey(key);
   if (role !== "fix") return null;
-  return fixKeepProblem(stage, readReturn(artifactsDir, key), ledger.taskType, failingIdsInTask(ledger.task));
+  return fixKeepProblem(stage, readReturn(artifactsDir, key), ledger.taskType, handedIds(ledger));
 }
 
 // What the next stage needs from a return, checked where the return was made: a return the next stage cannot start

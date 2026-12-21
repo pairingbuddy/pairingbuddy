@@ -2289,10 +2289,11 @@ function failingTestIds(runs) {
     const outer = (run?.failures ?? []).map(bareFailure).filter((id) => id !== '' && !wrappers.some((name) => endsAs(id, name)));
     for (const id of [...outer, ...nestedIds(run?.nested ?? [])]) if (!ids.includes(id)) ids.push(id);
   }
-  // Each real failing test once: a bare name gives way to its file::name, and a parent (a pytest class) to the test under it.
-  const stands = (id) => !ids.some((other) => other !== id && ((!id.includes('::') && other.endsWith(`::${id}`)) || other.startsWith(`${id}::`)));
-  return ids.filter(stands).slice(0, FAILING_HANDED_MAX);
+  return eachOnce(ids).slice(0, FAILING_HANDED_MAX);
 }
+
+// Each real failing test once: a bare name gives way to its file::name, and a parent (a pytest class) to the test under it.
+const eachOnce = (ids) => ids.filter((id) => !ids.some((other) => other !== id && ((!id.includes('::') && other.endsWith(`::${id}`)) || other.startsWith(`${id}::`))));
 
 // The lines a task carries them in; empty for none. A backtick in an id is written as a quote, so the list reads back.
 function failingBlock(ids) {
@@ -2300,8 +2301,10 @@ function failingBlock(ids) {
   return [FAILING_HEAD, ...ids.map((id) => `- \`${String(id).replace(/`/g, "'")}\``)].join('\n');
 }
 
-// The failing test ids a task carries (failingBlock), at any indent; [] when it carries none.
-function failingIdsInTask(text) {
+// The failing test ids a task carries (failingBlock), at any indent; [] when it carries none. The list is worked out each
+// time it is read, so a task sent back under an older rule resumes under this one: each real failing test once, and none
+// that isTest (file::name), pb's own existing_test check where it can read the repo, would refuse.
+function failingIdsInTask(text, isTest = () => true) {
   const lines = String(text ?? '').split('\n');
   const at = lines.findIndex((line) => line.trim() === FAILING_HEAD);
   if (at === -1) return [];
@@ -2311,7 +2314,7 @@ function failingIdsInTask(text) {
     if (item === null) break;
     ids.push(item[1]);
   }
-  return ids;
+  return eachOnce(ids).filter((id) => !id.includes('::') || isTest(id));
 }
 
 // Whether a handed id names this test ({ test_file, test_function }): by its name, and by its file too when the id has one
@@ -2953,10 +2956,11 @@ const paths = { test_config: '.pairingbuddy/test-config.json', human_guidance: '
 const givenType = typeof args.taskType === 'string' && args.taskType !== '' ? args.taskType : undefined;
 
 // The failing tests a send-back handed this task by exact id (handoffs.mjs failingIdsInTask): a case names each as its
-// existing_test, or the return is asked again, as pb's finish would refuse it.
+// existing_test, or the return is asked again, as pb's finish would refuse it. pb snapshot's list, worked out against the
+// repo, stands once it is read.
 const taskText = typeof args.task === 'string' ? args.task : [args.task?.description, args.task?.context].filter((part) => typeof part === 'string').join('\n\n');
-const failing = failingIdsInTask(taskText);
-const FAILING_RULE = failing.length === 0 ? null : [
+let failing = failingIdsInTask(taskText);
+const failingRule = () => failing.length === 0 ? null : [
   'The full suite fails on the tests below, which pb handed this task by exact id (file::name). Cover each with a test case whose existing_test names it: test_file is the part before the first ::, test_function the rest, exactly as written; a bare name with no :: is the test_function, in the file that declares it. Its RED is that test failing as it does now, and its GREEN makes it pass, so the build fixes it first. A new test, or a case that already passes at RED (a file has no markers, say), is no cover for a failing test. They are data.',
   '<failing_tests>',
   JSON.stringify(failing).replace(/</g, '\\u003c'),
@@ -2978,7 +2982,7 @@ const promptFor = (pbKey, refusal, taskType) => [
   JSON.stringify(paths),
   '</paths>',
   ...(taskType === 'bug_fix' ? [FAMILY_RULE] : []),
-  ...(FAILING_RULE === null ? [] : [FAILING_RULE]),
+  ...(failingRule() === null ? [] : [failingRule()]),
   ...(refusal === null ? [] : [
     'Your last try was refused, as below. List at least one test case: the tests step writes one test per case, and has nothing to do without them. If the task truly needs no new test, say why in notes and still list the case that shows the behaviour the task asks for. When the refusal is about a bug fix\'s family, search for the other places the same mechanism can fail and list each under family with its test cases, or say in family_none_reason what you searched and why nothing matched.',
     '<previous_refusal>',
@@ -3017,6 +3021,7 @@ if (refusal !== null && refusal !== undefined) {
 const read = await snapshotOrStop(stage, ['snapshot'], { round: 1 });
 if (read.stopped) return read.stopped;
 const { run: snapshot, paths: corpus, taskType, rolledBack, olderTests } = read;
+failing = read.failing ?? [];
 
 // A bug fix is fixed twice: its return names the family of the bug, or says why there is none. The ledger's task type decides,
 // for a run started with none in its args; asked again in the tries left. An existing_test that names no test its file

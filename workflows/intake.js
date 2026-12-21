@@ -2183,10 +2183,11 @@ function failingTestIds(runs) {
     const outer = (run?.failures ?? []).map(bareFailure).filter((id) => id !== '' && !wrappers.some((name) => endsAs(id, name)));
     for (const id of [...outer, ...nestedIds(run?.nested ?? [])]) if (!ids.includes(id)) ids.push(id);
   }
-  // Each real failing test once: a bare name gives way to its file::name, and a parent (a pytest class) to the test under it.
-  const stands = (id) => !ids.some((other) => other !== id && ((!id.includes('::') && other.endsWith(`::${id}`)) || other.startsWith(`${id}::`)));
-  return ids.filter(stands).slice(0, FAILING_HANDED_MAX);
+  return eachOnce(ids).slice(0, FAILING_HANDED_MAX);
 }
+
+// Each real failing test once: a bare name gives way to its file::name, and a parent (a pytest class) to the test under it.
+const eachOnce = (ids) => ids.filter((id) => !ids.some((other) => other !== id && ((!id.includes('::') && other.endsWith(`::${id}`)) || other.startsWith(`${id}::`))));
 
 // The lines a task carries them in; empty for none. A backtick in an id is written as a quote, so the list reads back.
 function failingBlock(ids) {
@@ -2194,8 +2195,10 @@ function failingBlock(ids) {
   return [FAILING_HEAD, ...ids.map((id) => `- \`${String(id).replace(/`/g, "'")}\``)].join('\n');
 }
 
-// The failing test ids a task carries (failingBlock), at any indent; [] when it carries none.
-function failingIdsInTask(text) {
+// The failing test ids a task carries (failingBlock), at any indent; [] when it carries none. The list is worked out each
+// time it is read, so a task sent back under an older rule resumes under this one: each real failing test once, and none
+// that isTest (file::name), pb's own existing_test check where it can read the repo, would refuse.
+function failingIdsInTask(text, isTest = () => true) {
   const lines = String(text ?? '').split('\n');
   const at = lines.findIndex((line) => line.trim() === FAILING_HEAD);
   if (at === -1) return [];
@@ -2205,7 +2208,7 @@ function failingIdsInTask(text) {
     if (item === null) break;
     ids.push(item[1]);
   }
-  return ids;
+  return eachOnce(ids).filter((id) => !id.includes('::') || isTest(id));
 }
 
 // Whether a handed id names this test ({ test_file, test_function }): by its name, and by its file too when the id has one
