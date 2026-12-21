@@ -2140,20 +2140,32 @@ function failingBlock(ids) {
   return [FAILING_HEAD, ...ids.map((id) => `- \`${String(id).replace(/`/g, "'")}\``)].join('\n');
 }
 
-// The failing test ids a task carries (failingBlock), at any indent; [] when it carries none. The list is worked out each
-// time it is read, so a task sent back under an older rule resumes under this one: each real failing test once, and none
-// that isTest (file::name), pb's own existing_test check where it can read the repo, would refuse.
+// Where a task carries its failing test ids (failingBlock), at any indent: the heading's line and the line after the
+// last id, or null when it carries none.
+function failingSpan(lines) {
+  const at = lines.findIndex((line) => line.trim() === FAILING_HEAD);
+  if (at === -1) return null;
+  let end = at + 1;
+  while (end < lines.length && /^\s*- `.*`\s*$/.test(lines[end])) end += 1;
+  return { at, end };
+}
+
+// The failing test ids a task carries; [] when it carries none. The list is worked out each time it is read, so a task
+// sent back under an older rule resumes under this one: each real failing test once, and none that isTest (file::name),
+// pb's own existing_test check where it can read the repo, would refuse.
 function failingIdsInTask(text, isTest = () => true) {
   const lines = String(text ?? '').split('\n');
-  const at = lines.findIndex((line) => line.trim() === FAILING_HEAD);
-  if (at === -1) return [];
-  const ids = [];
-  for (const line of lines.slice(at + 1)) {
-    const item = /^\s*- `(.*)`\s*$/.exec(line);
-    if (item === null) break;
-    ids.push(item[1]);
-  }
+  const span = failingSpan(lines);
+  if (span === null) return [];
+  const ids = lines.slice(span.at + 1, span.end).map((line) => /^\s*- `(.*)`\s*$/.exec(line)[1]);
   return eachOnce(ids).filter((id) => !id.includes('::') || isTest(id));
+}
+
+// The task without its failing tests: pb hands them apart, worked out when read, so an agent reads one list.
+function withoutFailing(text) {
+  const lines = String(text ?? '').split('\n');
+  const span = failingSpan(lines);
+  return span === null ? String(text ?? '') : [...lines.slice(0, span.at), ...lines.slice(span.end)].join('\n').trimEnd();
 }
 
 // Whether a handed id names this test ({ test_file, test_function }): by its name, and by its file too when the id has one

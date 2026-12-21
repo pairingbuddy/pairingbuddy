@@ -207,3 +207,17 @@ test("real CLI: a task sent back with an old-format failing list resumes under t
   assert.doesNotMatch(String(finish.out), /do not cover|no tests/);
   assert.match(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"), /tests\/b\.mjs::a direct call/);
 });
+
+// Live, T11w Mend 9 on #271 (2026-12-21): the stage's agents still read the old list in the task beside pb's fresh one.
+// The start pb gives hands the task without its frozen list, and the fresh list apart.
+test("real CLI: the scenarios stage is started with one failing list, the one pb works out now", () => {
+  const repo = scenariosStage("subagent is allowed");
+  const old = ["tests/b.mjs::subagent is allowed", "tests/b.mjs::a direct call", "subagent is allowed", "a direct call"];
+  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, task: `${ledger.task}\n\n${failingBlock(old)}`, stage: { ...ledger.stage, status: "active", runId: null, startedAt: "2026-01-01T00:00:00.000Z" } }));
+
+  const { action } = pbCall(repo, "status", "--action").out;
+  const args = JSON.parse(/with the args (\{.*?\})\./.exec(action)[1]);
+
+  assert.doesNotMatch(args.task.description, /Failing tests|a direct call/);
+  assert.deepEqual(args.failing, ["tests/b.mjs::subagent is allowed"]);
+});
