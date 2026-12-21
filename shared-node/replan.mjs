@@ -49,29 +49,41 @@ const numberedKey = (block) => /\*\*Task (\d+)/.exec(block.lines[0])?.[1];
 const taskKey = numberedKey;
 
 // A key for every block: its task number, else its task line; a repeated key gets an occurrence suffix.
-function keyedBlocks(blocks) {
+function keyedBlocks(blocks, matchedLines = new Set()) {
   const counts = new Map();
   let ordinal = 0;
   return blocks.map((block) => {
     const unnumbered = numberedKey(block) === undefined;
-    // The ordinal counts every unnumbered task, checked or not, so checking or dropping an open one does not shift it.
-    const position = unnumbered ? ++ordinal : 0;
-    const base = numberedKey(block) ?? (block.checked ? `unnumbered ${position}` : block.lines[0]);
+    const byLine = unnumbered && block.checked && matchedLines.has(block.lines[0]);
+    // The ordinal counts every unnumbered task not matched by its line text, checked or not, so checking or dropping an open one does not shift it.
+    const position = unnumbered && !byLine ? ++ordinal : 0;
+    const base = byLine ? `line ${block.lines[0]}` : (numberedKey(block) ?? (block.checked ? `unnumbered ${position}` : block.lines[0]));
     const n = (counts.get(base) ?? 0) + 1;
     counts.set(base, n);
     return { key: n === 1 ? base : `${base}#${n}`, block };
   });
 }
 
+// First lines of unnumbered checked tasks present in both the original and the re-plan.
+function commonCheckedLines(originalBlocks, replannedBlocks) {
+  const lines = (blocks) => new Set(blocks.filter((b) => b.checked && numberedKey(b) === undefined).map((b) => b.lines[0]));
+  const replanned = lines(replannedBlocks);
+  return new Set([...lines(originalBlocks)].filter((l) => replanned.has(l)));
+}
+
 // Merge a re-planned plan into the original: checked tasks come back from the original byte for byte.
 export function mergeReplan(planText, replannedText) {
   const tasks = taskBlocks(planText);
   if (tasks.length > 0 && tasks.every((b) => b.checked)) return { plan: String(planText), notes: [] };
-  const originals = new Map(keyedBlocks(tasks).filter((e) => e.block.checked).map((e) => [e.key, e.block]));
+  const replannedTasks = taskBlocks(replannedText);
+  const matchedLines = commonCheckedLines(tasks, replannedTasks);
+  const entries = keyedBlocks(tasks, matchedLines);
+  const originals = new Map(entries.filter((e) => e.block.checked).map((e) => [e.key, e.block]));
+  const previous = new Map(entries.map((e, i) => [e.key, entries[i - 1]?.block]));
   const notes = [];
   let plan = String(replannedText);
   const seen = new Set();
-  const replanned = keyedBlocks(taskBlocks(replannedText));
+  const replanned = keyedBlocks(replannedTasks, matchedLines);
   if (replanned.length === 0 && !/^#{1,6} /m.test(plan)) notes.push("The re-plan return is not plan text");
   for (const { key, block } of replanned) {
     const original = originals.get(key);
@@ -85,14 +97,21 @@ export function mergeReplan(planText, replannedText) {
   for (const [key, original] of originals) {
     if (seen.has(key)) continue;
     notes.push(`Task ${key}: a checked task dropped by the re-plan was kept`);
-    plan = insertDropped(plan, key, original.lines);
+    plan = insertDropped(plan, key, original.lines, previous.get(key));
   }
   return { plan: restorePrHeadings(planText, plan), notes };
 }
 
 // Put a dropped checked task back before the first task with a higher number, or at the end.
-function insertDropped(planText, key, blockLines) {
+function insertDropped(planText, key, blockLines, previousBlock) {
   const lines = planText.split("\n");
+  const after = previousBlock && !/^\d+$/.test(key) ? lines.indexOf(previousBlock.lines[0]) : -1;
+  if (after >= 0) {
+    let end = after + 1;
+    while (end < lines.length && /^\s+\S/.test(lines[end])) end++;
+    lines.splice(end, 0, "", ...blockLines);
+    return lines.join("\n");
+  }
   let at = lines.findIndex((l) => TASK_LINE.test(l) && Number(taskKey({ lines: [l] })) > Number(key));
   if (at < 0) {
     at = lines.length;
