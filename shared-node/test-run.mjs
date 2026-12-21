@@ -269,6 +269,7 @@ export function fullSuitePlans(config, root, tier = "full") {
     return tier === "full" && env !== undefined ? { ...plan, env } : plan;
   });
   setupWords(config);
+  fixWords(config);
   return [...tests, ...lintPlans(config)];
 }
 
@@ -416,6 +417,8 @@ function commandList(config, key) {
 
 // The setup_commands that make a fresh checkout ready to run its tests (shared-node/ready.mjs), each as its words.
 export const setupWords = (config) => commandList(config, "setup_commands");
+// The fix_commands that fix what the lint and format checks find (a formatter in write mode, lint --fix), each as its words.
+export const fixWords = (config) => commandList(config, "fix_commands");
 
 function lintPlans(config) {
   return commandList(config, "lint_commands").map((argv) => ({ runner: LINT_RUNNER, argv, failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: DEFAULT_TIMEOUT_SECONDS * 1000 }));
