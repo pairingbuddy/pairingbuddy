@@ -1,6 +1,6 @@
 // The CLI side of an answered stop (shared-node/needs-you.mjs stopStanding): a question the session asks while a stop that
 // asks the human stands is linked to it, and once every one of them is answered, the next pb status --action takes the
-// next step itself: it passes the answers on as guidance and clears the stop as pb stage fail would, so the session does
+// next step itself: it clears the stop as pb stage fail would (each answer is already in the task's text), so the session does
 // not have to work out what to do with them.
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
@@ -29,7 +29,7 @@ test("a question the session asks while a stop that asks the human stands is lin
   assert.deepEqual(unitOf(repo).questions[0].forStop, { code: STOP.code, seq: STOP.seq });
 });
 
-test("once every question the stop raised is answered, pb status --action passes the answers on and clears the stop", () => {
+test("once every question the stop raised is answered, pb status --action clears the stop, adding no guidance of its own", () => {
   const repo = makeRepo({ ledger: atTaskEnd });
   const asked = { gate: "session", task: "Task 20", step: "the session", ambiguity: "Does the reader already have a test for it?", forStop: { code: STOP.code, seq: STOP.seq } };
   openUnit(repo, [{ ...asked, answer: "yes, in the reader tests", answeredAt: "2026-12-18T10:00:00.000Z" }]);
@@ -40,8 +40,7 @@ test("once every question the stop raised is answered, pb status --action passes
   const result = pbJson(stdout);
   assert.equal(repo.ledger().stop, null, "the stop is cleared");
   assert.match(result.action, /answered every question the stop .* raised/);
-  const guidance = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "human-guidance.json"), "utf8")).guidance;
-  assert.ok(guidance.some(({ feedback }) => /already have a test for it\? Answer: yes, in the reader tests/.test(feedback)), JSON.stringify(guidance));
+  assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "human-guidance.json")), false, "the answer is in the task's text, written when it was given");
 
   const waiting = makeRepo({ ledger: atTaskEnd });
   openUnit(waiting, [asked]);
@@ -51,7 +50,7 @@ test("once every question the stop raised is answered, pb status --action passes
 });
 
 // Under auto, a stop whose question names a rework inside the unit as recommended (--recommend) is taken once, not
-// parked: pb answers the question with it, the stop clears with the answer as guidance, the stage gets its tries again,
+// parked: pb answers the question with it, the answer is written into the task, the stop clears, the stage gets its tries again,
 // and G:publish asks the human whether to keep it. A second stop of the same stage in the same task waits as before.
 const AUTO = { PAIRINGBUDDY_GATE_POLICY: "auto" };
 const REWORK = "Keep widgets and add orders_v2 beside it; a later task drops widgets";
@@ -79,8 +78,7 @@ test("under auto, a stop question with a recommended rework is taken once: answe
   const ledger = repo.ledger();
   assert.equal(ledger.stop, null, "the stop is cleared, not parked");
   assert.equal(ledger.stopsCleared["code-tdd"], 0, "the stage gets its tries again");
-  const guidance = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "human-guidance.json"), "utf8")).guidance;
-  assert.ok(guidance.some(({ feedback }) => feedback.includes(REWORK)), JSON.stringify(guidance));
+  assert.match(ledger.task, new RegExp(`pb decided under auto: .* → Do as recommended: ${REWORK}$`), "pb's answer is in the task's text");
 });
 
 test("a second stop of the same stage in the same task is not taken again: its question waits, and the stop stands", () => {

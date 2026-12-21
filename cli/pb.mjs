@@ -24,6 +24,7 @@ import { GAPS_NO_BUILD, GAPS_SPENT, acceptanceGaps, codeFilesOf, edgeBehaviourPr
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
+import { writeDecision } from "../shared-node/task-decision.mjs";
 import { typedRule } from "../shared-node/typed-answer.mjs";
 import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs, seenRecently, LedgerRefused, LedgerShaMismatch, NoHandEdit, acceptLedger, readLedger, updateLedger, writeLedger } from "../shared-node/ledger.mjs";
 import { adoptNeedsForce, ownerProcessAlive } from "../shared-node/stranded.mjs";
@@ -1639,7 +1640,7 @@ function questionAdd(args) {
   const marked = recommend === null ? linked : { ...linked, questions: linked.questions.map((q, i) => (i === n - 1 ? { ...q, recommended: recommend, ...(takes ? { settled: "rework", rework: taskTitle(question.task), takenAt: ledger.stage.name } : {}) } : q)) };
   const added = takes ? addQuestions(marked, { gate: PUBLISH_GATE, task: question.task, doubts: [{ step: "auto", ambiguity: `Under auto, pb took the rework the session recommended when ${plainName(ledger.stage.name) ?? ledger.stage.name} ${ledger.stop === null ? "failed its tries" : `stopped (${ledger.stop.why ?? ledger.stop.reason})`}: ${recommend}. Its reason: ${said} Keep it, or reverse it?`, ...acting("Reverse it in this unit", "Keep it", { does: "rework" }), distinct: true }] }, { joinRepeats: false }) : marked;
   writeJsonAtomic(file, added);
-  if (takes) takeRecommended(root, path, text, answer);
+  if (takes) takeRecommended(root, path, { task: question.task, ambiguity: text, answer, answeredBy: "pb" });
   return { ok: true, added: true, n, open: openQuestions(added).count, ...(takes ? { took: recommend, action: `Under auto pb took the recommended rework once, in place of a wait: the stop is cleared and the stage runs again with it as guidance, and G:publish asks the human whether to keep it. Run ${pbCommand("status --action")} and go on.` } : recommend !== null && ledger !== null && isAutoRun(ledger) ? { action: `pb did not take it: it takes a recommended rework only while the run is held, once per task and stage. The question waits for the human. Run ${pbCommand("status --action")} and do what it says.` } : {}) };
 }
 
@@ -1655,11 +1656,11 @@ function takesRecommended(ledger, record) {
   return held && !(record.questions ?? []).some((q) => q.takenAt === ledger.stage?.name && q.task === title);
 }
 
-// pb's own answer goes on as guidance, the stop clears as an answered one does, and the stage gets its tries again: the
-// answer is new input, as the human's is when a parked unit is taken up again.
-function takeRecommended(root, path, ambiguity, answer) {
+// pb's own answer is written into the task (task-decision.mjs), the stop clears as an answered one does, and the stage
+// gets its tries again: the answer is new input, as the human's is.
+function takeRecommended(root, path, question) {
   const name = readLedger(path).stage?.name || "intake";
-  appendGuidance(root, [{ agent: name, timestamp: new Date().toISOString(), context: "pb's own answer under auto to a stop's question: the rework the session recommended, taken once", feedback: `${ambiguity} Answer: ${answer}` }]);
+  writeDecision(root, question);
   updateLedger(path, (current) => {
     const cleared = current.stop === null ? current : answeredCleared(root, current);
     return { ...cleared, stopsCleared: { ...(cleared.stopsCleared ?? {}), [name]: 0 } };
@@ -5092,8 +5093,8 @@ function healStaleListStop({ root, path, runRoot }) {
 // ---------- a stop the human answered ----------
 // Live (2026-12-18): a task stopped as tests-not-built, the human answered every question about it in /pb-questions, and the
 // run still stood stopped: the session had to work out on its own what to do with the answers. Once every question the stop
-// raised is answered (shared-node/needs-you.mjs stopStanding), the next pb status --action passes the answers on as guidance
-// and clears the stop as pb stage fail does; the action then names the next step (pb task end sends the task back to the
+// raised is answered (shared-node/needs-you.mjs stopStanding), the next pb status --action clears the stop (each answer is
+// already in the task's text) as pb stage fail does; the action then names the next step (pb task end sends the task back to the
 // build, once more for the answer). Returns { stop, answers } when it cleared one, else null. The open run's only: a parked
 // unit's stop is answered from /pb-questions (pb human parked) and cleared as it is taken up.
 // An answered stop cleared as pb stage fail clears it, the human's own commits recorded first.
@@ -5111,8 +5112,7 @@ function clearAnsweredStop(root) {
   const { stop } = ledger;
   const linked = linkedToStop(stop, questions);
   const name = plainName(stop.code) ?? stop.code;
-  const timestamp = new Date().toISOString();
-  appendGuidance(root, linked.map(({ ambiguity, answer }) => ({ agent: ledger.stage?.name || "intake", timestamp, context: `the human's answer to a question the stop "${name}" raised`, feedback: `${ambiguity} Answer: ${answer}` })));
+  // Each answer is already in the task's text (pb human answer wrote it there), so clearing the stop is all that is left.
   updateLedger(path, (current) => {
     if (current.stop?.seq !== stop.seq) return current;
     return withClearCounted(answeredCleared(root, current), current.stage.name);
