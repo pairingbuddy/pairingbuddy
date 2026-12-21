@@ -3,6 +3,7 @@ import { planFileOf } from "./plan-store.mjs";
 import { appendGuidance } from "./gates.mjs";
 import { addQuestions, taskTitle, answerQuestion, answerAct, closeLikelySettled, openQuestions, QuestionRefused, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
 import { insertTaskInUnit } from "./plan-text.mjs";
+import { writeDecision } from "./task-decision.mjs";
 import { openNotes, settlesAsNote } from "./rework-cap.mjs";
 import { recordConfigChange } from "./config-known.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -228,9 +229,10 @@ const writeJson = (path, value) => {
   renameSync(temp, path);
 };
 
-// The human answered question n of the open unit (pb human answer, from /pb-questions): the answer lands on the question, and as
-// guidance every step that starts from now reads, so it takes effect between steps and never mid-step. Returns the
-// question and how many stay open. Throws a QuestionRefused with no unit open, no such question or no answer.
+// The human answered question n of the open unit (pb human answer, from /pb-questions): the answer lands on the question
+// and is written into its task (task-decision.mjs); a task no longer to do, or the plan's own question, gets it as
+// guidance instead. Returns the question and how many stay open. Throws a QuestionRefused with no unit open, no such
+// question or no answer.
 export function answerQuestionInUnit(root, n, text, at = new Date().toISOString()) {
   const unitPath = join(root, ".pairingbuddy", "run", "unit.json");
   const path = existsSync(unitPath) ? unitPath : planQuestionsPathOf(root);
@@ -238,17 +240,17 @@ export function answerQuestionInUnit(root, n, text, at = new Date().toISOString(
   const unit = answerQuestion(JSON.parse(readFileSync(path, "utf8")), n, text, at);
   writeJson(path, unit);
   const question = unit.questions[n - 1];
-  appendGuidance(root, [{ agent: "all", timestamp: at, context: `answer to a question for you, raised at ${question.gate} in ${question.task}`, feedback: `Question: ${question.ambiguity}\nAnswer: ${question.answer}` }]);
+  if (!writeDecision(root, question)) appendGuidance(root, [{ agent: "all", timestamp: at, context: `answer to a question for you, raised at ${question.gate} in ${question.task}`, feedback: `Question: ${question.ambiguity}\nAnswer: ${question.answer}` }]);
   return { question, open: openQuestions(unit).count };
 }
 
 // Words the human typed where pb listed no question (a stop, a gate's choice) kept as an answered question of the task
-// that asked, so they change that task as any answer does (shared-node/stage-inputs.mjs stageTask). No unit, no record.
+// that asked, and written into that task as any answer is.
 export function addAnsweredInUnit(root, question) {
   const path = join(root, ".pairingbuddy", "run", "unit.json");
-  if (!existsSync(path)) return;
-  const unit = JSON.parse(readFileSync(path, "utf8"));
-  writeJson(path, { ...unit, questions: [...(unit.questions ?? []), question] });
+  const unit = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
+  if (unit !== null) writeJson(path, { ...unit, questions: [...(unit.questions ?? []), question] });
+  writeDecision(root, question);
 }
 
 // The session settled the human's answer to question n at a task boundary. An answer that asks pb to act (answerAct) is

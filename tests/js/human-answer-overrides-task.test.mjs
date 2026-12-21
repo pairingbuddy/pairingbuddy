@@ -1,75 +1,79 @@
-// Scenario: a human's answer about a task changes the task. Every stage of the task reads its text with the human's
-// answers to its questions after it, marked as overriding the text, and an answer counts as a change, so the stage that
-// stopped on the question runs again. Live (2026-12-21): the task said to drop the old tables, the human answered "keep
-// them", pb kept the answer as guidance only, and the stages followed the task text into the same stop twice.
+// Scenario: an answer about a task is written into the task itself. pb adds one line, "The human decided: <question> →
+// <answer>", to the open run's task and to the plan's text of that unticked task, so every reader (a stage, the test-count
+// guard, a reopened run) reads the one task text, and the answer counts as a change. Live: the human approved removing
+// duplicate tests from /pb-questions, the test-count guard read only the task text and stopped the task again.
+import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
-import { futileOf, nextAction } from "../../shared-node/next-action.mjs";
+import { makeRepo, pb, pbWithEnv, ROOT, writePlan } from "./cli-repo-fixture.mjs";
 import { gatesFor } from "../../shared-node/gates.mjs";
-import { readStageInputs, stageTask } from "../../shared-node/stage-inputs.mjs";
+import { parsePlan } from "../../shared-node/plan.mjs";
+import { nextAction } from "../../shared-node/next-action.mjs";
+import { readStageInputs } from "../../shared-node/stage-inputs.mjs";
 import { loadStages } from "../../shared-node/stages.mjs";
+import { shrinkProblems } from "../../shared-node/suite-shrink.mjs";
 import { addTypedNote } from "../../shared-node/typed-record.mjs";
 
-const pluginRoot = fileURLToPath(new URL("../..", import.meta.url));
-const TASK = "Task 3: Move to the new tables\nThe migration drops the old widgets and orders_v2 tables.";
-const ASKED = "Drop the old widgets and orders_v2 tables, as the task says?";
-const KEEP = "Do not drop the old tables; create the new ones next to them; remove nothing; a later task drops them.";
+const TITLE = "Task 2: Tidy the reader tests";
+const TASK = `${TITLE}\n\nKeep all tests.`;
+const ASKED = "Keep all tests, though two of them are duplicates?";
+const LINE = "The human decided: Keep all tests, though two of them are duplicates? → remove the duplicate tests";
+const PLAN = ["## Tasks", "### T1: tracer", "#### PR: T1a Reader", `- [ ] **${TITLE}**`, "  Keep all tests.", "- [ ] **Task 3: Next**", "  body", ""].join("\n");
 
-function repoWith(questions) {
-  const root = mkdtempSync(join(tmpdir(), "pb-answer-"));
-  execFileSync("git", ["init", "-q"], { cwd: root });
-  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "start"], { cwd: root });
-  mkdirSync(join(root, ".pairingbuddy", "run"), { recursive: true });
-  writeUnit(root, questions);
-  return root;
+function repoAsked() {
+  const repo = makeRepo({ ledger: { runId: "run-1", task: TASK, plan: { path: "docs/plan.md", title: TITLE } } });
+  writePlan(repo, PLAN);
+  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "T1a Reader", plan: "docs/plan.md", tasks: [], commits: [], questions: [{ gate: "G:task-end", task: TITLE, step: "a reviewer", ambiguity: ASKED }] }));
+  return repo;
 }
 
-const writeUnit = (root, questions) => writeFileSync(join(root, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "T3", questions }));
-const question = (more) => ({ gate: "session", task: "Task 3: Move to the new tables", step: "the session", ambiguity: ASKED, ...more });
-const ledgerOf = (more = {}) => ({ taskType: "new_feature", task: TASK, stage: { name: "code-scenarios", status: "active", runId: null, attempt: 2, startedAt: new Date().toISOString() }, stages: [], gates: {}, tests: {}, stop: null, needsHuman: null, spend: { agents: 0, tokens: 0, tokensKnown: false }, ...more });
-const startedDescription = (action) => JSON.parse(/with the args (\{.*?\})\. /.exec(action)?.[1] ?? "null")?.task?.description;
+const planText = (repo) => readFileSync(join(repo.dir, "docs", "plan.md"), "utf8");
+const fewer = (task) => shrinkProblems({ baseline: { runs: [{ runner: "fake", count: 12 }] }, runs: [{ runner: "fake", count: 10 }], task, config: { runners: { fake: {} } } });
 
-test("the next stage starts on the task text with the human's answer after it, marked as overriding the text", (t) => {
-  const others = [question({ task: "Task 4: Drop the old tables", ambiguity: "Drop them now?", answer: "Yes, drop them." }), question({ ambiguity: "Name the index?", answer: "pb picked one", answeredBy: "pb" }), question({ ambiguity: "Still open?" })];
-  const root = repoWith([question({ answer: KEEP, answeredAt: "2026-12-21T10:00:00Z" }), ...others]);
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+test("the human's answer is written into the task: the count guard, the next stage, the plan and a reopened run all read it", () => {
+  const repo = repoAsked();
+  const taskJson = join(repo.dir, ".pairingbuddy", "task.json");
+  writeFileSync(taskJson, JSON.stringify({ description: TITLE, context: "Keep all tests.", run_id: "run-1" }));
+  const before = readStageInputs(repo.dir, repo.ledger().task).task;
+  assert.equal(fewer(repo.ledger().task).length, 1, "with no answer the guard refuses the shrink");
 
-  const description = startedDescription(nextAction(loadStages(pluginRoot), ledgerOf(), root, pluginRoot));
+  const { code, stderr } = pb(repo, "human", "answer", "1", "remove", "the", "duplicate", "tests");
 
-  assert.equal(description, `${TASK}\n\nThe human decided (overrides the task text above):\n- ${ASKED} Answer: ${KEEP}`);
+  assert.equal(code, 0, stderr);
+  const task = repo.ledger().task;
+  assert.equal(task, `${TASK}\n\n${LINE}`);
+  assert.deepEqual(fewer(task), [], "the test-count guard accepts the approved removal");
+  assert.ok(JSON.parse(readFileSync(taskJson, "utf8")).context.endsWith(LINE), "the run's task.json has it");
+  const starting = { ...repo.ledger(), stage: { name: "code-scenarios", status: "active", runId: null, attempt: 2, startedAt: new Date().toISOString() } };
+  const args = JSON.parse(/with the args (\{.*?\})\. /.exec(nextAction(loadStages(ROOT), starting, repo.dir, ROOT))?.[1] ?? "null");
+  assert.ok(args?.task?.description.endsWith(LINE), "the next stage's args carry it");
+  assert.notEqual(readStageInputs(repo.dir, task).task, before, "the answer is a change for the futile-rerun rule");
+  const reopened = parsePlan(planText(repo)).units[0].tasks.find(({ title }) => title === TITLE);
+  assert.ok(reopened.body.endsWith(LINE), `a reopened run has it: ${reopened.body}`);
+  assert.equal(parsePlan(planText(repo)).units[0].tasks[1].body, "body", "no other task changes");
 });
 
-test("a task with no answer of the human's starts on its text as it is", (t) => {
-  const root = repoWith([question({})]);
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+test("words the human typed at a stop are written into the task the same way", () => {
+  const repo = repoAsked();
+  const stopped = { ...repo.ledger(), stop: { code: "commit-plan-unusable", reason: "r", why: ASKED, seq: 1 } };
 
-  assert.equal(startedDescription(nextAction(loadStages(pluginRoot), ledgerOf(), root, pluginRoot)), TASK);
+  addTypedNote(repo.dir, stopped, "remove the duplicate tests", gatesFor(loadStages(ROOT), "new_feature"));
+
+  assert.ok(repo.ledger().task.endsWith(LINE));
+  assert.match(planText(repo), /The human decided: .* → remove the duplicate tests/);
 });
 
-test("words the human typed at a stop (pb human parked, the tap) change the task the same way", (t) => {
-  const root = repoWith([]);
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const stopped = ledgerOf({ stop: { code: "commit-plan-unusable", reason: "the mend would remove the old tables", why: ASKED, seq: 1 } });
+test("pb's own answer under auto (--recommend) is written into the task, marked as pb's", () => {
+  const RED = { code: "tests-red", reason: "tests-red: 12 tests outside the task fail", seq: 7, why: "the same tests still fail" };
+  const repo = makeRepo({ ledger: { task: TASK, plan: { path: "docs/plan.md", title: TITLE }, stage: { name: "code-tdd", status: "active", runId: "wf_1", attempt: 3, startedAt: null }, stages: [], stop: RED, stopsCleared: { "code-tdd": 2 } } });
+  writePlan(repo, PLAN);
+  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "T1a Reader", plan: "docs/plan.md", tasks: [], commits: [], questions: [] }));
 
-  addTypedNote(root, stopped, KEEP, gatesFor(loadStages(pluginRoot), "new_feature"));
+  const { code, stderr } = pbWithEnv(repo, { PAIRINGBUDDY_GATE_POLICY: "auto" }, "question", "add", "--recommend", "drop the duplicates", "--text", "Two tests repeat each other.");
 
-  assert.equal(stageTask(root, TASK), `${TASK}\n\nThe human decided (overrides the task text above):\n- ${ASKED} Answer: ${KEEP}`);
-});
-
-test("a stage stopped on the question runs again once the human answers it: the answer changes the task it reads", (t) => {
-  const root = repoWith([question({})]);
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const stop = { code: "commit-plan-unusable", reason: "the mend would remove the old tables", seq: 1, inputs: readStageInputs(root, TASK) };
-  const ledger = ledgerOf({ stop, stage: { name: "code-scenarios", status: "active", runId: "r1", attempt: 2, startedAt: new Date().toISOString() } });
-  assert.equal(futileOf(ledger, root).futile, true, "with nothing changed the rerun is futile");
-
-  writeUnit(root, [question({ answer: KEEP, answeredAt: "2026-12-21T10:00:00Z" })]);
-
-  assert.equal(futileOf(ledger, root).futile, false);
+  assert.equal(code, 0, stderr);
+  assert.match(repo.ledger().task, /\n\npb decided under auto: Two tests repeat each other\. Recommended: drop the duplicates → Do as recommended: drop the duplicates$/);
 });

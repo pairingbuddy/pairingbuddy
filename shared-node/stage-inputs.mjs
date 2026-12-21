@@ -4,11 +4,9 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { withoutFailing } from "./handoffs.mjs";
 import { pbBuild } from "./pb-build.mjs";
 import { configFileOf } from "./plan-store.mjs";
-import { humanAnswers } from "./questions.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 const CONFIG_FILES = ["test-config.json", "git-config.json", "doc-config.json"];
@@ -28,25 +26,8 @@ function fileText(path) {
 
 const filesHash = (root, names) => hash(names.map((name) => `${name}\0${fileText(configFileOf(root, name))}`).join("\0"));
 
-// The questions the open unit keeps, else the plan's (as pb human answer keeps them): {} when none reads.
-function questionsRecord(root) {
-  for (const name of ["unit.json", "plan-questions.json"]) {
-    try {
-      return JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", name), "utf8"));
-    } catch {}
-  }
-  return {};
-}
-
-// The task as pb hands it to every stage: its text without the failing tests (handed apart), then the human's answers to
-// the questions it raised. An answer changes the task, so it wins where the two disagree, and the text says so.
-export function stageTask(root, task) {
-  const text = withoutFailing(task);
-  const answers = humanAnswers(questionsRecord(root), task);
-  return answers.length === 0 ? text : `${text}\n\nThe human decided (overrides the task text above):\n${answers.map(({ ambiguity, answer }) => `- ${ambiguity} Answer: ${answer}`).join("\n")}`;
-}
-
-// task: the run's task text (ledger.task), fingerprinted as the stage reads it (stageTask), so an answer is a change.
+// task: the run's task text (ledger.task), fingerprinted as every stage reads it (without the failing tests, handed apart):
+// an answer written into it (task-decision.mjs) is a change.
 // Returns { task, head, tree, build, config, guidance }.
 export function readStageInputs(root, task) {
   let head = null;
@@ -62,5 +43,5 @@ export function readStageInputs(root, task) {
   } catch {
     [head, tree, env] = [head, null, null];
   }
-  return { task: hash(stageTask(root, task)), head, tree, env, build: pbBuild(), config: filesHash(root, CONFIG_FILES), guidance: filesHash(root, [GUIDANCE_FILE]) };
+  return { task: hash(withoutFailing(task)), head, tree, env, build: pbBuild(), config: filesHash(root, CONFIG_FILES), guidance: filesHash(root, [GUIDANCE_FILE]) };
 }
