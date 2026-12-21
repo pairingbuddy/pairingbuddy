@@ -190,8 +190,8 @@ own build each check caused, by the PR that fixed them.
 | a test that passes before any code stops the run (`red-passes`) | — | F | — | removed: refused once with the evidence, then kept as a regression guard the task's end names |
 | a runner that names no test stops the run (`runner-names-no-test`) | #145 | F | — | removed: its failing exit stands as RED, with advice |
 | pb's call of one test fails while its file names it (`check-failed`) | #142, #144 | F | #144 | removed: the file's run judges the step |
-| a RED that also changed another test of the task (`assertOwnTestOnly`) | #148 | F | #148 | advice |
-| a row already in its file (`assertRowsNew`) | — | F | — | advice |
+| a RED that also changed another test of the task (`assertOwnTestOnly`) | #148 | F | #148 | removed: the RED principle (a test exists and fails for the right reason) |
+| a row already in its file (`assertRowsNew`) | — | F | — | removed: who wrote a test and when does not matter |
 | a row spelled another way than its file (`assertNamesAsDeclared`) | #135 | F | — | advice |
 | an older test the scenarios name has no row (`assertExistingRows`) | #148 | F | — | advice |
 | a cut test still in its file, at placeholders | — | F | — | advice (taking out a cut test keeps it as its own check) |
@@ -200,7 +200,7 @@ own build each check caused, by the PR that fixed them.
 | a GREEN sent back to RED twice | #122 | F | #125 | routed: `pb tdd skip` |
 | a refactoring task's step refused past its tries | — | F | — | left as is; queued for G:publish under auto, asked at G:task-end otherwise (H4) |
 | a mend whose tries ran out | #137 | F | — | goes back to the build's finish, which hands the next way its turn |
-| a RED that changed nothing | — | F | #146 | kept as the step's own definition, and stands when the test is already written in its file |
+| a RED that changed nothing | — | F | #146, a shared suite failing rightly | removed: a test that already fails for the right reason is RED with no edit; a test still at its placeholder fails for the wrong reason |
 | a RED not failing, a GREEN not passing, failing for the wrong reason | — | F | — | kept as the step's own definition: feedback to the next try |
 | a commit on the branch that no task recorded refuses `pb publish` (`unrecordedCommits`) | — | F | 18 h at T11w's publish | removed: listed as `outsideTasks`; the full suite on HEAD, the leak scan and G:publish already cover it |
 | a review fix nothing could judge stops the stage (`step-failed`: no course-checker verdict, a checkpoint refused for no stated cause, no lint verdict, a checkpoint pb never answered) | — | F | T8a safety net, 2026-12-12 | routed: the checker is asked once more of a fresh agent; then the fix is set aside with `pb rollback --unjudged` and the group is tried again, up to the cap; its findings left as is go to G:task-end (H4) |

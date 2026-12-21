@@ -300,7 +300,7 @@ const GREEN_STUMBLES = {
 };
 const RED_STUMBLES = {
   outsideTests: "a RED may change only test files: src.mjs",
-  empty: "test t0 changed nothing at RED",
+  placeholder: "test t0 fails for the wrong reason: it is still the placeholder",
   none: "the return of the RED is missing",
   unchangedListed: "tests/a.mjs is listed but did not change",
   stray: "tests/scratch.mjs changed and no step lists it",
