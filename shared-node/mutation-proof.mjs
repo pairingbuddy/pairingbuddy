@@ -1,80 +1,77 @@
-// A new test that passes at once is fine, but pb must prove it can fail: add the test, see it pass, take away the code,
-// see it fail, put it back. One rule: the code is every code file the unit's branch changed since its merge-base with its
-// base (no tests, no declared generated outputs), each put back as it was at the merge-base (taken out if new). Just that
-// test runs; then every file is put back byte for byte, in a finally, and checked. None of three outcomes refuses: it
-// fails: proven. It still passes: behaviour that predates the branch, kept as already passed and noted at publish. pb
-// cannot run it (no branch change, no merge-base, an error): taken, with a doubt the human weighs at publish. pb runs the
-// proof itself: no agent can claim it.
-// Pure but for swapFiles and proveCanFail, which reach the tree only through the io they are given.
-import { codeFilesOf } from "./edge-behaviour.mjs";
-
-const listed = (paths) => paths.join(", ");
-
-// The code files the branch changed: changed paths less tests and generated outputs.
-export const branchCodeFiles = ({ changed = [], isGenerated = () => false }) => codeFilesOf(changed).filter((path) => !isGenerated(path));
-
-// ---------- taking the code away and putting it back ----------
+// A new test that passes at once is fine, but pb must see it fail: add the test, see it pass, make a tiny temporary change
+// to the code it tests, run the test, see it fail, put the code back. The agent that wrote the test names the change in
+// its return (mutation: { file, diff }, one small hunk of a production file, never a test file); pb applies it, runs just
+// that test, then puts the file back byte for byte in a finally and checks it. Three outcomes: it fails, proven; it still
+// passes, survived (the test does not check the code it claims to); no mutation pb can apply, missing. pb runs the proof
+// itself: no agent can claim it. Pure but for withFileAs and proveByMutation, which reach the tree only through io.
 
 export class RestoreFailed extends Error {}
 
 // A path pb may change: relative, inside the repo, outside .git.
-function assertRepoFile(path) {
+const isRepoFile = (path) => {
   const parts = String(path).split("/");
-  if (path === "" || String(path).startsWith("/") || parts.some((part) => part === ".." || part === "") || parts[0] === ".git") throw new RestoreFailed(`${path} is not a file of the repo, so pb does not touch it`);
-}
+  return path !== "" && !String(path).startsWith("/") && !parts.some((part) => part === ".." || part === "") && parts[0] !== ".git";
+};
 
 const same = (a, b) => (a === null || b === null ? a === b : Buffer.compare(a, b) === 0);
 
-// Each swap's file holds its before-state (null: taken out) while run runs, then is put back exactly as it was: its
-// bytes and mode recorded first, put back in a finally, read again, put back once more if they differ, and a file still
-// not as it was is named (RestoreFailed), never left changed silently. git stash is not used: it would touch the index
-// and every other change. io: { read(path) -> Buffer|null, mode(path), write(path, bytes, mode), remove(path) }.
-export async function swapFiles({ io, swaps, run }) {
-  for (const { path } of swaps) assertRepoFile(path);
-  const originals = swaps.map(({ path }) => ({ path, bytes: io.read(path), mode: io.mode(path) }));
-  const putBack = (files) => {
-    for (const { path, bytes, mode } of files) {
-      if (bytes === null) io.remove(path);
-      else io.write(path, bytes, mode);
-    }
-  };
-  const differing = () => originals.filter(({ path, bytes }) => !same(io.read(path), bytes));
+// One hunk of a unified diff applied to text: its old lines (context and -) found exactly once, replaced by its new lines
+// (context and +). Returns { text } or { problem }.
+export function mutatedText(text, diff) {
+  const lines = String(diff).replace(/\n+$/, "").split("\n");
+  const hunks = lines.filter((line) => line.startsWith("@@")).length;
+  if (hunks > 1) return { problem: "it has more than one hunk, and a mutation is one hunk" };
+  const body = hunks === 1 ? lines.slice(lines.findIndex((line) => line.startsWith("@@")) + 1) : lines.filter((line) => !/^(?:--- |\+\+\+ |diff |index )/.test(line));
+  const kept = body.filter((line) => !line.startsWith("\\"));
+  const side = (mark) => kept.filter((line) => line === "" || line[0] === " " || line[0] === mark).map((line) => line.slice(1)).join("\n");
+  const [before, after] = [side("-"), side("+")];
+  if (before === after) return { problem: "it changes nothing" };
+  if (before === "") return { problem: "it removes no line, so it has nothing to find in the file" };
+  const at = text.indexOf(before);
+  if (at === -1) return { problem: "the file does not hold its old lines" };
+  if (text.indexOf(before, at + 1) !== -1) return { problem: "its old lines appear more than once in the file" };
+  return { text: text.slice(0, at) + after + text.slice(at + before.length) };
+}
+
+// The file holds bytes while run runs, then is put back exactly as it was: its bytes and mode recorded first, written back
+// in a finally (twice at most) until it reads as it was, else named (RestoreFailed), never left changed silently. No git
+// stash: it would touch the index and every other change.
+// io: { read(path) -> Buffer|null, mode(path), write(path, bytes, mode) }.
+export async function withFileAs({ io, path, bytes, run }) {
+  const [original, mode] = [io.read(path), io.mode(path)];
   try {
-    for (const { path, before } of swaps) {
-      if (before === null) io.remove(path);
-      else io.write(path, before, io.mode(path));
-    }
+    io.write(path, bytes, mode);
     return await run();
   } finally {
-    putBack(originals);
-    const again = differing();
-    if (again.length > 0) {
-      putBack(again);
-      const still = differing();
-      if (still.length > 0) throw new RestoreFailed(`pb could not put back ${listed(still.map(({ path }) => path))} as ${still.length === 1 ? "it was" : "they were"} before its proof ran: the tree is changed. This is a pb bug: report it, and restore ${still.length === 1 ? "the file" : "them"} with git before anything else`);
-    }
+    for (let tries = 0; tries < 2 && !same(io.read(path), original); tries += 1) io.write(path, original, mode);
+    if (!same(io.read(path), original)) throw new RestoreFailed(`pb could not put back ${path} as it was before its proof ran: the tree is changed. This is a pb bug: report it, and restore the file with git before anything else`);
   }
 }
 
-// ---------- the proof ----------
-
 const EXCERPT = 600;
 
-// files: the branch's code files; at(path): its bytes at the merge-base, or null when it is new; base: the merge-base.
-// Returns { proven: true, record } (record: what the ledger keeps), { proven: false, predates: true } when it still passes, or
-// { proven: false, cannot } when pb could not run the proof (no change to take away, a timeout).
-export async function proveCanFail({ files, base, io, at, run }) {
-  const swaps = files.map((path) => ({ path, before: at(path) })).filter(({ path, before }) => !same(before, io.read(path)));
-  if (swaps.length === 0) return { proven: false, cannot: "this branch changed no code file since its merge-base" };
-  const ran = await swapFiles({ io, swaps, run });
-  if (ran.timedOut === true) return { proven: false, cannot: "its run without this branch's code timed out" };
-  const changed = swaps.map(({ path }) => path);
-  if (ran.exitCode !== 0) return { proven: true, record: { files: changed, base, exitCode: ran.exitCode, excerpt: String(ran.excerpt ?? "").slice(-EXCERPT) } };
-  return { proven: false, predates: true };
+// mutation: the return's { file, diff }; isProduction(path): a code file of the repo that is no test. Returns
+// { proven: true, record }, { proven: false, survived: true, file }, or { proven: false, missing: reason }.
+export async function proveByMutation({ mutation, io, run, isProduction }) {
+  const { file, diff } = mutation ?? {};
+  if (typeof file !== "string" || typeof diff !== "string" || file === "" || diff.trim() === "") return { proven: false, missing: "its return names no mutation (file and diff)" };
+  if (!isRepoFile(file) || !isProduction(file)) return { proven: false, missing: `its mutation's file ${file} is not a production file (a code file of the repo that is no test)` };
+  const now = io.read(file);
+  if (now === null) return { proven: false, missing: `its mutation's file ${file} does not exist` };
+  const mutated = mutatedText(now.toString("utf8"), diff);
+  if (mutated.problem !== undefined) return { proven: false, missing: `its mutation does not apply to ${file}: ${mutated.problem}` };
+  const ran = await withFileAs({ io, path: file, bytes: Buffer.from(mutated.text, "utf8"), run });
+  if (ran.timedOut === true) return { proven: false, missing: "its run under the mutation timed out" };
+  if (ran.exitCode !== 0) return { proven: true, record: { file, diff, exitCode: ran.exitCode, excerpt: String(ran.excerpt ?? "").slice(-EXCERPT) } };
+  return { proven: false, survived: true, file };
 }
 
-// The note pb keeps when a passing test still passes without the branch's code: it is kept, and noted once at publish.
-export const predatesText = (name) => `${name} passes at once and still passes without this branch's code: it covers behaviour that predates this branch`;
+// Sent back to RED once: the test is to check the behaviour, or the return is to name a mutation that applies.
+export const sendBackText = (name, proof) =>
+  proof.survived
+    ? `${name} passes at once and still passes with ${proof.file} changed as your mutation says: it does not check the code it claims to. Make the test check that behaviour, so it fails under a tiny change to that code, and name that change in mutation`
+    : `${name} passes at once, and pb must see it fail under a tiny change to the code it tests, but ${proof.missing}. Name one in mutation: { file, diff }, a unified diff of one small hunk of a production file (never a test file) that breaks the behaviour the test checks (flip a condition, return early, drop a field). pb applies it, runs the test, expects it to fail, then puts the file back`;
 
-// The doubt pb records when it could not run the proof: the test is taken, and the human judges it at publish.
-export const proofDoubtText = (name, reason) => `${name} passes at once; pb could not prove it fails without its code: ${reason}`;
+// The doubt pb records once the send-back is spent: the test is taken, and the human judges it at publish.
+export const proofDoubtText = (name, proof) =>
+  proof.survived ? `${name} passes at once and still passes with ${proof.file} changed by its mutation: it may not check the code it claims to` : `${name} passes at once, and pb could not see it fail: ${proof.missing}`;

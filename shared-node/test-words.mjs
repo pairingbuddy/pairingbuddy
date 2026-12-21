@@ -4,8 +4,8 @@
 
 export const ALREADY_PASSED = "needed no new code";
 // Why, in one plain line, for the pages and the report. A test that passes at once counts only once pb proved it can fail
-// (shared-node/mutation-proof.mjs), so it passes and fails without its code.
-export const ALREADY_PASSED_WHY = "it passed at once, and pb saw it fail with the code it tests taken away, so no new code was needed";
+// (shared-node/mutation-proof.mjs), so it passes and fails under a tiny change to its code.
+export const ALREADY_PASSED_WHY = "it passed at once, and pb saw it fail under a tiny change to the code it tests, so no new code was needed";
 
 const SEP = " · ";
 const detail = (covered) => (covered > 0 ? ` (${covered} ${ALREADY_PASSED})` : "");

@@ -186,7 +186,7 @@ export function resultWords(step, record, covered) {
   const exits = Array.isArray(record.exitCodes) ? record.exitCodes.filter((code) => typeof code === "number") : [];
   const codes = exits.length > 0 ? ` (exit ${exits.join(", ")})` : "";
   if (record.timedOut === true) return `timed out${codes}`;
-  if (step === "RED" && covered?.done === true) return covered.proof ? `already passed, and failed with its code taken away, so no code was needed${codes}` : `already passed before any new code, so no code was needed${codes}`;
+  if (step === "RED" && covered?.done === true) return covered.proof ? `already passed, and failed under a tiny change to its code, so no code was needed${codes}` : `already passed before any new code, so no code was needed${codes}`;
   // On a RED record, passed means the try met the step (the test failed); exit 0 on an unmet try is the test passing at once.
   if (!met && step === "RED" && exits.some((code) => code !== 0)) return `refused, the test did not fail cleanly${codes}`;
   return `${met ? words.met : words.unmet}${codes}`;
@@ -735,7 +735,7 @@ const NO_HUMAN_GUARD = "no-human";
 const guardWords = (id) => `Decide: the test ${escape(shortName(id))} passed before any code twice, so with no human to ask it was kept as a regression guard. Cut it, keep it, or say what it should check.`;
 
 // A test kept though it passed at once, before its code was written (an earlier test's code covered it): it never failed
-// first. One pb proved can fail (shared-node/mutation-proof.mjs: it failed without the branch's code) needs no check by
+// first. One pb proved can fail (shared-node/mutation-proof.mjs: it failed under a tiny change to its code) needs no check by
 // hand, so only a record from before the proof, or one existing tests stand for, is listed.
 function coveredEntries({ task }) {
   const perTest = taskLedgerOf(task).tests.perTest;
@@ -748,7 +748,7 @@ function coveredEntries({ task }) {
 const EXISTING_GUARD = "existing";
 const existingWords = (id, { existing = [], reason = "", proofs }) => {
   const names = existing.map(({ test_function: name, test_file: file }) => `${name} in ${file}`).join(", ");
-  const proven = Array.isArray(proofs) && proofs.length > 0 && proofs.every(({ proof }) => proof !== undefined) ? ", and each fails without the branch's code" : "";
+  const proven = Array.isArray(proofs) && proofs.length > 0 && proofs.every(({ proof }) => proof !== undefined) ? ", and each fails under a tiny change to its code" : "";
   return `Look over: nothing was written for the test ${escape(shortName(id))}, because existing tests already cover it (${escape(names)}): ${escape(reason)}. pb ran them and they pass${proven}.`;
 };
 
@@ -756,7 +756,6 @@ function coveredWords(id, covered) {
   if (covered.guard === NO_HUMAN_GUARD) return guardWords(id);
   if (covered.guard === EXISTING_GUARD) return existingWords(id, covered);
   if (typeof covered.doubt === "string") return `Check by hand: ${escape(covered.doubt)}.`;
-  if (typeof covered.predates === "string") return `Look over: ${escape(covered.predates)}.`;
   return `Check by hand: the test ${escape(shortName(id))} passed before any new code was written, so it never failed first.`;
 }
 

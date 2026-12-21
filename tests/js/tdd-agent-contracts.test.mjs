@@ -17,7 +17,7 @@ const COVERAGE_FIELDS = ["status", "scenarios_covered", "scenarios_total", "test
 const AGENTS = [
   { name: "enumerate-scenarios-and-test-cases", paths: ["test_config", "human_guidance"], fields: ["pb_key", "ambiguity", "notes", "scenarios"], optional: ["final_checks", "family", "family_none_reason"], legacy: ".pairingbuddy/scenarios.json", legacySchema: "scenarios.schema.json" },
   { name: "create-test-placeholders", paths: ["scenarios", "test_config", "human_guidance", "tests", "coverage_report"], fields: [...FILE_FIELDS, "tests"], optional: ["pb_call"], legacy: ".pairingbuddy/tests.json", legacySchema: "tests.schema.json" },
-  { name: "implement-tests", paths: ["tests", "scenarios", "test_config", "human_guidance"], fields: FILE_FIELDS, optional: ["already_covered", "pb_call"], legacy: ".pairingbuddy/test-state.json", legacySchema: "test-state.schema.json" },
+  { name: "implement-tests", paths: ["tests", "scenarios", "test_config", "human_guidance"], fields: FILE_FIELDS, optional: ["already_covered", "mutation", "pb_call"], legacy: ".pairingbuddy/test-state.json", legacySchema: "test-state.schema.json" },
   { name: "implement-code", paths: ["tests", "test_config", "human_guidance"], fields: FILE_FIELDS, optional: ["new_behaviour", "pb_call"], legacy: ".pairingbuddy/code-state.json", legacySchema: "code-state.schema.json" },
   { name: "identify-test-issues", paths: ["tests", "test_config", "human_guidance"], fields: ISSUE_FIELDS, legacy: ".pairingbuddy/test-issues.json", legacySchema: "issues.schema.json" },
   { name: "identify-code-issues", paths: ["code", "test_config", "human_guidance"], fields: ISSUE_FIELDS, legacy: ".pairingbuddy/code-issues.json", legacySchema: "issues.schema.json" },
@@ -280,4 +280,13 @@ test("implement-tests: with nothing to write, it names the existing tests that c
   assert.match(text, /already_covered/);
   assert.match(text, /never return nothing/i);
   assert.match(text, /take the placeholder out/i);
+});
+
+test("implement-tests: a test that passes at once names a tiny mutation of the production code it tests", () => {
+  const text = textOf({ name: "implement-tests" });
+  const { mutation } = JSON.parse(read("contracts/schemas/implement-tests-result.schema.json")).properties;
+
+  assert.match(text, /`mutation`/);
+  assert.match(text, /never a test file/i);
+  assert.deepEqual([...mutation.required].sort(), ["diff", "file"]);
 });

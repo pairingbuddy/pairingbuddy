@@ -16,7 +16,7 @@ const fix = { stage: "code-safety-net", attempt: 1, key: "code-safety-net.fix.g1
 const gap = (id, text, more = {}) => ({ id, text, from: fix, ...more });
 const row = (id, caseId) => ({ test_id: id, test_case_id: caseId, scenario_id: caseId, runner_id: "node", test_file: "tests/a.test.mjs", test_function: id });
 const closed = { red: { done: true }, green: { done: true } };
-// What pb records when it took the code away and the test failed (shared-node/mutation-proof.mjs).
+// What pb records when the test failed under a tiny change to its code (shared-node/mutation-proof.mjs).
 const PROOF = { files: ["src/a.mjs"], ref: "b".repeat(40), what: "before the task", mutation: "before", exitCode: 1, excerpt: "1 failed" };
 
 test("an edge gap is built by a test written for it that the cycle closed: RED, then GREEN, or a pass at once", () => {
@@ -36,7 +36,7 @@ test("an edge gap is built by a test written for it that the cycle closed: RED, 
 // behaviour), pb status listed it as already passed, and pb task end refused the task as tests-not-built on edge-2.
 // Live (2026-12-18): the gaps' behaviours already had tests in the repo. Any test pb proved fails without the branch's
 // code builds a gap, new or existing; a grep of the source never does.
-test("a gap is built by any test pb proved fails without the branch's code, a new one or existing ones; a grep of the source never", () => {
+test("a gap is built by any test pb proved can fail, a new one or existing ones; a grep of the source never", () => {
   const existing = (proofs) => ({ covered: { done: true, guard: "existing", existing: [{ test_file: "a", test_function: "b" }], proofs } });
   const tests = {
     edgeGaps: [gap("edge-1", "the scan flags a planted reference"), gap("edge-2", "the footer"), gap("edge-3", "the header"), gap("edge-4", "the title")],

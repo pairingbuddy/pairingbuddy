@@ -99,13 +99,13 @@ test("a test no listed case names still shows, under other tests; with no scenar
   assert.deepEqual(bare.groups.map((group) => [group.description, group.rows.map((r) => [r.id, r.state])]), [["Tests", [["a", "done"], ["b", "proposed"]]]]);
 });
 
-// "already passed" means pb saw the test fail with its code taken away (shared-node/mutation-proof.mjs); a record from
+// "already passed" means pb saw the test fail under a tiny change to its code (shared-node/mutation-proof.mjs); a record from
 // before that proof says only that it passed.
-test("an already passed test says pb saw it fail without its code only when pb proved it", () => {
+test("an already passed test says pb saw it fail under a tiny change to its code only when pb proved it", () => {
   const proof = { files: ["src/a.mjs"], ref: "b".repeat(40), what: "before the task", mutation: "before", exitCode: 1, excerpt: "1 failed" };
   const whyOf = (covered) => taskTests({ tests: { perTest: { a: { covered } } }, order: ["a"] }).groups[0].rows[0].why;
 
-  assert.match(whyOf({ done: true, proof }), /pb saw it fail with the code it tests taken away/);
+  assert.match(whyOf({ done: true, proof }), /pb saw it fail under a tiny change to the code it tests/);
   assert.equal(whyOf({ done: true }), "it passed before any new code, so no new code was needed");
 });
 
