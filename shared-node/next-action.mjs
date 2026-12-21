@@ -26,10 +26,9 @@ import { readPause } from "./pause.mjs";
 import { driftOver } from "./build-drift.mjs";
 import { readDriftMarker } from "./session-build.mjs";
 import { futileRerun } from "./futile-rerun.mjs";
-import { readStageInputs } from "./stage-inputs.mjs";
+import { readStageInputs, stageTask } from "./stage-inputs.mjs";
 import { answeredLine } from "./glance.mjs";
 import { handedFailing } from "./existing-tests.mjs";
-import { withoutFailing } from "./handoffs.mjs";
 import { homesOf } from "./plan-store.mjs";
 
 const STAGE_SILENT_MINUTES = Math.round(STAGE_SILENT_MS / 60_000);
@@ -96,14 +95,14 @@ const isRunning = (ledger, root) => isStageActive(ledger) && ledger.stop === nul
 const TYPED_STAGES = new Set(["code-scenarios"]);
 
 // The full args, because the gate denies a start without them. A run that stored no task has none to give. The task goes
-// without the failing tests it carries, and a stage that reads them first gets them apart, as pb works them out now.
+// as every stage reads it (stageTask), and a stage that reads the failing tests first gets them apart, as pb works them out now.
 function startAction({ stage, attempt }, pluginRoot, ledger, root) {
   const start = (args) => `Start the workflow pairingbuddy:${stage} by name with the args ${JSON.stringify(args)}.`;
   const failing = TYPED_STAGES.has(stage) ? handedFailing(root, ledger) : [];
   const homes = homesOf(root); // a linked worktree with no config of its own: the main checkout's files, for the agents
   const typed = { ...(Object.keys(homes).length === 0 ? {} : { homes }), ...(TYPED_STAGES.has(stage) && typeof ledger.taskType === "string" && ledger.taskType !== "" ? { taskType: ledger.taskType } : {}), ...(failing.length === 0 ? {} : { failing }) };
   if (ledger.task === "") return `${start({ attempt, pluginRoot, ...typed })} This run stored no task, so add the human's task as args.task, an object with a description.`;
-  return start({ attempt, pluginRoot, task: { description: withoutFailing(ledger.task) }, ...typed });
+  return start({ attempt, pluginRoot, task: { description: stageTask(root, ledger.task) }, ...typed });
 }
 
 function activeAction(ledger, root, pluginRoot) {

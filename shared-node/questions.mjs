@@ -115,6 +115,12 @@ export function markLikelySettled(unit, task) {
 
 export const SETTLED_ANSWER = "Settled: the task that raised it ended with its full suite passing.";
 
+// An answer the human gave: pb's own answers and the human's close of probably-settled questions decide nothing.
+export const isHumanAnswer = (q) => isAnswered(q) && q.answeredBy !== "pb" && q.answer !== SETTLED_ANSWER;
+
+// The human's answers to the questions a task raised, oldest first: they change that task (shared-node/stage-inputs.mjs).
+export const humanAnswers = (unit, task) => listed(unit).filter((q) => isHumanAnswer(q) && q.task === taskTitle(task));
+
 // The open questions marked probably settled, each with its number as /pb-questions shows it.
 export const likelySettledQuestions = (unit) => listed(unit).map((q, i) => ({ ...q, n: i + 1 })).filter((q) => !isAnswered(q) && q.likelySettled === true);
 

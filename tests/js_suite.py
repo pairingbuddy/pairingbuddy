@@ -76,6 +76,7 @@ JS_TEST_FILES = [
     "tests/js/ask-evidence.test.mjs",
     "tests/js/parked-asks-cli.test.mjs",
     "tests/js/futile-rerun.test.mjs",
+    "tests/js/human-answer-overrides-task.test.mjs",
     "tests/js/check-red.test.mjs",
     "tests/js/futile-rerun-cli.test.mjs",
     "tests/js/worktree-ready.test.mjs",
