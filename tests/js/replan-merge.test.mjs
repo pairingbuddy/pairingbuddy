@@ -295,5 +295,19 @@ test("edge-17-line-text-keys-pair-retitled-tasks-when-counts-match", async () =>
 });
 
 test("edge-18-line-keys-primary-ordinal-fallback-for-unmatched", async () => {
-  assert.fail("not implemented: edge-18 line-based keying as the primary match, private ordinal fallback for unmatched checked unnumbered tasks");
+  const { mergeReplan } = await import("../../shared-node/replan.mjs");
+  const docs = ["- [x] Write the docs", "  Files: b.mjs"].join("\n");
+  const setup = ["- [x] Set up the repo", "  Files: a.mjs"].join("\n");
+  const ship = ["- [x] Ship it", "  Files: c.mjs"].join("\n");
+  const plan = ["# Plan", "", docs, "", setup, "", ship, "", "- [ ] **Task 9: Old open work**", "  Files: o.mjs", ""].join("\n");
+  // The unmatched task moves from first to last in the re-plan: its ordinal among the unmatched ones stays 1, whatever the matched ones around it.
+  const replanned = ["# Plan", "", setup, "", ship, "", "- [x] Write the documentation, retitled", "  Files: z.mjs", "", "- [ ] **Task 9: New open work**", "  Files: o.mjs", ""].join("\n");
+
+  const merged = mergeReplan(plan, replanned);
+
+  assert.ok(merged.plan.includes(docs), "the unmatched retitled task is back as its original, paired by its ordinal among the unmatched tasks only");
+  assert.ok(!merged.plan.includes("retitled") && !merged.plan.includes("z.mjs"), "the edit to the unmatched task is discarded");
+  assert.equal(merged.plan.split("Write the docs").length - 1, 1, "the original is present once, not re-inserted as a dropped task");
+  assert.ok(merged.plan.indexOf(setup) < merged.plan.indexOf(ship), "the tasks matched by their line text keep the order the re-plan gave them");
+  assert.equal(merged.notes.length, 1, "one note, for the unmatched task only: the tasks matched by line text are not edits");
 });
