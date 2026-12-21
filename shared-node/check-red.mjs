@@ -5,6 +5,7 @@
 // the same way, and asked "the build left a test failing". Pure, so the CLI, the mod and the tests share one rule.
 import { runKey } from "./baseline.mjs";
 import { failureSignature } from "./failure-signature.mjs";
+import { pbCommand } from "./verbs.mjs";
 
 // How much of a check's error a question shows: enough to say what failed. The whole output is in the report.
 export const CHECK_EXCERPT_MAX = 300;
@@ -92,4 +93,11 @@ export function withGreenChecks(greenAt, runs, head, { whole }) {
     next[runKey(run)] = head;
   }
   return next;
+}
+
+// A red lint, format or type check with no fix_commands to run first: the build is told to propose them, so the next red
+// one is pb's to fix mechanically. "" when there is nothing to propose.
+export function fixProposal(runs, config) {
+  if (config?.fix_commands !== undefined || !(Array.isArray(runs) ? runs : []).some((run) => run.runner === "lint" && failed(run))) return "";
+  return `\ntest-config.json has no fix_commands. If a red check has a command that fixes it (a formatter in write mode, lint --fix), propose it: ${pbCommand("config propose")} test-config.json fix_commands '["<command>"]' --reason 'fix the mechanical checks before the full suite'`;
 }

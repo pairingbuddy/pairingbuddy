@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { CHECK_EXCERPT_MAX, checkExcerpt, checkRedText, mendChoice, redCause, redChecks, redSignature, sameRedStart, withGreenChecks } from "../../shared-node/check-red.mjs";
+import { CHECK_EXCERPT_MAX, checkExcerpt, checkRedText, fixProposal, mendChoice, redCause, redChecks, redSignature, sameRedStart, withGreenChecks } from "../../shared-node/check-red.mjs";
 import { futileRerun } from "../../shared-node/futile-rerun.mjs";
 import { CHECK_RED } from "../../shared-node/stop-codes.mjs";
 
@@ -142,4 +142,13 @@ test("a passing run records the HEAD it passed at; a step's narrow run moves onl
 
   assert.deepEqual(withGreenChecks({}, [greenTestRun, typecheckRun()], "h1", { whole: true }), { js: "h1" });
   assert.deepEqual(withGreenChecks({ js: "h0", "lint npm run typecheck": "h0" }, [narrowTest, passingCheck, changedFilesLint], "h2", { whole: false }), { js: "h0", "lint npm run typecheck": "h2" });
+});
+
+test("a red lint with no fix_commands tells the build to propose them; with them, or a red test, it says nothing", () => {
+  const lint = { runner: "lint", argv: ["eslint", "."], exitCode: 1, timedOut: false };
+  const tests = { runner: "node", argv: [], exitCode: 1, timedOut: false };
+
+  assert.match(fixProposal([lint], {}), /config propose test-config\.json fix_commands/);
+  assert.equal(fixProposal([lint], { fix_commands: ["eslint --fix ."] }), "");
+  assert.equal(fixProposal([tests], {}), "");
 });
