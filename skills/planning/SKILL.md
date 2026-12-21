@@ -102,6 +102,8 @@ if plan_id:
         sequenced_plan_text = _read_plan_md(plan_config.output_path)  # sequence-tasks outputs plan_config and writes the plan to its output_path
         merged = mergeReplan(plan_md, sequenced_plan_text)
         _write_file(plan_config.output_path, merged.plan)
+        _open_plan_run(plan_id)
+        _ask_gate("G:plan-done")  # the re-plan ends with the same final human round
         _stop("Plan updated at: " + plan_config.output_path)
     # else: fall through to fresh plan
 
