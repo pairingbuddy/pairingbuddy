@@ -1229,8 +1229,10 @@ const taskKey = numberedKey;
 // A key for every block: its task number, else its task line; a repeated key gets an occurrence suffix.
 function keyedBlocks(blocks) {
   const counts = new Map();
+  let ordinal = 0;
   return blocks.map((block) => {
-    const base = numberedKey(block) ?? block.lines[0];
+    const unnumberedChecked = numberedKey(block) === undefined && block.checked;
+    const base = numberedKey(block) ?? (unnumberedChecked ? `unnumbered checked ${++ordinal}` : block.lines[0]);
     const n = (counts.get(base) ?? 0) + 1;
     counts.set(base, n);
     return { key: n === 1 ? base : `${base}#${n}`, block };
