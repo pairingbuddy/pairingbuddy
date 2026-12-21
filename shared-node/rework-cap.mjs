@@ -5,7 +5,7 @@
 // rework: its findings are open notes on the unit, one line each, and G:publish lists them for the human, who can still
 // ask for another rework there. Pure, with no imports but pure modules, so the mod can load it.
 import { reworkIsLast, reworkMayOpen } from "./auto-route.mjs";
-import { SETTLED_ANSWER, taskTitle } from "./questions.mjs";
+import { isHumanAnswer, taskTitle } from "./questions.mjs";
 
 const TASK_END = "G:task-end";
 
@@ -18,9 +18,9 @@ const leftReview = (unit, title) => {
 };
 
 // The human answered a question after `since` (an ISO time): the next task may be what they asked for. pb's own answers
-// and the human's close of probably-settled questions ask for nothing. With no time, nothing counts.
+// ask for nothing (isHumanAnswer). With no time, nothing counts.
 const humanSpokeSince = (unit, since) =>
-  typeof since === "string" && listed(unit.questions).some((q) => typeof q.answer === "string" && q.answeredBy !== "pb" && q.answer !== SETTLED_ANSWER && typeof q.answeredAt === "string" && q.answeredAt > since);
+  typeof since === "string" && listed(unit.questions).some((q) => isHumanAnswer(q) && typeof q.answeredAt === "string" && q.answeredAt > since);
 
 // Whether the task opening now is born of a review. A plan's task is only when it is the rework pb settled from its own
 // answer (the human's answer is theirs to ask). A task with no plan (the session wrote it) is when the unit's last task

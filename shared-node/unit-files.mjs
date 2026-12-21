@@ -242,6 +242,15 @@ export function answerQuestionInUnit(root, n, text, at = new Date().toISOString(
   return { question, open: openQuestions(unit).count };
 }
 
+// Words the human typed where pb listed no question (a stop, a gate's choice) kept as an answered question of the task
+// that asked, so they change that task as any answer does (shared-node/stage-inputs.mjs stageTask). No unit, no record.
+export function addAnsweredInUnit(root, question) {
+  const path = join(root, ".pairingbuddy", "run", "unit.json");
+  if (!existsSync(path)) return;
+  const unit = JSON.parse(readFileSync(path, "utf8"));
+  writeJson(path, { ...unit, questions: [...(unit.questions ?? []), question] });
+}
+
 // The session settled the human's answer to question n at a task boundary. An answer that asks pb to act (answerAct) is
 // carried out whatever verb is given: "run" queues its checks, which pb runs before pr-draft (pb final-check run);
 // "rework" adds a task that changes the work already done: in the plan before the unit's next task, or with no plan as the
