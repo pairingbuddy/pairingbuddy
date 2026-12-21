@@ -84,4 +84,7 @@ export const pbCommand = (words) => `node ${shellWord(CLI_PATH)} ${words}`;
 
 export const humanCommand = (root, verb) => typedCommand(root, `human ${verb}`);
 
+// The line the human types once they did plan task title themselves: it ticks the task's box, so no one edits the plan.
+export const taskDoneCommand = (root, plan, title) => humanCommand(root, `task done ${shellWord(/^Task\s+(\d+[a-z]?)\b/i.exec(title)?.[1] ?? title)} --plan ${shellWord(plan)}`);
+
 export const shaMismatchRemedy = (message, root) => `${message}. Check the edit, then type ${humanCommand(root, "accept")}`;

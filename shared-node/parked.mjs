@@ -18,8 +18,8 @@ import { baseCause, buildCause, failureCause, retryLater, retryOnNewBase, retryO
 import { parsePlan } from "./plan.mjs";
 import { HUMAN_WAIT_FILE } from "./human-wait.mjs";
 import { pbBuild } from "./pb-build.mjs";
-import { TICK_ANSWER, humanTaskStanding, parkedAnswers, parkedRoute, parkedWait, publishStanding, replyWord } from "./parked-view.mjs";
-import { humanCommand } from "./verbs.mjs";
+import { firstPendingTask, humanTaskStanding, parkedAnswers, parkedRoute, parkedWait, publishStanding, replyWord } from "./parked-view.mjs";
+import { humanCommand, taskDoneCommand } from "./verbs.mjs";
 import { staysInRun } from "./parked-paths.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 
@@ -52,7 +52,7 @@ export function parkedContext(root, entry) {
     planText = null;
   }
   const own = typeof entry.id === "string";
-  return { build: pbBuild(), baseMove: baseMoveOf(root, entry), refusal: own ? jsonOr(parkedRefusalPath(root, entry.id), null) : null, planText, unit: own ? jsonOr(parkedUnitPath(root, entry.id), null) : null, parked: parkedUnitNames(root) };
+  return { build: pbBuild(), baseMove: baseMoveOf(root, entry), refusal: own ? jsonOr(parkedRefusalPath(root, entry.id), null) : null, plan, planText, unit: own ? jsonOr(parkedUnitPath(root, entry.id), null) : null, parked: parkedUnitNames(root) };
 }
 
 // What stays in the root's run/ when a unit is parked: the repo's own files and the session's, not the unit's. The same rule
@@ -313,8 +313,8 @@ function parkedMoveState(root, entry, ledger, rebuilt) {
   return { entry, ledger, answered: answered === undefined ? undefined : { answer: answered.answer, gate: answered.name }, refusal: jsonOr(parkedRefusalPath(root, entry.id), null), crashed, rebuilt, conflictsLeft, typePinned };
 }
 
-// The lines the human types to answer a parked unit, each whole as it stands: none while it waits on nobody, none for a
-// [HUMAN] task (they do it and tick its box), and none for a rework, whose words are theirs (/pb-questions takes them).
+// The lines the human types to answer a parked unit, each whole as it stands: none while it waits on nobody, a [HUMAN]
+// task's pb human task done once they did it, and none for a rework, whose words are theirs (/pb-questions takes them).
 // Only the answers the ask offers are lines: one that would replay the same failure (go-on on a stop a rerun repeats) is
 // none, and what the human types in their own words goes through /pb-questions.
 export function parkedAnswerLines(root, entry) {
@@ -322,8 +322,12 @@ export function parkedAnswerLines(root, entry) {
   const context = parkedContext(root, entry);
   const wait = parkedWait(entry, ledger, context);
   if (wait === null) return [];
+  if (entry.kind === "human-task") {
+    const task = context.planText === null ? undefined : firstPendingTask(parsePlan(context.planText).units, entry.unit);
+    return task?.human === true ? [taskDoneCommand(root, context.plan, task.title)] : [];
+  }
   const shown = new Set(wait.options.map((option) => replyWord(wait, option)));
-  return parkedAnswers(entry, ledger, context).filter((answer) => answer !== TICK_ANSWER && answer !== "rework" && (entry.kind !== "decision" || shown.has(answer))).map((answer) => humanCommand(root, `parked ${entry.id} ${answer}`));
+  return parkedAnswers(entry, ledger, context).filter((answer) => answer !== "rework" && (entry.kind !== "decision" || shown.has(answer))).map((answer) => humanCommand(root, `parked ${entry.id} ${answer}`));
 }
 
 // The lines that answer the parked units with these ids, for the session to pass on: each unit's name, then its lines one

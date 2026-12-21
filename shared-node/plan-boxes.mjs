@@ -2,10 +2,10 @@
 // title (D12), and the text around a box is the human's, so only its mark changes. Node built-ins only.
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { isOutside } from "./checkpoint.mjs";
-import { planHomeOf } from "./plan-store.mjs";
+import { mainCheckoutOf, planHomeOf } from "./plan-store.mjs";
 import { boxesTitled, boxesUnder, boxLabel, checkboxes, HEADING, headingName, isPrHeading, PR_LINE, unitHeadingIndex } from "./plan-text.mjs";
 
 export { boxesTitled, boxesUnder, boxLabel, checkboxes, HEADING, headingName, isPrHeading, PR_LINE };
@@ -36,16 +36,29 @@ export function writePrLine(root, plan, unit, line) {
   return true;
 }
 
-// Where the plan at path (relative to a checkout) is: the checkout that holds it (root's own copy, else the main checkout's,
-// plan-store.mjs planHomeOf) and its real path there. Refuses (PlanRefused) when it is outside that checkout, unreadable,
-// or a symlink that lands outside.
+const realOrNull = (path) => (path === null ? null : existsSync(path) ? realpathSync(path) : null);
+const checkoutTopOf = (dir) => (existsSync(join(dir, ".git")) ? dir : dir === dirname(dir) ? null : checkoutTopOf(dirname(dir)));
+
+// The plan path as a path relative to a checkout. An absolute one inside any checkout of this repo (one main checkout, so
+// one git common dir) is taken from that checkout's top, so the main checkout's path and a linked worktree's are one.
+function planRef(realRoot, path) {
+  if (!isAbsolute(path)) return path;
+  const top = checkoutTopOf(dirname(path));
+  const main = top === null ? null : realOrNull(mainCheckoutOf(top));
+  return main !== null && main === realOrNull(mainCheckoutOf(realRoot)) ? relative(top, path) : path;
+}
+
+// Where the plan at path (absolute, or relative to a checkout) is: the checkout that holds it (root's own copy, else the
+// main checkout's, plan-store.mjs planHomeOf) and its real path there. Refuses (PlanRefused) when it is outside this repo's
+// checkouts, unreadable, or a symlink that lands outside.
 export function planLocation(root, path) {
   const realRoot = realpathSync(root);
-  if (isOutside(relative(realRoot, resolve(realRoot, path)))) throw new PlanRefused(`the plan ${path} is outside the repo`);
-  const home = realpathSync(planHomeOf(realRoot, path));
+  const ref = planRef(realRoot, path);
+  if (isOutside(relative(realRoot, resolve(realRoot, ref)))) throw new PlanRefused(`the plan ${path} is outside the repo`);
+  const home = realpathSync(planHomeOf(realRoot, ref));
   let real;
   try {
-    real = realpathSync(resolve(home, path));
+    real = realpathSync(resolve(home, ref));
   } catch (e) {
     throw new PlanRefused(`the plan ${path} cannot be read: ${e.code}`);
   }
@@ -91,12 +104,17 @@ export const withHandDone = (text, plan) => withBoxLine(text, plan, HAND_DONE_LI
 // The human's record that the task is held or dropped: the box stays unticked, with the reason under it.
 export const withSkipped = (text, plan, reason) => withBoxLine(text, plan, `${SKIPPED_LINE} ${reason}`, { tick: false });
 
+// The text with the task's box ticked, and nothing else changed. Pure; refuses (PlanRefused) as withBoxLine does.
+export function withTicked(text, plan) {
+  const { markAt } = boxOf(text, plan);
+  return `${text.slice(0, markAt)}${TICKED_MARK}${text.slice(markAt + 1)}`;
+}
+
 // True when this call ticked the box. A box already ticked stays, so a repeat after a crash goes on to end the task.
 export function tickPlanBox(root, plan) {
   const file = planFile(root, plan.path);
   const text = readFileSync(file, "utf8");
-  const box = boxOf(text, plan);
-  if (box.ticked) return false;
-  replaceFile(file, `${text.slice(0, box.markAt)}${TICKED_MARK}${text.slice(box.markAt + 1)}`);
+  if (boxOf(text, plan).ticked) return false;
+  replaceFile(file, withTicked(text, plan));
   return true;
 }

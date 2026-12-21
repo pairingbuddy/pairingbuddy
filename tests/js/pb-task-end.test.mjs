@@ -670,7 +670,7 @@ describe("the plan checkbox", IN_PARALLEL, () => {
 
     assertRefused(result, /Task 4: \[HUMAN\] Sign it/);
     assert.match(result.stderr, /human task/);
-    assert.match(result.stderr, /only a person ticks/);
+    assert.match(result.stderr, /only a person does it, then types .* human task done 4 --plan/);
     assert.equal(planOf(repo), humanPlan);
     assertRunKept(repo);
     assert.equal(readFileSync(unitPath, "utf8"), unitText);
