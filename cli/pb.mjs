@@ -33,7 +33,7 @@ import { doctorWarnings } from "../shared-node/git-doctor.mjs";
 import { isChangelogPath, keepBothChangelog } from "../shared-node/changelog-merge.mjs";
 import { GENERATOR_TIMEOUT_MS, GeneratedRefused, REBUILD_SUBJECT, declaredGenerators, generatorFailedSuite, generatorsOf, isGeneratedOf, mendSweep, mergeSplit, rebuildDue } from "../shared-node/generated-files.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
-import { PlanRefused, boxesUnder, checkboxes, planFile, planLocation, replaceFile, tickPlanBox, withHandDone, withSkipped, writePrLine } from "../shared-node/plan-boxes.mjs";
+import { PlanRefused, boxesUnder, checkboxes, planFile, planLocation, replaceFile, tickPlanBox, withHandDone, withSkipped, withTicked, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { humanTasksLeft, insertTaskInUnit, replaceTask } from "../shared-node/plan-text.mjs";
 import { choosePlan, createPlan, listPlans, planDirOf, planFileOf } from "../shared-node/plan-store.mjs";
 import { sliceProblems } from "../shared-node/slice-check.mjs";
@@ -119,7 +119,7 @@ import { pbTypeLine, statedOf, statedType } from "../shared-node/stated-type.mjs
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
 import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, MEND_TYPES, isConflictMendTitle, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, mendCount, mendTask, runForBase, baselineBehindMerge, suiteMendsDone } from "../shared-node/unit-end.mjs";
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
-import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
+import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, taskDoneCommand, typedCommand } from "../shared-node/verbs.mjs";
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
 import { baseStep, baseStepWords, isBranchWork, planBaseOf, withBasePr } from "../shared-node/plan-base.mjs";
 import { checkRedText, mendChoice, redCause, redChecks, redSignature, sameRedStart, withGreenChecks } from "../shared-node/check-red.mjs";
@@ -1392,7 +1392,7 @@ function acceptedConfig(root, path) {
 // anything. A plan git does not track has no copy in a linked worktree: pb reads the main checkout's (planLocation).
 function checkedPlanLocation(root, plan) {
   const { home, file } = planLocation(root, plan);
-  if (tryGit(home, ["ls-files", "--error-unmatch", "--", plan]) !== null) {
+  if (tryGit(home, ["ls-files", "--error-unmatch", "--", relative(home, file)]) !== null) {
     throw new PlanRefused(`the plan ${plan} is tracked by git, and pb writes into it as the work goes (a task's tick, a unit's PR: line) where no commit of the pull request can carry it, so nothing was written. Keep the plan out of git, as docs/plans/ is: add ${plan} to .gitignore and run git rm --cached ${plan} (the file stays), commit that, then run the command again`);
   }
   return { home, file };
@@ -1837,9 +1837,9 @@ function humanTask(args) {
     replaceFile(realPlan, withSkipped(text, { path: plan, title: task.title }, reason));
     return { ...said, skipped: "recorded", reason, next: "Tell the session to go on: pb plan next passes over this task. To take it back, delete the line under its box" };
   }
-  if (task.human) throw new Refusal(`"${task.title}" is a [HUMAN] task: it needs no record, so just tick its box. Nothing was written`);
-  if (task.handDone) return { ...said, done: "already recorded" };
-  replaceFile(realPlan, withHandDone(text, { path: plan, title: task.title }));
+  // A [HUMAN] task is the human's by its title: their command ticks its box, with no record line under it.
+  if (task.handDone || (task.human && task.checked)) return { ...said, done: "already recorded" };
+  replaceFile(realPlan, (task.human ? withTicked : withHandDone)(text, { path: plan, title: task.title }));
   return { ...said, done: "recorded", next: "Tell the session to go on: pb plan next counts this task as done" };
 }
 
@@ -5103,15 +5103,15 @@ function branchWorkNote(root, plan, title) {
 
 function planStopMessage(root, plan, { reason, unit, tasks, title, body, humanLeft }) {
   const acceptCommand = humanCommand(root, `accept --legacy ${shellWord(unit)} --plan ${shellWord(plan)}`);
-  if (reason === "human") return `unit "${unit}"'s next task "${title}" is a human task: only a person does it and ticks its box. Nothing was written. Its steps:\n${body}${isBranchWork(title, body) ? branchWorkNote(root, plan, title) : ""}`;
+  if (reason === "human") return `unit "${unit}"'s next task "${title}" is a human task: only a person does it, then types ${taskDoneCommand(root, plan, title)} to tick its box. Nothing was written. Its steps:\n${body}${isBranchWork(title, body) ? branchWorkNote(root, plan, title) : ""}`;
   if (reason === "legacy") return `unit "${unit}" is fully checked with no PR: line. Nothing was written: ask the human to type ${acceptCommand}`;
   if (reason === "hand-ticked") {
-    const doneCommands = tasks.map((title) => humanCommand(root, `task done ${shellWord(TASK_NUMBER.exec(title)?.[1] ?? title)} --plan ${shellWord(plan)}`)).join(", then ");
+    const doneCommands = tasks.map((title) => taskDoneCommand(root, plan, title)).join(", then ");
     const ticked = `unit "${unit}" has ticked tasks with no task record: ${tasks.join(", ")}. A box ticked by hand earns nothing. Nothing was written. If the human did the work by hand, or a run did it without the plan, the human records it by typing ${doneCommands}`;
     // A spike that closed its unit early left these ticks: pb kept its runs, so the human can rebuild the unit from them.
     const message = reopenable(root, plan, tasks) ? `${ticked}. A spike pb ran closed this unit before its other tasks, and its runs are kept: the human types ${humanCommand(root, `reopen --plan ${shellWord(plan)}`)}` : ticked;
     if (humanLeft === undefined) return message;
-    return `${message}. The only unticked tasks are human tasks (${humanLeft.join(", ")}): either do them and tick their boxes, then type ${acceptCommand}; or untick ${tasks.join(", ")} so they run again`;
+    return `${message}. The only unticked tasks are human tasks (${humanLeft.join(", ")}): either do them and type ${humanLeft.map((title) => taskDoneCommand(root, plan, title)).join(", then ")}, then ${acceptCommand}; or untick ${tasks.join(", ")} so they run again`;
   }
   return `unit "${unit}" is done but not published. Nothing was written: publish it with ${pbCommand("run open --kind publish")}`;
 }
@@ -5592,7 +5592,7 @@ function taskEnd(args) {
   const ledger = readLedger(path);
   if (isPublishRun(ledger)) throw new Refusal(`this is a publish run, which has no task to end. Nothing was touched: run ${pbCommand("publish")} once G:publish is approved`);
   if (isRefreshRun(ledger)) throw new Refusal(`a refresh run has no task to end. Nothing was touched: run ${pbCommand("pr refresh")} once G:publish is approved`);
-  if (ledger.plan?.title && isHumanTitle(ledger.plan.title)) throw new Refusal(`the task "${ledger.plan.title}" is a human task: only a person ticks its box, so the task cannot end. Nothing was touched`);
+  if (ledger.plan?.title && isHumanTitle(ledger.plan.title)) throw new Refusal(`the task "${ledger.plan.title}" is a human task: only a person does it, then types ${taskDoneCommand(root, ledger.plan.path, ledger.plan.title)}, so the task cannot end. Nothing was touched`);
   if (typeof ledger.plan?.path === "string" && ledger.plan.path !== "") checkedPlanFile(root, ledger.plan.path);
   assertTaskFinished(ledger);
   assertReviewSettled(root, path, ledger);
@@ -7291,7 +7291,7 @@ function routeOf(root, entry) {
 // What answers a parked unit, for a refusal: the lines to type, or what else the human does.
 function answerHow(root, entry) {
   const lines = parkedAnswerLines(root, entry);
-  if (entry.kind === "human-task") return "It waits on a human task: do it and tick its box in the plan.";
+  if (entry.kind === "human-task") return `It waits on a human task: do it, then type ${lines.join("") || "its pb human task done line"}.`;
   if (lines.length === 0) return `It waits on nobody: ${humanCommand(root, "parked list")} shows what each parked unit waits on.`;
   return `Answer it by typing ${lines.join(", or ")}${entry.kind === "publish" ? ", or from /pb-questions type what should change" : ""}.`;
 }

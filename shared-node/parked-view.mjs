@@ -19,8 +19,8 @@ export const CHOICE_WORDS = { [PUBLISH_CHOICE]: "publish", [KEEP_LOCAL_CHOICE]: 
 
 const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
 
-// The human task's answer is theirs to do, not a pb word: they do it and tick its box in the plan.
-export const TICK_ANSWER = "tick its box";
+// The human task's answer is theirs to do, then its pb human task done line, which ticks its box (parked.mjs).
+export const TASK_DONE_ANSWER = "pb human task done";
 
 // How the ask names each answer: a choice's label, or the words the ask says it in.
 export const ANSWER_NAMES = { publish: PUBLISH_CHOICE, "keep-local": KEEP_LOCAL_CHOICE, "go-on": GO_ON_CHOICE, rework: "type what should change" };
@@ -36,7 +36,7 @@ export function replyWord(wait, reply) {
   return Object.hasOwn(CHOICE_WORDS, label) ? CHOICE_WORDS[label] : answerWord(label);
 }
 
-// The answers that apply to a parked unit: the pb human parked words, or TICK_ANSWER for a human task. Every parked unit has
+// The answers that apply to a parked unit: the pb human parked words, or TASK_DONE_ANSWER for a human task. Every parked unit has
 // at least one. go-on applies to every unit that waits on no question of its own (a stop, a hold pb set, pb's own failure
 // with or without retries left, a unit set aside): it clears the hold and puts the unit back in the queue. A question's
 // choices are its labels as words (answerWord), so "Go on" at a wait after the human's stop is go-on there too.
@@ -50,7 +50,7 @@ export function parkedAnswers(entry, ledger, context = {}) {
     const typed = typedWord(ledger.needsHuman);
     return words.includes(typed) ? words : [...words, typed];
   }
-  if (entry?.kind === "human-task" && typeof entry.why === "string") return [TICK_ANSWER];
+  if (entry?.kind === "human-task" && typeof entry.why === "string") return [TASK_DONE_ANSWER];
   const lines = heldOnLine(entry, ledger, context.refusal) ? lineChoices(context.refusal).map(({ word }) => word) : [];
   return [...lines, "go-on"];
 }
@@ -125,7 +125,7 @@ function waitOf(entry, ledger, context) {
   }
   if (entry?.kind === "human-task") {
     const why = typeof entry.why === "string" ? entry.why : "its next task is a human task";
-    return { ...base, what: why, ask: `"${base.unit}" waits for you: ${why}. Do it and tick its box in the plan; pb takes the unit up again at the next task boundary.`, options: [] };
+    return { ...base, what: why, ask: `"${base.unit}" waits for you: ${why}. Do it, then type its ${TASK_DONE_ANSWER} line; pb takes the unit up again at the next task boundary.`, options: [] };
   }
   return null;
 }
