@@ -30,9 +30,10 @@ test("a-refusal-that-hands-the-human-a-line-is-kept-with-that-line", () => {
   const wait = JSON.parse(readFileSync(waitPath(repo), "utf8"));
   assert.equal(wait.verb, "plan next");
   assert.equal(wait.message, refused.stderr.trim().replace(/^pb: /, ""));
-  assert.equal(wait.lines.length, 2, JSON.stringify(wait.lines));
+  assert.equal(wait.lines.length, 3, JSON.stringify(wait.lines));
   assert.match(wait.lines[0], /^!.* human task done 'Wire it' --plan docs\/plan\.md$/);
-  assert.match(wait.lines[1], /^!.* human accept --legacy Release --plan docs\/plan\.md$/);
+  assert.match(wait.lines[1], /^!.* human task done '\[HUMAN\] Sign the release' --plan docs\/plan\.md$/);
+  assert.match(wait.lines[2], /^!.* human accept --legacy Release --plan docs\/plan\.md$/);
   assert.ok(Number.isFinite(Date.parse(wait.at)));
   assert.equal(existsSync(waitPath(repo)), true);
 });

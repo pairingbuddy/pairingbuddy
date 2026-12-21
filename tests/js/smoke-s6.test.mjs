@@ -59,7 +59,7 @@ test("s6-agent-counts-take-each-run's-highest-count-and-stay-under-the-ceiling",
 const AFTER_TASK_1 = s6.PLAN.replace(`- [ ] **${s6.TASK_1}**`, `- [x] **${s6.TASK_1}**`);
 const humanStopFacts = (over = {}) => ({
   plan: AFTER_TASK_1,
-  refusal: { code: 1, stdout: "", stderr: `pb: unit "${s6.UNIT_A}"'s next task "${s6.HUMAN_TASK}" is a human task: only a person does it and ticks its box. Nothing was written.` },
+  refusal: { code: 1, stdout: "", stderr: `pb: unit "${s6.UNIT_A}"'s next task "${s6.HUMAN_TASK}" is a human task: only a person does it, then types pb human task done 2 to tick its box. Nothing was written.` },
   titlesRun: [s6.TASK_1],
   publishSeen: false,
   creates: 0,
