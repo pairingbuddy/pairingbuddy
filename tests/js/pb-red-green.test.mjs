@@ -236,22 +236,21 @@ describe("RED", IN_PARALLEL, () => {
     assert.equal(repo.ledger().tests.perTest.t1.red.passed, false, "a heavy RED is no RED");
   });
 
-  test("a test that passes is refused, even though another test in its file fails", () => {
+  test("a test that passes is judged on its own run, even though another test in its file fails", () => {
     const repo = makeRepo({ rows: [row("t1"), row("t2")], outcomes: { "tests/a.mjs::t1": 0, "tests/a.mjs::t2": 1 } });
     onBranch(repo);
     repo.write("src.mjs", "fixed\n");
     git(repo.dir, "commit", "-q", "-am", "fix");
-    const seed = repo.head();
     repo.write("tests/a.mjs", "real test\n");
     writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
 
     const result = step(repo, "red", redKey());
 
-    assertRefused(repo, seed, result, /test t1 passes at once, and it still passes without this branch's code/);
+    assert.equal(assertPasses(result).outcome, "covered", "it predates the branch: already passed");
     assert.deepEqual(repo.runs(), [["tests/a.mjs::t1"], ["tests/a.mjs::t1"]], "the selection named the test, not its file, in its run and in pb's proof");
-    const { red } = repo.ledger().tests.perTest.t1;
-    assert.deepEqual([red.passed, red.done, red.exitCodes], [false, false, [0]], "a refused run is still evidence");
-    assert.deepEqual(repo.ledger().commits, []);
+    const { red, covered } = repo.ledger().tests.perTest.t1;
+    assert.deepEqual([red.passed, red.exitCodes], [false, [0]], "its run is still evidence");
+    assert.match(covered.predates, /predates this branch/);
   });
 
   for (const [name, code] of [["pytest's 5 for no tests", 5], ["pytest's 4 for a selection that names nothing", 4], ["pytest's 2 for a collection error", 2]]) {
@@ -1096,18 +1095,23 @@ describe("a test an earlier GREEN covered", IN_PARALLEL, () => {
     assert.deepEqual(assertPasses(pb(repo, "status")).edgeGaps, [{ id: "c", text: "the footer", built: true }]);
   });
 
-  // The rule: a test that still passes without the branch's code is not testing it; RED's normal tries apply.
-  test("a pass that still passes without the branch's code is refused with that evidence", () => {
-    const repo = makeRepo({ rows: TWO });
+  // The rule (live: a new test of an in-memory fake that already read a widget with its parts): a test that still passes
+  // without the branch's code covers behaviour that predates the branch. It is kept as already passed, with a note for
+  // publish: never a refusal, a send-back or a stop.
+  test("a pass that still passes without the branch's code is kept as already passed, noted as predating the branch", () => {
+    const repo = makeRepo({ rows: [row("t1"), row("t2", { test_case_id: "edge-1", scenario_id: "edge-1" })] });
     coveredReady(repo, { "tests/a.mjs::t1": 0, "tests/a.mjs::t2": 0 });
-    const seed = repo.head();
+    updateLedger(repo.ledgerPath, (ledger) => ({ ...ledger, tests: { ...ledger.tests, edgeGaps: [{ id: "edge-1", text: "reads a stored widget with its parts", from: { step: "fix" } }] } }));
 
-    const result = step(repo, "red", redKey("t2"));
+    const done = assertPasses(step(repo, "red", redKey("t2")));
 
-    assertRefused(repo, seed, result, /test t2 passes at once, and it still passes without this branch's code: it doesn't test this change[\s\S]*Its run: it exited 0\./);
+    assert.equal(done.outcome, "covered");
+    const { covered } = repo.ledger().tests.perTest.t2;
+    assert.deepEqual([covered.done, covered.proof, covered.doubt], [true, undefined, undefined]);
+    assert.match(covered.predates, /test t2 passes at once and still passes without this branch's code: it covers behaviour that predates this branch/);
     assert.equal(readFileSync(join(repo.dir, "src.mjs"), "utf8"), "fixed\n", "the code is back");
-    assert.equal(git(repo.dir, "status", "--porcelain", "--untracked-files=no"), "M tests/a.mjs", "only the RED's own test is changed");
-    assert.equal(repo.ledger().stop, null, "a refusal, so the RED tries again");
+    assert.equal(repo.ledger().stop, null);
+    assert.equal(assertPasses(pb(repo, "status")).edgeGaps.every(({ built }) => built), true, "it builds what it was written for");
   });
 
   test("its GREEN is refused with no test run", () => {
@@ -1688,12 +1692,14 @@ describe("RED with nothing to write: the case is already covered by existing tes
     assert.deepEqual(covered.proofs.map(({ test_function: name, proof }) => [name, proof.files]), [["existing_case", ["src.mjs"]]]);
   });
 
-  test("a claim whose existing test still passes without the task's code is refused: it does not test that behaviour", () => {
+  test("a claim whose existing test still passes without the task's code is taken: it covers behaviour that predates the branch", () => {
     const repo = coveredRepo(0);
     repo.write("tests/a.mjs", "def existing_case():\n    pass\n");
     writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "drop the placeholder", files_changed: ["tests/a.mjs"], already_covered: alreadyCovered }));
 
-    assertRefused(repo, repo.head(), step(repo, "red", redKey()), /already covered, but the existing test existing_case in tests\/a\.mjs passes at once[\s\S]*still passes without this branch's code/);
+    assert.equal(assertPasses(step(repo, "red", redKey())).outcome, "covered");
+    const [proof] = repo.ledger().tests.perTest.t1.covered.proofs;
+    assert.match(proof.predates, /existing_case in tests\/a\.mjs passes at once and still passes without this branch's code: it covers behaviour that predates this branch/);
     assert.equal(readFileSync(join(repo.dir, "src.mjs"), "utf8"), "fixed\n");
   });
 

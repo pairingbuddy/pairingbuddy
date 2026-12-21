@@ -111,14 +111,13 @@ test("a RED whose run of the test alone fails naming nothing, while a run of its
 // pb's proof runs the test with its code taken away. When the run of the test alone does not speak for it (it exits
 // naming nothing, whatever the code), that run would "fail" with or without the code; the proof reads the file's run
 // instead, as the RED did, and the test counts as failing only when that run names it failing.
-test("a pass at once that its file's run still names passing with the task's code taken away is refused, though the run of it alone fails", async () => {
+test("a pass at once that its file's run still names passing with the task's code taken away predates the branch, though the run of it alone fails", async () => {
   // t1 needs nothing of the task's code: it passes whatever src.mjs holds.
   const repo = repoWith({ byContent: { t0: ["the change"], t1: [""] }, marks: true, selectedExit: 3 });
   const stand = build(repo);
   await run(repo, stand);
-  const refused = stand.refusals.find(({ name }) => name === "implement-tests t1");
-  assert.match(refused?.text ?? "", /test t1 passes at once[\s\S]*still passes without this branch's code/);
-  assert.equal(repo.ledger().tests.perTest.t1?.covered?.done === true, false, "never taken on a run that fails whatever the code");
+  assert.equal(stand.refusals.find(({ name }) => name === "implement-tests t1"), undefined, "never sent back");
+  assert.match(repo.ledger().tests.perTest.t1?.covered?.predates ?? "", /test t1 passes at once and still passes without this branch's code/, "the file's run read it passing without the code: it predates the branch");
 });
 
 test("a GREEN whose run of the test alone exits outside the failure codes naming nothing, while its file names it passing, stands on the file's run", async () => {

@@ -4,7 +4,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { branchCodeFiles, proveCanFail, RestoreFailed, swapFiles } from "../../shared-node/mutation-proof.mjs";
+import { branchCodeFiles, predatesText, proveCanFail, RestoreFailed, swapFiles } from "../../shared-node/mutation-proof.mjs";
 
 const BASE = "c".repeat(40);
 
@@ -49,12 +49,13 @@ describe("the proof", () => {
     assert.deepEqual([text("src/a.mjs"), text("src/b.mjs"), tree.get("src/b.mjs").mode], ["behaviour\n", "new file\n", 0o755]);
   });
 
-  test("not proven: it still passes without the branch's code, so it doesn't test this change", async () => {
+  test("it still passes without the branch's code: it covers behaviour that predates this branch, never a refusal", async () => {
     const { io } = fakeTree({ "src/a.mjs": "behaviour\n" });
 
     const proof = await proveCanFail({ files: ["src/a.mjs"], base: BASE, io, at: atBase, run: async () => ({ exitCode: 0, timedOut: false, excerpt: "1 passed" }) });
 
-    assert.deepEqual(proof, { proven: false, why: "it still passes without this branch's code: it doesn't test this change" });
+    assert.deepEqual(proof, { proven: false, predates: true });
+    assert.equal(predatesText("the in-memory fake reads a widget with its parts"), "the in-memory fake reads a widget with its parts passes at once and still passes without this branch's code: it covers behaviour that predates this branch");
   });
 
   test("pb cannot prove it (nothing differs from the merge-base, a timeout): never the test's fault", async () => {

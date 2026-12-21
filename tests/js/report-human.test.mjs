@@ -165,6 +165,14 @@ describe("report-leads-with-what-you-need", () => {
     assert.ok(!section.includes("empty order totals zero"), `got ${section}`);
   });
 
+  test("NEEDS YOU notes once a test that still passed without the branch's code: it covers behaviour that predates the branch", () => {
+    const predates = "test empty-order-totals-zero passes at once and still passes without this branch's code: it covers behaviour that predates this branch";
+    const perTest = { ...CODE_RUN.tests.perTest, "empty-order-totals-zero": { red: { done: false, passed: false, exitCodes: [0] }, covered: { done: true, stage: "code-tdd", after: null, predates } } };
+    const section = sectionOf(renderReport({ ledger: { ...CODE_RUN, tests: { perTest } }, spawns: [] }), "NEEDS YOU");
+
+    assert.ok(section.includes(`Look over: ${predates.replace("'", "&#39;")}.`), `got ${section}`);
+  });
+
   test("NEEDS YOU names a test kept as a regression guard with no human to ask as a decision to look at", () => {
     const perTest = { ...CODE_RUN.tests.perTest, "empty-order-totals-zero": { red: { done: false, passed: false, exitCodes: [0] }, prePasses: 1, covered: { done: true, stage: "code-tdd", after: null, guard: "no-human" } } };
     const section = sectionOf(renderReport({ ledger: { ...CODE_RUN, tests: { perTest } }, spawns: [] }), "NEEDS YOU");

@@ -19,7 +19,7 @@ import { backToRedRecord, cycleRefusal, rebuildStop, reopenedRecord } from "../s
 import { baselineFailures, excusedByBaseline, failed, greenBefore, judgedRecord, runKey, suiteGreen, suiteRed } from "../shared-node/baseline.mjs";
 import { judgedShrink, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { doneConditionsStop, judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
-import { RestoreFailed, branchCodeFiles, notProvenText, proofDoubtText, proveCanFail } from "../shared-node/mutation-proof.mjs";
+import { RestoreFailed, branchCodeFiles, predatesText, proofDoubtText, proveCanFail } from "../shared-node/mutation-proof.mjs";
 import { GAPS_NO_BUILD, GAPS_SPENT, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
@@ -94,7 +94,7 @@ import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../s
 import { HOME_REPO_FILE, authorEmails, crossRepo, homeRepoOf, identityOf } from "../shared-node/repo-boundary.mjs";
 import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../shared-node/runner-names.mjs";
 import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, CHECK_RED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
-import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
+import { refusalSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
 import { baseMoveOf, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedEntries, parkedLedgerPath, parkedRootOf, blockedUnitNames, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
 import { answerWord, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk } from "../shared-node/parked-view.mjs";
@@ -2770,7 +2770,6 @@ async function existingCoveredCheckpoint(context, config, row, claim) {
   for (const [i, one] of existing.entries()) {
     const name = `${one.test_function} in ${one.test_file}`;
     const proof = await provedToFail(context, { plan: plans[i] });
-    if (proof.why !== undefined) throw new Refusal(`test ${id} says it is already covered, but ${notProvenText(name, proof.why).replace(/^test /, "the existing test ")}`);
     proofs.push({ test_file: one.test_file, test_function: one.test_function, ...takenByProof(context, name, proof) });
   }
   await requireEarlierTestsPass(context, config, id, "red");
@@ -2866,8 +2865,8 @@ function branchBaseOf(root) {
 // since its merge-base is put back as it was there while just that test runs (plan, or run), then every file is put back
 // byte for byte, checked file by file and against git's view of the tracked files. No agent can claim it: pb runs it.
 // path: the ledger to stop on when the tree is left changed (null: refuse only). Returns { proven: true, record },
-// { proven: false, why } (it still passes), or { proven: false, cannot } (pb could not run the proof: never the test's
-// to mend, so never a refusal).
+// { proven: false, predates } (it still passes), or { proven: false, cannot } (pb could not run the proof). Never the
+// test's to mend, so never a refusal.
 async function provedToFail({ root, ledger, path = null }, { plan, run = () => runPlan(plan, root) }) {
   const base = branchBaseOf(root);
   if (base === null) return { proven: false, cannot: "this branch has no merge-base with its base" };
@@ -2886,10 +2885,11 @@ async function provedToFail({ root, ledger, path = null }, { plan, run = () => r
   return proof;
 }
 
-// What a test pb's proof took keeps on its record: the proof, or, when pb could not run it, the doubt, which also waits
-// on the unit's questions for the human at G:publish. Never a stop and never a retry: the human judges it at publish.
+// What a test pb's proof took keeps on its record: the proof, the note that it predates the branch, or the doubt pb could
+// not run it, which also waits on the unit's questions at G:publish. Never a stop and never a retry.
 function takenByProof({ root, ledger }, name, proof) {
   if (proof.proven) return { proof: proof.record };
+  if (proof.predates) return { predates: predatesText(name) };
   const doubt = proofDoubtText(name, proof.cannot);
   if (unitIsOpen(root)) deferQuestionsInUnit(root, { gate: PUBLISH_GATE, task: ledger.task, doubts: [{ step: "pb's proof", ambiguity: doubt }] });
   return { doubt };
@@ -2954,13 +2954,12 @@ async function cycleCheckpoint(context) {
   const record = { ...cycleRun(run, passed), head, ...(said === "" ? {} : { ambiguity: said }), ...(judged.fileRun === undefined ? {} : { fileRun: judged.fileRun }) };
   recordCycleRun(context, row, record);
   if (heavy !== null) throw new Refusal(heavy);
-  // A test that passes at RED is fine once pb proves it can fail: then it is covered (its GREEN skipped), with the proof.
+  // A test that passes at RED is fine: it is covered (its GREEN skipped), with what pb's proof found on its record.
   if (step === "red" && !passed && run.exitCode === 0 && run.timedOut !== true) {
     // When the run of the test alone did not speak for it (its file's run did, judgedCycleRun), it fails whatever the
     // code, so the proof reads the file's run as the RED did: failing only when it names this test failing.
     const proofRun = judged.run === undefined ? undefined : () => fileRunOfTest(config, row, root);
     const proof = await provedToFail(context, { plan: test, run: proofRun });
-    if (proof.why !== undefined) throw new Refusal(`${notProvenText(id, proof.why)}. Its run: ${runSummary(run.excerpt, run.exitCode)}. Its output:\n${excerptTail(run.excerpt)}`);
     return coveredCheckpoint(context, config, plan, head, id, record, coveredBy(step, run, ledger), null, takenByProof(context, `test ${id}`, proof));
   }
   if (!passed && step === "green") sendBackWhenStuck(context, id, perTestOf(ledger, id), record, run);
