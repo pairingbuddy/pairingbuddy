@@ -2,7 +2,7 @@
 // a Denied carries the reason meant for the caller, and any other error also denies.
 // Node built-ins only.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 
 import { STAGE_TRIES, triesSpentAt } from "./auto-route.mjs";
 import { withoutCall } from "./call-results.mjs";
@@ -18,6 +18,7 @@ import { pbBuild } from "./pb-build.mjs";
 import { noteBuildDrift } from "./session-build.mjs";
 import { commonDirectory, findRepo } from "./git-files.mjs";
 import { checkboxes } from "./plan-boxes.mjs";
+import { planFileOf } from "./plan-store.mjs";
 import { bindSession, sessionsDirectory } from "./run-root.mjs";
 import { PLUGIN_ROOT, PREFIX, bundleHash, bundlePath, calledStage, matchesBundle, suppliedScripts, workflowName } from "./stage-calls.mjs";
 import { graphFor, isStageActive, isStageUnstarted, loadStages, nextAttempt, nextStage, pipelineAgents, startLeaseSecondsLeft } from "./stages.mjs";
@@ -184,7 +185,7 @@ function writtenPlan({ file_path: path, content }) {
 
 function checkPlanChange({ root, ledger, targets, canonicalPath, payload }, planAfter) {
   if (ledger.plan.path === "") return;
-  const plan = canonicalPath(resolve(root, ledger.plan.path));
+  const plan = canonicalPath(planFileOf(root, ledger.plan.path));
   if (!targets.includes(plan)) return;
   const oldText = readPlanOrEmpty(plan);
   if (changesCheckbox(oldText, planAfter(payload.tool_input, oldText))) {

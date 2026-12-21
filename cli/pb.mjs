@@ -5580,7 +5580,7 @@ function assertNoSkipMarkersAdded(root, ledger, opened) {
 // task, the spike is a unit of its own.
 function unitHasTasksLeft(root, { path, title }) {
   if (path === "") return false;
-  const { units } = parsePlan(readFileSync(join(root, path), "utf8"));
+  const { units } = parsePlan(readFileSync(planFileOf(root, path), "utf8"));
   const unit = units.find(({ tasks }) => tasks.some((task) => task.title === title));
   return unit !== undefined && unit.tasks.some((task) => !task.checked);
 }
