@@ -238,3 +238,27 @@ test("edge-16-unnumbered-checked-keyed-by-ordinal", async () => {
   assert.ok(merged.plan.includes("**Task 3: New open work**"), "the unchecked task is still the re-planned one");
   assert.equal(merged.notes.length, 1, "one note for the discarded edit, none for a dropped task");
 });
+
+test("replan-open-unnumbered-task-does-not-shift-checked-ordinal", async () => {
+  const { mergeReplan } = await import("../../shared-node/replan.mjs");
+  const docs = ["- [x] Write the docs", "  Files: b.mjs"].join("\n");
+  const plan = ["# Plan", "", "- [ ] Set up the repo", "  Files: a.mjs", "", docs, "", ""].join("\n");
+  const replanned = [
+    "# Plan",
+    "",
+    "- [x] Set up the repo",
+    "  Files: a.mjs",
+    "",
+    "- [x] Write the documentation, retitled",
+    "  Files: z.mjs",
+    "",
+  ].join("\n");
+
+  const merged = mergeReplan(plan, replanned);
+
+  assert.ok(merged.plan.includes(docs), "the retitled checked task is back as its original, matched after the open unnumbered task before it");
+  assert.ok(!merged.plan.includes("retitled") && !merged.plan.includes("z.mjs"), "the edit to the checked task is discarded");
+  assert.equal(merged.plan.split("Write the docs").length - 1, 1, "the original is present once, not re-inserted as a dropped task");
+  assert.ok(merged.plan.includes("- [x] Set up the repo"), "the re-planned task that was open stays as the re-plan wrote it");
+  assert.equal(merged.notes.length, 1, "one note for the discarded edit, none for a dropped task");
+});
