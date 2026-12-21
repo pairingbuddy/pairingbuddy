@@ -406,6 +406,8 @@ The planning workflow produces a markdown plan document with checkboxes ready fo
 
 The plan MD also holds `## Requirements` and `## Architecture` sections, written by `plan-sequence`, so re-planning has what it needs; the plan parser ignores them as units. The gate denies a subagent's write to the plan MD, except `sequence-tasks` during `plan-sequence`.
 
+Re-planning cannot touch finished work. A re-plan reads those sections plus the unchecked tasks, runs from `plan-architecture` onward and rewrites only unchecked tasks; checked tasks stay byte-identical and `PR:` lines stay. Planning ends with `G:plan-done`, a final human round that asks even in auto mode, parks the plan run while other work goes on, and is skipped only after the human's explicit "go plan and then execute" answer. Smoke test S7 (`tests/smoke/`) asserts stage and gate order on a tiny plan within the $6 cap.
+
 **Plan Execution Flow (via `/code`):**
 ```
 /pairingbuddy:code (with plan MD path)
