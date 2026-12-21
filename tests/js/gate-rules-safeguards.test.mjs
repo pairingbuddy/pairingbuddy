@@ -50,6 +50,21 @@ test("write-of-a-new-plan-with-a-ticked-box-is-denied", () => {
   assert.throws(() => call(root, "Write", { file_path: plan, content: "- [x] Task 1\n" }, [plan]), denial(`Plan checkbox changes are denied during a run: ${PLAN}. Only pb task end sets a checkbox.`));
 });
 
+// A run in a linked worktree: its plan is the main checkout's, so ticking that file's box is denied too.
+test("write-ticking-the-main-checkouts-plan-from-a-linked-worktree-is-denied", () => {
+  const ref = ".pairingbuddy/plans/widgets/plan.md";
+  const main = realpathSync(mkdtempSync(join(tmpdir(), "gate-rules-main-")));
+  mkdirSync(join(main, ".git", "worktrees", "w1"), { recursive: true });
+  writeFileSync(join(main, ".git", "worktrees", "w1", "commondir"), "../..\n");
+  mkdirSync(join(main, ".pairingbuddy", "plans", "widgets"), { recursive: true });
+  writeFileSync(join(main, ref), "- [ ] Task 1\n");
+  const w1 = runRepo({ plan: { path: ref, title: "Task 1" } });
+  writeFileSync(join(w1, ".git"), `gitdir: ${join(main, ".git", "worktrees", "w1")}\n`);
+  const plan = join(main, ref);
+
+  assert.throws(() => call(w1, "Write", { file_path: plan, content: "- [x] Task 1\n" }, [plan]), denial(`Plan checkbox changes are denied during a run: ${ref}. Only pb task end sets a checkbox.`));
+});
+
 test("write-of-the-plan-with-no-content-is-denied", () => {
   const root = runRepo({}, "- [ ] Task 1\n");
   const plan = join(root, PLAN);

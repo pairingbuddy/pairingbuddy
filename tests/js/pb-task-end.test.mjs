@@ -9,7 +9,7 @@ import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "./pb-in-process.mjs";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -576,6 +576,30 @@ describe("the plan checkbox", IN_PARALLEL, () => {
     assert.equal(planOf(repo), PLAN_TEXT.replace(`- [ ] **${TITLE}**`, `- [x] **${TITLE}**`));
     assert.deepEqual(printed.plan, { path: PLAN_PATH, title: TITLE, ticked: true });
     assert.equal(existsSync(repo.taskDir), false);
+  });
+
+  // The family: plans have one home, the main checkout's .pairingbuddy/plans/, and a run in a linked worktree finds it.
+  // Task end ticks the box there and reads it again for a spike's close, and plan next reads the same plan.
+  test("a run in a linked worktree finds its plan in the main checkout", () => {
+    const ref = ".pairingbuddy/plans/widgets/plan.md";
+    const spikeStages = ["code-spike-unit", "code-spike-document"].map((name) => ({ name, status: "done", attempt: 1 }));
+    const spike = { taskType: "spike", stage: { ...FINISHED.stage, name: "code-spike-document" }, stages: spikeStages, gates: { "G:unit": { source: "auto" }, [GATE]: { source: "auto" } } };
+    const repo = makeRepo({ ledger: { ...planLedger(TITLE, ref), ...spike } });
+    mkdirSync(join(repo.dir, ".pairingbuddy", "plans", "widgets"), { recursive: true });
+    writeFileSync(join(repo.dir, ref), PLAN_TEXT.replace("# Plan\n", "# Plan\n\n## Tasks\n\n### Tracer 1: Widgets\n\n#### PR: Widgets\n"));
+    const w1 = join(makeDir("pb-wt-"), "w1");
+    git(repo.dir, "worktree", "add", "-q", "--detach", w1, "HEAD");
+    for (const name of ["run", "test-config.json", "human-guidance.json", "git-config.json"]) cpSync(join(repo.dir, ".pairingbuddy", name), join(w1, ".pairingbuddy", name), { recursive: true });
+    rmSync(join(repo.dir, ".pairingbuddy", "run"), { recursive: true });
+    const inW1 = { dir: w1 };
+
+    const ended = pb(inW1, "task", "end");
+    const next = pb(inW1, "plan", "next", ref, "--dry-run");
+
+    assert.equal(ended.status, 0, ended.stderr);
+    assert.match(readFileSync(join(repo.dir, ref), "utf8"), /- \[x\] \*\*Task 2/, "task end ticked the main checkout's plan");
+    assert.equal(next.status, 0, next.stderr);
+    assert.deepEqual(JSON.parse(next.stdout).units[0].tasks.map(({ checked }) => checked), [true, true, false], "plan next reads the same plan, with the box task end ticked");
   });
 
   test("a title with no bold still matches", () => {
