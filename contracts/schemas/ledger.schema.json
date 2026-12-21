@@ -179,7 +179,7 @@
           ]
         },
         "inputs": {
-          "description": "What fed the stage at its start, as fingerprints (task, head, tree, build, config, guidance; null for a part that did not read). A stop on pb's own refusal with all of them unchanged is not rerun. May be absent.",
+          "description": "What fed the stage at its start, as fingerprints (task, head, tree, env, build, config, guidance; null for a part that did not read). A stop on pb's own refusal with all of them unchanged is not rerun. May be absent.",
           "type": "object",
           "additionalProperties": {
             "type": [

@@ -111,6 +111,15 @@ test("the same stop is rerun once an input changed (here the human's guidance)",
   assert.match(action(repo), /stage fail/);
 });
 
+test("the same stop is rerun once the environment changed: packages installed, which git ignores", () => {
+  const repo = makeRepo();
+  writeFileSync(join(repo.dir, ".git", "info", "exclude"), "node_modules/\n");
+  mkdirSync(join(repo.dir, "node_modules", ".bin"), { recursive: true });
+  writeFileSync(join(repo.dir, "node_modules", ".bin", "runner"), "");
+
+  assert.match(action(repo), /stage fail/);
+});
+
 test("without auto, the stop names that a rerun is futile and how to set the unit aside", () => {
   const repo = makeRepo({ policy: { mode: "default", source: "constant" } });
 

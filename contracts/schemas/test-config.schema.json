@@ -83,6 +83,12 @@
       "type": "string",
       "description": "Runner ID to use when not specified"
     },
+    "setup_commands": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "minItems": 1,
+      "description": "Commands that make a fresh checkout ready to run its tests, each with no shell, in order: install the packages, build what the tests import, for example [\"pnpm install --frozen-lockfile\", \"pnpm -r build\"]. pb unit open runs them in the unit's checkout, then checks that each runner's program resolves, and opens no unit when either fails. Omitted, pb proposes an install from the lock file when the checkout has no installed packages"
+    },
     "lint_commands": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 },

@@ -60,6 +60,8 @@ function readCalls(log) {
 function pathWithoutGh() {
   const bin = tempDir("pb-nogh-bin-");
   symlinkSync(execFileSync("which", ["git"], { env: env(), encoding: "utf8" }).trim(), join(bin, "git"));
+  // The test runner's program: pb unit open checks it resolves (shared-node/ready.mjs).
+  symlinkSync(process.execPath, join(bin, "node"));
   return bin;
 }
 
