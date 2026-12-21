@@ -196,15 +196,14 @@ export function withEdgeGaps(tests, texts, from, prefix = "edge") {
 const gapsOf = (tests) => (Array.isArray(tests?.edgeGaps) ? tests.edgeGaps : []);
 
 // A gap is built by a test written for it (a row whose test case or scenario is the gap's id, as the coverage report names
-// it) that the cycle closed as pb status shows it (isClosedCycle): RED, then GREEN, or a pass at once that pb proved can
-// fail. One rule, new test or existing: any test pb proved fails without the branch's code builds the gap (live, build
-// unit T12d: a new test passed at once; live, 2026-12-18: the behaviours already had tests in the repo, which the row's
-// RED names in already_covered). A pass at once builds it only once pb's proof took each test (shared-node/mutation-proof.mjs):
-// it failed without the branch's code, or pb could not run the proof and left a doubt for the human at publish. Never
-// by a test the human cut, or by a test that only reads source text (textOnly(row): why, or null; sourceTextOnly).
+// it) that the cycle closed as pb status shows it (isClosedCycle): RED, then GREEN, or a pass at once, new test or
+// existing (live, build unit T12d: a new test passed at once; live, 2026-12-18: the behaviours already had tests in the
+// repo, which the row's RED names in already_covered), once pb's proof took each test, whatever it found
+// (shared-node/mutation-proof.mjs: proven, predates the branch, or a doubt for publish). Never by a test the human cut,
+// or by a test that only reads source text (textOnly(row): why, or null; sourceTextOnly).
 // tests: the ledger's tests record; rows: the build's latest test rows; docs: the doc-config's in-repo docs. Returns each
 // gap with built: the one rule pb status, the task's end and its record read.
-const isProven = (record) => (record?.proof !== null && typeof record?.proof === "object") || typeof record?.doubt === "string";
+const isProven = (record) => (record?.proof !== null && typeof record?.proof === "object") || typeof record?.doubt === "string" || typeof record?.predates === "string";
 const provenCover = (covered) => (covered?.guard === "existing" ? Array.isArray(covered.proofs) && covered.proofs.length > 0 && covered.proofs.every(isProven) : isProven(covered));
 
 // ---------- docs are not behaviour ----------
@@ -335,7 +334,7 @@ export function testBodyOf(text, name) {
 export function edgeGapsReport(gaps) {
   return {
     status: "incomplete",
-    notes: "Behaviour the task needs that no test covers, found after the build (an acceptance check, a done condition, the review). Add a test case and a placeholder for each gap: its RED fails first, then its GREEN writes it. Give each new row the gap's own id as its test_case_id and scenario_id, so pb knows which gap it builds. Each test must call the code the behaviour runs in and check what it does: pb refuses a test that only reads source text and matches words in it. If existing tests already check a gap, its row's RED names them in already_covered instead. A test that passes at once, new or existing, is fine: pb takes the branch's code away and checks that it fails, and refuses one that still passes without it.",
+    notes: "Behaviour the task needs that no test covers, found after the build (an acceptance check, a done condition, the review). Add a test case and a placeholder for each gap: its RED fails first, then its GREEN writes it. Give each new row the gap's own id as its test_case_id and scenario_id, so pb knows which gap it builds. Each test must call the code the behaviour runs in and check what it does: pb refuses a test that only reads source text and matches words in it. If existing tests already check a gap, its row's RED names them in already_covered instead. A test that passes at once, new or existing, is fine: pb takes the branch's code away and checks that it fails; one that still passes without it is kept as behaviour that predates the branch.",
     gaps: gaps.map(({ id, text }) => ({ scenario_id: id, test_case_id: id, description: `${text}. No test covers it yet: write a failing test for it first.` })),
   };
 }

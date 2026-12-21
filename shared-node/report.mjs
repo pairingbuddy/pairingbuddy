@@ -757,6 +757,7 @@ function coveredWords(id, covered) {
   if (covered.guard === NO_HUMAN_GUARD) return guardWords(id);
   if (covered.guard === EXISTING_GUARD) return existingWords(id, covered);
   if (typeof covered.doubt === "string") return `Check by hand: ${escape(covered.doubt)}.`;
+  if (typeof covered.predates === "string") return `Look over: ${escape(covered.predates)}.`;
   return `Check by hand: the test ${escape(shortName(id))} passed before any new code was written, so it never failed first.`;
 }
 
