@@ -359,18 +359,22 @@ function autoRun(base, contract, ledger, root, pluginRoot) {
   const verdict = autoVerdict(base.humanHolds, contract, ledger, root, pluginRoot);
   if (verdict === null) return { ...base, nothingCanGoOn: base.humanHolds === true };
   const { hold, clears, parked, decided } = verdict;
-  if (decided.futile === true) return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: the run stopped (${hold.code}). ${futileStep(hold.futileWhy)}` };
+  if (decided.futile === true) return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: the run stopped (${hold.code}). ${RECOMMEND_FIRST} ${futileStep(hold.futileWhy)}` };
   const what = hold.kind === "crash" ? `pb ${ledger.crashed} crashed with a bug in pb` : hold.kind === "dead-stage" ? hold.why : `the run stopped (${hold.code})`;
   if (decided.spent === true) {
     const stage = ledger?.stage?.name || "-";
-    return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${hold.kind === "tries-spent" ? "no try is left" : what}. ${spentStep(stage)}` };
+    return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${hold.kind === "tries-spent" ? "no try is left" : what}. ${RECOMMEND_FIRST} ${spentStep(stage)}` };
   }
   if (decided.do === "retry") {
     return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${what}. Run ${pbCommand("stage fail")} to clear it, and the stage runs try ${clears + 2} of ${STAGE_TRIES}, then run ${pbCommand("status --action")} and do what it says.` };
   }
-  if (decided.do === "park") return { ...base, humanHolds: false, nothingCanGoOn: false, action: parked.action };
+  if (decided.do === "park") return { ...base, humanHolds: false, nothingCanGoOn: false, action: `${RECOMMEND_FIRST} ${parked.action}` };
   return { ...base, humanHolds: true, nothingCanGoOn: true, action: waitAction(root, decided.why) };
 }
+
+// Under auto a park comes second to a rework the session can name: a stop question that names it as recommended is taken
+// once in place of the park (pb question add --recommend), and G:publish asks the human whether to keep it.
+const RECOMMEND_FIRST = `If you can name one rework inside this unit that gets past this (no publish, push or plan change outside it), run ${pbCommand("question add --recommend '<that rework>' --text '<why>'")} first, with no single quote inside either, and do what it says: pb takes it once in place of the park. Otherwise:`;
 
 // What the session says when nothing can go on: the open unit's reason and every parked unit waiting, in one queue.
 function waitAction(root, why) {
