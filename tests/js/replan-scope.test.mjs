@@ -76,13 +76,19 @@ test("replan-skill-opens-plan-run-before-plan-agents", async () => {
   const skill = await readFile(new URL("../../skills/planning/SKILL.md", import.meta.url), "utf8");
   const start = skill.indexOf('elif choice == "re-plan"');
   const end = skill.indexOf("# else: fall through", start);
-  const branch = skill.slice(start, end);
+  const code = skill
+    .slice(start, end)
+    .split("\n")
+    .filter((line) => !line.trim().startsWith("#"))
+    .join("\n");
 
-  const open = branch.indexOf("_open_plan_run(plan_id, replan=True");
-  const firstAgent = branch.indexOf("solidify_architecture(");
-
-  assert.ok(open >= 0, "the re-plan branch opens the plan run with the re-plan stages");
-  assert.ok(open < firstAgent, "the plan run is opened before the first plan agent runs");
+  assert.ok(
+    code.includes("_open_plan_run(plan_id, replan=True"),
+    "the re-plan branch opens the plan run with the re-plan stages",
+  );
+  for (const call of ["solidify_architecture(", "decompose_tracer_bullets(", "sequence_tasks(", "mergeReplan(", "replanInput("]) {
+    assert.ok(!code.includes(call), `the re-plan branch does not call ${call} itself: the plan stage does it once`);
+  }
   const planRun = skill.slice(skill.indexOf("### Plan Run"));
   assert.ok(
     /re-plan[^\n]*before any plan agent runs/.test(planRun),
