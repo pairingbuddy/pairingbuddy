@@ -337,8 +337,8 @@ test("code-tdd-a-relay-that-shows-pb-never-ran-runs-the-runner-again-not-the-age
   assert.equal(result.stopReason, null);
 });
 
-test("code-tdd-a-placeholders-refusal-for-an-existing-test-goes-to-a-new-placeholders-agent", async () => {
-  const refusal = "test test_zero_price_stays_zero is already in tests/test_a.py at the commit before the placeholders";
+test("code-tdd-a-placeholders-refusal-goes-to-a-new-placeholders-agent", async () => {
+  const refusal = "test test_zero_price_stays_zero says existing, but tests/test_a.py declared no test test_zero_price_stays_zero";
   let tries = 0;
   const { calls, result } = await runStage({
     runner: ([command]) => {
@@ -351,7 +351,7 @@ test("code-tdd-a-placeholders-refusal-for-an-existing-test-goes-to-a-new-placeho
   const [first, retry] = calls.filter(({ opts }) => opts.agentType === PLACEHOLDERS);
   assert.doesNotMatch(first.prompt, /previous_refusal/);
   assert.equal(pbKeyOf(retry), "code-tdd.create-test-placeholders.-.r2.a1");
-  assert.match(blockOf(retry.prompt, "previous_refusal"), /test_zero_price_stays_zero is already in tests\/test_a\.py/);
+  assert.match(blockOf(retry.prompt, "previous_refusal"), /test_zero_price_stays_zero says existing, but tests\/test_a\.py declared no test/);
   assert.equal(result.stopReason, null);
 });
 

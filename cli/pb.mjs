@@ -84,7 +84,7 @@ import { needsTestSelection, returnFileKey } from "../shared-node/stage-graph.mj
 import { LENS_MAP, lensRoundAt, buildReport, deferredOfBuild, rolledBackCount, closeStage, finishProblems, handoffProblem, unkeepableFixProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, suiteRedProblem, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
 import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-node/cycle-rules.mjs";
 import { droppedCaseRowIds, familyRows, fixesToSetAside, isStandingScenarios, standingKeysAmong } from "../shared-node/standing-scenarios.mjs";
-import { failingBlock, failingIdsInTask, failingTestIds, handedOnProblem, isHandedRow, outsideFailures, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
+import { failingBlock, failingIdsInTask, failingTestIds, handedOnProblem, outsideFailures, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
 import { ConfigHashChanged, TestRunRefused, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
@@ -2215,13 +2215,10 @@ function recordCheckpoint(path, record, withEvidence = (ledger) => ledger) {
 
 const keyCommitted = (ledger, key) => (ledger.checkpoints ?? []).some((record) => record.key === key && record.committed);
 
-// Whether a row's test is still as the placeholders step wrote it: its file was last changed by a placeholders commit (or
-// is not committed at all), and is unchanged in the tree since.
+// Whether a new row's test is still as the placeholders step wrote it: its file was last changed by a placeholders commit
+// (or is not committed at all), and is unchanged in the tree since. An older test the task names has no placeholder.
 function stillPlaceholder(root, ledger, row) {
-  // An older test the task changes has no placeholder: it is still as the placeholders step left it while its own lines
-  // are as they were before the task.
-  if (isExistingRow(row)) return !existingTestChanged(root, ledger, row);
-  if (!placeholderStillIn(root, row)) return false;
+  if (isExistingRow(row) || !placeholderStillIn(root, row)) return false;
   const last = tryGit(root, ["log", "-1", "--format=%H", "--", row.test_file]);
   if (last === null || last === "") return true;
   if (tryGit(root, ["diff", "--quiet", "HEAD", "--", row.test_file]) === null) return false;
@@ -2242,37 +2239,6 @@ function existingTestChanged(root, ledger, row) {
   const { older } = resolveTestName(row, { ...taskNamesOf({ root, ledger }, row), textAtBase: before, textNow: now });
   if (older === null) return true;
   return testBlockOf(before, older) !== testBlockOf(now, older) || (older !== row.test_function && declaresTest(now, row.test_function));
-}
-
-// A RED that changed nothing leaves the test as the placeholders, or the RED before a send-back, wrote it: its failure
-// proves nothing about the change, and GREEN would chase it. Only a repeat of a key that committed has nothing to change.
-const redChangedNothing = (id, row) =>
-  isExistingRow(row)
-    ? `test ${id} changed nothing at RED, so the older test ${row.test_function} in ${row.test_file} still checks what it checked before the task: change it, keeping its name, so it checks what its test case describes, and list the file. If something only another step or the human can change blocks it, say what in ambiguity. Nothing was committed`
-    : `test ${id} changed nothing at RED, so it is still the placeholder or the test GREEN could not pass, and its failure proves nothing: write the real test in ${row.test_file} and list it. If something only another step or the human can change blocks it, say what in ambiguity. Nothing was committed`;
-
-// One RED per test case: a RED that changes another test of the task still waiting for its cycle (its placeholder, or
-// an older test the task changes) takes that test's own RED away from it, and the check of the tests outside the step
-// cannot tell its failure from a break. pb's own build, Rework 1 in T11w (2026-12-08): RED for no-second-defaults-table
-// also rewrote the older schema test, another test case. Each RED changes only its own test.
-function assertOwnTestOnly(context, config, row, paths) {
-  const { root, ledger } = context;
-  const others = testRows(config, artifactsDirOf(root), ledger.stage, ledger.tests?.renamed).filter((other) => other.test_id !== row.test_id && paths.includes(other.test_file) && !isClosedCycle(perTestOf(ledger, other.test_id)));
-  const changed = others.filter((other) => {
-    const before = fileAtCommit(root, "HEAD", other.test_file);
-    const block = before === null ? null : testBlockOf(before, other.test_function);
-    if (block === null) return false;
-    let now = "";
-    try {
-      now = readFileSync(join(root, other.test_file), "utf8");
-    } catch {
-      return true;
-    }
-    return testBlockOf(now, other.test_function) !== block;
-  });
-  if (changed.length === 0) return;
-  const names = changed.map((other) => `test ${other.test_id} (${other.test_function} in ${other.test_file})`).join(", ");
-  advise(context, `test ${row.test_id}'s RED also changed ${names}, ${changed.length === 1 ? "another test" : "other tests"} of this task with ${changed.length === 1 ? "its" : "their"} own RED still to come, so nothing was committed. Change only ${row.test_function} in ${row.test_file}, and leave ${changed.length === 1 ? "that test" : "those tests"} as ${changed.length === 1 ? "it was" : "they were"}: ${changed.length === 1 ? "its" : "their"} own RED changes ${changed.length === 1 ? "it" : "them"}`);
 }
 
 // The step's own checks come first, so their refusals (and the recoveries some of them start) stand as they were; then
@@ -2437,17 +2403,8 @@ function assertNamesAsDeclared(context, rows) {
   }
 }
 
-// A test already in the file passes at its first RED, so RED could only refuse it as one that proves nothing. A row that
-// says existing is the exception: an older test the task changes, whose RED changes it (assertExistingRows).
+// A row that says existing names an older test the task changes (assertExistingRows): it has no placeholder.
 const isExistingRow = (row) => row?.existing === true;
-
-// A row whose cycle closed stands on its own RED and GREEN, whatever the file held before the task.
-function assertRowsNew(context, base, rows) {
-  const { root, ledger } = context;
-  if (base === null) return;
-  const row = rows.filter((one) => !isExistingRow(one) && !isClosedCycle(perTestOf(ledger, one.test_id))).find((one) => resolveTestName(one, { textAtBase: fileAtCommit(root, base, one.test_file) }).older !== null);
-  if (row !== undefined) advise(context, `${row.test_function} (test ${row.test_id}) is already in ${row.test_file} at ${base.slice(0, 12)}, the commit before the placeholders, so it passes before any GREEN and proves nothing. List only the tests you create`);
-}
 
 // ---------- older tests a task changes ----------
 
@@ -2610,7 +2567,6 @@ async function cutCheckpoint(context) {
 function assertListStands(context) {
   const scope = checkedRows(context);
   const base = placeholdersBase(context);
-  assertRowsNew(context, base, scope.rows);
   assertNamesAsDeclared(context, scope.rows);
   assertExistingRows(context, readTestConfig(context.root, context.ledger.configHash), base, scope.rows);
   // Every edge gap handed at this attempt gets a test case of its own, whose RED writes a test or names existing ones.
@@ -2772,14 +2728,12 @@ async function existingCoveredCheckpoint(context, config, row, claim) {
   const { root, ledger } = context;
   const id = row.test_id;
   const existing = Array.isArray(claim.existing_tests) ? claim.existing_tests.filter((t) => typeof t?.test_file === "string" && typeof t?.test_function === "string") : [];
-  if (isExistingRow(row)) throw new Refusal(`test ${id} is the older test ${row.test_function} in ${row.test_file}, which this task changes, so other tests cannot stand for it and it has no placeholder to take out. Leave already_covered out: change the test at RED so it checks what its test case describes. Nothing was committed`);
   if (existing.length === 0 || typeof claim.reason !== "string" || claim.reason.trim() === "") {
     throw new Refusal(`test ${id} says it is already covered, but already_covered names no existing test (test_file and test_function) or gives no reason, so nothing was committed`);
   }
   if (placeholderStillIn(root, row)) throw new Refusal(`test ${id} says it is already covered, but its placeholder ${row.test_function} is still in ${row.test_file}. Take the placeholder out and list the file, so nothing was committed`);
   const rows = existing.map((t, i) => ({ ...row, test_id: `${id}~existing${i + 1}`, test_file: t.test_file, test_function: t.test_function }));
   assertNamesAsDeclared(context, rows);
-  for (const one of rows) assertGapTestRunsBehaviour(root, ledger, one);
   const plans = rows.map((r) => testPlan(config, r));
   const head = headOf(root);
   const ran = await suiteRecord(plans, root, ledger.stage);
@@ -2854,9 +2808,6 @@ const bytesAt = (root) => (sha, path) => {
 // The tracked files' state: the proof must leave it as it found it.
 const trackedStatus = (root) => tryGit(root, ["status", "--porcelain=v1", "--untracked-files=no"]);
 
-// The gap a test row was written for, or null.
-const gapOfRow = (ledger, row) => (Array.isArray(ledger.tests?.edgeGaps) ? ledger.tests.edgeGaps : []).find(({ id }) => id === row.test_case_id || id === row.scenario_id) ?? null;
-
 // The proof left the tree changed: pb's own failure, never the step's. The run stops with the files named.
 function proofBroke(path, text) {
   const why = "pb's proof that a passing test can fail left the tree changed";
@@ -2929,21 +2880,12 @@ async function fileRunOfTest(config, row, root) {
   return { exitCode: failing ? 1 : 0, timedOut: again.timedOut === true, excerpt: String(again.excerpt ?? again.cannotRun ?? "") };
 }
 
-// A test written for an edge gap must run the behaviour: one that only reads source text and matches the gap's words in
-// it goes RED, then GREEN on the words alone (live, build unit T8c), so it is refused before it runs (sourceTextOnly).
-function assertGapTestRunsBehaviour(root, ledger, row) {
-  const gap = gapOfRow(ledger, row);
-  if (gap === null) return;
-  let text;
-  try {
-    text = readFileSync(join(root, row.test_file), "utf8");
-  } catch {
-    return;
-  }
-  const why = sourceTextOnly(testBodyOf(text, row.test_function));
-  if (why !== null) throw new Refusal(`test ${row.test_id} is written for ${gap.id} (${gap.text}), but it ${why}. A grep of the code is no cover for behaviour: write a test that calls the code (the function, the command or the entry point the behaviour runs in) and checks what it does. Nothing ran and nothing was committed`);
-}
-
+// The RED principle: a test for this behaviour exists and fails for the right reason (on the missing behaviour, not a
+// syntax, import or setup error). Who wrote it and when does not matter: new, older, shared or parameterised; one that
+// already fails rightly is RED with no edit. A test that passes at once is the proof's (provedToFail): it fails without
+// the branch's code, proven; it still passes, already passed; the proof cannot run, a doubt at publish. Never a refusal.
+// RED refuses only what breaks the principle: a test that does not run, a failure for the wrong reason (a placeholder
+// checks no behaviour), and pb's guards (a test that starts the suite, a test over max_test_seconds).
 // The run decides, and the key decides what runs. Nothing a caller says reaches the selection.
 async function cycleCheckpoint(context) {
   const { step, key, root, ledger } = context;
@@ -2952,14 +2894,12 @@ async function cycleCheckpoint(context) {
   const row = selectedRow(context, config, id);
   assertCycleOrder(step, id, perTestOf(ledger, id));
   const claim = step === "red" ? alreadyCoveredClaim(root, key) : null;
-  if (claim !== null) return existingCoveredCheckpoint(context, config, row, claim);
+  // An older test the task names is its own test: other tests never stand for it.
+  if (claim !== null && !isExistingRow(row)) return existingCoveredCheckpoint(context, config, row, claim);
   const test = testPlan(config, row);
   const plan = cyclePlan(context, config, row);
-  if (step === "red") assertGapTestRunsBehaviour(root, ledger, row);
-  if (step === "red" && plan !== null) {
-    assertOwnTestOnly(context, config, row, plan.paths);
-    assertNoSuiteRun(root, config, row);
-  }
+  if (step === "red" && stillPlaceholder(root, ledger, row)) throw new Refusal(`test ${id} fails for the wrong reason: it is still the placeholder in ${row.test_file}, which checks no behaviour. Write the real test and list the file. Nothing ran and nothing was committed`);
+  if (step === "red" && plan !== null) assertNoSuiteRun(root, config, row);
   const head = headOf(root);
   // The test's run, its own file's and its runner's whole run when pb must read them, share its runner's limit (passBudget).
   const pass = passBudget([test], root);
@@ -2989,12 +2929,6 @@ async function cycleCheckpoint(context) {
   }
   if (!passed && step === "green") sendBackWhenStuck(context, id, perTestOf(ledger, id), record, run);
   if (!passed) throw new Refusal(stepNotMet(step, id, run));
-  // A RED with nothing to commit stands when its test is already written in its file (by an earlier try, another step, a
-  // rework): a test missing from its file, one still at its placeholder, or one GREEN sent back to be rewritten has to change.
-  const written = placeholderStillIn(root, row) && !stillPlaceholder(root, ledger, row);
-  // A failing test the task was handed (failingIdsInTask) needs no change at RED: its failure is the RED, and GREEN fixes it.
-  const handed = isHandedRow(row, handedFailing(root, ledger));
-  if (plan === null && step === "red" && !keyCommitted(ledger, key) && ((!written && !handed) || perTestOf(ledger, id).sentBackToRed !== undefined)) throw new Refusal(redChangedNothing(id, row));
   await requireEarlierTestsPass(context, config, id, step);
   const done = plan === null ? noChange(context, withCycleDone(step, id)) : commitPlan(context, plan, head, (sha) => withCycleDone(step, id, sha));
   return step === "green" ? withEarlySuite(context, config, done) : done;
@@ -5063,7 +4997,6 @@ function testListProblem(context) {
     assertRowsKept(rows, ledger, root);
     const base = placeholdersBase(context);
     const judged = { ...context, lastTry: false };
-    assertRowsNew(judged, base, rows);
     assertExistingRows(judged, config, base, rows);
     return null;
   } catch (e) {

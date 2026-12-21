@@ -3,8 +3,8 @@
 // list only tests it created, so the two older tests were no test of the task; RED for the one new test also rewrote both
 // older tests (one of them another test case), they failed until GREEN as they should, and pb refused the RED three times
 // for breaking tests that were not the task's, the JS suite's pytest wrapper failing with them. Now an older test a test
-// case changes is a row of the task ("existing": true), its RED changes it and it may fail until GREEN; a RED changes only
-// its own test; a test the task did not name is still guarded; and a wrapper's failure stands for the failures it ran.
+// case changes is a row of the task ("existing": true), its RED changes it and it may fail until GREEN; a test the task did
+// not name is still guarded; and a wrapper's failure stands for the failures it ran.
 // Against the built code-tdd stage and the real pb CLI.
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
@@ -124,26 +124,6 @@ test("real CLI: a row that says existing for a test its file did not hold before
 
   assert.equal(result.stopReason, null, JSON.stringify(repo.ledger().stop));
   assert.match(s.refusals["create-test-placeholders -"][0], /test t0 says existing, but tests\/a\.mjs declared no test t0/);
-});
-
-// ---------- the family ----------
-
-test("real CLI: a RED that also changes another test of the task still waiting for its RED is refused, and its retry keeps to its own test", async () => {
-  const repo = repoWithOlderTest();
-  const s = stand(repo, { rows: [row("t0"), oldRow], hooks: { "implement-tests": (id, tries) => {
-    if (id !== "t0" || tries > 1) return undefined;
-    repo.write("tests/a.mjs", "real t0\n");
-    repo.write("tests/b.mjs", OLD("v2"));
-    return { commit_subject: "cover t0", files_changed: ["tests/a.mjs", "tests/b.mjs"] };
-  } } });
-
-  const { result } = await runAttempt(repo, s.act);
-
-  assert.equal(result.stopReason, null, JSON.stringify(repo.ledger().stop));
-  assert.match(s.refusals["implement-tests t0"][0], /also changed test old-updated \(old in tests\/b\.mjs\)/);
-  const old = repo.ledger().tests.perTest["old-updated"];
-  assert.ok(old.red?.done === true || old.covered?.done === true, "the older test got its own RED (or passed there on t0's GREEN)");
-  assert.match(git(repo.dir, "log", "--format=%s", "--", "tests/b.mjs"), /the older test expects the change/, "and its own RED changed it");
 });
 
 // ---------- the live state heals on restart ----------

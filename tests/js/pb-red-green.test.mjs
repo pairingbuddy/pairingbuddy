@@ -57,7 +57,6 @@ const argv = process.argv.slice(2);
 appendFileSync(${JSON.stringify(RUNS)}, JSON.stringify(argv) + "\\n");
 const outcomes = JSON.parse(readFileSync(".git/outcomes.json", "utf8"));
 const [selected] = argv;
-console.log("ran " + selected);
 // A failing run names what it ran as failing, as a real runner names a failing test (pytest's FAILED line).
 const exit = (code) => { if (code !== 0 && code !== 5) console.log("FAILED " + argv.join(" ")); process.exit(code); };
 // An outcome { while: { file: text } } passes only while each file holds its text: a test of that code, which fails once
@@ -66,11 +65,16 @@ const holds = (files) => Object.entries(files).every(([file, text]) => { try { r
 const exitOf = (outcome) => (typeof outcome === "object" && outcome !== null ? (holds(outcome.while) ? 0 : 1) : outcome);
 const codeOf = (one) => {
   const inFile = Object.entries(outcomes).filter(([name]) => name.startsWith(one + "::")).map(([, outcome]) => exitOf(outcome));
+  if (inFile.includes("broken")) return "broken";
   if (inFile.length > 0) return inFile.some((code) => code !== 0) ? 1 : 0;
   return Object.hasOwn(outcomes, one) ? exitOf(outcomes[one]) : 5;
 };
+const codes = argv.map(codeOf);
+// An outcome "broken": the test's file does not load, so the run fails naming its file and no test, as a syntax error does.
+if (codes.includes("broken")) { console.log("SyntaxError: Unexpected identifier in tests/a.mjs"); console.log("FAILED tests/a.mjs"); process.exit(1); }
+console.log("ran " + selected);
 // Several selectors are one batch: it fails with the first failing one's code, or 5 when one names nothing.
-exit(argv.length === 0 ? 5 : argv.map(codeOf).find((code) => code !== 0) ?? 0);
+exit(argv.length === 0 ? 5 : codes.find((code) => code !== 0) ?? 0);
 `;
 
 const runner = (over) => ({ name: "fake", command: "node fake.mjs", test_directory: "tests", file_pattern: "*.mjs", run_args: [], selector_template: PYTEST_TEMPLATE, ...over });
@@ -214,18 +218,6 @@ describe("RED", IN_PARALLEL, () => {
     assert.deepEqual(repo.runs(), [], "nothing ran");
   });
 
-  // Live, build unit T8c (Task 121): the build's "edge tests" grepped the source for the words, so the gaps passed as built.
-  test("a test written for an edge gap that only greps source text is refused as cover before it runs", () => {
-    const gap = { id: "edge-1", text: "the re-plan merge", from: { stage: "code-safety-net", attempt: 1, step: "fix" } };
-    const repo = makeRepo({ rows: [row("t1", { test_case_id: "edge-1", scenario_id: "edge-1" })], ledger: { tests: { edgeGaps: [gap] } } });
-    const seed = repo.head();
-    repo.write("tests/a.mjs", 'test("t1", () => {\n  const src = readFileSync("src.mjs", "utf8");\n  assert.ok(src.includes("mergeReplan"));\n});\n');
-    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
-
-    assertRefused(repo, seed, step(repo, "red", redKey()), /test t1 is written for edge-1.*reads a file's text and only matches words in it.*calls the code/s);
-    assert.deepEqual(repo.runs(), [], "nothing ran");
-  });
-
   test("a failing test over its runner's max_test_seconds is sent back to be a fast unit test", () => {
     const repo = makeRepo({ runnerConfig: { max_test_seconds: 0.001 } });
     const seed = repo.head();
@@ -340,17 +332,6 @@ describe("RED", IN_PARALLEL, () => {
     assertRefused(repo, seed, step(repo, "red", redKey()), /tests\/a\.mjs.*not listed|not listed.*tests\/a\.mjs/s);
   });
 
-  // A RED that changed nothing leaves the placeholder, whose failure proves nothing: GREEN would chase it (2026-12-02 matrix).
-  test("a RED that changed nothing is refused after its failing run, and its RED stays open", () => {
-    const repo = makeRepo();
-    const seed = repo.head();
-    writeArtifact(repo, redKey(), fileReturn(redKey()));
-
-    assertRefused(repo, seed, step(repo, "red", redKey()), /^pb: test t1 changed nothing at RED, so it is still the placeholder/m);
-    assert.notEqual(repo.ledger().tests.perTest?.t1?.red?.done, true);
-    assert.equal(repo.runs().length, 1);
-  });
-
   test("a repeat of a RED key that committed has nothing left to change, and passes with no commit", () => {
     const repo = makeRepo();
     repo.write("tests/a.mjs", "real test\n");
@@ -383,6 +364,57 @@ describe("RED", IN_PARALLEL, () => {
     assertRefused(repo, seed, step(repo, "red", redKey()), /test t1's RED broke an earlier test of this task[\s\S]*test t0 \(t0 in tests\/a\.mjs\) failed with exit code 1/);
     assert.notEqual(repo.ledger().tests.perTest.t1?.red?.done, true, "RED stays open");
   });
+});
+
+// The RED principle, one table: a test for the behaviour exists and fails for the right reason, whoever wrote it and
+// whenever; one that passes at once is the proof's to decide; only a failure for the wrong reason is refused.
+describe("the RED principle", IN_PARALLEL, () => {
+  // A shared test of the repo's, committed before the task as any test is: not by a placeholders step.
+  const shared = (repo) => {
+    repo.write("tests/a.mjs", 'test("t1", () => { runContract(newRepository()); });\n');
+    git(repo.dir, "commit", "-q", "-am", "a shared contract suite");
+  };
+  // The branch's code: a merge-base at the seed, then a code change on the branch.
+  const branchCode = (repo) => {
+    onBranch(repo);
+    repo.write("src.mjs", "fixed\n");
+    git(repo.dir, "commit", "-q", "-am", "the change");
+  };
+  const cases = [
+    { name: "(a) a new test that fails for the right reason: RED", rows: [row()], outcomes: { "tests/a.mjs::t1": 1 }, write: true, expect: { red: true, committed: true } },
+    { name: "(b) a shared test that already fails for the right reason: RED, with no edit", rows: [row()], outcomes: { "tests/a.mjs::t1": 1 }, setup: shared, expect: { red: true, committed: false } },
+    { name: "(b) an older test the task names (existing) that already fails for the right reason: RED, with no edit", rows: [row("t1", { existing: true })], outcomes: { "tests/a.mjs::t1": 1 }, setup: shared, expect: { red: true, committed: false } },
+    { name: "(c) it passes at once and fails without the branch's code: proven", rows: [row()], outcomes: { "tests/a.mjs::t1": { while: { "src.mjs": "fixed\n" } } }, setup: branchCode, write: true, expect: { covered: "proof" } },
+    { name: "(d) it passes at once and still passes without the branch's code: already passed", rows: [row()], outcomes: { "tests/a.mjs::t1": 0 }, setup: branchCode, write: true, expect: { covered: "predates" } },
+    { name: "(e) it fails for the wrong reason: refused, with the reason", rows: [row()], outcomes: { "tests/a.mjs::t1": "broken" }, write: true, expect: { refused: /fails for the wrong reason[\s\S]*SyntaxError/ } },
+  ];
+  for (const { name, rows, outcomes, setup, write, expect } of cases) {
+    test(name, () => {
+      const repo = makeRepo({ rows, outcomes });
+      setup?.(repo);
+      if (write) repo.write("tests/a.mjs", "real test\n");
+      writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: write ? ["tests/a.mjs"] : [] }));
+      const seed = repo.head();
+
+      const result = step(repo, "red", redKey());
+
+      if (expect.refused) {
+        assertRefused(repo, seed, result, expect.refused);
+        assert.notEqual(repo.ledger().tests.perTest?.t1?.red?.done, true, "RED stays open");
+        return;
+      }
+      const done = assertPasses(result);
+      const entry = repo.ledger().tests.perTest.t1;
+      if (expect.covered) {
+        assert.equal(done.outcome, "covered");
+        assert.ok(entry.covered[expect.covered], `covered with ${expect.covered}: ${JSON.stringify(entry.covered)}`);
+        return;
+      }
+      assert.equal(entry.red.done, true);
+      assert.equal(entry.red.passed, true);
+      assert.equal(done.committed, expect.committed);
+    });
+  }
 });
 
 describe("GREEN", IN_PARALLEL, () => {
@@ -888,20 +920,20 @@ describe("the placeholders step", IN_PARALLEL, () => {
     assertPasses(step(repo, "placeholders", TESTS_KEY));
   });
 
-  // A test already in the file before the placeholders passes at its first RED, so RED could only refuse it later.
   const seedWith = (repo, text) => {
     repo.write("tests/a.mjs", text);
     git(repo.dir, "commit", "-q", "-am", "an existing test");
   };
 
-  test("a row whose test_function is already in its test_file is refused, naming it", () => {
+  // Who wrote a test and when does not matter: a row may name a test already in its file (a shared or parameterised
+  // suite), and its RED decides by its run.
+  test("a row whose test_function is already in its test_file is taken", () => {
     const repo = makeRepo();
     seedWith(repo, "def t_old():\n    pass\n");
     repo.write("tests/a.mjs", "def t_old():\n    pass\n\ndef t1():\n    pass\n");
     placeholders(repo, { tests: [row("t1"), row("t2", { test_function: "t_old" })] });
 
-    assertRefused(repo, repo.head(), step(repo, "placeholders", TESTS_KEY), /t_old.*already in tests\/a\.mjs/);
-    assert.equal(repo.ledger().stop, null, "a new placeholders agent can fix it");
+    assertPasses(step(repo, "placeholders", TESTS_KEY));
   });
 
   // The runners select a test by its exact name: a row that only differs from the file's name in letter case selects
@@ -913,23 +945,6 @@ describe("the placeholders step", IN_PARALLEL, () => {
 
     assertRefused(repo, repo.head(), step(repo, "placeholders", TESTS_KEY), /fixture-no-droprecordedworktree.*tests\/a\.mjs.*fixture-no-dropRecordedWorktree/s);
     assert.equal(repo.ledger().stop, null, "a new placeholders agent can fix it");
-  });
-
-  test("a pytest class path is matched by its last name", () => {
-    const repo = makeRepo();
-    seedWith(repo, "class TestA:\n    def test_old(self):\n        pass\n");
-    placeholders(repo, { tests: [row("t1", { test_function: "TestA::test_old" })] });
-
-    assertRefused(repo, repo.head(), step(repo, "placeholders", TESTS_KEY), /TestA::test_old/);
-  });
-
-  test("a name that only contains an existing one, or is in another file, is new", () => {
-    const repo = makeRepo();
-    seedWith(repo, "def t_old():\n    pass\n");
-    repo.write("tests/b.mjs", "t_new\n");
-    placeholders(repo, { files_changed: ["tests/b.mjs"], tests: [row("t1", { test_function: "t_old_two" }), row("t2", { test_file: "tests/b.mjs", test_function: "t_old" })] });
-
-    assertPasses(step(repo, "placeholders", TESTS_KEY));
   });
 
   test("a re-run judges its rows at the commit before the first placeholders", () => {
