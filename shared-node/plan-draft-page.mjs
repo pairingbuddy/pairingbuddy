@@ -11,6 +11,10 @@ ul,ol{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
 .text{white-space:pre-wrap}
 .card{display:flex;flex-direction:column;gap:6px}`;
 
+// pb plan draft opens the page once; after that it rewrites the file and the open page reloads itself every few seconds,
+// back at the reader's place, so a refresh never opens another tab. Storage can be off, so the place is only a nicety.
+const RELOAD_SCRIPT = `<script>(() => { const key = "pb-draft-scroll"; try { const y = Number(sessionStorage.getItem(key)); if (y > 0) window.scrollTo(0, y); } catch {} setInterval(() => { try { sessionStorage.setItem(key, String(window.scrollY)); } catch {} location.reload(); }, 5000); })();</script>`;
+
 const list = (items) => (Array.isArray(items) ? items : []);
 const text = (words) => `<p class="text">${escape(words)}</p>`;
 const bullets = (items, item = (x) => escape(x)) => (list(items).length > 0 ? `<ul>${list(items).map((x) => `<li>${item(x)}</li>`).join("")}</ul>` : "");
@@ -88,5 +92,6 @@ ${toCome.length > 0 ? `<p class="facts">${escape(`Still to come: ${toCome.join("
 ${sections.length > 0 ? sections.join("\n") : `<p class="muted">${escape("Nothing written yet: the first planning step writes the requirements.")}</p>`}
 </main>
 ${CONTROLS_SCRIPT}
+${RELOAD_SCRIPT}
 </body></html>`;
 }

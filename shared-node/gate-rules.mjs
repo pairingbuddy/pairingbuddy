@@ -485,6 +485,9 @@ const runStateOf = (root) => (existsSync(join(root, ".pairingbuddy", "run", "uni
 // Either agent key marks a subagent: platform drift is denied before this, and a lone key must not pass as the main context.
 const isSubagentCall = ({ agent_id: agentId, agent_type: agentType }) => agentId !== undefined || agentType !== undefined;
 
+// Each caller runs its own class of verbs; the main context also runs a planning agent's (pb plan draft).
+const callerMayRun = (caller, verbClass) => verbClass === caller || (caller === "main" && verbClass === "subagent");
+
 function checkBash(payload, _ledgerPath, root) {
   const { tool_input: toolInput, agent_type: agentType } = payload;
   const command = toolInput?.command;
@@ -493,7 +496,7 @@ function checkBash(payload, _ledgerPath, root) {
     throw new Denied("pb human commands are for the human alone. Ask the human to type the command, with its leading !, at the prompt: a pasted ! line reaches the model.");
   }
   const caller = callerClass(agentType);
-  const wrongVerb = pbInvocations(command).map(matchVerb).find((verb) => verb !== undefined && classOf(verb) !== caller);
+  const wrongVerb = pbInvocations(command).map(matchVerb).find((verb) => verb !== undefined && !callerMayRun(caller, classOf(verb)));
   if (wrongVerb !== undefined) {
     throw new Denied(`pb ${wrongVerb} belongs to ${VERB_OWNERS[classOf(wrongVerb)]}, so this caller cannot run it.`);
   }
@@ -569,7 +572,7 @@ function isRunnerCommand({ tool_name: tool, agent_type: agentType, tool_input: t
 }
 
 // The main verbs that push or edit a pull request keep their permission prompt, so the human sees the one call that reaches out.
-const MAIN_AUTO_VERBS = VERB_CLASSES.main.filter((verb) => !["publish", "pr refresh"].includes(verb));
+const MAIN_AUTO_VERBS = [...VERB_CLASSES.main.filter((verb) => !["publish", "pr refresh"].includes(verb)), ...VERB_CLASSES.subagent];
 const PB_START = `${PB_COMMAND} `;
 
 // A word a shell reads as itself: no quoting, redirect, operator, expansion or whitespace.
@@ -600,7 +603,7 @@ const QUOTED_QUESTION = /^question add (?:--same-as \d+ |--new )?--text '[^'\n]+
 const QUOTED_PROPOSAL = new RegExp(String.raw`^config propose (?:test|git)-config\.json [A-Za-z0-9_.]+ (?:'[^'\n]*'|--value-file ${PLAIN_PATH}) (?:--reason '[^'\n]+'|--reason-file ${PLAIN_PATH})$`);
 
 // Before a run exists the main context starts or inspects one with these, so they need no prompt either.
-const NO_RUN_VERBS = ["status", "unit open", "unit status", "unit rebase", "run open", "plan next", "plan new", "plan list", "plan slices", "question settle", "question add", "guidance record"];
+const NO_RUN_VERBS = ["status", "unit open", "unit status", "unit rebase", "run open", "plan next", "plan new", "plan list", "plan slices", "plan draft", "question settle", "question add", "guidance record"];
 
 // With no run open, the reason to allow the main context's exact pb command, or null.
 export function noRunAllowReason(payload) {
