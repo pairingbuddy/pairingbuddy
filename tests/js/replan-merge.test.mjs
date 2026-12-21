@@ -145,6 +145,34 @@ test("replan-tries-to-change-checked-task", async () => {
   assert.ok(merged.notes.some((n) => n.includes("Task 2")), "a note names the dropped checked task");
 });
 
+test("replan-keeps-unnumbered-and-duplicate-titled-checked-tasks", async () => {
+  const { mergeReplan } = await import("../../shared-node/replan.mjs");
+  const setupA = ["- [x] Set up the repo", "  Files: a.mjs"].join("\n");
+  const setupB = ["- [x] Set up the repo", "  Files: b.mjs"].join("\n");
+  const plan = ["# Plan", "", setupA, "", setupB, "", "- [ ] **Task 3: Old open work**", "  Files: c.mjs", ""].join("\n");
+  const replanned = [
+    "# Plan",
+    "",
+    "- [x] Set up the repo",
+    "  Files: z1.mjs",
+    "",
+    "- [x] Set up the repo",
+    "  Files: z2.mjs",
+    "",
+    "- [ ] **Task 3: New open work**",
+    "  Files: c.mjs, e.mjs",
+    "",
+  ].join("\n");
+
+  const merged = mergeReplan(plan, replanned);
+
+  assert.ok(merged.plan.includes(setupA), "the first unnumbered checked task is back as the original");
+  assert.ok(merged.plan.includes(setupB), "the second task with the same title is back as its own original");
+  assert.ok(!merged.plan.includes("z1.mjs") && !merged.plan.includes("z2.mjs"), "the edits to both checked tasks are discarded");
+  assert.ok(merged.plan.includes("**Task 3: New open work**"), "the unchecked task is still the re-planned one");
+  assert.equal(merged.notes.length, 2, "one note for each discarded edit, none for a dropped task");
+});
+
 test("replan-all-checked", async () => {
   const { mergeReplan } = await import("../../shared-node/replan.mjs");
   const plan = [
