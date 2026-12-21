@@ -72,7 +72,7 @@ import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
 import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
 import { PUBLISH_TRIES, STAGE_TRIES, conflictRunStep, doneSendBackMayGo, edgeSendBackMayGo, mendAskMayGo, pausedOver, publishTriesLeft, retryLater, retryOnNewBase, retryOnNewBuild, sendBackMayGo, suiteMendMayOpen, takeBaseHold, takeInStep, takeInWay, triesSpentAt } from "../shared-node/auto-route.mjs";
-import { clearPause, readPause, writePause } from "../shared-node/pause.mjs";
+import { clearPause, limitHold, readPause, writePause } from "../shared-node/pause.mjs";
 import { noteBuildDrift, readDriftMarker } from "../shared-node/session-build.mjs";
 import { parseProblem, parseRefusalText } from "../shared-node/parse-check.mjs";
 import { autoParkInfo, futileOf, runStatus, stageStopOf, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
@@ -107,7 +107,7 @@ import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approval
 import { MAX_TRIES } from "../shared-node/limits.mjs";
 import { refusalRoute } from "../shared-node/step-recovery.mjs";
 import { isLongVerb, recordJobExit, runAsJob, takeJobEnv } from "../shared-node/long-job.mjs";
-import { stageDead } from "../shared-node/stage-liveness.mjs";
+import { stageDead, stageLimit } from "../shared-node/stage-liveness.mjs";
 import { nextStalledRuns, watchDecision, watchGate } from "../shared-node/watch.mjs";
 import { headlessEnv } from "../shared-node/headless-env.mjs";
 import { changedSince, dirtyOids, ownChanges, runLeftovers, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
@@ -4628,29 +4628,35 @@ function stageFail(args) {
   const crash = join(dirname(path), CRASH_FILE);
   const crashed = existsSync(crash);
   let failed;
+  let hold = null;
   updateLedger(path, (current) => {
     assertNotHumanStop(current, root);
+    // A try a usage or rate limit cut short is nobody's failure: it is not counted, and the run holds until the reset.
+    const limit = stageLimit(current);
+    hold = limit === null ? null : limitHold(limit);
+    const counted = (ledger, name) => (limit === null ? withClearCounted(ledger, name) : ledger);
     const ledger = current.stop === null ? current : withHumanCommits(root, current);
     const { name, attempt } = ledger.stage;
     // A crash with no stage active and no stop: clearing it is all there is, and the verb that crashed runs again.
     if (!isStageActive(ledger) && ledger.stop === null && crashed) {
       failed = { stage: name, attempt, nextAttempt: null, clearedCrash: true };
-      return withClearCounted(ledger, name);
+      return counted(ledger, name);
     }
     if (!isStageActive(ledger) && ledger.stop !== null) {
       failed = { stage: name, attempt, nextAttempt: null, clearedStop: ledger.stop.reason };
-      return withClearCounted(withStopCleared(ledger), name);
+      return counted(withStopCleared(ledger), name);
     }
     // A dead stage (its workflow ended without finishing or stopping) is cleared like a stop; every failed run counts.
     const result = failActiveStage(root, ledger);
     failed = result.failed;
-    return withClearCounted(result.ledger, name);
+    return counted(result.ledger, name);
   });
   // A crash is cleared as a stop is: the step that crashed runs again, and crashes again only if pb still has the bug.
   if (crashed) rmSync(crash, { force: true });
+  if (hold !== null) writePause(root, undefined, hold);
   // The tree is left as it is: the next attempt starts from the last commit, and its start puts away what the run left
   // uncommitted (shared-node/attempt-start.mjs).
-  return { ok: true, ...failed };
+  return { ok: true, ...failed, ...(hold === null ? {} : { held: hold.why }) };
 }
 
 // A human may commit while the run is stopped, say to clear what stopped it. When the stop is cleared, those commits
@@ -7886,6 +7892,12 @@ function humanWatch(args) {
     unread = typeof now.action === "string" ? 0 : unread + 1;
     if (unread >= 2) throw new Refusal(`pb human watch stopped after ${runs} runs: pb status --action did not answer, so the run cannot be read. Run it by hand to see why`);
     const gate = watchGate(now);
+    const resetIn = Date.parse(readPause(root)?.until ?? "") - Date.now();
+    if (gate === "paused" && resetIn > 0) {
+      watchLog(`waiting ${Math.round(resetIn / 60_000)} minutes: the usage limit resets`);
+      sleepFor(resetIn + 60_000);
+      continue;
+    }
     if (gate === "paused") {
       watchLog("paused by the human (pb human pause)");
       return { ok: true, result: "paused", runs };

@@ -21,7 +21,7 @@ import { parkingAction } from "./park-route.mjs";
 import { HARD, PUBLISH_TRIES, STAGE_SILENT_MS, STAGE_TRIES, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed, pausedOver, publishTriesLeft, routeOf, triesSpentAt } from "./auto-route.mjs";
 import { loopHold } from "./auto-loop.mjs";
 import { parkedAnswerBlock, parkedEntries } from "./parked.mjs";
-import { stageDead, stageGhost } from "./stage-liveness.mjs";
+import { stageDead, stageGhost, stageLimit } from "./stage-liveness.mjs";
 import { readPause } from "./pause.mjs";
 import { driftOver } from "./build-drift.mjs";
 import { readDriftMarker } from "./session-build.mjs";
@@ -41,10 +41,11 @@ export function stageStopOf(ledger) {
 }
 
 // Whether a rerun of the stage is futile (shared-node/futile-rerun.mjs): a stop, whatever its code, with nothing that feeds
-// the stage changed since its last try started. A stop only the human moves (route HARD) is theirs, never a rerun.
+// the stage changed since its last try started. A stop only the human moves (route HARD) is theirs, never a rerun, and a
+// try a usage limit cut short (stageLimit) is no try: the run holds until the reset, then runs it again.
 export function futileOf(ledger, root) {
   const answers = stageStopOf(ledger);
-  if (answers === null || routeOf({ kind: "stop", code: answers.code }) === HARD) return { futile: false };
+  if (answers === null || routeOf({ kind: "stop", code: answers.code }) === HARD || stageLimit(ledger) !== null) return { futile: false };
   return futileRerun({ stopRecord: answers, startedWith: ledger.stage?.inputs, now: readStageInputs(root, ledger.task) });
 }
 
