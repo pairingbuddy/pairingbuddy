@@ -77,7 +77,7 @@ export type OpenUnit = { unit?: string; plan?: string; tracer?: string; tasks: {
 // asked: every question the unit was ever given, answered or not, with the text of those kept in full, for the quiet notice.
 export type Unit = { key: string; taskStages: string[]; prUrl?: string; humanLeft?: string[]; open?: OpenUnit; questions?: number; likelySettled?: number; asked?: { count: number; texts: string[] } }
 // What the pane keeps of the unit's last code run (shared-node/end-state.mjs codeRunOf), so the end state outlives its ledger.
-export type CodeRun = { runId?: string; task?: string; taskEndPassed: boolean; testsPassing: number; perTest?: Record<string, { green?: { passed: boolean }; covered?: { done: boolean } }>; renamed?: Record<string, unknown>; cut?: { id: string }[]; safetyNet: { attempt?: number; startedAt?: string } | null; rollbacks: unknown[] }
+export type CodeRun = { runId?: string; task?: string; taskEndPassed: boolean; perTest?: Record<string, { green?: { passed: boolean }; covered?: { done: boolean } }>; renamed?: Record<string, unknown>; cut?: { id: string }[]; safetyNet: { attempt?: number; startedAt?: string } | null; rollbacks: unknown[] }
 // What the last pb publish printed: the url it opened, or the result when it opened none; codeRunId ties it to the code run it
 // published, and unitKey to the unit that was open, for a publish whose code run the pane did not know.
 // heldComment: the text of a comment pb publish held back, not posted, because nobody saw it at the gate.

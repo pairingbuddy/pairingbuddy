@@ -146,7 +146,7 @@ test('with the pane open, every row in order, the step list in plain names with 
   expect(review[0], 'SPENT leaves out what is not measured: the 14 agents the closed stages recorded, and the review\'s one').toMatch(/^SPENT {4}15 agents · \d+:\d\d$/)
   expect(review.filter(line => /^(LEFT|OFF TRACK|NOW|DONE|LOOPING)\b/.test(line)), 'LEFT, OFF TRACK, NOW, DONE and LOOPING are gone').toEqual([])
   expect(review.slice(1, 5), 'steps done, then current, in plain names').toEqual(['STEPS    ○ work out the task type', '         ✓ write test scenarios', '         ✓ build test by test', '         ▸ safety-net review'])
-  expect(review, 'the tests stay listed, and no test is current in the review').toEqual(expect.arrayContaining(['TESTS    ✓ 4 of 4 pass (3 already passed)']))
+  expect(review, 'the tests stay listed, and no test is current in the review').toEqual(expect.arrayContaining(['TESTS    ✓ 4 of 4 pass (3 needed no new code)']))
 
   const building = at(steps, 49.891).lines
   expect(building, 'steps at tdd: done, current, to come').toEqual(expect.arrayContaining(['         ✓ write test scenarios', '         ▸ build test by test', '         ○ safety-net review']))
@@ -423,7 +423,7 @@ test('replay-end-state-after-the-publish-says-done-goal-and-pr', HEAVY, async ($
   expect(publishing.slice(2, 5), `while the publish run waits on G:publish: ${JSON.stringify(publishing)}`).toEqual([
     'STATUS   ● working · writing the pull request',
     'PR       drafted · fix: apply_discount returns price after discount',
-    'BUILT    README.md, discount.py, tests/test_discount.py · 1 test passing',
+    'BUILT    README.md, discount.py, tests/test_discount.py',
   ])
 
   rig.toolResults.set('Bash', { stdout: '{"ok":true,"result":"published","url":"https://github.com/o/r/pull/12","warnings":[]}\n', stderr: '' })
@@ -437,7 +437,7 @@ test('replay-end-state-after-the-publish-says-done-goal-and-pr', HEAVY, async ($
     '         should return 90.',
     'STATUS   ✓ DONE · goal met · PR #12 opened · ready for your next task',
     'PR       opened · #12 fix: apply_discount returns price after discount',
-    'BUILT    README.md, discount.py, tests/test_discount.py · 1 test passing',
+    'BUILT    README.md, discount.py, tests/test_discount.py',
     expect.stringMatching(/^SPENT /),
   ])
   const review = ended.slice(ended.findIndex(line => line.startsWith('REVIEW')))

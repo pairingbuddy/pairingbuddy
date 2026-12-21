@@ -75,7 +75,7 @@ test("g-publish-shows-pr-title", async () => {
     stage: { name: "pr-draft", status: "done", attempt: 1, startedAt: "2026-11-16T10:00:00.000Z" },
     needsHuman: { gate: "G:publish", askedAt: "2026-11-16T10:01:00.000Z" },
   };
-  const codeRun = { runId: "code-run", task: "Change the sort order.", taskEndPassed: true, testsPassing: 3 };
+  const codeRun = { runId: "code-run", task: "Change the sort order.", taskEndPassed: true };
   const calls = [{ input: { pb_key: "pr-draft.draft.r1.a1", title } }];
   const now = Date.parse("2026-11-16T10:02:00.000Z");
   const { buildView } = await import("../../mod/view.ts");
@@ -117,7 +117,7 @@ test("g-task-end-shows-built-and-left-as-is", async () => {
   const report = renderReport({ runs: [{ ledger, endedAt: null }], spawns: [], commits: [], changed: ["cart.py", "tests/test_cart.py"] });
 
   assert.equal(codeRun.taskEndPassed, false, "the task-end gate is still waiting, so nothing is signed off yet");
-  assert.equal(view.end.done, "cart.py, tests/test_cart.py · 1 test passing", `the BUILT row is filled at G:task-end, got: ${view.end.done}`);
+  assert.equal(view.end.done, "cart.py, tests/test_cart.py", `the BUILT row is filled at G:task-end, got: ${view.end.done}`);
   const left = (view.endRound?.findings ?? []).filter((one) => one.word === "left as is");
   assert.deepEqual(left.map((one) => one.title), [finding.title], "the left-as-is finding is listed in the review before the sign-off");
   assert.ok(band.includes("your sign-off at the end"), `the band shows what is decided at G:task-end, got: ${band}`);
