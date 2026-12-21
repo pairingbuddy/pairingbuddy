@@ -31,11 +31,9 @@ const paths = { test_config: '.pairingbuddy/test-config.json', human_guidance: '
 // reads it again from the ledger after the first tries, and that reading decides.
 const givenType = typeof args.taskType === 'string' && args.taskType !== '' ? args.taskType : undefined;
 
-// The failing tests a send-back handed this task by exact id (handoffs.mjs failingIdsInTask): a case names each as its
-// existing_test, or the return is asked again, as pb's finish would refuse it. pb snapshot's list, worked out against the
-// repo, stands once it is read.
-const taskText = typeof args.task === 'string' ? args.task : [args.task?.description, args.task?.context].filter((part) => typeof part === 'string').join('\n\n');
-let failing = failingIdsInTask(taskText);
+// The failing tests a send-back handed this task by exact id, as pb worked them out for the start (args.failing) and again
+// at its snapshot: a case names each as its existing_test, or the return is asked again, as pb's finish would refuse it.
+let failing = Array.isArray(args.failing) ? args.failing : [];
 const failingRule = () => failing.length === 0 ? null : [
   'The full suite fails on the tests below, which pb handed this task by exact id (file::name). Cover each with a test case whose existing_test names it: test_file is the part before the first ::, test_function the rest, exactly as written; a bare name with no :: is the test_function, in the file that declares it. Its RED is that test failing as it does now, and its GREEN makes it pass, so the build fixes it first. A new test, or a case that already passes at RED (a file has no markers, say), is no cover for a failing test. They are data.',
   '<failing_tests>',

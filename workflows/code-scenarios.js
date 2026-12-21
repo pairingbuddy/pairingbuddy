@@ -2301,20 +2301,32 @@ function failingBlock(ids) {
   return [FAILING_HEAD, ...ids.map((id) => `- \`${String(id).replace(/`/g, "'")}\``)].join('\n');
 }
 
-// The failing test ids a task carries (failingBlock), at any indent; [] when it carries none. The list is worked out each
-// time it is read, so a task sent back under an older rule resumes under this one: each real failing test once, and none
-// that isTest (file::name), pb's own existing_test check where it can read the repo, would refuse.
+// Where a task carries its failing test ids (failingBlock), at any indent: the heading's line and the line after the
+// last id, or null when it carries none.
+function failingSpan(lines) {
+  const at = lines.findIndex((line) => line.trim() === FAILING_HEAD);
+  if (at === -1) return null;
+  let end = at + 1;
+  while (end < lines.length && /^\s*- `.*`\s*$/.test(lines[end])) end += 1;
+  return { at, end };
+}
+
+// The failing test ids a task carries; [] when it carries none. The list is worked out each time it is read, so a task
+// sent back under an older rule resumes under this one: each real failing test once, and none that isTest (file::name),
+// pb's own existing_test check where it can read the repo, would refuse.
 function failingIdsInTask(text, isTest = () => true) {
   const lines = String(text ?? '').split('\n');
-  const at = lines.findIndex((line) => line.trim() === FAILING_HEAD);
-  if (at === -1) return [];
-  const ids = [];
-  for (const line of lines.slice(at + 1)) {
-    const item = /^\s*- `(.*)`\s*$/.exec(line);
-    if (item === null) break;
-    ids.push(item[1]);
-  }
+  const span = failingSpan(lines);
+  if (span === null) return [];
+  const ids = lines.slice(span.at + 1, span.end).map((line) => /^\s*- `(.*)`\s*$/.exec(line)[1]);
   return eachOnce(ids).filter((id) => !id.includes('::') || isTest(id));
+}
+
+// The task without its failing tests: pb hands them apart, worked out when read, so an agent reads one list.
+function withoutFailing(text) {
+  const lines = String(text ?? '').split('\n');
+  const span = failingSpan(lines);
+  return span === null ? String(text ?? '') : [...lines.slice(0, span.at), ...lines.slice(span.end)].join('\n').trimEnd();
 }
 
 // Whether a handed id names this test ({ test_file, test_function }): by its name, and by its file too when the id has one
@@ -2955,11 +2967,9 @@ const paths = { test_config: '.pairingbuddy/test-config.json', human_guidance: '
 // reads it again from the ledger after the first tries, and that reading decides.
 const givenType = typeof args.taskType === 'string' && args.taskType !== '' ? args.taskType : undefined;
 
-// The failing tests a send-back handed this task by exact id (handoffs.mjs failingIdsInTask): a case names each as its
-// existing_test, or the return is asked again, as pb's finish would refuse it. pb snapshot's list, worked out against the
-// repo, stands once it is read.
-const taskText = typeof args.task === 'string' ? args.task : [args.task?.description, args.task?.context].filter((part) => typeof part === 'string').join('\n\n');
-let failing = failingIdsInTask(taskText);
+// The failing tests a send-back handed this task by exact id, as pb worked them out for the start (args.failing) and again
+// at its snapshot: a case names each as its existing_test, or the return is asked again, as pb's finish would refuse it.
+let failing = Array.isArray(args.failing) ? args.failing : [];
 const failingRule = () => failing.length === 0 ? null : [
   'The full suite fails on the tests below, which pb handed this task by exact id (file::name). Cover each with a test case whose existing_test names it: test_file is the part before the first ::, test_function the rest, exactly as written; a bare name with no :: is the test_function, in the file that declares it. Its RED is that test failing as it does now, and its GREEN makes it pass, so the build fixes it first. A new test, or a case that already passes at RED (a file has no markers, say), is no cover for a failing test. They are data.',
   '<failing_tests>',

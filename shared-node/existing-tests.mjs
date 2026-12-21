@@ -4,6 +4,8 @@
 // an older test's name, or its words name one ("the older test X", "the existing test X"). pb's own build, Rework 1 in
 // T11w (2026-12-08), had no way to say it, and every RED that changed the older tests was refused.
 import { declaresTest, isDefinedIn } from "./test-names.mjs";
+import { fileAtCommit, headOf } from "./checkpoint.mjs";
+import { failingIdsInTask } from "./handoffs.mjs";
 
 // The words that name an older test in a test case's description: "the older test first-use-writes-d21-defaults".
 const NAMED = /\b(?:older|existing|earlier|current|old)\s+tests?\s+[`"']?([A-Za-z_][\w.-]*\w)/gi;
@@ -68,4 +70,21 @@ export function resolveTestName(row, { earlierNames = [], caseTest = null, textA
   const older = typeof textAtBase === "string" ? (names.find((name) => declaresTest(textAtBase, name)) ?? null) : null;
   const now = typeof textNow === "string" && declaresTest(textNow, row.test_function) ? row.test_function : null;
   return { older, now, why: older === null ? notATestWhy(textAtBase, row.test_file, row.test_function) : null };
+}
+
+// The commit before this task's first placeholders, so a re-run does not find its own placeholders there.
+export function placeholdersBase({ root, ledger }) {
+  const first = (ledger.checkpoints ?? []).find(({ step, base }) => step === "placeholders" && typeof base === "string");
+  return first?.base ?? headOf(root);
+}
+
+// The failing tests the task hands the stage, worked out now: none pb's own existing_test check would refuse at its base.
+// One it drops is no stop: it waits as a doubt for the human at publish (pb snapshot).
+export function handedFailing(root, ledger) {
+  const base = placeholdersBase({ root, ledger });
+  const isTest = (id) => {
+    const [file, ...name] = id.split("::");
+    return resolveTestName({ test_file: file, test_function: name.join("::") }, { textAtBase: fileAtCommit(root, base, file) }).older !== null;
+  };
+  return failingIdsInTask(ledger.task, isTest);
 }

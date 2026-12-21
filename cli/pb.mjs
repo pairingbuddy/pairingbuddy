@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 import { caseMismatchText, caseOnlySpelling, declaresTest, isDefinedIn, testBlockOf } from "../shared-node/test-names.mjs";
-import { existingTestsOfCases, namesOfCases, resolveTestName } from "../shared-node/existing-tests.mjs";
+import { existingTestsOfCases, handedFailing, namesOfCases, placeholdersBase, resolveTestName } from "../shared-node/existing-tests.mjs";
 import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, statusEntries, stepCommitType, stepRoles, stepRunsFor, stepTests, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
@@ -2298,12 +2298,6 @@ function checkedRows({ step, key, root, path, ledger }) {
   return { rows, testDirectories: allTestDirectories(config, rows) };
 }
 
-// The commit before this task's first placeholders, so a re-run does not find its own placeholders there.
-function placeholdersBase({ root, ledger }) {
-  const first = (ledger.checkpoints ?? []).find(({ step, base }) => step === "placeholders" && typeof base === "string");
-  return first?.base ?? headOf(root);
-}
-
 // Each row's name as its file spells it, letter case included: one that differs in case only selects nothing.
 function assertNamesAsDeclared(context, rows) {
   const { root } = context;
@@ -2386,16 +2380,6 @@ const handedOnWhy = (problem) => ({
 
 // The record of what the scenarios stage handed on, from its entry, or undefined for a ledger from before the record.
 const handedOnRecord = (ledger) => ledger.stages.find(({ name }) => name === SCENARIOS_STAGE)?.handedOn;
-// The failing tests the task hands the stage, worked out now: none pb's own existing_test check would refuse at its base.
-// One it drops is no stop: it waits as a doubt for the human at publish (pb snapshot).
-function handedFailing(root, ledger) {
-  const base = placeholdersBase({ root, ledger });
-  const isTest = (id) => {
-    const [file, ...name] = id.split("::");
-    return resolveTestName({ test_file: file, test_function: name.join("::") }, { textAtBase: fileAtCommit(root, base, file) }).older !== null;
-  };
-  return failingIdsInTask(ledger.task, isTest);
-}
 // The ledger as a stage's checks read it, with the failing tests worked out now (stage-run handedIds).
 const handedLedger = (root, ledger) => ({ ...ledger, failing: handedFailing(root, ledger) });
 

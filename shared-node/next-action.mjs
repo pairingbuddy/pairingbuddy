@@ -28,6 +28,8 @@ import { readDriftMarker } from "./session-build.mjs";
 import { futileRerun } from "./futile-rerun.mjs";
 import { readStageInputs } from "./stage-inputs.mjs";
 import { answeredLine } from "./glance.mjs";
+import { handedFailing } from "./existing-tests.mjs";
+import { withoutFailing } from "./handoffs.mjs";
 
 const STAGE_SILENT_MINUTES = Math.round(STAGE_SILENT_MS / 60_000);
 
@@ -88,22 +90,25 @@ const isStranded = (ledger) => isStageUnstarted(ledger) && startLeaseSecondsLeft
 // A stage whose workflow went silent past the liveness limit (shared-node/stage-liveness.mjs) is dead, not running.
 const isRunning = (ledger, root) => isStageActive(ledger) && ledger.stop === null && !isStranded(ledger) && !stageDead(ledger, root);
 
-// The stages that read the run's task type before their first agent: the scenarios stage asks a bug fix for its family at once.
+// The stages that read the run's task type and failing tests before their first agent: the scenarios stage asks a bug fix
+// for its family at once, and covers each failing test.
 const TYPED_STAGES = new Set(["code-scenarios"]);
 
-// The full args, because the gate denies a start without them. A run that stored no task has none to give.
-function startAction({ stage, attempt }, pluginRoot, { task, taskType }) {
+// The full args, because the gate denies a start without them. A run that stored no task has none to give. The task goes
+// without the failing tests it carries, and a stage that reads them first gets them apart, as pb works them out now.
+function startAction({ stage, attempt }, pluginRoot, ledger, root) {
   const start = (args) => `Start the workflow pairingbuddy:${stage} by name with the args ${JSON.stringify(args)}.`;
-  const typed = TYPED_STAGES.has(stage) && typeof taskType === "string" && taskType !== "" ? { taskType } : {};
-  if (task === "") return `${start({ attempt, pluginRoot, ...typed })} This run stored no task, so add the human's task as args.task, an object with a description.`;
-  return start({ attempt, pluginRoot, task: { description: task }, ...typed });
+  const failing = TYPED_STAGES.has(stage) ? handedFailing(root, ledger) : [];
+  const typed = { ...(TYPED_STAGES.has(stage) && typeof ledger.taskType === "string" && ledger.taskType !== "" ? { taskType: ledger.taskType } : {}), ...(failing.length === 0 ? {} : { failing }) };
+  if (ledger.task === "") return `${start({ attempt, pluginRoot, ...typed })} This run stored no task, so add the human's task as args.task, an object with a description.`;
+  return start({ attempt, pluginRoot, task: { description: withoutFailing(ledger.task) }, ...typed });
 }
 
 function activeAction(ledger, root, pluginRoot) {
   const { name, attempt } = ledger.stage;
   const clears = `${pbCommand("stage fail")} clears the stage.`;
-  if (isStranded(ledger)) return `Stage ${name} has no recorded run and its start lease is over, so its workflow never started. ${startAction({ stage: name, attempt }, pluginRoot, ledger)} If it cannot start, ${clears}`;
-  if (isStageUnstarted(ledger)) return `Stage ${name} is active on ${stageRun(attempt)} with no recorded workflow yet. If its Workflow call was declined or failed before it ran, run ${pbCommand("stage release")} to free the start now. Then: ${startAction({ stage: name, attempt }, pluginRoot, ledger)} Otherwise wait for its workflow.`;
+  if (isStranded(ledger)) return `Stage ${name} has no recorded run and its start lease is over, so its workflow never started. ${startAction({ stage: name, attempt }, pluginRoot, ledger, root)} If it cannot start, ${clears}`;
+  if (isStageUnstarted(ledger)) return `Stage ${name} is active on ${stageRun(attempt)} with no recorded workflow yet. If its Workflow call was declined or failed before it ran, run ${pbCommand("stage release")} to free the start now. Then: ${startAction({ stage: name, attempt }, pluginRoot, ledger, root)} Otherwise wait for its workflow.`;
   if (stageGhost(ledger, root)) return `Stage ${name} is active on ${stageRun(attempt)}, but its workflow ran in a Claude Code process that has ended since (the session started again), so it ended without finishing or stopping. Run ${pbCommand("stage fail")} to clear it and run the stage again, then run ${pbCommand("status --action")}.`;
   if (stageDead(ledger, root)) return `Stage ${name} is active on ${stageRun(attempt)}, but its workflow has written nothing for over ${STAGE_SILENT_MINUTES} minutes, so it ended without finishing or stopping. Run ${pbCommand("stage fail")} to clear it and run the stage again, then run ${pbCommand("status --action")}.`;
   return `Stage ${name} is active on ${stageRun(attempt)}. Wait for its workflow. If that workflow was killed or refused to start, ${clears}`;
@@ -176,7 +181,7 @@ export function nextAction(contract, ledger, root, pluginRoot) {
     if (futile.futile) return `Stage ${step.stage} stopped and its stop was cleared, so ${stageRun(step.attempt)} would come next. ${futileStep(futile.why)}`;
   }
   if (step !== null && triesSpentAt(ledger, step.stage)) return spentStep(step.stage);
-  if (step !== null) return startAction(step, pluginRoot, ledger);
+  if (step !== null) return startAction(step, pluginRoot, ledger, root);
   if (finishVerb !== null) {
     if (!isPublishApproved(ledger)) return `Gate ${PUBLISH_GATE} is due. Run ${pbCommand("gate eval")}.`;
     const publishFailures = ledger.retries?.publish?.used ?? 0;
