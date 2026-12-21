@@ -16,7 +16,7 @@ import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFile
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { backToRedRecord, cycleRefusal, rebuildStop, reopenedRecord } from "../shared-node/cycle-route.mjs";
-import { baselineFailures, excusedByBaseline, failed, greenBefore, judgedRecord, runKey, suiteGreen, suiteRed } from "../shared-node/baseline.mjs";
+import { baselineFailures, excusedByBaseline, failed, greenBefore, judgedRecord, runKey, suiteGreen, suiteRed, testsOnly } from "../shared-node/baseline.mjs";
 import { judgedShrink, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { doneConditionsStop, judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, branchCodeFiles, predatesText, proofDoubtText, proveCanFail } from "../shared-node/mutation-proof.mjs";
@@ -86,7 +86,7 @@ import { droppedCaseRowIds, familyRows, fixesToSetAside, isStandingScenarios, st
 import { failingBlock, failingIdsInTask, failingTestIds, handedOnProblem, isHandedRow, outsideFailures, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
-import { ConfigHashChanged, TestRunRefused, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, TestRunRefused, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
@@ -123,7 +123,7 @@ import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../sha
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, taskDoneCommand, typedCommand } from "../shared-node/verbs.mjs";
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
 import { baseStep, baseStepWords, isBranchWork, planBaseOf, withBasePr } from "../shared-node/plan-base.mjs";
-import { checkRedText, mendChoice, redCause, redChecks, redSignature, sameRedStart, withGreenChecks } from "../shared-node/check-red.mjs";
+import { checkRedText, fixProposal, mendChoice, redCause, redChecks, redSignature, sameRedStart, withGreenChecks } from "../shared-node/check-red.mjs";
 import { readStageInputs } from "../shared-node/stage-inputs.mjs";
 
 export { KINDS };
@@ -1979,7 +1979,24 @@ function refuseSuiteOnMarkedConflicts(root) {
 function fullSuiteFresh(config, root) {
   const unit = unitForSuite(root);
   if (unit !== null) recordRebuild(root, rebuildAfterTakeIn(root, unit, { beforeSuite: true }));
+  recordRebuild(root, fixChecks(root, config));
   return fullSuitePlans(config, root);
+}
+
+// Mechanical checks are pb's to fix, never the human's: before every full suite of a code run on a clean tree, the
+// project's fix_commands run, and what they change goes in as one commit of the task's own, so the suite judges the fixed
+// code. What they leave red fails the suite and goes to the build like a failing test. { sha } when it committed.
+const FIX_SUBJECT = "style: Apply the project's fix commands";
+function fixChecks(root, config) {
+  const commands = fixWords(config);
+  if (commands.length === 0 || !inCodeRun(root) || remainingFiles(root).length > 0) return {};
+  for (const [command, ...args] of commands) spawnSync(command, args, { cwd: unitGitCwd(root), stdio: "ignore", timeout: GENERATOR_TIMEOUT_MS });
+  const changed = remainingFiles(root);
+  if (changed.length === 0) return {};
+  runGit(root, ["add", "-A", "--", ...changed], { context: "the fixed files are left unstaged" });
+  if (spawnSync("git", ["commit", "-q", "-m", FIX_SUBJECT], { cwd: unitGitCwd(root), stdio: "ignore" }).status === 0) return { sha: headOf(root) };
+  putOutputsBack(root, changed);
+  return {};
 }
 
 async function suiteRecord(plans, root, stage) {
@@ -2033,7 +2050,7 @@ function withGreenBefore(record, root, config) {
 
 // A full run judged against the task's baseline: its failures the baseline had are excused (baseline.mjs), and a suite
 // that runs fewer tests than the baseline did, or leaves a test file no runner reaches, does not pass (suite-shrink.mjs).
-const judgedFull = (run, baseline, { root, config, ledger }) => judgedShrink(judgedRecord(run, baseline, baselineFacts(root, baseline)), { baseline, reach: suiteReach(config, repoFiles(root)), task: ledger.task, approvals: shrinkApprovals(root, ledger), config });
+const judgedFull = (run, baseline, { root, config, ledger }) => judgedShrink(judgedRecord(run, testsOnly(baseline), baselineFacts(root, baseline)), { baseline, reach: suiteReach(config, repoFiles(root)), task: ledger.task, approvals: shrinkApprovals(root, ledger), config });
 const shrinkApprovals = (root, ledger) => ({ scope: { approved: isHumanApproved(ledger, "G:scope"), issues: standingScope(artifactsDirOf(root), ledger)?.content.test_issues ?? [] }, cuts: ledger.tests?.cut ?? [] });
 
 // What git says of a baseline for the excuse rule (baseline.mjs): whether a merge came since it was taken. Its head is
@@ -4585,7 +4602,7 @@ async function redSuiteToMend(root, path) {
   const role = asked === null ? roles[0] : asked.signature === signature ? roles.find((one) => !tried.includes(one)) : (asked.role ?? roles[0]);
   if (asked !== null && (role === undefined || !mendAskMayGo(asked.count))) stopSameFailures(root, path, failing, asked.signature === signature ? "the build tried to mend them in its code and in its tests, and the same tests still fail" : `the build tried to mend them ${timesText(asked.count)}, and tests still fail`, shrinkNote(record));
   updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, mendAsked: { stage: name, attempt, count: (asked?.count ?? 0) + 1, signature, role, roles: [...new Set([...tried, role])] } } }));
-  return { failing: failing.map(failingRow), evidence: `${shrinkNote(record).trim()}${shrinkNote(record) === "" ? "" : "\n"}${failedRunsText(failing)}`, role, ...(Array.isArray(record.shrink) ? { shrink: record.shrink.map(({ text }) => text) } : {}) };
+  return { failing: failing.map(failingRow), evidence: `${shrinkNote(record).trim()}${shrinkNote(record) === "" ? "" : "\n"}${failedRunsText(failing)}${fixProposal(failing, readTestConfig(root, ledger.configHash))}`, role, ...(Array.isArray(record.shrink) ? { shrink: record.shrink.map(({ text }) => text) } : {}) };
 }
 
 // A shrink in a mend's signature: which problems and which files, so a mend that moves one is told from one that does not.
@@ -5103,10 +5120,25 @@ function clearAnsweredStop(root) {
   return { cleared: name, answers: linked.length };
 }
 
-// The action after an answered stop cleared says so first, so the session knows why the run goes on.
+// A stop on a red check is no one's once the code changed since the checks ran red, the session's own commit included: pb
+// clears it, and the stage runs again and judges every check on the new code. No human is needed, and nothing reruns
+// unchanged code (futile-rerun.mjs).
+const RED_CHECK_STOPS = ["tests-red", CHECK_RED];
+function clearChangedRedStop(root) {
+  const path = ledgerPathOf(root);
+  const ledger = existsSync(path) ? readLedger(path) : null;
+  const red = [ledger?.tests?.full, ledger?.tests?.checkpoint].find(suiteRed);
+  if (!RED_CHECK_STOPS.includes(ledger?.stop?.code) || typeof red?.tree !== "string" || red.tree === workingTreeOf(root)) return null;
+  const { seq, code } = ledger.stop;
+  updateLedger(path, (current) => (current.stop?.seq === seq ? withClearCounted(answeredCleared(root, current), current.stage.name) : current));
+  return { cleared: plainName(code) ?? code };
+}
+
+// The action after a stop cleared says so first, so the session knows why the run goes on.
 function withAnsweredAction(answer, cleared) {
   if (cleared === null || typeof answer.action !== "string") return answer;
-  return { ...answer, answeredStop: cleared, action: `The human answered every question the stop "${cleared.cleared}" raised (${cleared.answers}), so pb cleared the stop and passed their answers on as guidance. ${answer.action}` };
+  const why = cleared.answers === undefined ? `The code changed since its checks ran red, so pb cleared the stop "${cleared.cleared}": the stage runs again and judges every check on it.` : `The human answered every question the stop "${cleared.cleared}" raised (${cleared.answers}), so pb cleared the stop and passed their answers on as guidance.`;
+  return { ...answer, answeredStop: cleared, action: `${why} ${answer.action}` };
 }
 
 // pb status says a stop the human answered is answered (stopAnswered), never that it waits on them (shared-node/needs-you.mjs).
@@ -5147,7 +5179,7 @@ function status(args) {
   // A parked G:type question the current rules answer on their own is answered by pb, not left for the human.
   if (withAction && unitRoot !== null) settleParkedTypeAsks(unitRoot);
   // A stop whose every question the human answered: its answers go on as guidance and it clears, as pb stage fail does.
-  const answeredStop = withAction && unitRoot !== null ? clearAnsweredStop(unitRoot) : null;
+  const answeredStop = withAction && unitRoot !== null ? (clearAnsweredStop(unitRoot) ?? clearChangedRedStop(unitRoot)) : null;
   // No run yet is a normal answer for the one asking what to do next, so it is no refusal, which a session shows as an error.
   if (withAction && !hasRun()) return noRunAnswer();
   const { root, path } = runLedgerPath();
