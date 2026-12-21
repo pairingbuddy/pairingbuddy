@@ -66,7 +66,11 @@ Functions prefixed with `_` are **orchestrator logic**, not agent calls. The orc
 | `_stop(message)` | Stop workflow execution and report message to human |
 | `_choose_existing_plan()` | Run `pb plan list`. When it lists plans, show each (id, title, done/total) and ask whether to revise one of them (by id) or make a new plan. Returns the chosen id, or none for a new plan |
 | `_check_slices(plan_id)` | Run the Slice Check below: `pb plan slices <plan_id>`, and while it lists problems, invoke `decompose_tracer_bullets` again with them as feedback |
-| `_open_plan_run(plan_id)` | Run the Plan Run step below: `pb run open --kind plan`, then start the plan stage as `pb status --action` says |
+| `_open_plan_run(plan_id, stages)` | Run the Plan Run step below: `pb run open --kind plan`, then start the plan stage as `pb status --action` says. `stages` is optional: a re-plan passes the list `_replanStages()` returned, and the stage runs only those |
+| `_replanInput(plan_md)` | What a re-plan reads: the plan's section headings plus only its unchecked tasks (`replanInput` in `shared-node/replan.mjs`, inlined into the plan stage) |
+| `_replanStages()` | The stages a re-plan runs: plan-architecture onward, never the brainstorm (`replanStages` in `shared-node/replan.mjs`) |
+| `_mergeReplan(plan_md, sequenced_plan_text)` | Merge the re-planned text into the old plan: checked tasks and their `PR:` lines come back byte for byte; returns `{plan, notes}` (`mergeReplan` in `shared-node/replan.mjs`) |
+| `_write_file(path, text)` | Write `text` to the file at `path`, replacing its content |
 | `_ask_gate(gate)` | Run the Plan Done Gate below: `pb gate eval`, then follow `pb status --action` |
 | `_read_plan_md(path)` | Read plan MD file and return parsed content |
 | `_count_completed(plan_md)` | Count tasks with `- [x]` checkboxes |
@@ -93,16 +97,16 @@ if plan_id:
     elif choice == "re-plan":
         # Re-plan reads only the sections plus the unchecked tasks, starts at plan-architecture,
         # and rewrites only unchecked tasks: checked tasks and their PR: lines stay byte-identical
-        replan_input = replanInput(plan_md)
-        stages = replanStages()
+        replan_input = _replanInput(plan_md)
+        stages = _replanStages()  # plan-architecture onward: the brainstorm is skipped
         plan_architecture = solidify_architecture(replan_input, plan_config)
         plan_tracer_bullets = decompose_tracer_bullets(replan_input, plan_architecture, plan_config)
         plan_tracer_bullets = _check_slices(plan_id)
         plan_config = sequence_tasks(plan_tracer_bullets, replan_input, plan_architecture, plan_config)
         sequenced_plan_text = _read_plan_md(plan_config.output_path)  # sequence-tasks outputs plan_config and writes the plan to its output_path
-        merged = mergeReplan(plan_md, sequenced_plan_text)
+        merged = _mergeReplan(plan_md, sequenced_plan_text)
         _write_file(plan_config.output_path, merged.plan)
-        _open_plan_run(plan_id)
+        _open_plan_run(plan_id, stages)
         _ask_gate("G:plan-done")  # the re-plan ends with the same final human round
         _stop("Plan updated at: " + plan_config.output_path)
     # else: fall through to fresh plan
