@@ -82,3 +82,22 @@ test("pb plan draft writes the plan's draft page from its state files and opens 
   assert.ok(html.includes("A shopper adds one widget from the catalogue") && html.includes("Click Add and see the cart count go to 1"));
   assert.ok(!looksLikeJson(html), "never raw JSON");
 });
+
+// Each refresh opened a new tab: the browser opens the page the first time only, and the open page reloads itself.
+test("the page reloads itself where the reader is, so a refresh needs no new tab", () => {
+  const html = renderPlanDraftPage({ config: CONFIG, requirements: REQUIREMENTS });
+
+  assert.match(html, /location\.reload\(\)/);
+  assert.match(html, /scrollTo/, "the reload keeps the reader's place");
+});
+
+test("pb plan draft opens the page only the first time it writes it", () => {
+  const repo = makeRepo({ openTask: false });
+  const { id } = JSON.parse(pb(repo, "plan", "new", "Add widget").stdout);
+
+  const first = JSON.parse(pb(repo, "plan", "draft", id, "--no-open").stdout);
+  const again = JSON.parse(pb(repo, "plan", "draft", id).stdout);
+
+  assert.equal(first.first, true);
+  assert.deepEqual([again.first, again.opened], [false, false], "a refresh leaves the open page to reload itself");
+});

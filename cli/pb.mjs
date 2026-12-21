@@ -1471,10 +1471,12 @@ function planDraft(args) {
   const planMd = typeof state.config?.output_path === "string" ? planFileOf(root, state.config.output_path) : join(dir, "plan.md");
   state.planText = existsSync(planMd) ? readFileSync(planMd, "utf8") : null;
   const page = join(dir, "draft.html");
+  const first = !existsSync(page);
   writeFileSync(page, renderPlanDraftPage(state));
-  // `open` is the macOS opener, as the mod's pages use it; elsewhere the page is written and its path is the way in.
-  const opened = !noOpen && spawnSync("open", [page], { cwd: root, stdio: "ignore" }).status === 0;
-  return { ok: true, plan: chosen.id, page, opened, steps: draftSteps(state) };
+  // Opened the first time only: the open page reloads itself, so a refresh opens no new tab. `open` is the macOS opener, as
+  // the mod's pages use it; elsewhere the page is written and its path is the way in.
+  const opened = first && !noOpen && spawnSync("open", [page], { cwd: root, stdio: "ignore" }).status === 0;
+  return { ok: true, plan: chosen.id, page, first, opened, steps: draftSteps(state) };
 }
 
 // How many of the plan's boxes are ticked, of how many; none when its file does not read.

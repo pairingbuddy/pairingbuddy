@@ -162,7 +162,7 @@ After each agent:
 
 ### The Draft Page
 
-The human talks the plan through with the whole draft in front of them, never raw JSON. Before every question it asks, a planning agent writes its draft so far and runs `pb plan draft <plan_id>`: one page, `.pairingbuddy/plans/{plan_id}/draft.html`, in the look of every pb page, with each planning step written so far as a section, the newest first. It opens the page and names it in the question. When the human asks you to open or show the plan or its files, open that page (`open <path>`), never the JSON files.
+The human talks the plan through with the whole draft in front of them, never raw JSON. Before every question it asks, a planning agent writes its draft so far and runs `pb plan draft <plan_id>`: one page, `.pairingbuddy/plans/{plan_id}/draft.html`, in the look of every pb page, with each planning step written so far as a section, the newest first. It opens the page the first time; after that the open page reloads itself, so no new tab opens. The question names the page. When the human asks you to open or show the plan or its files, run `pb plan draft <plan_id>` yourself and give them the `page` it prints, never the JSON files. A page that is already open is not opened again: give its path.
 
 ### Error Handling
 

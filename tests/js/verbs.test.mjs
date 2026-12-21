@@ -222,6 +222,8 @@ function assertOutcome(result, { caller, agentType }, { verb, verbClass }) {
   else if (verbClass === "runner" && agentType === RUNNER_AGENT) assertAutoAllowed(result);
   else if (verbClass === "main" && caller === "main context") (REACHES_GITHUB.includes(verb) ? assertSilent : assertMainAutoAllowed)(result);
   else if (verbClass === "subagent" && agentType !== undefined && agentType !== RUNNER_AGENT) assertSubagentAutoAllowed(result);
+  // A planning agent's verb is the main context's too: "open the plan" works before any agent wrote the page.
+  else if (verbClass === "subagent" && caller === "main context") assertMainAutoAllowed(result);
   else assertWrongCallerDenied(result, verb, OWNER[verbClass]);
 }
 
@@ -895,6 +897,10 @@ describe("what counts as a run", IN_PARALLEL, () => {
   }
 
   // Planning runs with no run open, and its agents refresh the draft page before each question: no prompt in front of it.
+  test("outside a run the main context's exact pb plan draft is auto-allowed", async () => {
+    assertNoRunAutoAllowed(await runGate(bashCall(`${PB} plan draft add-widget`, { cwd: makeRepo(), session: NEVER_IN_A_RUN })));
+  });
+
   test("outside a run a planning agent's exact pb plan draft is auto-allowed", async () => {
     assertSubagentAutoAllowed(await runGate(bashCall(`${PB} plan draft add-widget`, { agentType: "pairingbuddy:brainstorm-requirements", cwd: makeRepo(), session: NEVER_IN_A_RUN })));
   });
