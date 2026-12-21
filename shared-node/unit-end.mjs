@@ -14,7 +14,7 @@ import { remainingFiles } from "./checkpoint.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
 import { declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
 import { unitPlanStep, unitPlanTasks } from "./next-unit.mjs";
-import { FINAL_CHECK_CRITERION, answeredQuestions } from "./questions.mjs";
+import { FINAL_CHECK_CRITERION, answeredQuestions, isReworkAnswer, pendingRework } from "./questions.mjs";
 import { pbTypeLine } from "./stated-type.mjs";
 import { publishTakeIn } from "./publish-take-in.mjs";
 import { limitOf, nestedOf, timedOutText } from "./test-run.mjs";
@@ -349,8 +349,11 @@ function conflictRouteOf(root, unit, inPublishRun) {
   return { hold, tasks, route: conflictRoute({ inPublishRun, hasPlan: planNextOf(unit) !== null, tried: conflictsPastTasks(root, unit, tasks).length > 0 ? CONFLICT_TASKS : 0 }) };
 }
 
+// The unit's own step before it publishes: the conflicts' route, else with no plan its pending rework's code run.
 export function conflictMendAction(root, unit, { inPublishRun = false } = {}) {
   const found = conflictRouteOf(root, unit, inPublishRun);
+  const rework = found === null && planNextOf(unit) === null ? pendingRework(unit) : null;
+  if (rework !== null) return `The unit has a rework to run first, so it is not ready to publish. Open its code run with ${pbCommand("run open --kind code")}: pb takes that task from the unit's record ("${rework.description}"), so write no task.json for it.`;
   if (found === null) return null;
   const { hold, tasks, route } = found;
   const files = hold.files.join(", ");
@@ -495,12 +498,12 @@ export function pendingMendMerge(root, unit, { ref = "HEAD" } = {}) {
 
 export const MEND_CONTEXT = `Keep both the unit's change and what the base brought in, and leave no marker. ${FINAL_CHECK_CRITERION}`;
 
-// A unit's pb-named next step with no plan to hold it: the Mend of its pending conflict merge, as a run's task
-// ({ description, context }), or null. A plan unit's Mend is a task in its plan (pb plan next adds it).
+// A unit's pb-named next step with no plan to hold it: the Mend of its pending conflict merge, else its settled rework no
+// task has run yet, as a run's task ({ description, context }), or null. A plan unit's are tasks in its plan.
 export function conflictMendStep(root, unit) {
   if (unit === null || planNextOf(unit) !== null) return null;
   const merge = pendingMendMerge(root, unit);
-  if (merge === null) return null;
+  if (merge === null) return pendingRework(unit);
   const titles = (unit.tasks ?? []).map(({ title }) => String(title ?? ""));
   return { description: conflictMendTask(unit.unit ?? unit.branch, mendCount(titles) + 1, merge).title, context: MEND_CONTEXT };
 }
@@ -524,7 +527,7 @@ export function unitEndRoute(root, ledger) {
   if (takeIn !== null) return takeIn;
   const answered = answeredQuestions(unit);
   if (answered.length > 0) {
-    const how = planNext === null ? `settle each with ${pbCommand("question settle <n> --keep")}` : `run ${planNext}: it lists the answers to settle (${pbCommand("question settle <n> --rework")} when the answer means work already done must change, else --keep), and once they are settled it ends this publish run and names the next task, if there is one`;
+    const how = planNext === null ? `settle each: ${answered.map(({ n, answer }) => pbCommand(`question settle ${n} ${isReworkAnswer(answer) ? "--rework" : "--keep"}`)).join("; ")}` : `run ${planNext}: it lists the answers to settle (${pbCommand("question settle <n> --rework")} when the answer means work already done must change, else --keep), and once they are settled it ends this publish run and names the next task, if there is one`;
     return `The human answered ${answered.length === 1 ? "a question" : `${answered.length} questions`} set aside for them, and pb never publishes past an answer: ${how}. Then run ${pbCommand("status --action")} again.`;
   }
   const step = unitPlanStep(root, unit);
