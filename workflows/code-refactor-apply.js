@@ -742,6 +742,8 @@ async function fixLoop(config, survivors, budget = Infinity) {
   const spent = { count: 0 };
   let attempts = config.priorAttempts ?? 0;
   let failedAttempts = config.priorRollbacks ?? 0;
+  // The undos since the last fix that made progress: only these count toward the cap.
+  let stalled = failedAttempts;
   // Redrafts the lint refused: format misses, which use no fix attempt but still count as rollbacks for the checker.
   let lintMisses = config.priorLintMisses ?? 0;
   const lessons = [...(config.priorLessons ?? [])];
@@ -752,7 +754,8 @@ async function fixLoop(config, survivors, budget = Infinity) {
   // Loop-wide on purpose: a mistake key seen in any earlier fix group counts as a repeat in this stage.
   const seenMistakes = new Set();
   // The cap ends the retries, not the review: once reached, each later group still gets one try, so a lens's real
-  // findings are never left untried because an earlier group used the cap (live, 2026-12-08).
+  // findings are never left untried because an earlier group used the cap (live, 2026-12-08); a kept fix gives the next
+  // groups their full tries again.
   let capped = false;
   let handedToBuild = 0;
   const stop = (stopReason, wasCapped = capped) => ({ spawned: spent.count, attempts, failedAttempts, lintMisses, lessons, stopReason, capped: wasCapped, before, keptLenses, final, handedToBuild });
@@ -764,7 +767,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
     return stop(STEP_STOPS.stepFailed);
   }
   for (const group of fixGroupsOf(survivors)) {
-    const oneTry = capped;
+    const oneTry = capped && stalled >= config.maxAttempts;
     // The findings this group's next try is given: all of them, then only the one a partial fix missed.
     let current = group;
     let retry = false;
@@ -779,17 +782,22 @@ async function fixLoop(config, survivors, budget = Infinity) {
       const attempt = { group: current, fixAttempt: attempts, notes: retry ? lessons : [], retry, mustChangeApproach, rejectedApproaches, failedAttempts, lintMisses, before, artifactMode };
       const { outcome, key, artifact, verdict, approach, checked, final: kept, blocker = '', why, handedToBuild: handed = 0 } = await fixGroup(config, attempt, spent);
       handedToBuild += handed;
+      // A kept fix closed its group's findings, and a partial one closed some: progress, so the undos before it no longer
+      // count toward the cap, in pb's count (rolledBackCount) and here (shared-node/limits.mjs stallAfter).
       if (outcome === 'kept') {
         if (checked) keptLenses.push(group.lens);
         if (artifactMode) [before, final] = [artifact, kept];
+        stalled = 0;
         break;
       }
       if (outcome === 'partial') {
+        const left = group.findings.filter((finding) => finding.id === verdict.finding_id);
         failedAttempts += 1;
+        stalled = left.length < current.findings.length ? 0 : stalled + 1;
         if (typeof verdict.what_went_wrong === 'string' && verdict.what_went_wrong !== '') lessons.push(verdict.what_went_wrong);
-        current = { ...group, findings: group.findings.filter((finding) => finding.id === verdict.finding_id) };
+        current = { ...group, findings: left };
         retry = true;
-        if (failedAttempts >= config.maxAttempts) capped = true;
+        if (stalled >= config.maxAttempts) capped = true;
         if (capped) break;
         continue;
       }
@@ -811,7 +819,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
       if (outcome === 'lint-failed') {
         lintMisses += 1;
         groupLintMisses += 1;
-      } else failedAttempts += 1;
+      } else [failedAttempts, stalled] = [failedAttempts + 1, stalled + 1];
       retry = true;
       if (typeof approach === 'string' && approach !== '') rejectedApproaches.push(approach);
       const keys = outcome === 'repeated' ? [] : mistakeKeysOf(outcome, group, verdict);
@@ -822,8 +830,8 @@ async function fixLoop(config, survivors, budget = Infinity) {
       // pb's count and cap win; the cap ends this group's retries, not the run (the findings left go to G:task-end); a
       // fixer that twice names what blocks it leaves the group, its blocker an open doubt the human sees at the gate; a
       // text that keeps missing the format ends the lint loop and leaves any other group (fixRetryRoute).
-      const route = fixRetryRoute({ printed, failedAttempts, maxAttempts: config.maxAttempts, oneTry, blocker, blockedBefore, groupLintMisses, lintGroup: group.lens === LINT_LENS });
-      ({ failedAttempts, blockedBefore } = route);
+      const route = fixRetryRoute({ printed, failedAttempts: stalled, maxAttempts: config.maxAttempts, oneTry, blocker, blockedBefore, groupLintMisses, lintGroup: group.lens === LINT_LENS });
+      ({ failedAttempts: stalled, blockedBefore } = route);
       if (route.capped) capped = true;
       if (route.next === 'stop-lint-unfixed') return stop(STEP_STOPS.lintUnfixed);
       if (route.next === 'leave') break;
@@ -1331,6 +1339,12 @@ function checkpointRoute(relay, step) {
   return { route: 'retry', refusal };
 }
 
+// pb's word on a refused try that made progress (limits.mjs stallAfter): it left fewer failing tests than any try of the
+// step before it, so the step's tries start over, in pb's count and in the stage's loop alike.
+const PROGRESSED = /^pb: progress: /m;
+const progressLine = (state) => (state?.progressed === true ? `\npb: progress: this try left ${state.best} failing, fewer than any try before, so the step's tries start over` : '');
+const triesAfter = (tries, refusal) => (PROGRESSED.test(refusal ?? '') ? 0 : tries + 1);
+
 // A step whose tries all ran out. A test's RED or GREEN never stops the stage: pb puts its tries away and leaves the test
 // for the build's end (pb tdd skip), which builds it once more and asks the human only then. A mend goes back to the
 // build's finish, which hands the next way its turn. Any other step stops the stage as step-failed.
@@ -1651,6 +1665,20 @@ function readLabel(text) {
 // How often one step is tried before the stage stops: a re-run starts these over, and a human stands between re-runs.
 const MAX_TRIES = 3;
 
+// A cap stops loops, not work: the one rule for every retry cap pb counts (step tries, stage tries, send-backs, fix undos).
+// A try counts toward its cap only when it made no progress, so pb stops after a cap's size of tries in a row that made
+// none. A try makes progress when it leaves strictly fewer failing (tests, checks, findings or gaps) than the best try
+// before it; against the best, so a count that swings up and down still runs out. A try with no count made none. The
+// futile-rerun rule stays first: identical inputs are never run again (shared-node/futile-rerun.mjs).
+// state: { stalled, best } after the tries before (undefined before the first); failing: what this try left, or null.
+function stallAfter(state, failing) {
+  const best = Number.isInteger(state?.best) ? state.best : null;
+  const known = Number.isInteger(failing) && failing >= 0;
+  const progressed = known && best !== null && failing < best;
+  return { stalled: progressed ? 0 : (state?.stalled ?? 0) + 1, best: known && (best === null || failing < best) ? failing : best, progressed };
+}
+const stalledTries = (counts) => counts.reduce(stallAfter, undefined)?.stalled ?? 0;
+
 // How many fix attempts the lenses allow before the stage stops; keep equal to maxAttempts in contracts/lenses.json.
 const MAX_FIX_UNDOS = 5;
 
@@ -1752,10 +1780,11 @@ async function readState() {
 
 const escapedText = (text) => String(text).replace(/</g, '\\u003c');
 
-// One agent and the checkpoint that judges it. A refusal goes back to a new agent at the next round.
+// One agent and the checkpoint that judges it. A refusal goes back to a new agent at the next round; only a try that made
+// no progress counts toward the step's tries (triesAfter).
 async function untilAccepted({ item, role, issue }) {
   let refusal = null;
-  for (let round = 1; round <= MAX_TRIES; round += 1) {
+  for (let round = 1, tries = 0; tries < MAX_TRIES; round += 1) {
     const pbKey = buildKey({ stage, role, item, round, attempt: args.attempt });
     const label = buildLabel({ stage, phase: null, role, item, round });
     const prompt = [
@@ -1773,12 +1802,16 @@ async function untilAccepted({ item, role, issue }) {
       ...taskBlock(),
     ].join('\n');
     const result = await spawn(prompt, { agentType: `pairingbuddy:${role}`, label, schema: SCHEMAS[role] });
-    if (result === null) continue;
+    if (result === null) {
+      tries += 1;
+      continue;
+    }
     const { result: relay } = await runStep([`checkpoint --step refactor-step --from ${pbKey}`], item);
     const routed = checkpointRoute(relay, 'refactor-step');
     if (routed.route === 'accepted') return;
     if (routed.route === 'halt') throw new StageHalted(routed.reason);
     refusal = routed.refusal;
+    tries = triesAfter(tries, refusal);
   }
   throw new StageHalted(triesOutRoute('refactor-step').reason);
 }

@@ -191,7 +191,7 @@ test('replay-matches-recorded-run', HEAVY, async ($, on) => {
   expect(green, 'RED is no longer lit, and shows as passed').toContain('✓RED')
   const thirdTry = at(loopingSteps, 'spawn', 'pb1 code-tdd RED implement-tests zero-percent-keeps-full-price r3')
   expect(thirdTry, 'the RED step is the lit one').toContain('●RED')
-  expect(thirdTry.some(text => text.includes('try 3 of 3 · last try before it asks you')), `STATUS tells the last try before it asks: ${JSON.stringify(thirdTry)}`).toBe(true)
+  expect(thirdTry.some(text => text.endsWith('· try 3')), `STATUS counts the try, with no cap while nothing says it stalls: ${JSON.stringify(thirdTry)}`).toBe(true)
   // Each try's result is the report's to tell; the pane has no tries line.
   expect(ledgerAt(loopingSteps, 139.689).some(text => text.includes('try 1 at RED')), 'no tries line in the pane').toBe(false)
   expect(loopingSteps.flatMap(step => step.shown).some(text => text.includes('REFACTOR')), 'a bug_fix run has no REFACTOR step').toBe(false)

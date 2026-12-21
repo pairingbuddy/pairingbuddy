@@ -73,7 +73,7 @@ import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
 import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
-import { HARD, PUBLISH_TRIES, STAGE_TRIES, routeOf as holdRouteOf, conflictRunStep, doneSendBackMayGo, edgeSendBackMayGo, mendAskMayGo, pausedOver, publishTriesLeft, retryLater, retryOnNewBase, retryOnNewBuild, sendBackMayGo, suiteMendMayOpen, takeBaseHold, takeInStep, takeInWay, triesSpentAt } from "../shared-node/auto-route.mjs";
+import { HARD, PUBLISH_TRIES, STAGE_TRIES, routeOf as holdRouteOf, conflictRunStep, doneSendBackMayGo, edgeSendBackMayGo, mendAskMayGo, pausedOver, publishTriesLeft, retryLater, retryOnNewBase, retryOnNewBuild, sendBackMayGo, suiteMendMayOpen, takeBaseHold, takeInStep, takeInWay, triesSpentAt, withStageTry } from "../shared-node/auto-route.mjs";
 import { clearPause, limitHold, readPause, writePause } from "../shared-node/pause.mjs";
 import { noteBuildDrift, readDriftMarker } from "../shared-node/session-build.mjs";
 import { parseProblem, parseRefusalText } from "../shared-node/parse-check.mjs";
@@ -94,7 +94,7 @@ import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../s
 import { HOME_REPO_FILE, authorEmails, crossRepo, homeRepoOf, identityOf } from "../shared-node/repo-boundary.mjs";
 import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../shared-node/runner-names.mjs";
 import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, CHECK_RED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
-import { refusalSummary } from "../shared-node/run-summary.mjs";
+import { failingCount, refusalSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
 import { baseMoveOf, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedEntries, parkedLedgerPath, parkedRootOf, blockedUnitNames, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
 import { answerWord, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk } from "../shared-node/parked-view.mjs";
@@ -107,8 +107,8 @@ import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKe
 import { readyProblem } from "../shared-node/ready.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
 import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approvalQuestion, configQuestion } from "../shared-node/config-wait.mjs";
-import { MAX_TRIES } from "../shared-node/limits.mjs";
-import { refusalRoute } from "../shared-node/step-recovery.mjs";
+import { MAX_TRIES, stallAfter } from "../shared-node/limits.mjs";
+import { progressLine, refusalRoute } from "../shared-node/step-recovery.mjs";
 import { isLongVerb, recordJobExit, runAsJob, takeJobEnv } from "../shared-node/long-job.mjs";
 import { stageDead, stageLimit } from "../shared-node/stage-liveness.mjs";
 import { nextStalledRuns, watchDecision, watchGate } from "../shared-node/watch.mjs";
@@ -3625,12 +3625,12 @@ function assertEdgeGapsBuilt(root, path, ledger) {
   const contract = loadStages(PLUGIN_ROOT);
   const hasBuild = graphFor(contract, ledger.taskType).stages.includes(TDD_STAGE);
   const named = unbuilt.map(({ id, text }) => `${id}: ${text}`).join("; ");
-  if (unbuilt.length > 0 && hasBuild && edgeSendBackMayGo({ sentBack: ledger.sentBack, fresh: unbuilt.some(({ handed }) => handed === undefined) })) {
+  if (unbuilt.length > 0 && hasBuild && edgeSendBackMayGo({ sentBack: ledger.sentBack, fresh: unbuilt.some(({ handed }) => handed === undefined), open: unbuilt.length })) {
     const gates = gatesFor(contract, ledger.taskType);
     const net = gates.find(({ stage }) => stage === SAFETY_NET_STAGE);
     updateLedger(path, (current) => {
       const reopened = net === undefined ? current : reopenStage(current, net.name, gates);
-      return { ...withStageStatus(reopened, TDD_STAGE, REDO_STATUS), sentBack: [...(current.sentBack ?? []), { from: EDGE_SENDER, to: TDD_STAGE, seq: current.seq + 1 }] };
+      return { ...withStageStatus(reopened, TDD_STAGE, REDO_STATUS), sentBack: [...(current.sentBack ?? []), { from: EDGE_SENDER, to: TDD_STAGE, seq: current.seq + 1, open: unbuilt.length }] };
     });
     throw new Refusal(`behaviour pb handed back to the build has no test that went RED, then GREEN, or passed at once and then failed with its code taken away: ${named}. So the task cannot end yet. The run was sent back to the build, which writes a failing test for each first, then the ${plainName(SAFETY_NET_STAGE)} runs again: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
   }
@@ -3687,10 +3687,12 @@ async function checkpoint(args) {
     if (e instanceof OutsideStepScope && SCOPED_STEPS.has(step)) e.message += undoneText(putAwayTries({ step, key, root, path, ledger, branch }, e.paths));
     if (PUT_AWAY_WHEN_REFUSED.has(step)) e.message += undoneText(putAwayTries({ step, key, root, path, ledger, branch }, pathsOfArtifact(root, key)));
     const blocked = noteRefusal(path, step, key, e.message, BLOCKER_STEPS.has(step) ? returnAmbiguity(root, key) : "");
-    const route = refusalRoute({ step, blocked: blocked !== null, refused: readLastRefusal(path, ledger.stage)?.count ?? 0, maxTries: MAX_TRIES });
+    const noted = readLastRefusal(path, ledger.stage);
+    const route = refusalRoute({ step, blocked: blocked !== null, refused: noted?.count ?? 0, maxTries: MAX_TRIES });
     if (route === "leave-blocked") return leaveRefactorAsIs({ step, key, root, path, branch, ledger }, blocked);
     if (route === "leave-refused") return leaveRefusedRefactor({ step, key, root, path, branch, ledger }, e.message);
     if (route === "stop-blocked") stopBlocked(path, { step, key }, blocked);
+    if (noted?.key === key) e.message += progressLine(noted);
     throw e;
   }
 }
@@ -3748,7 +3750,7 @@ function leaveRefusedRefactor(context, refusal) {
   const { step, key, path } = context;
   const undone = putAwayTries(context);
   noteRefusal(path, step, key, null);
-  const reason = `the refactor was refused ${MAX_TRIES} times, last: ${refusal}`.slice(0, REFUSAL_TEXT);
+  const reason = `the refactor was refused ${MAX_TRIES} times in a row with no progress, last: ${refusal}`.slice(0, REFUSAL_TEXT);
   const done = noChange({ ...context, record: { leftAsIs: { refused: reason, ...undoneRecord(undone) } } });
   return { ...done, leftAsIs: true, refused: reason, ...undoneRecord(undone) };
 }
@@ -3834,9 +3836,11 @@ function noteRefusal(path, step, key, text, said = "") {
   const item = parseKey(key).item;
   const last = readLastRefusal(path, ledger.stage);
   const same = last?.step === step && last?.item === item;
-  const count = same ? last.count + 1 : 1;
+  // count: the step's tries in a row that made no progress (shared-node/limits.mjs stallAfter); best: the fewest failing
+  // tests a try of it left. A try that left fewer starts the count over, and says so to the stage (progressLine).
+  const stall = stallAfter(same ? { stalled: last.count, best: last.best } : undefined, failingCount(text));
   // The summary reads the whole text, since a run's failing tests come at the end of its output, past what text keeps.
-  const record = { stage: ledger.stage.name, attempt: ledger.stage.attempt, step, item, key, count, text: text.slice(0, REFUSAL_TEXT), summary: refusalSummary(text), ...(said === "" ? {} : { ambiguity: said }) };
+  const record = { stage: ledger.stage.name, attempt: ledger.stage.attempt, step, item, key, count: stall.stalled, best: stall.best, progressed: stall.progressed, text: text.slice(0, REFUSAL_TEXT), summary: refusalSummary(text), ...(said === "" ? {} : { ambiguity: said }) };
   writeFileSync(lastRefusalPath(path), `${JSON.stringify(record, null, 2)}\n`);
   const blocked = same && said !== "" && typeof last.ambiguity === "string" && last.ambiguity !== "";
   return blocked ? { stage: ledger.stage.name, item, firstKey: last.key, first: last.ambiguity, then: said } : null;
@@ -4071,7 +4075,9 @@ function stageBack(args) {
     // too, until the build's attempts are spent (edgeSendBackMayGo); past that, the send-back is refused and the stage
     // goes on, and the task's end leaves each gap to the human at G:publish (assertEdgeGapsBuilt). Never a stop.
     const gaps = upstream === TDD_STAGE && suiteRedProblem({ ledger }) === null ? pendingEdgeGaps(edgeFacts) : [];
-    if (gaps.length > 0 ? !edgeSendBackMayGo({ sentBack: ledger.sentBack, fresh: true }) : !sendBackMayGo(ledger.sentBack, upstream)) {
+    // What the send-back leaves open, so a stage that made progress since its last send-back gets another (auto-route.mjs).
+    const open = gaps.length > 0 ? gaps.length : failingOf(ledger, from);
+    if (gaps.length > 0 ? !edgeSendBackMayGo({ sentBack: ledger.sentBack, fresh: true, open }) : !sendBackMayGo(ledger.sentBack, upstream, open)) {
       if (gaps.length > 0) throw new Refusal(`${GAPS_SPENT}, so nothing goes back to it: pb task end leaves ${gaps.map(({ id }) => id).join(", ")} to the human, a doubt G:publish asks. Go on with the stage`);
       const words = sentBackWords(upstream, problem, redWords);
       // A suite the build left red twice is the human's to judge at the edge (tests-red); scenarios the next stage cannot
@@ -4084,7 +4090,7 @@ function stageBack(args) {
     const closed = closeStage(ledger, FAILED_STATUS, unknownSpend(returnsAt(artifactsDir, ledger.stage).length));
     const gates = gatesFor(contract, ledger.taskType).filter(({ stage }) => stage === upstream).map(({ name }) => name);
     const kept = Object.fromEntries(Object.entries(closed.gates).filter(([name]) => !gates.includes(name)));
-    const sent = withStageStatus({ ...closed, gates: kept, sentBack: [...(ledger.sentBack ?? []), { from, to: upstream, seq: ledger.seq + 1 }] }, upstream, REDO_STATUS);
+    const sent = withStageStatus({ ...closed, gates: kept, sentBack: [...(ledger.sentBack ?? []), { from, to: upstream, seq: ledger.seq + 1, ...(open === null ? {} : { open }) }] }, upstream, REDO_STATUS);
     back = { from, to: upstream, problem, nextAttempt: nextAttempt(sent, upstream) };
     return sent;
   });
@@ -4733,9 +4739,16 @@ function failActiveStage(root, ledger, { keepStop = false } = {}) {
 }
 
 // Each run of a stage pb stage fail closes (a stop, a crash, a dead workflow, or a stage failed on its own) counts against
-// that stage's tries (shared-node/auto-route.mjs STAGE_TRIES), so a stage that keeps failing is set aside once they are
-// spent, never started again past them.
-const withClearCounted = (ledger, name) => ({ ...ledger, stopsCleared: { ...(ledger.stopsCleared ?? {}), [name || "-"]: (ledger.stopsCleared?.[name || "-"] ?? 0) + 1 } });
+// that stage's tries (shared-node/auto-route.mjs STAGE_TRIES) unless it left fewer failing tests than any run before it, so
+// a stage that keeps failing the same way is set aside once they are spent, never started again past them.
+const withClearCounted = (ledger, name) => withStageTry(ledger, name || "-", failingOf(ledger, name));
+
+// How many tests the stage's own red full run of this attempt left failing, or null when it has none on record.
+function failingOf(ledger, name) {
+  const full = ledger.tests?.full;
+  if (!suiteRed(full) || full.stage !== name || full.attempt !== ledger.stage?.attempt) return null;
+  return countedFailures(full).reduce((n, run) => n + Math.max(1, (run.failures ?? []).length), 0);
+}
 
 // The ledger with pb publish's tries given afresh: only the human's go-on (or pb's own take-up on a new build) does this.
 const withoutPublishTries = (ledger) => {
@@ -5703,14 +5716,14 @@ function assertDoneConditionsMet(root, path, ledger) {
   if (unmet.length === 0) return rows.map(shownRow);
   const gates = gatesFor(loadStages(PLUGIN_ROOT), ledger.taskType);
   const gate = gates.find((g) => g.stage === SAFETY_NET_STAGE);
-  const sent = (ledger.sentBack ?? []).filter(({ from }) => from === DONE_SENDER).length;
+  const sent = (ledger.sentBack ?? []).filter(({ from }) => from === DONE_SENDER);
   const asks = ledger.tests?.doneConditionAsks ?? 0;
-  if (gate === undefined || !doneSendBackMayGo({ sent, asks })) {
-    const done = doneConditionsStop(unmet, { sentBack: sent, hasNet: gate !== undefined });
+  if (gate === undefined || !doneSendBackMayGo({ sent, asks, open: unmet.length })) {
+    const done = doneConditionsStop(unmet, { sentBack: sent.length, hasNet: gate !== undefined });
     updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, doneConditionAsks: asks + 1 }, stop: { ...done, reason: `${BLOCKED}: ${done.why}`, seq: current.seq + 1, code: BLOCKED } }));
     throw new Refusal(`the run stopped: ${unmetText(unmet)} So the task cannot end, and its box stays unticked. ${done.tried}. Run ${pbCommand("status --action")}, which sets the unit aside with the question`);
   }
-  updateLedger(path, (current) => ({ ...reopenStage(current, gate.name, gates), sentBack: [...(current.sentBack ?? []), { from: DONE_SENDER, to: SAFETY_NET_STAGE, seq: current.seq + 1 }] }));
+  updateLedger(path, (current) => ({ ...reopenStage(current, gate.name, gates), sentBack: [...(current.sentBack ?? []), { from: DONE_SENDER, to: SAFETY_NET_STAGE, seq: current.seq + 1, open: unmet.length }] }));
   throw new Refusal(`${unmetText(unmet)} So the task cannot end yet. The run was sent back to the ${plainName(SAFETY_NET_STAGE)}, which checks them again and fixes them: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
 }
 
@@ -7561,7 +7574,7 @@ function snapshot(args) {
   // The safety net removes cut tests before its review, so pb takes its own cuts first: a build that read stale scenarios
   // left tests for cases they no longer hold.
   const current = ledger !== null && isStageActive(ledger) && ledger.stage.name === SAFETY_NET_STAGE ? cutOffTaskTests(root, ledgerPath, ledger) : ledger;
-  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: current === null ? [] : cutTestRows(root, current), ...suite, ...atStage, ...(older === null ? {} : { olderTests: older }), ...(failing.length === 0 ? {} : { failing }), pieces, paths };
+  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name, { sinceKept: true, artifactsDir: artifactsDirOf(root) }), cutPresent: current === null ? [] : cutTestRows(root, current), ...suite, ...atStage, ...(older === null ? {} : { olderTests: older }), ...(failing.length === 0 ? {} : { failing }), pieces, paths };
 }
 
 // The unit record told short (unitSummary, under a fixed size), which the pull request's lenses read in place of the whole
@@ -7984,7 +7997,7 @@ function rollback(args) {
   const dirty = artifactForm ? [] : remainingFiles(root).filter((p) => !created.includes(p) && !kept.includes(p));
   const ownChanged = dirty.some((p) => own.includes(p));
   if (!artifactForm) assertTreeRollsBack(root, record, own, ledger, key, repeated !== null || unjudged, dirty, refusal !== undefined);
-  const failedAttempts = rolledBackCount(ledger, parts.stage) + (formatMiss ? 0 : 1);
+  const failedAttempts = rolledBackCount(ledger, parts.stage, { sinceKept: true, artifactsDir: artifactsDirOf(root), undoing: key }) + (formatMiss ? 0 : 1);
   const prefix = rollbackPrefix(branch, parts.stage);
   const noteNumber = noteNumberOf(ledger, parts.stage);
   // Per kind: the note's account of what went wrong, and how the work is undone (the ledger entry it leaves).

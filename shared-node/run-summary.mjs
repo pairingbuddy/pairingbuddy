@@ -25,6 +25,9 @@ const failedNames = (output) => {
   return pytest.length > 0 ? pytest : [...new Set([...output.matchAll(NODE_FAILED)].map((match) => match[1]))];
 };
 
+// How many failing tests a text's run outputs name, or null when it names none: what a refused try left failing.
+export const failingCount = (text) => failedNames(String(text).replace(/\\n/g, "\n")).length || null;
+
 function failuresLine(output) {
   const names = failedNames(output);
   if (names.length === 0) return runSummary(output, "non-zero");

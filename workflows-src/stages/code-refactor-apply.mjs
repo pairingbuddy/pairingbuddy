@@ -72,10 +72,11 @@ async function readState() {
 
 const escapedText = (text) => String(text).replace(/</g, '\\u003c');
 
-// One agent and the checkpoint that judges it. A refusal goes back to a new agent at the next round.
+// One agent and the checkpoint that judges it. A refusal goes back to a new agent at the next round; only a try that made
+// no progress counts toward the step's tries (triesAfter).
 async function untilAccepted({ item, role, issue }) {
   let refusal = null;
-  for (let round = 1; round <= MAX_TRIES; round += 1) {
+  for (let round = 1, tries = 0; tries < MAX_TRIES; round += 1) {
     const pbKey = buildKey({ stage, role, item, round, attempt: args.attempt });
     const label = buildLabel({ stage, phase: null, role, item, round });
     const prompt = [
@@ -93,12 +94,16 @@ async function untilAccepted({ item, role, issue }) {
       ...taskBlock(),
     ].join('\n');
     const result = await spawn(prompt, { agentType: `pairingbuddy:${role}`, label, schema: SCHEMAS[role] });
-    if (result === null) continue;
+    if (result === null) {
+      tries += 1;
+      continue;
+    }
     const { result: relay } = await runStep([`checkpoint --step refactor-step --from ${pbKey}`], item);
     const routed = checkpointRoute(relay, 'refactor-step');
     if (routed.route === 'accepted') return;
     if (routed.route === 'halt') throw new StageHalted(routed.reason);
     refusal = routed.refusal;
+    tries = triesAfter(tries, refusal);
   }
   throw new StageHalted(triesOutRoute('refactor-step').reason);
 }

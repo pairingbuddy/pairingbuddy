@@ -375,6 +375,20 @@ test("With a relay that never says stopped, the loop still ends with attempt-cap
 
   assertEndsAtMaxAttempts("relay omitting stopped and failedAttempts", omitting);
 });
+// Test case: kept-fix-starts-the-cap-over (shared-node/limits.mjs: a cap stops loops, not work)
+test("A kept fix starts the undo cap over: groups that each need undos before they land are all tried in full", async () => {
+  const config = baseConfig();
+  const lenses = { code: [finding("R1", "one")], tests: [finding("R3", "three")] };
+  const undos = Array(MAX_ATTEMPTS - 1).fill("wrong-direction");
+  // pb counts the undos since the last kept fix too (stage-run.mjs rolledBackCount).
+  const rollbacks = (n) => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "k", note: `note ${n}`, failedAttempts: ((n - 1) % undos.length) + 1, maxAttempts: MAX_ATTEMPTS, stopped: false }) });
+  const { respond } = scriptedAgents({ lenses, verdicts: [...undos, "better", ...undos, "better"], rollbacks });
+
+  const { result } = await runFixLoop(config, respond);
+
+  assert.equal(result.capped, false, "every undo was followed by a fix that made progress");
+  assert.equal(result.attempts, 2 * MAX_ATTEMPTS, "both groups got every try they needed");
+});
 // Test case: relayed-count-ahead-stops-early
 test("A relayed stage-wide count ahead of the loop's own ends the loop when it reaches maxAttempts", async () => {
   const ahead = await runUntilStopped((n) => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "k", note: `note ${n}`, failedAttempts: n + 3, maxAttempts: MAX_ATTEMPTS, stopped: false }) }));
@@ -951,14 +965,14 @@ test("A missed-finding verdict on a group of one finding is rolled back as befor
 });
 
 // Test case: partial-fixes-count-toward-the-cap
-test("Partial fixes count toward the cap, so a fixer that keeps missing ends the loop capped", async () => {
+test("Partial fixes that close nothing count toward the cap, so a fixer that keeps missing ends the loop capped", async () => {
   const missedEach = Array(30).fill({ verdict: "wrong-direction", mistake: "missed-finding", finding_index: 0 });
   const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one"), finding("R2", "two")] }, verdicts: missedEach });
 
   const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
 
   assert.equal(result.capped, true, "the loop ends capped");
-  assert.equal(fixCallsOf(calls).length, MAX_ATTEMPTS, "no more fix agents than the cap");
+  assert.equal(fixCallsOf(calls).length, 1 + MAX_ATTEMPTS, "the first partial closed one of two findings, progress; then no more fix agents than the cap");
 });
 
 // Test case: capped-loop-still-tries-every-group

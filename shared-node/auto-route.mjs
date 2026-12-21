@@ -1,6 +1,6 @@
 // The one rule under auto (docs/design/strict-at-the-edges.md, the top rule): the session never ends a turn, waits or asks
 // the human while any work can move. Every hold a run can be in has an automatic route here, and the run waits on the human
-// only when pb has shown that nothing can go on. Pure, with no imports but the stop codes, so the mod can load it.
+// only when pb has shown that nothing can go on. Pure, with no imports but the stop codes and limits, so the mod can load it.
 //
 // Routes:
 // - RETRY: pb stage fail clears the stop (or the crash) and the stage runs again; on its last of STAGE_TRIES the unit is
@@ -12,16 +12,23 @@ import {
   ATTEMPT_CAP, BLOCKED, CHECK_FAILED, CHECK_RED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, GATE_OFF, PB_CHANGED, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CRASH,
   PR_LABEL_MISSING, TESTS_NOT_BUILT,
 } from "./stop-codes.mjs";
+import { stallAfter, stalledTries } from "./limits.mjs";
 
 export const RETRY = "retry";
 export const PARK = "park";
 export const HARD = "hard";
 
 // How many times one stage runs when it keeps failing (a stop, a crash, a dead workflow, or pb stage fail on its own): the
-// first run and its reruns. Each failed run counts in the ledger's stopsCleared; once none is left, pb offers no further
+// first run and its reruns. Each failed run that made no progress (limits.mjs stallAfter) counts in the ledger's
+// stopsCleared, and the fewest failing tests a failed run left is its stageBest; once none is left, pb offers no further
 // attempt and pb unit park sets the unit aside as a decision for the human, with its evidence ask (live, 2026-12-17: a
 // stop said "rerun 3 of 3", and after pb stage fail pb status offered the stage's attempt 4).
 export const STAGE_TRIES = 3;
+// The ledger with one more failed run of the stage, which left failing tests failing (null: not known).
+export function withStageTry(ledger, name, failing = null) {
+  const after = stallAfter({ stalled: ledger.stopsCleared?.[name] ?? 0, best: ledger.stageBest?.[name] }, failing);
+  return { ...ledger, stopsCleared: { ...ledger.stopsCleared, [name]: after.stalled }, ...(after.best === null ? {} : { stageBest: { ...ledger.stageBest, [name]: after.best } }) };
+}
 // failed: the stage's runs that failed and were closed (stopsCleared); standing: one more failed now and is not closed yet.
 export const stageTriesLeft = ({ failed = 0, standing = false } = {}) => Math.max(0, STAGE_TRIES - failed - (standing ? 1 : 0));
 // Whether the stage's next attempt would be past its tries: it failed last, and its failed runs used every try. A stage the
@@ -39,21 +46,22 @@ export const publishTriesLeft = (used = 0) => Math.max(0, PUBLISH_TRIES - used);
 export const SUITE_MENDS = 3;
 export const suiteMendMayOpen = (done) => done < SUITE_MENDS;
 
-// How many times one stage may be sent back to the stage before it (pb stage back): past it the run stops.
+// How many send-backs in a row with no progress one stage may get from the stage after it (pb stage back): past it the run
+// stops. Each send-back keeps what it left open (open: failing tests, gaps or unmet conditions), and the one asked now
+// goes while the series makes progress (limits.mjs stalledTries).
 export const SEND_BACKS = 1;
-export const sendBackMayGo = (sentBack, to) => (sentBack ?? []).filter((back) => back.to === to).length < SEND_BACKS;
+const stalledSends = (sent, open) => stalledTries([...sent.map((back) => back.open ?? null), open ?? null]);
+export const sendBackMayGo = (sentBack, to, open = null) => stalledSends((sentBack ?? []).filter((back) => back.to === to), open) <= SEND_BACKS;
 // Behaviour handed back to the build and still unbuilt (shared-node/edge-behaviour.mjs) goes back to the build within the
 // same cap, every send-back to the build counted. Gaps no build was handed yet (fresh: the safety net found them on a
 // later attempt) go to the build like the first ones, until the build ran its STAGE_TRIES attempts (live, build unit T8c:
 // the second attempt's gaps were never handed over). Past it, they are doubts at publish (edge-behaviour.mjs GAPS_SPENT).
-export const edgeSendBackMayGo = ({ sentBack, fresh = false }) => {
-  const sent = (sentBack ?? []).filter((back) => back.to === "code-tdd").length;
-  return sent < SEND_BACKS || (fresh && sent < STAGE_TRIES - 1);
-};
+export const edgeSendBackMayGo = ({ sentBack, fresh = false, open = null }) =>
+  sendBackMayGo(sentBack, "code-tdd", open) || (fresh && (sentBack ?? []).filter((back) => back.to === "code-tdd").length < STAGE_TRIES - 1);
 
 // Unmet done conditions at the task's end send the run back to the safety net within the same cap, once more for each
 // answer of the human to the ask about them. sent: the end's send-backs to the safety net for them.
-export const doneSendBackMayGo = ({ sent, asks = 0 }) => sent < SEND_BACKS + asks;
+export const doneSendBackMayGo = ({ sent, asks = 0, open = null }) => stalledSends(sent, open) <= SEND_BACKS + asks;
 
 // How many times the build is asked to mend a red full suite in one attempt before the run stops.
 export const MEND_ASKS = 4;

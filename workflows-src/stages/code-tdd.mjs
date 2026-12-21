@@ -139,7 +139,8 @@ async function spawnRole({ role, schema, instruction, paths, tddPhase = null, it
 // cost no runner of their own; pb reaches them only when the checkpoint passes, and their record comes back as then.
 async function untilAccepted(call, firstRefusal = null) {
   let refusal = firstRefusal;
-  for (let tries = 0; tries < MAX_TRIES; tries += 1) {
+  // Only a try that made no progress counts toward the step's tries, as in pb's own count (triesAfter).
+  for (let tries = 0; tries < MAX_TRIES; tries = triesAfter(tries, refusal)) {
     const { pbKey, result } = await spawnRole(call, refusal);
     const { whole } = await runStep([`checkpoint --step ${call.step} --from ${pbKey}`, ...(call.then ?? [])], call);
     const { first: relay, rest } = firstAndRest(whole);

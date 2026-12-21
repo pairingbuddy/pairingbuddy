@@ -7,11 +7,13 @@ import assert from "node:assert/strict";
 
 import {
   AUTO_RETRIES, CONFLICT_TASKS, FAILED_BLOCKS, LOOP_LIMIT, MEND_ASKS, PARK, PERMISSION_RETRIES, PUBLISH_TRIES, REWORKS_IN_ROW, SEND_BACKS, STAGE_TRIES, SUITE_MENDS,
-  autoDecide, conflictRoute, failedBlockMayGo, holdFrom, loopWhy, mendAskMayGo, permissionRetryMayGo, publishTriesLeft, retryLater, reworkMayOpen, sendBackMayGo,
-  stageTriesLeft, suiteMendMayOpen, triesSpentAt, CYCLE_LIMIT, CHAIN_CAP,
+  autoDecide, conflictRoute, doneSendBackMayGo, edgeSendBackMayGo, failedBlockMayGo, holdFrom, loopWhy, mendAskMayGo, permissionRetryMayGo, publishTriesLeft, retryLater,
+  reworkMayOpen, sendBackMayGo, stageTriesLeft, suiteMendMayOpen, triesSpentAt, withStageTry, CYCLE_LIMIT, CHAIN_CAP,
 } from "../../shared-node/auto-route.mjs";
-import { MAX_FIX_UNDOS, MAX_TRIES } from "../../shared-node/limits.mjs";
-import { MAX_LINT_MISSES, fixRetryRoute, refusalRoute } from "../../shared-node/step-recovery.mjs";
+import { MAX_FIX_UNDOS, MAX_TRIES, stallAfter, stalledTries } from "../../shared-node/limits.mjs";
+import { MAX_LINT_MISSES, fixRetryRoute, progressLine, refusalRoute, triesAfter } from "../../shared-node/step-recovery.mjs";
+import { failingCount } from "../../shared-node/run-summary.mjs";
+import { rolledBackCount } from "../../shared-node/stage-run.mjs";
 import { MAX_STALLED_RUNS, nextStalledRuns, watchDecision } from "../../shared-node/watch.mjs";
 import { capHolds } from "../../shared-node/unfinished-cap.mjs";
 
@@ -81,4 +83,61 @@ test("watch: a run that ended on an API failure keeps the stalled count it had, 
   assert.equal(nextStalledRuns({ stalledRuns: 2, failure: null, moved: false }), 3);
   assert.equal(nextStalledRuns({ stalledRuns: 2, failure: null, moved: true }), 0);
   assert.equal(nextStalledRuns({ stalledRuns: 2, failure: { error: "overloaded" }, moved: true }), 0);
+});
+
+// ---------- a cap stops loops, not work (shared-node/limits.mjs stalledTries) ----------
+// Live: the safety net sent the build back with 4 failing places, each try fixed some, and the pane said "try 2 of 3",
+// heading for a stop. One rule for every cap: only a try that made no progress counts toward it.
+
+const SHRINKING = [4, 3, 2, 1, 0];
+const STUCK = [2, 2, 2];
+const prefixes = (counts) => counts.map((_, i) => counts.slice(0, i + 1));
+
+test("progress: tries whose failures go 4, 3, 2, 1, 0 never reach a cap; three stuck at 2 reach it, as before", () => {
+  for (const tries of prefixes(SHRINKING)) assert.ok(stalledTries(tries) < MAX_TRIES, `${tries}`);
+  assert.equal(stalledTries(STUCK), MAX_TRIES);
+  assert.equal(stalledTries([null, null, null]), MAX_TRIES, "a try with no count made no progress");
+  assert.equal(stalledTries([4, 3, 5, 4, 5]), MAX_TRIES, "progress is fewer than the best before, so a count that swings runs out");
+});
+
+test("progress: every counted cap lets tries that make progress go on, and stops stuck ones", () => {
+  const sent = (to, opens) => opens.map((open, seq) => ({ from: "code-safety-net", to, seq, open }));
+  // Send-backs: each carries what it left open; the one asked now goes while the series makes progress.
+  for (const opens of prefixes(SHRINKING)) {
+    const [before, open] = [opens.slice(0, -1), opens.at(-1)];
+    assert.equal(sendBackMayGo(sent("code-tdd", before), "code-tdd", open), true, `send-back ${opens}`);
+    assert.equal(edgeSendBackMayGo({ sentBack: sent("code-tdd", before), open }), true, `edge ${opens}`);
+    assert.equal(doneSendBackMayGo({ sent: sent("code-safety-net", before), open }), true, `done ${opens}`);
+  }
+  assert.equal(sendBackMayGo(sent("code-tdd", [2]), "code-tdd", 2), false);
+  assert.equal(edgeSendBackMayGo({ sentBack: sent("code-tdd", [2]), open: 2 }), false);
+  assert.equal(doneSendBackMayGo({ sent: sent("code-safety-net", [2]), open: 2 }), false);
+  // Stage tries: each failed run carries what it left failing.
+  const failedRuns = (counts) => counts.reduce((ledger, failing) => withStageTry(ledger, "code-tdd", failing), { stage: { name: "code-tdd", status: "failed", attempt: 1 } });
+  for (const counts of prefixes(SHRINKING)) assert.equal(triesSpentAt(failedRuns(counts), "code-tdd"), false, `stage ${counts}`);
+  assert.equal(triesSpentAt(failedRuns(STUCK), "code-tdd"), true);
+  // Fix undos: a kept fix closes its group's findings, so the undos before it no longer count.
+  const fixKey = (n) => `code-safety-net.fix.g${n}.r${100 + n}.a1`;
+  const fixes = (kinds) => ({
+    stage: { name: "code-safety-net", attempt: 1 },
+    checkpoints: kinds.map((_, i) => ({ step: "fix", stage: "code-safety-net", attempt: 1, key: fixKey(i + 1) })),
+    fixes: { rollbacks: kinds.flatMap((kind, i) => (kind === "undone" ? [{ key: fixKey(i + 1), kind: "commit" }] : [])) },
+  });
+  assert.equal(rolledBackCount(fixes(["undone", "undone", "kept", "undone"]), "code-safety-net", { sinceKept: true }), 1);
+  assert.equal(rolledBackCount(fixes(["undone", "undone", "undone"]), "code-safety-net", { sinceKept: true }), 3);
+});
+
+test("progress: a step's refused try that left fewer failing tests starts its tries over, in pb and in the stage", () => {
+  const refusal = (failing) => `pb: the test fails. Its output:\n${Array.from({ length: failing }, (_, i) => `FAILED tests/test_a.py::t${i}`).join("\n")}`;
+  assert.equal(failingCount(refusal(4)), 4);
+  assert.equal(failingCount("pb: the row is named another way"), null);
+  let tries = 0;
+  let state;
+  for (const failing of SHRINKING.slice(0, -1)) {
+    state = stallAfter(state, failingCount(refusal(failing)));
+    tries = triesAfter(tries, `${refusal(failing)}${progressLine(state)}`);
+    assert.ok(tries < MAX_TRIES, `${failing} failing`);
+    assert.equal(tries, state.stalled, "the stage counts as pb does");
+  }
+  assert.equal(triesAfter(1, `pb: refused${progressLine(stallAfter(stallAfter(undefined, 2), 2))}`), 2, "no progress counts");
 });
