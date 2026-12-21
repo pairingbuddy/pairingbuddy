@@ -21,7 +21,7 @@ import { judgedShrink, shrinkText, suiteReach } from "../shared-node/suite-shrin
 import { doneConditionsStop, judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, branchCodeFiles, notProvenText, proofDoubtText, proveCanFail } from "../shared-node/mutation-proof.mjs";
 import { GAPS_NO_BUILD, GAPS_SPENT, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
-import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
+import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
 import { typedRule } from "../shared-node/typed-answer.mjs";
@@ -44,7 +44,7 @@ import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../sha
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
 import { openedFromReview, reworkCapRefusal, reworkRefused } from "../shared-node/rework-cap.mjs";
 import { ANSWERED, linkedToStop, questionCounts, stopLink, stopStanding } from "../shared-node/needs-you.mjs";
-import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, handledQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
+import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, pendingChecks, settleVerb, handledQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
 import { recordConfigChange } from "../shared-node/config-known.mjs";
 import { settleKnownConfigs } from "../shared-node/config-settle.mjs";
 import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, planQuestionsPathOf, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, queueAtGate, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
@@ -167,11 +167,11 @@ export const USAGE = {
   "plan list": "pb plan list",
   "plan slices": "pb plan slices [<plan id>]",
   "plan draft": "pb plan draft [<plan id>] [--no-open]",
-  "question settle": "pb question settle <n> --rework | --keep",
+  "question settle": "pb question settle <n> --rework | --run | --keep",
   "question add": "pb question add [--same-as <n> | --new] --text <one plain line on what is decided and why it matters, then the details> | --text-file <path|->",
   "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> | --value-file <path|-> --reason <words> | --reason-file <path|->   (a file under .pairingbuddy/run/input/, written with the Write tool, holds a value the Bash guard refuses inline)",
   checks: "pb checks",
-  "final-check": "pb final-check <id> --pass|--fail --note <what happened> | --note-file <path|->",
+  "final-check": "pb final-check <id> --pass|--fail --note <what happened> | --note-file <path|-> | pb final-check run",
   "guidance record": "pb guidance record --mode auto|human --kept <n> --dropped <n> [--doubt <words> | --doubt-file <path|->]",
   "stage finish": "pb stage finish",
   "stage stop": `pb stage stop ${Object.keys(STAGE_STOP_REASONS).join("|")}`,
@@ -1571,18 +1571,21 @@ function humanAnswer(args) {
 }
 
 // The session settles the human's answer to question n between tasks, as pb plan next asks: --rework adds a rework task
-// to the plan, --keep only records it.
+// to the plan, --run queues the checks the answer asked for, --keep only records it. An answer that asks pb to act is
+// carried out whatever the flag (answerAct).
 function questionSettle(args) {
   const [number, flag] = args;
-  if (!/^\d+$/.test(number ?? "") || !["--rework", "--keep"].includes(flag) || args.length !== 2) throw usageError("question settle");
+  if (!/^\d+$/.test(number ?? "") || !["--rework", "--run", "--keep"].includes(flag) || args.length !== 2) throw usageError("question settle");
   const root = toplevel();
   // A publish run nothing runs in waits on the unit, so an answer is settled there too (pb plan next then ends that run).
   if (branchHoldingRun(root) !== null) throw new Refusal("a task's run is open, so the answer waits: answers are settled between tasks, when pb plan next asks. Nothing was touched");
   const n = Number(number);
   try {
     const settled = settleQuestionInUnit(root, n, flag.slice(2));
-    // With no plan, no pb plan next ends the publish run the rework outgrew, so the settle does.
-    return { ok: true, n, ...settled, ...(namedStepTask(root) !== null && openRunOf(root)?.kind === "publish" ? { endedPublishRun: endIdlePublishRun(root) } : {}) };
+    // With no plan, no pb plan next ends the publish run the rework outgrew, so the settle does; checks to run go before
+    // a fresh draft, so their results reach it.
+    const outgrown = settled.settled === "run" || namedStepTask(root) !== null;
+    return { ok: true, n, ...settled, ...(outgrown && openRunOf(root)?.kind === "publish" ? { endedPublishRun: endIdlePublishRun(root) } : {}) };
   } catch (e) {
     if (e instanceof QuestionRefused) throw new Refusal(`${e.message}. Nothing was touched`);
     throw e;
@@ -1840,6 +1843,7 @@ function humanTask(args) {
 // run no test covers), kept on the run's ledger, newest last. A failed one is no doubt for the inbox: G:task-end asks the
 // human while it stands, under auto too, and the report shows each result.
 function finalCheck(args) {
+  if (args.length === 1 && args[0] === "run") return finalChecksRun();
   const usage = usageLine("final-check");
   const [id, verdict] = args;
   const at = args.indexOf("--note");
@@ -1849,6 +1853,31 @@ function finalCheck(args) {
   const check = { id, result: verdict.slice(2), note, at: new Date().toISOString() };
   updateLedger(path, (ledger) => ({ ...ledger, finalChecks: [...(ledger.finalChecks ?? []), check] }));
   return { ok: true, recorded: id, result: check.result };
+}
+
+// How long pb waits on one final check it runs: a live smoke run takes minutes.
+const FINAL_CHECK_LIMIT_MS = 30 * 60 * 1000;
+
+// pb final-check run: the checks the human asked pb to run before the pull request (an answer settled as run), each run
+// once in the repo and recorded in the unit's finalChecks for the draft and G:publish. A failed one is a G:publish question;
+// one pb cannot run (no command, or its command not found) is an open note there. Neither stops anything.
+function finalChecksRun() {
+  const root = toplevel();
+  const unit = readOpenUnit(root);
+  if (unit === null) throw new Refusal("no unit is open, so there is no final check to run");
+  const ran = pendingChecks(unit).map(({ question, description, command }) => {
+    const run = command ? spawnSync("sh", ["-c", command], { cwd: root, encoding: "utf8", timeout: FINAL_CHECK_LIMIT_MS }) : null;
+    const said = run === null ? "pb has no command for it" : run.error?.code === "ETIMEDOUT" ? `it did not finish in ${FINAL_CHECK_LIMIT_MS / 60000} minutes` : `${`${run.stdout ?? ""}${run.stderr ?? ""}`.trim().split("\n").slice(-3).join(" ")} (exit ${run.status})`;
+    const result = run === null || run.status === 127 || (run.error && run.error.code !== "ETIMEDOUT") ? "not run" : run.status === 0 ? "pass" : "fail";
+    return { question, description, ...(command ? { command } : {}), result, note: said.slice(0, 200), at: new Date().toISOString() };
+  });
+  const task = (q) => unit.questions[q - 1].task;
+  const failed = ran.filter(({ result }) => result === "fail").map(({ question, description, note }) => ({ step: "final checks", task: task(question), ambiguity: `The final check you asked pb to run failed: ${description}: ${note}. Rework, or publish as it is?`, ...acting("Rework it in this unit", "Publish as it is", { does: "rework" }) }));
+  const notes = ran.filter(({ result }) => result === "not run").map(({ question, description, note }) => ({ gate: PUBLISH_GATE, task: task(question), note: `${description}: pb could not run it (${note})`.slice(0, 200) }));
+  let next = { ...unit, finalChecks: [...(unit.finalChecks ?? []), ...ran], ...(notes.length > 0 ? { openNotes: [...(unit.openNotes ?? []), ...notes] } : {}) };
+  for (const doubt of failed) next = addQuestions(next, { gate: PUBLISH_GATE, task: doubt.task, doubts: [doubt] }, { joinRepeats: false });
+  writeJsonAtomic(unitPathOf(root), next);
+  return { ok: true, ran: ran.map(({ description, result, note }) => ({ description, result, note })) };
 }
 
 // pb guidance record --mode auto|human --kept N --dropped M [--doubt <words>]: the curating-guidance skill's record of how it
@@ -5099,20 +5128,21 @@ function assertOpenRunTakes(open, next, planPath) {
 }
 
 // Reads the plan under the repo toplevel and reports its units, next task and format problems. Writes nothing.
-const SETTLE_WORDS = "The human answered questions set aside for them. Before the next task, settle each answer: run pb question settle <n> --rework when the answer means work already done must change (pb adds a rework task that runs next), else pb question settle <n> --keep (the answer already guides the steps from now on). Then run pb plan next again.";
+const SETTLE_WORDS = "The human answered questions set aside for them. Before the next task, settle each answer: run pb question settle <n> --rework when the answer means work already done must change (pb adds a rework task that runs next), else pb question settle <n> --keep (the answer already guides the steps from now on). An answer that names its settle asks pb to act: settle it with that line. Then run pb plan next again.";
 
 // The human's answers the session has not settled yet, at a task boundary with a unit open: what pb plan next asks it to
 // settle before the next task.
 function answersToSettle(root) {
   if (!unitIsOpen(root)) return [];
-  return answeredQuestions(readUnit(root)).map(({ n, task, ambiguity, answer }) => ({ n, task, question: ambiguity, answer }));
+  // An answer that asks pb to act names the one settle that carries it out, never a choice of --keep.
+  return answeredQuestions(readUnit(root)).map((q) => ({ n: q.n, task: q.task, question: q.ambiguity, answer: q.answer, ...(settleVerb(q) === null ? {} : { settle: `pb question settle ${q.n} --${settleVerb(q)}` }) }));
 }
 
 // The answers waiting to be settled, as a stop lists them after itself; empty when there are none.
 function answeredAtStop(answered) {
   if (answered.length === 0) return "";
-  const each = answered.map(({ n, question, answer }) => `${n}. ${question} Answer: ${answer}`).join("; ");
-  return `\nThe human also answered questions set aside for them: ${each}. Settle each with pb question settle <n> --keep, or --rework when the answer means work already done must change (that adds a task which runs before the human task), then run pb plan next again.`;
+  const each = answered.map(({ n, question, answer, settle }) => `${n}. ${question} Answer: ${answer}${settle ? ` Settle it with ${settle}.` : ""}`).join("; ");
+  return `\nThe human also answered questions set aside for them: ${each}. Settle each that names no settle with pb question settle <n> --keep, or --rework when the answer means work already done must change (that adds a task which runs before the human task), then run pb plan next again.`;
 }
 
 function planNext(args) {

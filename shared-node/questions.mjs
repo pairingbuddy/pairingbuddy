@@ -80,10 +80,10 @@ const repeatOf = (questions, question) => (repeatCandidates({ questions }, quest
 export function addQuestions(unit, { gate, task, doubts }, { joinRepeats = true, at: answeredAt = new Date().toISOString() } = {}) {
   let kept = Array.isArray(unit.questions) ? unit.questions : [];
   const added = [];
-  for (const { step, ambiguity, options, autoAnswer, distinct } of doubts) {
+  for (const { step, ambiguity, options, act, autoAnswer, distinct } of doubts) {
     const suggested = suggestedAnswers(options);
     const answered = typeof autoAnswer === "string" ? { answer: autoAnswer, answeredBy: "pb", answeredAt } : {};
-    const question = { gate, task: taskTitle(task), step, ambiguity, ...(suggested.length > 0 ? { options: suggested } : {}), ...answered };
+    const question = { gate, task: taskTitle(task), step, ambiguity, ...(suggested.length > 0 ? { options: suggested } : {}), ...(act === undefined ? {} : { act }), ...answered };
     const at = joinRepeats && answered.answer === undefined && distinct !== true ? repeatOf([...kept, ...added], question) : -1;
     if (at === -1) added.push(question);
     else if (at < kept.length) kept = kept.map((q, i) => (i === at ? askedAgain(q, question) : q));
@@ -157,15 +157,22 @@ export const handledQuestions = (unit) => listed(unit)
 // the session settles each as rework (the answer changes work already done) or keep (it only guides what comes next).
 export const answeredQuestions = (unit) => listed(unit).map((question, i) => ({ ...question, n: i + 1 })).filter((question) => isAnswered(question) && question.settled === undefined);
 
-// The one rule at every gate: an answer that says Rework is settled as rework, whatever verb the session gives.
-export const isReworkAnswer = (answer) => /^\s*rework\b/i.test(String(answer ?? ""));
+// The one rule at every gate: what the human's answer asks pb to do ({ does: "rework" | "run", ... }), or null when it only
+// guides. Picking the option a question offers with an act (its `act`, in data) asks for that act; words that say Rework
+// ask for a rework. Settling carries it out whatever verb the session gives, so an answer that asks is never kept only.
+export function answerAct({ answer, act } = {}) {
+  const said = String(answer ?? "").trim().toLowerCase();
+  if (act !== undefined && said.startsWith(String(act.answer).toLowerCase())) return act;
+  return /^rework\b/.test(said) ? { does: "rework" } : null;
+}
 
-// The unit with answered question n settled: "keep", or "rework" with the title of the task the rework runs as.
+// The unit with answered question n settled: "keep", "run" (its checks run before the pull request), or "rework" with the
+// title of the task the rework runs as.
 export function settleQuestion(unit, n, how, reworkTitle) {
   const question = listed(unit)[n - 1];
   if (question === undefined || !isAnswered(question)) throw new QuestionRefused(`question ${n} has no answer to settle`);
   if (question.settled !== undefined) throw new QuestionRefused(`question ${n} is already settled as ${question.settled}`);
-  const settled = how === "rework" ? { settled: "rework", rework: reworkTitle } : { settled: "keep" };
+  const settled = how === "rework" ? { settled: "rework", rework: reworkTitle } : { settled: how };
   return { ...unit, questions: listed(unit).map((q, i) => (i === n - 1 ? { ...q, ...settled } : q)) };
 }
 
@@ -194,5 +201,11 @@ export function pendingRework(unit) {
   const question = listed(unit).find(({ settled, rework }) => settled === "rework" && !done.has(rework));
   return question === undefined ? null : { description: question.rework, context: reworkTask("", 0, question).context };
 }
+
+// The settle verb an answer that asks pb to act names (rework or run), or null when the session judges it.
+export const settleVerb = (question) => answerAct(question)?.does ?? null;
+
+// The checks the human asked pb to run before the pull request that have not run yet, each with its question's number.
+export const pendingChecks = (unit) => listed(unit).flatMap((q, i) => (q.settled === "run" && !(unit.finalChecks ?? []).some(({ question }) => question === i + 1) ? (q.act?.checks ?? []).map((check) => ({ ...check, question: i + 1 })) : []));
 
 export class QuestionRefused extends Error {}

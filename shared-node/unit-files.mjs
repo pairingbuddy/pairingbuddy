@@ -1,6 +1,6 @@
 // Closing a unit on disk (D19): the I/O half of the unit rules in unit.mjs, which stays pure. Node built-ins, and the pure questions list.
 import { planFileOf } from "./plan-store.mjs";
-import { addQuestions, taskTitle, answerQuestion, closeLikelySettled, isReworkAnswer, openQuestions, QuestionRefused, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
+import { addQuestions, taskTitle, answerQuestion, answerAct, closeLikelySettled, openQuestions, QuestionRefused, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { openNotes, settlesAsNote } from "./rework-cap.mjs";
 import { recordConfigChange } from "./config-known.mjs";
@@ -244,18 +244,20 @@ export function answerQuestionInUnit(root, n, text, at = new Date().toISOString(
   return { question, open: openQuestions(unit).count };
 }
 
-// The session settled the human's answer to question n at a task boundary: "keep" only records it, as the answer already
-// guides the steps; "rework" (always, for an answer that says Rework) adds a task that changes the work already done: in
-// the plan before the unit's next task, or with no plan as the unit's own next step (pendingRework). The human's answer
-// has no cap: each rework task is their own answer asking for it. pb's own rework answer past the cap on reworks born of
-// a review (shared-node/rework-cap.mjs) is settled as keep, and its words become an open note.
+// The session settled the human's answer to question n at a task boundary. An answer that asks pb to act (answerAct) is
+// carried out whatever verb is given: "run" queues its checks, which pb runs before pr-draft (pb final-check run);
+// "rework" adds a task that changes the work already done: in the plan before the unit's next task, or with no plan as the
+// unit's own next step (pendingRework). Any other answer is kept, unless the session settles it as rework: it only
+// guides the steps. The human's answer has no cap: each rework task is their own answer asking for it. pb's own rework
+// answer past the cap on reworks born of a review (shared-node/rework-cap.mjs) is settled as keep, as an open note.
 export function settleQuestionInUnit(root, n, how) {
   const path = join(root, ".pairingbuddy", "run", "unit.json");
   if (!existsSync(path)) throw new QuestionRefused("no unit is open, so there is no answer to settle");
   const unit = JSON.parse(readFileSync(path, "utf8"));
-  if (how === "keep" && !isReworkAnswer(unit.questions?.[n - 1]?.answer)) {
-    writeJson(path, settleQuestion(unit, n, "keep"));
-    return { settled: "keep" };
+  const does = answerAct(unit.questions?.[n - 1])?.does ?? (how === "rework" ? "rework" : "keep");
+  if (does !== "rework") {
+    writeJson(path, settleQuestion(unit, n, does));
+    return { settled: does };
   }
   const kept = settleQuestion(unit, n, "keep"); // refuses an unknown, unanswered or settled question before anything is written
   const question = unit.questions[n - 1];

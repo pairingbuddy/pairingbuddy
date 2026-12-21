@@ -36,7 +36,8 @@
           "gate": { "type": "string" }, "task": { "type": "string" }, "step": { "type": "string" }, "ambiguity": { "type": "string", "minLength": 1 }, "options": { "description": "Answers the step suggested for its doubt, which /pb-questions offers as choices. May be absent.", "type": "array", "maxItems": 3, "items": { "type": "string", "minLength": 1 } },
           "answer": { "description": "The human's answer, from pb human answer, which /pb-questions runs; the question then no longer counts as open.", "type": "string", "minLength": 1 },
           "answeredAt": { "type": "string" },
-          "settled": { "description": "How the session settled the answer at the next task boundary: rework (a rework task was added to the plan) or keep (it only guides the work to come).", "enum": ["rework", "keep"] },
+          "act": { "description": "What picking the option named in answer asks pb to do (answerAct): rework the unit's work, or run the checks before the pull request. Settling that answer always carries it out. May be absent.", "type": "object", "required": ["answer", "does"], "properties": { "answer": { "type": "string", "minLength": 1 }, "does": { "enum": ["rework", "run"] }, "checks": { "type": "array", "items": { "type": "object", "required": ["description"], "properties": { "description": { "type": "string" }, "command": { "type": "string" } } } } } },
+          "settled": { "description": "How the answer was settled at the next task boundary: rework (a rework task was added), run (pb runs the question's checks before the pull request) or keep (it only guides the work to come). An answer that asks pb to act is settled with that act, whatever the session says.", "enum": ["rework", "run", "keep"] },
           "rework": { "description": "The title of the rework task a settled-as-rework answer added to the plan.", "type": "string" },
           "asked": { "description": "How often the doubt was raised: a later doubt from the same gate and task that names the same code, or is in nearly the same words, joins it instead of adding a question. Absent means once.", "type": "integer", "minimum": 2 },
           "notes": { "description": "The words each repeat of the doubt was raised in, its step first, at most 5.", "type": "array", "maxItems": 5, "items": { "type": "string" } },
@@ -104,9 +105,14 @@
       "items": { "type": "object", "required": ["gate", "task", "finding", "note"], "properties": { "gate": { "type": "string" }, "task": { "type": "string" }, "finding": { "type": "string", "minLength": 1 }, "note": { "type": "string", "minLength": 1 } } }
     },
     "openNotes": {
-      "description": "What the review of a unit's follow-up rework left: it opens no rework on its own, and G:publish lists each note for the human (shared-node/rework-cap.mjs). Each note is one line: what it is and where. May be absent (none).",
+      "description": "What the review of a unit's follow-up rework left (shared-node/rework-cap.mjs), and each final check pb could not run (pb final-check run): neither opens a rework on its own, and G:publish lists each note for the human. Each note is one line: what it is and where. May be absent (none).",
       "type": "array",
       "items": { "type": "object", "required": ["gate", "task", "note"], "properties": { "gate": { "type": "string" }, "task": { "type": "string" }, "note": { "type": "string", "minLength": 1, "maxLength": 200 } } }
+    },
+    "finalChecks": {
+      "description": "The final checks pb ran because the human asked (pb final-check run), oldest first, for the draft and G:publish: the number of the question that asked, the result (pass, fail, or not run when pb could not run it) and a note. A failed one is a G:publish question. May be absent (none).",
+      "type": "array",
+      "items": { "type": "object", "required": ["question", "description", "result", "note"], "properties": { "question": { "type": "integer", "minimum": 1 }, "description": { "type": "string" }, "command": { "type": "string" }, "result": { "enum": ["pass", "fail", "not run"] }, "note": { "type": "string" }, "at": { "type": "string" } } }
     },
     "openedFromReview": { "description": "The code run open now was born of a review (pb run open); pb task end moves it onto the task's record. May be absent (no).", "type": "boolean" },
     "autoReworked": { "description": "The loss-of-work findings pb already sent to rework once on its own, by their one-line gist: the same finding again waits for the human. May be absent (none).", "type": "array", "items": { "type": "string" } }

@@ -701,6 +701,7 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
       gate: G_SCENARIOS, task: "Task 26", step: "final checks",
       ambiguity: "These checks need a live, paid or manual run, so no test covers them. Run them before the pull request?\n- S1 to S6 pass live within their caps: node tests/smoke/run.mjs S1-S6 (about $21)",
       options: ["Run them before the PR", "Skip them this time"],
+      act: { answer: "Run them before the PR", does: "run", checks: [{ description: "S1 to S6 pass live within their caps", command: "node tests/smoke/run.mjs S1-S6" }] },
     }]);
   });
 
