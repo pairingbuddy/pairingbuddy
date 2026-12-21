@@ -20,7 +20,7 @@ import { baselineFailures, excusedByBaseline, failed, greenBefore, judgedRecord,
 import { judgedShrink, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { doneConditionsStop, judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, branchCodeFiles, notProvenText, proofDoubtText, proveCanFail } from "../shared-node/mutation-proof.mjs";
-import { acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsStop, edgeGapsToHand, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, withEdgeGaps, withGapsHanded } from "../shared-node/edge-behaviour.mjs";
+import { GAPS_NO_BUILD, GAPS_SPENT, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
@@ -3487,28 +3487,25 @@ function edgeGapFacts(root, ledger) {
 // Each edge gap with whether it is built, for pb status; none on a run with no gaps.
 function edgeGapsShown(root, ledger) {
   if (!Array.isArray(ledger.tests?.edgeGaps) || ledger.tests.edgeGaps.length === 0) return {};
-  return { edgeGaps: edgeGapStates(edgeGapFacts(root, ledger)).map(({ id, text, built, by }) => ({ id, text, built, ...(by === undefined ? {} : { by }) })) };
+  return { edgeGaps: edgeGapStates(edgeGapFacts(root, ledger)).map(({ id, text, built, by, doubt }) => ({ id, text, built, ...(by === undefined ? {} : { by }), ...(doubt === undefined ? {} : { doubt }) })) };
 }
 
 const EDGE_SENDER = "task end: edge gaps";
 
 // No task ends on behaviour pb handed back to the build that no finished test was written for (edgeGapStates): the
 // safety net's send-back may have been refused, or the route has no build. The run goes back to the build within the
-// send-back cap (once more for each answer of the human to the ask below), whose finish hands each gap to its
-// placeholders step; past it, or with no build on the route, the run stops as tests-not-built, which sets the unit aside
-// with a question naming each gap, where it came from and what was tried. Returns the gaps as the task record keeps them.
+// send-back cap, whose finish hands each gap to its placeholders step; past it, or with no build on the route, each gap
+// is left to the human (a review converges, edge-behaviour.mjs): a doubt G:publish asks, and the task ends. Returns the
+// gaps as the task record keeps them.
 function assertEdgeGapsBuilt(root, path, ledger) {
   const gaps = Array.isArray(ledger.tests?.edgeGaps) ? ledger.tests.edgeGaps : [];
   if (gaps.length === 0) return [];
-  const states = edgeGapStates(edgeGapFacts(root, ledger));
-  const unbuilt = states.filter(({ built }) => !built).map(({ built: _built, ...gap }) => gap);
-  const record = states.map(({ id, text, from, built }) => ({ id, text, from, built }));
-  if (unbuilt.length === 0) return record;
+  const facts = edgeGapFacts(root, ledger);
+  const unbuilt = unbuiltEdgeGaps(facts);
   const contract = loadStages(PLUGIN_ROOT);
   const hasBuild = graphFor(contract, ledger.taskType).stages.includes(TDD_STAGE);
-  const asks = ledger.tests?.edgeGapAsks ?? 0;
   const named = unbuilt.map(({ id, text }) => `${id}: ${text}`).join("; ");
-  if (hasBuild && edgeSendBackMayGo({ sentBack: ledger.sentBack, asks, fresh: unbuilt.some(({ handed }) => handed === undefined) })) {
+  if (unbuilt.length > 0 && hasBuild && edgeSendBackMayGo({ sentBack: ledger.sentBack, fresh: unbuilt.some(({ handed }) => handed === undefined) })) {
     const gates = gatesFor(contract, ledger.taskType);
     const net = gates.find(({ stage }) => stage === SAFETY_NET_STAGE);
     updateLedger(path, (current) => {
@@ -3517,10 +3514,16 @@ function assertEdgeGapsBuilt(root, path, ledger) {
     });
     throw new Refusal(`behaviour pb handed back to the build has no test that went RED, then GREEN, or passed at once and then failed with its code taken away: ${named}. So the task cannot end yet. The run was sent back to the build, which writes a failing test for each first, then the ${plainName(SAFETY_NET_STAGE)} runs again: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
   }
-  const sentBack = (ledger.sentBack ?? []).filter(({ to }) => to === TDD_STAGE).length;
-  const edge = edgeGapsStop(unbuilt, { sentBack, hasBuild });
-  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, edgeGapAsks: asks + 1 }, stop: { ...edge, reason: `${TESTS_NOT_BUILT}: ${edge.why}`, seq: current.seq + 1, code: TESTS_NOT_BUILT } }));
-  throw new Refusal(`the run stopped: ${edge.detail} The behaviour: ${edge.failing.join("; ")}. Run ${pbCommand("status --action")}, which sets the unit aside with the question`);
+  const left = withGapsLeft(ledger.tests, unbuilt.map(({ id }) => id), hasBuild ? GAPS_SPENT : GAPS_NO_BUILD);
+  if (unbuilt.length > 0) updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, edgeGaps: left.edgeGaps } }));
+  return edgeGapStates({ ...facts, tests: left }).map(({ id, text, from, built, doubt }) => ({ id, text, from, built, ...(doubt === undefined || built ? {} : { doubt }) }));
+}
+
+// The gaps a task ended with left to the human, each a doubt on the unit's questions that G:publish asks. After the task's
+// own questions are marked probably settled: the work these doubt is not done.
+function queueGapDoubts(root, ledger, edgeGaps) {
+  const doubts = edgeGaps.filter(({ doubt }) => doubt !== undefined).map((gap) => ({ step: "a review finding pb did not have built", ambiguity: gapDoubtText(gap) }));
+  if (doubts.length > 0 && unitIsOpen(root)) deferQuestionsInUnit(root, { gate: PUBLISH_GATE, task: ledger.task, doubts });
 }
 
 const CHECKPOINT_FLOWS = {
@@ -3945,17 +3948,11 @@ function stageBack(args) {
     if (problem === null) throw new Refusal(`what ${ledger.stage.name} was handed is usable, so there is nothing to send back`);
     const from = ledger.stage.name;
     // Behaviour handed back to the build, with the suite green: gaps no build was handed yet go to it on a later attempt
-    // too, until the build's attempts are spent (edgeSendBackMayGo, once more for each answer of the human to its ask);
-    // past that, the stop names each gap and what was tried and sets the unit aside, as the task's end does
-    // (assertEdgeGapsBuilt). A rerun of the same review would only hand them back again.
+    // too, until the build's attempts are spent (edgeSendBackMayGo); past that, the send-back is refused and the stage
+    // goes on, and the task's end leaves each gap to the human at G:publish (assertEdgeGapsBuilt). Never a stop.
     const gaps = upstream === TDD_STAGE && suiteRedProblem({ ledger }) === null ? pendingEdgeGaps(edgeFacts) : [];
-    if (gaps.length > 0 ? !edgeSendBackMayGo({ sentBack: ledger.sentBack, asks: ledger.tests?.edgeGapAsks ?? 0, fresh: true }) : !sendBackMayGo(ledger.sentBack, upstream)) {
-      if (gaps.length > 0) {
-        const edge = edgeGapsStop(gaps, { sentBack: (ledger.sentBack ?? []).filter(({ to }) => to === TDD_STAGE).length });
-        const stop = { ...edge, reason: `${TESTS_NOT_BUILT}: ${edge.why}`, seq: ledger.seq + 1, code: TESTS_NOT_BUILT };
-        back = { from, to: upstream, problem, stop };
-        return { ...ledger, tests: { ...ledger.tests, edgeGapAsks: (ledger.tests?.edgeGapAsks ?? 0) + 1 }, stop };
-      }
+    if (gaps.length > 0 ? !edgeSendBackMayGo({ sentBack: ledger.sentBack, fresh: true }) : !sendBackMayGo(ledger.sentBack, upstream)) {
+      if (gaps.length > 0) throw new Refusal(`${GAPS_SPENT}, so nothing goes back to it: pb task end leaves ${gaps.map(({ id }) => id).join(", ")} to the human, a doubt G:publish asks. Go on with the stage`);
       const words = sentBackWords(upstream, problem, redWords);
       // A suite the build left red twice is the human's to judge at the edge (tests-red); scenarios the next stage cannot
       // use twice need the human's word on what the task needs (blocked).
@@ -5542,6 +5539,7 @@ function taskEnd(args) {
   const guards = Object.entries(ledger.tests?.perTest ?? {}).filter(([, record]) => Object.hasOwn(GUARD_REASONS, record?.covered?.guard)).map(([id, record]) => ({ id, reason: guardReason(record.covered) }));
   appendTaskRecord(opened);
   markTaskQuestions(opened, ledger);
+  queueGapDoubts(root, ledger, edgeGaps);
   const dir = taskDirOf(root);
   keepRun(join(root, ".pairingbuddy", "run"));
   rmSync(dir, { recursive: true });

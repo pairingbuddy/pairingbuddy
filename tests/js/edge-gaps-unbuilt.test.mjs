@@ -1,17 +1,16 @@
 // An edge gap (shared-node/edge-behaviour.mjs) is behaviour pb handed back to the build because a step outside RED and
 // GREEN would have written it with no failing test first. It is built when a test written for it went RED, then GREEN, or
 // passed at once as a new test that runs the behaviour. Live gap (#232): the safety net's send-back was refused, the stage went on to docs and finish, and the handed-back
-// behaviour stayed unwritten, shown only as findings left as is. An unbuilt gap now blocks at the task's end and at
-// publish; the way on is the bounded send-back to the build, and once that is spent the unit is set aside with a question
-// that carries the gap, where it came from and what was tried, never a skip.
+// behaviour stayed unwritten, shown only as findings left as is. An unbuilt gap now holds the task's end and publish; the
+// way on is the bounded send-back to the build, and once that is spent the gap is a doubt the human decides at publish
+// (edge-gaps-later-attempt.test.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { DOCS_BY, EDGE_GAPS_STOP_CODE, edgeGapStates, edgeGapsStop, edgeGapsToHand, gapsWithNoTestCase, noTestCaseText, pendingEdgeGaps, unbuiltEdgeGaps, withGapsHanded } from "../../shared-node/edge-behaviour.mjs";
+import { DOCS_BY, edgeGapStates, edgeGapsToHand, gapsWithNoTestCase, noTestCaseText, pendingEdgeGaps, unbuiltEdgeGaps, withGapsHanded } from "../../shared-node/edge-behaviour.mjs";
 import { handoffProblem } from "../../shared-node/stage-run.mjs";
 import { evidenceRefusals } from "../../shared-node/publish.mjs";
-import { askProblems } from "../../shared-node/ask-evidence.mjs";
-import { STOP_ROUTES, PARK, edgeSendBackMayGo } from "../../shared-node/auto-route.mjs";
+import { edgeSendBackMayGo } from "../../shared-node/auto-route.mjs";
 
 const fix = { stage: "code-safety-net", attempt: 1, key: "code-safety-net.fix.g1.r2.a1", step: "fix" };
 const gap = (id, text, more = {}) => ({ id, text, from: fix, ...more });
@@ -124,36 +123,10 @@ test("the build is handed each unbuilt gap once per attempt: one never handed, o
   assert.deepEqual(marked.edgeGaps.map(({ id, handed }) => [id, handed?.attempt, handed?.times]), [["edge-1", 2, 1], ["edge-2", 2, 2], ["edge-3", 2, 2], ["edge-4", 1, 1]]);
 });
 
-test("the task's end sends the run back to the build for its unbuilt gaps within the send-back cap, and once more per answer of the human", () => {
-  assert.equal(edgeSendBackMayGo({ sentBack: [], asks: 0 }), true);
-  assert.equal(edgeSendBackMayGo({ sentBack: [{ from: "code-safety-net", to: "code-tdd" }], asks: 0 }), false, "the safety net's send-back spent the cap");
-  assert.equal(edgeSendBackMayGo({ sentBack: [{ from: "code-safety-net", to: "code-scenarios" }], asks: 0 }), true, "a send-back elsewhere spends none of it");
-  assert.equal(edgeSendBackMayGo({ sentBack: [{ to: "code-tdd" }], asks: 1 }), true, "the human answered the ask: one more build");
-  assert.equal(edgeSendBackMayGo({ sentBack: [{ to: "code-tdd" }, { to: "code-tdd" }], asks: 1 }), false);
-});
-
-test("once the way on is spent, the stop sets the unit aside with the gap, where it came from and what was tried, and offers no skip", () => {
-  const gaps = [gap("edge-1", "the totals row", { refused: true, handed: { stage: "code-tdd", attempt: 2, times: 2 } }), gap("acceptance-1", "the acceptance check `node accept.mjs` fails", { from: { stage: "code-tdd", attempt: 1, step: "acceptance" } })];
-
-  const stop = edgeGapsStop(gaps, { sentBack: 1, hasBuild: true });
-
-  assert.equal(stop.code, EDGE_GAPS_STOP_CODE);
-  assert.equal(STOP_ROUTES[stop.code], PARK, "the unit is set aside, never retried as it is");
-  assert.match(stop.failing[0], /edge-1: the totals row/);
-  assert.match(stop.failing[0], /safety-net review's fix at attempt 1/);
-  assert.match(stop.failing[1], /acceptance check/);
-  assert.match(stop.failing[0], /handed to the build 2 times/);
-  assert.match(stop.failing[1], /never handed to the build/);
-  assert.match(stop.tried, /sent back to the build once/);
-  assert.deepEqual(stop.items, ["the totals row", "the acceptance check `node accept.mjs` fails"], "what the pane's bounded summary counts and cuts");
-  assert.equal(stop.noun, "behaviour");
-  assert.ok(stop.options.some((option) => /already has a test/.test(option) && /already_covered/.test(option) && !/pb human/.test(option)), "a behaviour that already has a test is named by the build at RED, no human verb");
-  for (const option of stop.options) assert.doesNotMatch(option, /\bskip|\bcut\b|left as is/i);
-  assert.deepEqual(askProblems({ evidence: { failed: stop.failing, tried: stop.tried }, choices: stop.options.map((does) => ({ label: "Answer", does })), ask: stop.detail }), []);
-
-  const noBuild = edgeGapsStop([gap("edge-1", "the totals row", { from: { stage: "code-refactor-apply", attempt: 1, step: "refactor-step" } })], { sentBack: 0, hasBuild: false });
-  assert.match(noBuild.tried, /no build/);
-  assert.match(noBuild.failing[0], /refactor/);
+test("the task's end sends the run back to the build for its unbuilt gaps within the send-back cap", () => {
+  assert.equal(edgeSendBackMayGo({ sentBack: [] }), true);
+  assert.equal(edgeSendBackMayGo({ sentBack: [{ from: "code-safety-net", to: "code-tdd" }] }), false, "the safety net's send-back spent the cap");
+  assert.equal(edgeSendBackMayGo({ sentBack: [{ from: "code-safety-net", to: "code-scenarios" }] }), true, "a send-back elsewhere spends none of it");
 });
 
 test("publish refuses a unit whose task record holds an unbuilt edge gap, and passes one whose gaps were built", () => {
