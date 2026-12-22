@@ -29,4 +29,3 @@ export function failureSignature({ exitCodes = [], timedOut = false, excerpt = "
   return `${timedOut ? "timeout" : exitCodes.join(",")}|${normalizedOutput(excerpt)}`;
 }
 
-export const failedTheSameWay = (a, b) => a?.passed === false && b?.passed === false && failureSignature(a) === failureSignature(b);

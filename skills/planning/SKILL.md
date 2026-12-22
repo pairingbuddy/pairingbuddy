@@ -7,6 +7,8 @@ description: Orchestrates planning workflow using tracer bullet methodology. Bra
 
 Orchestrates the planning workflow by invoking specialized agents via the Task tool. Each agent reads input JSON, performs one operation, writes output JSON. The final output is a markdown plan document with rich, self-contained task descriptions ready for `/pairingbuddy:code`.
 
+**The plan runs without the human.** A plan is written so pb can run it start to end with no human: the human talks it through now, then comes back only at the end. Everything an agent can do is pb's, as a task or its own work: branches, config, setup commands, local services (a container, a dev server), and a test runner for every folder a task tests. Each slice is verified by automated checks: tests, browser checks (Playwright), scripted runs of its entry point. Only what truly needs a person goes into one final `[HUMAN]` task, the plan's last task, with exact steps. The plan is a starting point: when a task shows it wrong, pb re-plans and goes on.
+
 ## CRITICAL: Follow the Workflow Exactly
 
 **You MUST follow the workflow pseudocode exactly as specified.** Do not skip steps, reorder agents, or deviate from the sequence. The workflow exists because each agent depends on the output of prior agents.
@@ -46,7 +48,7 @@ Task tool:
   subagent_type: pairingbuddy:<agent-name>
 ```
 
-Agents are self-contained - they know what to read (Input section), what to do (Instructions), and what to write (Output section). The prompt only names the plan: `plan_id: <id>`.
+Agents are self-contained - they know what to read (Input section), what to do (Instructions), and what to write (Output section). The prompt only names the plan and pb: `plan_id: <id>` and `pb: node <root>/cli/pb.mjs` (`<root>` as in "Choose the plan").
 
 ### Control Flow
 
@@ -131,7 +133,7 @@ _stop("Plan complete. Find your plan at: " + plan_config.output_path + " (id " +
 2. When plans exist, show them and ask the human: revise one (name its id) or make a new plan. Revising writes only into that plan's own folder.
 3. For a new plan, ask the human for its title (a human-readable name), then run `pb plan new '<title>'` and keep the `id` it prints as `{plan_id}`. Its `plan-config.json` already names the plan's own `plan.md` as `output_path`.
 4. Ask the human for paths to any existing relevant documents (requirements, architecture, spike findings, design docs), and for each, what type it is (requirements, architecture, design, spike, other). Add them to that plan's `plan-config.json` as `existing_docs`. Leave `output_path` as pb wrote it.
-5. Pass `plan_id: <id>` in the prompt of every planning agent.
+5. Pass `plan_id: <id>` and `pb: node <root>/cli/pb.mjs` in the prompt of every planning agent.
 
 ### State File Management
 
@@ -151,7 +153,7 @@ A tracer bullet is a thin slice through every layer the finished feature needs, 
 
 ### Plan Check
 
-After `sequence_tasks` writes the plan and before the final `_stop`, check it with pb. `<root>` is the plugin root, two levels above this skill's base directory. Run `node <root>/cli/pb.mjs plan next <plan_id> --dry-run` as its own Bash command from the project root, with nothing around it, and read its `problems` list. When that list is not empty, show the problems to the human and invoke `sequence_tasks` again with them as feedback, then check again. A missing `Depends on:` line is one such problem: a unit whose tasks name a file, stage or module an earlier unit adds (its `Adds:` line) with no `Depends on:` line leading to that unit, which pb would build on the base without that work.
+After `sequence_tasks` writes the plan and before the final `_stop`, check it with pb. `<root>` is the plugin root, two levels above this skill's base directory. Run `node <root>/cli/pb.mjs plan next <plan_id> --dry-run` as its own Bash command from the project root, with nothing around it, and read its `problems` list. When that list is not empty, show the problems to the human and invoke `sequence_tasks` again with them as feedback, then check again. Then read `.pairingbuddy/test-config.json`: every folder a task of the plan tests needs a runner there, so add each missing one now, while the human is at hand, the way the coding skill's Bootstrap test-config.json does.
 
 ### Human Checkpoints
 
@@ -159,6 +161,10 @@ After each agent:
 1. Present results to human
 2. Human decides: approve, provide feedback (agent redoes work), or stop
 3. This is built into each agent's Step 3: Human Review workflow
+
+### The Draft Page
+
+The human talks the plan through with the whole draft in front of them, never raw JSON. Before every question it asks, a planning agent writes its draft so far and runs `pb plan draft <plan_id>`: one page, `.pairingbuddy/plans/{plan_id}/draft.html`, in the look of every pb page, with each planning step written so far as a section, the newest first. It opens the page the first time; after that the open page reloads itself, so no new tab opens. The question names the page. When the human asks you to open or show the plan or its files, run `pb plan draft <plan_id>` yourself and give them the `page` it prints, never the JSON files. A page that is already open is not opened again: give its path.
 
 ### Error Handling
 

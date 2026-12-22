@@ -2,10 +2,11 @@
 // pb task end refusing inside it, and pb publish closing it. The unit is opened by the real pb unit open and the publish
 // run is reached through the real pr-draft stage path (publishRun in publishable-unit-fixture says how); only the task
 // record pb task end would append is seeded.
+import { startArgs } from "./start-args.mjs";
 import "./isolated-tmpdir.mjs";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { updateLedger, validateLedger } from "../../shared-node/ledger.mjs";
@@ -269,7 +270,7 @@ describe("publish-run-action-walks-pr-draft-then-gate", () => {
     const action = statusAction(repo);
 
     assert.match(action, /Start the workflow pairingbuddy:pr-draft by name/);
-    const args = JSON.parse(/with the args (\{.*\})\./.exec(action)[1]);
+    const args = startArgs(repo.dir, "pr-draft");
     assert.deepEqual(args, { attempt: 1, pluginRoot: ROOT, task: { description: repo.ledger().task } }, "the pr-draft gets the run's own task");
     assert.match(args.task.description, /^Publish the pull request for the unit on /, "built from the unit, not the task.json another run left");
   });
@@ -290,7 +291,7 @@ describe("publish-run-action-walks-pr-draft-then-gate", () => {
     const action = statusAction(repo);
 
     assert.match(action, /The run is waiting for your OK to publish/);
-    assert.match(action, /human approve G:publish/, "it shows the human command");
+    assert.match(action, /"Approve" in \/pb-questions/, "it shows the human command");
     assert.equal(action.includes(pbCommand("publish")), false, "it does not name pb publish");
     assert.equal(action.includes(pbCommand("task end")), false, "it does not name pb task end");
   });
@@ -530,21 +531,22 @@ describe("next-action-auto-pass", () => {
 });
 
 describe("new-sha-voids-publish-approval", () => {
-  test("rebased-sha-voids-publish-approval", () => {
+  // An approval binds the unit's own change (approval-carry.mjs): a rewrite of it lapses the approval, a take-in does not.
+  test("rewritten-change-voids-publish-approval", () => {
     const unit = publishRun();
     const { repo, branch } = unit;
     const approvedHead = git(repo, "rev-parse", "HEAD");
-    pushFromSecondClone(repo, "moved-upstream");
-    git(repo, "fetch", "-q", "origin");
-    git(repo, "rebase", "-q", "origin/main");
+    const changed = git(repo, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD").split("\n")[0];
+    appendFileSync(join(repo.dir, changed), "rewritten\n");
+    git(repo, "commit", "-q", "-a", "--amend", "--no-edit", "--no-verify");
     const rebasedHead = git(repo, "rev-parse", "HEAD");
-    assert.notEqual(rebasedHead, approvedHead, "the rebase moved HEAD");
+    assert.notEqual(rebasedHead, approvedHead, "the rewrite moved HEAD");
 
     const { gh, result } = publishUnit(unit);
 
     assert.notEqual(result.code, 0, `the old approval must not publish: ${result.stdout}`);
     assert.doesNotMatch(result.stdout, /"result":\s*"published"/, "not published");
-    assert.match(result.stderr, new RegExp(`approval no longer holds: HEAD moved from ${approvedHead.slice(0, 7)} to ${rebasedHead.slice(0, 7)}`), `the refusal names the HEAD change: ${result.stderr}`);
+    assert.match(result.stderr, new RegExp(`approval no longer holds: HEAD moved from ${approvedHead.slice(0, 7)} to ${rebasedHead.slice(0, 7)}: the unit's own change is not the one approved`), `the refusal names the change: ${result.stderr}`);
     assert.equal(remoteRef(repo, `refs/heads/${branch}`), null, "the unit branch was not pushed to origin");
     assert.equal(gh.calls().some((call) => JSON.stringify(call).includes("create")), false, `no pr create: ${JSON.stringify(gh.calls())}`);
   });

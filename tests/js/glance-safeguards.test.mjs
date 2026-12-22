@@ -8,12 +8,21 @@ const redSpawn = (item) => ({ kind: "workflow_agent", name: `pb1 code-tdd RED im
 const tries = (count, item = "t1") => Array.from({ length: count }, () => redSpawn(item));
 const nowOf = (spawns) => glance({ ledger: {}, spawns, tests: ["t1"] }).rows.now;
 
-// Past the limit (the human let the step go on) a try is only counted: no "of 3", and no word that it is the last.
+// A try is only counted, however many: tries that make progress never head for a stop (shared-node/limits.mjs).
 for (const count of [4, 11]) {
-  test(`try-${count}-past-the-limit-reads-try-${count}`, () => {
+  test(`try-${count}-reads-try-${count}`, () => {
     assert.match(nowOf(tries(count)), new RegExp(` · try ${count}$`));
   });
 }
+
+// pb's count of the step's refused tries tells progress apart from a stall: only a stall shows the cap.
+test("a-try-after-progress-reads-progress-and-a-stalling-one-reads-no-progress-k-of-3", () => {
+  const nowWith = (lastRefusal) => glance({ ledger: { lastRefusal }, spawns: tries(2), tests: ["t1"] }).rows.now;
+  assert.match(nowWith({ item: "t1", count: 0, progressed: true }), / · try 2 \(progress\)$/);
+  assert.match(nowWith({ item: "t1", count: 2, progressed: false }), / · try 2 · no progress 2 of 3$/);
+  assert.match(nowWith({ item: "t1", count: 1, progressed: false }), / · try 2$/);
+  assert.match(nowWith({ item: "t9", count: 2, progressed: false }), / · try 2$/, "another step's refusal is not this one's");
+});
 
 test("current-test-outside-a-complete-list-leaves-what-is-left-unknown", () => {
   const { rows, band } = glance({ ledger: {}, spawns: tries(1, "t9"), tests: ["t1", "t2"], testsComplete: true });

@@ -3,7 +3,7 @@
 // 2026-12-16: pb named a Mend code run, and its own base-first step ended that run at once, every time).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CONFLICT_TASKS, PARK, conflictRoute, conflictRunStep, mendStep, takeBaseHold, takesBaseFirst } from "../../shared-node/auto-route.mjs";
+import { STALL_AFTER, PARK, conflictRoute, conflictRunStep, mendStep, takeBaseHold, takesBaseFirst } from "../../shared-node/auto-route.mjs";
 
 const codeRun = (over = {}) => ({ kind: "code", stageActive: false, stageName: "intake", commits: 0, ...over });
 const marked = ["same.txt"];
@@ -39,7 +39,7 @@ test("no base is taken in on top of conflicts still marked: they are mended firs
 test("every conflict route leads to a run that can start", () => {
   for (const inPublishRun of [true, false]) {
     for (const hasPlan of [true, false]) {
-      for (const tried of [0, CONFLICT_TASKS - 1]) {
+      for (const tried of [0, STALL_AFTER - 1]) {
         const route = conflictRoute({ inPublishRun, hasPlan, tried });
         assert.notEqual(route.do, PARK);
         const opened = codeRun();

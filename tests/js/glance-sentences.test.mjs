@@ -4,7 +4,6 @@ import { readFile } from "node:fs/promises";
 
 import { glance } from "../../shared-node/glance.mjs";
 import { buildLabel } from "../../shared-node/labels.mjs";
-import { MAX_TRIES } from "../../shared-node/limits.mjs";
 import { recording, ledgerAtSeq, SOME_TIME, TDD_ACTIVE_SEQ } from "./glance-fixture.mjs";
 
 const probeSpawns = await recording("probe-2", "spawns");
@@ -44,8 +43,9 @@ test("live agent count is the ledger's closed stages plus the running stage's sp
   assert.match(result.rows.spent, new RegExp(`^${LIVE_AGENTS_THROUGH_THIRD_ZERO_PERCENT_TRY} agents`), "SPENT starts with the agent count");
 });
 
-// Tenth watched run: a retry is told in NOW (the pane's STATUS) in plain words, and the last try before the run asks says so.
-test("NOW tells a retry as 'try N of 3', never 'try 1 of 3', and the last allowed try says it is the last before it asks you", async () => {
+// Tenth watched run: a retry is told in NOW (the pane's STATUS) in plain words. Only tries with no progress head for a
+// stop, so with nothing on pb's count of them the try is only counted (no "of 3").
+test("NOW tells a retry as 'try N', never 'try 1', and no cap without pb's count of tries that made no progress", async () => {
   const ledger = await ledgerAtSeq("probe-2", TDD_ACTIVE_SEQ);
   const tests = ["ten-percent-off-hundred", "zero-percent-keeps-full-price"];
   const calmSpawns = probeSpawns.slice(0, THROUGH_FIRST_RED_TRY);
@@ -57,8 +57,8 @@ test("NOW tells a retry as 'try N of 3', never 'try 1 of 3', and the last allowe
   const last = glance({ ledger, spawns: thirdTrySpawns, tests, now: SOME_TIME, testsComplete: true });
 
   assert.doesNotMatch(calm.rows.now, /try/, "a first try is never spelled out");
-  assert.equal(second.rows.now, `writing a failing test for zero percent keeps full price · test 2 · try 2 of ${MAX_TRIES}`);
-  assert.equal(last.rows.now, `writing a failing test for zero percent keeps full price · test 2 of 2 · try 3 of ${MAX_TRIES} · last try before it asks you`);
+  assert.equal(second.rows.now, "writing a failing test for zero percent keeps full price · test 2 · try 2");
+  assert.equal(last.rows.now, "writing a failing test for zero percent keeps full price · test 2 of 2 · try 3");
 });
 
 test("one spawned agent reads '1 agent', not '1 agents'", () => {

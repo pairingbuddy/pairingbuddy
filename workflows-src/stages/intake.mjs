@@ -3,6 +3,7 @@ export const meta = { name: 'intake', description: 'Internal stage, started by t
 // pb-inline-module shared-node/step-recovery.mjs
 // pb-inline-module shared-node/handoffs.mjs
 // pb-inline-module shared-node/keys.mjs
+// pb-inline-module shared-node/limits.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/lens-merge.mjs
 // pb-inline-module shared-node/mistake-check.mjs
@@ -17,16 +18,15 @@ export const meta = { name: 'intake', description: 'Internal stage, started by t
 // pb-inline COURSE_VERDICT_SCHEMA contracts/schemas/course-verdict.schema.json
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
 
-const missing = missingArgument();
-if (missing !== null) return missing;
-
 const stage = 'intake';
+const unstarted = await pbStart(stage);
+if (unstarted !== null) return unstarted;
 
 // A task that states its type is classified already: the human's answer at G:type, the plan's Type: line the human
 // approved with the plan, or the line pb writes into a task it makes itself (a Mend). No classifier runs on it and no lens
 // argues with it (live, 2026-12-17: a lens raised "certain rests on a label" against the human's answer, and the fix loop
 // burned two fixes and a rollback flipping it). G:type passes on the stated type; only the baseline is left to record.
-const taskText = typeof args.task === 'string' ? args.task : [args.task?.description, args.task?.context].filter((part) => typeof part === 'string').join('\n\n');
+const taskText = typeof pbArgs.task === 'string' ? pbArgs.task : [pbArgs.task?.description, pbArgs.task?.context].filter((part) => typeof part === 'string').join('\n\n');
 const stated = statedType(taskText, STAGES.migratedTypes);
 if (stated !== null) {
   const settledEnd = await endStage(stage, ['test --baseline', 'stage finish'], { round: 2 });
@@ -36,9 +36,9 @@ if (stated !== null) {
 phase('classify-task');
 
 const role = 'classify-task';
-const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
+const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: pbArgs.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
-const paths = { human_guidance: '.pairingbuddy/human-guidance.json' };
+const paths = { human_guidance: homeOf('human-guidance.json') };
 
 const prompt = [
   'Classify the task below into one task type. The paths are your inputs.',
@@ -64,7 +64,7 @@ const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const agentBudget = maxAgents - reserved;
 
 const lensResult = await lensAttack({
-  stage, attempt: args.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus, subject: result, schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
+  stage, attempt: pbArgs.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus, subject: result, schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
   checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack,
   maxAttempts: LENSES.maxAttempts,
   fix: {

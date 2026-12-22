@@ -35,23 +35,20 @@ test("sequence-tasks-agent-writes-a-type-line-and-asks-when-unsure", () => {
 });
 
 // A unit that uses what an earlier unit of the plan adds must say so in a Depends on line, or pb builds it on the base
-// without that work (seen live: T8b and T8c built on the base without T8a, duplicating its work). The Adds line lets the
-// plan check catch a missing one.
-test("skill-requires-depends-on-and-adds-lines-between-units", () => {
+// without that work (seen live: T8b and T8c built on the base without T8a, duplicating its work).
+test("skill-requires-depends-on-lines-between-units", () => {
   const text = skillText();
 
   sentencesSaying("a unit that uses an earlier unit's work gets a Depends on line", text, /`Depends on: <unit>`/, /earlier unit/i);
   sentencesSaying("the Depends on line names the unit heading exactly", text, /Depends on/, /heading/i, /exactly/i);
   sentencesSaying("without it pb builds the unit on the base", text, /without/i, /base/i);
-  sentencesSaying("a unit declares what it adds", text, /`Adds: <name>, <name>`/, /file/i, /stage/i);
   sentencesSaying("pb plan next --dry-run lists the problems", text, /`pb plan next <plan\.md> --dry-run`/, /problems/i);
 });
 
-test("sequence-tasks-agent-writes-depends-on-and-adds-lines", () => {
+test("sequence-tasks-agent-writes-depends-on-lines", () => {
   const text = agentText();
 
   sentencesSaying("the agent writes a Depends on line for a unit that uses an earlier unit's work", text, /`Depends on: <unit>`/, /earlier unit/i);
-  sentencesSaying("the agent writes an Adds line", text, /`Adds: <name>, <name>`/);
 });
 
 const planningText = () => readFileSync(join(ROOT, "skills", "planning", "SKILL.md"), "utf8");
@@ -66,3 +63,17 @@ test("coding-skill-shows-opening-notices-and-goes-on", () => {
 
   sentencesSaying("the session shows each notice to the human and goes on", coding, /`notices`/, /show/i, /never a stop/i);
 });
+
+// Every task leaves the whole suite green, or pb cannot end it and the plan stops (live: a task dropped old storage while
+// the code that read it moved over only in later slices). A removal or rename others still use takes two steps.
+const leavesSuiteGreen = (what, text) => {
+  sentencesSaying(`${what}: every task leaves the whole test suite green`, text, /every task/i, /whole test suite green/i);
+  sentencesSaying(`${what}: the old thing is removed in a later task once nothing reads it`, text, /next to the old/i, /later task/i, /nothing (still )?(reads|uses) it/i);
+};
+
+test("skill-keeps-every-task-green-with-removals-in-two-steps", () => leavesSuiteGreen("the skill", skillText()));
+
+test("sequence-tasks-agent-keeps-every-task-green-with-removals-in-two-steps", () => leavesSuiteGreen("the agent", agentText()));
+
+test("tracer-bullet-skill-keeps-every-task-green-with-removals-in-two-steps", () =>
+  leavesSuiteGreen("the tracer-bullet skill", readFileSync(join(ROOT, "skills", "decomposing-tracer-bullets", "SKILL.md"), "utf8")));

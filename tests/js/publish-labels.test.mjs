@@ -1,6 +1,7 @@
 // pb publish and the draft's labels: a label the repo does not have is refused before anything is pushed. A retry with the
 // same approved draft can only fail the same way, so the draft is written again with the repo's labels, once, and asked
 // again; only a second miss stops the run (2026-12-02, the stop family).
+import { STALL_AFTER } from "../../shared-node/limits.mjs";
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -42,18 +43,6 @@ test("missing-label-sends-the-draft-back-once-without-a-stop-or-a-retry", () => 
   assert.match(action, /pr-draft/, `the next action writes the draft again: ${action}`);
 });
 
-test("a-missing-label-after-the-draft-went-back-once-stops-the-run", () => {
-  const unit = publishableUnit({ labels: ["area:api-docs"] });
-  const ledger = readLedger(unit.repo);
-  writeLedger(ledgerFile(unit.repo), { ...ledger, sentBack: [{ from: "publish-labels", to: "pr-draft", seq: ledger.seq }] });
-
-  publishUnit(unit, repoLabels(["area:api", "docs"]));
-
-  assert.equal(readLedger(unit.repo).stop?.code, "pr-label-missing", "a second miss stops");
-  assert.match(readLedger(unit.repo).stop.why, /area:api-docs/, "the why names the label");
-});
-
-
 test("publish-run-gives-the-draft-the-repo-labels", () => {
   const repo = endedTaskUnit();
   const gh = installGhShim();
@@ -81,9 +70,8 @@ test("gh-refusing-a-label-after-the-push-sends-the-draft-back", () => {
 // A run stopped at its publish cap, then the human opened the PR by hand: going on adopts that PR, labels and all.
 test("a-hand-opened-pr-is-adopted-after-the-publish-cap", () => {
   const unit = publishableUnit({ labels: ["area:api-docs"] });
-  publishUnit(unit, { GH_SHIM_FAIL: "pr create" });
-  publishUnit(unit, { GH_SHIM_FAIL: "pr create" });
-  assert.equal(readLedger(unit.repo).stop?.code, "attempt-cap", "the old cap stop stands");
+  for (let n = 0; n < STALL_AFTER; n += 1) publishUnit(unit, { GH_SHIM_FAIL: "pr create" });
+  assert.equal(readLedger(unit.repo).stop?.code, "attempt-cap", "the stalled tries stop stands");
 
   const cleared = pb(unit.repo, "stage", "fail");
   const { result } = publishUnit(unit, { ...viewEnv({ head: unit.branch }), ...repoLabels(["area:api"]), GH_SHIM_FAIL: "pr create" });

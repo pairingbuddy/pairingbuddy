@@ -12,8 +12,8 @@ const task = (over = {}) => ({ title: "Task A", stages: ["code-safety-net"], gat
 // Facts under which a publish goes through; over replaces fields.
 const facts = (over = {}) => ({
   unit: { branch: "feat/x", tasks: [task()], commits: [HEAD] },
-  runStop: null, publishMode: undefined, coordination: "Merge after #2.", commits: [HEAD], taskRunOpen: false, changedConfigs: [], approval: "human", voidReason: null, lint: { status: "ok", ok: true, failures: [] },
-  safetyNets: ["code-safety-net"], planBoxes: null, planProblem: null, head: HEAD, dirty: [],
+  runStop: null, publishMode: undefined, coordination: "Merge after #2.", commits: [HEAD], taskRunOpen: false, approval: "human", voidReason: null, lint: { status: "ok", ok: true, failures: [] },
+  safetyNets: ["code-safety-net"], planBoxes: null, planProblem: null, head: HEAD,
   branchProblem: null, branchIsProtected: false, currentBranch: "feat/x", branchTip: HEAD, remoteSha: null,
   ...over,
 });
@@ -49,17 +49,17 @@ describe("publishSteps: a publish", () => {
   });
 
   test("stop is reported before anything else, and alone", () => {
-    const plan = publishSteps(facts({ runStop: { reason: "the build keeps failing" }, dirty: ["a.txt"], commits: [] }));
+    const plan = publishSteps(facts({ runStop: { reason: "the build keeps failing" }, currentBranch: "other", commits: [] }));
 
     assert.deepEqual(plan.refusals, ["the run stopped: the build keeps failing"]);
     assert.deepEqual(plan.steps, []);
   });
 
   test("reports every refusal, the evidence and the branch together", () => {
-    const plan = publishSteps(facts({ dirty: ["a.txt"], currentBranch: "other", branchTip: OLD }));
+    const plan = publishSteps(facts({ currentBranch: "other", branchTip: OLD, approval: "none" }));
 
     assert.equal(plan.refusals.length, 3);
-    assert.match(plan.refusals.join("|"), /uncommitted files: a\.txt/);
+    assert.match(plan.refusals.join("|"), /no approval/);
     assert.match(plan.refusals.join("|"), /checked-out branch is other, not the unit branch feat\/x/);
     assert.match(plan.refusals.join("|"), /feat\/x is at bbbbbbb but HEAD is aaaaaaa/);
     assert.deepEqual(plan.steps, []);
@@ -78,19 +78,17 @@ describe("publishSteps: closing in place", () => {
     assert.deepEqual(plan.steps, [{ do: "close", result: "skip", reason: NO_COMMITS_REASON }]);
   });
 
-  test("no commits refuses with a task run open or a config changed", () => {
+  test("no commits refuses with a task run open", () => {
     assert.match(publishSteps(facts({ commits: [], taskRunOpen: true })).refusals.join(), /task run is open/);
-    assert.match(publishSteps(facts({ commits: [], changedConfigs: ["git-config.json"] })).refusals.join(), /git-config\.json/);
   });
 
-  test("publish none closes as local only with a fresh human approval and unchanged configs", () => {
+  test("publish none closes as local only with a fresh human approval", () => {
     const ok = publishSteps(facts({ publishMode: "none" }));
     assert.deepEqual(stepNames(ok), ["close"]);
     assert.equal(ok.steps[0].result, "local");
 
     assert.match(publishSteps(facts({ publishMode: "none", approval: "none" })).refusals.join(), /no approval/);
     assert.match(publishSteps(facts({ publishMode: "none", voidReason: "the G:publish approval no longer holds: HEAD moved" })).refusals.join(), /HEAD moved/);
-    assert.match(publishSteps(facts({ publishMode: "none", changedConfigs: ["test-config.json"] })).refusals.join(), /test-config\.json/);
   });
 });
 
@@ -142,7 +140,7 @@ describe("evidence reasons", () => {
     const auto = evidenceRefusals(facts({ unit, approval: "auto" }));
 
     assert.equal(auto.length, 1, `one refusal under auto: ${auto}`);
-    assert.match(auto[0], /resolved by hand in a merge of the base, which pb never reviewed: a\.mjs\. The human approves with pb human approve G:publish/);
+    assert.match(auto[0], /resolved by hand in a merge of the base, which pb never reviewed: a\.mjs\. The human approves it in \/pb-questions/);
     assert.deepEqual(evidenceRefusals(facts({ unit, approval: "human" })), []);
     assert.deepEqual(evidenceRefusals(facts({ unit: clean, approval: "auto" })), [], "a clean merge holds nothing a review missed");
   });
@@ -156,7 +154,7 @@ describe("evidence reasons", () => {
 
     assert.equal(auto.length, 1, `one refusal under auto: ${auto}`);
     assert.match(auto[0], /done by hand and pb never reviewed them: Wire it/, "the refusal names the hand-done task");
-    assert.match(auto[0], /pb human approve G:publish/, "the refusal says how the human approves");
+    assert.match(auto[0], /The human approves it in \/pb-questions/, "the refusal says how the human approves");
     assert.deepEqual(human, [], "the human's own approval publishes it");
   });
 
@@ -306,19 +304,11 @@ describe("publish-spike-and-full-suite", () => {
 
   test("same-tree-suite-counts: a suite at a commit whose tree is HEAD's tree (messages rewritten) counts, another tree does not", () => {
     const TREE = "d".repeat(40);
-    const rewritten = { ...facts().unit, tasks: [task({ fullSuite: { passed: true, head: OLD } })] };
+    const rewritten = (tree) => ({ ...facts().unit, tasks: [task({ fullSuite: { passed: true, head: OLD, ...(tree === undefined ? {} : { tree }) } })] });
 
-    assert.deepEqual(evidenceRefusals(facts({ unit: rewritten, headTree: TREE, suiteTrees: { [OLD]: TREE } })), []);
-    assert.match(evidenceRefusals(facts({ unit: rewritten, headTree: TREE, suiteTrees: { [OLD]: "e".repeat(40) } })).join(), /HEAD is aaaaaaa/);
-    assert.match(evidenceRefusals(facts({ unit: rewritten, headTree: TREE, suiteTrees: { [OLD]: null } })).join(), /HEAD is aaaaaaa/);
-  });
-
-  test("changed-config-names-the-way-through: the refusal for a config changed since the unit opened says how pb records a wanted change", () => {
-    const reason = evidenceRefusals(facts({ changedConfigs: ["git-config.json"] })).join();
-
-    assert.match(reason, /git-config\.json/);
-    assert.match(reason, /pb config propose/);
-    assert.match(reason, /pb human config apply/);
+    assert.deepEqual(evidenceRefusals(facts({ unit: rewritten(TREE), headTree: TREE })), []);
+    assert.match(evidenceRefusals(facts({ unit: rewritten("e".repeat(40)), headTree: TREE })).join(), /HEAD is aaaaaaa/);
+    assert.match(evidenceRefusals(facts({ unit: rewritten(undefined), headTree: TREE })).join(), /HEAD is aaaaaaa/);
   });
 });
 
@@ -327,7 +317,7 @@ describe("publish-spike-and-full-suite", () => {
 describe("publishSteps: a pure rebase of a published branch", () => {
   const BEFORE = "c".repeat(40);
   const rebasedUnit = { branch: "feat/x", tasks: [], commits: [], fixOf: "https://github.com/o/r/pull/3", pr: { url: "https://github.com/o/r/pull/3" }, rebased: { onto: "main", parentFrom: "d".repeat(40), parentTo: "e".repeat(40), headBefore: BEFORE }, rebaseSuite: { passed: true, head: HEAD } };
-  const rebaseFacts = (over = {}) => facts({ unit: rebasedUnit, commits: [], coordination: null, lint: null, remoteSha: BEFORE, approvedHead: HEAD, ...over });
+  const rebaseFacts = (over = {}) => facts({ unit: rebasedUnit, commits: [], coordination: null, lint: null, remoteSha: BEFORE, approvalMoved: null, ...over });
 
   test("pushes HEAD with a lease on the PR head it was rebased from, then closes as published", () => {
     const plan = publishSteps(rebaseFacts());
@@ -353,8 +343,8 @@ describe("publishSteps: a pure rebase of a published branch", () => {
     assert.match(publishSteps(rebaseFacts({ unit: { ...rebasedUnit, rebaseSuite: { passed: true, head: OLD } } })).refusals.join("; "), /no full suite passed at HEAD/);
   });
 
-  test("an approval of another HEAD does not send this one", () => {
-    assert.match(publishSteps(rebaseFacts({ approvedHead: OLD })).refusals.join("; "), /HEAD moved since the approval/);
+  test("an approval of another change does not send this one", () => {
+    assert.match(publishSteps(rebaseFacts({ approvalMoved: "the unit's own change is not the one approved" })).refusals.join("; "), /the unit's own change is not the one approved/);
   });
 
   test("a rebased fix unit with task commits of its own pushes with the same lease", () => {
@@ -370,9 +360,8 @@ describe("publishSteps: a pure rebase of a published branch", () => {
   });
 });
 
-
 // The rule cases publish.test.mjs used to run through the CLI over a real repo, one per refusal. The CLI keeps one wiring
-// test per refusal family (publish.test.mjs: the dirty tree, the stale suite sent back, the approval bound to HEAD, a stop).
+// test per refusal family (publish.test.mjs: the human's own files published past, the stale suite sent back, the approval bound to HEAD, a stop).
 describe("publish-evidence-refusals (the rules, with no repo)", () => {
   test("refuses-unit-without-task-records-when-no-plan", () => {
     const reasons = evidenceRefusals(facts({ unit: { ...facts().unit, tasks: [] }, planBoxes: null }));
@@ -388,26 +377,16 @@ describe("publish-evidence-refusals (the rules, with no repo)", () => {
     assert.deepEqual(reasons, ["code-safety-net did not finish for Task B"]);
   });
 
-  test("refuses-task-with-invalid-gate-source", () => {
-    const unit = { ...facts().unit, tasks: [task({ gateSources: { "G:task-end": "auto", "G:tests": "whatever" } })] };
-
-    const reasons = evidenceRefusals(facts({ unit }));
-
-    assert.deepEqual(reasons, ['invalid gate sources: G:tests from Task A has source "whatever"']);
-  });
-
-  test("refuses-last-task-full-suite-missing-or-red: missing is sent back to the draft once, then the human's; red is the code's", () => {
+  test("refuses-last-task-full-suite-missing-or-red: missing is sent back to the draft, every time; red is a new task's to fix", () => {
     const missing = { ...facts().unit, tasks: [task({ fullSuite: undefined })] };
     const red = { ...facts().unit, tasks: [task({ fullSuite: { passed: false, head: HEAD } })] };
 
-    const [sentBack] = evidenceRefusals(facts({ unit: missing, suiteSendBack: true }));
-    const [human] = evidenceRefusals(facts({ unit: missing }));
+    const [sentBack] = evidenceRefusals(facts({ unit: missing }));
     const [failed] = evidenceRefusals(facts({ unit: red }));
 
     assert.match(sentBack, /no full-suite result at HEAD.*sent back to the "write the pull request" step/);
-    assert.doesNotMatch(sentBack, /pb test --full/, "the session needs no human for the first rerun");
-    assert.match(human, /no full-suite result at HEAD.*pb test --full/);
-    assert.match(failed, /full suite failed at HEAD aaaaaaa; a new task of the unit fixes the code.*pb test --full/);
+    assert.doesNotMatch(`${sentBack} ${failed}`, /pb test --full|the human/, "pb runs its own suite");
+    assert.match(failed, /full suite failed at HEAD aaaaaaa; a new task of the unit fixes it/);
   });
 
   test("refuses-full-suite-head-not-current: the refusal names the recorded SHA and the current HEAD", () => {
@@ -416,12 +395,6 @@ describe("publish-evidence-refusals (the rules, with no repo)", () => {
     const [reason] = evidenceRefusals(facts({ unit }));
 
     assert.match(reason, /passed at bbbbbbb but HEAD is aaaaaaa/);
-  });
-
-  test("refuses-open-blocking-finding", () => {
-    const unit = { ...facts().unit, tasks: [task({ blocking: ["unescaped-sql-in-export"] })] };
-
-    assert.deepEqual(evidenceRefusals(facts({ unit })), ["blocking findings are open: unescaped-sql-in-export"]);
   });
 
   test("refuses-after-stop: the stop reason is quoted, alone", () => {

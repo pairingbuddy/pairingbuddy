@@ -3,7 +3,7 @@
 // shows them so), the pane leaves unknown parts out with leaveOutUnknown, and the band leaves unknown segments out.
 import { plainName } from "./plain-names.mjs";
 import { readLabel } from "./labels.mjs";
-import { MAX_TRIES } from "./limits.mjs";
+import { STALL_AFTER } from "./limits.mjs";
 import { clock } from "./duration.mjs";
 import { TOKENS_UNIT } from "./spent-line.mjs";
 import { permissionLine } from "./permission-wait.mjs";
@@ -47,7 +47,7 @@ export function currentStep(spawns, stage) {
 }
 
 // The one rule for "looping", from a count of tries at the same step: the report's "Why it looped" note reads it.
-export const isLooping = (tries) => tries >= MAX_TRIES;
+export const isLooping = (tries) => tries >= STALL_AFTER;
 
 const testPosition = (step, tests) => tests.indexOf(step?.item) + 1;
 const agentCount = (spawns) => spawns.filter((spawn) => spawn && AGENT_KINDS.includes(spawn.kind)).length;
@@ -148,12 +148,13 @@ function spentRow({ ledger, spawns, agents: recorded, earlierAgents, now, ranFor
   return (leaveOutUnknown ? parts.filter((part) => !part.endsWith(UNKNOWN)) : parts).join(" · ");
 }
 
-// A retry in plain words: nothing on a first try, "try N of 3" on a later one, and on the last allowed try a word that the
-// human may be needed soon. A try past the limit (the human let it go on) is only counted.
-function retryPart(tries) {
+// A retry in plain words: nothing on a first try, "try N" on a later one. Only tries with no progress head for a stop
+// (limits.mjs stallAfter), so pb's count of the step's refused tries (its last refusal, which the pane reads as
+// ledger.lastRefusal) adds "(progress)" when the last one made progress, and "no progress K of 3" once tries stall.
+function retryPart(tries, refusal) {
   if (tries < 2) return "";
-  if (tries > MAX_TRIES) return ` · try ${tries}`;
-  return ` · try ${tries} of ${MAX_TRIES}${tries === MAX_TRIES ? " · last try before it asks you" : ""}`;
+  if (refusal?.progressed === true) return ` · try ${tries} (progress)`;
+  return ` · try ${tries}${refusal?.count >= 2 ? ` · no progress ${refusal.count} of ${STALL_AFTER}` : ""}`;
 }
 
 function nowRow(step, tests, ledger, complete) {
@@ -161,7 +162,8 @@ function nowRow(step, tests, ledger, complete) {
   if (!step) return plainName(ledger?.stage?.name) ?? UNKNOWN;
   const position = testPosition(step, tests);
   const where = position > 0 ? ` · test ${position}${complete ? ` of ${tests.length}` : ""}` : "";
-  return `${plainName(step.role) ?? UNKNOWN} for ${step.item.replace(/[-_]/g, " ")}${where}${retryPart(step.tries)}`;
+  const refusal = ledger?.lastRefusal?.item === step.item ? ledger.lastRefusal : null;
+  return `${plainName(step.role) ?? UNKNOWN} for ${step.item.replace(/[-_]/g, " ")}${where}${retryPart(step.tries, refusal)}`;
 }
 
 function leftRow(step, tests, complete) {
@@ -170,7 +172,6 @@ function leftRow(step, tests, complete) {
 }
 
 export const SEPARATOR = " │ ";
-export const SEPARATOR_WIDTH = SEPARATOR.length;
 const PERCENT_PART = / · ≈.*$/;
 
 function bandWhere(step, tests, ledger, complete) {
@@ -206,16 +207,9 @@ function bandSpent({ ledger, spawns, agents: recorded, earlierAgents, now, since
 
 const STOPPED = "stopped";
 
-// The steps whose spent attempts are about the pull request's text or its push, not about fixing code.
-const CAPPED_STEPS = [
-  [/: pb publish failed /, "publishing the pull request kept failing"],
-  [/: stage pr-draft /, "writing the pull request kept failing"],
-];
-
-// A stop reads by the plain name of its code, or undefined when the code has none.
+// A stop reads by the plain name of its code, or undefined when the code has none. Only pb publish writes attempt-cap.
 export function stopName(stop) {
-  const capped = stop?.code === "attempt-cap" ? CAPPED_STEPS.find(([pattern]) => pattern.test(stop.reason ?? "")) : undefined;
-  return capped?.[1] ?? plainName(stop?.code);
+  return stop?.code === "attempt-cap" && /: pb publish failed /.test(stop.reason ?? "") ? "publishing the pull request kept failing" : plainName(stop?.code);
 }
 
 // The one wording for a stop, shared by the pane, the band and the status line: "stopped: <name>", or bare "stopped" when the code has no plain name.
@@ -234,9 +228,6 @@ export const gateLine = (gate, question, cap = QUESTION_CAP) => {
   if (typeof text !== "string" || !text) return line;
   return `${line}: ${text.length > cap ? `${text.slice(0, cap - 1)}…` : text}`;
 };
-
-// The one wording for a gate waiting on the human, shared by the band and the status line.
-export const needsYouLine = (gate, question) => `needs you: ${gateLine(gate, question)}`;
 
 // A gate reads by its plain name; a stop reads by the plain name of its code, never the code itself.
 function bandNeedsYou(ledger) {
@@ -342,15 +333,8 @@ export function alertLine(ledger) {
   return what ? `${ALERT_WORDS[kind]}: ${what}` : ALERT_WORDS[kind];
 }
 
-// The full-width bar a loud state draws across the band and the top of the pane: its head, then what about; null while
-// nothing stands.
+// The head of the full-width bar a loud state draws across the band and the top of the pane (mod/pane.tsx).
 export const ALERT_HEADS = { [WAITING]: "⏸ WAITING FOR YOU", [FAILED]: "✗ STOPPED" };
-export function alertBar(ledger) {
-  const kind = alertKind(ledger);
-  if (!kind) return null;
-  const what = alertWhat(ledger);
-  return { kind, text: what ? `${ALERT_HEADS[kind]} · ${what}` : ALERT_HEADS[kind] };
-}
 
 // A band segment only when its value is known; an unknown one says nothing, so it is left out.
 const known = (id, text) => (text === undefined ? [] : [{ id, text }]);

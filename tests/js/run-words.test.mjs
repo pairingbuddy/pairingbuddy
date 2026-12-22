@@ -41,7 +41,7 @@ test("run-words: the status says the stage's run and its fixes in plain words, e
 
   const { say } = runStatus(CONTRACT, ledger, NO_ARTIFACTS);
 
-  assert.equal(say, "safety-net review: run 6 (restarted 5 times) · fixes: 4 tried, undone: 1 of 5 allowed");
+  assert.equal(say, "safety-net review: run 6 (restarted 5 times) · fixes: 4 tried, undone: 1 of 3 allowed");
 });
 
 test("run-words: a stage that tried no fix says only its run", () => {

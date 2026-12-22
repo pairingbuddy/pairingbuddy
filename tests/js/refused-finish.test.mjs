@@ -5,8 +5,9 @@
 import "./isolated-tmpdir.mjs";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { execFileSync } from "node:child_process";
 
 import { readRun } from "../../shared-node/next-action.mjs";
 import { HUMAN_LINE, withHumanWait } from "../../shared-node/human-wait.mjs";
@@ -14,7 +15,6 @@ import { alertKind, WAITING } from "../../shared-node/glance.mjs";
 import { ROOT } from "./cli-repo-fixture.mjs";
 import { publishableUnit, publishUnit, statusAction } from "./publishable-unit-fixture.mjs";
 
-const UNCOMMITTED = "uncommitted.txt";
 
 // Each finishing verb status can name, with a state where that verb refuses and nothing the refusal changes. task end is
 // in pb-task-end.test.mjs (its own repo fixture); run open --kind publish is named only when its own checks pass
@@ -22,9 +22,13 @@ const UNCOMMITTED = "uncommitted.txt";
 const FAMILY = {
   publish: {
     verb: /publish\b/,
-    make: () => publishableUnit({ dirty: true }),
+    make: () => {
+      const unit = publishableUnit();
+      execFileSync("git", ["switch", "-q", "-c", "elsewhere"], { cwd: unit.repo.dir });
+      return unit;
+    },
     refuse: (unit) => publishUnit(unit).result,
-    clear: (unit) => rmSync(join(unit.repo.dir, UNCOMMITTED)),
+    clear: (unit) => execFileSync("git", ["switch", "-q", unit.branch], { cwd: unit.repo.dir }),
     repo: (unit) => unit.repo,
   },
 };
@@ -42,11 +46,11 @@ describe("a refused finishing verb is not named again on the same state", { conc
       const action = statusAction(repo);
       assert.doesNotMatch(action, new RegExp(`Run (?:node )?\\S*pb(?:\\.mjs)? ${name}`), `status does not send the session back to a refusal: ${action}`);
       assert.match(action, /refused/, "status says the verb was refused");
-      assert.match(action, /uncommitted/, `status carries the refusal's own reason and route: ${action}`);
+      assert.match(action, /checked-out branch is elsewhere/, `status carries the refusal's own reason and route: ${action}`);
       assert.equal(readRun(ROOT, repo.dir).humanHolds, true, "the stop hook lets the turn end");
 
       clear(made);
-      assert.match(statusAction(repo), verb, "once the tree moves, status names the verb again");
+      assert.match(statusAction(repo), verb, "once the state moves, status names the verb again");
       assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "human-wait.json")), false, "and the kept refusal is gone, so the views stop saying WAITING");
       assert.equal(readRun(ROOT, repo.dir).humanHolds, false);
     });

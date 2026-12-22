@@ -555,6 +555,7 @@ export function shellCommands(command) {
     const inner = run.length === 0 ? undefined : innerScript(run);
     const substituted = substitutions.slice(shapes[index].substitutionsFrom, shapes[index + 1]?.substitutionsFrom);
     return {
+      words,
       run,
       redirects: shapes[index].redirects,
       opens: shapes[index - 1]?.ended === "(",

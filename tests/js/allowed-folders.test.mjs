@@ -32,7 +32,7 @@ describe("an allowed folder", () => {
     const shell = (command) => bashBoundaryDenial({ command, cwd: scratchDir("pb-cwd-"), home });
     mkdirSync(join(vault, ".git"));
     writeFileSync(join(vault, ".git", "config"), originConfig("https://github.com/acme/vault.git"));
-    assert.match(shell(`echo x >> "${vault}/a.md"`) ?? "", /acme\/vault.*only the human.*allow-folder add/s);
+    assert.match(shell(`echo x >> "${vault}/a.md"`) ?? "", /acme\/vault.*only the human.*\/pb-questions allow /s);
     addAllowedFolder(vault);
     assert.equal(writeBoundaryDenial([join(vault, "a.md")], home), null);
     for (const command of [`cat >> "${vault}/0 INBOX/a.md" <<'EOF'\nx\nEOF`, `echo x > "$HOME/My Notes 📥/a.md"`, "echo x > ~/My\\ Notes\\ 📥/a.md", "touch \"${HOME}/My Notes 📥/b\""]) {

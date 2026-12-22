@@ -1,8 +1,8 @@
 // The route for conflict markers a run cannot resolve itself (shared-node/auto-route.mjs conflictRoute): always the task
-// that resolves them, never the human, until that task was tried CONFLICT_TASKS times.
+// that resolves them, never the human, until the tasks that tried stalled (shared-node/limits.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CONFLICT_TASKS, PARK, conflictRoute } from "../../shared-node/auto-route.mjs";
+import { PARK, STALL_AFTER, conflictRoute } from "../../shared-node/auto-route.mjs";
 
 test("a unit with a plan gets its resolving task from pb plan next, in a publish run or not", () => {
   assert.deepEqual(conflictRoute({ inPublishRun: true, hasPlan: true, tried: 0 }), { do: "plan-next" });
@@ -18,5 +18,5 @@ test("with no run open and no plan, the session opens a code run for the task", 
 });
 
 test("past the tries, the unit is set aside", () => {
-  assert.deepEqual(conflictRoute({ inPublishRun: true, hasPlan: false, tried: CONFLICT_TASKS }), { do: PARK });
+  assert.deepEqual(conflictRoute({ inPublishRun: true, hasPlan: false, tried: STALL_AFTER }), { do: PARK });
 });

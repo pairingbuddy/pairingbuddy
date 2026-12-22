@@ -26,7 +26,7 @@ const gitOr = (root, args) => {
   }
 };
 
-// What a finishing verb's checks read: the run's ledger, the unit record, HEAD and the tree. Equal fingerprints mean the
+// What a finishing verb's checks read: the run's ledger, the unit record, HEAD, the branch checked out and the tree. Equal fingerprints mean the
 // verb would refuse the same way again.
 export function refusalState(root) {
   const run = join(root, ".pairingbuddy", "run");
@@ -37,7 +37,7 @@ export function refusalState(root) {
   } catch {
     // no ledger
   }
-  const parts = [String(seq), readOr(join(run, "unit.json")), gitOr(root, ["rev-parse", "HEAD"]), gitOr(root, ["status", "--porcelain", "--untracked-files=all"])];
+  const parts = [String(seq), readOr(join(run, "unit.json")), gitOr(root, ["rev-parse", "HEAD"]), gitOr(root, ["symbolic-ref", "-q", "HEAD"]), gitOr(root, ["status", "--porcelain", "--untracked-files=all"])];
   return createHash("sha256").update(parts.join("\0")).digest("hex");
 }
 

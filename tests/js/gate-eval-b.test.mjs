@@ -8,7 +8,7 @@
 //   tap recorded nothing:{ok, result:"needs-human-command", gate, reason, humanCommand}
 //   question:            {question:"<subject and facts lines>\n<plain why>\n<plain ask>", header:"<plain, at most 12 characters>", options:[{label,...}] approve|redo|stop, multiSelect:false},
 //                        stored as needsHuman.question: the hooks record an answer only to that exact question
-//   humanCommand:        !cd <run root> && node <absolute path>/pb.mjs human approve <gate>
+//   humanCommand:        "Approve" in /pb-questions, the choice that runs pb human approve <gate>
 //   answered redo:       the gate record and the stage's done state go, so no gate is due and the stage re-runs at attempt+1
 //   answered stop:       {ok, result:"needs-human", gate, reason, question, humanCommand}: the go-on question (needsHuman.wait go-on), with ledger.stop kept until the human answers Go on
 // All three exit 0. No gate due, or a broken ledger, exits 1. Any argument exits 2.
@@ -234,7 +234,7 @@ describe("a human's stop sets ledger.stop", () => {
     assert.equal(output.result, "needs-human");
     assert.equal(output.gate, G_FIRST);
     assert.deepEqual(output.question.options.map(({ label }) => label), ["Go on", "Stay stopped"]);
-    assert.match(output.humanCommand, new RegExp(`human approve ${G_FIRST}$`));
+    assert.equal(output.humanCommand, '"Approve" in /pb-questions');
     const ledger = repo.ledger();
     assert.deepEqual(ledger.needsHuman.question, output.question, "the hooks take only this question");
     assert.equal(ledger.gates[G_FIRST].answer, "stop", "asking changes no answer");
@@ -305,14 +305,14 @@ describe("a human's stop sets ledger.stop", () => {
     const reason = decisionOf(result).permissionDecisionReason;
     assert.match(reason, /stop/);
     assert.match(reason, /gate eval/);
-    assert.match(reason, new RegExp(`human approve ${G_FIRST}`));
+    assert.match(reason, /"Approve" in \/pb-questions/);
     assert.doesNotMatch(withoutPaths(reason), /abandon/i);
   });
 
   test("restarting the stopped stage gets the same deny, not 'next stage'", () => {
     const repo = stopped();
 
-    assertDenied(runGate(repo, stageCall(repo, FIRST)), new RegExp(`human approve ${G_FIRST}`));
+    assertDenied(runGate(repo, stageCall(repo, FIRST)), /"Approve" in \/pb-questions/);
   });
 
   test("on the last gate the deny names the way on, not 'all stages are done'", () => {
@@ -321,7 +321,7 @@ describe("a human's stop sets ledger.stop", () => {
 
     const result = runGate(repo, stageCall(repo, CONFIG));
 
-    assertDenied(result, new RegExp(`human approve ${TASK_END}`));
+    assertDenied(result, /"Approve" in \/pb-questions/);
     assert.doesNotMatch(decisionOf(result).permissionDecisionReason, /are done/);
   });
 
@@ -329,14 +329,14 @@ describe("a human's stop sets ledger.stop", () => {
     const repo = stopped();
     const call = { ...mainBash(repo, "ls", "default"), tool_name: "Agent", tool_input: { subagent_type: "pairingbuddy:apply-config-change", description: "x", prompt: "x" } };
 
-    assertDenied(runGate(repo, call), new RegExp(`human approve ${G_FIRST}`));
+    assertDenied(runGate(repo, call), /"Approve" in \/pb-questions/);
   });
 
   test("an inline script's deny names the human's way on", () => {
     const repo = stopped();
     const call = { ...stageCall(repo, FIRST), tool_input: { script: "pairingbuddy:x" } };
 
-    assertDenied(runGate(repo, call), new RegExp(`human approve ${G_FIRST}`));
+    assertDenied(runGate(repo, call), /"Approve" in \/pb-questions/);
   });
 
   test("the human's approve clears the stop and opens the next stage", () => {
@@ -416,13 +416,13 @@ describe("pb gate eval needs the policy recorded first", () => {
 
 // ---------- a sha mismatch points at the way out ----------
 
-describe("a sha mismatch names pb human accept", () => {
+describe("a sha mismatch names Accept in /pb-questions", () => {
   const edited = (ledger) => {
     const repo = makeRepo({ ledger });
     writeFileSync(repo.ledgerPath, readFileSync(repo.ledgerPath, "utf8").replace('"task": "Task 26"', '"task": "Edited"'));
     return repo;
   };
-  const acceptPattern = (repo) => new RegExp(`!cd ${repo.dir} && node \\S*pb\\.mjs human accept`);
+  const acceptPattern = () => /"Accept" in \/pb-questions/;
 
   test("gate eval refuses cleanly with the command", () => {
     const repo = edited();
@@ -436,13 +436,15 @@ describe("a sha mismatch names pb human accept", () => {
     assert.doesNotMatch(result.stderr, /unexpected failure/);
   });
 
-  test("the command it prints works, and eval runs again", () => {
+  test("the wait it keeps offers the accept, which works, and eval runs again", () => {
     const repo = edited();
-    const [command] = /!cd .*$/m.exec(runPb(repo).stderr);
+    runPb(repo);
+    const { actions } = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "human-wait.json"), "utf8"));
 
-    const accepted = spawnSync("sh", ["-c", command.slice(1)], { cwd: makeDir("gate-eval-outside-"), env: baseEnv(repo.plugin), encoding: "utf8" });
+    const accepted = runPb(repo, ["human", ...actions[0].argv]);
 
-    assert.equal(accepted.status, 0, accepted.stderr);
+    assert.deepEqual(actions, [{ label: "Accept", argv: ["accept"] }]);
+    assert.equal(accepted.code, 0, accepted.stderr);
     assert.equal(runPb(repo).code, 0);
   });
 
@@ -676,7 +678,7 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
   const openUnit = (repo, over = {}) => writeFileSync(UNIT_PATH(repo), JSON.stringify({ unit: "T1a", tasks: [], commits: [], ...over }));
   const unitOf = (repo) => JSON.parse(readFileSync(UNIT_PATH(repo), "utf8"));
 
-  test("with a unit open, a doubt under auto passes the gate and goes to the unit's questions", () => {
+  test("with a unit open, a doubt under auto passes the gate and is decided by pb on the unit's questions", () => {
     const repo = scenariosRepo({ ambiguity: "Does the fix cover the retry path?" });
     openUnit(repo);
 
@@ -685,23 +687,20 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
     assert.deepEqual(passed, { ok: true, result: "auto-pass", gate: G_SCENARIOS, source: "auto", deferred: 1 });
     assert.deepEqual(repo.ledger().gates[G_SCENARIOS], { source: "auto", deferred: [{ step: "listing scenarios", ambiguity: "Does the fix cover the retry path?" }] });
     assert.equal(repo.ledger().needsHuman, null);
-    assert.deepEqual(unitOf(repo).questions, [{ gate: G_SCENARIOS, task: "Task 26", step: "listing scenarios", ambiguity: "Does the fix cover the retry path?" }]);
+    assert.deepEqual(unitOf(repo).questions.map(({ answeredAt: _at, ...question }) => question), [{ gate: G_SCENARIOS, task: "Task 26", step: "listing scenarios", ambiguity: "Does the fix cover the retry path?", answer: "Go on as the task says", answeredBy: "pb", settled: "keep" }]);
   });
 
-  test("with a unit open, final checks under auto pass the gate and ask the human, on the unit's questions, whether to run them live", () => {
-    const finalChecks = [{ check_id: "smokes", description: "S1 to S6 pass live within their caps", command: "node tests/smoke/run.mjs S1-S6", why: "about $21" }];
+  // pb runs the checks it can before pr-draft and lists the rest in the draft: nothing about them is asked here.
+  test("with a unit open, final checks under auto pass the gate and ask nothing", () => {
+    const finalChecks = [{ check_id: "smokes", description: "S1 to S6 pass live within their caps", command: "node tests/smoke/run.mjs S1-S6", why: "about $21", needs_person: true }];
     const repo = scenariosRepo({ finalChecks });
     openUnit(repo);
 
     const passed = gateEval(repo, "auto");
 
-    assert.deepEqual(passed, { ok: true, result: "auto-pass", gate: G_SCENARIOS, source: "auto", finalChecks: 1 });
+    assert.deepEqual(passed, { ok: true, result: "auto-pass", gate: G_SCENARIOS, source: "auto" });
     assert.equal(repo.ledger().needsHuman, null, "final checks never stop the run");
-    assert.deepEqual(unitOf(repo).questions, [{
-      gate: G_SCENARIOS, task: "Task 26", step: "final checks",
-      ambiguity: "These checks need a live, paid or manual run, so no test covers them. Run them before the pull request?\n- S1 to S6 pass live within their caps: node tests/smoke/run.mjs S1-S6 (about $21)",
-      options: ["Run them before the PR", "Skip them this time"],
-    }]);
+    assert.deepEqual(unitOf(repo).questions ?? [], []);
   });
 
   test("a doubt deferred at one gate is not deferred again at a later gate of the run", () => {
@@ -899,9 +898,9 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
 
     assert.equal(pbJson(runPb(repo, ["status"]).stdout).next.attempt, 2);
     const call = stageCall(repo, SCENARIOS);
-    assertDenied(runGate(repo, call), /Use attempt 2/);
 
-    assertNotDenied(runGate(repo, { ...call, tool_input: { ...call.tool_input, args: { ...call.tool_input.args, attempt: 2 } } }));
+    // pb hands the start its attempt, whatever the call relayed.
+    assertNotDenied(runGate(repo, call));
     assert.deepEqual([repo.ledger().stage.attempt, repo.ledger().stage.status], [2, "active"]);
     writeScenarios(repo, 2, "");
     updateLedger(repo.ledgerPath, (ledger) => ({ ...ledger, stage: { ...ledger.stage, status: "done" }, stages: [{ name: SCENARIOS, status: "done", attempt: 2 }] }));
@@ -1063,36 +1062,10 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
     return repo;
   };
 
-  // Coverage gaps are a decision for the human, not pb being stuck: under auto with a unit open they wait on the unit's
-  // questions beside the doubt, and the run goes on (task-end-queues.test.mjs, auto-never-waits.test.mjs).
-  test("a doubt beside coverage gaps both wait on the unit's questions under auto with a unit open", () => {
-    const repo = withUnit(atTaskEnd({ gates: { [G_SCENARIOS]: { source: "auto" } } }));
-    writeCoverage(repo, 1, [gap]);
-
-    const passed = gateEval(repo, "auto");
-
-    assert.equal(passed.result, "auto-pass", JSON.stringify(passed));
-    assert.equal(passed.deferred, 2);
-    const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
-    assert.match(unit.questions.map(({ ambiguity }) => ambiguity).join(" | "), /coverage gaps remain/);
-  });
-
   test("outside auto a doubt asks at its gate as before, with a unit open", () => {
     const repo = withUnit(atTaskEnd({ gates: { [G_SCENARIOS]: { source: "auto" } } }));
 
     assertAsks(gateEval(repo, "default"), TASK_END);
-  });
-
-  test("gaps the coverage loop left make G:task-end ask under auto", () => {
-    const repo = coverageAtTaskEnd();
-    writeCoverage(repo, 1, [gap]);
-    writeCoverage(repo, 2, [gap]);
-
-    const asked = gateEval(repo, "auto");
-
-    assertAsks(asked, TASK_END);
-    assert.match(asked.reason, /coverage gaps remain: 1/);
-    assert.match(asked.reason, new RegExp(coverageKey(2).replaceAll(".", "\\.")));
   });
 
   test("gaps an earlier round left and a later round closed do not ask", () => {
@@ -1112,13 +1085,6 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
     assertAutoPassed(repo, gateEval(repo, "auto"), TASK_END);
   });
 
-  test("a coverage return with no gaps list asks, since it may hide gaps", () => {
-    const repo = coverageAtTaskEnd();
-    writeFileSync(join(repo.taskDir, "artifacts", `${coverageKey(1)}.json`), JSON.stringify({ pb_key: coverageKey(1), ambiguity: "" }));
-
-    assert.match(gateEval(repo, "auto").reason, /cannot be read/);
-  });
-
   test("an ambiguity on another agent's return for a covered test still asks", () => {
     const repo = coveredAtTaskEnd({ t1: covered });
     writeRed(repo, PASS_AT_RED, { agent: "implement-code" });
@@ -1130,17 +1096,6 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
   });
 });
 
-// Scenario: uncovered-stops-under-auto. Gate eval treats a non-empty uncovered as an always-stop.
-test("Under auto policy, a report from the scenarios stage with uncovered [necessity] makes gate eval ask, with a reason naming the lens", () => {
-  const repo = makeRepo();
-  writeReport(repo, { stage: "scenarios", attempt: 1, uncovered: ["necessity"] });
-
-  const output = gateEval(repo, "auto");
-
-  assertAsks(output);
-  assert.match(output.reason, /necessity/, "the reason names the uncovered lens");
-});
-
 test("Same stage with uncovered [] and no other stop lets the gate pass under auto", () => {
   const repo = makeRepo();
   writeReport(repo, { stage: "scenarios", attempt: 1, uncovered: [] });
@@ -1148,17 +1103,6 @@ test("Same stage with uncovered [] and no other stop lets the gate pass under au
   const output = gateEval(repo, "auto");
 
   assertAutoPassed(repo, output);
-});
-
-test("high-finding-past-cap-stops-gate-under-auto", () => {
-  const repo = makeRepo();
-  const finding = { id: "necessity-3", rule: "r1", severity: "high", claim: "a high finding past the cap", where: "a.mjs:1", blocking: false };
-  writeReport(repo, { stage: "scenarios", attempt: 1, unrefuted: [finding] });
-
-  const output = gateEval(repo, "auto");
-
-  assertAsks(output);
-  assert.match(output.reason, /unrefuted high-severity/, "the reason names the unrefuted high-severity finding");
 });
 
 test("unrefuted-low-or-medium-does-not-stop-gate", () => {

@@ -11,7 +11,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
-import { baselineFailures, excusedByBaseline, judgedRecord, suiteGreen, suiteRed } from "../../shared-node/baseline.mjs";
+import { baselineFailures, excusedByBaseline, judgedRecord, suiteGreen, suiteRed, testsOnly } from "../../shared-node/baseline.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -45,6 +45,17 @@ test("a runner that wraps another (pytest running the JS suite) is excused only 
 
   assert.equal(judgedRecord(raw([pytest(["not ok 3 - plan store"])]), checked, SAME_BASE).passed, true);
   assert.equal(judgedRecord(raw([pytest(["not ok 3 - plan store", "not ok 6 - test-run-cwd-is-worktree"])]), checked, SAME_BASE).passed, false);
+});
+
+test("a task's full suite never excuses a red lint, format or type check, only the tests the baseline had failing", () => {
+  const lint = { runner: "lint", argv: ["eslint", "."], exitCode: 1, timedOut: false, failures: [] };
+  const failing = node(["✖ plan store"]);
+  const checked = { runs: [failing, lint], head: "b", greenBefore: null };
+
+  assert.equal(judgedRecord(raw([failing, lint]), checked, SAME_BASE).passed, true, "a step still judges by the whole baseline");
+  assert.equal(judgedRecord(raw([failing, lint]), testsOnly(checked), SAME_BASE).passed, false);
+  assert.equal(judgedRecord(raw([failing]), testsOnly(checked), SAME_BASE).passed, true);
+  assert.equal(testsOnly(undefined), undefined);
 });
 
 test("suiteGreen: a recorded suite is green only when every failing run in it is one it excused", () => {

@@ -15,6 +15,10 @@
       "type": "string",
       "description": "The key from the prompt, copied exactly"
     },
+    "pb_call": {
+      "type": "object",
+      "description": "Set by pb's hook as the return lands: pb's record of the checkpoint that judged it (the commands, and pb_ran, pb_docs, cli_exit_code and cli_output as a runner's return has them). The agent leaves it out"
+    },
     "ambiguity": {
       "type": "string",
       "description": "Only a question a human must answer before the work can be trusted, phrased as a question (such as what to do about a test the agent could not get to fail for the right reason), or an empty string. Explanations of your choices go in notes, never here"
@@ -72,6 +76,27 @@
           "type": "string",
           "minLength": 1,
           "description": "In plain words, why these tests already cover the case"
+        }
+      }
+    },
+    "mutation": {
+      "type": "object",
+      "description": "Only when the test (or the existing tests already_covered names) passes at once: a tiny temporary change to the production code the test exercises that breaks the behaviour it checks (flip a condition, return early, drop a field). pb applies it, runs the test, expects it to fail, then puts the file back byte for byte. Never a test file. Leave it out otherwise",
+      "required": [
+        "file",
+        "diff"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": "string",
+          "pattern": "^(?!/)",
+          "description": "Repo-relative path of the production file the mutation changes"
+        },
+        "diff": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A unified diff of one small hunk of that file: its removed and context lines must appear in the file exactly once"
         }
       }
     }

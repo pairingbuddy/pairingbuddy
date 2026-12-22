@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { PIECE_MAX_BYTES, PIECE_MAX_LINES, cycleBaseOf, reviewBaseOf, subjectIndex, subjectPieces } from "../../shared-node/snapshot.mjs";
+import { PIECE_MAX_BYTES, PIECE_MAX_LINES, cycleBaseOf, earlierRoundOf, reviewBaseOf, subjectIndex, subjectPieces } from "../../shared-node/snapshot.mjs";
 import { lensParts } from "../../shared-node/lens-merge.mjs";
 
 const fileDiff = (name, lines) => [
@@ -29,28 +29,22 @@ test("a publish run, a refresh run and a snapshot outside a run review the whole
   }
 });
 
-// Live, 2026-12-16 (T8a Rework 1): after a base merge, the rework's intake read the whole merged diff (9 pieces) as its
-// subject. A task reviews its own changes: a base merge HEAD holds past the last task, made before any commit of the run,
-// starts the subject; what the base brought in is no part of the task.
-const ANCESTRY = { "task2head": ["base0", "task1head"], merge1: ["base0", "task1head", "task2head"], merge2: ["base0", "task1head", "task2head", "merge1"], c1: ["base0", "task1head", "task2head"], HEAD: ["base0", "task1head", "task2head", "merge1", "merge2", "c1"] };
+const ANCESTRY = { HEAD: ["base0", "task1head", "task2head", "merge1", "c1"] };
 const holds = (sha, of) => sha === of || (ANCESTRY[of] ?? []).includes(sha);
 
-test("a task run reviews from the newest base merge past its last task, not the whole merged diff", () => {
-  const unit = { ...UNIT, baseMerges: [{ sha: "merge1" }], mergeConflicts: [{ sha: "merge2", files: ["a.txt"] }] };
-  assert.equal(reviewBaseOf({ unit, ledger: { kind: "code", commits: [] }, holds }), "merge2");
-  assert.equal(reviewBaseOf({ unit: { ...unit, mergeConflicts: [] }, ledger: { kind: "code", commits: [] }, holds }), "merge1");
-});
+// Live: each safety-net round re-reviewed the whole task and found 3 to 4 new edge gaps, so the net never converged. A later
+// round reviews only what changed since the HEAD the round before it reviewed, and checks that round's findings and gaps.
+test("a later safety-net round starts from the HEAD the round before it reviewed; the first round, or a HEAD rolled past, from the task", () => {
+  const net = "code-safety-net";
+  const at = (attempt, subjects) => ({ stage: { name: net, attempt }, subjects });
+  const one = (attempt, head, stage = net) => ({ stage, attempt, pieces: [], head });
+  const subjects = [one(1, "task2head"), one(2, "merge1"), one(3, "c1", "code-tdd")];
 
-test("a base merge taken in after the run's own commits keeps the subject from the last task, so no commit goes unreviewed", () => {
-  const unit = { ...UNIT, baseMerges: [{ sha: "merge2" }] };
-  const after = { ...ANCESTRY, merge2: [...ANCESTRY.merge2, "c1"] };
-  assert.equal(reviewBaseOf({ unit, ledger: { kind: "code", commits: ["c1"] }, holds: (sha, of) => sha === of || (after[of] ?? []).includes(sha) }), "task2head");
-});
-
-test("a merge HEAD does not hold, or one the last task already held, is no start; the PR still reviews the whole unit", () => {
-  const unit = { ...UNIT, baseMerges: [{ sha: "gone" }, { sha: "task1head" }] };
-  assert.equal(reviewBaseOf({ unit, ledger: { kind: "code", commits: [] }, holds }), "task2head");
-  assert.equal(reviewBaseOf({ unit: { ...UNIT, baseMerges: [{ sha: "merge1" }] }, ledger: { kind: "publish" }, holds }), "base0");
+  assert.deepEqual(earlierRoundOf({ ledger: at(3, subjects), stage: net, holds }), one(2, "merge1"), "the newest earlier round of this stage");
+  assert.equal(earlierRoundOf({ ledger: at(1, subjects), stage: net, holds }), null, "the first round reviews the whole task");
+  assert.equal(earlierRoundOf({ ledger: at(2, [one(1, "gone")]), stage: net, holds }), null, "HEAD no longer holds it");
+  assert.equal(earlierRoundOf({ ledger: at(2, [{ stage: net, attempt: 1, pieces: [] }]), stage: net, holds }), null, "a round recorded with no HEAD");
+  assert.equal(earlierRoundOf({ ledger: { ...at(3, subjects), stage: { name: "code-tdd", attempt: 3 } }, stage: net, holds }), null, "another stage");
 });
 
 test("a small diff is one piece, byte for byte", () => {

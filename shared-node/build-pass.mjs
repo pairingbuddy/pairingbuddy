@@ -7,12 +7,11 @@ import { isClosedCycle } from "./cycle-route.mjs";
 
 export { isClosedCycle };
 
-// The ids of a test list whose every test (the human's cuts left out) is finished, so a new pass can carry it over as it
-// is; null when one is not finished, or there is none.
-export function carriedTests({ rows, perTest = {}, cut = [] }) {
-  const kept = rows.filter(({ test_id: id }) => !cut.includes(id));
-  if (kept.length === 0) return null;
-  return kept.every(({ test_id: id }) => isClosedCycle(perTest[id])) ? kept.map(({ test_id: id }) => id) : null;
+// The ids of the test list an earlier pass had accepted (the human's cuts left out), which a new pass carries over as it
+// is: its built tests stand on their records, proven by the recheck, and only the rest are built. null when none is left.
+export function carriedTests({ rows, cut = [] }) {
+  const kept = rows.filter(({ test_id: id }) => !cut.includes(id)).map(({ test_id: id }) => id);
+  return kept.length === 0 ? null : kept;
 }
 
 // Each finished test whose own lines a step changed, put back as they were before the step: its block replaced in the

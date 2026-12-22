@@ -3,6 +3,7 @@
 // so it found nothing to open, ended, and the safety net was red again. Now the build that was sent back for a red suite
 // ends only on a green full suite: pb hands it the failing tests, outside the task too, and it mends them. The same
 // failures twice stop the run in plain words. Against the built stages and the real pb CLI.
+import { STALL_AFTER } from "../../shared-node/limits.mjs";
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -61,7 +62,7 @@ test("a mend that leaves the same tests failing in its code and in its tests sto
   assert.match(stop.detail, /in its code and in its tests/);
   assert.match(stop.detail, /tests\/b\.mjs::older/);
   assert.deepEqual([...new Set(roles)], ["implement-code", "implement-tests"], "the test side had its turn before the stop");
-  assert.ok(prompts.length <= 4, `at most two tries each way: ${prompts.length}`);
+  assert.ok(prompts.length <= 2 * STALL_AFTER, `each way tries until its tries stall: ${prompts.length}`);
   assert.notEqual(rebuilt.result.stopReason, null);
   assert.equal(git(repo.dir, "show", "HEAD:src.mjs"), "the change", "no failed mend was committed");
   assert.deepEqual(git(repo.dir, "status", "--porcelain", "--untracked-files=all").split("\n").filter((line) => line !== "" && !line.slice(3).startsWith(".pairingbuddy/")), [], "the given-up tries were put away");

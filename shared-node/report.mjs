@@ -1,6 +1,7 @@
 // The HTML run report (R5-3): a pure render of a recorded run into one self-contained string.
 // No fs, no network, no node: imports, so the mod can import it. Recorded text is escaped.
 import { isPassed } from "./gate-passed.mjs";
+import { finalCheckResults } from "./final-check-results.mjs";
 import { plainName } from "./plain-names.mjs";
 import { clock } from "./duration.mjs";
 import { gateLine, glance, plural, runStart, stopName, testLabels, currentStep, triesAtStep, isLooping } from "./glance.mjs";
@@ -15,10 +16,10 @@ import { taskEnded, taskSpend, taskWaited } from "./task-runs.mjs";
 import { shortName } from "./now-building.mjs";
 import { goalOf } from "./end-state.mjs";
 import { permissionLine, withPermissionAsk } from "./permission-wait.mjs";
-import { familyRows, finalCheckRows, isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
+import { familyRows, finalCheckRows, scenariosKeyOf } from "./standing-scenarios.mjs";
 import { PAGE_CSS, pill, progressBar, slider } from "./page-design.mjs";
-import { GO_ON_LINE, STALL_GATE } from "./stall.mjs";
 import { needsYou } from "./needs-you.mjs";
+import { pbConfigChanges } from "./human-queue.mjs";
 import { countSentence } from "./test-words.mjs";
 import { TASK_TESTS_CSS, taskTests, testGroupsHtml } from "./task-tests.mjs";
 
@@ -186,7 +187,7 @@ export function resultWords(step, record, covered) {
   const exits = Array.isArray(record.exitCodes) ? record.exitCodes.filter((code) => typeof code === "number") : [];
   const codes = exits.length > 0 ? ` (exit ${exits.join(", ")})` : "";
   if (record.timedOut === true) return `timed out${codes}`;
-  if (step === "RED" && covered?.done === true) return covered.proof ? `already passed, and failed with its code taken away, so no code was needed${codes}` : `already passed before any new code, so no code was needed${codes}`;
+  if (step === "RED" && covered?.done === true) return covered.proof ? `already passed, and failed under a tiny change to its code, so no code was needed${codes}` : `already passed before any new code, so no code was needed${codes}`;
   // On a RED record, passed means the try met the step (the test failed); exit 0 on an unmet try is the test passing at once.
   if (!met && step === "RED" && exits.some((code) => code !== 0)) return `refused, the test did not fail cleanly${codes}`;
   return `${met ? words.met : words.unmet}${codes}`;
@@ -327,8 +328,7 @@ function testsSection({ ledger, spawns, tests, calls, tree, rows }) {
     order,
     started: order.filter((item) => details.get(item)?.tried),
   });
-  const { total, done, covered } = model.counts;
-  const count = total > 0 ? `<p>${escape(countSentence({ total, done, covered, settled: !building }))}</p>\n` : "";
+  const count = model.counts.total > 0 ? `<p>${escape(countSentence({ ...model.counts, settled: !building }))}</p>\n` : "";
   const html = testGroupsHtml(model, { detail: (id) => details.get(id), classes: (r) => (details.get(r.id)?.looped ? ["looped"] : []), anchor: false, settled: !building });
   return section("TESTS", `${count}${html}`, "tests");
 }
@@ -402,7 +402,7 @@ const scenarioItem = ({ description, tests }) => `<li>${escape(description)}\n<u
 function standingScenariosInput(task) {
   const calls = task.flatMap((run) => (Array.isArray(run.calls) ? run.calls : []));
   const byKey = new Map(calls.map(({ input }) => [input?.pb_key, input]).filter(([key]) => typeof key === "string"));
-  const key = newestKeyAmong([...byKey.keys()].map((pbKey) => `${pbKey}.json`), isStandingScenarios(codeRunIn(task)?.ledger ?? {}));
+  const key = scenariosKeyOf([...byKey.keys()].map((pbKey) => `${pbKey}.json`), codeRunIn(task)?.ledger ?? {});
   return key === null ? undefined : byKey.get(key);
 }
 
@@ -411,14 +411,13 @@ function standingScenariosInput(task) {
 function finalChecksSection({ task }) {
   const ledger = codeRunIn(task)?.ledger ?? {};
   const standing = standingScenariosInput(task);
-  const planned = standing?.final_checks;
-  // Each row keeps its check_id (the raw list's, by position), so the result the session recorded can sit beside it.
-  const rows = (standing === undefined ? undefined : finalCheckRows(planned))?.map((row, i) => ({ ...row, id: planned[i]?.check_id })) ?? [];
+  // Each row keeps its check_id, so the result the session recorded can sit beside it.
+  const rows = (standing === undefined ? undefined : finalCheckRows(standing?.final_checks)) ?? [];
   // A test the human took off the list with pb human cut-test is left to a person too, with their reason. One pb took off
   // as a final check it runs itself (by: "pb") says so.
   const cuts = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id, reason, by }) => ({ id, description: id, why: by === "pb" ? `cut by pb: ${reason}` : `cut by you: ${reason}` }));
   // The results the session recorded with pb final-check, newest per id; a check run that no row names is listed by its id.
-  const ran = new Map((Array.isArray(ledger.finalChecks) ? ledger.finalChecks : []).map((check) => [check.id, check]));
+  const ran = new Map(finalCheckResults(ledger).map((check) => [check.id, check]));
   const listed = new Set([...rows, ...cuts].map(({ id }) => id));
   const unlisted = [...ran.keys()].filter((id) => !listed.has(id)).map((id) => ({ id, description: id }));
   const all = [...rows, ...cuts, ...unlisted];
@@ -725,8 +724,6 @@ function questionItem({ ledger, task }) {
   const gate = ledger?.needsHuman?.gate;
   const prompt = permissionLine(gate);
   if (prompt) return [`<li>${escape(prompt)}: answer its prompt in the session.</li>`];
-  // A stall is named by stallItems, with the step it stopped on.
-  if (gate === STALL_GATE) return [];
   if (gate && gate !== TASK_END) return [`<li>Answer the question waiting for you: ${escape(gateLine(gate, ledger.needsHuman.question, Infinity))}.</li>`];
   return gate || awaitsSignOff(task) ? ["<li>Review the result and give your sign-off.</li>"] : [];
 }
@@ -736,7 +733,7 @@ const NO_HUMAN_GUARD = "no-human";
 const guardWords = (id) => `Decide: the test ${escape(shortName(id))} passed before any code twice, so with no human to ask it was kept as a regression guard. Cut it, keep it, or say what it should check.`;
 
 // A test kept though it passed at once, before its code was written (an earlier test's code covered it): it never failed
-// first. One pb proved can fail (shared-node/mutation-proof.mjs: it failed without the branch's code) needs no check by
+// first. One pb proved can fail (shared-node/mutation-proof.mjs: it failed under a tiny change to its code) needs no check by
 // hand, so only a record from before the proof, or one existing tests stand for, is listed.
 function coveredEntries({ task }) {
   const perTest = taskLedgerOf(task).tests.perTest;
@@ -749,7 +746,7 @@ function coveredEntries({ task }) {
 const EXISTING_GUARD = "existing";
 const existingWords = (id, { existing = [], reason = "", proofs }) => {
   const names = existing.map(({ test_function: name, test_file: file }) => `${name} in ${file}`).join(", ");
-  const proven = Array.isArray(proofs) && proofs.length > 0 && proofs.every(({ proof }) => proof !== undefined) ? ", and each fails without the branch's code" : "";
+  const proven = Array.isArray(proofs) && proofs.length > 0 && proofs.every(({ proof }) => proof !== undefined) ? ", and each fails under a tiny change to its code" : "";
   return `Look over: nothing was written for the test ${escape(shortName(id))}, because existing tests already cover it (${escape(names)}): ${escape(reason)}. pb ran them and they pass${proven}.`;
 };
 
@@ -805,22 +802,9 @@ function deferredEntries({ task }) {
   ).map((doubt) => entry("deferred", doubt.ambiguity, doubt.ambiguity, `<li>Decide before the pull request: ${escape(doubt.ambiguity)} <small>(set aside for you so the run went on; asked again before the pull request opens)</small></li>`, { ambiguity: doubt.ambiguity }));
 }
 
-// The config changes the session proposed that wait on the human's line: the run went on with the config as it stood, and
-// the pull request waits for the answer.
-function configItems({ ledger }) {
-  const waits = Array.isArray(ledger?.configWaits) ? ledger.configWaits : [];
-  return waits.map(({ change, apply, refuse }) => `<li>Apply or refuse ${escape(change)}: type <code>${escape(apply)}</code> to apply it, or <code>${escape(refuse)}</code> to refuse it. <small>(the run goes on with the config as it stands; the pull request waits for your answer)</small></li>`);
-}
-
-// A turn a session with no human ended while the next step was its own to take, after the Stop hook told it again: the
-// run sat there, and only the human can say go on, or why not.
-// unitStall: the one kept for a unit open with no run (run/stall.json), which no ledger holds.
-// Only the last run's last stall can stand, and only while nothing moved the run after it (an old record has no seq to tell).
-function stallEntries({ task, unitStall }) {
-  const last = task.at(-1)?.ledger;
-  const stalls = task.flatMap(({ ledger }) => (Array.isArray(ledger?.stalls) ? ledger.stalls.map((stall, i) => ({ stall, standing: ledger === last && i === ledger.stalls.length - 1 && (stall.seq === undefined || stall.seq === ledger.seq) })) : []));
-  const all = [...stalls, ...(unitStall ? [{ stall: unitStall, standing: true }] : [])];
-  return all.map(({ stall: { action, at }, standing }) => entry("stall", `${at} ${action}`, `The session stopped at: ${action}`, `<li>The session stopped with no human to answer while its next step was its own: ${escape(action)} ${GO_ON_LINE}</li>`, { standing }));
+// The config changes pb applied for the end review: the run went on with each, and the human keeps or reverses it.
+function configItems({ unit }) {
+  return pbConfigChanges(unit).map(({ summary, reverse }) => `<li>pb changed the config: ${escape(summary)}. Keep it, or reverse it in /pb-questions${reverse ? ` (or type <code>${escape(reverse)}</code>)` : ""}.</li>`);
 }
 
 // A comment pb publish held back after an auto pass: nobody saw it, so pb did not post it as the human. The exact text and the
@@ -883,7 +867,6 @@ function needsYouSection(context) {
   const entries = [
     ...entriesOf("ask", questionItem(context)),
     ...entriesOf("stop", stopItem(context)),
-    ...stallEntries(context),
     ...entriesOf("held", heldCommentItems(context)),
     ...findings.map(findingEntry),
     ...entriesOf("doubt", doubts.map(looseItem)),
@@ -1068,7 +1051,7 @@ function taskLedgerOf(task) {
 // The run that says what the task was: its code run, the first that is no publish run.
 const codeRunIn = (task) => task.find((run) => run.ledger?.kind !== PUBLISH_KIND) ?? task[0];
 
-export function renderReport({ ledger: given, spawns, calls, timing, commits, tests, testsComplete, endedAt, now, scenarios, scenarioTree, testRows, changed, runs, prUrl, unitStall, unit } = {}) {
+export function renderReport({ ledger: given, spawns, calls, timing, commits, tests, testsComplete, endedAt, now, scenarios, scenarioTree, testRows, changed, runs, prUrl, unit } = {}) {
   const task = taskRunsOf({ runs, ledger: given, calls, scenarios, scenarioTree, testRows, endedAt });
   // The scenarios with their ids, and the test rows that name each test's case: with both, the tests group under their
   // scenarios and no separate SCENARIOS list is drawn. The scenarios as the task first stood, the newest test rows.
@@ -1093,7 +1076,7 @@ ${TASK_TESTS_CSS}
 ${goalSection(code?.task ?? ledger?.task)}
 ${statusSection({ ledger, task, url })}
 </header>
-${needsYouSection({ ledger, task, spawns, tests, unitStall, unit })}
+${needsYouSection({ ledger, task, spawns, tests, unit })}
 ${familySection({ task })}${finalChecksSection({ task })}${alreadyFailingSection({ task })}${flakySection({ task })}${builtAgainSection({ task })}${doneSection({ task, changed })}${changesSection({ task, spawns })}
 <details>
 <summary>HOW IT RAN</summary>

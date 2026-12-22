@@ -9,7 +9,6 @@ import { addedLines } from "./final-checks.mjs";
 import { isClosedCycle } from "./cycle-route.mjs";
 import { plainName } from "./plain-names.mjs";
 import { isTestPath } from "./related-tests.mjs";
-import { TESTS_NOT_BUILT } from "./stop-codes.mjs";
 
 // The most new lines of code a change outside RED and GREEN may add with no failing test first. A fix of existing code,
 // a guard or a call put right, takes a few; an extract or a move adds almost none, its lines moved. A missing section,
@@ -160,33 +159,63 @@ export function edgeBehaviourProblem({ step, role = null, files, failingFirst = 
 // The behaviour a return hands to the build: its new_behaviour strings, trimmed, the empty ones dropped.
 export const newBehaviourOf = (artifact) => (Array.isArray(artifact?.new_behaviour) ? artifact.new_behaviour : []).filter((text) => typeof text === "string" && text.trim() !== "").map((text) => text.trim());
 
-// The tests record with these gaps added, each text once: { id, text, from }. from: { stage, attempt, key, step }. prefix
-// names the ids: edge-<n> for behaviour a step handed back, acceptance-<n> for an acceptance check still failing.
+// ---------- a review converges ----------
+// Live, build unit T8c (Task 121): the build wrote what one review round asked for, the next round asked to undo it, the
+// one after for more on the same code, and the task stopped at try 25 after 522 agents. One rule: the build gets a gap
+// only while it is a new subject and the build has a send-back left. Any other gap is the human's, a doubt at publish
+// (keep the work, or ask for the gap in a new task); it never becomes a fix, and never holds the task's end.
+// A gap is no new subject when every code file it names is one a gap handed to the build before it already named: it
+// reworks what the build wrote for an earlier round, and may undo it.
+export const GAPS_REWORK = "it reworks code the build already wrote for an earlier round of this review, so it may undo that work";
+export const GAPS_SPENT = "the build's send-backs for this task are spent";
+export const GAPS_NO_BUILD = "this task's route has no build to write its failing test first";
+
+// The tests record with these gaps left to the human, each with why.
+export const withGapsLeft = (tests, ids, why) => ({ ...tests, edgeGaps: gapsOf(tests).map((gap) => (ids.includes(gap.id) && gap.doubt === undefined ? { ...gap, doubt: why } : gap)) });
+
+// A gap left to the human, as the question G:publish asks about it.
+export const gapDoubtText = (gap) => `${gap.id}: ${gap.text} (${gapOrigin(gap)}). pb did not have it built: ${gap.doubt}. Keep the work as it is, or ask for this in a new task`;
+
+// The tests record with these gaps added, each text once: { id, text, from }. from: { stage, attempt, key, step, files }.
+// prefix names the ids: edge-<n> for behaviour a step handed back, acceptance-<n> for an acceptance check still failing.
 export function withEdgeGaps(tests, texts, from, prefix = "edge") {
-  const gaps = Array.isArray(tests?.edgeGaps) ? tests.edgeGaps : [];
+  const gaps = gapsOf(tests);
   const known = new Set(gaps.map(({ text }) => text));
   const numbered = gaps.filter(({ id }) => String(id).startsWith(`${prefix}-`)).length;
+  const handled = new Set(gaps.filter(({ handed }) => handed !== undefined).flatMap((gap) => gap.from?.files ?? []));
+  const rework = Array.isArray(from?.files) && from.files.length > 0 && from.files.every((file) => handled.has(file));
   const added = [];
   for (const text of texts) {
     if (known.has(text)) continue;
     known.add(text);
-    added.push({ id: `${prefix}-${numbered + added.length + 1}`, text, from });
+    added.push({ id: `${prefix}-${numbered + added.length + 1}`, text, from, ...(rework ? { doubt: GAPS_REWORK } : {}) });
   }
   return { ...tests, edgeGaps: [...gaps, ...added] };
 }
 
 const gapsOf = (tests) => (Array.isArray(tests?.edgeGaps) ? tests.edgeGaps : []);
 
-// The gaps no build pass was handed yet.
-export const pendingEdgeGaps = (tests) => gapsOf(tests).filter((gap) => gap.handed === undefined);
+// The tests record with the scenarios no test covers joined to the one list of behaviour with no test: what the build's
+// coverage check left once its rounds stalled, and what the review found ({ scenario_id, test_case_id?, description }).
+// Each is a gap under its test case's id (else its scenario's), which a test written for it builds, once.
+export function withUntestedGaps(tests, gaps, from) {
+  const known = new Set(gapsOf(tests).map(({ id }) => id));
+  const added = [];
+  for (const gap of Array.isArray(gaps) ? gaps : []) {
+    const id = gap?.test_case_id ?? gap?.scenario_id;
+    if (typeof id !== "string" || id === "" || known.has(id)) continue;
+    known.add(id);
+    added.push({ id, text: String(gap.description ?? ""), from });
+  }
+  return added.length === 0 ? tests : { ...tests, edgeGaps: [...gapsOf(tests), ...added] };
+}
 
 // A gap is built by a test written for it (a row whose test case or scenario is the gap's id, as the coverage report names
-// it) that the cycle closed as pb status shows it (isClosedCycle): RED, then GREEN, or a pass at once that pb proved can
-// fail. One rule, new test or existing: any test pb proved fails without the branch's code builds the gap (live, build
-// unit T12d: a new test passed at once; live, 2026-12-18: the behaviours already had tests in the repo, which the row's
-// RED names in already_covered). A pass at once builds it only once pb's proof took each test (shared-node/mutation-proof.mjs):
-// it failed without the branch's code, or pb could not run the proof and left a doubt for the human at publish. Never
-// by a test the human cut, or by a test that only reads source text (textOnly(row): why, or null; sourceTextOnly).
+// it) that the cycle closed as pb status shows it (isClosedCycle): RED, then GREEN, or a pass at once, new test or
+// existing (live, build unit T12d: a new test passed at once; live, 2026-12-18: the behaviours already had tests in the
+// repo, which the row's RED names in already_covered), once pb's proof took each test, whatever it found
+// (shared-node/mutation-proof.mjs: proven by a tiny mutation, or a doubt for publish). Never by a test the human cut,
+// or by a test that only reads source text (textOnly(row): why, or null; sourceTextOnly).
 // tests: the ledger's tests record; rows: the build's latest test rows; docs: the doc-config's in-repo docs. Returns each
 // gap with built: the one rule pb status, the task's end and its record read.
 const isProven = (record) => (record?.proof !== null && typeof record?.proof === "object") || typeof record?.doubt === "string";
@@ -222,33 +251,35 @@ export function edgeGapStates({ tests, rows = [], textOnly = () => null, docs = 
 // The code files among paths, tests left out: what a gap's behaviour may live in.
 export const codeFilesOf = (paths) => [...new Set((Array.isArray(paths) ? paths : []).filter((path) => typeof path === "string" && isCode(path)))];
 
-export const unbuiltEdgeGaps = (facts) => edgeGapStates(facts).filter(({ built }) => !built).map(({ built: _built, ...gap }) => gap);
+// Every reader of edge gaps (the stop, the hand-off to the build, task end, status, pane and report) reads them from
+// edgeGapStates, so none calls a gap open that another calls built (live, #258: a docs gap shown built, stopped on as open).
+// A gap left to the human (doubt) is no work for the build.
+export const unbuiltEdgeGaps = (facts) => edgeGapStates(facts).filter(({ built, doubt }) => !built && doubt === undefined).map(({ built: _built, ...gap }) => gap);
+
+// The unbuilt gaps no build pass was handed yet.
+export const pendingEdgeGaps = (facts) => unbuiltEdgeGaps(facts).filter((gap) => gap.handed === undefined);
 
 // What a build attempt's finish hands its placeholders step: each unbuilt gap not handed at this attempt yet (one never
 // handed, or one an earlier attempt left unbuilt). Once per attempt: a gap handed here and still unbuilt waits for the
 // task's end, whose send-back to the build is capped.
-export const edgeGapsToHand = ({ tests, rows, stage, textOnly }) => unbuiltEdgeGaps({ tests, rows, textOnly }).filter(({ handed }) => !(handed?.stage === stage.name && handed.attempt === stage.attempt));
+export const edgeGapsToHand = ({ stage, ...facts }) => unbuiltEdgeGaps(facts).filter(({ handed }) => !(handed?.stage === stage.name && handed.attempt === stage.attempt));
 
 // The gaps handed to the build at this stage attempt, still not built, that no test row names (by test_case_id or
 // scenario_id). Live (2026-12-18): handed 9 gaps, the placeholders step decided each "is already tested" and wrote none,
 // and the task looped back to the safety net until it stopped. Each handed gap gets a test case of its own, whose RED
 // writes a test or names the existing ones.
-export function gapsWithNoTestCase({ tests, rows = [], stage, docs = [] }) {
-  const named = new Set(rows.flatMap((row) => [row.test_case_id, row.scenario_id]));
-  return edgeGapStates({ tests, rows, docs }).filter(({ id, built, handed }) => !built && handed?.stage === stage.name && handed.attempt === stage.attempt && !named.has(id));
+export function gapsWithNoTestCase({ stage, ...facts }) {
+  const named = new Set((facts.rows ?? []).flatMap((row) => [row.test_case_id, row.scenario_id]));
+  return unbuiltEdgeGaps(facts).filter(({ id, handed }) => handed?.stage === stage.name && handed.attempt === stage.attempt && !named.has(id));
 }
 
-export const noTestCaseText = (gaps) => `the build was handed ${gaps.length === 1 ? "this behaviour" : "these behaviours"} with no test written for ${gaps.length === 1 ? "it" : "them"}, and the test list has no test case for ${gaps.map(({ id, text }) => `${id} (${text})`).join("; ")}. Each needs a test case of its own: add a row whose test_case_id and scenario_id are the gap's id, and a placeholder for it. If existing tests already check it, its RED names them in already_covered; either way pb takes the branch's code away and checks that the test fails. Nothing was committed`;
+export const noTestCaseText = (gaps) => `the build was handed ${gaps.length === 1 ? "this behaviour" : "these behaviours"} with no test written for ${gaps.length === 1 ? "it" : "them"}, and the test list has no test case for ${gaps.map(({ id, text }) => `${id} (${text})`).join("; ")}. Each needs a test case of its own: add a row whose test_case_id and scenario_id are the gap's id, and a placeholder for it. If existing tests already check it, its RED names them in already_covered; either way the test must fail under its RED's mutation. Nothing was committed`;
 
 // The tests record with these gaps marked handed at this stage attempt, each counting how many times it was handed.
 export const withGapsHanded = (tests, ids, { name, attempt }) => ({
   ...tests,
   edgeGaps: gapsOf(tests).map((gap) => (ids.includes(gap.id) ? { ...gap, handed: { stage: name, attempt, times: (gap.handed?.times ?? (gap.handed === undefined ? 0 : 1)) + 1 } } : gap)),
 });
-
-// The task's end sends the run back to the build for its unbuilt gaps within the send-back cap (auto-route.mjs
-// edgeSendBackMayGo); past it, this stop sets the unit aside.
-export const EDGE_GAPS_STOP_CODE = TESTS_NOT_BUILT;
 
 const STEP_WORDS = { fix: "fix", mend: "mend", refactor: "refactor", "refactor-step": "refactor step", config: "config change", docs: "docs step", acceptance: "acceptance check" };
 
@@ -257,44 +288,6 @@ export function gapOrigin({ from = {}, refused }) {
   const stage = plainName(from.stage) ?? from.stage ?? "an unknown stage";
   const step = STEP_WORDS[from.step] ?? from.step ?? "step";
   return `from the ${stage}'s ${step}${Number.isInteger(from.attempt) ? ` at attempt ${from.attempt}` : ""}${refused === true ? ", refused as new behaviour with no failing test first" : ""}`;
-}
-
-const timesWord = (n) => (n === 1 ? "once" : `${n} times`);
-const handedTimes = ({ handed }) => handed?.times ?? (handed === undefined ? 0 : 1);
-
-// What was tried for one gap: how often the build was handed it, or that it came after the build's last attempt.
-function gapTried(gap) {
-  if (gap.handed === undefined) return "never handed to the build: it was found after the build's last attempt";
-  const at = Number.isInteger(gap.handed.attempt) ? `, at its attempt ${gap.handed.attempt}` : "";
-  return `handed to the build ${timesWord(handedTimes(gap))}${at}, and no test written for it went RED, then GREEN, or passed at once and then failed with its code taken away`;
-}
-
-// What was tried for all of them: the send-backs, how many gaps the build was handed, and how many came too late.
-function buildTried(gaps, sentBack) {
-  const late = gaps.filter(({ handed }) => handed === undefined).length;
-  if (late === 0) return `each was handed to the build ${timesWord(Math.max(0, ...gaps.map(handedTimes)))} as a new test case, and the run was sent back to the build ${timesWord(sentBack)}; no test written for it went RED, then GREEN, or passed at once and then failed with its code taken away`;
-  const handed = gaps.length - late;
-  const were = (n) => (n === 1 ? "was" : "were");
-  const handedPart = handed === 0 ? "" : `; ${handed} of the ${gaps.length} gaps ${were(handed)} handed to it as new test cases, and no test written for ${handed === 1 ? "it" : "them"} went RED, then GREEN, or passed at once and then failed with its code taken away`;
-  return `the run was sent back to the build ${timesWord(sentBack)}${handedPart}; ${late} ${were(late)} found after its last attempt, with no attempt left to write ${late === 1 ? "its test" : "their tests"}`;
-}
-
-// The stop that sets the unit aside once the way on is spent: each gap with where it came from, what was tried, and the
-// choices, none of which skips the behaviour. sentBack: the run's send-backs to the build; hasBuild: whether the task's
-// route has a build at all (a refactoring or config route has none to write a test).
-export function edgeGapsStop(gaps, { sentBack = 0, hasBuild = true } = {}) {
-  const failing = gaps.map((gap) => `${gap.id}: ${gap.text} (${gapOrigin(gap)}${hasBuild ? `; ${gapTried(gap)}` : ""})`);
-  const tried = hasBuild ? buildTried(gaps, sentBack) : "this task's route has no build to write a failing test first, and pb refused to write the behaviour without one";
-  const why = `the task needs behaviour no test was written for: ${gaps.map(({ text }) => text).join("; ")}`;
-  const detail = `The task cannot end: pb handed this behaviour back to the build, because a step outside RED and GREEN would have written it with no failing test first, and it is still not built. ${tried}.`;
-  const options = [
-    hasBuild
-      ? "Tell the session what each behaviour needs, or which test would show it. pb stage fail clears the stop, and pb task end sends the run back to the build once more, which writes a failing test for each first. Do not try to fix pb from this session: report and wait."
-      : "Tell the session what each behaviour needs, and open a new feature or bug fix task for it, whose build writes a failing test first. Do not try to fix pb from this session: report and wait.",
-    "If a behaviour already has a test in the repo, say which: the build's RED names it for the gap in already_covered, and pb takes it once it fails with this branch's code taken away (and put back).",
-  ];
-  // items and noun: what the pane's and the band's bounded summary counts and cuts (glance.mjs stopSummary).
-  return { code: EDGE_GAPS_STOP_CODE, why, detail, options, failing, tried, items: gaps.map(({ text }) => text), noun: "behaviour" };
 }
 
 // ---------- a test that only greps the source is no cover for a gap ----------
@@ -356,7 +349,7 @@ export function testBodyOf(text, name) {
 export function edgeGapsReport(gaps) {
   return {
     status: "incomplete",
-    notes: "Behaviour the task needs that no test covers, found after the build (an acceptance check, a done condition, the review). Add a test case and a placeholder for each gap: its RED fails first, then its GREEN writes it. Give each new row the gap's own id as its test_case_id and scenario_id, so pb knows which gap it builds. Each test must call the code the behaviour runs in and check what it does: pb refuses a test that only reads source text and matches words in it. If existing tests already check a gap, its row's RED names them in already_covered instead. A test that passes at once, new or existing, is fine: pb takes the branch's code away and checks that it fails, and refuses one that still passes without it.",
+    notes: "Behaviour the task needs that no test covers, found after the build (an acceptance check, a done condition, the review). Add a test case and a placeholder for each gap: its RED fails first, then its GREEN writes it. Give each new row the gap's own id as its test_case_id and scenario_id, so pb knows which gap it builds. Each test must call the code the behaviour runs in and check what it does: pb refuses a test that only reads source text and matches words in it. If existing tests already check a gap, its row's RED names them in already_covered instead. A test that passes at once, new or existing, is fine: it must fail under its RED's mutation, a tiny change to the code it tests that pb applies and puts back.",
     gaps: gaps.map(({ id, text }) => ({ scenario_id: id, test_case_id: id, description: `${text}. No test covers it yet: write a failing test for it first.` })),
   };
 }

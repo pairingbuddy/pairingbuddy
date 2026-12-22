@@ -75,7 +75,7 @@ test('with the project shim, STATUS gives the line that takes the run over', HEA
 
   const glance = firstGlance(await paneLines($, { bodyColumns: 120 }))
 
-  expect(glance[1], 'the adopt line, under the bar').toBe('type: !.pairingbuddy/bin/pb human adopt')
+  expect(glance[1], 'the adopt line, under the bar').toBe('type: /pb-questions adopt')
 })
 
 test('while stranded the SPENT time stops at the last move and says it is paused, in the pane and the band', HEAVY, async ($, on) => {

@@ -124,11 +124,11 @@ describe("pb-plan-next-cli", () => {
     const spaced = pb(spacedRepo, "plan", "next", "docs/plan.md");
 
     assert.equal(spaced.code, 1, `spaced-name exit code (stderr: ${spaced.stderr})`);
-    assert.ok(spaced.stderr.includes("--legacy 'Two words' --plan docs/plan.md"), `a unit name with a space is shell-quoted in the human command (stderr: ${spaced.stderr})`);
+    assert.deepEqual(JSON.parse(readFileSync(join(spacedRepo.dir, ".pairingbuddy", "run", "human-wait.json"), "utf8")).actions[0].argv, ["accept", "--legacy", "Two words", "--plan", "docs/plan.md"], "a unit name with a space is one word of the kept verb");
     assert.equal(legacy.code, 1, `legacy exit code (stderr: ${legacy.stderr})`);
     assert.match(legacy.stderr, /unit "Done"/, "legacy stderr names the unit");
     assert.match(legacy.stderr, /no PR: line/, "legacy stderr says it has no PR: line");
-    assert.match(legacy.stderr, /!cd .* && node .*pb\.mjs human accept --legacy Done --plan docs\/plan\.md/, "legacy stderr gives the exact human command");
+    assert.match(legacy.stderr, /"Accept" in \/pb-questions/, "legacy stderr names the choice that accepts it");
     assert.deepEqual(snapshot(legacyRepo.dir), legacyBefore, "legacy stop writes nothing");
     assert.equal(ticked.code, 1, `hand-ticked exit code (stderr: ${ticked.stderr})`);
     assert.match(ticked.stderr, /Half/, "hand-ticked stderr names the unit");
@@ -347,12 +347,12 @@ describe("pb-plan-next-cli", () => {
     assert.match(onlyHuman.stderr, /no task record: Wire it\./, `human-only stderr lists only the task ticked without a record as hand-ticked (stderr: ${onlyHuman.stderr})`);
     assert.ok(onlyHuman.stderr.includes("[HUMAN] Sign the release"), `human-only stderr names the first human task (stderr: ${onlyHuman.stderr})`);
     assert.ok(onlyHuman.stderr.includes("[HUMAN] Announce it"), `human-only stderr names the second human task (stderr: ${onlyHuman.stderr})`);
-    assert.ok(onlyHuman.stderr.includes("human accept --legacy Release --plan docs/plan.md"), `human-only stderr prints the exact accept --legacy command (stderr: ${onlyHuman.stderr})`);
+    assert.ok(onlyHuman.stderr.includes('"Accept" in /pb-questions'), `human-only stderr names the accept choice (stderr: ${onlyHuman.stderr})`);
     assert.match(onlyHuman.stderr, /untick Wire it so they run again/, `human-only untick option names only the task ticked without a record (stderr: ${onlyHuman.stderr})`);
     assert.deepEqual(snapshot(humanOnly.dir), humanBefore, "the human-only stop writes nothing");
     assert.equal(agentLeft.code, 1, `agent-left exit code (stderr: ${agentLeft.stderr})`);
     assert.match(agentLeft.stderr, /earns nothing/, "agent-left stderr says a box ticked by hand earns nothing");
-    assert.ok(!agentLeft.stderr.includes("accept --legacy"), `agent-left stderr prints no accept --legacy (stderr: ${agentLeft.stderr})`);
+    assert.ok(!agentLeft.stderr.includes('"Accept"'), `agent-left stderr offers no accept (stderr: ${agentLeft.stderr})`);
     assert.deepEqual(snapshot(withAgent.dir), agentBefore, "the agent-left stop writes nothing");
   });
 
@@ -414,7 +414,7 @@ describe("pb-plan-next-cli", () => {
     assert.equal(refusal.code, 1, `refusal exit code (stderr: ${refusal.stderr})`);
     assert.equal(dryRun.code, 0, `dry-run exit code (stderr: ${dryRun.stderr})`);
     const message = refusal.stderr.replace(/^pb: /, "").replace(/\n$/, "");
-    assert.ok(message.includes("accept --legacy"), `the refusal carries the options (stderr: ${refusal.stderr})`);
+    assert.ok(message.includes('"Accept" in /pb-questions'), `the refusal carries the options (stderr: ${refusal.stderr})`);
     assert.equal(pbJson(dryRun.stdout).stop.says, message, "the dry run's stop.says is the refusal's message");
   });
 });

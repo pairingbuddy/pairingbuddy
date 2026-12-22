@@ -4,7 +4,7 @@
 // "the same tests still fail" named no test and offered Go on, which replays the same failure). Every part shown is
 // bounded with an ellipsis; the questions page shows it whole. Pure, with no imports but the stop codes, so the mod can
 // load it.
-import { ATTEMPT_CAP, BLOCKED, CHECK_RED, HUMAN_STOPPED, TESTS_NOT_BUILT } from "./stop-codes.mjs";
+import { ATTEMPT_CAP, BLOCKED, HUMAN_STOPPED, TESTS_NOT_BUILT } from "./stop-codes.mjs";
 
 export const ASK_LIMITS = { tests: 5, where: 3, excerpt: 320, tried: 240, lead: 200, diffLines: 12, diffLine: 120 };
 export const RECOMMENDED = " (recommended)";
@@ -74,15 +74,15 @@ export function stopEvidence(stop) {
 // ---------- which choices can help ----------
 
 // The stops a rerun with nothing changed repeats: the same code and the same pb fail the same way.
-const REPLAYS = new Set(["tests-red", TESTS_NOT_BUILT, BLOCKED, "step-failed", ATTEMPT_CAP, CHECK_RED]);
+const REPLAYS = new Set(["tests-red", TESTS_NOT_BUILT, BLOCKED, "step-failed", ATTEMPT_CAP]);
 
 // Whether Go on can change the outcome, with why: pb changed since the unit stopped (entry.pbBuild, the build it stopped
 // on, against build, the build now), or the stop is one a rerun can pass once its cause is fixed outside the run (a runner
 // that did not start, a missing label). A stop a rerun repeats, on the same pb, cannot: offering it would replay the failure.
 export function goOnHelps({ entry, stop, build }) {
   if (typeof entry?.pbBuild === "string" && typeof build === "string" && build !== entry.pbBuild) return { helps: true, why: `pb changed since it stopped (${entry.pbBuild.slice(0, 7)} → ${build.slice(0, 7)})`, recommended: true };
-  // pb's own refusal with nothing that feeds the stage changed (shared-node/futile-rerun.mjs), recorded when it was parked.
-  if (entry?.futile) return { helps: false, why: "pb's own check refused it and nothing that feeds the stage changed, so only your guidance can change the outcome" };
+  // A stop with nothing that feeds the stage changed (shared-node/futile-rerun.mjs), recorded when it was parked.
+  if (entry?.futile) return { helps: false, why: "nothing changed since the last try, so only your guidance can change the outcome" };
   if (stop && !REPLAYS.has(stop.code) && stop.code !== HUMAN_STOPPED && stop.code !== undefined) return { helps: true, why: "a rerun can pass once what it names is fixed", recommended: false };
   return { helps: false, why: "the same code on the same pb fails the same way, so only your guidance can change the outcome" };
 }
@@ -110,9 +110,8 @@ export function lineDiff(before, after) {
 // Any other line is no choice: pb runs only its own human verbs, and never one that cuts or skips a test.
 const LINE_LABELS = [
   [/^accept$/, "Accept"],
-  [/^approve-config$/, "Confirm"],
-  [/^config apply\b/, "Apply"],
-  [/^config refuse\b/, "Refuse"],
+  [/^config keep\b/, "Keep it"],
+  [/^config reverse\b/, "Reverse it"],
   [/^take-base$/, "Take the base in"],
   [/^leak allow\b/, "Allow the leak"],
   [/^allow-folder add\b/, "Allow the folder"],

@@ -11,7 +11,7 @@ const { lensRound, lensLines } = lensRoundModule;
 import { buildLabel } from "../../shared-node/labels.mjs";
 import { buildKey } from "../../shared-node/keys.mjs";
 import { plainName } from "../../shared-node/plain-names.mjs";
-import { MAX_FIX_UNDOS } from "../../shared-node/limits.mjs";
+import { STALL_AFTER } from "../../shared-node/limits.mjs";
 import contract from "../../shared-node/stages-contract.mjs";
 
 const REVIEW_STAGE = "code-safety-net";
@@ -21,7 +21,7 @@ function ledgerFor({ stage = REVIEW_STAGE, attempt = 1, status = "active", start
 }
 
 function attemptCapStop() {
-  return { reason: `attempt-cap: stage ${REVIEW_STAGE} rolled back ${MAX_FIX_UNDOS} fix attempts, its cap of ${MAX_FIX_UNDOS}`, seq: 7, code: "attempt-cap" };
+  return { reason: `attempt-cap: stage ${REVIEW_STAGE} rolled back ${STALL_AFTER} fix attempts, its cap of ${STALL_AFTER}`, seq: 7, code: "attempt-cap" };
 }
 
 function spawnFor({ stage = REVIEW_STAGE, role = "lens", item, round = 1, ...rest }) {
@@ -32,7 +32,7 @@ function callFor({ stage = REVIEW_STAGE, role = "lens", item, round = 1, attempt
   return { agentId, input: { pb_key: buildKey({ stage, role, item, round, attempt }), ...fields } };
 }
 
-// scenario lens-round-visibility: lensRound returns a round only while a review round runs, or when it stopped at the attempt cap
+// scenario lens-round-visibility: lensRound returns a round only while a review round runs
 test("no-round-without-ledger-or-during-tdd", () => {
   const lensSpawn = spawnFor({ item: "code" });
   const lensCall = callFor({ item: "code", findings: [] });
@@ -55,17 +55,7 @@ test("round-shown-with-plain-stage-name", () => {
 
   assert.notEqual(round, undefined, "an active review stage with a lens spawn shows a round");
   assert.equal(round.stage, plainName(REVIEW_STAGE), "the stage is shown by its plain name");
-  assert.equal(round.cap, MAX_FIX_UNDOS, "the cap comes from MAX_FIX_UNDOS");
-  assert.equal(round.stopped, false, "a round with no stop is not stopped");
-});
-test("round-shown-when-stopped-at-attempt-cap", () => {
-  const ledger = ledgerFor({ stop: attemptCapStop() });
-
-  const round = lensRound({ ledger, calls: [], spawns: [], contract });
-
-  assert.notEqual(round, undefined, "a run stopped at the attempt cap still shows its round with no spawns");
-  assert.equal(round.stopped, true, "the round says it stopped");
-  assert.equal(round.stage, plainName(REVIEW_STAGE), "the stage is shown by its plain name");
+  assert.equal(round.cap, STALL_AFTER, "the cap comes from STALL_AFTER");
 });
 test("malformed-or-other-attempt-calls-ignored", () => {
   const ledger = ledgerFor({ attempt: 2 });
@@ -624,14 +614,12 @@ test("lens-fold-ignores-odd-input-and-other-stop-codes", () => {
   });
   const nullStart = lensRound({ ledger: ledgerFor({ startedAt: null }), calls: [], spawns: [spawnFor({ item: "code", startedAt })], contract });
   const nullStage = lensRound({ ledger: { stage: null }, calls: [], spawns: [spawnFor({ item: "code" })], contract });
-  const otherStop = lensRound({ ledger: ledgerFor({ stop: stepFailed }), calls: [], spawns: [spawnFor({ item: "code" })], contract });
   const otherStopOnly = lensRound({ ledger: ledgerFor({ stop: stepFailed }), calls: [], spawns: [], contract });
 
   assert.deepEqual(nonArray.lenses, [{ id: "code", name: plainName("code"), state: "uncovered" }], "a lens whose findings are not an array is uncovered, and does not throw");
   assert.equal(unknownVerdict.findings[0].verdict, "challenging", "an unknown refuter verdict leaves the finding being challenged while a refuter is spawned");
   assert.deepEqual(nullStart.lenses.map(({ name }) => name), [plainName("code")], "a ledger stage with no start time still counts a spawn that has one");
   assert.equal(nullStage, undefined, "a ledger whose stage is null shows no round and does not throw");
-  assert.equal(otherStop.stopped, false, "a stop with another code is not the attempt cap");
   assert.equal(otherStopOnly, undefined, "a stop with another code does not show a round with nothing else seen");
 });
 
@@ -952,7 +940,7 @@ test("a-finding-no-refuter-was-sent-is-left-as-is-though-a-kept-fix-answered-its
 
 // A stage whose fixes reached the cap goes on with its findings left as is: the round says so, in one bounded part of
 // its summary line, so the human sees why the findings stand (2026-12-02, the stop family).
-const cappedLedger = () => ({ ...ledgerFor({ status: "done" }), fixes: { rollbacks: [], capped: [{ stage: REVIEW_STAGE, attempt: 1, reason: `stage ${REVIEW_STAGE} rolled back ${MAX_FIX_UNDOS} fix attempts` }] } });
+const cappedLedger = () => ({ ...ledgerFor({ status: "done" }), fixes: { rollbacks: [], capped: [{ stage: REVIEW_STAGE, attempt: 1, reason: `stage ${REVIEW_STAGE} rolled back ${STALL_AFTER} fix attempts` }] } });
 
 test("round-capped-when-the-ledger-caps-the-stage", () => {
   const round = lensRound({ ledger: cappedLedger(), calls: [], spawns: [], contract });
@@ -972,6 +960,6 @@ test("capped-round-summary-says-the-findings-left-stand-and-stays-in-bounds", ()
 
   const lines = lensLines(round, 40).map(({ text }) => text);
 
-  assert.ok(lines.some((line) => /fixes capped at 5/.test(line)), lines.join(" / "));
+  assert.ok(lines.some((line) => /fixes capped at 3/.test(line)), lines.join(" / "));
   assert.ok(lines.every((line) => [...line].length <= 40), "every line fits the columns");
 });

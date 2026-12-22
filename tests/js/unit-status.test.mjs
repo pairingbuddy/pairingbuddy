@@ -300,17 +300,6 @@ describe("unit-status-rebase-cli", () => {
     assert.deepEqual(failing.map(({ runner, exitCode, timedOut }) => ({ runner, exitCode, timedOut })), [{ runner: "fake", exitCode: 1, timedOut: false }], "the failed suite keeps its failing run");
   });
 
-  test("reconciled-stale-config-refuses-nothing-written", () => {
-    const { repo, unitFile } = rebasedUnitRepo();
-    const configPath = join(repo.dir, ".pairingbuddy", "test-config.json");
-    writeFileSync(configPath, `${readFileSync(configPath, "utf8")}\n`);
-    const unitBefore = readFileSync(unitFile, "utf8");
-
-    const result = pb(repo, "unit", "status");
-
-    assertDeliberateRefusal(result, /config hash changed/i, "the refusal names the config hash change", repo, unitBefore);
-  });
-
   test("reconciled-adopts-human-commit", () => {
     const fixture = rebasedUnitRepo();
     const { repo, unitFile } = fixture;

@@ -39,13 +39,13 @@ test("the tests read as scenario groups with a row per test case, the scenarios 
   assert.match(tests, /<summary><h3>An order sums its lines<\/h3>/);
   assert.match(tests, /<summary><h3>A discount lowers the total<\/h3>/);
   assert.equal(cardsOf(html).length, 3, "a row per test");
-  assert.ok(tests.includes("✓ 3 of 3 pass (1 already passed)"), "the pane's own count sentence leads");
+  assert.ok(tests.includes("✓ 3 of 3 pass (1 needed no new code)"), "the pane's own count sentence leads");
 });
 
 test("each row has its state pill and short why, and its tries fold away", () => {
   const tests = sectionOf(report(), "TESTS");
 
-  assert.ok(tests.includes('<span class="pill is-done">✓ already passed</span>'));
+  assert.ok(tests.includes('<span class="pill is-done">✓ needed no new code</span>'));
   assert.ok(tests.includes("it passed before any new code, so no new code was needed"));
   assert.match(tests, /<details class="tries">\s*<summary>tries<\/summary>\s*<table>/, "the tries table is folded");
   assert.ok(!/covered/.test(tests), `no word covered, got ${tests}`);
@@ -64,7 +64,7 @@ test("the report's count and each scenario's count are the pane's sentence", () 
   const tests = sectionOf(report(), "TESTS");
   const counts = [...tests.matchAll(/<span class="tt-count">([^<]*)<\/span>/g)].map(([, text]) => text);
 
-  assert.deepEqual(counts, ["✓ 2 of 2 pass (1 already passed)", "✓ 1 of 1 pass"]);
+  assert.deepEqual(counts, ["✓ 2 of 2 pass (1 needed no new code)", "✓ 1 of 1 pass"]);
   assert.ok(!tests.includes("finished"));
 });
 

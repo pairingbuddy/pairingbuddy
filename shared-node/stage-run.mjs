@@ -4,15 +4,15 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-import { suiteGreen, suiteRed } from "./baseline.mjs";
+import { suiteRed } from "./baseline.mjs";
+import { fullRunStanding } from "./full-suite.mjs";
 import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE } from "./checkpoint.mjs";
 import { pendingEdgeGaps } from "./edge-behaviour.mjs";
-import { isClosedCycle } from "./cycle-route.mjs";
 import { parseFixNotes } from "./fix-notes.mjs";
-import { failingIdsInTask, fixKeepProblem, scenariosProblem } from "./handoffs.mjs";
+import { fixKeepProblem, scenariosProblem } from "./handoffs.mjs";
 import { cycleFixSides } from "./light-review.mjs";
 import { plainName } from "./plain-names.mjs";
-import { isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
+import { currentVersionKey, newestKeyAmong, scenariosKeyOf } from "./standing-scenarios.mjs";
 import { lensSlug, parseKey } from "./keys.mjs";
 import { acceptVerdict, lensOfPart, mergeLensReturns, pieceCoverage, subjectPiecesAt, wiredLensConfig } from "./lens-merge.mjs";
 import { TOKENS_UNIT, isFinishCommand, returnKeyOf, spentTokensOf } from "./spent-line.mjs";
@@ -20,7 +20,6 @@ import { evidenceFor, isVoidedAttempt, maxAgentsOf, returnFileKey } from "./stag
 import { reviewSkipOf, skippedStepOf, skippedSteps } from "./skipped-steps.mjs";
 import { statedOf } from "./stated-type.mjs";
 import { shrinkText } from "./suite-shrink.mjs";
-import { TestRunRefused, testRows } from "./test-run.mjs";
 
 const REPORT_LISTS = ["survivors", "refuted", "gaps", "uncovered", "unrefuted"];
 
@@ -46,7 +45,8 @@ function stageReturns(artifactsDir, name) {
     .sort((a, b) => a.pbKey.localeCompare(b.pbKey));
 }
 
-export const returnsAt = (artifactsDir, { name, attempt }) => stageReturns(artifactsDir, name).filter((key) => key.attempt === attempt);
+const fixReturnKeys = (artifactsDir, name) => stageReturns(artifactsDir, name).filter(({ role }) => role === "fix").map(({ pbKey }) => pbKey);
+export const returnsAt =(artifactsDir, { name, attempt }) => stageReturns(artifactsDir, name).filter((key) => key.attempt === attempt);
 
 // The return filed under this key, or null when it cannot be read or names another key.
 export function readReturn(artifactsDir, pbKey) {
@@ -67,14 +67,14 @@ export const newestReturn = (artifactsDir, role, keep = () => true) => newestRet
 // The return the intake stage keeps standing at this attempt: its newest classify-task or fix return, as { role, content }, or null when none.
 // A rolled-back fix was moved to rejected/, so whatever stands here is the kept one.
 export function keptIntakeReturn(artifactsDir, attempt) {
-  const pbKey = newestReturnMatching(artifactsDir, (key) => key.stage === "intake" && key.attempt === attempt && (key.role === "classify-task" || key.role === "fix"));
+  const pbKey = currentVersionKey(artifactFiles(artifactsDir), { name: "intake", attempt });
   if (pbKey === null) return null;
   return { role: returnFileKey(`${pbKey}.json`).role, content: readReturn(artifactsDir, pbKey) };
 }
 
-// The scenarios that stand: the newest enumerator return or code-scenarios fix whose attempt is not void, or null. The tdd
-// stage writes tests from these, and G:scenarios shows them.
-export const standingScenariosKey = (artifactsDir, ledger) => newestReturnMatching(artifactsDir, isStandingScenarios(ledger));
+// The scenarios the build stands on (standing-scenarios.mjs scenariosKeyOf), or null. The tdd stage writes tests from
+// these, and G:scenarios shows them.
+export const scenariosKey = (artifactsDir, ledger) => scenariosKeyOf(artifactFiles(artifactsDir), ledger);
 
 export const SCOPE_ROLE = "scope-refactoring";
 export const SCOPE_STAGE = "code-refactor-scope";
@@ -97,7 +97,7 @@ export function refactorSteps(artifactsDir, ledger) {
 
 // ---------- evidence ----------
 
-function artifactProblem(role, { artifactsDir, ledger, olderTests }) {
+function artifactProblem(role, { artifactsDir, ledger }) {
   const { stage } = ledger;
   const returns = stageReturns(artifactsDir, stage.name).filter((key) => key.role === role);
   const current = returns.filter(({ attempt }) => attempt === stage.attempt);
@@ -107,15 +107,14 @@ function artifactProblem(role, { artifactsDir, ledger, olderTests }) {
   }
   const unreadable = current.find(({ pbKey }) => readReturn(artifactsDir, pbKey) === null);
   if (unreadable !== undefined) return `artifact:${role} return ${unreadable.pbKey} cannot be read`;
-  return Object.hasOwn(HANDOFFS, role) ? HANDOFFS[role]({ artifactsDir, ledger, olderTests }) : null;
+  return Object.hasOwn(HANDOFFS, role) ? HANDOFFS[role]({ artifactsDir, ledger }) : null;
 }
 
-// The scenarios that stand, judged as the tests stage would take them, or null while none stands. olderTests, when the
-// caller can read the repo: why an existing_test names no test its file declared before the task (pb's stage finish).
-function standingScenariosProblem({ artifactsDir, ledger, olderTests }) {
-  const key = standingScenariosKey(artifactsDir, ledger);
+// The scenarios that stand, judged as the tests stage would take them, or null while none stands.
+function standingScenariosProblem({ artifactsDir, ledger }) {
+  const key = scenariosKey(artifactsDir, ledger);
   if (key === null) return null;
-  return scenariosProblem(readReturn(artifactsDir, key), ledger.taskType, failingIdsInTask(ledger.task)) ?? (typeof olderTests === "function" ? olderTests(ledger) : null);
+  return scenariosProblem(readReturn(artifactsDir, key), ledger.taskType);
 }
 
 // Why the stage could not finish with this fix's return standing, in the words of the check the fix loop runs before it
@@ -123,7 +122,7 @@ function standingScenariosProblem({ artifactsDir, ledger, olderTests }) {
 export function unkeepableFixProblem(artifactsDir, ledger, key) {
   const { stage, role } = parseKey(key);
   if (role !== "fix") return null;
-  return fixKeepProblem(stage, readReturn(artifactsDir, key), ledger.taskType, failingIdsInTask(ledger.task));
+  return fixKeepProblem(stage, readReturn(artifactsDir, key), ledger.taskType);
 }
 
 // What the next stage needs from a return, checked where the return was made: a return the next stage cannot start
@@ -142,8 +141,8 @@ export function suiteRedProblem({ ledger }) {
 
 // Behaviour pb handed back to the build (edge-behaviour.mjs): a fix or a step after the build would have written it with
 // no failing test first, so the build writes it as a new test case.
-function edgeGapsProblem({ ledger }) {
-  const pending = pendingEdgeGaps(ledger.tests);
+function edgeGapsProblem({ ledger, edgeFacts = { tests: ledger.tests } }) {
+  const pending = pendingEdgeGaps(edgeFacts);
   if (pending.length === 0) return null;
   return `the review found behaviour the task needs that no test covers, so the build writes a failing test for each first: ${pending.map(({ text }) => text).join("; ")}`;
 }
@@ -151,7 +150,8 @@ function edgeGapsProblem({ ledger }) {
 // The same checks by the stage that made the return: why the stage after it cannot use what it stands with, or null.
 const STAGE_HANDOFFS = { "code-scenarios": standingScenariosProblem, "code-tdd": (context) => suiteRedProblem(context) ?? edgeGapsProblem(context) };
 
-export const handoffProblem = (stage, artifactsDir, ledger) => (Object.hasOwn(STAGE_HANDOFFS, stage) ? STAGE_HANDOFFS[stage]({ artifactsDir, ledger }) : null);
+// edgeFacts: what edgeGapStates reads (pb's edgeGapFacts), so the send-back names the gaps every other reader names.
+export const handoffProblem = (stage, artifactsDir, ledger, edgeFacts) => (Object.hasOwn(STAGE_HANDOFFS, stage) ? STAGE_HANDOFFS[stage]({ artifactsDir, ledger, edgeFacts }) : null);
 
 const attemptCheckpoints = ({ checkpoints = [], stage }) => checkpoints.filter((record) => record.stage === stage.name && record.attempt === stage.attempt);
 
@@ -162,32 +162,19 @@ function checkpointProblem(step, { ledger }) {
 
 const isAttemptRecord = (record, { name, attempt }) => record?.stage === name && record?.attempt === attempt;
 
-// A green run proves the commit it ran on, so a commit after it undoes the proof.
-function testsProblem(name, { ledger: { tests, stage }, head }) {
+// A green run proves the content it ran on, so a commit that changes it undoes the proof (full-suite.mjs fullRunStanding).
+function testsProblem(name, { ledger: { tests, stage }, head, headTree }) {
   const record = Object.hasOwn(tests, name) ? tests[name] : undefined;
   if (!isAttemptRecord(record, stage)) return `tests:${name} has no run at attempt ${stage.attempt}`;
-  if (!suiteGreen(record)) return `tests:${name} failed at attempt ${stage.attempt}${Array.isArray(record.shrink) ? `. ${shrinkText(record.shrink)}` : ""}`;
-  return record.head === head ? null : `tests:${name} ran at ${record.head ?? "an unknown HEAD"}, and HEAD is now ${head}`;
+  if (fullRunStanding(record, record.head, null) !== "green") return `tests:${name} failed at attempt ${stage.attempt}${Array.isArray(record.shrink) ? `. ${shrinkText(record.shrink)}` : ""}`;
+  return fullRunStanding(record, head, headTree) === "green" ? null : `tests:${name} ran at ${record.head ?? "an unknown HEAD"}, and HEAD is now ${head}`;
 }
 
 export const perTestOf = ({ tests: { perTest = {} } }, id) => (Object.hasOwn(perTest, id) ? perTest[id] : {});
 
-// Every row of this attempt must stand through both steps, at whichever attempt each got there.
-function cycleProblem({ ledger, artifactsDir, config }) {
-  let rows;
-  try {
-    rows = testRows(config(), artifactsDir, ledger.stage);
-  } catch (e) {
-    if (e instanceof TestRunRefused) return `tests:cycle cannot read the tests: ${e.message}`;
-    throw e;
-  }
-  // A test the human cut is off the list, whatever the test list still says.
-  const cut = new Set(Array.isArray(ledger.tests?.cut) ? ledger.tests.cut.map(({ id }) => id) : []);
-  const open = rows.map(({ test_id: id }) => id).filter((id) => !cut.has(id) && !isClosedCycle(perTestOf(ledger, id)));
-  return open.length === 0 ? null : `tests:cycle has no RED and GREEN, and no covered pass, for ${open.join(", ")}`;
-}
-
-const testsEvidence = (name, context) => (name === "cycle" ? cycleProblem(context) : testsProblem(name, context));
+// tests:cycle is the build end's own fact: pb's testsToRebuild rebuilds every open test, or stops, before the finish reads
+// this, over the one test list (renames applied). The finish reads no list of its own for it.
+const testsEvidence = (name, context) => (name === "cycle" ? null : testsProblem(name, context));
 
 const PROBLEMS = { artifact: artifactProblem, checkpoint: checkpointProblem, tests: testsEvidence };
 
@@ -210,8 +197,8 @@ export function skippedStepsAt(ledger, artifactsDir, types = STATED_TYPES) {
 
 // Everything standing between this attempt and done, so one refusal names it all. A step the stage left out on purpose
 // has its reason as its evidence.
-export function finishProblems(contract, ledger, artifactsDir, head, config, olderTests = null) {
-  const context = { ledger, artifactsDir, head, config, olderTests };
+export function finishProblems(contract, ledger, artifactsDir, head, headTree = null) {
+  const context = { ledger, artifactsDir, head, headTree };
   const skips = skippedStepsAt(ledger, artifactsDir, contract.migratedTypes ?? STATED_TYPES);
   const evidence = evidenceFor(contract, ledger.taskType, ledger.stage.name).filter((entry) => skippedStepOf(skips, entry) === null).map((entry) => evidenceProblem(entry, context));
   return [ledger.stage.runId === null ? "the stage has no recorded run" : null, ...evidence].filter((problem) => problem !== null);
@@ -482,9 +469,18 @@ function coverageGaps(current, returns) {
 // a redo, a restart after a stop) starts over: its earlier attempts' fixes are put away under rollback refs, and the code
 // they were tried on has moved. Live, 2026-12-08: five rollbacks of a first safety-net attempt, made on a suite already
 // red, left the seventh attempt one try, and its real findings were left as is.
-export const rolledBackCount = (ledger, stage) => (ledger.fixes?.rollbacks ?? [])
-  .filter((r) => r.kind !== "lint" && parseKey(r.key).stage === stage)
-  .filter((r) => ledger.stage?.name !== stage || parseKey(r.key).attempt === ledger.stage.attempt).length;
+// With sinceKept, only the rollbacks since the last kept fix count: a kept fix closed its group's findings, which is
+// progress, so the undos before it no longer count toward the cap (shared-node/limits.mjs stallAfter). artifactsDir: where
+// an artifact-mode fix, which has no checkpoint, shows as kept by its return; undoing: the fix being rolled back now.
+export function rolledBackCount(ledger, stage, { sinceKept = false, artifactsDir = null, undoing = null } = {}) {
+  const ofAttempt = (key) => parseKey(key).stage === stage && (ledger.stage?.name !== stage || parseKey(key).attempt === ledger.stage.attempt);
+  const rollbacks = (ledger.fixes?.rollbacks ?? []).filter((r) => r.kind !== "lint" && ofAttempt(r.key));
+  if (!sinceKept) return rollbacks.length;
+  const undone = new Set([...(ledger.fixes?.rollbacks ?? []).map(({ key }) => key), undoing]);
+  const kept = [...(ledger.checkpoints ?? []).filter(({ step }) => step === "fix").map(({ key }) => key), ...(artifactsDir === null ? [] : fixReturnKeys(artifactsDir, stage))];
+  const lastKept = Math.max(0, ...kept.filter((key) => ofAttempt(key) && !undone.has(key)).map((key) => parseKey(key).round));
+  return rollbacks.filter((r) => parseKey(r.key).round > lastKept).length;
+}
 
 export function fixesOf(ledger, artifactsDir, lensMap = LENS_MAP) {
   const { name } = ledger.stage;
@@ -492,7 +488,7 @@ export function fixesOf(ledger, artifactsDir, lensMap = LENS_MAP) {
   // rolled back; the rollback cap counts only the rolled-back ones.
   const keys = [...(ledger.checkpoints ?? []).filter(({ step, stage }) => step === "fix" && stage === name).map(({ key }) => key),
     ...(ledger.fixes?.rollbacks ?? []).map(({ key }) => key).filter((key) => parseKey(key).stage === name),
-    ...stageReturns(artifactsDir, name).filter(({ role }) => role === "fix").map(({ pbKey }) => pbKey)];
+    ...fixReturnKeys(artifactsDir, name)];
   const notes = join(dirname(artifactsDir), "notes", `${name}.md`);
   return { attempts: new Set(keys).size, rolledBack: rolledBackCount(ledger, name), maxAttempts: lensMap.maxAttempts, lessons: existsSync(notes) ? parseFixNotes(readFileSync(notes, "utf8")) : [] };
 }

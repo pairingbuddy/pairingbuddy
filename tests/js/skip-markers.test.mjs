@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { addedSkipMarkers } from "../../shared-node/skip-markers.mjs";
+import { addedSkipMarkers, onlyResolvesConflicts, taskOwnStart } from "../../shared-node/skip-markers.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
@@ -77,4 +77,60 @@ test("no text pb shows offers to skip a test", () => {
 
 test("a line that only names a skip in a string or a word is no marker", () => {
   assert.deepEqual(addedSkipMarkers(diffOf("src/x.mjs", ["const why = 'skip this one';", "export const skipped = items.filter(skip);"])), []);
+});
+
+// Live: a mend task's base merge brought in a parse-check fixture, a test file whose template string holds it.todo(...).
+// The file's text tells code from strings and comments (shared-node/parse-check.mjs reads it the same way).
+const FIXTURE = 'const STRAY = `describe("a", () => {\n  it.todo("b", () => {\n  });\n`;\n// it.skip("c")\n';
+
+test("a marker inside a template string or a comment of the file is no marker", () => {
+  const diff = diffOf("tests/x.test.mjs", FIXTURE.split("\n").slice(0, 5));
+
+  assert.deepEqual(addedSkipMarkers(diff, () => `${"\n".repeat(9)}${FIXTURE}`), []);
+});
+
+test("a real it.todo in the file is still caught", () => {
+  const diff = diffOf("tests/x.test.mjs", ["it.todo('b');"]);
+
+  assert.deepEqual(addedSkipMarkers(diff, () => `${"\n".repeat(9)}it.todo('b');\n`), [{ file: "tests/x.test.mjs", line: 10, text: "it.todo('b');" }]);
+});
+
+// What a task added is its own change against the base as it stands now. Live: a one-line Mend's safety net reviewed the
+// whole unit, base merges included. A base merged in mid-task is taken out of the task's start (start merged with the
+// base), so neither what the base brought in nor an earlier task's lines are the task's. Each commit is a set of lines.
+test("a base merged in the middle of a task: its own change is only its own lines", () => {
+  const commits = { fork: ["a"], start: ["a", "earlier task"], baseTip: ["a", "base"], HEAD: ["a", "earlier task", "own 1", "base", "own 2"], "start+baseTip": ["a", "earlier task", "base"] };
+  const isAncestor = (sha, of) => sha === "fork" && of === "start";
+  const mergeTree = (a, b) => `${a}+${b}`;
+  const own = (from) => commits.HEAD.filter((line) => !commits[from].includes(line));
+
+  assert.deepEqual(own(taskOwnStart("start", "baseTip", isAncestor, mergeTree)), ["own 1", "own 2"], "a base merge: the base's lines are not the task's");
+  assert.equal(taskOwnStart("start", "fork", isAncestor, mergeTree), "start", "no base merge: the task's own start");
+  assert.equal(taskOwnStart("start", "baseTip", isAncestor, () => null), "baseTip", "git could not merge: the base, past which every own line still is");
+  assert.equal(taskOwnStart("start", null, isAncestor, mergeTree), "start");
+  assert.equal(taskOwnStart(null, "baseTip", isAncestor, mergeTree), null, "a task that committed nothing added nothing");
+});
+
+// A change that only resolves conflicts pb's own base merge left (marker lines dropped, one or both sides kept, nothing new)
+// is checked by pb itself, so the config_change check asks the human nothing about it (live, T12a: a Mend that only
+// deleted CHANGELOG.md's three marker lines asked "Confirm the change?").
+const resolution = (removed, added = []) => [
+  "diff --git a/CHANGELOG.md b/CHANGELOG.md",
+  "--- a/CHANGELOG.md",
+  "+++ b/CHANGELOG.md",
+  ...removed.map(([at, line]) => `@@ -${at} +${at - 1},0 @@\n-${line}`),
+  ...added.map((line) => `@@ -20,0 +20 @@\n+${line}`),
+].join("\n");
+
+test("a mend that only drops the marker lines, or one side with them, is pb's own to check", () => {
+  assert.equal(onlyResolvesConflicts(resolution([[3, "<<<<<<< HEAD"], [5, "======="], [7, ">>>>>>> origin/main"]])), true);
+  assert.equal(onlyResolvesConflicts(resolution([[3, "<<<<<<< HEAD"], [4, "- ours"], [5, "======="], [7, ">>>>>>> origin/main"]])), true);
+});
+
+test("a mend that also adds a line, or drops one outside a conflict, still asks", () => {
+  const markers = [[3, "<<<<<<< HEAD"], [5, "======="], [7, ">>>>>>> origin/main"]];
+  assert.equal(onlyResolvesConflicts(resolution(markers, ["- something new"])), false);
+  assert.equal(onlyResolvesConflicts(resolution([[1, "# Changelog"], ...markers])), false);
+  assert.equal(onlyResolvesConflicts(""), false);
+  assert.equal(onlyResolvesConflicts("diff --git a/x.png b/x.png\nBinary files a/x.png and b/x.png differ"), false);
 });

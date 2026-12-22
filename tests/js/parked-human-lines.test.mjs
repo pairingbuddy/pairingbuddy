@@ -1,7 +1,7 @@
 // A parked unit's waiting gate is the human's to answer while another unit builds: pb human parked <id> <answer> records the
-// answer on the parked unit, never on the open one, and pb takes the unit up at the next boundary. Every line pb prints
-// for the human about a parked unit is that form, so none is refused when typed as it stands (live, 2026-12-16: T8c waited
-// at G:type while T11b built, and pb human approve G:type was refused).
+// answer on the parked unit, never on the open one, and pb takes the unit up at the next boundary. Every choice /pb-questions
+// offers for a parked unit runs that form, so none is refused (live, 2026-12-16: T8c waited at G:type while T11b built, and
+// pb human approve G:type was refused).
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { entryFacts, unparkRun } from "../../shared-node/parked.mjs";
-import { parkedWait } from "../../shared-node/parked-view.mjs";
+import { parkedWait, replyWord } from "../../shared-node/parked-view.mjs";
 import { GATE_OPTIONS, goOnQuestion } from "../../shared-node/gates.mjs";
 import { baseLedger } from "./ledger-fixture.mjs";
 import { builtOnce, makeRepo, pb } from "./cli-repo-fixture.mjs";
@@ -83,56 +83,39 @@ test("pb human approve <gate> for a gate a parked unit holds is refused with the
 
   assert.notEqual(said.code, 0);
   assert.match(said.stderr, /"T8c"/);
-  assert.match(said.stderr, /human parked 002-t8c approve/);
+  assert.match(said.stderr, /"T8c" waits at G:type: Answer it by picking "Approve" in \/pb-questions/);
 });
 
-// The words after the CLI in a line pb prints for the human to type.
-const wordsOf = (line) => line.replace(/^!(?:cd \S+ && node \S+|\S+) /, "").trim().split(/\s+/);
-const typedLines = (text) => [...String(text).matchAll(/!(?:cd \S+ && node \S+|\S+) human [^\s`"]+(?: [^\s`".,;)]+)*/g)].map(([line]) => line);
-
-// Every line pb prints for the human about the parked units: pb human parked list, the refusal of pb human approve for each
-// gate a parked unit holds, what pb status --action says when they all wait, and /pb-questions' asks.
-function everyHumanLine() {
+// Every choice /pb-questions offers for a parked unit, as the word pb human parked takes for it.
+function everyChoice() {
   const { repo } = fixture();
-  const lines = new Set();
-  const listed = pb(repo, "human", "parked", "list");
-  assert.equal(listed.code, 0, listed.stderr);
-  for (const entry of JSON.parse(listed.stdout).parked) for (const line of entry.answers ?? []) lines.add(line);
-  for (const gate of ["G:publish", "G:type"]) for (const line of typedLines(pb(repo, "human", "approve", gate).stderr)) lines.add(line);
-  const idle = fixture({ openUnit: false }).repo;
-  for (const line of typedLines(JSON.parse(pb(idle, "status", "--action", "--json").stdout).action)) lines.add(line);
-  for (const { id } of PARKED) {
+  return PARKED.flatMap(({ id }) => {
     const wait = parkedWait(entryOf(repo.dir, id), parkedLedger(repo.dir, id));
-    for (const line of typedLines(wait?.ask ?? "")) lines.add(line);
-  }
-  return [...lines];
+    return (wait?.options ?? []).map((option) => [id, replyWord(wait, option)]);
+  });
 }
 
-test("every line pb prints for the human about a parked unit works when typed, and leaves the open unit alone", () => {
-  const lines = everyHumanLine();
-  const answered = new Set(lines.map((line) => wordsOf(line)[2]));
-  assert.deepEqual([...answered].sort(), WITH_LINES, `not every parked unit with a choice has a line: ${lines.join("\n")}`);
+test("every choice /pb-questions offers for a parked unit works when picked, and leaves the open unit alone", () => {
+  const choices = everyChoice();
+  assert.deepEqual([...new Set(choices.map(([id]) => id))].sort(), WITH_LINES, "every parked unit with a choice is offered");
 
-  for (const line of lines) {
+  for (const [id, word] of choices) {
     const { repo } = fixture();
     const before = openRunFiles(repo.dir);
 
-    const said = pb(repo, ...wordsOf(line));
+    const said = pb(repo, "human", "parked", id, word);
 
-    assert.equal(said.code, 0, `refused: ${line}\n${said.stderr}${said.stdout}`);
-    assert.deepEqual(openRunFiles(repo.dir), before, `the open unit was touched by: ${line}`);
+    assert.equal(said.code, 0, `refused: ${id} ${word}\n${said.stderr}${said.stdout}`);
+    assert.deepEqual(openRunFiles(repo.dir), before, `the open unit was touched by: ${id} ${word}`);
   }
 });
 
-test("pb status --action, with every parked unit waiting on the human, names the line that answers each", () => {
+test("pb status --action, with every parked unit waiting on the human, sends the human to /pb-questions", () => {
   const { repo } = fixture({ openUnit: false });
 
   const { action } = JSON.parse(pb(repo, "status", "--action", "--json").stdout);
 
-  for (const id of WITH_LINES) assert.match(action, new RegExp(`human parked ${id} \\S+`), action);
-  // A stop a rerun repeats, and a hold whose reruns are spent, have no line: go-on would replay them. The human answers
-  // them in their own words from /pb-questions, which the action names.
-  for (const id of ["004-t9b", "005-t10"]) assert.doesNotMatch(action, new RegExp(`human parked ${id} `), action);
+  assert.doesNotMatch(action, /human parked/, action);
   assert.match(action, /\/pb-questions/);
   assert.doesNotMatch(action, /human approve/);
 });

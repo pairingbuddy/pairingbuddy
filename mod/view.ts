@@ -19,8 +19,8 @@ export type Tone = 'error' | 'warning' | 'dim'
 // lit: where the run is now, drawn as the pane draws its current step (the accent with bold, the phase word in its colour).
 // state: the segment leads the band with the run's status; its text opens with that state's band head (or, in its short form,
 // the mark alone). short: the text fitBand takes when the room is short. shorter: the texts, longest first, a lead segment
-// left alone takes before it is cut.
-export type Segment = { id: string; text: string; short?: string; shorter?: string[]; standing?: boolean; tone?: Tone; bold?: boolean; lit?: boolean; state?: StatusState }
+// left alone takes before it is cut. fix: a stop with its own head (the restart) has its fix drawn right under the bar.
+export type Segment = { id: string; text: string; short?: string; shorter?: string[]; standing?: boolean; tone?: Tone; bold?: boolean; lit?: boolean; state?: StatusState; fix?: string }
 export type Rows = Record<'now' | 'spent', string>
 export type RowTones = Partial<Record<keyof Rows, Tone>>
 // What STATUS says, so the human cycling sessions sees at once whether they are needed: the run's state, then what it is about
@@ -29,12 +29,14 @@ export type StatusState = 'needsYou' | 'stopped' | 'done' | 'working' | 'quiet'
 // fix: the one line that puts it right, when the state has one (the safety checks are off), drawn on its own line.
 // cause and options: what a stop recorded about what happened and what the human can do (the pane's WHY row).
 // questions: the config changes waiting on the human's line, said after what (or under a loud state's bar, never in it).
-export type Status = { state: StatusState; what?: string; fix?: string; cause?: string; options?: string[]; questions?: string }
+// head: a stop that must not be missed (the restart, shared-node/build-drift.mjs RESTART_HEAD) leads the bar and the band
+// with its own head in place of the state's, its fix right under the bar, above FOR YOU and GOAL.
+export type Status = { state: StatusState; head?: string; what?: string; fix?: string; cause?: string; options?: string[]; questions?: string }
 // The kit's own types for the elements a render hook draws with: text only, as neither the band nor the pane has a control.
 export type Tags = Pick<ElementTable, 'Box' | 'Text'>
 
 // count: how many of the planned tests are done (or covered), once the total is known; settled once the build step is over.
-export type Progress = { known?: boolean; count?: { total: number; done: number; covered: number; settled: boolean }; folded?: number; coveredFolded?: number; more?: number; entries: { id: string; name: string; mark: 'done' | 'current' | 'waiting' | 'covered' }[] }
+export type Progress = { known?: boolean; count?: { total: number; done: number; covered: number; settled: boolean; cut?: number }; folded?: number; coveredFolded?: number; more?: number; entries: { id: string; name: string; mark: 'done' | 'current' | 'waiting' | 'covered' }[] }
 export type TestLine = { current?: string; marker: { steps: { name: string; lit: boolean; mark: string }[] }; age?: string }
 
 export type View = {
@@ -169,7 +171,9 @@ export function statusFirst(band: Segment[], ledger?: Ledger): Segment[] {
     const what = waitingText(ledger)
     const status: Status = { state: loudState(ledger), what }
     const look = STATUS_LOOKS[status.state]
-    const lead = { ...standing, state: status.state, text: [look.bandHead, status.what].filter(Boolean).join(look.sep), short: [look.mark, status.what].filter(Boolean).join(' ') }
+    const head = ledger?.stop?.head
+    const fix = head && ledger?.stop?.fix ? { fix: ledger.stop.fix } : {}
+    const lead = { ...standing, state: status.state, text: [head ?? look.bandHead, status.what].filter(Boolean).join(look.sep), short: [head ?? look.mark, status.what].filter(Boolean).join(' '), ...fix }
     return [lead, ...band.filter(segment => segment !== standing).map(segment => ({ ...segment, lit: undefined }))]
   }
   const working = STATUS_LOOKS.working.bandHead
@@ -237,11 +241,11 @@ function unitSteps({ ledger, unit }: Inputs, ended: boolean): string[] {
 const publishesAfter = ({ ledger, unit }: Pick<Inputs, 'ledger' | 'unit'>) => Boolean(unit) && !KEPT_LOCAL_TYPES.includes(ledger?.taskType ?? '')
 
 // The TESTS row's progress: each test by its mark and short name, or undefined when there is no test to show.
-function progressOf({ tests, perTest, spawns, testsComplete, stage, settled }: { tests: string[]; perTest: unknown; spawns: Inputs['spawns']; testsComplete: boolean; stage: unknown; settled: boolean }) {
+function progressOf({ tests, perTest, spawns, testsComplete, stage, settled, cut = [] }: { tests: string[]; perTest: unknown; spawns: Inputs['spawns']; testsComplete: boolean; stage: unknown; settled: boolean; cut?: unknown[] }) {
   const rows = tests.map(id => ({ test_id: id }))
   const row = progressRow({ tests: rows, perTest, spawns, testsComplete, stage, settled: settled && testsComplete })
   const named = row.entries.map((entry: { id: string; mark: Progress['entries'][number]['mark'] }) => ({ ...entry, name: shortName(entry.id) }))
-  const count = testsComplete && rows.length > 0 ? { count: { ...testCounts({ tests: rows, perTest }), settled } } : {}
+  const count = testsComplete && rows.length > 0 ? { count: { ...testCounts({ tests: rows, perTest }), settled, cut: cut.length } } : {}
   return named.length > 0 || row.folded || row.coveredFolded ? { ...row, known: testsComplete, ...count, entries: named } : undefined
 }
 
@@ -252,7 +256,7 @@ function codeRunProgress({ codeRun, tests }: Inputs): Pick<View, 'progress'> {
   const perTest = codeRun?.perTest ?? {}
   if (Object.keys(perTest).length === 0) return {}
   const list = testListOf(tests, codeRun ?? {})
-  return { progress: progressOf({ tests: list.tests, perTest, spawns: [], testsComplete: list.complete || codeRun?.taskEndPassed === true, stage: undefined, settled: true }) }
+  return { progress: progressOf({ tests: list.tests, perTest, spawns: [], testsComplete: list.complete || codeRun?.taskEndPassed === true, stage: undefined, settled: true, cut: codeRun?.cut }) }
 }
 
 const BUILD_STEP = 'code-tdd'
@@ -271,7 +275,7 @@ function buildTestRows(inputs: Inputs, ended: boolean): Pick<View, 'progress' | 
   const settled = ended || !isBuilding(ledger)
   // Once the build step is done, every test it ran is in the ledger: the seen tests are the whole list.
   const complete = testsComplete || (settled && buildDone(ledger))
-  const progress = progressOf({ tests, perTest, spawns: ended ? [] : spawns, testsComplete: complete, stage, settled })
+  const progress = progressOf({ tests, perTest, spawns: ended ? [] : spawns, testsComplete: complete, stage, settled, cut: Array.isArray(ledger?.tests?.cut) ? ledger.tests.cut : [] })
   const step = ended ? undefined : currentStep(spawns, stage)
   if (!step) return { progress }
   const test = { current: shortName(step.item), marker: cycleMarker({ spawns, ledger }), age: stepAge({ spawns, now, stage, pausedAt: pausedAtOf(ledger), ledger }) }
@@ -331,12 +335,13 @@ const STATUS_PART = ' · '
 const NEXT_PUBLISH = `next: ${plainName(PUBLISH_STEP)}`
 
 // What comes once the code run is signed off: a [HUMAN] task the unit's plan still has unticked, by its "Task <id>" when it
-// has one, since pb publishes nothing until a person does it and ticks its box; else the pull request.
+// has one, since pb publishes nothing until a person does it and records it in /pb-questions; else the pull request.
 function nextAfterCode(unit: Inputs['unit']): string {
   const human = unit?.humanLeft?.[0]
   if (human === undefined) return NEXT_PUBLISH
   const task = /^Task\s+[^:\s]+(?=:)/.exec(human)?.[0] ?? human.replace(/\[HUMAN\]\s*/, '')
-  return `next: you do ${task} and tick its box`
+  const n = /^Task\s+([^:\s]+)/.exec(task)?.[1]
+  return `next: you do ${task}, then /pb-questions done${n === undefined ? '' : ` ${n}`}`
 }
 
 // What state a live run is in: stopped by a failure, waiting on the human (alertKind tells them apart), or working on its
@@ -345,7 +350,7 @@ function liveStatus(view: View, ledger: NonNullable<Ledger>, publishes: boolean,
   // A stop the human answered waits on nobody: the session goes on (shared-node/needs-you.mjs stopStanding).
   if (ledger.stop && ledger.stopAnswered === true) return { state: 'working', what: answeredLine(ledger.stop) }
   // What waits is bounded (glance.mjs waitingText): the whole text is in the WHY row and /pb-report.
-  if (ledger.stop) return { state: loudState(ledger), what: waitingText(ledger), ...(ledger.stop.fix ? { fix: ledger.stop.fix } : {}), ...stopCause(ledger.stop) }
+  if (ledger.stop) return { state: loudState(ledger), ...(ledger.stop.head ? { head: ledger.stop.head } : {}), what: waitingText(ledger), ...(ledger.stop.fix ? { fix: ledger.stop.fix } : {}), ...stopCause(ledger.stop) }
   const gate = waitingGate(ledger)
   if (gate) return { state: loudState(ledger), what: waitingText(ledger), ...(ledger.needsHuman?.fix ? { fix: ledger.needsHuman.fix } : {}), ...stopCause(ledger.needsHuman ?? {}) }
   if (view.between === ALL_DONE && publishes && !isPublishRun(ledger)) return { state: 'working', what: nextAfterCode(unit) }
@@ -380,14 +385,6 @@ function buildingTask(ledger: Ledger): Pick<View, 'planBuilding' | 'planPublishi
   return title ? { planBuilding: title } : {}
 }
 
-// The config changes the session proposed that wait on the human's apply or refuse, said after what STATUS says, as the
-// questions are: the run goes on with the config as it stands, so this is a line to type when they have time, not a wait.
-function withConfigWaits<V extends Omit<View, 'forYou'>>(view: V, waits: NonNullable<Ledger>['configWaits']): View {
-  if (!waits || waits.length === 0) return view
-  const line = waits.map(({ change, apply }) => `config change for you: ${change}${apply ? `${STATUS_PART}to apply it type ${apply}` : ''}`).join(STATUS_PART)
-  return { ...view, status: { ...view.status, questions: [view.status.questions, line].filter(Boolean).join(STATUS_PART) } }
-}
-
 // Once every step is done, the band's quiet line, its place and the NOW row say what STATUS says comes next, never a
 // different "all steps done".
 function saying<V extends Omit<View, 'forYou'>>(view: V, status: Status): V {
@@ -417,7 +414,7 @@ function buildRunView(inputs: Inputs): Omit<View, 'forYou'> {
   if (!ledger) return view
   const { doneStatus: _done, ...end } = endState(inputs, view.running, true)
   const status = liveStatus(view, ledger, publishesAfter(inputs), inputs.unit)
-  return withConfigWaits({ ...saying(view, status), goal: goalText(inputs), status, ...buildTestRows(inputs, false), steps: unitSteps(inputs, false), lensRound: lensRound({ ledger, calls: inputs.calls, spawns: inputs.spawns }), ...end }, ledger.configWaits)
+  return { ...saying(view, status), goal: goalText(inputs), status, ...buildTestRows(inputs, false), steps: unitSteps(inputs, false), lensRound: lensRound({ ledger, calls: inputs.calls, spawns: inputs.spawns }), ...end }
 }
 
 // agents: the count the task's kept runs recorded, once it has ended; else the live ledger's, its running attempt's spawns and,

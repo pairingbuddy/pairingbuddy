@@ -5,7 +5,7 @@
 // Pure, with no node: imports, so the mod can load it.
 
 // The default cap; git-config.json unfinished_units sets another, and 0 turns the cap off.
-export const UNFINISHED_UNITS_DEFAULT = 3;
+export const UNFINISHED_UNITS_DEFAULT = 100;
 export const CAP_SETTING = "unfinished_units";
 
 // The cap a git config sets: a non-negative integer, else the default.

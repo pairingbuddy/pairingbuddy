@@ -79,6 +79,25 @@ test('/pb-questions asks about a parked unit first, and Publish records the appr
   expect(result?.text).toMatch(/1 parked unit answered/)
 })
 
+// The final approval comes once, at the end, for the whole stack: two units ready to publish are approved with one choice.
+const SECOND = '.pairingbuddy/parked/002-import'
+const secondFiles = { [`${SECOND}/parked.json`]: { ...entry, unit: 'Import', branch: 'feat/import', id: '002-import' }, [`${SECOND}/.pairingbuddy/run/task/ledger.json`]: parkedLedger }
+
+test('/pb-questions approves every unit ready to publish with one choice, through pb human parked all publish', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  serve(rig, { ...parkedFiles, ...secondFiles })
+  const runs = recordRuns(on)
+  const seen = playDialogs(rig, ['Publish all 2'])
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(seen[0]?.options).toEqual(['Publish all 2', 'One by one', 'Stop answering'])
+  expect(seen[0]?.question).toMatch(/Export, Import/)
+  expect(runs.filter(argv => argv[0] === 'node').map(argv => argv.slice(2))).toEqual([['human', 'parked', 'all', 'publish']])
+  expect(result?.text).toMatch(/2 parked units answered/)
+})
+
 test('/pb-questions takes typed words for a parked unit as what to rework', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   serve(rig, parkedFiles)
@@ -109,15 +128,20 @@ test('/pb-questions takes typed words for a parked unit at G:type as a redo with
   expect(result?.text).toMatch(/1 parked unit answered/)
 })
 
-test('/pb-questions with only a parked unit waiting on a [HUMAN] task names it, with no unit open', HEAVY, async ($, on) => {
+// A parked unit's [HUMAN] task is the person's to do; once they did it, "I did it" records it (pb human parked <id> done).
+test('/pb-questions asks a parked unit waiting on a [HUMAN] task with "I did it", which records it done', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   serve(rig, { [`${PARKED}/parked.json`]: { id: '001-export', unit: 'Import', kind: 'human-task', branch: null, why: 'its first task, "[HUMAN] Pick the format", is a human task' } })
-  recordRuns(on)
+  const runs = recordRuns(on)
+  const seen = playDialogs(rig, ['I did it'])
   await start($)
 
   const result: any = await $.command.run({ command: 'pb-questions', args: '' })
 
-  expect(result?.text).toMatch(/1 parked unit waits for you: Import \(its first task, "\[HUMAN\] Pick the format", is a human task\)/)
+  expect(seen[0]?.question).toMatch(/"Import" waits for you: its first task, "\[HUMAN\] Pick the format", is a human task/)
+  expect(seen[0]?.options.slice(0, 1)).toEqual(['I did it'])
+  expect(runs.filter(argv => argv[0] === 'node').map(argv => argv.slice(2))).toEqual([['human', 'parked', '001-export', 'done']])
+  expect(result?.text).toMatch(/1 parked unit answered/)
 })
 
 // Live, 2026-12-16: "the same tests still fail" named no test, and offered Go on, which replays the same failure on the same
