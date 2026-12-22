@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { GO_ON_WAIT, PUBLISH_GATE, answeredGate, blockingGate, gatesFor, isPublishApproved, publishApproval } from "./gates.mjs";
+import { GO_ON_WAIT, PUBLISH_GATE, answeredGate, gatesFor, isPublishApproved, publishApproval } from "./gates.mjs";
 import { LedgerRefused, LedgerShaMismatch, LedgerUnreadable, isPublishRun, isRefreshRun, readLedger, seenRecently } from "./ledger.mjs";
 import { coveredTests, fixesOf, spendTotals } from "./stage-run.mjs";
 import { graphFor, isStageActive, isStageUnstarted, loadStages, nextAttempt, nextStage, startLeaseSecondsLeft } from "./stages.mjs";
@@ -15,8 +15,9 @@ import { FINISH_VERBS, refusedAction, standingRefusal } from "./refused-verb.mjs
 import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
 import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
-import { baseFirstRoute, baseTakeInMoves, baseTakeInRoute, conflictMendAction, unitEndRoute } from "./unit-end.mjs";
+import { baseTakeInMoves, baseTakeInRoute, conflictMendAction, unitEndRoute } from "./unit-end.mjs";
 import { parkingAction } from "./park-route.mjs";
+import { nextStart } from "./next-start.mjs";
 import { HARD, STAGE_SILENT_MS, STALL_AFTER, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed, pausedOver, routeOf, triesSpentAt } from "./auto-route.mjs";
 import { stalled } from "./limits.mjs";
 import { loopHold } from "./auto-loop.mjs";
@@ -156,21 +157,18 @@ export function nextAction(contract, ledger, root, pluginRoot) {
     const route = unitEndRoute(root, ledger);
     if (route !== null) return route;
   }
-  // Base first: a moved base comes in before the task's first commit, so no stage builds on old code.
-  if (finishVerb === null) {
-    const takeIn = baseFirstRoute(root, ledger);
-    if (takeIn !== null) return takeIn;
-  }
-  const gate = blockingGate(gates, ledger);
-  if (gate !== undefined) return `Gate ${gate.name} is due. Run ${pbCommand("gate eval")}.`;
-  const step = nextStep(contract, ledger);
+  // The start the gate lets through, and only it (next-start.mjs).
+  const start = nextStart(ledger, { ...graphFor(contract, ledger.taskType), gates, root });
+  if (start.held === "take-in") return start.route;
+  if (start.held === "gate") return `Gate ${start.gate.name} is due. Run ${pbCommand("gate eval")}.`;
+  const step = start.held === undefined || start.held === "spent" ? { stage: start.next, attempt: start.attempt } : null;
   if (ledger.taskType === "spike" && !existsSync(join(root, ".pairingbuddy", "run", "task", SPIKE_SETUP_FILE))) return `The task is a spike and its setup is not recorded yet. Run the setting-up-spike skill in this conversation, then run ${pbCommand("spike setup")}, then run ${pbCommand("status --action")} again.`;
   if (step !== null && step.stage === ledger.stage.name && ledger.stage.status === "failed") {
     // The stop was cleared (pb stage fail), and the attempt it would start meets the same refusal on the same inputs.
     const futile = futileOf(ledger, root);
     if (futile.futile) return `Stage ${step.stage} stopped and its stop was cleared, so ${stageRun(step.attempt)} would come next. ${futileStep(futile.why)}`;
   }
-  if (step !== null && triesSpentAt(ledger, step.stage)) return spentStep(step.stage);
+  if (start.held === "spent") return spentStep(start.next);
   if (step !== null) return startAction(step, pluginRoot, ledger, root);
   if (finishVerb !== null) {
     if (!isPublishApproved(ledger)) return `Gate ${PUBLISH_GATE} is due. Run ${pbCommand("gate eval")}.`;

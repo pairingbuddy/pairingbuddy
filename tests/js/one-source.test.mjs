@@ -121,6 +121,15 @@ test("accepted config: a change the human made through pb is known to the unit a
   assert.deepEqual(changedConfigs({ configHash: pinned }, root), [], "known from the record, with the pin where the unit opened");
 });
 
+// ---------- which stage may start ----------
+
+test("which stage may start: nextStart works it out, and both the gate and status read it", () => {
+  assert.deepEqual(readersOf(/\bbaseFirstRoute\(/), ["shared-node/next-start.mjs", "shared-node/unit-end.mjs"]);
+  assert.match(textOf("shared-node/gate-rules.mjs"), /\bnextStart\(/);
+  assert.match(textOf("shared-node/next-action.mjs"), /\bnextStart\(/);
+  assert.doesNotMatch(textOf("shared-node/gate-rules.mjs"), /blockingGate\(|triesSpentAt\(/, "the gate composes no order of its own");
+});
+
 // ---------- may the session ask ----------
 
 test("may the session ask: one rule, workCanMove, in one place", () => {

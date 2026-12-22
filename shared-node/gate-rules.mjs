@@ -4,11 +4,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 
-import { STALL_AFTER, triesSpentAt } from "./auto-route.mjs";
+import { STALL_AFTER } from "./auto-route.mjs";
 import { withoutCall } from "./call-results.mjs";
 import { isCheckpointCall, isKey, keyFitsStep, parseRollbackArgs } from "./checkpoint.mjs";
 import { KEY_TOKEN, parseKey } from "./keys.mjs";
-import { answeredGate, blockingGate, gatesFor, isGateQuestionCall, pendingQuestion } from "./gates.mjs";
+import { answeredGate, gatesFor, isGateQuestionCall, pendingQuestion } from "./gates.mjs";
 import { LedgerShaMismatch, ownerAgeMs, readLedger, updateLedger } from "./ledger.mjs";
 import { d17Denial } from "./d17.mjs";
 import { sessionProcess } from "./owner-process.mjs";
@@ -31,7 +31,7 @@ import { cleanAttemptLedger } from "./attempt-start.mjs";
 import { readStageInputs } from "./stage-inputs.mjs";
 import { stageArgs } from "./stage-args.mjs";
 import { taskText } from "./run-task.mjs";
-import { baseFirstRoute } from "./unit-end.mjs";
+import { nextStart } from "./next-start.mjs";
 import { SHIM_DIR, VERB_CLASSES, classOf, humanCommand, isHelpLine, matchVerb, shaMismatchRemedy } from "./verbs.mjs";
 
 // Strips the quoting a shell removes before it reads words.
@@ -292,8 +292,7 @@ function activeDenial(stage, ledger) {
 }
 
 // The real next step when a human's answer has halted the run, or null.
-function answeredStep(ledger, { gates, root }) {
-  const gate = answeredGate(gates, ledger);
+function answeredStep(ledger, { gates, root }, gate = answeredGate(gates, ledger)) {
   if (gate === undefined) return null;
   const stopped = ledger.stop === null ? "" : ` The run stopped: ${ledger.stop.reason}.`;
   const typed = `${humanCommand(root, `approve ${gate.name}`)} at the prompt`;
@@ -307,18 +306,15 @@ function stageDenial(stage, ledger, graph, toolInput, scripts) {
     const activeProblem = activeDenial(stage, ledger);
     if (activeProblem) return activeProblem;
   }
-  const halted = answeredStep(ledger, graph);
-  if (halted) return `Stage order: ${called} cannot start now. ${halted}`;
-  const next = nextStage(graph, ledger);
-  if (next === undefined) return `Stage order: ${called} cannot start now. All stages for ${graph.taskType} are done.`;
-  if (stage !== next) return `Stage order: ${called} cannot start now. The next stage is ${workflowName(next)}.`;
-  const gate = blockingGate(graph.gates, ledger);
-  if (gate !== undefined) return `Stage order: ${called} cannot start now. Gate ${gate.name} has not passed: run pb gate eval, and a human must approve it if it asks.`;
-  // Base first: a moved base comes in before the task's first commit, so no stage builds on old code.
-  const takeIn = baseFirstRoute(graph.root, ledger);
-  if (takeIn !== null) return `Stage order: ${called} cannot start now. ${takeIn}`;
-  // A stage that failed on each of its tries starts no attempt past them (shared-node/auto-route.mjs STALL_AFTER).
-  if (triesSpentAt(ledger, stage)) return `Stage tries: ${called} cannot start attempt ${nextAttempt(ledger, stage)}. It failed on each of its ${STALL_AFTER} tries, pb's cap, so pb starts no further attempt: run pb status --action, which sets the unit aside for the human.`;
+  // The start pb status names, and only it (next-start.mjs).
+  const start = nextStart(ledger, graph);
+  const order = `Stage order: ${called} cannot start now.`;
+  if (start.held === "answered") return `${order} ${answeredStep(ledger, graph, start.gate)}`;
+  if (start.next === undefined) return `${order} All stages for ${graph.taskType} are done.`;
+  if (stage !== start.next) return `${order} The next stage is ${workflowName(start.next)}.`;
+  if (start.held === "gate") return `${order} Gate ${start.gate.name} has not passed: run pb gate eval, and a human must approve it if it asks.`;
+  if (start.held === "take-in") return `${order} ${start.route}`;
+  if (start.held === "spent") return `Stage tries: ${called} cannot start attempt ${start.attempt}. It failed on each of its ${STALL_AFTER} tries, pb's cap, so pb starts no further attempt: run pb status --action, which sets the unit aside for the human.`;
   if (!existsSync(bundlePath(stage))) return `Cannot start ${called}: its built bundle ${bundlePath(stage)} is missing.`;
   const taskProblem = taskDenial(called, toolInput, ledger.task);
   if (taskProblem) return taskProblem;
