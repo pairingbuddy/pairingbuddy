@@ -65,21 +65,36 @@ export function insertTaskInUnit(text, unit, taskText) {
 
 const BOX_LINE = /^(\s*)[-*+]\s+\[[ xX]\]\s*(.*)$/;
 
-// The plan text with the task whose box is titled `title` (its box line and the body under it, up to the next box at the
-// same indent or less, or the next heading; the blank lines after it stay) replaced by taskText. Unchanged when no box has
-// that title.
-export function replaceTask(text, title, taskText) {
-  const lines = text.split("\n");
+// The task whose box is titled `title`: its box line and the body under it, up to the next box at the same indent or less,
+// or the next heading (the blank lines after it are not its). Null when no box has that title.
+function taskBlock(lines, title) {
   const start = lines.findIndex((line) => {
     const box = BOX_LINE.exec(line);
     return box !== null && boxLabel(box[2].trim()) === title;
   });
-  if (start === -1) return text;
-  const indent = BOX_LINE.exec(lines[start])[1].length;
+  if (start === -1) return null;
+  const indent = BOX_LINE.exec(lines[start])[1];
   let end = start + 1;
-  while (end < lines.length && !HEADING.test(lines[end]) && !((BOX_LINE.exec(lines[end])?.[1].length ?? Infinity) <= indent)) end += 1;
+  while (end < lines.length && !HEADING.test(lines[end]) && !((BOX_LINE.exec(lines[end])?.[1].length ?? Infinity) <= indent.length)) end += 1;
   while (end > start + 1 && lines[end - 1].trim() === "") end -= 1;
-  return [...lines.slice(0, start), ...taskText.replace(/\n+$/, "").split("\n"), ...lines.slice(end)].join("\n");
+  return { start, end, indent, ticked: !UNTICKED_BOX.test(lines[start].trimStart()) };
+}
+
+// The plan text with the task titled `title` replaced by taskText. Unchanged when no box has that title.
+export function replaceTask(text, title, taskText) {
+  const lines = text.split("\n");
+  const block = taskBlock(lines, title);
+  if (block === null) return text;
+  return [...lines.slice(0, block.start), ...taskText.replace(/\n+$/, "").split("\n"), ...lines.slice(block.end)].join("\n");
+}
+
+// The plan text with line added as the last paragraph of the unticked task titled `title`, so the task reads it whenever
+// it opens. Null when no unticked box has that title.
+export function withTaskLine(text, title, line) {
+  const lines = text.split("\n");
+  const block = taskBlock(lines, title);
+  if (block === null || block.ticked) return null;
+  return [...lines.slice(0, block.end), "", `${block.indent}  ${line}`, ...lines.slice(block.end)].join("\n");
 }
 
 // The PR: line pb publish writes names the unit's branch too ("PR: <url> branch: <branch>"); capture 1 is the branch.

@@ -6,7 +6,7 @@ import "./isolated-tmpdir.mjs";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { execFileSync } from "./pb-in-process.mjs";
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
 import { env, makeRepo, pb, writePlan } from "./cli-repo-fixture.mjs";
@@ -50,7 +50,7 @@ describe("human-task-done", () => {
     const next = pb(repo, "plan", "next", "docs/plan.md");
 
     assert.equal(stopped.code, 1, `unit open stops on the hand-ticked task (stderr: ${stopped.stderr})`);
-    assert.match(stopped.stderr, /human task done 1 --plan docs\/plan\.md/, "the stop names the command that records it");
+    assert.match(stopped.stderr, /"I did task 1" in \/pb-questions/, "the stop names the choice that records it");
     assert.equal(done.code, 0, `task done exit code (stderr: ${done.stderr})`);
     assert.equal(opened.code, 0, `unit open after task done (stderr: ${opened.stderr})`);
     assert.equal(next.code, 0, `plan next exit code after task done (stderr: ${next.stderr})`);
@@ -72,12 +72,28 @@ describe("human-task-done", () => {
     assert.equal(JSON.parse(again.stdout).done, "already recorded", "a second call changes nothing");
   });
 
+  // The family: the step pb hands the human is one command, and it takes the plan path pb handed out. From a linked
+  // worktree, a [HUMAN] task named with the main checkout's absolute plan path is ticked, and a repeat changes nothing
+  test("task-done-ticks-a-human-task-from-a-linked-worktree-with-an-absolute-main-checkout-plan-path", () => {
+    const repo = repoWithPlan("[ ]");
+    writePlan(repo, planText("[ ]").replace("**Task 1: Add totals**", "**Task 1: [HUMAN] Open the widgets branch**"));
+    const worktree = join(repo.dir, "..", "w1");
+    execFileSync("git", ["worktree", "add", "-q", "--detach", worktree, "main"], { cwd: repo.dir, env: env() });
+    const plan = join(realpathSync(repo.dir), "docs", "plan.md");
+
+    const done = pb({ dir: worktree }, "human", "task", "done", "1", "--plan", plan);
+    const again = pb({ dir: worktree }, "human", "task", "done", "1", "--plan", plan);
+
+    assert.equal(done.code, 0, `task done exit code (stderr: ${done.stderr})`);
+    assert.match(readFileSync(plan, "utf8"), /- \[x\] \*\*Task 1: \[HUMAN\] Open the widgets branch\*\*\n- \[ \]/, "the box is ticked, and only the box");
+    assert.equal(again.code, 0, `a repeat exit code (stderr: ${again.stderr})`);
+    assert.equal(JSON.parse(again.stdout).done, "already recorded", "a repeat changes nothing");
+  });
+
   // Each bad target exits 1 with the reason on stderr and leaves the plan byte-identical
   test("task-done-refuses-bad-targets", () => {
-    const humanPlan = planText("[ ]").replace("**Task 2: Add discounts**", "**Task 2: [HUMAN] Check discounts**");
     const cases = [
       { name: "unknown", args: ["7", "--plan", "docs/plan.md"], plan: planText("[ ]"), reason: /has no task "7"/ },
-      { name: "human task", args: ["2", "--plan", "docs/plan.md"], plan: humanPlan, reason: /\[HUMAN\] task/ },
       { name: "no plan and no unit", args: ["1"], plan: planText("[ ]"), reason: /no unit with a plan is open/ },
     ];
 

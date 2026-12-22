@@ -3,13 +3,15 @@
 //
 // Output contract: a task that ends prints one JSON object with ok: true and exits 0. A refusal exits 1, prints nothing
 // to stdout and changes nothing. Bad arguments exit 2.
+import { startArgs } from "./start-args.mjs";
+import { STALL_AFTER } from "../../shared-node/limits.mjs";
 import "./isolated-tmpdir.mjs";
 import { withIntake } from "./ledger-fixture.mjs";
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "./pb-in-process.mjs";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -115,6 +117,13 @@ function assertRunKept(repo) {
   assert.ok(existsSync(join(repo.taskDir, "artifacts")), "the returns stay");
 }
 
+// An open unit, so what a task leaves for the human lands on its questions for G:publish.
+const withUnit = (repo) => {
+  const path = join(repo.dir, ".pairingbuddy", "run", "unit.json");
+  writeFileSync(path, JSON.stringify({ unit: "T1a", branch: "feature", base: "main", baseSha: git(repo.dir, "rev-parse", "HEAD"), tasks: [], commits: [] }));
+  return () => JSON.parse(readFileSync(path, "utf8"));
+};
+
 describe("a finished task ends", IN_PARALLEL, () => {
   test("run/task goes, and everything around it stays", () => {
     const repo = makeRepo();
@@ -161,7 +170,9 @@ describe("tests kept as regression guards", IN_PARALLEL, () => {
   });
 });
 
-describe("a dirty tree is refused, with the list, and nothing moves", IN_PARALLEL, () => {
+// Whose dirty file: every dirty file but what pb's own test runs wrote is the human's, never touched and never a reason
+// to refuse.
+describe("a dirty tree is the human's: the task ends and nothing of theirs moves", IN_PARALLEL, () => {
   function dirtied() {
     const repo = makeRepo({ tracked: { "b.txt": "b\n", "c.txt": "c\n" } });
     writeFileSync(join(repo.dir, "a.txt"), "changed\n");
@@ -172,24 +183,12 @@ describe("a dirty tree is refused, with the list, and nothing moves", IN_PARALLE
     return repo;
   }
 
-  test("every remaining file is listed", () => {
-    const repo = dirtied();
-
-    const result = taskEnd(repo);
-
-    assertRefused(result, /dirty/);
-    for (const path of ["a.txt", "b.txt", "c.txt", "new.txt"]) assert.ok(result.stderr.includes(path), `${path} is listed`);
-  });
-
-  test("the run and the files stay exactly as they were", () => {
+  test("the task ends, and every dirty file stays exactly as it was", () => {
     const repo = dirtied();
     const before = git(repo.dir, "status", "--porcelain");
-    const ledgerBytes = readFileSync(repo.ledgerPath, "utf8");
 
-    taskEnd(repo);
+    ok(repo);
 
-    assertRunKept(repo);
-    assert.equal(readFileSync(repo.ledgerPath, "utf8"), ledgerBytes);
     assert.equal(git(repo.dir, "status", "--porcelain"), before, "nothing is stashed, staged or removed");
     assert.equal(readFileSync(join(repo.dir, "new.txt"), "utf8"), "new\n");
     assert.equal(git(repo.dir, "stash", "list"), "");
@@ -220,13 +219,6 @@ describe("a dirty tree is refused, with the list, and nothing moves", IN_PARALLE
     ok(repo);
   });
 
-  test("a file beside the state directory still counts", () => {
-    const repo = makeRepo({ ignored: "" });
-    writeFileSync(join(repo.dir, ".pairingbuddy-notes"), "x\n");
-
-    assertRefused(taskEnd(repo), /\.pairingbuddy-notes/);
-    assertRunKept(repo);
-  });
 });
 
 describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
@@ -295,35 +287,57 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
     assertRunKept(repo);
   });
 
+  // Live: a mend task merged its base, which brought in a marker; what the task added is its own change against the base.
+  test("a marker a base merge brought in is not the task's, and the task ends", () => {
+    const repo = makeRepo();
+    writeFileSync(join(repo.dir, ".pairingbuddy", "git-config.json"), JSON.stringify({ config_globs: ["**"], pr: { base_branch: "main" } }));
+    git(repo.dir, "checkout", "-q", "-b", "main");
+    mkdirSync(join(repo.dir, "tests"), { recursive: true });
+    writeFileSync(join(repo.dir, "tests", "x.test.mjs"), "it.todo('later');\n");
+    git(repo.dir, "add", "tests/x.test.mjs");
+    git(repo.dir, "commit", "-q", "-m", "base work");
+    git(repo.dir, "checkout", "-q", "feature");
+    const own = committed(repo);
+    git(repo.dir, "merge", "-q", "--no-edit", "main");
+    withLedger(repo, { commits: [own, headOf(repo)] });
+    greenAtHead(repo);
+
+    ok(repo);
+  });
+
   const greenRun = (head, over = {}) => ({ stage: NET, attempt: 1, passed: true, red: false, runs: [], head, ...over });
 
   // The stage already went again once for a moved HEAD, so a second move is the human's.
   const SENT_BACK_ONCE = [{ from: "task end", to: NET, seq: 0 }];
 
-  test("a commit after the green run of a stage already sent back is refused, naming both, what a human can type, and nothing moves", () => {
+  // pb runs its own suite: a stage sent back before is sent back again, every time, and the human is never asked to type it.
+  test("a commit after the green run of a stage already sent back sends it back again, naming both, and asks the human nothing", () => {
     const repo = makeRepo();
     const tested = headOf(repo);
     withLedger(repo, { tests: { full: greenRun(tested) }, sentBack: SENT_BACK_ONCE });
     const moved = committed(repo);
-    const before = readFileSync(repo.ledgerPath, "utf8");
 
     const result = taskEnd(repo);
 
     assertRefused(result, new RegExp(`${tested}.*${moved}`));
-    assert.match(result.stderr, /test --full/);
-    assert.equal(readFileSync(repo.ledgerPath, "utf8"), before, "the ledger is not touched");
+    assert.match(result.stderr, /sent back/);
+    assert.doesNotMatch(result.stderr, /human/);
+    assert.equal(readLedger(repo.ledgerPath).sentBack.length, SENT_BACK_ONCE.length + 1);
     assertRunKept(repo);
   });
 
-  test("the suite a human re-runs on the new HEAD lets the task end", () => {
-    const repo = makeRepo({ ledger: FINISHED });
-    withLedger(repo, { tests: { full: greenRun(headOf(repo)) }, sentBack: SENT_BACK_ONCE });
+  // Live: the review and the task end's suite check sent one task back round after round, with nothing the build could
+  // change. Every send-back is a try of the one stall rule, whatever sent it: STALL_AFTER rounds with no progress end the
+  // task with the suite a doubt G:publish lists, never one more round.
+  test("send-backs from the review and the task end that made no progress stall: the task ends with a doubt, nothing sent back", () => {
+    const repo = makeRepo();
+    const rounds = Array.from({ length: STALL_AFTER - 1 }, (_, seq) => (seq % 2 === 0 ? { from: NET, to: "code-tdd", seq } : { from: "task end", to: NET, seq }));
+    withLedger(repo, { tests: { full: greenRun(headOf(repo)) }, sentBack: rounds });
     committed(repo);
-    assertRefused(taskEnd(repo), /test --full/);
+    const unit = withUnit(repo);
 
-    assert.equal(pb(repo, "test", "--full").status, 0);
-
-    ok(repo);
+    assert.equal(ok(repo).ok, true);
+    assert.ok(unit().questions.some(({ gate, ambiguity }) => gate === "G:publish" && /full suite ran at/.test(ambiguity)));
   });
 
   // The suite ran on changes not yet committed, and the commit after it holds exactly those: the run proved HEAD's tree.
@@ -364,7 +378,7 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
     assert.equal(status.status, 0, status.stderr);
     const { action } = JSON.parse(status.stdout);
     assert.match(action, /Start the workflow pairingbuddy:code-safety-net by name/);
-    assert.match(action, /"attempt":2/);
+    assert.equal(startArgs(repo.dir ?? repo, "code-safety-net").attempt, 2);
   });
 
   test("a task end refusal that sends the run back keeps nothing: status names the stage, and the views do not wait", () => {
@@ -390,15 +404,14 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
     assertRunKept(repo);
   });
 
-  test("no full suite on record after one send-back is refused, naming what a human can type, and nothing moves", () => {
+  test("no full suite on record after one send-back sends the stage back again, and asks the human nothing", () => {
     const repo = makeRepo({ fullRun: false });
     withLedger(repo, { sentBack: SENT_BACK_ONCE });
-    const before = readFileSync(repo.ledgerPath, "utf8");
 
     const result = taskEnd(repo);
 
-    assertRefused(result, /no full suite.*test --full/);
-    assert.equal(readFileSync(repo.ledgerPath, "utf8"), before, "the ledger is not touched");
+    assertRefused(result, /no full suite.*sent back/);
+    assert.doesNotMatch(result.stderr, /human/);
   });
 
   test("the step tier's record never stands in for the full suite", () => {
@@ -421,29 +434,6 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
     withLedger(repo, { tests: { full: greenRun(headOf(repo)) } });
 
     ok(repo);
-  });
-
-  // The session cannot tell whether committing a leftover is safe; pb can, from the tree the green run recorded.
-  test("a dirty tree the green run ran on says committing it keeps the run", () => {
-    const repo = makeRepo({ ledger: FINISHED });
-    writeFileSync(join(repo.dir, "a.txt"), "left uncommitted\n");
-    assert.equal(pb(repo, "test", "--full").status, 0);
-
-    const result = taskEnd(repo);
-
-    assertRefused(result, /a\.txt/);
-    assert.match(result.stderr, /The full suite ran on these changes, so committing them keeps its green run/);
-  });
-
-  test("a dirty tree the green run did not run on says nothing about keeping the run", () => {
-    const repo = makeRepo({ ledger: FINISHED });
-    assert.equal(pb(repo, "test", "--full").status, 0);
-    writeFileSync(join(repo.dir, "a.txt"), "changed after the run\n");
-
-    const result = taskEnd(repo);
-
-    assertRefused(result, /a\.txt/);
-    assert.doesNotMatch(result.stderr, /keeps its green run/);
   });
 
   test("the commit check comes before the dirty tree, so a reset is named first", () => {
@@ -521,7 +511,7 @@ describe("gates and stages come first", IN_PARALLEL, () => {
     const repo = makeRepo();
     writeFileSync(repo.ledgerPath, readFileSync(repo.ledgerPath, "utf8").replace('"task": "Task 31"', '"task": "Edited"'));
 
-    assertRefused(taskEnd(repo), /human accept/);
+    assertRefused(taskEnd(repo), /"Accept" in \/pb-questions/);
     assertRunKept(repo);
   });
 
@@ -558,6 +548,30 @@ describe("the plan checkbox", IN_PARALLEL, () => {
     assert.equal(planOf(repo), PLAN_TEXT.replace(`- [ ] **${TITLE}**`, `- [x] **${TITLE}**`));
     assert.deepEqual(printed.plan, { path: PLAN_PATH, title: TITLE, ticked: true });
     assert.equal(existsSync(repo.taskDir), false);
+  });
+
+  // The family: plans have one home, the main checkout's .pairingbuddy/plans/, and a run in a linked worktree finds it.
+  // Task end ticks the box there and reads it again for a spike's close, and plan next reads the same plan.
+  test("a run in a linked worktree finds its plan in the main checkout", () => {
+    const ref = ".pairingbuddy/plans/widgets/plan.md";
+    const spikeStages = ["code-spike-unit", "code-spike-document"].map((name) => ({ name, status: "done", attempt: 1 }));
+    const spike = { taskType: "spike", stage: { ...FINISHED.stage, name: "code-spike-document" }, stages: spikeStages, gates: { "G:unit": { source: "auto" }, [GATE]: { source: "auto" } } };
+    const repo = makeRepo({ ledger: { ...planLedger(TITLE, ref), ...spike } });
+    mkdirSync(join(repo.dir, ".pairingbuddy", "plans", "widgets"), { recursive: true });
+    writeFileSync(join(repo.dir, ref), PLAN_TEXT.replace("# Plan\n", "# Plan\n\n## Tasks\n\n### Tracer 1: Widgets\n\n#### PR: Widgets\n"));
+    const w1 = join(makeDir("pb-wt-"), "w1");
+    git(repo.dir, "worktree", "add", "-q", "--detach", w1, "HEAD");
+    for (const name of ["run", "test-config.json", "human-guidance.json", "git-config.json"]) cpSync(join(repo.dir, ".pairingbuddy", name), join(w1, ".pairingbuddy", name), { recursive: true });
+    rmSync(join(repo.dir, ".pairingbuddy", "run"), { recursive: true });
+    const inW1 = { dir: w1 };
+
+    const ended = pb(inW1, "task", "end");
+    const next = pb(inW1, "plan", "next", ref, "--dry-run");
+
+    assert.equal(ended.status, 0, ended.stderr);
+    assert.match(readFileSync(join(repo.dir, ref), "utf8"), /- \[x\] \*\*Task 2/, "task end ticked the main checkout's plan");
+    assert.equal(next.status, 0, next.stderr);
+    assert.deepEqual(JSON.parse(next.stdout).units[0].tasks.map(({ checked }) => checked), [true, true, false], "plan next reads the same plan, with the box task end ticked");
   });
 
   test("a title with no bold still matches", () => {
@@ -625,14 +639,6 @@ describe("the plan checkbox", IN_PARALLEL, () => {
     assert.equal(readFileSync(outside, "utf8"), PLAN_TEXT);
   });
 
-  test("a dirty tree leaves the box unticked", () => {
-    const repo = untouchedPlanRepo();
-    writeFileSync(join(repo.dir, "leftover.txt"), "x\n");
-
-    assertRefused(taskEnd(repo), /leftover\.txt/);
-    assert.equal(planOf(repo), PLAN_TEXT);
-  });
-
   test("an unpassed gate leaves the box unticked", () => {
     const repo = untouchedPlanRepo({ ...planLedger(), gates: {} });
 
@@ -652,7 +658,7 @@ describe("the plan checkbox", IN_PARALLEL, () => {
 
     assertRefused(result, /Task 4: \[HUMAN\] Sign it/);
     assert.match(result.stderr, /human task/);
-    assert.match(result.stderr, /only a person ticks/);
+    assert.match(result.stderr, /only a person does it, then picks "I did task 4" in \/pb-questions/);
     assert.equal(planOf(repo), humanPlan);
     assertRunKept(repo);
     assert.equal(readFileSync(unitPath, "utf8"), unitText);
@@ -747,15 +753,6 @@ describe("the real verbs carry a no-change docs step to the end", () => {
     assert.equal(git(repo.dir, "log", "-1", "--format=%s"), "chore: set a");
   });
 
-  test("a no-change config step with an ambiguity stops the run before the gate, naming its question", () => {
-    const repo = makeRepo({ ledger: { stage: { name: CONFIG, status: "active", runId: "wf_1", attempt: 1, startedAt: null } } });
-    writeReturn(repo, CONFIG_KEY, { ambiguity: "The edit was refused.", commit_subject: "", files_changed: [] });
-
-    const result = pb(repo, "checkpoint", "--step", "config", "--from", CONFIG_KEY);
-
-    assert.equal(result.status, 1, result.stdout);
-    assert.match(repo.ledger().stop?.reason ?? "", /the config change changed nothing: The edit was refused\./);
-  });
 });
 
 describe("the task record carries the task ledger", IN_PARALLEL, () => {
@@ -850,6 +847,21 @@ describe("the task record carries the task ledger", IN_PARALLEL, () => {
     assert.deepEqual(record.family, { members: [{ site: "the rename verb", why: "it trims the name the same way" }] });
   });
 
+  // The task record keeps the final checks its scenarios named, so the publish run runs them (or lists them for a person).
+  test("task-end-record-carries-the-task's-final-checks", () => {
+    const { repo } = finishedTaskInUnit();
+    const artifacts = join(repo.dir, ".pairingbuddy", "run", "task", "artifacts");
+    mkdirSync(artifacts, { recursive: true });
+    const key = "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1";
+    const final_checks = [{ check_id: "boots", description: "the app boots", command: "make up" }];
+    writeFileSync(join(artifacts, `${key}.json`), JSON.stringify({ pb_key: key, ambiguity: "", notes: "", scenarios: [], final_checks }));
+
+    ok(repo);
+
+    const [record] = readUnitRecord(repo).tasks;
+    assert.deepEqual(record.finalChecks, [{ id: "boots", description: "the app boots", command: "make up" }]);
+  });
+
   test("task-end-record-title-is-task-text-without-plan", () => {
     const { repo } = finishedTaskInUnit({ task: "Task A" });
 
@@ -928,7 +940,7 @@ describe("after the green run, two of the session's moves never hand the human a
 // Where the plan lives decides whether pb's writes into it (a task's tick here, a unit's PR: line at publish) can be left
 // uncommitted. An ignored plan never is. A tracked one would be: the tick dirties the tree that publish and the next unit
 // need clean, and the PR: line is written after the PR's head is pushed, so no commit of the PR can carry it. pb works
-// only from an untracked plan, and says so before it writes anything.
+// only from an untracked plan: a tracked one is copied once into the git-ignored plan store, and pb works from the copy.
 describe("where the plan lives", IN_PARALLEL, () => {
   test("an ignored plan is ticked and the tree stays clean", () => {
     const repo = untouchedPlanRepo();
@@ -939,17 +951,14 @@ describe("where the plan lives", IN_PARALLEL, () => {
     assert.equal(status(repo), "", "nothing is left uncommitted");
   });
 
-  test("a plan git tracks is refused before anything is written, saying why and how to untrack it", () => {
+  test("a plan git tracks is copied once into the plan store, which is ticked: the tracked file and the tree stay as they were", () => {
     const repo = makeRepo({ ledger: planLedger(), tracked: { [PLAN_PATH]: PLAN_TEXT } });
 
-    const result = taskEnd(repo);
+    ok(repo);
 
-    assertRefused(result, /the plan plan\.md is tracked by git/);
-    assert.match(result.stderr, /\.gitignore/);
-    assert.match(result.stderr, /git rm --cached plan\.md/);
-    assert.equal(planOf(repo), PLAN_TEXT, "the plan is not ticked");
+    assert.equal(planOf(repo), PLAN_TEXT, "the tracked plan is untouched");
+    assert.match(readFileSync(join(repo.dir, ".pairingbuddy", "plans", "plan", "plan.md"), "utf8"), /- \[x\] \*\*Task 2: The second task\*\*/);
     assert.equal(status(repo), "");
-    assertRunKept(repo);
   });
 
   // Planned at the repo root, run in a worktree: a plan git does not track has no copy in a linked worktree, so pb reads
@@ -965,31 +974,13 @@ describe("where the plan lives", IN_PARALLEL, () => {
     assert.match(JSON.parse(result.stdout).problems.join("; "), new RegExp(TITLE), "the main checkout's plan was read");
   });
 
-  test("pb plan next refuses a tracked plan, writing nothing", () => {
+  test("pb plan next works from the copy of a tracked plan", () => {
     const repo = makeRepo({ tracked: { [PLAN_PATH]: PLAN_TEXT } });
 
-    const result = pb(repo, "plan", "next", PLAN_PATH);
+    const result = pb(repo, "plan", "next", PLAN_PATH, "--dry-run");
 
-    assert.equal(result.status, 1, result.stdout);
-    assert.match(result.stderr, /tracked by git/);
-  });
-});
-
-// The family in refused-finish.test.mjs: after pb task end refuses, status does not name it again on the same state.
-describe("a refused task end is not named again on the same state", () => {
-  test("status names the refusal and its route until the tree moves", () => {
-    const repo = makeRepo();
-    const action = () => JSON.parse(pb(repo, "status", "--action").stdout).action;
-    assert.match(action(), /Run node \S+ task end/);
-    writeFileSync(join(repo.dir, "a.txt"), "changed\n");
-
-    assertRefused(taskEnd(repo), /the tree is dirty/);
-
-    assert.doesNotMatch(action(), /Run node \S+ task end/, "status does not send the session back to the refusal");
-    assert.match(action(), /refused[\s\S]*the tree is dirty/, "status carries the refusal and its route");
-    assert.equal(readRun(ROOT, repo.dir).humanHolds, true, "the stop hook lets the turn end");
-    git(repo.dir, "checkout", "--", "a.txt");
-    assert.match(action(), /Run node \S+ task end/, "once the tree moves, status names task end again");
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(join(repo.dir, ".pairingbuddy", "plans", "plan", "plan.md"), "utf8"), PLAN_TEXT);
   });
 });
 
@@ -1007,8 +998,8 @@ describe("behaviour handed back to the build and never built", IN_PARALLEL, () =
   };
   const nextStageOf = (ledger) => ["intake", "code-scenarios", BUILD, NET].find((name) => ledger.stages.find((stage) => stage.name === name)?.status !== "done");
   const GAP = { id: "edge-1", text: "the totals row", from: { stage: NET, attempt: 1, step: "fix" }, refused: true, handed: { stage: BUILD, attempt: 1, times: 1 } };
-
-  test("sends the run back to the build once, then sets the unit aside with the gap, where it came from and what was tried; a route with no build sets it aside at once", () => {
+  // An open unit, which keeps the task's record and its questions for G:publish. Returns its reader.
+  test("sends the run back to the build until that stalls, then ends with the gap as a doubt at publish; a route with no build ends so at once", () => {
     const repo = makeRepo({ ledger: { ...BUILT_ROUTE, tests: { edgeGaps: [GAP] } } });
 
     assertRefused(taskEnd(repo), /the totals row.*sent back to the build/s);
@@ -1019,23 +1010,31 @@ describe("behaviour handed back to the build and never built", IN_PARALLEL, () =
     assert.notEqual(sent.stages.find(({ name }) => name === NET).status, "done");
     assert.equal(sent.stop, null);
 
-    // The build ran again and still wrote no test for it: the send-back is spent, so the unit is set aside.
-    writeLedger(repo.ledgerPath, { ...sent, stage: FINISHED.stage, gates: { ...sent.gates, ...BUILT_ROUTE.gates }, stages: sent.stages.map((stage) => ({ ...stage, status: "done" })) });
-    assertRefused(taskEnd(repo), /edge-1: the totals row \(from the safety-net review's fix at attempt 1, refused as new behaviour/);
-    const stopped = repo.ledger();
-    assert.equal(stopped.stop.code, "tests-not-built");
-    assert.match(stopped.stop.tried, /handed to the build once.*sent back to the build once/);
-    assert.equal(stopped.sentBack.length, 1, "no send-back past the cap");
+    // The build ran again and still wrote no test for it, each time: once the send-backs stall, the human decides at publish.
+    const finishAgain = () => {
+      const now = repo.ledger();
+      writeLedger(repo.ledgerPath, { ...now, stage: FINISHED.stage, gates: { ...now.gates, ...BUILT_ROUTE.gates }, stages: now.stages.map((stage) => ({ ...stage, status: "done" })) });
+    };
+    for (let n = 2; n < STALL_AFTER; n += 1) {
+      finishAgain();
+      assertRefused(taskEnd(repo), /sent back to the build/);
+    }
+    finishAgain();
+    const unit = withUnit(repo);
+    assert.equal(ok(repo).ok, true);
+    const [record] = unit().tasks;
+    assert.deepEqual(record.edgeGaps.map(({ id, built, doubt }) => [id, built, doubt]), [["edge-1", false, "the build's send-backs for this task are spent"]]);
+    assert.ok(unit().questions.some(({ gate, ambiguity }) => gate === "G:publish" && /edge-1: the totals row/.test(ambiguity) && /Keep the work/.test(ambiguity)));
 
     const noBuild = makeRepo({ ledger: { ...FINISHED, tests: { edgeGaps: [{ id: GAP.id, text: GAP.text, from: { stage: CONFIG, attempt: 1, step: "config" } }] } } });
-    assertRefused(taskEnd(noBuild), /the totals row/);
-    assert.equal(noBuild.ledger().stop.code, "tests-not-built");
-    assert.match(noBuild.ledger().stop.tried, /no build/);
+    const noBuildUnit = withUnit(noBuild);
+    assert.equal(ok(noBuild).ok, true);
+    assert.ok(noBuildUnit().questions.some(({ ambiguity }) => /the totals row[\s\S]*no build/.test(ambiguity)));
   });
 
   // Live, build unit T12d (Task 134): pb status listed edge-2's test as already passed, and pb task end refused the task as
   // tests-not-built on edge-2. Both read one rule now (edgeGapStates).
-  test("a gap whose new test passed at once, proven to fail without its code, is built for pb status and for the task's end alike", () => {
+  test("a gap whose new test passed at once, proven to fail under its mutation, is built for pb status and for the task's end alike", () => {
     const row = { test_id: "t1", test_case_id: GAP.id, scenario_id: GAP.id, runner_id: "fake", test_file: "tests/totals.test.mjs", test_function: "totals row sums the lines" };
     const proof = { files: ["src/totals.mjs"], ref: "b".repeat(40), what: "before the task", mutation: "before", exitCode: 1, excerpt: "1 failed" };
     const repo = makeRepo({ ledger: { ...BUILT_ROUTE, tests: { edgeGaps: [GAP], perTest: { t1: { covered: { stage: BUILD, attempt: 1, done: true, after: { test_id: "t0" }, proof } } } } } });
@@ -1053,7 +1052,7 @@ describe("behaviour handed back to the build and never built", IN_PARALLEL, () =
 describe("the task's stated done conditions", IN_PARALLEL, () => {
   const TASK = "Move the suite to node\n\n**Acceptance criteria:**\n- No `.py` file remains in the repo.\n- The docs read well.";
 
-  test("an unmet one sends the run back to the safety net once, naming the condition and the files left, then refuses", () => {
+  test("an unmet one sends the run back to the safety net until that stalls, naming the condition and the files left, then is a doubt at publish", () => {
     const repo = makeRepo({ tracked: { "left.py": "x = 1\n" }, ledger: { ...FINISHED, task: TASK } });
 
     assertRefused(taskEnd(repo), /"No `\.py` file remains in the repo\." \(1 file still matches: left\.py\).*sent back to the safety-net review/s);
@@ -1061,14 +1060,34 @@ describe("the task's stated done conditions", IN_PARALLEL, () => {
     assert.deepEqual(repo.ledger().sentBack.map(({ from, to }) => [from, to]), [["task end: done conditions", NET]]);
     assert.notEqual(repo.ledger().stages.find(({ name }) => name === NET).status, "done", "the safety net runs again");
 
-    // The safety net ran again and left the file: the run stops, sending back no more, so the unit is set aside with the
-    // condition named, never a bare refusal the session stops on.
-    const sentBack = repo.ledger();
-    writeLedger(repo.ledgerPath, { ...sentBack, stage: FINISHED.stage, gates: { ...sentBack.gates, ...FINISHED.gates }, stages: sentBack.stages.map((stage) => ({ ...stage, status: "done" })) });
-    assertRefused(taskEnd(repo), /the run stopped.*left\.py.*its box stays unticked/s);
-    assert.equal(repo.ledger().sentBack.length, 1);
-    assert.equal(repo.ledger().stop.code, "blocked");
-    assert.match(repo.ledger().stop.failing[0], /No `\.py` file remains in the repo\..*left\.py/);
+    // The safety net ran again and left the file, each time: once the send-backs stall, the task ends with the condition a
+    // doubt G:publish lists, never a stop.
+    const finishAgain = () => {
+      const now = repo.ledger();
+      writeLedger(repo.ledgerPath, { ...now, stage: FINISHED.stage, gates: { ...now.gates, ...FINISHED.gates }, stages: now.stages.map((stage) => ({ ...stage, status: "done" })) });
+    };
+    for (let n = 2; n < STALL_AFTER; n += 1) {
+      finishAgain();
+      assertRefused(taskEnd(repo), /sent back to the safety-net review/);
+    }
+    finishAgain();
+    const unit = withUnit(repo);
+    assert.equal(ok(repo).ok, true);
+    assert.ok(unit().questions.some(({ gate, ambiguity }) => gate === "G:publish" && /No `\.py` file remains in the repo\..*left\.py/.test(ambiguity)));
+  });
+
+  // Only the human says a task meant to remove tests: a smaller suite ends the task as a doubt G:publish lists, never a red.
+  test("a full suite that runs fewer tests lets the task end, with the shrink a doubt at publish", () => {
+    const shrank = [{ kind: "count", before: 12, after: 10, text: "the suite runs 2 fewer tests: 12 before the task, 10 now (fake 12 → 10)" }];
+    const seeded = makeRepo();
+    const full = { ...seeded.ledger().tests.full, shrank };
+    writeLedger(seeded.ledgerPath, { ...seeded.ledger(), task: "Tidy the reader. Remove the stale tests.", tests: { ...seeded.ledger().tests, full } });
+    const unit = withUnit(seeded);
+
+    const printed = ok(seeded);
+
+    assert.match(printed.suiteShrank, /^the suite runs 2 fewer tests: /);
+    assert.ok(unit().questions.some(({ gate, ambiguity }) => gate === "G:publish" && /^the suite runs 2 fewer tests: .*Did the task mean to remove these tests\?$/.test(ambiguity)), JSON.stringify(unit().questions));
   });
 
   test("met ones let the task end, and the end lists every condition with its evidence", () => {

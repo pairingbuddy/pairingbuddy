@@ -13,14 +13,13 @@ export const meta = { name: 'code-refactor-scope', description: 'Internal stage,
 // pb-inline LENS_SCHEMA contracts/schemas/lens-result.schema.json
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
 
-const missing = missingArgument();
-if (missing !== null) return missing;
-
 const stage = 'code-refactor-scope';
+const unstarted = await pbStart(stage);
+if (unstarted !== null) return unstarted;
 
 const usableTests = (run) => {
   const tests = okDoc(run.result);
-  return tests?.ok === true && typeof tests.passed === 'boolean' ? tests : null;
+  return tests?.ok === true && typeof tests.standing === 'string' ? tests : null;
 };
 
 // One counter numbers every runner call in this stage, so no two calls share a key.
@@ -36,16 +35,17 @@ const stop = async (reason) => ({
 const lastRun = await runCommands(stage, ['test --full'], { round: nextRound() });
 const tests = usableTests(lastRun);
 
-if (tests === null) return stop(unusableReplyStop(lastRun?.result));
-if (tests.passed === false) return stop(STEP_STOPS.testsRed);
+if (tests === null) return stop(STEP_STOPS.stepFailed);
+// A red suite takes the one red-suite route every stage's end takes: pb's send-back, or tests-red when pb refuses it.
+if (tests.standing !== 'green') return { started: true, ...endOutcome(await suiteRedEnd(stage, { round: nextRound(), spawn: pbAgent })) };
 
 const role = 'scope-refactoring';
 
 phase(role);
 
-const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
+const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: pbArgs.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
-const paths = { test_config: '.pairingbuddy/test-config.json', human_guidance: '.pairingbuddy/human-guidance.json' };
+const paths = { test_config: homeOf('test-config.json'), human_guidance: homeOf('human-guidance.json') };
 
 const prompt = [
   'Scope the refactoring task below into code and test issues. The paths are your inputs.',
@@ -62,7 +62,7 @@ const result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label,
 
 // No budget, corpus or fix: this stage's row refutes nothing and fixes nothing.
 const lensResult = await lensAttack({
-  stage, attempt: args.attempt, ...wiredLensConfig(LENSES, stage), subject: result, schema: LENS_SCHEMA,
+  stage, attempt: pbArgs.attempt, ...wiredLensConfig(LENSES, stage), subject: result, schema: LENS_SCHEMA,
 });
 
 const end = await endStage(stage, ['stage finish'], { round: nextRound() });

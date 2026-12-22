@@ -47,11 +47,7 @@ You can stop after any TB and have something that works. This means:
 
 ### 4. Verification at the End
 
-Every TB ends with a verification task. This might be:
-- Automated e2e tests
-- Integration tests
-- Manual verification steps
-- A combination
+Every TB ends with an automated verification task: e2e tests, integration tests, browser checks (Playwright), a scripted run of its entry point, or a combination. What truly needs a person waits for the plan's one final `[HUMAN]` task.
 
 The verification task is a first-class task in the plan, not an afterthought.
 
@@ -117,10 +113,6 @@ If the feature involves both reading and writing data, start with read. Reading 
 ### Core Before Extensions
 
 Build the core feature before adding extensions, plugins, or configurability. Extensions are separate TBs.
-
-### Manual Before Automated
-
-If something can be done manually first (e.g., data migration, configuration), do it manually in TB1. Automating it is a separate TB.
 
 ## Anti-Patterns
 
@@ -191,7 +183,7 @@ When a TB depends on a technical unknown, insert a spike task before the impleme
 3. **Spike completes:** Answer informs the implementation approach
 4. **Continue with implementation:** Now you know how to proceed
 
-Spikes are time-boxed. If the spike doesn't resolve the unknown, escalate to the human for a decision.
+Spikes are time-boxed. If the spike doesn't resolve the unknown, the implementation takes the safest option it found and pb re-plans from there.
 
 ## Relationship to TDD
 
@@ -201,4 +193,4 @@ Tracer bullets and TDD are complementary:
 - **Task level:** Each task within a TB follows RED-GREEN-REFACTOR
 - **Verification task:** May include e2e tests that exercise the full TB path
 
-The TB verification task is itself a first-class task that goes through the TDD workflow. It may produce integration tests, e2e tests, or define manual verification steps — determined at execution time based on what makes sense for the specific TB.
+The TB verification task is itself a first-class task that goes through the TDD workflow. It produces automated checks (integration tests, e2e tests, browser checks, scripted runs), chosen at execution time for the specific TB.

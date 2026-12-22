@@ -5,6 +5,7 @@
 // test list as written (the old names) and reported four gaps, and the placeholders check then wanted the old name for an
 // existing row while the coverage check wanted the new one. Now one resolver reads a test before the task and now, the
 // agents read the list as pb resolves it, a label is refused where the scenarios are made, and the stale stop clears.
+import { startArgs } from "./start-args.mjs";
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,6 +15,7 @@ import { join } from "node:path";
 
 import { CLI, git, gitEnv, makeRepo, removeTempDirs } from "./real-cli-repo.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
+import { failingBlock } from "../../shared-node/handoffs.mjs";
 
 after(removeTempDirs);
 
@@ -100,49 +102,17 @@ test("real CLI: the agents read the test list as pb resolves it, every declared 
   assert.deepEqual(view.tests.map(({ test_id: id, test_function: name }) => [id, name]), [["flip", "subagent is denied"], ["old-path", "no run state denies a direct call"]]);
 });
 
-test("real CLI: an older test that is no test, still to build, is refused with why: the name is only a table row's label", () => {
+// An existing row that names no older test is pb's bookkeeping, never a refusal: RED's "ran no test" check catches a
+// wrong name when the test is built.
+test("real CLI: an older test that is no test, still to build, is taken: the name is only a table row's label", () => {
   const repo = liveState();
   updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, tests: { ...ledger.tests, perTest: { flip: ledger.tests.perTest.flip } } }));
   repo.artifact(listKey(2), { commit_subject: "list", files_changed: [], tests: [RAW_ROWS[0], rowOf("old-path", "a direct call", { existing: true })] });
   updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, tests: { ...ledger.tests, renamed: { flip: RENAMED.flip } } }));
 
-  const refused = pbCall(repo, "checkpoint", "--step", "placeholders", "--from", listKey(2));
+  const taken = pbCall(repo, "checkpoint", "--step", "placeholders", "--from", listKey(2));
 
-  assert.equal(refused.ok, false);
-  assert.match(refused.out, /test old-path says existing, but tests\/b\.mjs holds a direct call only as other text \(a table row's label/);
-});
-
-test("real CLI: the run the old check stopped as blocked goes on at the next pb status --action, with no human step", () => {
-  const repo = liveState();
-  repo.artifact(listKey(2), { commit_subject: "list", files_changed: [], tests: RAW_ROWS, ambiguity: "the existing rows need the old name and the coverage the new one" });
-  const stop = { reason: "blocked: build test by test: the test list is blocked", seq: 9, code: "blocked", why: "build test by test: the test list is blocked", detail: "x", options: ["x"] };
-  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, stop }));
-  writeFileSync(join(repo.dir, ...TASK_DIR, "last-refusal.json"), JSON.stringify({ stage: "code-tdd", attempt: 1, step: "placeholders", item: null, key: listKey(2), count: 2, text: "test flip says existing, but ..." }));
-
-  assert.equal(pbCall(repo, "status", "--action").ok, true);
-
-  const ledger = repo.ledger();
-  assert.equal(ledger.stop, null, "the stale stop is cleared");
-  assert.equal(ledger.stages.find(({ name }) => name === "code-tdd")?.status, "failed", "the build runs again from its next attempt, keeping every test done");
-  assert.match(ledger.advice.at(-1).text, /the test list pb stopped on as blocked is one pb's checks now take/);
-  assert.equal(existsSync(join(repo.dir, ...TASK_DIR, "last-refusal.json")), false);
-});
-
-test("real CLI: a parked unit the old check stopped as blocked is free to be taken up again at the next pb status --action", () => {
-  const repo = liveState();
-  repo.artifact(listKey(2), { commit_subject: "list", files_changed: [], tests: RAW_ROWS });
-  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, stop: { reason: "blocked: x", seq: 9, code: "blocked", why: "x", detail: "x", options: ["x"] } }));
-  writeFileSync(join(repo.dir, ...TASK_DIR, "last-refusal.json"), JSON.stringify({ stage: "code-tdd", attempt: 1, step: "placeholders", item: null, key: listKey(2), count: 2, text: "x" }));
-  const parked = join(repo.dir, ".pairingbuddy", "parked", "001-agent-deny");
-  mkdirSync(join(parked, ".pairingbuddy", "run"), { recursive: true });
-  renameSync(join(repo.dir, ...TASK_DIR), join(parked, ".pairingbuddy", "run", "task"));
-  writeFileSync(join(parked, "parked.json"), JSON.stringify({ unit: "T12c2 Agent deny", kind: "decision", why: "its run stopped: x", id: "001-agent-deny" }));
-
-  pbCall(repo, "status", "--action");
-
-  const ledger = JSON.parse(readFileSync(join(parked, ".pairingbuddy", "run", "task", "ledger.json"), "utf8"));
-  assert.equal(ledger.stop, null);
-  assert.equal(ledger.stages.find(({ name }) => name === "code-tdd")?.status, "failed");
+  assert.equal(taken.ok, true, String(taken.out));
 });
 
 test("real CLI: a blocked test list pb still refuses keeps its stop", () => {
@@ -168,23 +138,44 @@ function scenariosStage(existingTest) {
   return repo;
 }
 
-test("real CLI: pb snapshot in the scenarios stage says which existing_test names no test, and stage finish refuses it", () => {
+test("real CLI: an existing_test that names no test is no stop where the scenarios are made", () => {
   const repo = scenariosStage("a direct call");
 
   const snap = pbCall(repo, "snapshot");
   const finish = pbCall(repo, "stage", "finish");
 
   assert.equal(snap.ok, true, String(snap.out));
-  assert.match(snap.out.olderTests, /test case old-path: tests\/b\.mjs holds a direct call only as other text \(a table row's label/);
-  assert.equal(finish.ok, false);
-  assert.match(String(finish.out), /older tests that are no tests/);
+  assert.equal(snap.out.olderTests, undefined);
+  assert.doesNotMatch(String(finish.out), /older tests/);
 });
 
-test("real CLI: an existing_test that names a test is no problem where the scenarios are made", () => {
+// Live, T11w Mend 9 (2026-12-21): a run sent back before #269 carried its failing list in its task, frozen, with a
+// describe block and bare duplicates beside the real test. pb works the list out each time it reads it: each real
+// failing test once, and none its own existing_test check would refuse, which waits as a doubt for the human at publish.
+test("real CLI: a task sent back with an old-format failing list resumes under the current rule", () => {
   const repo = scenariosStage("subagent is allowed");
+  const old = ["tests/b.mjs::subagent is allowed", "tests/b.mjs::a direct call", "subagent is allowed", "a direct call"];
+  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, task: `${ledger.task}\n\n${failingBlock(old)}` }));
 
   const snap = pbCall(repo, "snapshot");
+  const finish = pbCall(repo, "stage", "finish");
 
   assert.equal(snap.ok, true, String(snap.out));
+  assert.deepEqual(snap.out.failing, ["tests/b.mjs::subagent is allowed"]);
   assert.equal(snap.out.olderTests, undefined);
+  assert.doesNotMatch(String(finish.out), /do not cover|no tests/);
+  assert.match(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"), /tests\/b\.mjs::a direct call/);
+});
+
+// Live, T11w Mend 9 on #271 (2026-12-21): the stage's agents still read the old list in the task beside pb's fresh one.
+// The start pb gives hands the task without its frozen list, and the fresh list apart.
+test("real CLI: the scenarios stage is started with one failing list, the one pb works out now", () => {
+  const repo = scenariosStage("subagent is allowed");
+  const old = ["tests/b.mjs::subagent is allowed", "tests/b.mjs::a direct call", "subagent is allowed", "a direct call"];
+  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, task: `${ledger.task}\n\n${failingBlock(old)}`, stage: { ...ledger.stage, status: "active", runId: null, startedAt: "2026-01-01T00:00:00.000Z" } }));
+
+  const args = startArgs(repo.dir ?? repo, "code-scenarios");
+
+  assert.doesNotMatch(args.task.description, /Failing tests|a direct call/);
+  assert.deepEqual(args.failing, ["tests/b.mjs::subagent is allowed"]);
 });

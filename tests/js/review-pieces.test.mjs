@@ -14,7 +14,7 @@ import { readsPieces } from "../../shared-node/lens-merge.mjs";
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const MODULES = ["keys", "labels", "lens-merge", "shell-word", "spent-line", "glob-match", "light-review"].map((name) => `// pb-inline-module shared-node/${name}.mjs`);
-const wrapper = (name, call) => [`export const meta = { name: '${name}', description: 'test wrapper' };`, ...MODULES, "", `return await ${call}(args);`, ""].join("\n");
+const wrapper = (name, call) => [`export const meta = { name: '${name}', description: 'test wrapper' };`, ...MODULES, "", "pbArgs = args;", `return await ${call}(args);`, ""].join("\n");
 
 let root;
 const built = {};

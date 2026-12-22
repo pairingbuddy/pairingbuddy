@@ -67,6 +67,13 @@ export function planHomeOf(root, ref) {
 // The plan file at ref, as planHomeOf finds it.
 export const planFileOf = (root, ref) => resolve(planHomeOf(root, ref), ref);
 
+// A persistent .pairingbuddy file by the same rule: a linked worktree with no copy of its own reads and writes the main's.
+export const HOME_FILES = ["test-config.json", "git-config.json", "doc-config.json", "human-guidance.json"];
+export const configFileOf = (root, name) => planFileOf(root, `.pairingbuddy/${name}`);
+
+// The persistent files whose home is not the checkout's own, by name: what a stage's agents are handed (args.homes).
+export const homesOf = (root) => Object.fromEntries(HOME_FILES.map((name) => [name, configFileOf(root, name)]).filter(([name, path]) => path !== resolve(root, ".pairingbuddy", name)));
+
 // The folder the store is in: the main checkout's, else the checkout's own.
 const storeOf = (root) => join(mainCheckoutOf(root) ?? root, PLANS_DIR);
 

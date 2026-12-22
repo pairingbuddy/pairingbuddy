@@ -358,23 +358,11 @@ export const isRetype = (type) => RETYPES.includes(type);
 const isSaid = (text) => typeof text === "string" && text.trim() !== "";
 
 // A refused edit leaves the tree as it was and the agent's return may not say so. Only an empty list that says why is a
-// no-change anyone can trust: no_change_reason for nothing left to change (an earlier fix already resolved it), which no
-// human is asked about, or an ambiguity for a doubt (an edit that failed, a fix it could not make), which pb gate eval asks about.
-// A listed file that did not change is left out of the commit, as for any step: only what changed proves a change.
-function assertChangeProven(step, { ambiguity, no_change_reason: noChangeReason, retype }, paths, nothingToMend = false) {
-  if (paths.length > 0) return;
-  // A conflict Mend with nothing left to resolve on the branch (no marker, no unmerged path) has no change to make: its
-  // config step finishes with no commit, never a failed try, and the task end's full suite judges it (live, 2026-12-17:
-  // unit 008's config step "changed nothing" on attempt after attempt, each counted a failure). Other steps already take a
-  // no-change that says why.
-  if (step === "config" && nothingToMend) return;
-  // A config step that found the task is no config change names its real type; pb stage finish re-types the task.
-  if (step === "config" && isRetype(retype)) return;
-  // A config change exists to change something, so a config step that changed nothing and asks a question stops with
-  // it: carrying on would tick the task with nothing built, and under auto mode the question would wait until the pull
-  // request. One that asks nothing is refused like any silent no-change, so the next try makes the change.
-  if (step === "config" && isSaid(ambiguity)) throw new CheckpointStopped(`the config change changed nothing: ${ambiguity.trim()}. pb stage fail clears this`);
-  if (step !== "config" && (isSaid(ambiguity) || isSaid(noChangeReason))) return;
+// no-change anyone can trust, for every step alike: no_change_reason for nothing left to change, an ambiguity for a doubt
+// (which the gate weighs like any other), or a config step's retype naming the task's real type. A silent no-change is
+// refused, so the next try makes the change. A listed file that did not change is left out of the commit.
+function assertChangeProven(step, { ambiguity, no_change_reason: noChangeReason, retype }, paths) {
+  if (paths.length > 0 || isSaid(ambiguity) || isSaid(noChangeReason) || (step === "config" && isRetype(retype))) return;
   throw new CheckpointRefused(`step ${step} changed nothing and its return gives no no_change_reason or ambiguity to say why, so nothing was committed. Make the change, or say in no_change_reason why nothing is left to change, or in ambiguity what blocks it`);
 }
 
@@ -443,15 +431,14 @@ function renamedFrom(root, paths, whole) {
 
 // What to commit, or null for no change. Every check that needs no test run is here, so a refusal costs none.
 // alreadyCommitted: this key has a commit, so a repeat of the step has nothing left to change.
-// nothingToMend: the task is a conflict Mend with nothing left to resolve (unit-end.mjs nothingToMendIn).
-export function planCommit(root, artifactsDir, step, key, { alreadyCommitted = false, taskType = null, scope = null, nothingToMend = false } = {}) {
+export function planCommit(root, artifactsDir, step, key, { alreadyCommitted = false, taskType = null, scope = null } = {}) {
   const artifact = readArtifact(artifactsDir, step, key);
   const listed = [...new Set(artifact.files_changed.map((path) => checkedPath(root, path)))];
   const paths = listed.length === 0 ? [] : [...new Set(statusEntries(root, listed).map(({ path }) => path))];
   const swept = paths.find((path) => !listed.includes(path));
   if (swept !== undefined) throw new CheckpointRefused(`${swept} is not listed: a listed path matched it, so that path is a directory that is gone. List its files.`);
   SCOPE_CHECKS[step]?.(root, paths, scope);
-  if (STEPS[step].provesChange && !alreadyCommitted) assertChangeProven(step, artifact, paths, nothingToMend);
+  if (STEPS[step].provesChange && !alreadyCommitted) assertChangeProven(step, artifact, paths);
   if (paths.length === 0) return null;
   const message = commitMessage(step, artifact.commit_subject, taskType, paths, issueKeyLeads(root));
   const whole = statusEntries(root);

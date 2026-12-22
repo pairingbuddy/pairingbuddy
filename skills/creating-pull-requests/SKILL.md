@@ -37,7 +37,8 @@ Sections, in this order:
 3. **Changes**: required. The behaviour that changed, read from the diff, as a short list. Not a list of files.
 4. **Verification**: required. How it was checked and the result, in a sentence or two. Take it from the task records' `reportSummary` and `gateSources`.
 5. **Findings**: optional. Something a later reader should know. Take it from the task records' `lessons` and `blocking`.
-6. **Costs**: optional. What the change costs or gives up: complexity, performance, follow-up work.
+6. **How to test locally**: optional. When the task lists checks pb did not run (they need a person, a paid service or an external account), the exact steps and commands to test each locally, so a reviewer can run them while the pull request is open. Put commands in a code block.
+7. **Costs**: optional. What the change costs or gives up: complexity, performance, follow-up work.
 
 Leave out an optional section with nothing true to put in it. If a task record has no value for a required section, say only what the diff shows. A missing value is left out, never invented.
 

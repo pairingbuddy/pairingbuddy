@@ -28,8 +28,8 @@ export function renderTaskPage({ ledger, spawns = [], tree, rows, tests = [], pl
   const { total, done, covered } = model.counts;
   const goal = goalOf(ledger?.task) || "The current task";
   const back = planHref ? `<p class="back"><a href="${escape(planHref)}">← the whole plan</a>${planTask ? ` · ${escape(planTask)}` : ""}</p>\n` : "";
-  // One count, said once: the bar fills done and already passed out of the total, and its label is the pane's sentence.
-  const counts = total > 0 ? `${progressBar(done + covered, total, "tests", countSentence({ total, done, covered, settled: !building }))}\n` : "";
+  // One count, said once: the bar fills the passing tests out of the total, and its label is the pane's sentence.
+  const counts = total > 0 ? `${progressBar(done + covered, total, "tests", countSentence({ ...model.counts, settled: !building }))}\n` : "";
   const body = model.groups.length > 0 ? testGroupsHtml(model, { settled: !building }) : `<p class="muted">No scenarios yet: the run lists them in its step “${escape(plainName("code-scenarios"))}”.</p>`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Task</title>

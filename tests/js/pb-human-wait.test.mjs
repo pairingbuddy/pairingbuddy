@@ -30,9 +30,10 @@ test("a-refusal-that-hands-the-human-a-line-is-kept-with-that-line", () => {
   const wait = JSON.parse(readFileSync(waitPath(repo), "utf8"));
   assert.equal(wait.verb, "plan next");
   assert.equal(wait.message, refused.stderr.trim().replace(/^pb: /, ""));
-  assert.equal(wait.lines.length, 2, JSON.stringify(wait.lines));
+  assert.equal(wait.lines.length, 3, JSON.stringify(wait.lines));
   assert.match(wait.lines[0], /^!.* human task done 'Wire it' --plan docs\/plan\.md$/);
-  assert.match(wait.lines[1], /^!.* human accept --legacy Release --plan docs\/plan\.md$/);
+  assert.match(wait.lines[1], /^!.* human task done '\[HUMAN\] Sign the release' --plan docs\/plan\.md$/);
+  assert.match(wait.lines[2], /^!.* human accept --legacy Release --plan docs\/plan\.md$/);
   assert.ok(Number.isFinite(Date.parse(wait.at)));
   assert.equal(existsSync(waitPath(repo)), true);
 });
@@ -41,9 +42,9 @@ test("the-humans-next-verb-clears-the-wait", () => {
   const repo = handTickedRepo();
   pb(repo, "plan", "next", "docs/plan.md");
   assert.equal(existsSync(waitPath(repo)), true, "the refusal was kept");
-  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "config-proposals.json"), JSON.stringify({ proposals: [{ n: 1, file: "git-config.json", key: "pr.title_template", old: null, new: "x", reason: "r", status: "pending" }] }));
+  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "config-proposals.json"), JSON.stringify({ proposals: [{ n: 1, file: "git-config.json", key: "pr.title_template", old: null, new: "x", reason: "r", status: "applied", by: "pb" }] }));
 
-  const human = pb(repo, "human", "config", "refuse", "1");
+  const human = pb(repo, "human", "config", "keep", "1");
 
   assert.equal(human.code, 0, human.stderr);
   assert.equal(existsSync(waitPath(repo)), false);

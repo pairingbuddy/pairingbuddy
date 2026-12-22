@@ -1,15 +1,19 @@
 // pb config propose: during a run the session cannot edit test-config.json or git-config.json. It proposes the change
-// instead; pb checks it and keeps it pending, and only the human's typed pb human config apply writes it.
+// instead, and pb decides it: checks it, applies it at once and lists it for the human's end review, who can reverse it.
+import { isKnownConfig } from "../../shared-node/config-known.mjs";
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { updateLedger } from "../../shared-node/ledger.mjs";
-import { readTestConfig } from "../../shared-node/test-run.mjs";
+import { loadGitConfig } from "../../shared-node/gitconf.mjs";
+import { readTestConfig, validatedConfigHash } from "../../shared-node/test-run.mjs";
 
 import { makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { spawnSync } from "./pb-in-process.mjs";
@@ -20,19 +24,19 @@ const gitConfigPath = (repo) => join(repo.dir, ".pairingbuddy", "git-config.json
 const gitConfigText = (repo) => readFileSync(gitConfigPath(repo), "utf8");
 const hashOf = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
 
-test("records a pending change with its old and new value, and writes nothing", () => {
+test("pb applies the change at once and records it with its old and new value, as decided by pb", () => {
   const repo = makeRepo({ configGlobs: [] });
-  const before = gitConfigText(repo);
 
   const { code, stdout, stderr } = pb(repo, "config", "propose", "git-config.json", "pr.title_template", "KEY-1 {summary}", "--reason", "the team puts the ticket key first");
 
   assert.equal(code, 0, stderr);
-  const { proposal, apply, refuse } = JSON.parse(stdout);
-  const { at, ...rest } = proposal;
-  assert.deepEqual(rest, { n: 1, file: "git-config.json", key: "pr.title_template", old: "{type}: {summary}", new: "KEY-1 {summary}", reason: "the team puts the ticket key first", status: "pending", lines: { apply, refuse } });
-  assert.ok(Number.isFinite(Date.parse(at)), `when it was proposed: ${at}`);
-  assert.deepEqual(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "config-proposals.json"), "utf8")).proposals[0], proposal);
-  assert.equal(gitConfigText(repo), before);
+  const { proposal } = JSON.parse(stdout);
+  const { at, lines, ...rest } = proposal;
+  assert.deepEqual(rest, { kind: "proposal", n: 1, file: "git-config.json", key: "pr.title_template", old: "{type}: {summary}", new: "KEY-1 {summary}", reason: "the team puts the ticket key first", status: "applied", by: "pb" });
+  assert.match(lines.reverse, /^!.* human config reverse 1$/, "the raw line stays on the record, for the report");
+  assert.ok(Number.isFinite(Date.parse(at)), `when it was applied: ${at}`);
+  assert.deepEqual(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "proposals.json"), "utf8")).proposals, [proposal], "it is kept in the project's store, whatever run or unit is open");
+  assert.equal(JSON.parse(gitConfigText(repo)).pr.title_template, "KEY-1 {summary}");
 });
 
 test("refuses a value the file would not accept, and records nothing", () => {
@@ -42,82 +46,90 @@ test("refuses a value the file would not accept, and records nothing", () => {
 
   assert.equal(code, 1);
   assert.match(stderr, /pr\.stack_depth" must be a non-negative integer/);
-  assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "config-proposals.json")), false);
+  assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "proposals.json")), false);
 });
 
-test("the human's apply writes the change and pins the new file in the unit and the run, so nothing reads it as changed", () => {
+test("pb's change is recorded as known, so neither the unit nor the run reads it as changed", () => {
   const repo = makeRepo({ configGlobs: [] });
   const oldHash = hashOf(gitConfigPath(repo));
   writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "TB1", plan: "docs/plan.md", gitConfigHash: oldHash, tasks: [], commits: [] }));
   updateLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), (ledger) => ({ ...ledger, gitConfigHash: oldHash }));
-  pb(repo, "config", "propose", "git-config.json", "pr.title_template", "KEY-1 {summary}", "--reason", "the team puts the ticket key first");
 
-  const { code, stdout, stderr } = pb(repo, "human", "config", "apply", "1");
+  const { code, stdout, stderr } = pb(repo, "config", "propose", "git-config.json", "pr.title_template", "KEY-1 {summary}", "--reason", "the team puts the ticket key first");
 
   assert.equal(code, 0, stderr);
-  assert.equal(JSON.parse(gitConfigText(repo)).pr.title_template, "KEY-1 {summary}");
+  const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
   const newHash = hashOf(gitConfigPath(repo));
-  assert.equal(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8")).gitConfigHash, newHash);
-  assert.equal(repo.ledger().gitConfigHash, newHash);
-  assert.equal(JSON.parse(stdout).proposal.status, "applied");
+  assert.equal(isKnownConfig(repo.dir, "git-config.json", unit.gitConfigHash, newHash), true, "the unit's pin reaches the file by the recorded change");
+  assert.equal(isKnownConfig(repo.dir, "git-config.json", repo.ledger().gitConfigHash, newHash), true, "and so does the run's");
+  assert.equal(JSON.parse(stdout).proposal.unit, "TB1", "it names the unit it was made in, so that unit's end review lists it");
 });
 
-test("the human's refuse leaves the file as it was and closes the proposal", () => {
+test("the human's reverse at the end review puts the old value back, also known to the run", () => {
   const repo = makeRepo({ configGlobs: [] });
-  const before = gitConfigText(repo);
+  const pinned = hashOf(gitConfigPath(repo));
   pb(repo, "config", "propose", "git-config.json", "pr.title_template", "KEY-1 {summary}", "--reason", "the team puts the ticket key first");
 
-  const { code, stdout, stderr } = pb(repo, "human", "config", "refuse", "1");
+  const { code, stdout, stderr } = pb(repo, "human", "config", "reverse", "1");
 
   assert.equal(code, 0, stderr);
-  assert.equal(gitConfigText(repo), before);
-  assert.equal(JSON.parse(stdout).proposal.status, "refused");
-  assert.equal(pb(repo, "human", "config", "apply", "1").code, 1);
+  assert.equal(loadGitConfig(repo.dir).pr.title_template, "{type}: {summary}", "the value in force before it");
+  assert.equal(JSON.parse(stdout).proposal.status, "reversed");
+  assert.equal(isKnownConfig(repo.dir, "git-config.json", pinned, hashOf(gitConfigPath(repo))), true);
+  assert.equal(pb(repo, "human", "config", "reverse", "1").code, 1, "a change is reversed once");
 });
 
-test("an applied test-config change is accepted by the run, as the human's own edit would be", () => {
+test("a reversed change to a key the file did not have removes the key", () => {
   const repo = makeRepo();
-  pb(repo, "config", "propose", "test-config.json", "runners.fake.run_args", '["--quiet"]', "--reason", "less noise");
+  const path = join(repo.dir, ".pairingbuddy", "test-config.json");
+  pb(repo, "config", "propose", "test-config.json", "runners.fake.timeout_seconds", "600", "--reason", "the suite needs longer");
 
-  const { code, stderr } = pb(repo, "human", "config", "apply", "1");
+  assert.equal(pb(repo, "human", "config", "reverse", "1").code, 0);
+
+  assert.equal(JSON.parse(readFileSync(path, "utf8")).runners.fake.timeout_seconds, undefined);
+});
+
+test("a test-config change pb applied is accepted by the run, as the human's own edit would be", () => {
+  const repo = makeRepo();
+
+  const { code, stderr } = pb(repo, "config", "propose", "test-config.json", "runners.fake.run_args", '["--quiet"]', "--reason", "less noise");
 
   assert.equal(code, 0, stderr);
   const path = join(repo.dir, ".pairingbuddy", "test-config.json");
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")).runners.fake.run_args, ["--quiet"]);
-  assert.equal(repo.ledger().configHash, hashOf(path));
+  assert.equal(isKnownConfig(repo.dir, "test-config.json", repo.ledger().configHash, hashOf(path)), true);
 });
 
-test("an applied change is known to a run pinned at the old file, as a parked unit's run is", () => {
+test("a change pb applied is known to a run pinned at the old file, as a parked unit's run is", () => {
   const repo = makeRepo();
   const path = join(repo.dir, ".pairingbuddy", "test-config.json");
   const oldHash = hashOf(path);
   rmSync(join(repo.dir, ".pairingbuddy", "run", "task"), { recursive: true, force: true });
-  pb(repo, "config", "propose", "test-config.json", "runners.fake.timeout_seconds", "600", "--reason", "the suite needs longer");
 
-  const { code, stderr } = pb(repo, "human", "config", "apply", "1");
+  const { code, stderr } = pb(repo, "config", "propose", "test-config.json", "runners.fake.timeout_seconds", "600", "--reason", "the suite needs longer");
 
   assert.equal(code, 0, stderr);
   assert.equal(readTestConfig(repo.dir, oldHash).runners.fake.timeout_seconds, 600);
 });
 
-test("tells the session the one line the human types to apply the change, and the one to refuse it", () => {
-  const repo = makeRepo({ configGlobs: [] });
-
-  const { stdout } = pb(repo, "config", "propose", "git-config.json", "pr.title_template", "KEY-1 {summary}", "--reason", "the team puts the ticket key first");
-
-  const { apply, refuse } = JSON.parse(stdout);
-  assert.match(apply, /^!.* human config apply 1$/);
-  assert.match(refuse, /^!.* human config refuse 1$/);
-});
-
-test("tells the session to go on with the config as it stands, as only publishing waits for the answer", () => {
+test("tells the session to go on, with nothing for the human to do now: the end review lists the change", () => {
   const repo = makeRepo({ configGlobs: [] });
 
   const { stdout } = pb(repo, "config", "propose", "git-config.json", "pr.title_template", "KEY-1 {summary}", "--reason", "the team puts the ticket key first");
 
   const { next } = JSON.parse(stdout);
-  assert.match(next, /go on/);
-  assert.doesNotMatch(next, /wait for their answer/);
+  assert.match(next, /go on/i);
+  assert.match(next, /end review/);
+  assert.doesNotMatch(next, /\/pb-questions|wait|apply or refuse|tell them/i);
+});
+
+test("the old verbs that waited on the human are gone", () => {
+  const repo = makeRepo({ configGlobs: [] });
+  pb(repo, "config", "propose", "git-config.json", "pr.title_template", "KEY-1 {summary}", "--reason", "r");
+
+  assert.notEqual(pb(repo, "human", "config", "apply", "1").code, 0);
+  assert.notEqual(pb(repo, "human", "config", "refuse", "1").code, 0);
+  assert.equal(JSON.parse(gitConfigText(repo)).pr.title_template, "KEY-1 {summary}");
 });
 
 test("with no run or unit open the file is not pinned, so pb says to edit it directly", () => {
@@ -143,4 +155,42 @@ test("a structured value the Bash guard refuses inline arrives from the file the
   assert.deepEqual(JSON.parse(fromFile.stdout).proposal.new, generated);
   assert.equal(fromStdin.status, 0, fromStdin.stderr);
   assert.equal(JSON.parse(fromStdin.stdout).proposal.new, "{type}: {summary}?");
+});
+
+// Each persistent .pairingbuddy file has one home: a linked worktree with none of its own reads the main checkout's, and
+// pb's change writes that same file (shared-node/plan-store.mjs configFileOf). Live: a run in a linked worktree read
+// a config the worktree lacked, and would have fallen back to pb's default branch names.
+test("a linked worktree with no config of its own reads the main checkout's, and pb's change writes it there", () => {
+  const repo = makeRepo({ configGlobs: [] });
+  writeFileSync(gitConfigPath(repo), JSON.stringify({ config_globs: [], branch_template: "feat/{slug}" }));
+  const worktree = join(mkdtempSync(join(tmpdir(), "pb-wt-")), "wt");
+  execFileSync("git", ["worktree", "add", "-q", "-b", "wt", worktree], { cwd: repo.dir, stdio: "ignore" });
+  mkdirSync(join(worktree, ".pairingbuddy", "run"), { recursive: true });
+  const linked = { dir: worktree };
+
+  assert.equal(loadGitConfig(worktree).branch_template, "feat/{slug}");
+  assert.equal(validatedConfigHash(worktree), hashOf(join(repo.dir, ".pairingbuddy", "test-config.json")));
+  const { code, stderr } = pb(linked, "config", "propose", "git-config.json", "pr.title_template", "KEY-1 {summary}", "--reason", "ticket key first");
+
+  assert.equal(code, 0, stderr);
+  assert.equal(JSON.parse(gitConfigText(repo)).pr.title_template, "KEY-1 {summary}");
+  assert.deepEqual(readdirSync(join(worktree, ".pairingbuddy")), ["run"], "the worktree keeps no copy of its own");
+});
+
+// A proposal is a fact about the project, not about a run (live: a runner proposal was 1, then 3 after a task ended, so an
+// apply given earlier named another change). Its number outlives the run and is never given to another change.
+test("changes outlive the run: their numbers stand, a new one gets a new number, and reversing one reverses that one", () => {
+  const repo = makeRepo({ configGlobs: [] });
+  const propose = (key, value) => JSON.parse(pb(repo, "config", "propose", "git-config.json", key, value, "--reason", "r").stdout).proposal.n;
+  const [a, b] = [propose("pr.title_template", "A {summary}"), propose("branch_template", "b/{slug}")];
+  assert.equal(pb(repo, "human", "abandon").code, 0);
+  mkdirSync(join(repo.dir, ".pairingbuddy", "run", "task"), { recursive: true });
+
+  const c = propose("pr.body_template", "C");
+
+  assert.deepEqual(JSON.parse(pb(repo, "human", "config", "show").stdout).changes.map(({ n }) => n), [a, b, c]);
+  assert.equal(new Set([a, b, c]).size, 3, "C takes a number no other change had");
+  assert.equal(pb(repo, "human", "config", "reverse", String(a)).code, 0);
+  assert.equal(JSON.parse(gitConfigText(repo)).pr.title_template, "{type}: {summary}");
+  assert.equal(JSON.parse(gitConfigText(repo)).branch_template, "b/{slug}", "B stays applied");
 });

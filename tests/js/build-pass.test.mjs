@@ -21,21 +21,24 @@ test("a cycle is closed by RED and GREEN both done, or by a covered pass", () =>
 
 test("a send-back with every test finished carries the test list over, so no placeholders step runs", () => {
   const rows = [row("t1"), row("t2"), row("t3")];
-  assert.deepEqual(carriedTests({ rows, perTest: { t1: finished, t2: { covered: done }, t3: finished } }), ["t1", "t2", "t3"]);
+  assert.deepEqual(carriedTests({ rows }), ["t1", "t2", "t3"]);
 });
 
-test("a test list with a test not finished is not carried over: the placeholders step writes it", () => {
+// A restart on the same branch (live, 3.5-hour task: 7 restarts, 15 built tests walked RED to GREEN again) keeps the
+// list pb accepted: its built tests stand on their records and the recheck, and only the rest are built.
+test("a test list with a test not finished is carried over too: only that test is built", () => {
   const rows = [row("t1"), row("t2")];
-  assert.equal(carriedTests({ rows, perTest: { t1: finished, t2: { red: done } } }), null);
+  assert.deepEqual(carriedTests({ rows }), ["t1", "t2"]);
 });
 
-test("a test the human cut neither blocks the carry nor is carried", () => {
+test("a test the human cut is not carried", () => {
   const rows = [row("t1"), row("t2")];
-  assert.deepEqual(carriedTests({ rows, perTest: { t1: finished }, cut: ["t2"] }), ["t1"]);
+  assert.deepEqual(carriedTests({ rows, cut: ["t2"] }), ["t1"]);
 });
 
 test("an empty test list is not carried", () => {
-  assert.equal(carriedTests({ rows: [], perTest: {} }), null);
+  assert.equal(carriedTests({ rows: [] }), null);
+  assert.equal(carriedTests({ rows: [row("t1")], cut: ["t1"] }), null);
 });
 
 const FINISHED_FILE = 'test("does t1", () => {\n  assert.equal(add(1, 2), 3);\n});\n\ntest("does t2", () => {\n  assert.equal(add(2, 2), 4);\n});\n';

@@ -101,12 +101,11 @@ describe("the follow-up's review opens no rework", () => {
 
     assert.equal(pbJson(passed.stdout).result, "auto-pass", `${passed.stdout} ${passed.stderr}`);
     const unit = repo.unit();
-    assert.deepEqual(unit.questions ?? [], [], "no question that a rework could settle");
+    assert.deepEqual(unit.questions, [
+      { kind: "note", gate: TASK_END, task: FOLLOW_UP, note: "the warning names the wrong file (hooks/plan-record.mjs:40)" },
+      { kind: "note", gate: TASK_END, task: FOLLOW_UP, note: "branch -D force-deletes on a missing sha (cli/pb.mjs:3066)" },
+    ], "notes in the human's queue, and no question that a rework could settle");
     assert.equal(unit.autoReworked, undefined, "pb sends nothing to rework on its own");
-    assert.deepEqual(unit.openNotes, [
-      { gate: TASK_END, task: FOLLOW_UP, note: "the warning names the wrong file (hooks/plan-record.mjs:40)" },
-      { gate: TASK_END, task: FOLLOW_UP, note: "branch -D force-deletes on a missing sha (cli/pb.mjs:3066)" },
-    ]);
     assert.equal(repo.ledger().gates[TASK_END].noted, 2);
     const schema = JSON.parse(readFileSync(join(ROOT, "contracts", "schemas", "unit.schema.json"), "utf8"));
     assert.deepEqual(violations(schema, unit), [], "the record validates against the unit schema");
@@ -117,8 +116,7 @@ describe("the follow-up's review opens no rework", () => {
     reviewed(join(repo.taskDir, "artifacts"), { code: [RISK] });
 
     assert.equal(pbJson(runPb(repo, ["gate", "eval"]).stdout).result, "auto-pass");
-    assert.equal(repo.unit().questions.length, 1);
-    assert.equal(repo.unit().openNotes, undefined);
+    assert.deepEqual(repo.unit().questions.map(({ kind }) => kind), [undefined], "one question, and no note");
   });
 
   test("pb task end then keeps the follow-up's place in the row, and nothing carries its findings back as a question", () => {
@@ -135,7 +133,7 @@ describe("the follow-up's review opens no rework", () => {
     assert.equal(unit.tasks.at(-1).fromReview, true);
     assert.match(unit.tasks.at(-1).endedAt, /^\d{4}-\d\d-\d\dT/);
     assert.equal(unit.openedFromReview, undefined, "the run's mark moved onto its task record");
-    assert.deepEqual(unit.questions ?? [], []);
+    assert.deepEqual(unit.questions.map(({ kind }) => kind), ["note"], "the note stays a note");
   });
 });
 
@@ -143,7 +141,7 @@ describe("pb run open", () => {
   const writeTask = (repo) => writeFileSync(join(repo.dir, ".pairingbuddy", "task.json"), JSON.stringify({ description: "Rework 3 in PR 7: the warning names the record path" }));
 
   test("refuses a rework of the follow-up, naming its open notes and the publish run", () => {
-    const repo = makeRepo({ unit: { tasks: [...AT_FOLLOW_UP.tasks, done(FOLLOW_UP, { fromReview: true })], openNotes: [{ gate: TASK_END, task: FOLLOW_UP, note: "the warning names the wrong file (hooks/plan-record.mjs:40)" }] }, ledger: null });
+    const repo = makeRepo({ unit: { tasks: [...AT_FOLLOW_UP.tasks, done(FOLLOW_UP, { fromReview: true })], questions: [{ kind: "note", gate: TASK_END, task: FOLLOW_UP, note: "the warning names the wrong file (hooks/plan-record.mjs:40)" }] }, ledger: null });
     writeTask(repo);
 
     const refused = runPb(repo, ["run", "open", "--kind", "code"]);
@@ -179,6 +177,6 @@ describe("settling pb's own rework answer past the cap", () => {
     assert.equal(settled.noted, true);
     assert.equal(readFileSync(join(repo.dir, "docs", "plan.md"), "utf8"), plan, "no task was added to the plan");
     assert.equal(repo.unit().questions[0].settled, "keep");
-    assert.deepEqual(repo.unit().openNotes, [{ gate: TASK_END, task: FOLLOW_UP, note: "A problem that can lose your work: branch -D force-deletes on a missing sha (cli/pb.mjs:3066)." }]);
+    assert.deepEqual(repo.unit().questions[1], { kind: "note", gate: TASK_END, task: FOLLOW_UP, note: "A problem that can lose your work: branch -D force-deletes on a missing sha (cli/pb.mjs:3066)." });
   });
 });

@@ -42,7 +42,7 @@ const PHASE_WHY = { writing: "writing the test, which must fail first", green: "
 function stateOf(id, { record = {}, cut, current, halted, started }) {
   if (cut) return { state: "cut", why: `cut by ${cut.by === "pb" ? "pb" : "you"}${cut.reason ? `: ${cut.reason}` : ""}` };
   const isCurrent = current?.item === id;
-  // A passed GREEN counts as done before an already passed mark, as the pane's count (testCounts) has it.
+  // A passed GREEN counts as done before a needed-no-new-code mark, as the pane's count (testCounts) has it.
   if (record.green?.passed === true) return isCurrent && current.phase === "REFACTOR" ? { state: "refactor", why: PHASE_WHY.refactor } : { state: "done", why: "it failed first, then passed with the new code" };
   if (record.covered?.done === true) return { state: "already", why: alreadyWhy(record.covered) };
   if (halted && (halted.item ?? current?.item) === id) return { state: "stopped", why: halted.why ?? halted.reason ?? "the run stopped on this test" };
@@ -81,8 +81,8 @@ export function taskTests({ tree, rows, tests = {}, current = null, halted = nul
     now: current?.item === id,
     ...extra,
   });
-  // The one count, the pane's: its tests (a case with no test yet is none), the cut ones off, by testCounts.
-  const countOf = (own) => testCounts({ tests: own.filter((r) => r.id !== null && r.state !== "cut").map((r) => ({ test_id: r.id })), perTest });
+  // The one count, the pane's: its tests (a case with no test yet is none), the cut ones off and counted, by testCounts.
+  const countOf = (own) => ({ ...testCounts({ tests: own.filter((r) => r.id !== null && r.state !== "cut").map((r) => ({ test_id: r.id })), perTest }), cut: own.filter((r) => r.state === "cut").length });
   const placed = new Set();
   const scenarios = (Array.isArray(tree) ? tree : []).map((scenario) => ({
     id: scenario.id,
@@ -131,7 +131,7 @@ export function testGroupsHtml(model, { detail, classes, anchor, settled = false
     const { total, done, covered } = group.counts;
     const finished = total > 0 && done + covered === total && !group.rows.some((r) => r.id === null);
     const open = !finished || group.rows.some((r) => r.now);
-    const words = total > 0 ? countSentence({ total, done, covered, settled }) : "no tests yet";
+    const words = total > 0 ? countSentence({ ...group.counts, settled }) : "no tests yet";
     const state = finished ? "done" : group.rows.some((r) => STATES[r.state].look === "failed") ? "failed" : group.rows.some((r) => STATES[r.state].look === "running") ? "running" : "todo";
     return `<div class="tt-group is-${state}"><details${open ? " open" : ""}>\n<summary><h3>${escape(group.description)}</h3> <span class="tt-count">${escape(words)}</span></summary>\n${group.rows.map((r) => rowHtml(r, { detail, classes, anchor })).join("\n")}\n</details></div>`;
   });

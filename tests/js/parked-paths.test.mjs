@@ -38,7 +38,7 @@ describe("parkedPaths maps a run/ path to the parked unit's copy", () => {
 });
 
 describe("parkedPaths leaves a path that does not move with the unit as it is", () => {
-  for (const name of ["home-repo.json", "config-proposals.json", KNOWN_FILE, "jobs/j1.json", "stop-notice-r1.json"]) {
+  for (const name of ["home-repo.json", KNOWN_FILE, "jobs/j1.json", "stop-notice-r1.json"]) {
     test(`run/${name} stays in the root's run/`, () => {
       assert.equal(parkedPaths(`/repo/.pairingbuddy/run/${name}.`, ID), `/repo/.pairingbuddy/run/${name}.`);
     });

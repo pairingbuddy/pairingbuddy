@@ -1,107 +1,71 @@
 // The one rule under auto (docs/design/strict-at-the-edges.md, the top rule): the session never ends a turn, waits or asks
 // the human while any work can move. Every hold a run can be in has an automatic route here, and the run waits on the human
-// only when pb has shown that nothing can go on. Pure, with no imports but the stop codes, so the mod can load it.
+// only when pb has shown that nothing can go on. Pure, with no imports but the stop codes and limits, so the mod can load it.
 //
 // Routes:
-// - RETRY: pb stage fail clears the stop (or the crash) and the stage runs again; on its last of STAGE_TRIES the unit is
+// - RETRY: pb stage fail clears the stop (or the crash) and the stage runs again; on its last of STALL_AFTER the unit is
 //   set aside instead.
 // - PARK: the unit is set aside (pb unit park, nothing pushed) so the next independent unit goes on; with none, the run
 //   waits on the human with one queue.
 // - HARD: only the human moves the run on: their own stop, a guard that is off, a run pb cannot read, their own changes.
 import {
-  ATTEMPT_CAP, BLOCKED, CHECK_FAILED, CHECK_RED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, GATE_OFF, PB_CHANGED, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CRASH,
-  PR_LABEL_MISSING, TESTS_NOT_BUILT,
+  ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, GATE_OFF, PB_CHANGED, HUMAN_STOPPED, MISSING_ARTIFACT, CONFIG_CANNOT_RUN, PB_CRASH,
+  TESTS_NOT_BUILT,
 } from "./stop-codes.mjs";
+import { STALL_AFTER, stallAfter, stalled, stalledTries, withTry } from "./limits.mjs";
 
+export { STALL_AFTER };
 export const RETRY = "retry";
 export const PARK = "park";
 export const HARD = "hard";
 
-// How many times one stage runs when it keeps failing (a stop, a crash, a dead workflow, or pb stage fail on its own): the
-// first run and its reruns. Each failed run counts in the ledger's stopsCleared; once none is left, pb offers no further
-// attempt and pb unit park sets the unit aside as a decision for the human, with its evidence ask (live, 2026-12-17: a
-// stop said "rerun 3 of 3", and after pb stage fail pb status offered the stage's attempt 4).
-export const STAGE_TRIES = 3;
-// failed: the stage's runs that failed and were closed (stopsCleared); standing: one more failed now and is not closed yet.
-export const stageTriesLeft = ({ failed = 0, standing = false } = {}) => Math.max(0, STAGE_TRIES - failed - (standing ? 1 : 0));
-// Whether the stage's next attempt would be past its tries: it failed last, and its failed runs used every try. A stage the
+// A stage that keeps failing (a stop, a crash, a dead workflow, or pb stage fail on its own) runs again while its failed
+// runs make progress (limits.mjs, the one stall rule): each failed run that made none counts in the ledger's stopsCleared,
+// and the fewest failing tests a failed run left is its stageBest. Once stalled, pb offers no further attempt and pb unit
+// park sets the unit aside as a decision for the human, with its evidence ask.
+// The ledger with one more failed run of the stage, which left failing tests failing (null: not known).
+export function withStageTry(ledger, name, failing = null) {
+  const after = stallAfter({ stalled: ledger.stopsCleared?.[name] ?? 0, best: ledger.stageBest?.[name] }, failing);
+  return { ...ledger, stopsCleared: { ...ledger.stopsCleared, [name]: after.stalled }, ...(after.best === null ? {} : { stageBest: { ...ledger.stageBest, [name]: after.best } }) };
+}
+// failed: the stage's runs that failed with no progress and were closed (stopsCleared); standing: one more failed now.
+export const stageTriesLeft = ({ failed = 0, standing = false } = {}) => Math.max(0, STALL_AFTER - failed - (standing ? 1 : 0));
+// Whether the stage's next attempt would be past its tries: it failed last, and its failed runs stalled. A stage the
 // human sent back (redo) or another stage is not judged.
 export const triesSpentAt = (ledger, stage) => ledger?.stage?.name === stage && ledger.stage.status === "failed" && stageTriesLeft({ failed: ledger.stopsCleared?.[stage] ?? 0 }) === 0;
 
-// How many times pb publish may fail before the run stops: the first try and one retry. Past it pb publish refuses, and the
-// stop is set aside for the human.
-export const PUBLISH_TRIES = 2;
-export const publishTriesLeft = (used = 0) => Math.max(0, PUBLISH_TRIES - used);
-
-// How many Mend tasks pb puts into a unit's plan for a full suite that fails at HEAD, done one after another, before the
-// unit is set aside as a decision for the human: each one's commit moves HEAD, so without a cap a suite that stays red
-// would get a Mend for ever.
-export const SUITE_MENDS = 3;
-export const suiteMendMayOpen = (done) => done < SUITE_MENDS;
-
-// How many times one stage may be sent back to the stage before it (pb stage back): past it the run stops.
-export const SEND_BACKS = 1;
-export const sendBackMayGo = (sentBack, to) => (sentBack ?? []).filter((back) => back.to === to).length < SEND_BACKS;
-// Behaviour handed back to the build and still unbuilt (shared-node/edge-behaviour.mjs) goes back to the build within the
-// same cap, every send-back to the build counted, and once more for each time the human answered the ask about it (asks):
-// their answer is new guidance, so one more build may write its tests. Gaps no build was handed yet (fresh: the safety
-// net found them on a later attempt) go to the build like the first ones, until the build ran its STAGE_TRIES attempts
-// (live, build unit T8c: the second attempt's gaps were never handed over, and the task stopped as tests-not-built).
-export const edgeSendBackMayGo = ({ sentBack, asks = 0, fresh = false }) => {
-  const sent = (sentBack ?? []).filter((back) => back.to === "code-tdd").length;
-  return sent < SEND_BACKS + asks || (fresh && sent < STAGE_TRIES - 1 + asks);
-};
-
-// Unmet done conditions at the task's end send the run back to the safety net within the same cap, once more for each
-// answer of the human to the ask about them. sent: the end's send-backs to the safety net for them.
-export const doneSendBackMayGo = ({ sent, asks = 0 }) => sent < SEND_BACKS + asks;
-
-// How many times the build is asked to mend a red full suite in one attempt before the run stops.
-export const MEND_ASKS = 4;
-export const mendAskMayGo = (asked) => asked < MEND_ASKS;
-
-// How many times a pb step the permission classifier denied is retried in one session before it is left denied.
-export const PERMISSION_RETRIES = 3;
-export const permissionRetryMayGo = (used) => used < PERMISSION_RETRIES;
-
-// How many turn ends in a row a failing Stop hook blocks: its own bug cannot loop a night.
-export const FAILED_BLOCKS = 3;
-export const failedBlockMayGo = (used) => used < FAILED_BLOCKS;
-
-// How many times the Stop hook may tell the same step on the same state before pb takes it for a loop and sets the unit aside.
-export const LOOP_LIMIT = 3;
+// A send-back goes while the task's send-backs make progress: every one is a try of one series, whatever sent it (a stage,
+// the task end's checks) and wherever it went. Each keeps what it left open (open: failing tests, gaps or unmet
+// conditions; none known is no progress), and the one asked now is the series' next try.
+export const sendBackMayGo = (sentBack, open = null) => !stalled(withTry((sentBack ?? []).map((back) => back.open ?? null), open));
 
 // How many follow-ups (a rework opened from a review of a rework) a unit has in a row. A task opened from a review is the
-// first of a row; past REWORKS_IN_ROW none opens on its own: the last one's findings are open notes, and the unit waits for
-// the human at G:publish (a gate, so set aside). The rule that counts the row is shared-node/rework-cap.mjs.
+// first of a row; past it none opens on its own: the last one's findings are open notes, and the unit waits for the human
+// at G:publish (a gate, so set aside). Scope, not a try: how much new work pb opens on its own is the human's call. The
+// rule that counts the row is shared-node/rework-cap.mjs.
 export const FOLLOW_UPS = 1;
-export const REWORKS_IN_ROW = 1 + FOLLOW_UPS;
 // place: where in the row a task born of a review stands (1 for the first).
-export const reworkMayOpen = (place) => place <= REWORKS_IN_ROW;
-export const reworkIsLast = (place) => place >= REWORKS_IN_ROW;
+export const reworkMayOpen = (place) => place <= 1 + FOLLOW_UPS;
+export const reworkIsLast = (place) => place >= 1 + FOLLOW_UPS;
 
-// Every stop code pb writes (shared-node/stop-codes.mjs STOP_CODES), once.
+// What pb does first with each stop code pb writes (shared-node/stop-codes.mjs STOP_CODES), once. Whose call the stop is,
+// the human's or pb unable to go on, is another question, stop-codes.mjs DECISION_STOPS: tests-red is the human's call, and
+// still runs again first, since one flaky run must not set a unit aside.
 export const STOP_ROUTES = {
   [PB_CRASH]: RETRY,
   [MISSING_ARTIFACT]: RETRY,
   [CHECK_FAILED]: RETRY,
-  [COMMIT_PLAN_UNUSABLE]: RETRY,
   [COMMIT_FAILED]: RETRY,
   "agent-budget": RETRY,
   // A cap of attempts reached (pb publish's): another attempt is past it, so the stop is set aside for the human.
   [ATTEMPT_CAP]: PARK,
   "step-failed": RETRY,
-  "relay-unread": RETRY,
-  // pb cannot run one test with this config, and a rerun changes nothing: a decision on the config.
-  [NO_SELECTOR_TEMPLATE]: PARK,
+  // The test config cannot run the task's tests, and a rerun changes nothing: a decision on the config.
+  [CONFIG_CANNOT_RUN]: PARK,
   // A red full suite at a stage's end is run again first: one flaky run must not set a unit aside for the night.
   "tests-red": RETRY,
   [TESTS_NOT_BUILT]: PARK,
   [BLOCKED]: PARK,
-  [PR_LABEL_MISSING]: PARK,
-  // A check red at a stage's start that pb's own mend did not turn green, or a commit that is not pb's own: rerun on the
-  // same tree it fails the same way, so it is set aside with its check, error and commit named.
-  [CHECK_RED]: PARK,
   [HUMAN_STOPPED]: HARD,
   [GATE_OFF]: HARD,
   [PB_CHANGED]: HARD,
@@ -123,7 +87,7 @@ export const HOLD_ROUTES = {
   // A refusal pb handed the human a line for, and a finishing verb pb refused on this same state.
   "human-line": PARK,
   refused: PARK,
-  // The Stop hook told the same step on the same state LOOP_LIMIT times: whatever it is, it does not move.
+  // The Stop hook told the same step on the same state STALL_AFTER times: whatever it is, it does not move.
   loop: PARK,
   // The ledger does not read, or its seal does not match: pb cannot tell what the run is.
   unreadable: HARD,
@@ -133,17 +97,16 @@ export const HOLD_ROUTES = {
   paused: HARD,
   // The session runs another pb build than the CLI it calls (shared-node/build-drift.mjs): only a restart mends it.
   "pb-changed": HARD,
-  // A stage that failed on each of its STAGE_TRIES, its stop already cleared: no attempt past the cap, the unit is set aside.
+  // A stage that failed on each of its STALL_AFTER, its stop already cleared: no attempt past the cap, the unit is set aside.
   "tries-spent": PARK,
 };
 
-// How many tasks try to resolve one base merge's conflicts before the unit is set aside.
-export const CONFLICT_TASKS = 2;
 // The route for conflict markers a run cannot resolve itself: the task that resolves them, never a wait on the human until
-// CONFLICT_TASKS tasks tried. pb plan next adds it (and ends a publish run); with no plan, pb unit status ends pb's own
-// publish run, and with no run open the session opens a code run for it. Every route ends in a code run opened while the
-// conflicts are marked, which conflictRunStep keeps open to mend them.
-export const conflictTaskMayOpen = (tried) => tried < CONFLICT_TASKS;
+// the tasks that tried them stalled (limits.mjs; tried: the tasks that tried, each one that left markers made no progress,
+// or their series). pb plan next adds it (and ends a publish run); with no plan, pb unit status ends pb's own publish run,
+// and with no run open the session opens a code run for it. Every route ends in a code run opened while the conflicts are
+// marked, which conflictRunStep keeps open to mend them.
+export const conflictTaskMayOpen = (tried) => !stalled(tried);
 export function conflictRoute({ inPublishRun, hasPlan, tried }) {
   if (!conflictTaskMayOpen(tried)) return { do: PARK };
   if (hasPlan) return { do: "plan-next" };
@@ -204,13 +167,17 @@ export function takeInStep({ moved, run, way, marked = [], onBranch, clean }) {
   return onBranch && clean ? { do: "take-in" } : { do: "recipe" };
 }
 
+// Whose dirty file, the one rule (shared-node/leftovers.mjs): every dirty file pb's own test runs did not write is the
+// human's, never touched and never a reason to refuse, except a branch change (a merge or a rebase of the unit) that would
+// run over it. The hold for that, or null: done names what was not done ("merged"), again how to go on.
+export const dirtyHold = (dirty, done, again) => (dirty.length === 0 ? null : `the tree is dirty, so nothing was ${done}: commit or remove these first, ${again}: ${dirty.join(", ")}`);
+
 // pb human take-base: the human's own take-in, by a merge, which rewrites no recorded commit, so a task's commits do not
 // hold it. A running stage, a dirty tree or conflicts still marked do. Why it is held, with what to do, or null.
 export function takeBaseHold({ run, dirty, marked = [] }) {
-  const again = "then run pb human take-base again";
+  const again = "then take the base in again";
   if (run?.stageActive) return `a ${run.kind} run's stage ${run.stageName} is running, so nothing was merged: wait until it has finished (pb status shows it), ${again}`;
-  if (dirty.length > 0) return `the tree is dirty, so nothing was merged: commit or remove these first, ${again}: ${dirty.join(", ")}`;
-  return conflictsFirst(marked);
+  return dirtyHold(dirty, "merged", again) ?? conflictsFirst(marked);
 }
 
 // What the open run does about conflicts a base merge left marked (marked: their files). The one rule for every place that
@@ -248,7 +215,7 @@ export const routeOf = (hold) => (hold.kind === "stop" ? (STOP_ROUTES[hold.code]
 // setting the unit aside lets other work go on (the parking rule), else null. The human's own uncommitted changes are no
 // reason to wait: setting a unit aside never touches them.
 // Returns null (the normal next action stands), { do: "retry" }, { do: "park" } or { do: "wait", why }.
-// A futile stop (shared-node/futile-rerun.mjs: pb's own refusal with nothing that feeds the stage changed) is never rerun:
+// A futile stop (shared-node/futile-rerun.mjs: any stop with nothing that feeds the stage changed) is never rerun:
 // another attempt would refuse the same way, so it is set aside for the human's evidence ask at once ({ do: "park",
 // futile: true }), whether or not other work goes on meanwhile.
 // A stage's tries (stageTriesLeft) are spent when the hold's own failed run was its last: it is set aside the same way
@@ -305,9 +272,6 @@ export const forcedPark = (hold) => (SEEN_HOLDS.has(hold.kind) ? null : { kind: 
 // (retryLater) before the human is asked. A futile stop is none: tried again on the same inputs it refuses the same way.
 export const isSelfFault = (hold) => ["crash", "dead-stage", "loop", "refused", "tries-spent"].includes(hold.kind) || (hold.kind === "stop" && hold.futile !== true && STOP_ROUTES[hold.code] === RETRY);
 
-// How many times pb takes a unit up again on its own after its own failure set it aside, before the human decides.
-export const AUTO_RETRIES = 2;
-
 // The causes a parked unit is offered again for, each offered once: pb unit switch records the cause it took the unit up
 // for on the unit (entry.offered, kept when it is parked again), and no route offers it again for a cause already
 // offered, so status never cycles on a unit that comes back parked the same (live, 2026-12-17: unit 008's Mend had nothing
@@ -319,8 +283,8 @@ export const baseCause = (tip) => `base:${tip}`;
 export const offeredFor = (entry, cause) => (Array.isArray(entry?.offered) ? entry.offered : []).includes(cause);
 
 // Whether a unit set aside for pb's own failure is taken up again on its own, not yet the human's decision: once per kind
-// of failure, and AUTO_RETRIES times in all.
-export const retryLater = (entry) => entry.selfFault === true && entry.goOn !== true && (entry.autoRetries ?? 0) < AUTO_RETRIES && !offeredFor(entry, failureCause(entry));
+// of failure, as a rerun on the same failure is futile.
+export const retryLater = (entry) => entry.selfFault === true && entry.goOn !== true && !offeredFor(entry, failureCause(entry));
 
 // A parked decision pb may take up on its own when something it ran on changed: pb's own hold or stop, never a gate's
 // question or the human's own stop, which are theirs whatever changed.
@@ -349,33 +313,18 @@ export function retryOnNewBase(entry, ledger, move) {
   return ownHold(entry, ledger) && !offeredBase(entry);
 }
 
-// The loop guard's limits (shared-node/auto-loop.mjs keeps the marker). pb status --action is read more often than a turn
-// ends, so the same state named by status counts as a loop only past STATUS_LOOP_LIMIT readings in a row. A cycle between
-// states never repeats one state in a row: a state seen CYCLE_LIMIT times in the last tellings is a loop too, and so is a
-// chain of CHAIN_CAP tellings with HEAD never moving.
-export const STATUS_LOOP_LIMIT = 2 * LOOP_LIMIT;
-export const CYCLE_LIMIT = 3 * LOOP_LIMIT;
-export const CHAIN_CAP = 60;
-
-// Why the marker shows a loop on the state as it is now, or null.
-// The same state in a row (count, statusCount) is judged only on the state the marker last noted. A cycle never repeats one
-// state in a row, so it is judged on the history whatever state was noted last, and a chain with no commit on the HEAD
-// (head: the HEAD now) whatever the state; with no head given, the chain is judged on the marker's own state only.
-export function loopWhy(marker, fingerprint, head) {
-  if (marker === null || marker === undefined) return null;
-  const same = marker.fingerprint === fingerprint;
-  if (same && (marker.count ?? 0) >= LOOP_LIMIT) return `pb named the same step ${marker.count} times and the run did not move`;
-  if (same && (marker.statusCount ?? 0) >= STATUS_LOOP_LIMIT) return `pb status named the same step ${marker.statusCount} times and the run did not move`;
-  const seen = (marker.history ?? []).filter((fp) => fp === fingerprint).length;
-  if (seen >= CYCLE_LIMIT) return `the run came back to the same state ${seen} times, going round in a cycle`;
-  const onHead = head === undefined ? same : marker.head === head;
-  if (onHead && (marker.sinceHead ?? 0) >= CHAIN_CAP) return `pb named ${marker.sinceHead} steps in a row and none of them made a commit`;
-  return null;
+// The loop guard (shared-node/auto-loop.mjs keeps the marker): a state told STALL_AFTER times is a loop, in a row or in a
+// cycle between states, each source (the Stop hook, pb status --action) counting its own tellings. A chain of new states
+// moves, however long. Why the marker shows a loop on the state as it is now (fingerprint), or null.
+export function loopWhy(marker, fingerprint) {
+  const told = Array.isArray(marker?.history) ? marker.history : [];
+  const most = Math.max(...["stop", "status"].map((source) => told.filter((one) => one === `${source}:${fingerprint}`).length));
+  return stalled(most) ? `pb named the same step on the same state ${most} times and the run did not move` : null;
 }
 
 // The loop hold the marker shows on the state as it is now (fingerprint), or null.
-export function loopHoldFrom(marker, fingerprint, head) {
-  const why = loopWhy(marker, fingerprint, head);
+export function loopHoldFrom(marker, fingerprint) {
+  const why = loopWhy(marker, fingerprint);
   if (why === null) return null;
   return { kind: "loop", why: `${why} (${String(marker.action ?? "").replace(/\s+/g, " ").slice(0, 400)})` };
 }
@@ -408,7 +357,9 @@ export function pausedOver(run, pause) {
   if (run.running === true) return { ...run, paused: true };
   const hold = { kind: "paused", why: "paused by you" };
   const waits = routeOf(hold) === HARD;
-  return { ...run, paused: true, humanHolds: waits, nothingCanGoOn: waits, action: `The run is ${hold.why} (pb human pause): no new stage starts. Nothing was pushed. Tell the human in plain words that the run is paused and that it goes on when they say go on or type ! pb human resume, then end the turn.` };
+  // A usage limit's hold (pause.mjs limitHold) says why and when it ends; pb status --action lifts it at the reset.
+  const said = typeof pause.why === "string" ? `The run holds: ${pause.why}. No new stage starts. Nothing was pushed. Tell the human that in plain words, then end the turn.` : `The run is ${hold.why}: no new stage starts. Nothing was pushed. Tell the human in plain words that the run is paused and that it goes on when they say go on, then end the turn.`;
+  return { ...run, paused: true, humanHolds: waits, nothingCanGoOn: waits, action: said };
 }
 
 // The next step is this session's: no stage runs, an action stands, and no other session owns the run.
@@ -419,17 +370,19 @@ export const forSession = (run, sessionId) => run.running !== true && run.action
 export const workCanMove = (run, sessionId) => forSession(run, sessionId) && run.humanHolds !== true;
 
 // The Stop hook under auto, told the run and how many times in a row it told this state: "end" lets the turn end, "block"
-// tells the next step, "stall" lets it end and keeps the stall, "reread" reads the run again (afterLoop decides then).
+// tells the next step, "reread" reads the run again (afterLoop decides then). A session that keeps ending its turn on its
+// own step is pb's own fault, never the human's question: the loop hold sets the unit aside, and past twice the loop limit
+// the turn just ends, for pb watch to resume.
 export function autoTurnEnd({ run, sessionId, count }) {
   if (!workCanMove(run, sessionId)) return "end";
-  if (count > 2 * LOOP_LIMIT) return "stall";
-  if (count >= LOOP_LIMIT) return "reread";
+  if (stalled(count - 1)) return "end";
+  if (stalled(count)) return "reread";
   return "block";
 }
 
 // At the loop limit the run is read again: the loop's hold may have set the unit aside (block with the new step), or left
-// nothing but the human's queue (end, keeping the stall).
+// nothing but the human's queue (end).
 export function afterLoop(run, sessionId) {
   if (!forSession(run, sessionId)) return "end";
-  return run.humanHolds === true ? "stall" : "block";
+  return run.humanHolds === true ? "end" : "block";
 }

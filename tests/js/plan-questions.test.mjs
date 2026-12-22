@@ -3,7 +3,7 @@
 import "./isolated-tmpdir.mjs";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { publishQuestions } from "../../shared-node/questions.mjs";
@@ -27,9 +27,9 @@ describe("plan-level questions", () => {
     assert.equal(question.answer, "yes");
   });
 
-  test("the next unit carries it, and its publish does not wait on it or lose it", () => {
+  test("the next unit carries an open one an older pb left, and its publish does not wait on it or lose it", () => {
     const repo = makeRepo({ openTask: false, remote: true });
-    pb(repo, "question", "add", "--text", "Drop the cache task?");
+    writeFileSync(run(repo, "plan-questions.json"), JSON.stringify({ questions: [{ gate: "plan", task: "the plan", step: "the session", ambiguity: "Drop the cache task?" }] }));
 
     const opened = pb(repo, "unit", "open", "--type", "feat", "--slug", "x");
 

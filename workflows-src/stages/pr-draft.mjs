@@ -16,10 +16,9 @@ export const meta = { name: 'pr-draft', description: 'Internal stage, started by
 // pb-inline STAGES contracts/stages.json
 // pb-inline COURSE_VERDICT_SCHEMA contracts/schemas/course-verdict.schema.json
 
-const missing = missingArgument();
-if (missing !== null) return missing;
-
 const stage = 'pr-draft';
+const unstarted = await pbStart(stage);
+if (unstarted !== null) return unstarted;
 const role = 'draft-pull-request';
 
 phase(role);
@@ -27,12 +26,12 @@ phase(role);
 // The rounds of this stage, named once: the stop and the closing runner must stay on the same final round.
 const ROUND = { draft: 1, snapshot: 1, lint: 2, finish: 3 };
 
-const pbKey = buildKey({ stage, role, item: null, round: ROUND.draft, attempt: args.attempt });
+const pbKey = buildKey({ stage, role, item: null, round: ROUND.draft, attempt: pbArgs.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: ROUND.draft });
 const paths = {
   unit: '.pairingbuddy/run/unit.json',
-  git_config: '.pairingbuddy/git-config.json',
-  human_guidance: '.pairingbuddy/human-guidance.json',
+  git_config: homeOf('git-config.json'),
+  human_guidance: homeOf('human-guidance.json'),
   // The labels the repo has (pb run open writes it; labels is null when gh could not list them).
   repo_labels: '.pairingbuddy/run/task/repo-labels.json',
   // A refresh run has no unit record, so its agents read these instead.
@@ -54,7 +53,7 @@ const prompt = [
 // A drafter that came back with nothing wrote no draft for the lint to read: it is asked again, under the same key, since
 // no draft stands there to overwrite. Only a drafter that returns nothing on every try leaves the lint with nothing.
 let result = null;
-for (let tries = 0; tries < MAX_TRIES && result === null; tries += 1) {
+for (let tries = 0; tries < STALL_AFTER && result === null; tries += 1) {
   result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: RESULT_SCHEMA });
 }
 
@@ -87,9 +86,8 @@ const redraftFix = (before) => ({
 const lint = await runCommands(stage, ['pr lint'], { round: ROUND.lint });
 const lintReport = lintReportOf(lint.result);
 
-// A lint run that printed no verdict is a broken step, not a verdict on the draft: stop the stage, as relay-unread when
-// pb never answered.
-if (lintReport === null) return fixStop(stage, { stopReason: unusableReplyStop(lint.result) }, ROUND.finish);
+// A lint run that printed no verdict is a broken step, not a verdict on the draft: stop the stage as step-failed.
+if (lintReport === null) return fixStop(stage, { stopReason: STEP_STOPS.stepFailed }, ROUND.finish);
 
 // A lint that failed is fixed first: its failures become findings for a redraft loop, and no lens runs while that loop stops the stage.
 let lintLoop = null;
@@ -109,7 +107,7 @@ if (!lintReport.ok) {
   }));
   lintLoop = await fixLoop({
     stage,
-    attempt: args.attempt,
+    attempt: pbArgs.attempt,
     maxAttempts: LENSES.maxAttempts,
     checkSchema: COURSE_VERDICT_SCHEMA,
     priorRollbacks: rolledBack,
@@ -150,7 +148,7 @@ if (!lintBudgetEnded) {
   };
   lensResult = await lensAttack({
     stage,
-    attempt: args.attempt,
+    attempt: pbArgs.attempt,
     ...wiredLensConfig(LENSES, stage),
     agentBudget: agentBudget - carried.spawned,
     corpus,

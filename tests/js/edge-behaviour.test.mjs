@@ -112,8 +112,8 @@ test("edge gaps are kept once each, and the pending ones are those no build pass
   assert.deepEqual(twice.edgeGaps.map(({ id, text }) => [id, text]), [["edge-1", "the totals row"], ["edge-2", "the signature block"]]);
   assert.deepEqual(twice.perTest, {}, "the rest of the tests record stays");
   const handed = { ...twice, edgeGaps: twice.edgeGaps.map((gap, i) => (i === 0 ? { ...gap, handed: { stage: "code-tdd", attempt: 2 } } : gap)) };
-  assert.deepEqual(pendingEdgeGaps(handed).map(({ id }) => id), ["edge-2"]);
-  assert.deepEqual(pendingEdgeGaps({}), []);
+  assert.deepEqual(pendingEdgeGaps({ tests: handed }).map(({ id }) => id), ["edge-2"]);
+  assert.deepEqual(pendingEdgeGaps({ tests: {} }), []);
 });
 
 test("the gaps go to the build as a coverage report the placeholders step already reads, one gap per behaviour", () => {
@@ -125,7 +125,8 @@ test("the gaps go to the build as a coverage report the placeholders step alread
   assert.match(report.gaps[0].description, /failing test/);
   // Live (2026-12-18): the gaps' behaviours already had tests in the repo; any test pb proves fails without the code counts.
   assert.match(report.notes, /existing tests already check a gap, its row's RED names them in already_covered/);
-  assert.match(report.notes, /passes at once, new or existing, is fine: pb takes the branch's code away and checks that it fails/);
+  assert.match(report.notes, /passes at once, new or existing, is fine: it must fail under its RED's mutation/);
+  assert.doesNotMatch(report.notes, /predates the branch/, "the proof is the mutation (#295), not the branch's code taken away");
 });
 
 test("an acceptance check that fails at the build's end is unmet, unless it failed before the task and the task does not name it", () => {

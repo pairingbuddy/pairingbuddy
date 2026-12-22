@@ -684,16 +684,17 @@ test("auto-asks-nothing-of-its-own: under auto the loop never asks to continue, 
   const section = planLoopSection();
 
   sentencesSaying("no continue question between tasks under auto", section, /auto/, /[Nn]ever ask/, /next task/);
-  sentencesSaying("a doubt of the session's own goes to pb question add and the run goes on", section, /`pb question add --text '/, /goes on|keeps going/);
-  sentencesSaying("the router holds the same rule", routerSection(), /`pb question add --text '/);
+  sentencesSaying("a doubt of the session's own goes to pb question add and the run goes on", section, /`pb question add --recommend '/, /goes on|keeps going/);
+  sentencesSaying("the router holds the same rule", routerSection(), /`pb question add --recommend '/);
   assert.doesNotMatch(skill(), /G:type passes only when the classifier reports certain/, "G:type also passes a likely type with no question under auto");
 });
 
-test("config-change-is-proposed: a protected config change goes to pb config propose, never to a hand edit by the human", () => {
+test("config-change-is-proposed: a protected config change goes to pb config propose, applied by pb at once, never a hand edit", () => {
   const section = routerSection();
 
   sentencesSaying("the session proposes the change", section, /`pb config propose /, /test-config\.json|git-config\.json/);
-  sentencesSaying("the human applies it with the line pb prints, never by editing the file", section, /`apply`/, /[Nn]ever/, /sed|edit the file/);
+  sentencesSaying("pb applies it at once, and the end review lists it for the human to keep or reverse", section, /applies it at once/, /end review/);
+  sentencesSaying("never by editing the file", section, /[Nn]ever/, /sed|edit the file/);
 });
 
 test("publish-refusal-is-reported-never-done-by-hand: a pb publish refusal is reported with its way through, never worked around with a hand push or PR", () => {

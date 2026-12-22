@@ -4,6 +4,7 @@
 // block anchored on the plan's first unticked task, in a parked unit, and nothing said what ran; parked units waiting on the
 // human read as work queued.
 import { cutAtWord } from "./lens-round.mjs";
+import { taskDone } from "./plan.mjs";
 import { firstUnticked, holdsBuilding, humanWords, STATE_SEPARATOR, unitWords, WAITING_ON_PERSON } from "./plan-window.mjs";
 import { capHolds, capLine } from "./unfinished-cap.mjs";
 
@@ -52,8 +53,8 @@ export function planNow({ units = [], states = [], open, openPr, building, publi
   const resolved = open && at !== -1 ? { ...open, unit: units[at].unit } : open;
   const shaped = units.map((unit, index) => ({ ...unit, state: states[index], tasks: [...unit.tasks] }));
   let now = null;
-  const planned = building ? shaped.findIndex((unit) => unit.tasks.some((task) => !task.checked && task.title === building)) : -1;
-  if (planned !== -1) now = { unit: planned, task: shaped[planned].tasks.findIndex((task) => !task.checked && task.title === building) };
+  const planned = building ? shaped.findIndex((unit) => unit.tasks.some((task) => !taskDone(task) && task.title === building)) : -1;
+  if (planned !== -1) now = { unit: planned, task: shaped[planned].tasks.findIndex((task) => !taskDone(task) && task.title === building) };
   else if (building && open && !sameFile(open.plan, planPath)) {
     const own = { title: building, checked: false, human: false, body: "", added: true };
     if (at !== -1) now = { unit: at, task: shaped[at].tasks.push(own) - 1 };
@@ -71,7 +72,7 @@ export function planNow({ units = [], states = [], open, openPr, building, publi
     const words = unitWords(unit.state, (at !== -1 && index === at) || holdsBuilding(unit, building), publishing);
     if (holdsNow) return { ...unit, tasks, row: "now", words: now.task === null ? PUBLISHING_WORDS : NOW_WORDS };
     if (waits.has(unit.unit)) return { ...unit, tasks, row: "waits", words: WAITS_WORDS };
-    const done = DONE_STATES.has(unit.state) || (unit.state === undefined && unit.tasks.length > 0 && unit.tasks.every((task) => task.checked));
+    const done = DONE_STATES.has(unit.state) || (unit.state === undefined && unit.tasks.length > 0 && unit.tasks.every(taskDone));
     return { ...unit, tasks, row: done ? "done" : "queued", words };
   });
   const running = Boolean(building) || publishing;
@@ -96,7 +97,7 @@ function taskRow(task, isNow, reached) {
 function nextTask(units) {
   for (const [u, unit] of units.entries()) {
     if (unit.row === "waits" || unit.row === "done" || unit.state === "parked") continue;
-    const t = unit.tasks.findIndex((task) => !task.checked && !task.skipped);
+    const t = unit.tasks.findIndex((task) => !taskDone(task));
     if (t !== -1 && !unit.tasks[t].human) return { unit: u, task: t };
   }
   return null;

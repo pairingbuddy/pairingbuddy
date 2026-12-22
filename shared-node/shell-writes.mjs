@@ -120,6 +120,14 @@ function directoryAfter(run, dir) {
   return writtenPath(operand, dir);
 }
 
+// Programs whose words do not show what they write: an interpreter, a build, xargs, a shell given a script file. pb is not
+// one, since it keeps its own records, and a shell's -c string is read like the command itself.
+const CODE_RUNNER = /^(?:node(?:js)?|deno|bun|python[\d.]*|pypy\d*|ruby|perl|php|lua|osascript|[gmn]?awk|uvx?|npx|npm|pnpm|yarn|make|xargs|source|\.|(?:ba|z|da|k)?sh)$/;
+const READ_RUN = (run) => /^pb(?:\.mjs)?$/.test(basename(run[0] ?? "")) || (/^(?:ba|z|da|k)?sh$/.test(basename(run[0] ?? "")) && run.some((word) => /^-[a-z]*c[a-z]*$/.test(word)));
+
+export const runsUnreadCode = (command) =>
+  shellCommands(command).some(({ words, run, scripts }) => (words.slice(0, words.length - run.length + 1).some((word) => CODE_RUNNER.test(basename(word))) && !READ_RUN(run)) || scripts.some(runsUnreadCode));
+
 // Every path the command writes, absolute, as {path, link}: link says the command acts on the name itself, so a symlink
 // there is not followed. cwd is where it starts.
 export function writtenPaths(command, cwd) {

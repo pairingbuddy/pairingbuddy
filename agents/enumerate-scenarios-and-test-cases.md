@@ -64,7 +64,9 @@ Also reads `.pairingbuddy/test-config.json`:
     }
   },
   "default_runner": "string (runner ID to use when not specified)",
+  "setup_commands": ["optional array of strings (commands that make a fresh checkout ready to run its tests, such as a package install; pb unit open runs them)"],
   "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"],
+  "fix_commands": ["optional array of strings (commands that fix what lint_commands finds, such as a formatter in write mode; pb runs them before the full suite and commits what they change)"],
   "acceptance_commands": ["optional array of strings (the project's mechanical acceptance checks, such as rendered output compared with a reference, which pb runs at the build's start and end)"],
   "lint_changed_commands": ["optional array of strings (check-only lint, format and type checks a step runs on the files it changed: pb adds the files)"],
   "related_tests": [{"source": "string (optional entries: a glob of source files)", "tests": ["strings (globs of the test files a step runs for such a source, beyond those named for it; {stem} and {dir} filled in)"]}]
@@ -111,7 +113,7 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 4. Identify scenarios (distinct feature areas or behaviors)
 5. For each scenario, enumerate test cases (specific conditions to verify)
 6. Use kebab-case IDs (e.g., `user-login`, `add-positive-numbers`)
-7. A criterion that only a live, paid or manual run can show is never a test case: a smoke run against a real model, "passes within its $ cap", a deploy, a human's verdict, or anything that passes only once a file of live-run results exists. No code change can make such a test pass, so the build would stop on it. With a `<paths>` block, list each in `final_checks` instead, with the command a person runs for it when the task or the repo names one, and why it is no test (its cost or time when known). It runs at the end, and the human decides when. A test of the code that a live run uses (the smoke runner's parsing, the cap check on a recorded run) is still a test case.
+7. A criterion that only a live, paid or manual run can show is never a test case: a smoke run against a real model, "passes within its $ cap", a deploy, a human's verdict, or anything that passes only once a file of live-run results exists. No code change can make such a test pass, so the build would stop on it. With a `<paths>` block, list each in `final_checks` instead, with why it is no test (its cost or time when known). pb runs every final check it can before the pull request, with no question. A check pb can run (a local command, a script, a Docker stack: anything with a command and no paid or external account) gives that `command`: when the task or the repo names none, write one from the check's description. A check that needs a person or costs money (a paid API, a real deploy, clicking through a UI, real credentials) sets `needs_person` to true, and its `command` gives the exact steps and commands a person follows to test it locally: the pull request lists them, and the human runs them in parallel. A check that needs no person and gives no command is refused. A test of the code that a live run uses (the smoke runner's parsing, the cap check on a recorded run) is still a test case.
    The full suite passing and lint and format being clean are final checks pb runs itself at the end of every task, even when the task lists them as acceptance criteria: never list them as test cases, and leave them out of `final_checks` too. A test for one would run the project's whole suite or its lint from inside that suite. pb refuses a return that lists one, and takes a test already built for one off the task. A test of the code those runs use (how a suite result is read, a lint rule the task adds) is still a test case.
 8. When a test case changes a test that is already in the repo, because that older test pins the behaviour the task changes (a rework from the human's answer, a bug whose old behaviour a test pinned), give it `existing_test` naming that test's file and its name exactly as the file declares it. Its RED changes that older test to check the new behaviour instead of writing a new test beside it, and the task owns it, so it may fail until GREEN. Leave `existing_test` out for every other test case.
 9. When the task fixes a bug, it is fixed twice: once for the reported case and once for its family, every other place where the same mechanism can fail. First find the mechanism: what in the code makes the reported case go wrong. Then search for siblings that share it, using the family-search techniques in your skill. List the reported case as its own scenario. Then list each sibling under `family`, with its `site`, `why` it shares the mechanism, and the `test_case_ids` of the test cases that cover it, and add those test cases to the scenarios. When the search finds none, leave `family` empty and say in `family_none_reason` what you searched and why nothing matched. A bug fix with neither is refused. A sibling that turns out not to have the bug still gets its test: it passes at once and stays as a guard. Leave out `family` and `family_none_reason` for any task that is not a bug fix.
@@ -237,8 +239,9 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
     {
       "check_id": "string (unique identifier)",
       "description": "string (what the check shows, in the task's words)",
-      "command": "string (optional: the command a person runs for it)",
-      "why": "string (optional: why no test can show it, with its cost or time when known)"
+      "command": "string (the command pb runs for it; with needs_person, the exact steps and commands a person follows to test it locally)",
+      "why": "string (optional: why no test can show it, with its cost or time when known)",
+      "needs_person": "boolean (optional: true when it needs a person, a paid service or an external account)"
     }
   ]
 }

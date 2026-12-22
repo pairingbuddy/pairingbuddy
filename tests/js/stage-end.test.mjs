@@ -60,7 +60,7 @@ function standInPb(finish) {
       return { pb_key, ...json({ ok: true, taskType: "spike", spike: ".pairingbuddy/run/task/spike.json", units: ["u1"], explored: unit ? [] : ["u1"], next: unit ? SPIKE_UNIT : null, findings: [] }) };
     }
     if (last === "snapshot") return { pb_key, ...json({ ok: true, taskType: "no_lenses", rolledBack: 0, cutPresent: [], suiteRun: true, suiteRed: false, paths: ["CLAUDE.md"] }) };
-    if (last === "test --full") return { pb_key, ...json({ ok: true, key: "full", passed: true, runs: [] }) };
+    if (last === "test --full") return { pb_key, ...json({ ok: true, key: "full", passed: true, standing: "green", runs: [] }) };
     if (last === "pr lint") return { pb_key, ...json({ ok: true, failures: [], bodyHash: "h" }) };
     if (last.startsWith("checkpoint")) return { pb_key, ...json({ ok: true, committed: true }) };
     return { pb_key, ...json({ ok: true }) };
@@ -97,8 +97,17 @@ for (const name of STAGES) {
     });
   }
 
-  test(`${name}: a finish pb never answers stops as relay-unread; a refusal pb did not plan for, as step-failed`, async () => {
-    for (const [finish, stop] of [[() => ({ cli_exit_code: 0, cli_output: "Done." }), "relay-unread"], [() => refusal("unexpected: the ledger moved under the stage"), "step-failed"]]) {
+  // pb hands a stage its args at its start (stage-steps.mjs pbStart), so a start with none is a start with {}.
+  test(`${name}: a start with no args at all runs as a start with empty args`, async () => {
+    const { agent, ended } = standInPb((_n, stage) => finishedDoc(stage));
+    const { result } = await runScript(fileURLToPath(new URL(`${name}.js`, `file://${WORKFLOWS}`)), { agent, pbFinish: false, pbArgs: ARGS });
+
+    assert.equal(result.started, true, JSON.stringify(result).slice(0, 300));
+    assert.equal(ended.finished, true);
+  });
+
+  test(`${name}: a finish pb never answers stops as step-failed; a refusal pb did not plan for, as step-failed`, async () => {
+    for (const [finish, stop] of [[() => ({ cli_exit_code: 0, cli_output: "Done." }), "step-failed"], [() => refusal("unexpected: the ledger moved under the stage"), "step-failed"]]) {
       const { agent } = standInPb(finish);
       const { result } = await runScript(fileURLToPath(new URL(`${name}.js`, `file://${WORKFLOWS}`)), { args: ARGS, agent, pbFinish: false });
       if (name === "code-config" && stop === "step-failed") continue;
@@ -106,13 +115,13 @@ for (const name of STAGES) {
     }
   });
 
-  test(`${name}: a red suite at the end whose send-back pb never answers stops as relay-unread, not tests-red`, async () => {
+  test(`${name}: a red suite at the end whose send-back pb never answers stops as step-failed, not tests-red`, async () => {
     const finish = () => refusal("the tests failed, so nothing was committed. runner fake failed with exit code 1");
     finish.back = () => ({ cli_exit_code: 0, cli_output: "Sent back." });
     const { agent } = standInPb(finish);
     const { result } = await runScript(fileURLToPath(new URL(`${name}.js`, `file://${WORKFLOWS}`)), { args: ARGS, agent, pbFinish: false });
     if (name === "code-config") return;
-    assert.equal(result.stopReason, "relay-unread", JSON.stringify(result).slice(0, 300));
+    assert.equal(result.stopReason, "step-failed", JSON.stringify(result).slice(0, 300));
   });
 
   test(`${name}: a red suite at the last commit sends the run back when pb finds the build left it red`, async () => {

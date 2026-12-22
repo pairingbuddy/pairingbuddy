@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, u
 import { join } from "node:path";
 
 import { planFileOf } from "./plan-store.mjs";
+import { remoteOf } from "./git-files.mjs";
 import { answeredGate, appendGuidance, gatesFor, guidanceIn } from "./gates.mjs";
 import { CRASH_FILE } from "./crash.mjs";
 import { movableNow } from "./movable.mjs";
@@ -18,8 +19,8 @@ import { baseCause, buildCause, failureCause, retryLater, retryOnNewBase, retryO
 import { parsePlan } from "./plan.mjs";
 import { HUMAN_WAIT_FILE } from "./human-wait.mjs";
 import { pbBuild } from "./pb-build.mjs";
-import { TICK_ANSWER, humanTaskStanding, parkedAnswers, parkedRoute, parkedWait, publishStanding, replyWord } from "./parked-view.mjs";
-import { humanCommand } from "./verbs.mjs";
+import { firstPendingTask, humanTaskStanding, parkedAnswers, parkedRoute, parkedWait, publishStanding, replyWord } from "./parked-view.mjs";
+import { humanCommand, taskDoneCommand } from "./verbs.mjs";
 import { staysInRun } from "./parked-paths.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 
@@ -52,7 +53,7 @@ export function parkedContext(root, entry) {
     planText = null;
   }
   const own = typeof entry.id === "string";
-  return { build: pbBuild(), baseMove: baseMoveOf(root, entry), refusal: own ? jsonOr(parkedRefusalPath(root, entry.id), null) : null, planText, unit: own ? jsonOr(parkedUnitPath(root, entry.id), null) : null, parked: parkedUnitNames(root) };
+  return { build: pbBuild(), baseMove: baseMoveOf(root, entry), refusal: own ? jsonOr(parkedRefusalPath(root, entry.id), null) : null, plan, planText, unit: own ? jsonOr(parkedUnitPath(root, entry.id), null) : null, parked: parkedUnitNames(root) };
 }
 
 // What stays in the root's run/ when a unit is parked: the repo's own files and the session's, not the unit's. The same rule
@@ -204,11 +205,6 @@ function parentMoved(root, entry) {
 
 const lines = (text) => (text ?? "").split("\n").filter(Boolean);
 
-const remoteOf = (root) => {
-  const remote = jsonOr(join(root, ".pairingbuddy", "git-config.json"), null)?.remote;
-  return typeof remote === "string" && remote !== "" ? remote : "origin";
-};
-
 // The base's move since the unit was parked on entry.baseTip: { tip, touched } (touched: the base's change holds a file the
 // unit changed), or null when the base did not move or the entry kept no tip. Read from the last fetch, never fetched here.
 export function baseMoveOf(root, entry) {
@@ -269,7 +265,7 @@ export function entryFacts(root, entry, units) {
   }
   if (entry.kind === "decision") {
     // pb's own failure (a stop past its reruns, a crash, a dead stage, a loop, a refusal) is tried again on its own, once per
-    // kind of failure and up to AUTO_RETRIES times (shared-node/auto-route.mjs retryLater), before it counts as the human's
+    // kind of failure (shared-node/auto-route.mjs retryLater), before it counts as the human's
     // decision; only then does it wait on them.
     const later = retryLater(entry);
     // pb changed since the unit stopped, or its base moved over the unit's own files: it is taken up once more, once per
@@ -313,8 +309,8 @@ function parkedMoveState(root, entry, ledger, rebuilt) {
   return { entry, ledger, answered: answered === undefined ? undefined : { answer: answered.answer, gate: answered.name }, refusal: jsonOr(parkedRefusalPath(root, entry.id), null), crashed, rebuilt, conflictsLeft, typePinned };
 }
 
-// The lines the human types to answer a parked unit, each whole as it stands: none while it waits on nobody, none for a
-// [HUMAN] task (they do it and tick its box), and none for a rework, whose words are theirs (/pb-questions takes them).
+// The lines the human types to answer a parked unit, each whole as it stands: none while it waits on nobody, a [HUMAN]
+// task's pb human task done once they did it, and none for a rework, whose words are theirs (/pb-questions takes them).
 // Only the answers the ask offers are lines: one that would replay the same failure (go-on on a stop a rerun repeats) is
 // none, and what the human types in their own words goes through /pb-questions.
 export function parkedAnswerLines(root, entry) {
@@ -322,15 +318,10 @@ export function parkedAnswerLines(root, entry) {
   const context = parkedContext(root, entry);
   const wait = parkedWait(entry, ledger, context);
   if (wait === null) return [];
+  if (entry.kind === "human-task") {
+    const task = context.planText === null ? undefined : firstPendingTask(parsePlan(context.planText).units, entry.unit);
+    return task?.human === true ? [taskDoneCommand(root, context.plan, task.title)] : [];
+  }
   const shown = new Set(wait.options.map((option) => replyWord(wait, option)));
-  return parkedAnswers(entry, ledger, context).filter((answer) => answer !== TICK_ANSWER && answer !== "rework" && (entry.kind !== "decision" || shown.has(answer))).map((answer) => humanCommand(root, `parked ${entry.id} ${answer}`));
-}
-
-// The lines that answer the parked units with these ids, for the session to pass on: each unit's name, then its lines one
-// per line, so each pastes as it stands. "" when none of them has a line to type.
-export function parkedAnswerBlock(root, ids) {
-  const groups = ids.map((id) => readEntry(root, id)).filter((entry) => entry !== null).map((entry) => ({ entry, lines: parkedAnswerLines(root, entry) })).filter(({ lines }) => lines.length > 0);
-  if (groups.length === 0) return "";
-  const rework = groups.some(({ entry }) => entry.kind === "publish") ? " (to have a unit waiting to publish reworked, they type what should change in /pb-questions)" : "";
-  return `\nOr the human answers a parked unit by typing one of its lines${rework}:\n${groups.map(({ entry, lines }) => `${entry.unit ?? entry.id}:\n${lines.join("\n")}`).join("\n")}`;
+  return parkedAnswers(entry, ledger, context).filter((answer) => answer !== "rework" && (entry.kind !== "decision" || shown.has(answer))).map((answer) => humanCommand(root, `parked ${entry.id} ${answer}`));
 }

@@ -14,6 +14,7 @@ const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const WRAPPER_STAGE = [
   "export const meta = { name: 'light-review-wrapper', description: 'test wrapper' };",
   "// pb-inline-module shared-node/step-recovery.mjs",
+  "// pb-inline-module shared-node/limits.mjs",
   "// pb-inline-module shared-node/keys.mjs",
   "// pb-inline-module shared-node/labels.mjs",
   "// pb-inline-module shared-node/lens-merge.mjs",
@@ -22,6 +23,7 @@ const WRAPPER_STAGE = [
   "// pb-inline-module shared-node/glob-match.mjs",
   "// pb-inline-module shared-node/light-review.mjs",
   "",
+  "pbArgs = args;",
   "return await lightReview(args);",
   "",
 ].join("\n");

@@ -388,7 +388,13 @@ export function asPbRecord(prompt, opts, result) {
   return { ...result, pb_ran: ran, pb_docs: [...before, ...Array(ran - 1 - before.length).fill(null), last] };
 }
 
-export async function runScript(path, { args, agent, workflow, spent, pbFinish = true } = {}) {
+// A stage's first call reads the args it runs on from pb, and the runner-return hook answers it (stage-steps.mjs pbStart).
+// pbArgs is what pb hands it here: by default the args the test starts the stage with. With pbArgs null the call goes to the
+// test's own responder, as it goes to the real hook live.
+const asksStageArgs = (prompt, opts) => opts.agentType === "pairingbuddy:runner" && keyInPrompt(prompt)?.split(".")[2] === "args";
+const pbArgsRecord = (prompt, pbArgs) => ({ pb_key: keyInPrompt(prompt), cli_exit_code: 0, cli_output: "", pb_ran: 1, pb_docs: [{ ok: true, args: pbArgs }] });
+
+export async function runScript(path, { args, agent, workflow, spent, pbFinish = true, pbArgs = args } = {}) {
   const source = readFileSync(path, "utf8");
   const { meta, body } = parseMeta(source);
   const calls = [];
@@ -418,6 +424,7 @@ export async function runScript(path, { args, agent, workflow, spent, pbFinish =
       } catch (e) {
         fail(e.message);
       }
+      if (pbArgs !== null && asksStageArgs(prompt, opts)) return pbArgsRecord(prompt, pbArgs);
       if (!agent) fail("agent() was called but no agent responder was supplied");
       calls.push({ prompt, opts });
       const answered = await agent(prompt, opts);
