@@ -159,9 +159,9 @@ function readPaths(payload, cwd) {
 // What the gate decided for this call: "none" is the silent allow, which leaves no line in the transcript.
 let decided = "none";
 
-function decide(permissionDecision, permissionDecisionReason) {
+function decide(permissionDecision, permissionDecisionReason, updatedInput) {
   decided = permissionDecision;
-  const hookSpecificOutput = { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason };
+  const hookSpecificOutput = { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason, ...(updatedInput === undefined ? {} : { updatedInput }) };
   process.stdout.write(JSON.stringify({ hookSpecificOutput }));
 }
 
@@ -429,7 +429,9 @@ try {
     if (autoAsk !== null) decide("deny", autoAsk);
     else {
       const allowReason = checkCall({ runRoots: [...runRoots], sessionRoot, payload, targets, reads, canonicalPath }) ?? (isStageSkill(payload) ? STAGE_SKILL_REASON : null);
-      if (allowReason !== null) decide("allow", allowReason);
+      // A stage start carries pb's own args (shared-node/stage-args.mjs).
+      if (typeof allowReason === "object" && allowReason !== null) decide(allowReason.decision, allowReason.reason, allowReason.updatedInput);
+      else if (allowReason !== null) decide("allow", allowReason);
     }
   } else if (autoAsk !== null) {
     decide("deny", autoAsk);

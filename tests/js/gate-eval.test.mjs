@@ -823,10 +823,12 @@ describe("a human's redo reopens the stage", () => {
     assert.deepEqual([repo.ledger().stage.name, repo.ledger().stage.attempt, repo.ledger().stage.status], [FIRST, 2, "active"]);
   });
 
-  test("the old attempt is denied, naming the right one", () => {
+  test("a start relaying the old attempt runs at the next one", () => {
     const repo = answeredRepo("redo");
 
-    assertDenied(runGate(repo, attemptCall(repo, FIRST, 1)), /Use attempt 2/);
+    runGate(repo, attemptCall(repo, FIRST, 1));
+
+    assert.equal(repo.ledger().stage.attempt, 2);
   });
 
   test("the finished redo brings the same gate due again", () => {

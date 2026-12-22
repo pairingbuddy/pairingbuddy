@@ -23,6 +23,7 @@ JS_TEST_FILES = [
     "tests/js/step-scenarios.test.mjs",
     "tests/js/never-stop.test.mjs",
     "tests/js/never-stop-audit.test.mjs",
+    "tests/js/one-source.test.mjs",
     "tests/js/human-pause.test.mjs",
     "tests/js/build-drift.test.mjs",
     "tests/js/parse-check.test.mjs",

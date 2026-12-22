@@ -2,6 +2,7 @@
 // <answer>", to the open run's task and to the plan's text of that unticked task, so every reader (a stage, the test-count
 // guard, a reopened run) reads the one task text, and the answer counts as a change. Live: the human approved removing
 // duplicate tests from /pb-questions, the test-count guard read only the task text and stopped the task again.
+import { startArgs } from "./start-args.mjs";
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -47,9 +48,8 @@ test("the human's answer is written into the task: the count guard, the next sta
   assert.equal(task, `${TASK}\n\n${LINE}`);
   assert.deepEqual(fewer(task), [], "the test-count guard accepts the approved removal");
   assert.ok(JSON.parse(readFileSync(taskJson, "utf8")).context.endsWith(LINE), "the run's task.json has it");
-  const starting = { ...repo.ledger(), stage: { name: "code-scenarios", status: "active", runId: null, attempt: 2, startedAt: new Date().toISOString() } };
-  const args = JSON.parse(/with the args (\{.*?\})\. /.exec(nextAction(loadStages(ROOT), starting, repo.dir, ROOT))?.[1] ?? "null");
-  assert.ok(args?.task?.description.endsWith(LINE), "the next stage's args carry it");
+  const args = startArgs(repo.dir, "code-scenarios");
+  assert.ok(args.task.description.endsWith(LINE), "the next stage's args carry it");
   assert.notEqual(readStageInputs(repo.dir, task).task, before, "the answer is a change for the futile-rerun rule");
   const reopened = parsePlan(planText(repo)).units[0].tasks.find(({ title }) => title === TITLE);
   assert.ok(reopened.body.endsWith(LINE), `a reopened run has it: ${reopened.body}`);

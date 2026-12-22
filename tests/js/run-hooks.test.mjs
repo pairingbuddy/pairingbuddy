@@ -1,6 +1,7 @@
 import "./isolated-tmpdir.mjs";
 // T1d: the Stop, SessionStart and compact hooks tell a turn what comes next. Every test drives the real hook as a
 // subprocess against a temp repo, with the Stop payload recorded by probe P5.
+import { startArgs } from "./start-args.mjs";
 import { INTAKE_DONE, withIntake } from "./ledger-fixture.mjs";
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -144,8 +145,11 @@ function gate(cwd, tool, toolInput, session = "stop-session") {
 
 const startCall = (attempt = 1) => ({ name: `pairingbuddy:${CONFIG}`, args: { attempt, pluginRoot: ROOT, task: { description: TASK } } });
 
-// The args a model would copy out of the text. The gate takes them or it does not.
-const argsIn = (text) => JSON.parse(text.match(/with the args (\{.*\})\./)[1]);
+// With a human the gate lets a stage start through to its prompt, with pb's own args (shared-node/stage-args.mjs).
+function assertStarts(out, args = startCall().args) {
+  assert.equal(out?.permissionDecision, "ask", JSON.stringify(out));
+  assert.deepEqual(out.updatedInput.args, args);
+}
 
 describe("Stop hook", () => {
   test("is registered for Stop, with the form the probe plugin used", () => {
@@ -226,7 +230,7 @@ describe("Stop hook", () => {
 
   test("the stop stage finish really raises is told, here and at SessionStart", () => {
     const { dir, ledgerPath } = openRealRun();
-    assert.equal(gate(dir, "Workflow", startCall()), null);
+    assertStarts(gate(dir, "Workflow", startCall()));
     assert.equal(pb(dir, "stage", "finish").status, 1);
     assert.equal(readLedger(ledgerPath).stage.status, "active", "the stage is still active");
 
@@ -238,7 +242,7 @@ describe("Stop hook", () => {
 
   test("a stage that never started is told once its lease is gone, and the gate takes the restart it gives", () => {
     const { dir, ledgerPath } = openRealRun();
-    assert.equal(gate(dir, "Workflow", startCall()), null);
+    assertStarts(gate(dir, "Workflow", startCall()));
     assert.equal(stop(dir), "", "inside the lease");
     updateLedger(ledgerPath, (ledger) => ({ ...ledger, stage: { ...ledger.stage, startedAt: secondsAgo(3600) } }));
 
@@ -246,19 +250,17 @@ describe("Stop hook", () => {
     assertBlocks(stdout, /pairingbuddy:code-config/);
     assertBlocks(stdout, /node \S*cli\/pb\.mjs stage fail/);
     assert.doesNotMatch(stopReason(stdout), /Wait for its workflow/);
-    assert.deepEqual(argsIn(stopReason(stdout)), startCall().args);
-    assert.equal(gate(dir, "Workflow", { name: `pairingbuddy:${CONFIG}`, args: argsIn(stopReason(stdout)) }), null);
+    assertStarts(gate(dir, "Workflow", { name: `pairingbuddy:${CONFIG}` }));
   });
 
   test("a start released by pb stage release is told at once, and the gate takes the restart it gives", () => {
     const { dir } = openRealRun();
-    assert.equal(gate(dir, "Workflow", startCall()), null);
+    assertStarts(gate(dir, "Workflow", startCall()));
     assert.equal(pb(dir, "stage", "release").status, 0);
 
     const stdout = stop(dir);
     assertBlocks(stdout, /pairingbuddy:code-config/);
-    assert.deepEqual(argsIn(stopReason(stdout)), startCall().args);
-    assert.equal(gate(dir, "Workflow", { name: `pairingbuddy:${CONFIG}`, args: argsIn(stopReason(stdout)) }), null);
+    assertStarts(gate(dir, "Workflow", { name: `pairingbuddy:${CONFIG}` }));
   });
 
   test("a stage past its lease with a recorded run stays silent", () => {
@@ -267,7 +269,7 @@ describe("Stop hook", () => {
 
   for (const permission_mode of ["auto", "default", "acceptEdits", "bypassPermissions", "plan"]) {
     test(`gives the next stage in ${permission_mode} mode`, () => {
-      assertBlocks(stop(makeRun().dir, { permission_mode }), /pairingbuddy:code-config.*"attempt":1,"pluginRoot":".*","task":\{"description"/);
+      assertBlocks(stop(makeRun().dir, { permission_mode }), /Start the workflow pairingbuddy:code-config by name; pb fills in its args/);
     });
   }
 
@@ -285,21 +287,21 @@ describe("Stop hook", () => {
   test("the next stage carries the real task from the ledger, as JSON", () => {
     const { dir } = openRealRun();
     const reason = stopReason(stop(dir));
-    assert.deepEqual(argsIn(reason), startCall().args);
     assert.doesNotMatch(reason, /<[^>]*task[^>]*>/);
-    assert.equal(gate(dir, "Workflow", { name: `pairingbuddy:${CONFIG}`, args: argsIn(reason) }), null);
+    assertStarts(gate(dir, "Workflow", { name: `pairingbuddy:${CONFIG}`, args: { task: { description: "a wording the session kept" } } }));
   });
 
   test("a run that stored no task says so, with no placeholder and no task in the args", () => {
     const reason = stopReason(stop(makeRun({ task: "" }).dir));
     assert.doesNotMatch(reason, /<[^>]*>/);
-    assert.equal(argsIn(reason).task, undefined);
     assert.match(reason, /no task/);
   });
 
   test("a stage sent to a next attempt names that attempt", () => {
     const ledger = { stage: { ...ACTIVE, status: "failed" }, stages: [{ name: CONFIG, status: "failed" }] };
-    assertBlocks(stop(makeRun(ledger).dir), /pairingbuddy:code-config.*"attempt":2/);
+    const { dir } = makeRun(ledger);
+    assertBlocks(stop(dir), /pairingbuddy:code-config by name/);
+    assert.equal(startArgs(dir, CONFIG).attempt, 2);
   });
 
   test("a due gate comes before anything else", () => {
@@ -449,11 +451,14 @@ describe("Stop hook cannot loop a turn", () => {
   test("a chain ends where its actions come round again, a cycle, however many new ones came first", () => {
     const { dir, ledgerPath } = makeRun({ stage: { ...ACTIVE, status: "failed" }, stages: [{ name: CONFIG, status: "failed" }] });
     const told = [];
-    for (const attempt of [1, 2, 3, 4, 5, 1]) {
-      updateLedger(ledgerPath, (ledger) => ({ ...ledger, stage: { ...ledger.stage, attempt } }));
+    const failed = [INTAKE_DONE, { name: CONFIG, status: "failed" }];
+    const configDone = [INTAKE_DONE, { name: CONFIG, status: "done" }];
+    const netDone = [...configDone, { name: SAFETY_NET, status: "done" }];
+    for (const stages of [failed, configDone, netDone, failed]) {
+      updateLedger(ledgerPath, (ledger) => ({ ...ledger, stages }));
       told.push(stop(dir, { stop_hook_active: told.length > 0 }));
     }
-    assert.ok(told.slice(0, 5).every((stdout) => stdout !== ""), "each new action is told");
+    assert.ok(told.slice(0, 3).every((stdout) => stdout !== ""), "each new action is told");
     assert.equal(told.at(-1), "", "an action already told in the chain is not told again");
   });
 
@@ -712,7 +717,7 @@ describe("guardian", () => {
     const { dir } = makeRun({ spend: { agents: 7, tokens: 0 } });
     const context = guardian(dir, { args: ["always"] });
     assert.ok(!context.includes(GUARDIAN_TEXT));
-    assert.match(context, /pairingbuddy:code-config.*"attempt":1,"pluginRoot":".*","task":\{"description"/);
+    assert.match(context, /Start the workflow pairingbuddy:code-config by name; pb fills in its args/);
     const status = JSON.parse(context.match(/pb status: (\{.*\})/)[1]);
     assert.deepEqual(status.next, { stage: CONFIG, attempt: 1 });
     assert.equal(status.spend.task.agents, 7);

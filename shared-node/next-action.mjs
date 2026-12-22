@@ -27,10 +27,7 @@ import { driftOver } from "./build-drift.mjs";
 import { readDriftMarker } from "./session-build.mjs";
 import { futileRerun } from "./futile-rerun.mjs";
 import { readStageInputs } from "./stage-inputs.mjs";
-import { withoutFailing } from "./handoffs.mjs";
 import { answeredLine } from "./glance.mjs";
-import { handedFailing } from "./existing-tests.mjs";
-import { homesOf } from "./plan-store.mjs";
 
 const STAGE_SILENT_MINUTES = Math.round(STAGE_SILENT_MS / 60_000);
 
@@ -91,19 +88,11 @@ const isStranded = (ledger) => isStageUnstarted(ledger) && startLeaseSecondsLeft
 // A stage whose workflow went silent past the liveness limit (shared-node/stage-liveness.mjs) is dead, not running.
 const isRunning = (ledger, root) => isStageActive(ledger) && ledger.stop === null && !isStranded(ledger) && !stageDead(ledger, root);
 
-// The stages that read the run's task type and failing tests before their first agent: the scenarios stage asks a bug fix
-// for its family at once, and covers each failing test.
-const TYPED_STAGES = new Set(["code-scenarios"]);
-
-// The full args, because the gate denies a start without them. A run that stored no task has none to give. The task goes
-// text with the answers written into it (task-decision.mjs), and a stage that reads the failing tests first gets them apart, as pb works them out now.
-function startAction({ stage, attempt }, pluginRoot, ledger, root) {
-  const start = (args) => `Start the workflow pairingbuddy:${stage} by name with the args ${JSON.stringify(args)}.`;
-  const failing = TYPED_STAGES.has(stage) ? handedFailing(root, ledger) : [];
-  const homes = homesOf(root); // a linked worktree with no config of its own: the main checkout's files, for the agents
-  const typed = { ...(Object.keys(homes).length === 0 ? {} : { homes }), ...(TYPED_STAGES.has(stage) && typeof ledger.taskType === "string" && ledger.taskType !== "" ? { taskType: ledger.taskType } : {}), ...(failing.length === 0 ? {} : { failing }) };
-  if (ledger.task === "") return `${start({ attempt, pluginRoot, ...typed })} This run stored no task, so add the human's task as args.task, an object with a description.`;
-  return start({ attempt, pluginRoot, task: { description: withoutFailing(ledger.task) }, ...typed });
+// pb fills in the args as the gate lets the start through (stage-args.mjs), so the session relays none. A run that stored
+// no task takes the human's, once.
+function startAction({ stage }, _pluginRoot, ledger) {
+  const start = `Start the workflow pairingbuddy:${stage} by name; pb fills in its args as it starts.`;
+  return ledger.task === "" ? `${start} This run stored no task, so pass the human's task as args.task, an object with a description.` : start;
 }
 
 function activeAction(ledger, root, pluginRoot) {

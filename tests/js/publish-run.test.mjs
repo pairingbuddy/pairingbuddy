@@ -2,6 +2,7 @@
 // pb task end refusing inside it, and pb publish closing it. The unit is opened by the real pb unit open and the publish
 // run is reached through the real pr-draft stage path (publishRun in publishable-unit-fixture says how); only the task
 // record pb task end would append is seeded.
+import { startArgs } from "./start-args.mjs";
 import "./isolated-tmpdir.mjs";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -269,7 +270,7 @@ describe("publish-run-action-walks-pr-draft-then-gate", () => {
     const action = statusAction(repo);
 
     assert.match(action, /Start the workflow pairingbuddy:pr-draft by name/);
-    const args = JSON.parse(/with the args (\{.*\})\./.exec(action)[1]);
+    const args = startArgs(repo.dir, "pr-draft");
     assert.deepEqual(args, { attempt: 1, pluginRoot: ROOT, task: { description: repo.ledger().task } }, "the pr-draft gets the run's own task");
     assert.match(args.task.description, /^Publish the pull request for the unit on /, "built from the unit, not the task.json another run left");
   });

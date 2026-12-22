@@ -3,6 +3,7 @@
 //
 // Output contract: a task that ends prints one JSON object with ok: true and exits 0. A refusal exits 1, prints nothing
 // to stdout and changes nothing. Bad arguments exit 2.
+import { startArgs } from "./start-args.mjs";
 import { STALL_AFTER } from "../../shared-node/limits.mjs";
 import "./isolated-tmpdir.mjs";
 import { withIntake } from "./ledger-fixture.mjs";
@@ -363,7 +364,7 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
     assert.equal(status.status, 0, status.stderr);
     const { action } = JSON.parse(status.stdout);
     assert.match(action, /Start the workflow pairingbuddy:code-safety-net by name/);
-    assert.match(action, /"attempt":2/);
+    assert.equal(startArgs(repo.dir ?? repo, "code-safety-net").attempt, 2);
   });
 
   test("a task end refusal that sends the run back keeps nothing: status names the stage, and the views do not wait", () => {

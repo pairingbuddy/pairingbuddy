@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { startArgs } from "./start-args.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "./pb-in-process.mjs";
 import { createHash } from "node:crypto";
@@ -518,8 +519,8 @@ test("pb status --action gives the next action, whose args the gate takes", (t) 
   const { action, next } = pbJson(pb(root, "status", "--action").stdout);
 
   assert.deepEqual(next, { stage: "intake", attempt: 1 });
-  const args = JSON.parse(action.match(/with the args (\{.*\})\./)[1]);
-  assert.deepEqual(args, { attempt: 1, pluginRoot: PLUGIN, task: { description: "Set the port" } });
+  assert.match(action, /Start the workflow pairingbuddy:intake by name; pb fills in its args/);
+  assert.deepEqual(startArgs(root, "intake", PLUGIN), { attempt: 1, pluginRoot: PLUGIN, task: { description: "Set the port" } });
 });
 
 // ---------- a stop on a protected branch ----------

@@ -74,7 +74,7 @@ The system includes human review points to prevent:
 - Coverage loss during refactoring
 - Misaligned implementations
 
-### Two Principles
+### Three Principles
 
 **One stall rule.** pb stops only when tries make no progress: `STALL_AFTER` tries in a row that left no fewer failing
 (`stallAfter` in `shared-node/limits.mjs`), and futile-rerun (identical inputs are never rerun) is the only other rule.
@@ -85,6 +85,15 @@ A check stays only when it protects the user's code or the human's decisions: pb
 older test a case names, a recount of its own records, a reply it could not read, a stall of its own session, a body it
 lost). Whose dirty file is one rule: what pb's own test runs wrote is put away, and every other dirty file is the human's,
 never touched and never a reason to refuse.
+
+**One source per fact.** Each fact pb acts on has one place it lives and one function that reads it. Every check, verb,
+hook, workflow and the mod reads it through that function. A copy kept for speed is derived from the source and never
+written on its own. `tests/js/one-source.test.mjs` greps that only the one function reads each source:
+
+| Fact | Where it lives | The one reader |
+|---|---|---|
+| The task's text, answers included | `ledger.task` | `stageArgs` (`shared-node/stage-args.mjs`): the gate hands every stage start its args, so the session relays none |
+| The attempt and plugin root a stage runs at | the ledger and pb | `stageArgs` |
 
 ---
 
@@ -1120,7 +1129,7 @@ RED refuses only a test that does not run, a wrong-reason failure (a placeholder
 
 **Resume and adopt (Task 100).** `pb plan next` reports `openRun {kind, title}` when a run is open; it refuses when an open code run of the same plan is on another task, and an open publish run's done-but-unpublished stop comes back as data, so the plan loop finishes the open run before it opens anything. The gate hook refreshes `owner.lastSeen` on the owner's own main-context calls when it is older than 60 seconds; the refresh is best effort, so a failed refresh write never denies `pb gate eval` (only a failed policy write does). Each claim and refresh also records `owner.process` (`{ v: 1, pid, start, host }`, optional, so older records still read): the session's process, the hook's nearest ancestor that is not a shell, with its start time as `ps -o lstart=` prints it (so a reused pid is not read as the owner) and the host (so another machine's pids are never judged here; `shared-node/owner-process.mjs`, rules in `shared-node/stranded.mjs`). `pb human adopt [--force]` (human-only) moves a run to a new session: it refuses with no run; with no owner it is an ok no-op; an owner whose recorded process still runs on this host (whenever it was last seen), or any owner seen within 10 minutes, refuses with a warning unless `--force` (`adoptNeedsForce`); the pane's red `take over the run` likewise needs that process dead when one is recorded here (`ownerProcessAlive`); otherwise it clears the owner and fails an active stage as `pb stage fail` does (`nextAttempt`), keeping any stop and recording no `clearedStop`. SessionStart tells a non-owner session that the run belongs to session X, last seen T, and gives the adopt line (the compact hook shows none).
 
-**Same-session resume (Task 101).** `pb stage start` records `scriptHash` (sha256 of the built bundle) in `ledger.stage` next to the stage's `runId` and attempt. A Workflow call carrying `resumeFromRunId` takes its own path in the gate and never resets the stage. It is allowed only when the named stage is the active stage, no stop is recorded, the stage has a recorded `runId` equal to `resumeFromRunId`, `args.attempt` equals the stage's attempt, `pluginRoot` is right, any supplied script matches the bundle, and the bundle's hash equals the recorded `scriptHash` (no recorded hash, or a changed bundle, is denied). Each denial names what to do: `pb status`, or redo with `pb stage fail` and then start by name at the next attempt. A human's redo answer clears the redone stage's `runId`, so a redone stage cannot be resumed.
+**Same-session resume (Task 101).** `pb stage start` records `scriptHash` (sha256 of the built bundle) in `ledger.stage` next to the stage's `runId` and attempt. A Workflow call carrying `resumeFromRunId` takes its own path in the gate and never resets the stage. It is allowed only when the named stage is the active stage, no stop is recorded, the stage has a recorded `runId` equal to `resumeFromRunId`, any supplied script matches the bundle, and the bundle's hash equals the recorded `scriptHash` (no recorded hash, or a changed bundle, is denied). Each denial names what to do: `pb status`, or redo with `pb stage fail` and then start by name at the next attempt. A start or resume that passes runs on pb's own args (`shared-node/stage-args.mjs`): the gate hands the Workflow call the ledger's attempt and task and this plugin's root as `updatedInput`, allowed outright under auto and asked with them otherwise. A human's redo answer clears the redone stage's `runId`, so a redone stage cannot be resumed.
 
 **Plan loop (Task 97).** Outside Solo, `/code` on a plan runs `_run_plan_loop` (the Plan Loop section of `skills/coding/SKILL.md`): `pb plan next`; `pb unit open` when no unit is open; the curating-guidance skill (under auto mode the gate denies its `Guidance` question, so it carries the guidance over silently and records the curation with `pb guidance record`, which `pb run open` moves onto the ledger for the report) and state cleanup; `pb run open --kind code --plan <plan id or plan.md>`; the stages and G:task-end through `pb status --action`; `pb task end`; and again. A unit done but not published is published as in the router, and the loop goes on only when a PR opened; any other stop ends the loop for the human. `pb run open --plan` (only with `--kind code`) steps the plan through the same rule and refusals as `pb plan next` (format problems, then the stop, then nothing left), then needs an open unit: a fresh one (no name, no records) is named with the task's unit, repo-relative plan path and tracer after the claim, a named one must be that unit of that plan, and a fresh one holding a non-plan record refuses. The run's task is the plan task's title and body, and `ledger.plan` is `{ path, title }`, so `pb task end` ticks the box and `newTaskRecord` names the record by the plan title. Solo runs the same loop, started by `solo-buddy.sh` with `PAIRINGBUDDY_GATE_POLICY=auto` set for the hooks. Smoke S6 (`tests/smoke/s6.mjs`) runs a two-unit plan across three sessions: a `[HUMAN]` stop, a kill and adopt mid-task, and one independent and one stacked publish.
 

@@ -3,6 +3,7 @@
 //
 // Output contract: each verb prints one JSON object with ok: true and exits 0. A refusal exits 1 and prints nothing to
 // stdout. Bad arguments exit 2.
+import { startArgs } from "./start-args.mjs";
 import { STALL_AFTER } from "../../shared-node/limits.mjs";
 import "./isolated-tmpdir.mjs";
 import { withIntake, workStages } from "./ledger-fixture.mjs";
@@ -152,7 +153,7 @@ function decision(stdout) {
 // Under auto pb allows a stage start that passes its checks outright: the same as a silent allow here.
 function startStage(repo, plugin, stage, attempt) {
   const said = decision(hook(GATE, payload(repo, "Workflow", { name: `pairingbuddy:${stage}`, args: { pluginRoot: plugin, attempt, task: { description: "set x" } } }), plugin));
-  return said.kind === "allow" ? { kind: "none", reason: "" } : said;
+  return said.kind === "allow" || said.kind === "ask" ? { kind: "none", reason: "" } : said;
 }
 
 // The agent the key names, unless a test says otherwise.
@@ -459,9 +460,8 @@ describe("stage order follows finish and fail through the real gate", IN_PARALLE
     const repo = makeRepo();
     ok(repo, "stage", "fail");
 
-    assert.match(startStage(repo, plugin, CONFIG, ATTEMPT).reason, /Use attempt 3/);
     assert.match(startStage(repo, plugin, NET, 1).reason, /next stage is pairingbuddy:code-config/);
-    assert.equal(startStage(repo, plugin, CONFIG, ATTEMPT + 1).kind, "none");
+    assert.equal(startStage(repo, plugin, CONFIG, ATTEMPT).kind, "none", "pb marks the next attempt, whatever the call relayed");
 
     assert.deepEqual([repo.ledger().stage.status, repo.ledger().stage.attempt], ["active", ATTEMPT + 1]);
   });
@@ -1463,7 +1463,8 @@ describe("stage back", IN_PARALLEL, () => {
     assert.equal(ledger.stages.find(({ name }) => name === SCENARIOS).status, "redo");
     assert.equal(Object.hasOwn(ledger.gates, "G:scenarios"), false, "the scenarios gate comes due again");
     assert.equal(nextStage(graphFor(loadStages(ROOT), ledger.taskType), ledger), SCENARIOS);
-    assert.match(JSON.stringify(ok(repo, "status", "--action")), /pairingbuddy:code-scenarios by name with the args \{\\"attempt\\":3/, "pb names the scenarios stage, past its last attempt");
+    assert.match(JSON.stringify(ok(repo, "status", "--action")), /pairingbuddy:code-scenarios by name/, "pb names the scenarios stage");
+    assert.equal(startArgs(repo.dir ?? repo, SCENARIOS).attempt, 3, "past its last attempt");
   });
 
   test("send-backs that stall go on with the problem a doubt at G:publish, never a stop", () => {

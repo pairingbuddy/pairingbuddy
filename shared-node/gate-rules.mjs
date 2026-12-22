@@ -1,7 +1,7 @@
 // Gate rules: what hooks/gate.mjs enforces once it has found run state. Every problem is thrown:
 // a Denied carries the reason meant for the caller, and any other error also denies.
 // Node built-ins only.
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 
 import { STALL_AFTER, triesSpentAt } from "./auto-route.mjs";
@@ -29,6 +29,8 @@ import { shellWord } from "./shell-word.mjs";
 import { STAGE_STOP_REASONS } from "./stop-codes.mjs";
 import { cleanAttemptLedger } from "./attempt-start.mjs";
 import { readStageInputs } from "./stage-inputs.mjs";
+import { stageArgs } from "./stage-args.mjs";
+import { taskText } from "./run-task.mjs";
 import { baseFirstRoute } from "./unit-end.mjs";
 import { SHIM_DIR, VERB_CLASSES, classOf, humanCommand, isHelpLine, matchVerb, shaMismatchRemedy } from "./verbs.mjs";
 
@@ -56,6 +58,7 @@ const AUTO_ALLOW_REASON = "Runner CLI command, auto-allowed by the Pairing Buddy
 const MAIN_AUTO_ALLOW_REASON = "Main-context CLI command, auto-allowed by the Pairing Buddy gate during a run.";
 const noHumanAnswers = (payload) => payload?.permission_mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
 const STAGE_START_ALLOW_REASON = "Pairing Buddy stage start that passed the stage-order checks, auto-allowed by the Pairing Buddy gate.";
+const STAGE_START_ASK_REASON = "Pairing Buddy stage start that passed the stage-order checks: pb filled in its args from the run's records.";
 const SUBAGENT_AUTO_ALLOW_REASON = "Planning agent CLI command, auto-allowed by the Pairing Buddy gate.";
 const NO_RUN_AUTO_ALLOW_REASON ="Main-context CLI command, auto-allowed by the Pairing Buddy gate with no run open.";
 const PB_CALL = /(?<![\w.-])pb(?:\.mjs)?(?=\s+([\w.-]+)(?:\s+([\w.-]+))?)/g;
@@ -262,35 +265,19 @@ function misnamedStage(toolInput, scripts, graph) {
   return graph.stages.find((stage) => matchesBundle(stage, scripts));
 }
 
-// What the stage's own script refuses. It would refuse after this gate marked it active, stranding it, so it stops here.
+// pb hands every stage its args from the ledger (stage-args.mjs). Only a run that stored no task takes one from the session,
+// once: the start keeps it in the ledger, which every later start reads. A task the stage would refuse stops here, since
+// it would refuse after this gate marked it active, stranding it.
 const isMissing = (value) => value === undefined || value === null || value === "";
-
 const PLACEHOLDER = /^\s*<[^<>]*>\s*$/;
 const isPlaceholder = (task) => PLACEHOLDER.test(typeof task === "object" ? task.description : task);
-const taskForm = (task) => (task === "" ? "an object with a description" : JSON.stringify({ description: task }));
-
-// A symlinked spelling of the plugin root is the same root; a path that cannot be resolved compares as written.
-const realOrSelf = (path) => {
-  try {
-    return realpathSync(path);
-  } catch {
-    return path;
-  }
-};
-const isPluginRoot = (given) => given === PLUGIN_ROOT || (typeof given === "string" && realOrSelf(given) === realOrSelf(PLUGIN_ROOT));
-
-const pluginRootDenial = (called, given) => `Wrong pluginRoot for ${called}: got ${JSON.stringify(given)}. Use pluginRoot ${PLUGIN_ROOT}.`;
-
-const attemptDenial = (called, given, advice) => `Wrong attempt for ${called}: got ${JSON.stringify(given)}. ${advice}`;
+const sessionTask = (args) => (isMissing(args?.task) || isPlaceholder(args.task) ? null : typeof args.task === "string" ? args.task : taskText(args.task));
 
 const redoRemedy = (called) => `Redo instead: pb stage fail, then start ${called} by name at the next attempt.`;
 
-function argsDenial(called, attempt, { args }, task) {
-  if (args?.attempt !== attempt) return attemptDenial(called, args?.attempt, `Use attempt ${attempt}.`);
-  if (!isPluginRoot(args?.pluginRoot)) return pluginRootDenial(called, args?.pluginRoot);
-  if (isMissing(args?.task)) return `Missing task for ${called}: got ${JSON.stringify(args?.task)}. Pass the task as args.task, as ${taskForm(task)}.`;
-  if (isPlaceholder(args.task)) return `Placeholder task for ${called}: got ${JSON.stringify(args.task)}. Pass the task as args.task, as ${taskForm(task)}.`;
-  return null;
+function taskDenial(called, { args }, task) {
+  if (task !== "" || sessionTask(args) !== null) return null;
+  return `This run stored no task, so ${called} needs the human's task: pass it as args.task, an object with a description (got ${JSON.stringify(args?.task)}).`;
 }
 
 function activeDenial(stage, ledger) {
@@ -333,8 +320,8 @@ function stageDenial(stage, ledger, graph, toolInput, scripts) {
   // A stage that failed on each of its tries starts no attempt past them (shared-node/auto-route.mjs STALL_AFTER).
   if (triesSpentAt(ledger, stage)) return `Stage tries: ${called} cannot start attempt ${nextAttempt(ledger, stage)}. It failed on each of its ${STALL_AFTER} tries, pb's cap, so pb starts no further attempt: run pb status --action, which sets the unit aside for the human.`;
   if (!existsSync(bundlePath(stage))) return `Cannot start ${called}: its built bundle ${bundlePath(stage)} is missing.`;
-  const argsProblem = argsDenial(called, nextAttempt(ledger, stage), toolInput, ledger.task);
-  if (argsProblem) return argsProblem;
+  const taskProblem = taskDenial(called, toolInput, ledger.task);
+  if (taskProblem) return taskProblem;
   return scriptDenial(stage, called, scripts);
 }
 
@@ -353,10 +340,11 @@ function startStage(ledgerPath, stage, graph, payload, scripts) {
   updateLedger(ledgerPath, (ledger) => {
     const reason = stageDenial(stage, ledger, graph, toolInput, scripts);
     if (reason) throw new Denied(reason);
-    const attempt = toolInput.args.attempt;
+    const attempt = nextAttempt(ledger, stage);
+    const task = ledger.task === "" ? sessionTask(toolInput.args) : ledger.task;
     let clean;
     try {
-      clean = cleanAttemptLedger(graph.root, ledger, { stage, attempt });
+      clean = { ...cleanAttemptLedger(graph.root, ledger, { stage, attempt }), task };
     } catch (e) {
       throw new Denied(`Cannot start ${workflowName(stage)} from the last commit: pb could not put away what the run left uncommitted (${e.message}). Run git status, then pb status, and report it to the human.`);
     }
@@ -366,10 +354,9 @@ function startStage(ledgerPath, stage, graph, payload, scripts) {
   });
 }
 
-// The reason a resume is refused, or null. The checks run in order, so a stop wins over every run, attempt and bundle check.
+// The reason a resume is refused, or null. The checks run in order, so a stop wins over every run and bundle check.
 function resumeDenial(stage, ledger, toolInput, scripts) {
   const called = workflowName(stage);
-  const { args } = toolInput;
   if (!isStageActive(ledger)) {
     return `${called} is not active, so there is no run to resume. Run pb status for the next step.`;
   }
@@ -385,8 +372,6 @@ function resumeDenial(stage, ledger, toolInput, scripts) {
   if (toolInput.resumeFromRunId !== ledger.stage.runId) {
     return `Resume of ${called} does not match the recorded run. ${redoRemedy(called)}`;
   }
-  if (args?.attempt !== ledger.stage.attempt) return attemptDenial(called, args?.attempt, `Resume at attempt ${ledger.stage.attempt}.`);
-  if (!isPluginRoot(args?.pluginRoot)) return pluginRootDenial(called, args?.pluginRoot);
   const scriptReason = scriptDenial(stage, called, scripts);
   if (scriptReason) return scriptReason;
   if (ledger.stage.scriptHash == null) return `${called}'s start recorded no script hash, so its run cannot be resumed. ${redoRemedy(called)}`;
@@ -611,7 +596,7 @@ const LEDGER_CHECKS = { Workflow: checkWorkflow, Agent: checkAgent };
 const NO_LEDGER_CHECKS = { Bash: checkBash, AskUserQuestion: checkQuestion };
 
 function checkLedgerRun(root, { payload }) {
-  const ledgerPath = join(root, ".pairingbuddy", "run", "task", "ledger.json");
+  const ledgerPath = ledgerPathOf(root);
   // Before the ledger: a unit run has none, and a ledger problem must not take these from the recovery route.
   if (Object.hasOwn(NO_LEDGER_CHECKS, payload.tool_name)) {
     NO_LEDGER_CHECKS[payload.tool_name](payload, ledgerPath, root);
@@ -642,17 +627,29 @@ function checkRun(root, context) {
   }
 }
 
-// Returns the reason for an explicit allow, or null to add no decision. sessionRoot is the run the session's own
+// A stage start (or resume) that got this far passed every stage-order check, and runs on pb's args (stage-args.mjs), not
+// the session's. Under auto it is allowed outright, so auto mode's classifier never denies the one step that moves the
+// run, and never falls back to a prompt nobody answers. In a session with a human the start's prompt is their consent to
+// spend tokens on the stage, so pb asks it with pb's args and never answers it for them. Null for any other call.
+function stageStart(runRoots, payload) {
+  if (payload.tool_name !== "Workflow" || payload.agent_id !== undefined || calledStage(payload.tool_input ?? {}) === undefined) return null;
+  const root = runRoots.find((dir) => existsSync(ledgerPathOf(dir)));
+  if (root === undefined) return null;
+  const updatedInput = { ...payload.tool_input, args: stageArgs(readLedger(ledgerPathOf(root)), root, PLUGIN_ROOT) };
+  return noHumanAnswers(payload) ? { decision: "allow", reason: STAGE_START_ALLOW_REASON, updatedInput } : { decision: "ask", reason: STAGE_START_ASK_REASON, updatedInput };
+}
+
+const ledgerPathOf = (root) => join(root, ".pairingbuddy", "run", "task", "ledger.json");
+
+// Returns the reason for an explicit allow, a stage start's { decision, reason, updatedInput }, or null to add no decision. sessionRoot is the run the session's own
 // position gave, cwd or pointer; a run reached only through a target path does not bind it.
 export function checkCall({ runRoots, sessionRoot, payload, targets, reads = [], canonicalPath }) {
   assertNoDrift(payload);
   if (sessionRoot !== null && payload.agent_id === undefined) bindSession(payload.session_id, sessionRoot);
   for (const root of runRoots) checkRun(root, { payload, targets, reads, canonicalPath });
   if (isRunnerCommand(payload)) return AUTO_ALLOW_REASON;
-  // Under auto, a stage start (or resume) that got this far passed every stage-order check: allowed outright, so auto mode's
-  // classifier never denies the one step that moves the run, and never falls back to a prompt nobody answers. In a session
-  // with a human the start's prompt is their consent to spend tokens on the stage, so pb never answers it for them.
-  if (payload.tool_name === "Workflow" && payload.agent_id === undefined && noHumanAnswers(payload) && calledStage(payload.tool_input ?? {}) !== undefined) return STAGE_START_ALLOW_REASON;
+  const start = stageStart(runRoots, payload);
+  if (start !== null) return start;
   if (isSubagentCommand(payload)) return SUBAGENT_AUTO_ALLOW_REASON;
   return isMainCommand(payload) ? MAIN_AUTO_ALLOW_REASON : null;
 }

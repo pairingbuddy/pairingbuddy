@@ -221,18 +221,19 @@ export function statusAction(repo) {
 const hookPayload = (repo, base, over) => ({ ...base, session_id: SESSION, cwd: repo.dir, ...over });
 
 function startWorkflow(repo, mode) {
-  const args = JSON.parse(/with the args (\{.*\})\./.exec(statusAction(repo))[1]);
+  assert.match(statusAction(repo), /pairingbuddy:pr-draft by name/);
   const { agent_id: _id, agent_type: _type, ...base } = fixture("pretooluse-workflow.json");
-  const toolInput = { name: "pairingbuddy:pr-draft", args };
+  const toolInput = { name: "pairingbuddy:pr-draft" };
   const { status, stdout, stderr } = spawnSync(process.execPath, [join(ROOT, "hooks", "gate-boot.mjs")], {
     cwd: repo.dir, input: JSON.stringify(hookPayload(repo, base, { permission_mode: mode, tool_name: "Workflow", tool_input: toolInput })),
     env: env({ PAIRINGBUDDY_GATE_POLICY: undefined }), encoding: "utf8",
   });
   assert.equal(status, 0, `the gate hook: ${stderr}`);
   // Under auto a stage start that passes the stage-order checks is allowed outright; with a human the prompt stays theirs.
-  const decision = stdout === "" ? null : JSON.parse(stdout).hookSpecificOutput.permissionDecision;
-  assert.equal(decision, mode === "auto" ? "allow" : null, "the gate hook lets the pr-draft workflow start");
-  const posted = { ...base, tool_name: "Workflow", tool_input: toolInput, tool_response: { runId: "wf_pr_draft" } };
+  // Either way the start runs on pb's args (shared-node/stage-args.mjs), and PostToolUse sees them.
+  const { permissionDecision: decision, updatedInput } = JSON.parse(stdout).hookSpecificOutput;
+  assert.equal(decision, mode === "auto" ? "allow" : "ask", "the gate hook lets the pr-draft workflow start");
+  const posted = { ...base, tool_name: "Workflow", tool_input: updatedInput, tool_response: { runId: "wf_pr_draft" } };
   runTap(repo, hookPayload(repo, posted, { hook_event_name: "PostToolUse" }));
 }
 
