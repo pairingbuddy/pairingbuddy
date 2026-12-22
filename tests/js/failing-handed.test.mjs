@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handoffProblem } from "../../shared-node/stage-run.mjs";
 
-import { failingBlock, failingCoverageProblem, failingIdsInTask, failingTestIds, fixKeepProblem, handedFirst, isHandedRow, namesHanded, scenariosProblem } from "../../shared-node/handoffs.mjs";
+import { failingBlock, failingIdsInTask, failingTestIds, fixKeepProblem, handedFirst, isHandedRow, namesHanded, scenariosProblem } from "../../shared-node/handoffs.mjs";
 import { failureScanner, failingRuns } from "../../shared-node/test-run.mjs";
 import { conflictMendTask, failingOf, mendTask, unitDeletedIn } from "../../shared-node/unit-end.mjs";
 
@@ -101,44 +101,11 @@ const hookCase = { test_case_id: "hook-absent", description: "the hook file is g
 const jsCase = { test_case_id: "js-self-check", description: "the self-check passes", existing_test: { test_file: "tests/js/real-runners-self-check.test.mjs", test_function: "pytest: one test alone and its own file run in pb's forms, and pass" } };
 const family = { family: [], family_none_reason: "searched" };
 
-test("scenarios that name none of the handed failing tests are refused, naming each missing id", () => {
-  const problem = scenariosProblem({ scenarios: [marksCase], ...family }, "bug_fix", [HOOK, JS]);
-
-  assert.match(problem ?? "", /tests\/test_hook_registration\.py::test_solo_progress_hook_file_is_absent/);
-  assert.match(problem ?? "", /real-runners-self-check\.test\.mjs::pytest: one test alone/);
-  assert.match(problem ?? "", /already passes/, "a case that passes at RED is no cover");
-});
-
-test("a case whose words name the failing test is no cover: only its existing_test is", () => {
-  const worded = { scenario_id: "w", description: "w", test_cases: [{ test_case_id: "words", description: `${HOOK} passes` }] };
-
-  assert.deepEqual(failingCoverageProblem({ scenarios: [worded] }, [HOOK]) === null, false);
-});
-
-test("scenarios that cover every handed failing test by its existing_test pass", () => {
-  const covered = { scenarios: [marksCase, { scenario_id: "suite", description: "the failing tests", test_cases: [hookCase, jsCase] }], ...family };
-
-  assert.equal(scenariosProblem(covered, "bug_fix", [HOOK, JS]), null);
-  assert.equal(scenariosProblem({ scenarios: [marksCase], ...family }, "bug_fix"), null, "nothing handed, nothing to cover");
-});
-
-test("a scenarios fix that drops a handed failing test's case is not kept", () => {
-  const problem = fixKeepProblem("code-scenarios", { scenarios: [marksCase], ...family }, "bug_fix", [HOOK]);
-
-  assert.match(problem ?? "", /test_solo_progress_hook_file_is_absent/);
-});
-
-test("pb's check of the standing scenarios refuses them for a handed failing test they do not cover", () => {
-  const dir = mkdtempSync(join(tmpdir(), "pb-handed-"));
-  const key = "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1";
-  writeFileSync(join(dir, `${key}.json`), JSON.stringify({ pb_key: key, scenarios: [marksCase], ...family }));
-  const ledger = { taskType: "bug_fix", task: `Mend 1\n\n${failingBlock([HOOK])}`, stages: [], stage: { name: "code-tdd", status: "active", attempt: 1 } };
-
-  try {
-    assert.match(handoffProblem("code-scenarios", dir, ledger) ?? "", /test_solo_progress_hook_file_is_absent/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+// Which handed failing test a case names is pb's bookkeeping, never a refusal: the build runs the handed tests first, and
+// the full suite at its end hands any still red to the mend.
+test("scenarios that name none of the handed failing tests stand, and so does a fix that drops their cases", () => {
+  assert.equal(scenariosProblem({ scenarios: [marksCase], ...family }, "bug_fix", [HOOK, JS]), null);
+  assert.equal(fixKeepProblem("code-scenarios", { scenarios: [marksCase], ...family }, "bug_fix", [HOOK]), null);
 });
 
 test("the build's handed rows run first, and only a row naming a handed test is one", () => {

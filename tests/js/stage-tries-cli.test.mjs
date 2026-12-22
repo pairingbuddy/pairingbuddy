@@ -150,6 +150,16 @@ test("pb stage fail counts only failed runs that made no progress: failures goin
   assert.equal(failRuns([2, 2, 2]), STALL_AFTER);
 });
 
+// A stage that spent its agents ended at a checkpoint: pb's own cost limit, never a failed try. The rerun goes on from
+// what the attempt kept, and the stall rule counts none of it.
+test("pb stage fail on an agent-budget stop counts no try", () => {
+  const repo = makeRepo({ stop: { reason: "agent-budget: the stage spent its agents", seq: 1, code: "agent-budget" } });
+
+  assert.equal(pb(repo, "stage", "fail").code, 0);
+
+  assert.equal(readLedger(repo.ledgerPath).stopsCleared?.["code-tdd"] ?? 0, 0);
+});
+
 test("the gate refuses to start a stage past its tries", () =>
   withRepo({ ledger: { ...makeLedger({ stage: { name: CONFIG, status: "failed", runId: "wf_3", attempt: STALL_AFTER, startedAt: null }, stages: [{ name: CONFIG, status: "failed", runId: "wf_3", attempt: STALL_AFTER }] }), stopsCleared: { [CONFIG]: STALL_AFTER } } }, async (repo) => {
     const result = await runGate(stageCall(repo.dir, CONFIG, { pluginRoot: ROOT, attempt: STALL_AFTER + 1, task: { description: "set x" } }));

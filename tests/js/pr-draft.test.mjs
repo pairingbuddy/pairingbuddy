@@ -240,14 +240,14 @@ const assertRanToFinal = (calls) => {
 // What a lint runner relays when the lint itself could not run, or ran and said nothing usable. Both lint loops must stop on these.
 // Both the stage's first lint and a redraft's lint read the relay the same way, so each case stops either one.
 // pb refusing the lint (any non-zero exit pb recorded) is a step that failed; a lint pb printed no verdict for, or never
-// answered after every rerun, stops as relay-unread.
+// answered after every rerun, stops as step-failed.
 const runnerFailures = [
   ["a refusal with exit 1", { cli_exit_code: 1, cli_output: "pb: refused, no run in progress" }, "step-failed"],
   ["exit 1 with JSON that says ok true", { cli_exit_code: 1, cli_output: JSON.stringify({ ok: true, failures: [], bodyHash: "h" }) }, "step-failed"],
-  ["exit 0 with output that is not JSON", { cli_exit_code: 0, cli_output: "lint ran fine, trust me" }, "relay-unread"],
-  ["exit 0 with JSON that has no ok", { cli_exit_code: 0, cli_output: JSON.stringify({ bodyHash: "h" }) }, "relay-unread"],
-  ["exit 0 with ok that is not a boolean", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: "yes", failures: [], bodyHash: "h" }) }, "relay-unread"],
-  ["exit 0 with ok false and no failures list", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, bodyHash: "h" }) }, "relay-unread"],
+  ["exit 0 with output that is not JSON", { cli_exit_code: 0, cli_output: "lint ran fine, trust me" }, "step-failed"],
+  ["exit 0 with JSON that has no ok", { cli_exit_code: 0, cli_output: JSON.stringify({ bodyHash: "h" }) }, "step-failed"],
+  ["exit 0 with ok that is not a boolean", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: "yes", failures: [], bodyHash: "h" }) }, "step-failed"],
+  ["exit 0 with ok false and no failures list", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, bodyHash: "h" }) }, "step-failed"],
 ];
 for (const [name, relay, stop] of runnerFailures) {
   test(`lint-runner-failure-stops-${stop}: ${name}`, async () => {

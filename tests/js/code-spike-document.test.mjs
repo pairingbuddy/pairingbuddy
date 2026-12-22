@@ -113,7 +113,7 @@ const NEVER_ANSWERED = { cli_exit_code: 0, cli_output: "" };
 // Reruns until they stall: STALL_AFTER tries in a row that leave the same commands unanswered (shared-node/limits.mjs).
 const RERUNS = 3;
 
-test("stage-state-pb-never-answered-runs-again-then-relay-unread", async () => {
+test("stage-state-pb-never-answered-runs-again-then-step-failed", async () => {
   const agent = async (prompt, opts) => {
     if (opts.agentType === RUNNER && commandsOf(prompt)[0] === "spike state") return NEVER_ANSWERED;
     return standIn(prompt, opts);
@@ -123,10 +123,10 @@ test("stage-state-pb-never-answered-runs-again-then-relay-unread", async () => {
 
   assert.deepEqual(
     stepsOf(calls),
-    [...Array.from({ length: 1 + RERUNS }, () => "runner [spike state]"), "runner [stage stop relay-unread]"],
-    "spike state runs again while pb has no answer, then the stage stops relay-unread, with no document-spike, lens or fix agent",
+    [...Array.from({ length: 1 + RERUNS }, () => "runner [spike state]"), "runner [stage stop step-failed]"],
+    "spike state runs again while pb has no answer, then the stage stops step-failed, with no document-spike, lens or fix agent",
   );
-  assert.equal(result.stopReason, "relay-unread");
+  assert.equal(result.stopReason, "step-failed");
 });
 
 const runnerKeysOf = (calls) => calls.filter(({ opts }) => opts.agentType === RUNNER).map(({ prompt }) => pbKeyOf(prompt));
@@ -153,7 +153,7 @@ test("stage-runner-pb-keys-are-unique-when-pb-never-answered-the-first-state", a
 
 // Late safeguards: the state relay's shape check, and the agent cap counting every non-lens spawn.
 
-test("stage-state-without-a-findings-array-stops-relay-unread", async () => {
+test("stage-state-without-a-findings-array-stops-step-failed", async () => {
   const { findings, ...withoutFindings } = SPIKE_STATE;
   const agent = async (prompt, opts) => {
     if (opts.agentType === RUNNER && commandsOf(prompt)[0] === "spike state") return { pb_key: pbKeyOf(prompt), cli_exit_code: 0, cli_output: JSON.stringify(withoutFindings) };
@@ -164,10 +164,10 @@ test("stage-state-without-a-findings-array-stops-relay-unread", async () => {
 
   assert.deepEqual(
     stepsOf(calls),
-    ["runner [spike state]", "runner [stage stop relay-unread]"],
-    "a state with ok and spike but no findings array is unusable: relay-unread, with no writer",
+    ["runner [spike state]", "runner [stage stop step-failed]"],
+    "a state with ok and spike but no findings array is unusable: step-failed, with no writer",
   );
-  assert.equal(result.stopReason, "relay-unread");
+  assert.equal(result.stopReason, "step-failed");
 });
 
 test("stage-agent-cap-counts-state-writer-snapshot-and-the-final-runner", async (t) => {

@@ -1,7 +1,7 @@
 // A config change the human applied through pb while units were parked holds none of them (live, 2026-12-16: two parked
 // publish runs held on a proposal applied before config-known.json existed, and a third kept a stale config refusal after
 // its run was accepted). pb status --action settles every run, the open one and each parked one: pins move to the file as
-// it stands, the config-changed wait and a kept config hash refusal clear, and a unit held only by that refusal is taken
+// it stands, a kept config hash refusal clears, and a unit held only by that refusal is taken
 // up again, all without the human. A hand edit still holds.
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
@@ -27,14 +27,14 @@ const refusalIn = (root) => ({ verb: "unit status", message: `the config hash ch
 const parkedRun = (dir, id) => join(dir, ".pairingbuddy", "parked", id, ".pairingbuddy", "run");
 
 // The repo with no unit open and two units parked, pinned at the config before proposal 1: a publish run held by the
-// refusal pb unit status kept, and a code run waiting at config-changed. The config is then the given text.
+// refusal pb unit status kept, and a code run pinned at the config before. The config is then the given text.
 function repoWithParked(config) {
   const repo = makeRepo({ openTask: false, remote: true });
   const branch = execFileSync("git", ["branch", "--show-current"], { cwd: repo.dir, encoding: "utf8" }).trim();
   const pin = sha(written(BEFORE));
   const units = [
     { id: "005-t9a", unit: "T9a", held: true, ledger: { kind: "publish", taskType: "publish" }, refusal: refusalIn(repo.dir) },
-    { id: "004-t8c", unit: "T8c", held: false, ledger: { needsHuman: { gate: "config-changed", reason: "the config hash changed", seq: 1 } }, refusal: null },
+    { id: "004-t8c", unit: "T8c", held: false, ledger: {}, refusal: null },
   ];
   for (const { id, unit, held, ledger, refusal } of units) {
     mkdirSync(join(parkedRun(repo.dir, id), "task"), { recursive: true });
@@ -64,7 +64,6 @@ test("pb status --action settles every parked run on a config changed through pb
     assert.equal(JSON.parse(readFileSync(join(parkedRun(repo.dir, id), "unit.json"), "utf8")).configHash, now, `${id}'s unit re-pins`);
     assert.equal(entryFacts(repo.dir, entryOf(repo.dir, id), null).waiting, false, `${id} waits on nobody`);
   }
-  assert.equal(ledgerOf(repo.dir, "004-t8c").needsHuman, null);
   assert.equal(existsSync(join(parkedRun(repo.dir, "005-t9a"), "human-wait.json")), false);
   assert.match(JSON.parse(said.stdout).action, /unit switch 00[45]/);
 });
@@ -92,7 +91,6 @@ test("a hand edit still holds: nothing re-pins and the asks stand", () => {
 
   pb(repo, "status", "--action", "--json");
 
-  assert.equal(ledgerOf(repo.dir, "004-t8c").needsHuman.gate, "config-changed");
   assert.equal(existsSync(join(parkedRun(repo.dir, "005-t9a"), "human-wait.json")), true);
   assert.equal(entryFacts(repo.dir, entryOf(repo.dir, "005-t9a"), null).waiting, true);
 });

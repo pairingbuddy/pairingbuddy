@@ -820,23 +820,15 @@ describe("the placeholders step", IN_PARALLEL, () => {
     });
   }
 
-  test("a row with evidence cannot change or go on a re-run", () => {
+  // A finished test stands on its own records (perTest), whatever a re-run's list says of it: a list that drops or renames
+  // its row is taken, and the placeholders step puts its body back (putBackFinishedTests). Only the human cuts a test.
+  test("a list that drops or changes a row with evidence is taken on a re-run", () => {
     for (const tests of [[row("t2")], [row("t1", { test_function: "renamed" })], [row("t1", { test_file: "tests/b.mjs" })]]) {
       const repo = makeRepo({ ledger: { tests: { perTest: { t1: { selector: { runner_id: "fake", test_file: "tests/a.mjs", test_function: "t1" }, red: { done: true } } } } } });
       placeholders(repo, { tests });
 
-      assertRefused(repo, repo.head(), step(repo, "placeholders", TESTS_KEY), /t1/);
+      assertPasses(step(repo, "placeholders", TESTS_KEY));
     }
-  });
-
-  test("a dropped row with evidence names the human's cut-test line, with the dropped ids", () => {
-    const evidence = { selector: { runner_id: "fake", test_file: "tests/a.mjs", test_function: "t1" }, red: { done: true } };
-    const repo = makeRepo({ ledger: { tests: { perTest: { t1: evidence } } } });
-    placeholders(repo, { tests: [row("t2")] });
-
-    const result = step(repo, "placeholders", TESTS_KEY);
-
-    assertRefused(repo, repo.head(), result, /pb(\.mjs)? human cut-test t1 --reason '/);
   });
 
   test("a row whose only run failed can still be corrected on a re-run", () => {
@@ -1135,7 +1127,7 @@ describe("pb tdd state", IN_PARALLEL, () => {
   // Live, a base-merge Mend (2026-12-16): tests built for "full-suite-passes" and "lint-and-format-clean" kept the suite
   // red. pb takes such a test off the task itself, as a final check it runs, names its code for removal, and carries no
   // earlier list past it; the scenarios that list it go back to be enumerated again.
-  test("cuts a built test whose case is a final check, names its code for removal and sends the scenarios back", () => {
+  test("cuts a built test whose case is a final check and names its code for removal", () => {
     const finalRow = row("full-suite-passes", { test_case_id: "full-suite-passes", test_case_description: "the full suite and lint pass", test_function: "full_suite_passes" });
     const selector = { runner_id: "fake", test_file: "tests/a.mjs", test_function: "full_suite_passes" };
     const perTest = { t1: { selector: {}, red: { done: true }, green: { done: true } }, "full-suite-passes": { selector, red: { done: true }, green: { done: true } } };
@@ -1149,24 +1141,25 @@ describe("pb tdd state", IN_PARALLEL, () => {
     assert.deepEqual(state.cut, ["full-suite-passes"]);
     assert.deepEqual(state.cutPresent, [{ id: "full-suite-passes", test_file: "tests/a.mjs", test_function: "full_suite_passes" }]);
     assert.equal(state.carry, undefined, "no earlier list is carried while a cut test's code is still there");
-    assert.match(state.sendBack, /full-suite-passes is a final check pb runs itself/);
+    assert.equal(state.sendBack, undefined, "pb's own cut settles it: the scenarios are not sent back");
     const [cut] = repo.ledger().tests.cut;
     assert.equal(cut.by, "pb");
     assert.match(cut.reason, /final check pb runs itself/);
     assert.equal(repo.ledger().tests.perTest["full-suite-passes"], undefined, "its evidence is off the task");
   });
 
-  // The build writes tests only from the scenarios G:scenarios passed: the ones the scenarios stage recorded at its finish.
-  test("refuses and stops when the scenarios that stand are not the ones the scenarios stage handed on", () => {
+  // The build writes tests from the scenarios the scenarios stage handed on at its finish (handedOn), the ones G:scenarios
+  // passed: it reads that record and recomputes nothing, so a later return standing beside it never stops the build.
+  test("reads the scenarios the scenarios stage handed on, never stopping on another return beside them", () => {
     const handedOn = { key: SCENARIOS_KEY(1), sha256: "0".repeat(64) };
     const repo = makeRepo({ rows: null, ledger: { stages: [{ name: "code-scenarios", status: "done", attempt: 1, handedOn }] } });
     scenarios(repo, 1);
+    scenarios(repo, 2);
 
-    assertRefused(repo, repo.head(), pb(repo, "tdd", "state"), /changed after G:scenarios passed them/);
+    const state = assertPasses(pb(repo, "tdd", "state"));
 
-    const { stop } = repo.ledger();
-    assert.equal(stop?.code, "step-failed");
-    assert.match(stop.why, /changed after G:scenarios passed them/);
+    assert.equal(repo.ledger().stop, null);
+    assert.match(state.scenarios, new RegExp(`${SCENARIOS_KEY(1)}\\.json$`));
   });
 
   // Live, a Mend (2026-12-16): the build read the scenarios from before their fix and built 8 tests where the fix kept 2.

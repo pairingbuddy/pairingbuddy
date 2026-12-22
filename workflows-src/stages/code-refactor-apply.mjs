@@ -58,7 +58,7 @@ async function spawnStop(prompt, options) {
 // A call pb never answered, after runCommands ran it again, stops the stage.
 async function runStep(commands, item = null, ranByHook = null) {
   const run = await runCommands(stage, commands, { item, round: nextRunnerRound(item), spawn, ranByHook });
-  if (!pbAnswered(run.result)) throw new StageHalted(STEP_STOPS.relayUnread);
+  if (!pbAnswered(run.result)) throw new StageHalted(STEP_STOPS.stepFailed);
   return run;
 }
 
@@ -67,13 +67,14 @@ async function readState() {
   const last = (await runStep(['refactor state'])).result;
   const state = pbDoc(last);
   if (state?.ok === true && Array.isArray(state.steps)) return state;
-  throw new StageHalted(unusableReplyStop(last));
+  throw new StageHalted(STEP_STOPS.stepFailed);
 }
 
 const escapedText = (text) => String(text).replace(/</g, '\\u003c');
 
 // One agent and the checkpoint that judges it. A refusal goes back to a new agent at the next round; only a try that made
-// no progress counts toward the step's tries (triesAfter).
+// no progress counts toward the step's tries (triesAfter). A step whose tries run out is left as is, as a cycle's refactor
+// is (step-recovery.mjs LEFT_AS_IS_STEPS): the task's end lists the undone steps for the human.
 async function untilAccepted({ item, role, issue }) {
   let refusal = null;
   for (let round = 1, tries = 0; tries < STALL_AFTER; round += 1) {
@@ -105,7 +106,6 @@ async function untilAccepted({ item, role, issue }) {
     refusal = routed.refusal;
     tries = triesAfter(tries, refusal);
   }
-  throw new StageHalted(triesOutRoute('refactor-step').reason);
 }
 
 async function recordStop(reason) {

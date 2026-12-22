@@ -9,7 +9,7 @@
 // Any error with run state denies.
 // This wrapper imports only built-ins and loads everything else dynamically, so that a failed import can
 // still deny, and so that a call outside a run costs little more than Node's startup.
-import { appendFileSync, existsSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, readlinkSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -443,7 +443,21 @@ try {
     if (!(await allowPbCommandWithNoRun(payload))) await denyD17WithNoRun(payload, cwd);
   }
 } catch (e) {
+  if (runRoots.size > 0 && !e.gateDenial) keepGateCrash(e);
   if (runRoots.size > 0) decide("deny", e.gateDenial ? e.message : `Gate error during a run, so the call is denied: ${e?.message ?? e}`);
+}
+
+// A gate that throws during a run stays fail-closed, and its failure is kept as a pb crash in each open run
+// (shared-node/crash.mjs), so the views show it and the step runs again. Never throws: the deny must still go out.
+function keepGateCrash(e) {
+  for (const root of runRoots) {
+    try {
+      const task = join(root, ".pairingbuddy", "run", "task");
+      if (existsSync(task)) writeFileSync(join(task, "crash.json"), `${JSON.stringify({ verb: "gate", message: String(e?.message ?? e), at: new Date().toISOString() }, null, 2)}\n`);
+    } catch {
+      // The deny stands as it is.
+    }
+  }
 }
 
 // PAIRINGBUDDY_GATE_TRACE names a file the smokes read: one line per call, so a silent allow shows the hook ran.

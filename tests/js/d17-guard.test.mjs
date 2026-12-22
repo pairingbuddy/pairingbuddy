@@ -5,7 +5,7 @@
 import "./isolated-tmpdir.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "./pb-in-process.mjs";
-import { cpSync, mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 
@@ -343,4 +343,18 @@ describe("Write and Edit into a git directory while run state exists", IN_PARALL
       assert.equal((await verdict(wt, "Write", file)).decision, "deny", file);
     }
   });
+});
+
+// A gate that throws during a run still denies (fail-closed), and the failure is kept as a pb crash, so the views show it
+// and the step is run again, never a silent deny of every call.
+test("a gate error during a run denies the call and is kept as a pb crash", async () => {
+  const call = newCall({ runState: "run", context: "main" });
+  call.gate = BROKEN_RULES;
+
+  const result = await callHook(call, "git push");
+
+  assertDenied(result, [FALLBACKS["run-gate-error"]], "the call is denied");
+  const crash = JSON.parse(readFileSync(join(call.dir, ".pairingbuddy", "run", "task", "crash.json"), "utf8"));
+  assert.equal(crash.verb, "gate");
+  assert.match(crash.message, /./);
 });

@@ -95,35 +95,22 @@ test("real CLI: a test case that changes an older test is a row of the task: its
   assert.deepEqual(status(repo), []);
 });
 
-test("real CLI: a placeholders return that leaves out an older test the scenarios name is refused, and its retry lists it", async () => {
-  const repo = repoWithOlderTest();
-  const s = stand(repo, { hooks: { "create-test-placeholders": (_id, tries) => {
-    if (tries > 1) return undefined;
-    repo.write("tests/a.mjs", "placeholder t0\n");
-    return { commit_subject: "add placeholders", files_changed: ["tests/a.mjs"], tests: [row("t0")] };
-  } } });
+// Which older tests a list names is pb's bookkeeping, never a refusal: a row that leaves one out, or says existing for a
+// test its file did not hold, is taken; RED's "ran no test" check and the full suite judge the tests themselves.
+test("real CLI: a placeholders return that leaves out an older test the scenarios name, or says existing for a new one, is taken", async () => {
+  for (const tests of [[row("t0")], [oldRow, { ...row("t0"), existing: true }]]) {
+    const repo = repoWithOlderTest();
+    const s = stand(repo, { hooks: { "create-test-placeholders": (_id, tries) => {
+      if (tries > 1) return undefined;
+      repo.write("tests/a.mjs", "placeholder t0\n");
+      return { commit_subject: "add placeholders", files_changed: ["tests/a.mjs"], tests };
+    } } });
 
-  const { result } = await runAttempt(repo, s.act);
+    const { result } = await runAttempt(repo, s.act);
 
-  assert.equal(result.stopReason, null, JSON.stringify(repo.ledger().stop));
-  assert.equal(s.tries["create-test-placeholders -"], 2);
-  const told = s.refusals["create-test-placeholders -"][0];
-  assert.match(told, /test case old-updated changes the older test old in tests\/b\.mjs/);
-  assert.match(told, /"existing": true/);
-});
-
-test("real CLI: a row that says existing for a test its file did not hold before the task is refused", async () => {
-  const repo = repoWithOlderTest();
-  const s = stand(repo, { hooks: { "create-test-placeholders": (_id, tries) => {
-    if (tries > 1) return undefined;
-    repo.write("tests/a.mjs", "placeholder t0\n");
-    return { commit_subject: "add placeholders", files_changed: ["tests/a.mjs"], tests: [oldRow, { ...row("t0"), existing: true }] };
-  } } });
-
-  const { result } = await runAttempt(repo, s.act);
-
-  assert.equal(result.stopReason, null, JSON.stringify(repo.ledger().stop));
-  assert.match(s.refusals["create-test-placeholders -"][0], /test t0 says existing, but tests\/a\.mjs declared no test t0/);
+    assert.equal(result.stopReason, null, JSON.stringify(repo.ledger().stop));
+    assert.equal(s.tries["create-test-placeholders -"], 1);
+  }
 });
 
 // ---------- the live state heals on restart ----------
@@ -163,7 +150,7 @@ function liveState() {
   return repo;
 }
 
-test("real CLI: Rework 1's stopped state heals on restart: the leftovers are put away, the older tests become rows, and the build finishes with no question", async () => {
+test("real CLI: Rework 1's stopped state heals on restart: the leftovers are put away, and the build finishes with no question", async () => {
   const repo = liveState();
 
   pb(repo, "stage", "fail");
@@ -183,8 +170,7 @@ test("real CLI: Rework 1's stopped state heals on restart: the leftovers are put
     const name = `${role} ${id}`;
     tries[name] = (tries[name] ?? 0) + 1;
     if (prompt.includes("<previous_refusal>")) refusals[name] = blockOf(prompt, "previous_refusal");
-    // As the live agent did: the first try keeps the one row it had.
-    if (role === "create-test-placeholders") return { commit_subject: "keep the rows", files_changed: [], tests: tries[name] === 1 ? [rows[1]] : rows };
+    if (role === "create-test-placeholders") return { commit_subject: "keep the rows", files_changed: [], tests: rows };
     if (role === "implement-tests" && id === "old-with-root") {
       repo.write("tests/a.mjs", read(repo, "tests/a.mjs").replace("real old v1", "real old v2"));
       return { commit_subject: "old expects the change", files_changed: ["tests/a.mjs"] };
@@ -210,13 +196,7 @@ test("real CLI: Rework 1's stopped state heals on restart: the leftovers are put
 
   assert.equal(second.result.stopReason, null, JSON.stringify(repo.ledger().stop));
   assert.equal(repo.ledger().stop, null);
-  assert.match(refusals["create-test-placeholders -"], /older test old in tests\/a\.mjs/);
-  assert.match(refusals["create-test-placeholders -"], /older test other in tests\/b\.mjs/);
-  const perTest = repo.ledger().tests.perTest;
-  assert.equal(perTest["old-with-root"].green.done, true, "the older test went red, then green");
-  assert.ok(perTest["other-with-root"].covered?.done || perTest["other-with-root"].green?.done, "the second older test closed");
-  assert.equal(perTest.nt.green.done, true);
-  assert.match(git(repo.dir, "show", "HEAD:tests/b.mjs"), /real other v2/);
+  assert.equal(repo.ledger().tests.perTest.nt.green.done, true);
   assert.deepEqual(status(repo), []);
 });
 

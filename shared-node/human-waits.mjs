@@ -1,9 +1,7 @@
 // What a human's answer to a wait outside the gates does to the ledger, for the tap to record: the session asks the
 // question pb stored in needsHuman, and only the human's AskUserQuestion result is taken, so a model never answers it.
-import { ACCEPT_CONFIG, CONFIG_GATE, STOP_AT_CONFIG } from "./config-wait.mjs";
 import { GO_ON_LABEL, GO_ON_WAIT, STAY_STOPPED_LABEL, recordAnswer, recordApproval } from "./gates.mjs";
 import { HUMAN_STOPPED } from "./stop-codes.mjs";
-import { validatedConfigHash } from "./test-run.mjs";
 
 const REDO = "redo";
 
@@ -18,15 +16,6 @@ const answered = (ledger, gate, answeredAt) => {
   return { ...ledger, needsHuman: null, ...(gateWaits === undefined ? {} : { gateWaits }) };
 };
 
-// Accept pins test-config.json as it is now. validatedConfigHash refuses a file no test run can use, and then nothing is
-// recorded: the wait stands. Stop is the human's own stop.
-function answerConfig(ledger, answer, { root, answeredAt }) {
-  if (answer === STOP_AT_CONFIG) return { ...answered(ledger, CONFIG_GATE, answeredAt), stop: { code: HUMAN_STOPPED, reason: "the human answered stop when the test settings changed", seq: ledger.seq + 1 } };
-  const newHash = validatedConfigHash(root);
-  const acceptances = newHash === ledger.configHash ? {} : { configHash: newHash, configAcceptances: [...(ledger.configAcceptances ?? []), { oldHash: ledger.configHash, newHash, seq: ledger.seq + 1 }] };
-  return { ...answered(ledger, CONFIG_GATE, answeredAt), ...acceptances };
-}
-
 // The ledger with the stop the human's own answer at gate set lifted; any other stop stands.
 const withoutOwnStop = (ledger, gate) => (ledger.gates[gate]?.answer === "stop" ? { ...ledger, stop: null } : ledger);
 
@@ -40,7 +29,6 @@ function answerGoOn(ledger, answer, { gates, answeredAt }) {
 }
 
 const WAITS = {
-  [CONFIG_GATE]: { answers: [ACCEPT_CONFIG, STOP_AT_CONFIG], answer: answerConfig },
   [GO_ON_WAIT]: { answers: [GO_ON_LABEL, STAY_STOPPED_LABEL, REDO], answer: answerGoOn },
 };
 
@@ -51,8 +39,8 @@ export const isHumanWait = (ledger) => waitOf(ledger) !== undefined;
 
 // The ledger with the human's answer recorded, or the ledger as it was when the answer is none the wait offers.
 // gates: the run's gates, which a go-on approval needs.
-export function recordWaitAnswer(ledger, answer, { root, gates = [], answeredAt = new Date().toISOString() }) {
+export function recordWaitAnswer(ledger, answer, { gates = [], answeredAt = new Date().toISOString() }) {
   const wait = waitOf(ledger);
   if (wait === undefined || !wait.answers.includes(answer)) return ledger;
-  return wait.answer(ledger, answer, { root, gates, answeredAt });
+  return wait.answer(ledger, answer, { gates, answeredAt });
 }

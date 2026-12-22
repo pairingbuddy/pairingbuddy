@@ -5,9 +5,11 @@ import { join } from "node:path";
 import { planFileOf } from "./plan-store.mjs";
 import { blockedUnitNames, parkedUnitNames } from "./parked.mjs";
 import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
-import { NEXT_UNIT_LEAD } from "./stall.mjs";
 import { KEPT_RUNS } from "./unit-files.mjs";
 import { pbCommand } from "./verbs.mjs";
+
+// The words the action after a publish opens with.
+const NEXT_UNIT_LEAD = "The unit is published and the plan has tasks left: open the next unit.";
 
 const jsonOf = (path) => {
   try {

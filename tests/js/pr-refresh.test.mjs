@@ -163,15 +163,6 @@ test("open-refuses-when-the-branch-is-detached", () => {
   assertRefusedUntouched({ repo, gh, result, names: /detached HEAD/ });
 });
 
-test("open-refuses-when-the-tree-is-dirty", () => {
-  const { repo, gh, ghEnv } = refreshRepo();
-  writeFileSync(join(repo.dir, "one.txt"), "one, edited and not committed\n");
-
-  const result = pbWithEnv(repo, ghEnv(), "pr", "refresh");
-
-  assertRefusedUntouched({ repo, gh, result, names: /one\.txt/ });
-});
-
 test("open-refuses-when-gh-pr-view-fails", () => {
   const { repo, gh, ghEnv } = refreshRepo();
 

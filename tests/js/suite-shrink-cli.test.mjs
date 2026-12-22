@@ -36,15 +36,16 @@ test("a full run that lost a test file and left a new one out of every runner's 
   assert.equal(repo.ledger().tests.full.passed, false, "no end reads this run as green");
 });
 
-test("a test file the human approved removing at G:scope is no loss: the full run passes", () => {
+// Only the human removes tests: a test they cut (pb human cut-test) names its file, and that file's loss is no shrink.
+test("a test file whose test the human cut is no loss: the full run passes", () => {
   const repo = makeRepo();
   repo.write("tests/b.mjs", "stale\n");
   git(repo.dir, "add", ".");
   git(repo.dir, "commit", "-q", "-m", "a stale test");
   repo.outcomes({ marks: true, "tests/a.mjs::t0": 0 });
   assert.equal(pbTest(repo, "--baseline").passed, true);
-  repo.artifact("code-refactor-scope.scope-refactoring.-.r1.a1", { notes: "", code_issues: [], test_issues: [{ file: "tests/b.mjs", issue_type: "remove-stale-tests", description: "stale" }] });
-  writeLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), { ...repo.ledger(), gates: { "G:scope": { source: "human", answer: "approve" } } });
+  const ledger = repo.ledger();
+  writeLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), { ...ledger, tests: { ...ledger.tests, cut: [{ id: "stale", selector: { runner_id: "fake", test_file: "tests/b.mjs", test_function: "stale" }, reason: "stale", by: "human" }] } });
 
   rmSync(join(repo.dir, "tests", "b.mjs"));
   const full = pbTest(repo, "--full");

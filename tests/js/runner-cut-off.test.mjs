@@ -119,7 +119,7 @@ test("a still-running call whose answer counts more commands than it held is run
   assert.deepEqual(commands[1], ["snapshot"], "the last command is run again");
 });
 
-test("a call cut off every time is run again until the reruns stall, then the stage stops as relay-unread", async () => {
+test("a call cut off every time is run again until the reruns stall, then the stage stops as step-failed", async () => {
   const commands = [];
   const agent = async (prompt, { agentType }) => {
     if (agentType !== "pairingbuddy:runner") return {};
@@ -128,8 +128,8 @@ test("a call cut off every time is run again until the reruns stall, then the st
   };
   const { result } = await runScript(stagePath("code-safety-net"), { args: ARGS, agent });
   assert.equal(commands.filter((cmds) => cmds[0] === "test --full").length, 4, "the call and its reruns until they stall");
-  assert.deepEqual(commands.at(-1), ["stage stop relay-unread"], "pb's reply never came through, so the stop says so");
-  assert.equal(result.stopReason, "relay-unread");
+  assert.deepEqual(commands.at(-1), ["stage stop step-failed"], "pb's reply never came through, so the stop says so");
+  assert.equal(result.stopReason, "step-failed");
 });
 
 test("every built stage runs its runner through the one call that runs a cut-off call again", async () => {

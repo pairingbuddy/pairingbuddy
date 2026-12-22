@@ -64,9 +64,11 @@ export function watchDecision({ failure, now, outages = 0, stalledRuns = 0 }) {
 }
 
 // Before each run, from pb status --action under auto: "paused" when the human paused the run (pb human pause), "done" when
-// nothing can go on without them, else "run".
+// nothing can go on without them, else "run". A session that runs an older pb than the CLI (pbChanged) is run again: the
+// headless resume is the restart that mends it, as SessionStart records the new build.
 export function watchGate(status) {
   if (status?.paused === true) return "paused";
+  if (status?.pbChanged === true) return "run";
   if (status?.nothingCanGoOn === true) return "done";
   return "run";
 }

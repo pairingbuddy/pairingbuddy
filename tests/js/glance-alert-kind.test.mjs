@@ -61,6 +61,6 @@ test("a-stop-that-recorded-why-says-why-on-the-bar-and-the-status-line", () => {
 // human, and only a stop where pb cannot go on is a failure (shared-node/stop-codes.mjs).
 test("a-decision-at-the-edge-waits-on-the-human-and-is-no-failure", () => {
   for (const code of ["tests-not-built", "blocked", "tests-red"]) assert.equal(alertKind({ stop: { code, seq: 4 } }), WAITING, code);
-  for (const code of ["step-failed", "check-failed", "relay-unread"]) assert.equal(alertKind({ stop: { code, seq: 4 } }), FAILED, code);
+  for (const code of ["step-failed", "check-failed", "step-failed"]) assert.equal(alertKind({ stop: { code, seq: 4 } }), FAILED, code);
 });
 

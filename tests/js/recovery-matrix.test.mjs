@@ -92,7 +92,7 @@ const isGreenOfT0 = (commands) => commands.some((line) => line.startsWith("check
 const BUILD_STOPS = [
   {
     kind: "a reply from pb the stage can never read",
-    code: "relay-unread",
+    code: "step-failed",
     first: (repo) => runScript(STAGE_SCRIPT, { ...stageArgs(1), agent: withRunner(repo, stand(repo, greenWithHelper(repo)).act, (commands) => (isGreenOfT0(commands) ? UNREAD : undefined), (key) => key.startsWith("code-tdd.implement-code.t0.")) }),
   },
   {
@@ -208,7 +208,7 @@ const docsWith = (repo, act) => (role, key, prompt) => {
 const NET_STOPS = [
   {
     kind: "a reply from pb the stage can never read",
-    code: "relay-unread",
+    code: "step-failed",
     first: (repo, act) => runScript(SAFETY_NET_SCRIPT, { ...stageArgs(1), agent: withRunner(repo, docsWith(repo, act), (commands) => (commands.at(-1) === "snapshot" ? UNREAD : undefined)) }),
     // Nothing changed since the try is no rerun (shared-node/futile-rerun.mjs): the human's answer is the change.
     human: (repo) => repo.write(".pairingbuddy/human-guidance.json", JSON.stringify({ guidance: [{ text: "the runner is back" }] })),

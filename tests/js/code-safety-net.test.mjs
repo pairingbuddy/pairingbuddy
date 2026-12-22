@@ -809,3 +809,24 @@ test("code-safety-net-a-refused-cut-removal-goes-to-a-new-agent-with-the-refusal
   assert.equal(result.stopReason ?? null, null, "nothing stops");
   assert.ok(calls.some(({ prompt }) => prompt.includes("stage finish")), "the stage finishes");
 });
+
+// pb's own bookkeeping never stops the stage: a cut test whose code no remover could take out is judged by the cut list
+// (the stage's full suite at its end still runs), and a snapshot that finds no suite of this attempt reads the run pb made.
+test("code-safety-net-goes-on-past-a-cut-removal-refused-on-every-try-and-a-snapshot-with-no-suite", async () => {
+  const cutPresent = [{ id: "t2", test_file: "tests/test_a.py", test_function: "test_t2" }];
+  const agent = async (prompt, { agentType }) => {
+    const pb_key = keyInPrompt(prompt);
+    if (agentType === "pairingbuddy:runner") {
+      if (prompt.includes(" snapshot")) return { pb_key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: [], taskType: "no_lenses", cutPresent, suiteRun: false }) };
+      if (prompt.includes("checkpoint --step cut")) return { pb_key, cli_exit_code: 1, cli_output: "pb: test t2 is still in tests/test_a.py, so nothing was committed" };
+      return { pb_key, cli_exit_code: 0, cli_output: "{\"ok\":true}" };
+    }
+    return { pb_key, ambiguity: "", commit_subject: "x", files_changed: [] };
+  };
+
+  const { calls, result } = await runStage(ARGS, agent);
+
+  assert.equal(result.stopReason ?? null, null, "nothing stops");
+  assert.ok(!calls.some(({ prompt }) => prompt.includes("stage stop")), "no stop is recorded");
+  assert.ok(calls.some(({ prompt }) => prompt.includes("stage finish")), "the stage finishes");
+});

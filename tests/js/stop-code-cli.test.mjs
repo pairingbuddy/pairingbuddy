@@ -52,7 +52,6 @@ const STOPPING_PATHS = {
   "stage stop step-failed": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "stop", "step-failed") }; },
   "stage stop attempt-cap": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "stop", "attempt-cap") }; },
   "stage stop tests-red": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "stop", "tests-red") }; },
-  "stage stop relay-unread": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "stop", "relay-unread") }; },
   "stage finish with no artifact": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "finish") }; },
   "commit that git refuses": () => {
     const repo = makeRepo();
@@ -72,7 +71,7 @@ const STOPPING_PATHS = {
 };
 const stopOn = (name) => STOPPING_PATHS[name]();
 
-const COVERED_REASONS = ["agent-budget", "attempt-cap", "relay-unread", "step-failed", "tests-red"];
+const COVERED_REASONS = ["agent-budget", "attempt-cap", "step-failed", "tests-red"];
 
 describe("stage-stop-writes-code-per-reason", () => {
   test("the reasons covered are the reasons that exist", () => {
@@ -171,7 +170,7 @@ describe("reason-text-unchanged", () => {
   });
 
   test("stage stop step-failed", () => {
-    assert.equal(reasonOf("stage stop step-failed"), "step-failed: a step of the stage failed past its retries, and a re-run keeps every test already done");
+    assert.equal(reasonOf("stage stop step-failed"), "step-failed: a step of the stage failed past its retries, or pb had no usable answer to it, and a re-run keeps every test already done");
   });
 
   test("stage finish with no artifact", () => {

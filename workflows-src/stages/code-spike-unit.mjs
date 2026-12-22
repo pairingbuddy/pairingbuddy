@@ -54,7 +54,7 @@ async function spawnStop(prompt, options) {
 // A call pb never answered, after runCommands ran it again, stops the stage.
 async function runStep(commands, item = null) {
   const run = await runCommands(stage, commands, { item, round: nextRunnerRound(item), spawn });
-  if (!pbAnswered(run.result)) throw new StageHalted(STEP_STOPS.relayUnread);
+  if (!pbAnswered(run.result)) throw new StageHalted(STEP_STOPS.stepFailed);
   return run;
 }
 
@@ -63,7 +63,7 @@ async function readState() {
   const last = (await runStep(['spike state'])).result;
   const state = pbDoc(last);
   if (state?.ok === true && typeof state.spike === 'string') return state;
-  throw new StageHalted(unusableReplyStop(last));
+  throw new StageHalted(STEP_STOPS.stepFailed);
 }
 
 const escapedText = (text) => String(text).replace(/</g, '\\u003c');

@@ -7,7 +7,6 @@ import { withBuildDrift } from '../shared-node/build-drift.mjs'
 import { ownerProbePid, withStranded } from '../shared-node/stranded.mjs'
 import { pendingProposals, withHumanWait } from '../shared-node/human-wait.mjs'
 import { withCrash } from '../shared-node/crash.mjs'
-import { UNIT_STALL_FILE, standingUnitStall, withStall } from '../shared-node/stall.mjs'
 import { readLabel } from '../shared-node/labels.mjs'
 import { boxesUnder, humanTasksLeft } from '../shared-node/plan-text.mjs'
 import { gitDirFrom, mainCheckoutFrom, sessionCheckout } from '../shared-node/plan-home.mjs'
@@ -29,8 +28,6 @@ const PB_CHANGED = '.pairingbuddy/pb-changed.json'
 // refusal whose only way through is a pb human verb.
 const PROPOSALS = '.pairingbuddy/run/config-proposals.json'
 const HUMAN_WAIT = '.pairingbuddy/run/human-wait.json'
-// A stall kept for a unit open with no run (shared-node/stall.mjs); a run's own stalls are in its ledger.
-const UNIT_STALL = `.pairingbuddy/run/${UNIT_STALL_FILE}`
 // A pb verb that failed with a bug in pb (shared-node/crash.mjs).
 const CRASH = '.pairingbuddy/run/task/crash.json'
 // The stage's newest refused try, with pb's count of the step's tries that made no progress (shared-node/limits.mjs).
@@ -45,8 +42,6 @@ type StageEntry = { name: string; status?: string; attempt?: number; startedAt?:
 // The ledger as the mod reads it: every field is optional, since the file may be partial.
 export type Ledger = {
   seq?: number
-  // A wait read with no run open (a unit's stall, shared-node/stall.mjs): no run, so never the last run's snapshot.
-  noRun?: boolean
   runId?: string
   kind?: string
   taskType?: string | null
@@ -97,14 +92,12 @@ export type TaskFacts = { spend: Spend; startedAt: string | null; endedAt: strin
 // What a live run's task spent in its earlier runs pb kept: agents and tokens summed, when the first began, the seconds they
 // ran (each its own span, NaN when unknown), their waits, and the returns they kept.
 export type EarlierSpend = { agents: number; tokens: number; tokensKnown: boolean; startedAt: string | null; ran?: number; waited: number; calls: Call[] }
-// unitStall: the stall the Stop hook kept for a unit open with no run (shared-node/stall.mjs), while it stands.
-export type UnitStall = { action: string; at?: string; session?: string; unit?: string }
 // parked: the units pb set aside while they wait on the human (shared-node/parked-view.mjs), oldest first.
 // typed: what words typed in place of a choice land as (pb human parked <id> <word> <words>) and the help line's account of it.
 export type ParkedWait = { id: string; unit: string; kind: string; what: string; ask: string; options: string[]; typed?: { word: string; does: string }; choices?: { label: string; does: string; typed?: boolean }[] }
 // planQuestions: with no unit open, the open questions the session raised about the plan (run/plan-questions.json).
 // unfinished: the cap on unfinished units as it stands (readUnfinished).
-export type Inputs = { parked?: ParkedWait[]; planQuestions?: unknown[]; unfinished?: Unfinished; unitStall?: UnitStall; earlierAgents?: number; earlier?: EarlierSpend | null; plan?: PlanRead | null; planPath?: string | null; planUnit?: Unit | null; task?: TaskFacts | null; unitOpen?: boolean; ledger: Ledger; spawns: Spawn[]; calls?: Call[]; tests: string[]; testsComplete: boolean; now: number | undefined; unit?: Unit | null; since?: string; ranFor?: number; waited?: number; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; published?: Published | null }
+export type Inputs = { parked?: ParkedWait[]; planQuestions?: unknown[]; unfinished?: Unfinished; earlierAgents?: number; earlier?: EarlierSpend | null; plan?: PlanRead | null; planPath?: string | null; planUnit?: Unit | null; task?: TaskFacts | null; unitOpen?: boolean; ledger: Ledger; spawns: Spawn[]; calls?: Call[]; tests: string[]; testsComplete: boolean; now: number | undefined; unit?: Unit | null; since?: string; ranFor?: number; waited?: number; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; published?: Published | null }
 
 // Where the mod reads and writes everything: the checkout the session is in now (sessionCheckout), once per cwd and root.
 const homes = new Map<string, Promise<string>>()
@@ -367,19 +360,16 @@ async function readGateOff($: EngineInterface): Promise<unknown> {
 // Claude Code's permission prompt, while it stands, reads as the question waiting on the human (withPermissionAsk), so STATUS,
 // the band and the alert treat it as any NEEDS YOU.
 async function readInputsAndTests($: EngineInterface, spawns: Spawn[]): Promise<Inputs> {
-  const [read, legacyFile, now, gateOff, ledgerWrittenMs, shim, proposalsFile, refusal, crash, unitStall, self, pbChanged, lastRefusal] = await Promise.all([readJson($, LEDGER) as Promise<Ledger>, readJson($, TESTS), readClock($), readGateOff($), writtenMs($, LEDGER), exists($, SHIM), readJson($, PROPOSALS), readJson($, HUMAN_WAIT), readJson($, CRASH), readJson($, UNIT_STALL), readSelf($), readJson($, PB_CHANGED), readJson($, LAST_REFUSAL)])
-  // The unit record is read only for a kept stall, which stands while the unit is where it stopped.
-  const unitFile = unitStall === undefined ? undefined : await readJson($, UNIT)
+  const [read, legacyFile, now, gateOff, ledgerWrittenMs, shim, proposalsFile, refusal, crash, self, pbChanged, lastRefusal] = await Promise.all([readJson($, LEDGER) as Promise<Ledger>, readJson($, TESTS), readClock($), readGateOff($), writtenMs($, LEDGER), exists($, SHIM), readJson($, PROPOSALS), readJson($, HUMAN_WAIT), readJson($, CRASH), readSelf($), readJson($, PB_CHANGED), readJson($, LAST_REFUSAL)])
   const last = spawns.at(-1)
   const stageRanHere = spawns.some(spawn => readLabel(spawn.name).stage === read?.stage?.name)
   // self: this session's id, so a run it owns never reads as its session gone (shared-node/stranded.mjs, the gone rule).
   const quietSeen = { now, ledgerWrittenMs, spawnAt: last?.startedAt, spawnRunning: spawns.some(spawn => !spawn.finished), shim, stageRanHere, self }
   // ownerProbe: what this machine says of the owner's recorded process, asked only when the gone rule would claim it gone.
   const seen = { ...quietSeen, ownerProbe: await probeOwner($, ownerProbePid(read, quietSeen)) }
-  const ledger = withLastRefusal(withConfigWaits(pausedAtLastWrite(withBuildDrift(withGateOff(withStranded(withHumanWait(withStall(withCrash(withPermissionAsk(read), crash), { unitStall, unitFile }) as Ledger, { refusal }), seen), gateOff), pbChanged) as Ledger, ledgerWrittenMs), proposalsFile), lastRefusal)
+  const ledger = withLastRefusal(withConfigWaits(pausedAtLastWrite(withBuildDrift(withGateOff(withStranded(withHumanWait(withCrash(withPermissionAsk(read), crash) as Ledger, { refusal }), seen), gateOff), pbChanged) as Ledger, ledgerWrittenMs), proposalsFile), lastRefusal)
   const testsFile = (await readStandingReturn($, ledger, isStandingTests)) ?? legacyFile
-  const standing = standingUnitStall(unitStall, unitFile) as UnitStall | undefined
-  return { ...inputsOf({ ledger, testsFile, now, spawns }), ...(standing ? { unitStall: standing } : {}) }
+  return inputsOf({ ledger, testsFile, now, spawns })
 }
 
 // A run's ledger with its stage's newest refused try, when that is of the stage attempt running now.

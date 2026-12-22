@@ -39,7 +39,7 @@ async function readState() {
 const state = await readState();
 const stateRuns = runnerRound;
 if (state === null) {
-  const reason = unusableReplyStop(lastStateRun?.result);
+  const reason = STEP_STOPS.stepFailed;
   const runner = await runCommands(stage, [`stage stop ${reason}`], { round: nextRound() });
   return { started: true, stopReason: reason, runner };
 }

@@ -75,6 +75,12 @@ test("the watcher ends on a pause before it starts a session, and on nothing to 
   assert.equal(watchGate({ action: "x", nothingCanGoOn: false }), "run");
 });
 
+// pb changed under the session: only a restart mends it, and the watcher's headless resume is that restart (SessionStart
+// records the new build), so it runs the session again instead of ending on a wait for the human.
+test("the watcher resumes a session that runs an older pb: the resume loads the new build", () => {
+  assert.equal(watchGate({ action: "x", pbChanged: true, humanHolds: true, nothingCanGoOn: true }), "run");
+});
+
 test("only a bare go-on from the human lifts the pause", () => {
   for (const said of ["go on", "Go on.", "  continue ", "resume", "keep going!", "carry on"]) assert.equal(isGoOn(said), true, said);
   for (const said of ["don't go on", "go on with the review later", "pause", "", undefined]) assert.equal(isGoOn(said), false, String(said));

@@ -72,7 +72,7 @@ async function runOnce(stage, commands, { tddPhase, item, round, spawn }) {
 // pre-fix lists stay behind these, under lensAttack.
 const endState = (lensResult, result) => ({ review: lensResult.review, result: lensResult.final ?? result });
 
-// The early return for a lens round that stopped the stage, or null to carry on. Only a step-failed or relay-unread stop ends it here:
+// The early return for a lens round that stopped the stage, or null to carry on. Only a step-failed stop ends it here:
 // a fix loop that reached its cap leaves its findings as is and the stage goes on.
 async function fixStop(stage, lensResult, round) {
   const reason = fixStopReason(lensResult);

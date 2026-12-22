@@ -10,7 +10,6 @@ import { graphFor, isStageActive, isStageUnstarted, loadStages, nextAttempt, nex
 import { humanCommand, pbCommand, shaMismatchRemedy } from "./verbs.mjs";
 import { SPIKE_SETUP_FILE } from "./unit-files.mjs";
 import { fixesLine, forYou, plainName, stageRun } from "./plain-names.mjs";
-import { CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS } from "./config-wait.mjs";
 import { HUMAN_WAIT_FILE, pendingProposals, withHumanWait } from "./human-wait.mjs";
 import { FINISH_VERBS, refusedAction, standingRefusal } from "./refused-verb.mjs";
 import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
@@ -159,10 +158,9 @@ export function nextAction(contract, ledger, root, pluginRoot) {
     const takeIn = baseTakeInRoute(root);
     if (takeIn !== null) return takeIn;
   }
-  if (ledger.needsHuman?.gate === CONFIG_GATE) return `The run is waiting on the human: ${CONFIG_WAIT_LINE}. ${askHuman(root, CONFIG_GATE, ledger.needsHuman.question, humanCommand(root, TYPED_FALLBACKS[CONFIG_GATE]))}`;
   if (ledger.needsHuman !== null) {
     const { gate, reason } = ledger.needsHuman;
-    return `The run is waiting for ${plainGate(gate)}: ${reason}. ${askHuman(root, gate, ledger.needsHuman.question, humanCommand(root, TYPED_FALLBACKS[gate] ?? `approve ${gate}`))}`;
+    return `The run is waiting for ${plainGate(gate)}: ${reason}. ${askHuman(root, gate, ledger.needsHuman.question, humanCommand(root, `approve ${gate}`))}`;
   }
   // A publish run nothing runs in waits on the unit: a base to bring in, an answer, a task, a red suite, a stale approval.
   if (isPublishRun(ledger)) {
@@ -355,8 +353,6 @@ export function autoParkInfo(pluginRoot, root) {
   }
 }
 
-export const autoParkWait = (pluginRoot, root) => autoParkInfo(pluginRoot, root)?.forced ?? null;
-
 // The run under auto: the hold's route in place of a wait on the human, or the one queue when nothing can go on.
 function autoRun(base, contract, ledger, root, pluginRoot) {
   const verdict = autoVerdict(base.humanHolds, contract, ledger, root, pluginRoot);
@@ -467,7 +463,6 @@ export function statusText(status, { owner, lastSeen, now = Date.now(), action }
   if (typeof stop?.detail === "string") lines.push(line("Why", stop.detail));
   if (Array.isArray(stop?.options)) stop.options.forEach((option, i) => lines.push(i === 0 ? line("You can", `1. ${option}`) : `${" ".repeat(11)}${i + 1}. ${option}`));
   if (needsHuman?.gate) lines.push(line("Needs you", named(needsHuman.gate)));
-  if (typeof status.stall?.what === "string") lines.push(line("Stalled", status.stall.what));
   if (status.questions?.open > 0) lines.push(line("Questions", `${status.questions.open} for you${status.questions.likelySettled > 0 ? `, ${status.questions.likelySettled} probably settled` : ""} · type /pb-questions`));
   lines.push(line("Next", nextLine(status, action)));
   return lines.join("\n");

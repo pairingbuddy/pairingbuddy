@@ -4,9 +4,7 @@ export const STAGE_STOP_REASONS = {
   "agent-budget": "agent-budget: the stage spawned its maxAgents, and a re-run keeps every test already done",
   "attempt-cap": "attempt-cap: the stage reached its cap of fix attempts, see pb status for the attempts and lessons",
   "tests-red": "tests-red: the full suite fails, and refactoring, the review's fixes and a stage's last commit go on only from green tests; no earlier step can be run again to mend it",
-  "step-failed": "step-failed: a step of the stage failed past its retries, and a re-run keeps every test already done",
-  // pb had no usable answer of its own: the runner never ran the command on any rerun, or the answer lacked what the stage needed. No step failed and nothing changed.
-  "relay-unread": "relay-unread: pb had no usable answer to a step of the stage after every rerun (the runner never ran the command, or the answer lacked what the stage needed), so it stopped before acting on it; a re-run keeps every test already done",
+  "step-failed": "step-failed: a step of the stage failed past its retries, or pb had no usable answer to it, and a re-run keeps every test already done",
 };
 
 // Stop codes the CLI writes itself; STOP_CODES adds the stage stops.
@@ -37,4 +35,4 @@ export const STOP_CODES = [PB_CRASH, MISSING_ARTIFACT, CHECK_FAILED, COMMIT_FAIL
 // to make, at the build's end, the task's end or publish, or pb unable to go on at all. A check inside a step is feedback
 // to the step's next try, never a stop. Every code is in exactly one list (tests/js/failure-scenarios.test.mjs).
 export const DECISION_STOPS = [HUMAN_STOPPED, "tests-red", TESTS_NOT_BUILT, BLOCKED];
-export const CANNOT_GO_ON_STOPS = [PB_CRASH, GATE_OFF, PB_CHANGED, MISSING_ARTIFACT, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, CHECK_FAILED, "agent-budget", "attempt-cap", "step-failed", "relay-unread"];
+export const CANNOT_GO_ON_STOPS = [PB_CRASH, GATE_OFF, PB_CHANGED, MISSING_ARTIFACT, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, CHECK_FAILED, "agent-budget", "attempt-cap", "step-failed"];

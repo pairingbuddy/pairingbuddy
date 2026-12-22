@@ -99,19 +99,21 @@ test("forSession and workCanMove: the step is this session's when nothing runs, 
   assert.equal(workCanMove({ ...run, humanHolds: true }, "s"), false);
 });
 
-test("autoTurnEnd: under auto the turn end is blocked while work can move, read again once it stalls, and kept as a stall past that", () => {
+// A session that keeps ending its turn on its own step is pb's own fault (the loop hold sets the unit aside), never a
+// question for the human: past the loop limit the turn just ends, and pb watch resumes the session.
+test("autoTurnEnd: under auto the turn end is blocked while work can move, read again once it stalls, and let end past that", () => {
   const run = { running: false, action: "do it", owner: null, humanHolds: false };
   assert.equal(autoTurnEnd({ run, sessionId: "s", count: 1 }), "block");
   assert.equal(autoTurnEnd({ run: { ...run, humanHolds: true }, sessionId: "s", count: 1 }), "end");
   assert.equal(autoTurnEnd({ run: { ...run, owner: "other" }, sessionId: "s", count: 1 }), "end");
   assert.equal(autoTurnEnd({ run, sessionId: "s", count: STALL_AFTER }), "reread");
-  assert.equal(autoTurnEnd({ run, sessionId: "s", count: STALL_AFTER + 1 }), "stall");
+  assert.equal(autoTurnEnd({ run, sessionId: "s", count: STALL_AFTER + 1 }), "end");
 });
 
-test("afterLoop: read again at the loop limit, a run that now waits on the human keeps the stall; one that moves on is told", () => {
+test("afterLoop: read again at the loop limit, a run that now waits on the human ends the turn; one that moves on is told", () => {
   const run = { running: false, action: "do it", owner: null, humanHolds: false };
   assert.equal(afterLoop(run, "s"), "block");
-  assert.equal(afterLoop({ ...run, humanHolds: true }, "s"), "stall");
+  assert.equal(afterLoop({ ...run, humanHolds: true }, "s"), "end");
   assert.equal(afterLoop({ ...run, running: true }, "s"), "end");
 });
 

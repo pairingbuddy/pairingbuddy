@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 
 import { renderReport } from "../../shared-node/report.mjs";
 import { taskRuns } from "../../shared-node/task-runs.mjs";
-import { withStall } from "../../shared-node/stall.mjs";
 import { CHANGED, CODE_RUN, KEPT_FILES } from "../../mod/fixtures/ended-task/index.ts";
 import { cardsOf, headerOf, recordedReportInput, sectionOf, spentOf, textOf } from "./report-fixture.mjs";
 
@@ -120,14 +119,6 @@ describe("report-leads-with-what-you-need", () => {
     assert.ok(resolved.includes("<li>and 3 more</li>"), resolved);
   });
 
-  test("an earlier stall is resolved once the run went on after it", () => {
-    const stalls = [{ action: "Run pb publish.", at: "2026-11-30T01:00:00.000Z", session: "s-1", seq: 3 }];
-    const html = renderReport({ ledger: { ...CODE_RUN, seq: 9, stalls }, spawns: [] });
-
-    assert.ok(!sectionOf(html, "NEEDS YOU").includes("Run pb publish."), sectionOf(html, "NEEDS YOU"));
-    assert.ok(sectionOf(html, "RESOLVED DURING THE TASK").includes("The session stopped at: Run pb publish. · the run went on after it"), html);
-  });
-
   test("NEEDS YOU names a config change waiting on the human's line, with the lines that apply and refuse it", () => {
     const apply = "!.pairingbuddy/bin/pb human config apply 4";
     const refuse = "!.pairingbuddy/bin/pb human config refuse 4";
@@ -188,26 +179,12 @@ describe("report-leads-with-what-you-need", () => {
     assert.ok(section.includes("Look over: nothing was written for the test empty order totals zero, because existing tests already cover it (totals an empty order in tests/orders.test.js): the rebase adds no behaviour. pb ran them and they pass."), `got ${section}`);
   });
 
-  test("NEEDS YOU names a turn a session with no human ended while its next step was its own to take", () => {
-    const stalls = [{ action: "Every stage and gate is done. Run pb publish.", at: "2026-11-30T01:00:00.000Z", session: "s-1" }];
+  // A session that ended its turn on its own step is pb's own fault (the loop hold sets the unit aside), never the human's.
+  test("NEEDS YOU never names a stall an older ledger kept", () => {
+    const stalls = [{ action: "Every stage and gate is done. Run pb publish.", at: "2026-11-30T01:00:00.000Z", session: "s-1", seq: CODE_RUN.seq }];
     const section = sectionOf(renderReport({ ledger: { ...CODE_RUN, stalls }, spawns: [] }), "NEEDS YOU");
 
-    assert.ok(section.includes("The session stopped with no human to answer while its next step was its own: Every stage and gate is done. Run pb publish. Tell it to go on, or say why it should not."), `got ${section}`);
-  });
-
-  test("a stall the views read as the wait is named once, as the stall, never as a question to answer", () => {
-    const stalls = [{ action: "Every stage and gate is done. Run pb publish.", at: "2026-11-30T01:00:00.000Z", session: "s-1", seq: CODE_RUN.seq }];
-    const section = sectionOf(renderReport({ ledger: withStall({ ...CODE_RUN, stalls }), spawns: [] }), "NEEDS YOU");
-
-    assert.doesNotMatch(section, /Answer the question waiting for you/);
-    assert.equal(section.split("Tell it to go on").length - 1, 1, `got ${section}`);
-  });
-
-  test("NEEDS YOU names a stall kept for the open unit when no run was open, beside the last run's own items", () => {
-    const unitStall = { action: "A unit is open with no run. Run pb status --action.", at: "2026-11-30T02:00:00.000Z", session: "s-1", unit: "feat/x 1" };
-    const section = sectionOf(renderReport({ ledger: CODE_RUN, spawns: [], unitStall }), "NEEDS YOU");
-
-    assert.ok(section.includes("The session stopped with no human to answer while its next step was its own: A unit is open with no run. Run pb status --action. Tell it to go on, or say why it should not."), `got ${section}`);
+    assert.doesNotMatch(section, /Tell it to go on|The session stopped/);
   });
 
   test("NEEDS YOU names the open unit's probably-settled questions and where to close them at once", () => {

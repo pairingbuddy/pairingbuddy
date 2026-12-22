@@ -630,12 +630,6 @@ function reviewFixes(stageName, taskType) {
 // G:type weighs intake's own review (lensReason); a stated type settles it. G:publish weighs the PR draft's.
 const OWN_GATE_REVIEWS = ["intake", "pr-draft"];
 
-// The real problems the run's reviews left unfixed, over every stage attempt that stands: the safety net, and earlier
-// reviews an auto pass let through (the scenarios review). A stage a human approved at its gate is settled: they saw it.
-export function runUnfixedFindings(dir, ledger, contract) {
-  return reviewedStages(ledger, contract).flatMap((stage) => unfixedRealFindings(dir, stage, ledger));
-}
-
 // The stage attempts that stand whose review has a fix loop and no human settled at its gate.
 function reviewedStages(ledger, contract) {
   const settled = contract === undefined ? new Set() : settledStages(contract, ledger);

@@ -169,7 +169,9 @@ describe("tests kept as regression guards", IN_PARALLEL, () => {
   });
 });
 
-describe("a dirty tree is refused, with the list, and nothing moves", IN_PARALLEL, () => {
+// Whose dirty file: every dirty file but what pb's own test runs wrote is the human's, never touched and never a reason
+// to refuse.
+describe("a dirty tree is the human's: the task ends and nothing of theirs moves", IN_PARALLEL, () => {
   function dirtied() {
     const repo = makeRepo({ tracked: { "b.txt": "b\n", "c.txt": "c\n" } });
     writeFileSync(join(repo.dir, "a.txt"), "changed\n");
@@ -180,24 +182,12 @@ describe("a dirty tree is refused, with the list, and nothing moves", IN_PARALLE
     return repo;
   }
 
-  test("every remaining file is listed", () => {
-    const repo = dirtied();
-
-    const result = taskEnd(repo);
-
-    assertRefused(result, /dirty/);
-    for (const path of ["a.txt", "b.txt", "c.txt", "new.txt"]) assert.ok(result.stderr.includes(path), `${path} is listed`);
-  });
-
-  test("the run and the files stay exactly as they were", () => {
+  test("the task ends, and every dirty file stays exactly as it was", () => {
     const repo = dirtied();
     const before = git(repo.dir, "status", "--porcelain");
-    const ledgerBytes = readFileSync(repo.ledgerPath, "utf8");
 
-    taskEnd(repo);
+    ok(repo);
 
-    assertRunKept(repo);
-    assert.equal(readFileSync(repo.ledgerPath, "utf8"), ledgerBytes);
     assert.equal(git(repo.dir, "status", "--porcelain"), before, "nothing is stashed, staged or removed");
     assert.equal(readFileSync(join(repo.dir, "new.txt"), "utf8"), "new\n");
     assert.equal(git(repo.dir, "stash", "list"), "");
@@ -228,13 +218,6 @@ describe("a dirty tree is refused, with the list, and nothing moves", IN_PARALLE
     ok(repo);
   });
 
-  test("a file beside the state directory still counts", () => {
-    const repo = makeRepo({ ignored: "" });
-    writeFileSync(join(repo.dir, ".pairingbuddy-notes"), "x\n");
-
-    assertRefused(taskEnd(repo), /\.pairingbuddy-notes/);
-    assertRunKept(repo);
-  });
 });
 
 describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
@@ -438,29 +421,6 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
     ok(repo);
   });
 
-  // The session cannot tell whether committing a leftover is safe; pb can, from the tree the green run recorded.
-  test("a dirty tree the green run ran on says committing it keeps the run", () => {
-    const repo = makeRepo({ ledger: FINISHED });
-    writeFileSync(join(repo.dir, "a.txt"), "left uncommitted\n");
-    assert.equal(pb(repo, "test", "--full").status, 0);
-
-    const result = taskEnd(repo);
-
-    assertRefused(result, /a\.txt/);
-    assert.match(result.stderr, /The full suite ran on these changes, so committing them keeps its green run/);
-  });
-
-  test("a dirty tree the green run did not run on says nothing about keeping the run", () => {
-    const repo = makeRepo({ ledger: FINISHED });
-    assert.equal(pb(repo, "test", "--full").status, 0);
-    writeFileSync(join(repo.dir, "a.txt"), "changed after the run\n");
-
-    const result = taskEnd(repo);
-
-    assertRefused(result, /a\.txt/);
-    assert.doesNotMatch(result.stderr, /keeps its green run/);
-  });
-
   test("the commit check comes before the dirty tree, so a reset is named first", () => {
     const repo = makeRepo();
     const lost = committed(repo);
@@ -662,14 +622,6 @@ describe("the plan checkbox", IN_PARALLEL, () => {
 
     assertRunKept(repo);
     assert.equal(readFileSync(outside, "utf8"), PLAN_TEXT);
-  });
-
-  test("a dirty tree leaves the box unticked", () => {
-    const repo = untouchedPlanRepo();
-    writeFileSync(join(repo.dir, "leftover.txt"), "x\n");
-
-    assertRefused(taskEnd(repo), /leftover\.txt/);
-    assert.equal(planOf(repo), PLAN_TEXT);
   });
 
   test("an unpassed gate leaves the box unticked", () => {
@@ -958,7 +910,7 @@ describe("after the green run, two of the session's moves never hand the human a
 // Where the plan lives decides whether pb's writes into it (a task's tick here, a unit's PR: line at publish) can be left
 // uncommitted. An ignored plan never is. A tracked one would be: the tick dirties the tree that publish and the next unit
 // need clean, and the PR: line is written after the PR's head is pushed, so no commit of the PR can carry it. pb works
-// only from an untracked plan, and says so before it writes anything.
+// only from an untracked plan: a tracked one is copied once into the git-ignored plan store, and pb works from the copy.
 describe("where the plan lives", IN_PARALLEL, () => {
   test("an ignored plan is ticked and the tree stays clean", () => {
     const repo = untouchedPlanRepo();
@@ -969,17 +921,14 @@ describe("where the plan lives", IN_PARALLEL, () => {
     assert.equal(status(repo), "", "nothing is left uncommitted");
   });
 
-  test("a plan git tracks is refused before anything is written, saying why and how to untrack it", () => {
+  test("a plan git tracks is copied once into the plan store, which is ticked: the tracked file and the tree stay as they were", () => {
     const repo = makeRepo({ ledger: planLedger(), tracked: { [PLAN_PATH]: PLAN_TEXT } });
 
-    const result = taskEnd(repo);
+    ok(repo);
 
-    assertRefused(result, /the plan plan\.md is tracked by git/);
-    assert.match(result.stderr, /\.gitignore/);
-    assert.match(result.stderr, /git rm --cached plan\.md/);
-    assert.equal(planOf(repo), PLAN_TEXT, "the plan is not ticked");
+    assert.equal(planOf(repo), PLAN_TEXT, "the tracked plan is untouched");
+    assert.match(readFileSync(join(repo.dir, ".pairingbuddy", "plans", "plan", "plan.md"), "utf8"), /- \[x\] \*\*Task 2: The second task\*\*/);
     assert.equal(status(repo), "");
-    assertRunKept(repo);
   });
 
   // Planned at the repo root, run in a worktree: a plan git does not track has no copy in a linked worktree, so pb reads
@@ -995,31 +944,13 @@ describe("where the plan lives", IN_PARALLEL, () => {
     assert.match(JSON.parse(result.stdout).problems.join("; "), new RegExp(TITLE), "the main checkout's plan was read");
   });
 
-  test("pb plan next refuses a tracked plan, writing nothing", () => {
+  test("pb plan next works from the copy of a tracked plan", () => {
     const repo = makeRepo({ tracked: { [PLAN_PATH]: PLAN_TEXT } });
 
-    const result = pb(repo, "plan", "next", PLAN_PATH);
+    const result = pb(repo, "plan", "next", PLAN_PATH, "--dry-run");
 
-    assert.equal(result.status, 1, result.stdout);
-    assert.match(result.stderr, /tracked by git/);
-  });
-});
-
-// The family in refused-finish.test.mjs: after pb task end refuses, status does not name it again on the same state.
-describe("a refused task end is not named again on the same state", () => {
-  test("status names the refusal and its route until the tree moves", () => {
-    const repo = makeRepo();
-    const action = () => JSON.parse(pb(repo, "status", "--action").stdout).action;
-    assert.match(action(), /Run node \S+ task end/);
-    writeFileSync(join(repo.dir, "a.txt"), "changed\n");
-
-    assertRefused(taskEnd(repo), /the tree is dirty/);
-
-    assert.doesNotMatch(action(), /Run node \S+ task end/, "status does not send the session back to the refusal");
-    assert.match(action(), /refused[\s\S]*the tree is dirty/, "status carries the refusal and its route");
-    assert.equal(readRun(ROOT, repo.dir).humanHolds, true, "the stop hook lets the turn end");
-    git(repo.dir, "checkout", "--", "a.txt");
-    assert.match(action(), /Run node \S+ task end/, "once the tree moves, status names task end again");
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(join(repo.dir, ".pairingbuddy", "plans", "plan", "plan.md"), "utf8"), PLAN_TEXT);
   });
 });
 

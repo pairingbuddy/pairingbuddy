@@ -69,30 +69,24 @@ test("a runner whose wrapper runs fewer files than its folder holds is caught by
   assert.deepEqual(problems.map(({ kind }) => kind), ["count"]);
 });
 
-test("a removal the task states excuses the loss and the fall; one it does not state is the build's to fix", () => {
-  const baseline = baselineOf(["tests/js/a.test.mjs", "tests/js/old.test.mjs"], [run("node", 4)]);
-  const now = suiteReach(CONFIG, ["tests/js/a.test.mjs"]);
-  const facts = { baseline, runs: [run("node", 2)], reach: now, config: CONFIG };
-  assert.deepEqual(shrinkProblems({ ...facts, task: "Delete `tests/js/old.test.mjs`: its subject is gone." }), []);
-  assert.deepEqual(shrinkProblems({ ...facts, task: "Remove the old tests, whose subject is gone." }).map(({ kind }) => kind), ["lost"]);
-});
-
-// Live, 2026-12-18: a rework task's human answer "remove the 6 stale tests" became an approved tidy-up issue naming the
-// file, refactoring deleted it, and the full suite still failed as a loss the task states no removal of.
-test("a removal any human-approved record of the task names excuses the loss and the fall; one none names still fails", () => {
+// Who removes tests is the human: the task text (their answers are written into it, #293) and their cuts are the only
+// records a shrink reads. Live, 2026-12-18: the human's answer "remove the 6 stale tests" was refused as a loss.
+test("the task text or the human's cuts excuse a loss and a fall; nothing else does", () => {
   const baseline = baselineOf(["tests/js/a.test.mjs", "tests/js/old.test.mjs"], [run("node", 4)]);
   const facts = { baseline, runs: [run("node", 2)], reach: suiteReach(CONFIG, ["tests/js/a.test.mjs"]), config: CONFIG };
-  const issue = { file: "tests/js/old.test.mjs", issue_type: "remove-stale-tests", description: "Its subject is gone." };
-  const rework = "**Rework 1**\n\n  **The human's answer:** remove the 6 stale tests";
-  assert.deepEqual(shrinkProblems({ ...facts, task: "Tidy the tests.", approvals: { scope: { approved: true, issues: [issue] } } }), [], "an issue the human approved at G:scope");
-  assert.deepEqual(shrinkProblems({ ...facts, task: rework, approvals: { scope: { approved: false, issues: [issue] } } }), [], "an issue that carries the human's answer");
-  assert.deepEqual(shrinkProblems({ ...facts, task: "**The human's answer:** delete old.test.mjs, it is stale" }), [], "a human answer naming the file");
-  assert.deepEqual(shrinkProblems({ ...facts, task: "Tidy the tests.", approvals: { cuts: [{ id: "t1", selector: { test_file: "tests/js/old.test.mjs", test_function: "t1" } }] } }), [], "a test the human cut");
-  const unseen = shrinkProblems({ ...facts, task: "Tidy the tests.", approvals: { scope: { approved: false, issues: [issue] } } });
-  assert.deepEqual(unseen.map(({ kind }) => kind), ["lost", "count"], "an issue no human saw approves nothing");
-  assert.match(unseen[0].text, /tests\/js\/old\.test\.mjs/);
-  const cutElsewhere = shrinkProblems({ ...facts, task: "Tidy the tests.", approvals: { cuts: [{ id: "t1", selector: { test_file: "tests/js/a.test.mjs" } }] } });
-  assert.deepEqual(cutElsewhere.map(({ kind, files }) => [kind, files]), [["lost", ["tests/js/old.test.mjs"]]], "a cut of another file excuses its own tests, not this file");
+  const cut = (file) => ({ cuts: [{ id: "t1", selector: { test_file: file, test_function: "t1" } }] });
+  assert.deepEqual(shrinkProblems({ ...facts, task: "Delete `tests/js/old.test.mjs`: its subject is gone." }), [], "the task names the file");
+  assert.deepEqual(shrinkProblems({ ...facts, task: "Remove the old tests, whose subject is gone." }), [], "the task removes tests");
+  assert.deepEqual(shrinkProblems({ ...facts, task: "**Rework 1**\n\n  **The human's answer:** remove the 6 stale tests" }), [], "the human's answer in the task");
+  assert.deepEqual(shrinkProblems({ ...facts, task: "Tidy the tests.", approvals: cut("tests/js/old.test.mjs") }), [], "a test the human cut in that file");
+  const scoped = shrinkProblems({ ...facts, task: "Tidy the tests.", approvals: { scope: { approved: true, issues: [{ file: "tests/js/old.test.mjs", issue_type: "remove" }] } } });
+  assert.deepEqual(scoped.map(({ kind }) => kind), ["lost", "count"], "a tidy-up list is no record of the human's removal");
+  assert.match(scoped[0].text, /tests\/js\/old\.test\.mjs/);
+  const elsewhere = shrinkProblems({ ...facts, task: "Tidy the tests.", approvals: cut("tests/js/a.test.mjs") });
+  assert.deepEqual(elsewhere.map(({ kind }) => kind), ["lost", "count"], "a cut excuses one test of its own file, not another file");
+  const one = { baseline, runs: [run("node", 3)], reach: suiteReach(CONFIG, ["tests/js/a.test.mjs", "tests/js/old.test.mjs"]), config: CONFIG, task: "Tidy the tests." };
+  assert.deepEqual(shrinkProblems({ ...one, approvals: cut("tests/js/a.test.mjs") }), [], "one cut test, one fewer");
+  assert.deepEqual(shrinkProblems({ ...one, runs: [run("node", 1)], approvals: cut("tests/js/a.test.mjs") }).map(({ kind }) => kind), ["count"], "one cut test, three fewer");
 });
 
 test("what a task states it removes: a path, a file name, a folder or an extension on a line that says remove, delete or drop", () => {

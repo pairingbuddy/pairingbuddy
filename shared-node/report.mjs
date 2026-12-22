@@ -17,7 +17,6 @@ import { goalOf } from "./end-state.mjs";
 import { permissionLine, withPermissionAsk } from "./permission-wait.mjs";
 import { familyRows, finalCheckRows, isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
 import { PAGE_CSS, pill, progressBar, slider } from "./page-design.mjs";
-import { GO_ON_LINE, STALL_GATE } from "./stall.mjs";
 import { needsYou } from "./needs-you.mjs";
 import { countSentence } from "./test-words.mjs";
 import { TASK_TESTS_CSS, taskTests, testGroupsHtml } from "./task-tests.mjs";
@@ -724,8 +723,6 @@ function questionItem({ ledger, task }) {
   const gate = ledger?.needsHuman?.gate;
   const prompt = permissionLine(gate);
   if (prompt) return [`<li>${escape(prompt)}: answer its prompt in the session.</li>`];
-  // A stall is named by stallItems, with the step it stopped on.
-  if (gate === STALL_GATE) return [];
   if (gate && gate !== TASK_END) return [`<li>Answer the question waiting for you: ${escape(gateLine(gate, ledger.needsHuman.question, Infinity))}.</li>`];
   return gate || awaitsSignOff(task) ? ["<li>Review the result and give your sign-off.</li>"] : [];
 }
@@ -811,17 +808,6 @@ function configItems({ ledger }) {
   return waits.map(({ change, apply, refuse }) => `<li>Apply or refuse ${escape(change)}: type <code>${escape(apply)}</code> to apply it, or <code>${escape(refuse)}</code> to refuse it. <small>(the run goes on with the config as it stands; the pull request waits for your answer)</small></li>`);
 }
 
-// A turn a session with no human ended while the next step was its own to take, after the Stop hook told it again: the
-// run sat there, and only the human can say go on, or why not.
-// unitStall: the one kept for a unit open with no run (run/stall.json), which no ledger holds.
-// Only the last run's last stall can stand, and only while nothing moved the run after it (an old record has no seq to tell).
-function stallEntries({ task, unitStall }) {
-  const last = task.at(-1)?.ledger;
-  const stalls = task.flatMap(({ ledger }) => (Array.isArray(ledger?.stalls) ? ledger.stalls.map((stall, i) => ({ stall, standing: ledger === last && i === ledger.stalls.length - 1 && (stall.seq === undefined || stall.seq === ledger.seq) })) : []));
-  const all = [...stalls, ...(unitStall ? [{ stall: unitStall, standing: true }] : [])];
-  return all.map(({ stall: { action, at }, standing }) => entry("stall", `${at} ${action}`, `The session stopped at: ${action}`, `<li>The session stopped with no human to answer while its next step was its own: ${escape(action)} ${GO_ON_LINE}</li>`, { standing }));
-}
-
 // A comment pb publish held back after an auto pass: nobody saw it, so pb did not post it as the human. The exact text and the
 // line that posts it, for the human to post or drop.
 function heldCommentItems({ task }) {
@@ -882,7 +868,6 @@ function needsYouSection(context) {
   const entries = [
     ...entriesOf("ask", questionItem(context)),
     ...entriesOf("stop", stopItem(context)),
-    ...stallEntries(context),
     ...entriesOf("held", heldCommentItems(context)),
     ...findings.map(findingEntry),
     ...entriesOf("doubt", doubts.map(looseItem)),
@@ -1067,7 +1052,7 @@ function taskLedgerOf(task) {
 // The run that says what the task was: its code run, the first that is no publish run.
 const codeRunIn = (task) => task.find((run) => run.ledger?.kind !== PUBLISH_KIND) ?? task[0];
 
-export function renderReport({ ledger: given, spawns, calls, timing, commits, tests, testsComplete, endedAt, now, scenarios, scenarioTree, testRows, changed, runs, prUrl, unitStall, unit } = {}) {
+export function renderReport({ ledger: given, spawns, calls, timing, commits, tests, testsComplete, endedAt, now, scenarios, scenarioTree, testRows, changed, runs, prUrl, unit } = {}) {
   const task = taskRunsOf({ runs, ledger: given, calls, scenarios, scenarioTree, testRows, endedAt });
   // The scenarios with their ids, and the test rows that name each test's case: with both, the tests group under their
   // scenarios and no separate SCENARIOS list is drawn. The scenarios as the task first stood, the newest test rows.
@@ -1092,7 +1077,7 @@ ${TASK_TESTS_CSS}
 ${goalSection(code?.task ?? ledger?.task)}
 ${statusSection({ ledger, task, url })}
 </header>
-${needsYouSection({ ledger, task, spawns, tests, unitStall, unit })}
+${needsYouSection({ ledger, task, spawns, tests, unit })}
 ${familySection({ task })}${finalChecksSection({ task })}${alreadyFailingSection({ task })}${flakySection({ task })}${builtAgainSection({ task })}${doneSection({ task, changed })}${changesSection({ task, spawns })}
 <details>
 <summary>HOW IT RAN</summary>

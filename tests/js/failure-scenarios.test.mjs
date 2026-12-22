@@ -39,7 +39,7 @@ const AFTER_RERUNS = [...Array(STALL_AFTER - 1).fill("retry"), "park"];
 
 for (const [fault, facts] of [
   ["a stage that crashes (pb-crash)", { crashed: "stage finish", crashDetail: "boom", held: { code: "pb-crash", text: "boom" } }],
-  ["a runner whose reply pb cannot read (relay-unread)", { held: { code: "relay-unread", text: "the runner's reply did not read" } }],
+  ["a runner whose reply pb cannot read (step-failed)", { held: { code: "step-failed", text: "the runner's reply did not read" } }],
   ["a step that fails (step-failed)", { held: { code: "step-failed", text: "a step failed" } }],
   ["a stage out of agents (agent-budget)", { held: { code: "agent-budget", text: "out of agents" } }],
   ["a check pb could not run (check-failed)", { held: { code: "check-failed", text: "the check failed" } }],
@@ -103,7 +103,7 @@ test("chaos: a session told the same step on the same state again and again is i
   const hold = loopHoldFrom(marker, "f");
   assert.equal(hold.kind, "loop");
   assert.equal(autoDecide({ hold, clears: 0, park: "park" }).do, "park");
-  assert.equal(autoTurnEnd({ run: { running: false, action: "x", owner: null, humanHolds: false }, sessionId: "s", count: STALL_AFTER + 1 }), "stall");
+  assert.equal(autoTurnEnd({ run: { running: false, action: "x", owner: null, humanHolds: false }, sessionId: "s", count: STALL_AFTER + 1 }), "end");
 });
 
 // The chaos plan: Export (finished, at its publish), Import (depends on Export), Report (independent).

@@ -88,8 +88,8 @@ Base branch: feature/widgets
 ```
 
 Write no task for the branch: every unit of the plan opens on it and opens its pull request into it, and the trunk stays the PR base of everything else.
-pb creates the branch from the trunk before the first unit, merges the trunk into it when the trunk moves, and opens its pull request into the trunk once every code task is done, writing `Base PR: <url>` under the line.
-Each of these pushes waits for the human, who approves it by typing the one line pb names (`pb human base create|update|land`).
+pb creates the branch from the trunk before the first unit, and opens its pull request into the trunk once every code task is done, writing `Base PR: <url>` under the line.
+Each of these pushes waits for the human, who approves it by typing the one line pb names (`pb human base create|land`).
 A `[HUMAN]` check that comes after the feature lands (data in staging) is the plan's last task.
 
 ### Task Sizing
@@ -107,7 +107,7 @@ A `[HUMAN]` check that comes after the feature lands (data in staging) is the pl
 - **Between TBs:** Explicit via `depends_on` TB ids, written in the plan as a `Depends on:` line
 - **Verification tasks:** Depend on all prior tasks in the TB
 
-### Depends on and Adds Lines
+### Depends on Lines
 
 pb builds each unit (a TB heading, or a `#### PR:` group under it) on its own branch.
 A unit whose tasks use or extend something an earlier unit of the plan adds gets a `Depends on: <unit>` line between its heading and its first task, naming that earlier unit.
@@ -115,14 +115,12 @@ The line names the earlier unit's heading text after `### ` (or after `#### PR: 
 Without it pb builds the unit on the base without the earlier unit's work: the two pull requests duplicate that work and conflict at merge.
 A unit has at most one `Depends on:` line: when it needs two earlier units, name the later one and make that one depend on the other.
 Tracer letters (T8a, T8b, T8c) are only names: a slice that builds on an earlier letter still needs the line.
-Each unit also lists what it adds with an `Adds: <name>, <name>` line under its heading: the files, stages or modules it creates, written as later tasks name them.
-`pb plan next <plan.md> --dry-run` lists the plan's problems, among them a unit whose tasks name something an earlier unit adds with no `Depends on:` line leading to that unit.
+`pb plan next <plan.md> --dry-run` lists the plan's problems.
 
 ```markdown
 ### TB2: Report stage
 
 Depends on: TB1: Parse units
-Adds: `shared-node/report.mjs`, report
 
 - [ ] **Task 4: ...**
 ```

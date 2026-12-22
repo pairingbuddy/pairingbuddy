@@ -36,8 +36,9 @@ const stop = async (reason) => ({
 const lastRun = await runCommands(stage, ['test --full'], { round: nextRound() });
 const tests = usableTests(lastRun);
 
-if (tests === null) return stop(unusableReplyStop(lastRun?.result));
-if (tests.passed === false) return stop(STEP_STOPS.testsRed);
+if (tests === null) return stop(STEP_STOPS.stepFailed);
+// A red suite takes the one red-suite route every stage's end takes: pb's send-back, or tests-red when pb refuses it.
+if (tests.passed === false) return { started: true, ...endOutcome(await suiteRedEnd(stage, { round: nextRound(), spawn: pbAgent })) };
 
 const role = 'scope-refactoring';
 

@@ -141,12 +141,12 @@ function repinned(pins, current, seq) {
 }
 
 // A run (its ledger, its unit, its kept refusal) settled on the config files as they stand, when every change since its
-// pins is known: each pin moves to the file as it stands, the config-changed wait clears, and a kept config hash refusal
+// pins is known: each pin moves to the file as it stands, and a kept config hash refusal
 // goes. Pure: current is { file: its hash }, known(file, pinned, current) the record's rule. An unknown change (a hand
 // edit) leaves everything as it is. Returns { ledger, unit } (null where nothing changes) and clearRefusal.
 export function settleKnownConfig({ ledger, unit, refusal, current, known }) {
   const seq = typeof ledger?.seq === "number" ? ledger.seq + 1 : 0;
-  const nextLedger = settles(ledger, current, known) ? { ...repinned(ledger, current, seq), ...(ledger.needsHuman?.gate === "config-changed" ? { needsHuman: null } : {}) } : null;
+  const nextLedger = settles(ledger, current, known) ? repinned(ledger, current, seq) : null;
   const nextUnit = settles(unit, current, known) ? repinned(unit, current, seq) : null;
   const changed = (before, after) => after !== null && !same(before, after);
   return {

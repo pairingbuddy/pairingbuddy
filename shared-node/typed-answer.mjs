@@ -3,7 +3,6 @@
 // approve anything. Where a step can be sent back they send it back with the words as its guidance; where none can, they
 // take the question's "no" and the words are kept as guidance. At G:type, a task type the words name is the type.
 // Pure, with no node: imports, so the mod can load it.
-import { CONFIG_GATE, STOP_AT_CONFIG } from "./config-wait.mjs";
 
 const TYPE_GATE = "G:type";
 const PUBLISH_GATE = "G:publish";
@@ -33,7 +32,6 @@ export function typedRule(needsHuman, text, types = []) {
   const gate = needsHuman?.gate;
   if (needsHuman == null) return { answer: GO_ON_WAIT, taskType: null, does: "pb takes the unit up again, with your words as guidance." };
   if (needsHuman.wait === GO_ON_WAIT) return { answer: "redo", taskType: null, does: `pb lifts your stop and ${AGAIN.slice(3)}` };
-  if (gate === CONFIG_GATE) return { answer: STOP_AT_CONFIG, taskType: null, does: "pb stops the run here, so you can fix the test settings, and keeps your words as guidance." };
   if (gate === PUBLISH_GATE) return { answer: "redo", taskType: null, does: "pb rewrites the pull request with your words as guidance, then asks again." };
   if (gate === TYPE_GATE) return { answer: "redo", taskType: namedType(text, types), does: `pb classifies the task again with your words as guidance; a task type they name (${Object.keys(SPELLINGS).join(", ")}) is the type.` };
   return { answer: "redo", taskType: null, does: AGAIN };

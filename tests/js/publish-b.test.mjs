@@ -13,7 +13,6 @@ import { withStageStatus } from "../../shared-node/stage-graph.mjs";
 import { FAKE_PR_URL, flagValues, GH_FAILURE, viewEnv } from "./gh-shim-fixture.mjs";
 import { pb, pushFromSecondClone } from "./cli-repo-fixture.mjs";
 import { recordedAnswer, runTap, sha256 } from "./tap-fixture.mjs";
-import { ACCEPT_CONFIG, CONFIG_GATE, configQuestion } from "../../shared-node/config-wait.mjs";
 import { violations } from "./schema-check.mjs";
 import { CLEAN_BODY, CLEAN_TITLE, DRAFT_KEY, commitMore, approvedThroughTap, evalGate, git, gitConfigPath, readUnitRecord, REFUSED, unitFile } from "./publish-fixture.mjs";
 import {
@@ -96,21 +95,6 @@ describe("publish-records-and-closes-unit", () => {
     assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
     assert.match(readFileSync(planFile(unit.repo), "utf8"), prLinePattern(unit.branch));
     assert.equal(git(unit.repo, "status", "--porcelain", "--untracked-files=all"), "", "nothing is left uncommitted");
-  });
-
-  test("a plan git tracks is refused before the push, naming why, and nothing is pushed or written", () => {
-    const unit = publishableUnit();
-    mkdirSync(join(unit.repo.dir, "docs"), { recursive: true });
-    writeFileSync(join(unit.repo.dir, "docs", "plan.md"), PLAN);
-    git(unit.repo, "add", "docs/plan.md");
-    changeUnit(unit.repo, { plan: "docs/plan.md", unit: "Export" });
-
-    const { gh, result } = publishUnit(unit);
-
-    assert.equal(result.code, 1, result.stdout);
-    assert.match(result.stderr, /the plan docs\/plan\.md is tracked by git/);
-    assert.deepEqual(gh.prCreates(), [], "no PR was opened");
-    assert.equal(readFileSync(join(unit.repo.dir, "docs", "plan.md"), "utf8"), PLAN, "the plan is not written");
   });
 
   test("no-plan-path-writes-nothing-to-plan", () => {
@@ -600,27 +584,10 @@ describe("publish-moved-base-guard", () => {
     assert.equal(readUnitRecord(repo).baseSha, git(repo, "rev-parse", "origin/main"), "the unit records the new base");
     assert.equal(remoteRef(repo, `refs/heads/${branch}`), null, "nothing was pushed");
   });
-  test("publish-refuses-when-rebased-but-pb-unit-status-not-run", () => {
-    const unit = publishableUnit({ approval: "none" });
-    const { repo, branch } = unit;
-    const oldBase = readUnitRecord(repo).baseSha;
-    const head = rebaseOntoMovedMain(repo, oldBase, branch);
-    changeUnit(repo, { commits: git(repo, "rev-list", "--reverse", `${oldBase}..HEAD`).split("\n"), tasks: [taskRecord(head)] });
-    approvedThroughTap(repo);
-    const unitBefore = readFileSync(unitFile(repo), "utf8");
-
-    const { gh, result } = publishUnit(unit);
-
-    assert.equal(result.code, REFUSED, `pb publish refuses, stdout ${result.stdout}, stderr ${result.stderr}`);
-    assert.match(result.stderr, /needs reconciling.*unit status/s, "the refusal tells the human to run pb unit status");
-    assert.equal(remoteRef(repo, `refs/heads/${branch}`), null, "nothing was pushed to the remote");
-    assert.deepEqual(gh.prCreates(), [], "gh saw no pr create");
-    assert.equal(readFileSync(unitFile(repo), "utf8"), unitBefore, "unit.json is unchanged");
-  });
 });
 
-// Scenario: rebase-publish-end-to-end. A rebased unit publishes through pb publish after pb unit status, in a temp repo
-// with a bare origin and the gh shim.
+// Scenario: rebase-publish-end-to-end. A rebased unit publishes through one pb publish, which reconciles the unit and runs
+// its suite itself (pb's own step, as a job), in a temp repo with a bare origin and the gh shim.
 
 // origin/main moves (a commit pushed from a second clone) and the human rebases the unit branch onto it. Returns the new HEAD.
 function rebaseOntoMovedMain(repo, oldBase, branch) {
@@ -646,17 +613,14 @@ function rebasedPublishableUnit(suiteExitCode) {
 }
 
 describe("rebase-publish-end-to-end", () => {
-  test("rebased-unit-publishes-after-unit-status", () => {
+  test("a rebased unit publishes in one pb publish, which reconciles it itself", () => {
     const unit = rebasedPublishableUnit(0);
     const { repo, branch, oldHead, newHead } = unit;
     assert.notEqual(newHead, oldHead, "the rebase moved HEAD");
     approvedThroughTap(repo);
-    assert.match(refused(unit), /needs reconciling.*unit status/, "without pb unit status, pb publish names it, and the approval stands");
 
-    const status = pb(repo, "unit", "status");
     const { gh, result } = publishUnit(unit);
 
-    assert.equal(status.code, 0, `pb unit status reconciles: ${status.stderr}${status.stdout}`);
     assert.equal(result.code, 0, `pb publish succeeds, stdout ${result.stdout}, stderr ${result.stderr}`);
     assert.equal(gh.prCreates().length, 1, "a PR was opened on the gh shim");
     assert.equal(remoteRef(repo, `refs/heads/${branch}`), newHead, "the pushed SHA is the new HEAD");

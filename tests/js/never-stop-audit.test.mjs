@@ -201,6 +201,7 @@ test("SessionStart says nobody answers when the session's permission mode is aut
   assert.match(out.hookSpecificOutput.additionalContext, /<pairingbuddy-no-human>/);
 });
 
+// The human's dirty files hold nothing up: pb leaves them as they are and names its own next step.
 test("with no unit open and a dirty tree, pb status --action under auto does not tell the session to ask the human", () => {
   const repo = makeRepo();
   rmSync(join(repo.dir, ".pairingbuddy", "run"), { recursive: true, force: true });
@@ -209,9 +210,8 @@ test("with no unit open and a dirty tree, pb status --action under auto does not
   const out = spawnSync(process.execPath, [CLI, "status", "--action", "--json"], { cwd: repo.dir, env: cleanEnv({ PAIRINGBUDDY_GATE_POLICY: "auto" }), encoding: "utf8" });
   const said = pbJson(out.stdout);
 
-  assert.doesNotMatch(said.action, /ask them/);
-  assert.equal(said.nothingCanGoOn, true);
-  assert.match(said.action, /notes\.txt/);
+  assert.doesNotMatch(said.action, /ask them|ask the human|notes\.txt/);
+  assert.notEqual(said.humanHolds, true);
 });
 
 // ---------- 9. the Stop hook is never silent on its own failure ----------

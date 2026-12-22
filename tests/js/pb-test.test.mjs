@@ -356,8 +356,7 @@ describe("the output excerpt", IN_PARALLEL, () => {
   });
 });
 
-// With no stage active, so the refusal is all there is. Mid-stage, the refusal also sets the run waiting on the human
-// (tests/js/config-wait.test.mjs).
+// With no stage active, so the refusal is all there is.
 const NO_ACTIVE_STAGE = { ledger: { stage: { name: STAGE, status: "done", runId: "wf_1", attempt: ATTEMPT, startedAt: null } } };
 
 describe("a config hash change refuses", IN_PARALLEL, () => {

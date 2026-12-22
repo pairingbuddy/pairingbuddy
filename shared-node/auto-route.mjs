@@ -57,7 +57,6 @@ export const STOP_ROUTES = {
   // A cap of attempts reached (pb publish's): another attempt is past it, so the stop is set aside for the human.
   [ATTEMPT_CAP]: PARK,
   "step-failed": RETRY,
-  "relay-unread": RETRY,
   // pb cannot run one test with this config, and a rerun changes nothing: a decision on the config.
   [NO_SELECTOR_TEMPLATE]: PARK,
   // A red full suite at a stage's end is run again first: one flaky run must not set a unit aside for the night.
@@ -364,17 +363,19 @@ export const forSession = (run, sessionId) => run.running !== true && run.action
 export const workCanMove = (run, sessionId) => forSession(run, sessionId) && run.humanHolds !== true;
 
 // The Stop hook under auto, told the run and how many times in a row it told this state: "end" lets the turn end, "block"
-// tells the next step, "stall" lets it end and keeps the stall, "reread" reads the run again (afterLoop decides then).
+// tells the next step, "reread" reads the run again (afterLoop decides then). A session that keeps ending its turn on its
+// own step is pb's own fault, never the human's question: the loop hold sets the unit aside, and past twice the loop limit
+// the turn just ends, for pb watch to resume.
 export function autoTurnEnd({ run, sessionId, count }) {
   if (!workCanMove(run, sessionId)) return "end";
-  if (stalled(count - 1)) return "stall";
+  if (stalled(count - 1)) return "end";
   if (stalled(count)) return "reread";
   return "block";
 }
 
 // At the loop limit the run is read again: the loop's hold may have set the unit aside (block with the new step), or left
-// nothing but the human's queue (end, keeping the stall).
+// nothing but the human's queue (end).
 export function afterLoop(run, sessionId) {
   if (!forSession(run, sessionId)) return "end";
-  return run.humanHolds === true ? "stall" : "block";
+  return run.humanHolds === true ? "end" : "block";
 }
