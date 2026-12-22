@@ -37,6 +37,10 @@ test("a plan stage started with no planId stops before any plan agent runs", asy
   }
 });
 
+test("edge-1-no-plan-id-stop-names-plan-id-before-any-agent", async () => {
+  assert.fail("not implemented: plan stage started with no planId stops, says what to pass, and runs no plan agent");
+});
+
 test("edge-1-replan-path-calls-merge-helpers", async () => {
   const { readFile } = await import("node:fs/promises");
   const skill = await readFile(new URL("../../skills/planning/SKILL.md", import.meta.url), "utf8");
