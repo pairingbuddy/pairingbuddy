@@ -404,8 +404,42 @@ test("redo-with-notes-routes-back", async () => {
   );
 });
 
-test("later-redo-drops-earlier-route", () => {
-  assert.fail("not implemented: a redo at G:iterate with no words after a routed answer leaves no route-back in pb's args");
+test("later-redo-drops-earlier-route", async () => {
+  const root = mkdtempSync(join(tmpdir(), "many-explorations-"));
+  const ledgerPath = join(root, ".pairingbuddy", "run", "task", "ledger.json");
+  mkdirSync(join(root, ".pairingbuddy", "run", "task"), { recursive: true });
+  const question = gateQuestion("G:iterate", { taskType: "design" });
+  const askedAtIterate = (ledger, attempt) => ({
+    ...ledger,
+    stage: { name: "design-gallery", status: "done", runId: `r${attempt}`, attempt },
+    stages: [{ name: "design-gallery", status: "done" }],
+    needsHuman: { gate: "G:iterate", reason: "it is a decide gate, which always asks", seq: 0, question },
+  });
+  writeLedger(ledgerPath, askedAtIterate({ ...baseLedger(), taskType: "design" }, 1));
+  runTap({ dir: root }, recordedAnswer({ dir: root }, question, "redo", { notes: "calm design-build" }));
+  writeLedger(ledgerPath, askedAtIterate(readLedger(ledgerPath), 2));
+  runTap({ dir: root }, recordedAnswer({ dir: root }, question, "redo"));
+  const answered = readLedger(ledgerPath);
+  assert.equal(answered.needsHuman, null, "the tap recorded the later redo at G:iterate");
+  const restarted = { ...answered, stage: { name: "design-gallery", status: "active", runId: null, attempt: 3 } };
+  const inner = designStandIn();
+  const agent = async (prompt, opts) =>
+    opts.agentType === "pairingbuddy:lens" ? { pb_key: keyInPrompt(prompt), findings: [], limits: [] } : inner(prompt, opts);
+
+  const handed = stageArgs(restarted, root, PLUGIN_ROOT);
+
+  assert.equal(handed.routeBack, undefined, "pb hands the stage no route after a redo that names none");
+
+  const { calls } = await runScript(designPath(), { args: {}, pbArgs: { ...handed, explorations: [{ name: "calm" }, { name: "bold" }] }, agent });
+
+  const designCalls = calls.filter(({ opts }) => DESIGN_AGENTS.includes(opts.agentType));
+  for (const name of ["calm", "bold"]) {
+    assert.deepEqual(
+      designCalls.filter(({ prompt }) => JSON.parse(blockOf(prompt, "paths")).exploration_name === name).map(({ opts }) => opts.agentType),
+      DESIGN_AGENTS,
+      `${name} runs all its stages`,
+    );
+  }
 });
 
 // Scenario bad-exploration-name-fails-alone: a bad exploration name fails only its own pipeline.
