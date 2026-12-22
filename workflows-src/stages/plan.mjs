@@ -10,6 +10,11 @@ export const meta = { name: 'plan', description: 'Internal stage, started by the
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
 
 const stage = 'plan';
+const unstarted = await pbStart(stage);
+if (unstarted !== null) return unstarted;
+// The task, attempt and plugin root are pb's. The plan's own choices (planId, replan, planText, answer) are the session's:
+// pb records none of the re-plan ones, so they come from what the stage was started with, and pb's args win over them.
+const asked = { ...args, ...pbArgs };
 
 // The nodes of the plan task type, in the contract's order. G:plan-done is the last: the final human round of planning.
 // It is put to the human even in auto mode, and it is skipped only after the human's explicit answer below.
@@ -20,28 +25,28 @@ const GO_ANSWER = 'go plan and then execute';
 const AGENT_OF = { 'plan-architecture': 'solidify-architecture', 'decompose-tracer-bullets': 'decompose-tracer-bullets', 'sequence-tasks': 'sequence-tasks', 'plan-check': 'course-checker' };
 
 // A re-plan reads the sections plus the unchecked tasks, runs from plan-architecture onward, and rewrites only unchecked tasks.
-const replan = args.replan ? replanInput(args.planText) : null;
+const replan = asked.replan ? replanInput(asked.planText) : null;
 const roles = replan ? [...replanStages(), 'plan-check'] : NODES;
 const PLAN_TEXT_SCHEMA = { type: 'object', properties: { plan_text: { type: 'string' } }, required: ['plan_text'], additionalProperties: false };
 
 for (const [index, role] of roles.entries()) {
   phase(role);
-  const pbKey = buildKey({ stage, role, item: null, round: index + 1, attempt: args.attempt });
+  const pbKey = buildKey({ stage, role, item: null, round: index + 1, attempt: pbArgs.attempt });
   const label = buildLabel({ stage, phase: null, role, item: null, round: index + 1 });
   const input = replan ? ` Re-plan input: ${JSON.stringify(replan)}.` : '';
-  await pbAgent(`Run the plan node ${role}. plan_id: ${args.planId}. Read the contract paths under contracts/ (agent-config.yaml, schemas/).${input} Return pb_key exactly as: ${pbKey}`, { agentType: `pairingbuddy:${AGENT_OF[role]}`, label });
+  await pbAgent(`Run the plan node ${role}. plan_id: ${asked.planId}. Read the contract paths under contracts/ (agent-config.yaml, schemas/).${input} Return pb_key exactly as: ${pbKey}`, { agentType: `pairingbuddy:${AGENT_OF[role]}`, label });
 }
 
 async function readReplannedText() {
-  const read = await pbAgent(`Read plan_config.output_path from .pairingbuddy/plans/${args.planId}/plan-config.json, read the file at that path, and return its text exactly, unchanged, as plan_text. Change nothing.`, { label: buildLabel({ stage, phase: null, role: 'read-replanned-plan', item: null, round: roles.length + 1 }), schema: PLAN_TEXT_SCHEMA });
+  const read = await pbAgent(`Read plan_config.output_path from .pairingbuddy/plans/${asked.planId}/plan-config.json, read the file at that path, and return its text exactly, unchanged, as plan_text. Change nothing.`, { label: buildLabel({ stage, phase: null, role: 'read-replanned-plan', item: null, round: roles.length + 1 }), schema: PLAN_TEXT_SCHEMA });
   return typeof read?.plan_text === 'string' ? read.plan_text : null;
 }
 
 // The ledger records planGo only from the human's explicit answer at the gate, never from anything else.
-const planGo = args.answer === GO_ANSWER ? { source: 'human', answer: GO_ANSWER } : null;
+const planGo = asked.answer === GO_ANSWER ? { source: 'human', answer: GO_ANSWER } : null;
 // sequence-tasks outputs plan_config and writes the plan markdown to its output_path, so the re-planned text is read from that file.
 const replanned = replan ? await readReplannedText() : null;
-const merged = replan ? mergeReplan(args.planText, typeof replanned === 'string' ? replanned : args.planText) : null;
+const merged = replan ? mergeReplan(asked.planText, typeof replanned === 'string' ? replanned : asked.planText) : null;
 // The stage ends with pb's finish, or a stop pb holds.
 const end = await endStage(stage, ['stage finish'], { round: roles.length + 1 });
 return { started: true, stage, gate: GATE, planGo, ...(merged ? { plan: merged.plan, notes: merged.notes } : {}), ...endOutcome(end) };
