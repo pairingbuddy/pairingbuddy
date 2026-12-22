@@ -125,6 +125,10 @@ Start the `pairingbuddy:design-build` and `pairingbuddy:design-gallery` workflow
 | `outputPath` | The output path stored in session.json |
 | `stateDir` | `.pairingbuddy/design-ux` |
 
+## Writing the design-domain output
+
+When the design-domain stage finishes, write its result's `output` to `.pairingbuddy/design-ux/{name}/domain-spec.json` before the architect or any later step reads it.
+
 ## When a stage stops or does not start
 
 A stage that returns a `stopReason`, or a stage that does not start, ends the exploration:
@@ -143,7 +147,7 @@ Creates, iterates, and manages production-ready design systems. Generates three-
 
 | Agent | Output | Purpose |
 |-------|--------|---------|
-| `design-ux-explorer` | domain-spec.json | Domain grounding |
+| `design-ux-explorer` | returns domain-spec.json content | Domain grounding |
 | `design-ux-architect` | design-decisions.json | Strategic design decisions |
 | `design-ux-token-generator` | tokens/, tokens.css, tailwind.config.js | Token architecture |
 | `design-ux-visual-builder` | preview.html, example.html | HTML artifacts |
