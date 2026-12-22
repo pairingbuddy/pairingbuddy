@@ -1419,13 +1419,14 @@ async function runDesignStage({ stage, role, verb, boundary }) {
   let result = await ask();
   // A return that does not fit the schema, or holds another key, is not a result: the agent is asked once more.
   if (!isResult(result)) result = await ask();
-  // Twice without one is a step that failed: no checkpoint, no finish.
+  // Twice without one is a step that failed: no finish.
   if (!isResult(result)) {
     const { reason } = triesOutRoute(stage);
     const runner = await runCommands(stage, [`stage stop ${reason}`], { round: 1 });
     return { started: true, pbKey, label, stopReason: reason, runner };
   }
-  const end = await endStage(stage, [`checkpoint --step ${stage} --from ${pbKey}`, 'stage finish'], { round: 1 });
+  // No checkpoint: a design step has none in pb. The finish commits what this attempt's return lists.
+  const end = await endStage(stage, ['stage finish'], { round: 1 });
 
   return { started: true, pbKey, label, result, ...endOutcome(end) };
 }
