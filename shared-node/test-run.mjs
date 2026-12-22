@@ -6,7 +6,7 @@ import { projectEnv } from "./child-env.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { constants } from "node:os";
-import { basename, isAbsolute, join, relative } from "node:path";
+import { basename, isAbsolute, join, posix, relative } from "node:path";
 
 import { isOutside } from "./checkpoint.mjs";
 import { RUN_TOKEN_ENV, runTokenEnv, stopTree } from "./process-tree.mjs";
@@ -15,9 +15,11 @@ import { relatedTestFiles } from "./related-tests.mjs";
 import { runsAgain, settleFlaky } from "./flaky.mjs";
 import { returnFileKey } from "./stages.mjs";
 import { applyRenames } from "./test-renames.mjs";
+import { isClosedCycle } from "./cycle-route.mjs";
 import { humanCommand } from "./verbs.mjs";
-import { isKnownConfig } from "./config-known.mjs";
+import { isKnownConfig, recordConfigChange } from "./config-known.mjs";
 import { keepConfigSeen } from "./config-seen.mjs";
+import { configFileOf } from "./plan-store.mjs";
 
 // A suite runs as a detached job (shared-node/long-job.mjs), so no Bash call's cap bounds it: the limit is what stops a
 // runner that hangs. 540s cut off pb's own ten-minute full suite (T11w, 2026-12-12), and 1800s let a node runner with no
@@ -49,6 +51,13 @@ const SELECTOR_FIELD = /\{([^{}]*)\}/g;
 export class TestRunRefused extends Error {}
 // The human changed test-config.json after the run pinned it: a wait on the human, not a broken step.
 export class ConfigHashChanged extends TestRunRefused {}
+// A test file no runner of test-config.json takes: no try of the step mends that, only a runner the config lacks.
+export class NoRunnerTakes extends TestRunRefused {
+  constructor(file) {
+    super(`no runner in test-config.json takes the test file ${file} (no runner's test_directory and file_pattern hold it), so its tests could never run`);
+    this.file = file;
+  }
+}
 
 // ---------- test-config ----------
 
@@ -74,7 +83,7 @@ export function tokenize(command) {
   return words;
 }
 
-const configPathOf = (root) => join(root, ".pairingbuddy", "test-config.json");
+const configPathOf = (root) => configFileOf(root, "test-config.json");
 
 function configBytes(path) {
   if (!existsSync(path)) throw new TestRunRefused(`missing ${path}`);
@@ -92,11 +101,15 @@ function parsedConfig(path, bytes) {
 }
 
 // The hash covers the bytes that are parsed, so the file cannot change between the two.
+// A change to the file is the human's own, as the gate lets no session write it (shared-node/gate-rules.mjs): one every test
+// run can use is recorded as known and used from then on, never asked; one that cannot be used is refused as feedback.
 export function readTestConfig(root, configHash) {
   const path = configPathOf(root);
   const bytes = configBytes(path);
   if (!isKnownConfig(root, "test-config.json", configHash, hashOf(bytes))) {
-    throw new ConfigHashChanged(`the config hash changed: ${path} is not the file this run opened with. Stop here and tell the human, who can check the file and type ${humanCommand(root, "accept")}`);
+    if (typeof configHash !== "string") throw new ConfigHashChanged(`the config hash changed: ${path} is not the file this run opened with, and the run pinned none`);
+    fullSuitePlans(parsedConfig(path, bytes));
+    recordConfigChange(root, { file: "test-config.json", oldHash: configHash, newHash: hashOf(bytes), how: "the human's own edit" });
   }
   // The copy a run read as good, so an ask about a later change can show what changed (shared-node/config-seen.mjs).
   keepConfigSeen(root, bytes);
@@ -267,6 +280,8 @@ export function fullSuitePlans(config, root, tier = "full") {
     const env = fullEnvOf(id, config.runners[id]);
     return tier === "full" && env !== undefined ? { ...plan, env } : plan;
   });
+  setupWords(config);
+  fixWords(config);
   return [...tests, ...lintPlans(config)];
 }
 
@@ -403,22 +418,30 @@ export function lintNote(config, root) {
   return { lint: hook ? `no lint configured: ${hook} runs checks at commit that the full suite does not; add them to lint_commands in test-config.json` : "no lint configured" };
 }
 
-function lintPlans({ lint_commands: commands }) {
+// A list of commands, each split into words, refused unless each is a non-empty string. [] when the key is not set.
+function commandList(config, key) {
+  const commands = config[key];
   if (commands === undefined) return [];
   const words = Array.isArray(commands) ? commands.map((command) => (typeof command === "string" ? tokenize(command) : [])) : [];
-  if (words.length === 0 || words.some((argv) => argv.length === 0)) throw new TestRunRefused("test-config.json needs lint_commands to be a list of commands, each a non-empty string");
-  return words.map((argv) => ({ runner: LINT_RUNNER, argv, failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: DEFAULT_TIMEOUT_SECONDS * 1000 }));
+  if (words.length === 0 || words.some((argv) => argv.length === 0)) throw new TestRunRefused(`test-config.json needs ${key} to be a list of commands, each a non-empty string`);
+  return words;
+}
+
+// The setup_commands that make a fresh checkout ready to run its tests (shared-node/ready.mjs), each as its words.
+export const setupWords = (config) => commandList(config, "setup_commands");
+// The fix_commands that fix what the lint and format checks find (a formatter in write mode, lint --fix), each as its words.
+export const fixWords = (config) => commandList(config, "fix_commands");
+
+function lintPlans(config) {
+  return commandList(config, "lint_commands").map((argv) => ({ runner: LINT_RUNNER, argv, failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: DEFAULT_TIMEOUT_SECONDS * 1000 }));
 }
 
 // The project's acceptance checks (acceptance_commands): mechanical final checks, such as rendered output compared with a
 // reference, that pb runs as the build's outer acceptance check at its start and its end (shared-node/edge-behaviour.mjs).
 // Each keeps its command, so its run is told by it. No shell.
 const ACCEPTANCE_RUNNER = "acceptance";
-export function acceptancePlans({ acceptance_commands: commands }) {
-  if (commands === undefined) return [];
-  const words = Array.isArray(commands) ? commands.map((command) => (typeof command === "string" ? tokenize(command) : [])) : [];
-  if (words.length === 0 || words.some((argv) => argv.length === 0)) throw new TestRunRefused("test-config.json needs acceptance_commands to be a list of commands, each a non-empty string");
-  return words.map((argv, i) => ({ runner: ACCEPTANCE_RUNNER, command: commands[i], argv, failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: DEFAULT_TIMEOUT_SECONDS * 1000 }));
+export function acceptancePlans(config) {
+  return commandList(config, "acceptance_commands").map((argv, i) => ({ runner: ACCEPTANCE_RUNNER, command: config.acceptance_commands[i], argv, failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: DEFAULT_TIMEOUT_SECONDS * 1000 }));
 }
 
 // ---------- the tests artifact ----------
@@ -461,18 +484,57 @@ function assertUnderTestDirectory({ test_id: id, test_file: file }, { id: runner
   if (inside === "" || isOutside(inside)) throw new TestRunRefused(`test ${id} has test_file ${file}, which is outside the test_directory ${testDirectory} of runner ${runner}`);
 }
 
-// Every row of this attempt's tests artifact, each one checked, since a model wrote them.
-// renamed: the renames refactor-tests fixes declared (ledger tests.renamed, by test id), applied before the checks.
-export function testRows(config, artifactsDir, stage, renamed = {}) {
-  const rows = applyRenames(readTests(latestTestsFile(artifactsDir, stage)), renamed);
+// A file in the repo no runner takes; one outside the repo is the row's own mistake, refused as outside its test_directory.
+function noRunnerTakes(config, file) {
+  const path = posix.normalize(file);
+  return !isAbsolute(path) && !isOutside(path) && path !== "." && runnerIdOfTestFile(config, path) === null;
+}
+
+// Every row of one attempt's tests artifact, each one checked, since a model wrote them. A finished test the list left out
+// stands on its records, so pb puts its row back as perTest records it (as the placeholders step puts its body back); a cut
+// one is off the task. Every rename the ledger keeps (tests.renamed, by test id) is applied.
+function testRows(config, artifactsDir, stage, tests = {}) {
+  const listed = readTests(latestTestsFile(artifactsDir, stage));
+  const off = new Set([...listed.map(({ test_id: id }) => id), ...(Array.isArray(tests.cut) ? tests.cut : []).map(({ id }) => id)]);
+  const finished = Object.entries(tests.perTest ?? {}).filter(([id, entry]) => !off.has(id) && isClosedCycle(entry) && typeof entry.selector?.test_function === "string");
+  const rows = applyRenames([...listed, ...finished.map(([id, { selector }]) => ({ test_id: id, ...selector }))], tests.renamed ?? {});
   const seen = new Set();
-  for (const row of rows) {
-    checkRow(row);
+  return rows.map((listedRow) => {
+    checkRow(listedRow);
+    const row = withFileRunner(config, listedRow);
     assertUnderTestDirectory(row, checkedRunner(config, row.runner_id));
     if (seen.has(row.test_id)) throw new TestRunRefused(`test ${row.test_id} is in the tests artifact twice`);
     seen.add(row.test_id);
+    return row;
+  });
+}
+
+// Every test id pb works with (a list row, a handed failing test, an existing test a RED names) runs under the runner
+// that takes its file, test-config.json's fact (runnerIdOfTestFile), whatever runner the row names. A file in the repo
+// no runner takes is NoRunnerTakes, for pb to add one (cli/pb.mjs withRunners). An unknown runner is refused as before.
+export function withFileRunner(config, row) {
+  if (noRunnerTakes(config, row.test_file)) throw new NoRunnerTakes(row.test_file);
+  if (!Object.hasOwn(config.runners, row.runner_id) || runnerTakes(checkedRunner(config, row.runner_id), config.runners[row.runner_id].file_pattern, row.test_file)) return row;
+  const own = runnerIdOfTestFile(config, row.test_file);
+  return own === null ? row : { ...row, runner_id: own };
+}
+
+// The task's test rows, the one read of them: the stage's newest list (this attempt's, or, before this attempt's
+// placeholders ran, the newest earlier attempt's), as testRows reads it. at: one attempt's list instead ({ name, attempt }).
+// With no list at all, the refusal of this attempt's read stands.
+export function taskTestRows(config, artifactsDir, ledger, at = null) {
+  const read = (stage) => testRows(config, artifactsDir, stage, ledger.tests);
+  if (at !== null) return read(at);
+  const { name, attempt } = ledger.stage;
+  const earlier = [...new Set((ledger.stages ?? []).filter((entry) => entry.name === name && entry.attempt < attempt).map((entry) => entry.attempt))].sort((a, b) => b - a);
+  for (const tried of [attempt, ...earlier]) {
+    try {
+      return read({ name, attempt: tried });
+    } catch (e) {
+      if (!(e instanceof TestRunRefused) || e instanceof NoRunnerTakes) throw e;
+    }
   }
-  return rows;
+  return read(ledger.stage);
 }
 
 function runnerRows(rows) {
@@ -487,8 +549,8 @@ const selection = (runner, rows) => (runner.template === null ? [...new Set(rows
 // One plan per runner, plus every test id they cover and whether the run speaks for each test or only for its file.
 // A runner whose bare words are a file and a name takes one test per run: several selectors in one argv would put a file
 // in a name's slot, and the rest would go unrun.
-export function selectedPlans(config, artifactsDir, stage) {
-  const rows = testRows(config, artifactsDir, stage);
+export function selectedPlans(config, artifactsDir, ledger) {
+  const rows = taskTestRows(config, artifactsDir, ledger);
   const runners = [...runnerRows(rows)].map(([id, own]) => ({ runner: checkedRunner(config, id), own }));
   const plans = runners.flatMap(({ runner, own }) => (runner.template !== null && runner.filesForm !== "list" ? own.map((row) => planFor(runner, selection(runner, [row]))) : [planFor(runner, selection(runner, own))]));
   const attribution = runners.every(({ runner }) => runner.template !== null) ? "test" : "file";
@@ -597,6 +659,7 @@ const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
 const FAILURE_LINE = /^(?:FAIL|FAILED|ERROR|×|✗|✖|●|not ok \d+ -|--- FAIL:|\(fail\))\s+\S/;
 // A reporter's heading over the failures it lists again, not a failure of its own (node's spec reporter).
 const SUMMARY_LINE = /^✖ failing tests:$/;
+const NODE_FAILURE = /^(?:✖|not ok \d+ -)\s/;
 const normalFailure = (line) =>
   line
     .replace(/^(FAILED|ERROR)(\s+\S+::\S+?)\s+-\s.*$/, "$1$2")
@@ -617,22 +680,34 @@ export function failureScanner() {
   const wrappers = new Set();
   let section = null;
   let partial = "";
+  // node --test prints a subtest's failure, then its describe's, less indented: the describe is no failing test of its own,
+  // here or where the reporter lists it again, flat, under "failing tests".
+  const indents = { found: 0, nested: 0 };
+  const parents = new Set();
+  const isParent = (stream, text) => {
+    if (!NODE_FAILURE.test(text.trim())) return false;
+    const indent = text.length - text.trimStart().length;
+    if (indent < indents[stream]) parents.add(normalFailure(text));
+    indents[stream] = indent;
+    return parents.has(normalFailure(text));
+  };
   const take = (line) => {
-    const clean = line.replace(ANSI, "").trim();
+    const raw = line.replace(ANSI, "").trimEnd();
+    const clean = raw.trim();
     const heading = PYTEST_SECTION.exec(clean);
     if (heading !== null) {
       section = heading[1];
       return;
     }
     if (PYTEST_E_LINE.test(clean)) {
-      const inner = clean.replace(PYTEST_E_LINE, "");
-      if (nested.size < MAX_FAILURE_LINES && FAILURE_LINE.test(inner) && !SUMMARY_LINE.test(inner)) {
+      const inner = clean.replace(/^E/, "");
+      if (nested.size < MAX_FAILURE_LINES && FAILURE_LINE.test(inner.trim()) && !SUMMARY_LINE.test(inner.trim()) && !isParent("nested", inner)) {
         nested.add(normalFailure(inner));
         if (section !== null) wrappers.add(section);
       }
       return;
     }
-    if (found.size < MAX_FAILURE_LINES && FAILURE_LINE.test(clean) && !SUMMARY_LINE.test(clean)) found.add(normalFailure(clean));
+    if (found.size < MAX_FAILURE_LINES && FAILURE_LINE.test(clean) && !SUMMARY_LINE.test(clean) && !isParent("found", raw)) found.add(normalFailure(clean));
   };
   return {
     add(chunk) {

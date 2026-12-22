@@ -12,10 +12,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { updateLedger, writeLedger } from "../../shared-node/ledger.mjs";
+import { readLedger, updateLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { HARD, routeOf, pausedOver, stageGhostAt } from "../../shared-node/auto-route.mjs";
-import { isGoOn } from "../../shared-node/pause.mjs";
-import { watchGate } from "../../shared-node/watch.mjs";
+import { isGoOn, limitHold, pauseStands } from "../../shared-node/pause.mjs";
+import { limitIn, resetTimeIn, watchGate } from "../../shared-node/watch.mjs";
 import { sha256 } from "./tap-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
 
@@ -32,7 +32,7 @@ test("a paused run with nothing running waits on the human and says how to go on
   assert.equal(run.humanHolds, true);
   assert.equal(run.nothingCanGoOn, true);
   assert.match(run.action, /paused by you/i);
-  assert.match(run.action, /pb human resume/);
+  assert.match(run.action, /goes on when they say go on/);
   assert.doesNotMatch(run.action, /pairingbuddy:code-tdd/, "no next stage is named while paused");
 });
 
@@ -75,9 +75,38 @@ test("the watcher ends on a pause before it starts a session, and on nothing to 
   assert.equal(watchGate({ action: "x", nothingCanGoOn: false }), "run");
 });
 
+// pb changed under the session: only a restart mends it, and the watcher's headless resume is that restart (SessionStart
+// records the new build), so it runs the session again instead of ending on a wait for the human.
+test("the watcher resumes a session that runs an older pb: the resume loads the new build", () => {
+  assert.equal(watchGate({ action: "x", pbChanged: true, humanHolds: true, nothingCanGoOn: true }), "run");
+});
+
 test("only a bare go-on from the human lifts the pause", () => {
   for (const said of ["go on", "Go on.", "  continue ", "resume", "keep going!", "carry on"]) assert.equal(isGoOn(said), true, said);
   for (const said of ["don't go on", "go on with the review later", "pause", "", undefined]) assert.equal(isGoOn(said), false, String(said));
+});
+
+// A usage limit is nobody's failure. Live 2026-12-19: all 18 agent calls of a safety net came back "usage limit; resets
+// Dec 21", and pb spent a try on it. No try is counted, and the run holds as a pause does until the reset.
+const NOW = new Date(2026, 11, 19, 17, 42).getTime();
+
+test("Claude Code's usage and rate limit words are a limit, with the reset time they name", () => {
+  assert.deepEqual(limitIn("You've hit your weekly limit · resets Dec 21 at 8am (Europe/Stockholm)", NOW), { resetAt: new Date(2026, 11, 21, 8, 0).toISOString() });
+  assert.deepEqual(limitIn("usage limit; resets 3am", NOW), { resetAt: new Date(2026, 11, 20, 3, 0).toISOString() });
+  assert.deepEqual(limitIn("API Error: rate limit exceeded", NOW), { resetAt: null });
+  assert.equal(resetTimeIn("resets Jan 2 at 9am", new Date(2026, 11, 30).getTime()), new Date(2027, 0, 2, 9, 0).toISOString());
+  for (const text of ["API Error: 500 Internal Server Error", "the counter resets every hour", "", undefined]) assert.equal(limitIn(text, NOW), null, String(text));
+});
+
+test("a limit's hold ends on its own at the reset, or with the human when no time was given, and says which", () => {
+  const timed = { at: null, ...limitHold({ resetAt: "2026-12-21T07:00:00.000Z" }) };
+  assert.equal(pauseStands(timed, Date.parse("2026-12-21T06:59:00.000Z")), true);
+  assert.equal(pauseStands(timed, Date.parse("2026-12-21T07:00:00.000Z")), false);
+  assert.match(pausedOver({ running: false, action: "x" }, timed).action, /usage limit reached; resumes after 2026-12-21T07:00:00.000Z/);
+
+  const open = { at: null, ...limitHold({ resetAt: null }) };
+  assert.equal(pauseStands(open, Date.parse("2030-01-01T00:00:00.000Z")), true);
+  assert.match(pausedOver({ running: false, action: "x" }, open).action, /usage limit reached; say go on to go on/);
 });
 
 // ---------- wiring ----------
@@ -224,4 +253,27 @@ test("a compaction is no restart: the running stage stays running", () => {
   hook("session-start.mjs", repo, { hook_event_name: "SessionStart", source: "compact" });
 
   assert.match(status(repo).action, /Wait for its workflow/);
+});
+
+test("a stage whose agent calls hit the usage limit spends no try, and the run holds until the reset", () => {
+  const repo = makeRepo();
+  const transcriptDir = join(repo.dir, "wf_net");
+  mkdirSync(transcriptDir);
+  const refused = { type: "assistant", timestamp: new Date().toISOString(), isApiErrorMessage: true, message: { content: [{ type: "text", text: "You've hit your session limit · resets 3am (Europe/Stockholm)" }] } };
+  writeFileSync(join(transcriptDir, "agent-a1.jsonl"), `${JSON.stringify({ type: "user", message: { content: "Run" } })}\n${JSON.stringify(refused)}\n`);
+  const active = { name: "code-safety-net", status: "active", runId: "wf_net", transcriptDir, attempt: 1, startedAt: new Date().toISOString() };
+  updateLedger(repo.ledgerPath, (ledger) => ({ ...ledger, stage: active, stages: [...ledger.stages, active] }));
+
+  const failed = pb(repo, "stage", "fail");
+
+  assert.equal(failed.code, 0, failed.stderr);
+  assert.match(pbJson(failed.stdout).held, /^usage limit reached; resumes after /);
+  assert.equal(readLedger(repo.ledgerPath).stopsCleared?.["code-safety-net"] ?? 0, 0, "no try is counted");
+  const held = status(repo);
+  assert.equal(held.paused, true);
+  assert.match(held.action, /usage limit reached; resumes after/);
+
+  const pausePath = join(repo.dir, ".pairingbuddy", "paused.json");
+  writeFileSync(pausePath, JSON.stringify({ ...JSON.parse(readFileSync(pausePath, "utf8")), until: new Date(Date.now() - 60_000).toISOString() }));
+  assert.notEqual(status(repo).paused, true, "past the reset, the run goes on by itself");
 });

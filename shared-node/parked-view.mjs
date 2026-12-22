@@ -1,7 +1,7 @@
 // What the pane, the band and /pb-questions show of the parked units that wait on the human, and the choices the human has
 // for each. Pure, with no node: imports, so the mod can load it. The CLI's pb human parked records each choice.
 import { ASK_LIMITS, bounded, composeAsk, goOnHelps, lineChoices, stopEvidence, withoutRecommended } from "./ask-evidence.mjs";
-import { AUTO_RETRIES, STAGE_TRIES, offeredFor, retryLater, retryOnNewBase, retryOnNewBuild } from "./auto-route.mjs";
+import { STALL_AFTER, offeredFor, retryLater, retryOnNewBase, retryOnNewBuild } from "./auto-route.mjs";
 import { currentCommentWording } from "./pr-comment.mjs";
 import { parkedPaths } from "./parked-paths.mjs";
 import { unitOfBranch } from "./plan-text.mjs";
@@ -15,15 +15,17 @@ export const KEEP_LOCAL_CHOICE = "Keep it local";
 export const GO_ON_CHOICE = "Go on";
 
 // The word pb human parked takes for a choice shown here; typed words for a unit waiting to publish are a rework.
-export const CHOICE_WORDS = { [PUBLISH_CHOICE]: "publish", [KEEP_LOCAL_CHOICE]: "keep-local", [GO_ON_CHOICE]: "go-on" };
+// A human task's one choice, once the person did it: pb records it done, which ticks its box.
+export const DID_IT_CHOICE = "I did it";
+export const CHOICE_WORDS = { [PUBLISH_CHOICE]: "publish", [KEEP_LOCAL_CHOICE]: "keep-local", [GO_ON_CHOICE]: "go-on", [DID_IT_CHOICE]: "done" };
 
 const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
 
-// The human task's answer is theirs to do, not a pb word: they do it and tick its box in the plan.
-export const TICK_ANSWER = "tick its box";
+// The human task's answer, once they did it: pb records its first pending task done, which ticks its box (cli/pb.mjs).
+export const TASK_DONE_ANSWER = "done";
 
 // How the ask names each answer: a choice's label, or the words the ask says it in.
-export const ANSWER_NAMES = { publish: PUBLISH_CHOICE, "keep-local": KEEP_LOCAL_CHOICE, "go-on": GO_ON_CHOICE, rework: "type what should change" };
+export const ANSWER_NAMES = { publish: PUBLISH_CHOICE, "keep-local": KEEP_LOCAL_CHOICE, "go-on": GO_ON_CHOICE, done: DID_IT_CHOICE, rework: "type what should change" };
 
 // The word pb human parked takes for a question's choice: its label in lower case, one word ("Go on" is go-on).
 export const answerWord = (label) => String(label).trim().toLowerCase().replace(/\s+/g, "-");
@@ -36,7 +38,7 @@ export function replyWord(wait, reply) {
   return Object.hasOwn(CHOICE_WORDS, label) ? CHOICE_WORDS[label] : answerWord(label);
 }
 
-// The answers that apply to a parked unit: the pb human parked words, or TICK_ANSWER for a human task. Every parked unit has
+// The answers that apply to a parked unit: the pb human parked words, or TASK_DONE_ANSWER for a human task. Every parked unit has
 // at least one. go-on applies to every unit that waits on no question of its own (a stop, a hold pb set, pb's own failure
 // with or without retries left, a unit set aside): it clears the hold and puts the unit back in the queue. A question's
 // choices are its labels as words (answerWord), so "Go on" at a wait after the human's stop is go-on there too.
@@ -50,7 +52,7 @@ export function parkedAnswers(entry, ledger, context = {}) {
     const typed = typedWord(ledger.needsHuman);
     return words.includes(typed) ? words : [...words, typed];
   }
-  if (entry?.kind === "human-task" && typeof entry.why === "string") return [TICK_ANSWER];
+  if (entry?.kind === "human-task" && typeof entry.why === "string") return [TASK_DONE_ANSWER];
   const lines = heldOnLine(entry, ledger, context.refusal) ? lineChoices(context.refusal).map(({ word }) => word) : [];
   return [...lines, "go-on"];
 }
@@ -125,7 +127,7 @@ function waitOf(entry, ledger, context) {
   }
   if (entry?.kind === "human-task") {
     const why = typeof entry.why === "string" ? entry.why : "its next task is a human task";
-    return { ...base, what: why, ask: `"${base.unit}" waits for you: ${why}. Do it and tick its box in the plan; pb takes the unit up again at the next task boundary.`, options: [] };
+    return { ...base, what: why, ask: `"${base.unit}" waits for you: ${why}. Do it, then pick ${DID_IT_CHOICE}; pb takes the unit up again at the next task boundary.`, options: [DID_IT_CHOICE] };
   }
   return null;
 }
@@ -234,11 +236,6 @@ export function settledTypeAsk(ledger, type) {
   return { ...ledger, taskType: type, gates, needsHuman: null };
 }
 
-// What pb already did on its own before asking, for the ask's Tried line.
-function retriesText(entry) {
-  const n = entry?.autoRetries ?? 0;
-  return n > 0 ? `pb took the unit up again ${n === 1 ? "once" : `${n} times`} on its own (of ${AUTO_RETRIES})` : "";
-}
 const joined = (...parts) => parts.filter(Boolean).join("; ");
 
 // The stage a stop names ("build test by test: the same tests still fail"), or the stage.
@@ -254,7 +251,7 @@ function stopAsk(base, entry, stop, { build }) {
   const choices = [...(goOn.helps ? [{ label: GO_ON_CHOICE, does: `pb clears the stop and runs "${stage}" again at the next task boundary, keeping every test that passes`, recommended: goOn.recommended, why: goOn.why }] : []), typed];
   const lead = `"${base.unit}" stopped at ${oneLine(stop.why ?? stop.reason ?? "its run")}.`;
   const futile = entry?.futile?.why ? `pb did not run it again: ${oneLine(entry.futile.why)}` : "";
-  const asked = composeAsk({ lead, evidence: { ...evidence, tried: joined(evidence.tried, futile, retriesText(entry)) }, choices, more: "Full runs: /pb-report." });
+  const asked = composeAsk({ lead, evidence: { ...evidence, tried: joined(evidence.tried, futile) }, choices, more: "Full runs: /pb-report." });
   return { ...asked, typed: { word: typedWord(null), does: typed.does } };
 }
 
@@ -262,7 +259,7 @@ function stopAsk(base, entry, stop, { build }) {
 // the human's guidance; pb took it up again on its own already when its build changed.
 function heldAsk(base, entry) {
   const why = oneLine(entry.failure ?? entry.why ?? "pb set it aside");
-  const tried = joined(`pb ran the stage up to ${STAGE_TRIES} times before it set the unit aside`, retriesText(entry));
+  const tried = `pb ran the stage until its tries made no progress (${STALL_AFTER} in a row) before it set the unit aside`;
   const typed = { label: "Type what should change", typed: true, does: "pb takes the unit up again with your words as its guidance", recommended: true, why: "the same step on the same pb did not move, so only your guidance can change it" };
   const asked = composeAsk({ lead: `pb set "${base.unit}" aside.`, evidence: { failed: [why], where: [], excerpt: "", tried }, choices: [typed] });
   return { ...asked, typed: { word: typedWord(null), does: typed.does } };
@@ -272,7 +269,7 @@ function heldAsk(base, entry) {
 // the choices, each run for this unit when pb takes it up again.
 function lineAsk(base, entry, refusal) {
   const typed = { label: "Type something else", typed: true, does: "pb keeps your words as guidance and takes the unit up again; the line stays unanswered, so pb may ask it again" };
-  const evidence = { failed: [bounded(refusal.message, ASK_LIMITS.excerpt)], where: [], excerpt: "", diff: refusal.diff, tried: joined(`pb ${refusal.verb ?? "a verb"} refused, and only your line goes past it`, retriesText(entry)) };
+  const evidence = { failed: [bounded(refusal.message, ASK_LIMITS.excerpt)], where: [], excerpt: "", diff: refusal.diff, tried: joined(`pb ${refusal.verb ?? "a verb"} refused, and only your line goes past it`) };
   const asked = composeAsk({ lead: `"${base.unit}" waits on a line only you type.`, evidence, choices: [...lineChoices(refusal).map(({ label, does }) => ({ label, does })), typed] });
   return { ...asked, typed: { word: typedWord(null), does: typed.does } };
 }

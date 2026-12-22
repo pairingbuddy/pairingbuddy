@@ -26,5 +26,5 @@ test("a build whose task's done condition is unmet does not finish: the finish h
   assert.equal(printed.finished, false, JSON.stringify(printed));
   assert.deepEqual(printed.mend.conditions.map(({ condition, met }) => [condition, met]), [["No `.py` file remains.", false]]);
   assert.match(printed.mend.evidence, /left\.py/);
-  assert.equal(repo.ledger().tests.doneAsked.count, 1, "the ask is counted, so the mends are capped");
+  assert.deepEqual(repo.ledger().tests.doneMends, [1], "the mend is one try of its series, which stops once it stalls");
 });

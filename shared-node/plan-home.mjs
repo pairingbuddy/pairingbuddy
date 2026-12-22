@@ -16,6 +16,17 @@ function resolvePosix(a, b) {
 const parentOf = (path) => resolvePosix(path, "..");
 const nameOf = (path) => path.split("/").filter(Boolean).pop() ?? "";
 
+// Whether a .git file's text names <repo>/.git/worktrees/<name>: its folder is a linked worktree's top (a submodule is not).
+export const linksWorktree = (dotGit) => /^gitdir: .*[\\/]worktrees[\\/][^\\/]+\s*$/.test(dotGit ?? "");
+
+// The checkout a session is in now: the first linked worktree top at or above its cwd, else its root. A shell cd moves the
+// cwd, never the root, so a session moved into a worktree shows only that worktree's run, plan and reports.
+// dotGitAt(dir): the text of dir/.git, else null.
+export async function sessionCheckout({ cwd, root, dotGitAt }) {
+  for (let dir = cwd; dir !== root && dir !== parentOf(dir); dir = parentOf(dir)) if (linksWorktree(await dotGitAt(dir))) return dir;
+  return root;
+}
+
 // The git dir a linked worktree's .git file (its text, dotGit) points to, absolute; null when there is no such pointer.
 export function gitDirFrom({ root, dotGit }) {
   const pointer = /^gitdir:\s*(.+?)\s*$/m.exec(dotGit ?? "");

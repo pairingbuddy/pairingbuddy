@@ -153,6 +153,13 @@ def assert_allowed(result):
     assert (result.returncode, result.stdout) == (0, ""), result.stdout + result.stderr
 
 
+def assert_start_asked(result):
+    """With a human, a stage start goes on to its prompt, carrying pb's own args."""
+    assert result.returncode == 0, result.stderr
+    decision = json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"]
+    assert decision == "ask", result.stdout
+
+
 def pb(clone, tmp_path, *args):
     return subprocess.run(
         ["node", str(plugin_of(clone) / "cli" / "pb.mjs"), *args],
@@ -427,7 +434,7 @@ class TestStrandedStage:
         recover(clone, tmp_path, "stranded-stage")
 
         assert ledger_of(clone)["stage"]["status"] == "failed"
-        assert_allowed(workflow_call(clone, tmp_path, "intake", 2))
+        assert_start_asked(workflow_call(clone, tmp_path, "intake", 2))
         assert ledger_of(clone)["stage"]["attempt"] == 2
 
 
@@ -445,7 +452,7 @@ class TestKilledSession:
         assert "drill-half-done.txt" in result.stdout
         assert not (clone / f"{LEDGER}.lock").exists()
         assert ledger_of(clone)["stage"]["status"] == "failed"
-        assert_allowed(workflow_call(clone, tmp_path, "intake", 2))
+        assert_start_asked(workflow_call(clone, tmp_path, "intake", 2))
 
 
 class TestKilledAtGate:
@@ -472,7 +479,7 @@ class TestShaMismatch:
         refused = pb(clone, tmp_path, "status")
         assert refused.returncode == 1
         assert "sha mismatch" in refused.stderr
-        assert "human accept" in refused.stderr
+        assert "/pb-questions accept" in refused.stderr
         assert "sha mismatch" in denial(write_call(clone, tmp_path))
 
         recover(clone, tmp_path, "sha-mismatch")
@@ -495,7 +502,7 @@ class TestSecondSession:
 
         recover(clone, tmp_path, "second-session")
 
-        assert_allowed(workflow_call(clone, tmp_path, "intake", 2, mode="acceptEdits"))
+        assert_start_asked(workflow_call(clone, tmp_path, "intake", 2, mode="acceptEdits"))
         ledger = ledger_of(clone)
         assert ledger["owner"]["sessionId"] == SESSION_B
         assert ledger["policy"]["mode"] == "acceptEdits"

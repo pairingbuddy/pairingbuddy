@@ -26,7 +26,9 @@ const PB = `node ${CLI}`;
 // D5, written out here so the test does not read its answer from the table it checks.
 const RUNNER_VERBS = ["test", "checkpoint", "stage finish", "stage stop", "stage back", "tdd state", "tdd carry", "tdd recheck", "tdd skip", "refactor state", "spike state", "spike write", "snapshot", "artifact check", "pr lint", "rollback"];
 const MAIN_VERBS = ["unit open", "unit fix", "unit status", "unit rebase", "unit park", "unit switch", "run open", "run retask", "run end", "stage report", "stage fail", "stage release", "gate eval", "task end", "spike setup", "plan next", "plan new", "plan list", "plan slices", "question settle", "question add", "config propose", "checks", "final-check", "guidance record", "publish", "pr refresh", "status", "git doctor"];
-const HUMAN_VERBS = ["human approve", "human watch", "human pause", "human resume", "human parked", "human abandon", "human approve-config", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human task", "human allow-folder", "human take-base"];
+// A planning agent asks the human itself, so it refreshes the draft page before it asks.
+const SUBAGENT_VERBS = ["plan draft"];
+const HUMAN_VERBS = ["human approve", "human watch", "human pause", "human resume", "human parked", "human abandon", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human task", "human allow-folder", "human take-base", "human base"];
 
 // Rows of the class matrix. A human row carries an argument because the real calls have one, and so does each runner verb
 // a stage never runs bare: the gate allows it only in the form a stage emits (runner-command-forms.test.mjs).
@@ -42,6 +44,7 @@ const RUNNER_LINES = {
 const VERB_ROWS = [
   ...RUNNER_VERBS.map((verb) => ({ verb, line: RUNNER_LINES[verb] ?? verb, verbClass: "runner" })),
   ...MAIN_VERBS.map((verb) => ({ verb, line: verb, verbClass: "main" })),
+  { verb: "plan draft", line: "plan draft add-widget", verbClass: "subagent" },
   { verb: "human approve", line: "human approve g1", verbClass: "human" },
   { verb: "human abandon", line: "human abandon", verbClass: "human" },
   { verb: "human accept", line: "human accept", verbClass: "human" },
@@ -186,7 +189,20 @@ function assertWrongCallerDenied(result, verb, owner) {
   assert.match(reason, owner, `the deny names the class that owns ${verb}: ${reason}`);
 }
 
-const OWNER = { runner: /runner/i, main: /main context/i };
+const OWNER = { runner: /runner/i, main: /main context/i, subagent: /planning agent/i };
+
+const SUBAGENT_AUTO_ALLOW = {
+  hookSpecificOutput: {
+    hookEventName: "PreToolUse",
+    permissionDecision: "allow",
+    permissionDecisionReason: "Planning agent CLI command, auto-allowed by the Pairing Buddy gate.",
+  },
+};
+
+function assertSubagentAutoAllowed(result) {
+  assert.equal(result.code, 0, `stderr: ${result.stderr}`);
+  assert.deepEqual(result.stdout === "" ? null : JSON.parse(result.stdout), SUBAGENT_AUTO_ALLOW, "a planning agent's exact pb plan draft needs no prompt");
+}
 
 // The main verbs that push or edit a pull request keep their permission prompt: the human sees the one call that reaches out.
 const REACHES_GITHUB = ["publish", "pr refresh"];
@@ -205,6 +221,9 @@ function assertOutcome(result, { caller, agentType }, { verb, verbClass }) {
   if (verbClass === "human") assertHumanDenied(result);
   else if (verbClass === "runner" && agentType === RUNNER_AGENT) assertAutoAllowed(result);
   else if (verbClass === "main" && caller === "main context") (REACHES_GITHUB.includes(verb) ? assertSilent : assertMainAutoAllowed)(result);
+  else if (verbClass === "subagent" && agentType !== undefined && agentType !== RUNNER_AGENT) assertSubagentAutoAllowed(result);
+  // A planning agent's verb is the main context's too: "open the plan" works before any agent wrote the page.
+  else if (verbClass === "subagent" && caller === "main context") assertMainAutoAllowed(result);
   else assertWrongCallerDenied(result, verb, OWNER[verbClass]);
 }
 
@@ -276,6 +295,21 @@ describe("pb human in any shape, during a run", IN_PARALLEL, () => {
         assertHumanDenied(result);
       });
     }
+  }
+});
+
+// pb human config show only reads the pending config changes, so the session runs it to show the human what they approve.
+describe("pb human config show is the session's too", IN_PARALLEL, () => {
+  for (const args of ["human config show", "human config show 2"]) {
+    test(`the main context's pb ${args} is auto-allowed`, async () => {
+      assertMainAutoAllowed(await runGate(bashCall(`${PB} ${args}`)));
+    });
+  }
+
+  for (const command of [`${PB} human config show; ${PB} human config apply 1`, `${PB} human config show && ${PB} human config apply 1`, `${PB} human config apply 1`]) {
+    test(`${command} is still the human's`, async () => {
+      assertHumanDenied(await runGate(bashCall(command)));
+    });
   }
 });
 
@@ -877,6 +911,15 @@ describe("what counts as a run", IN_PARALLEL, () => {
     });
   }
 
+  // Planning runs with no run open, and its agents refresh the draft page before each question: no prompt in front of it.
+  test("outside a run the main context's exact pb plan draft is auto-allowed", async () => {
+    assertNoRunAutoAllowed(await runGate(bashCall(`${PB} plan draft add-widget`, { cwd: makeRepo(), session: NEVER_IN_A_RUN })));
+  });
+
+  test("outside a run a planning agent's exact pb plan draft is auto-allowed", async () => {
+    assertSubagentAutoAllowed(await runGate(bashCall(`${PB} plan draft add-widget`, { agentType: "pairingbuddy:brainstorm-requirements", cwd: makeRepo(), session: NEVER_IN_A_RUN })));
+  });
+
   // Help only prints usage, so a session finding its way through the verbs is never held on a prompt.
   for (const args of ["--help", "-h", "help", "question --help", "question add --help", "unit status -h"]) {
     test(`outside a run the main context's pb ${args} is auto-allowed`, async () => {
@@ -901,7 +944,7 @@ describe("what counts as a run", IN_PARALLEL, () => {
   test("during a run the main context's pb question add with its single-quoted text is auto-allowed", async () => {
     assertMainAutoAllowed(await runGate(bashCall(QUESTION_ADD)));
   });
-  for (const flag of ["--same-as 3", "--new"]) {
+  for (const flag of ["--recommend 'Keep widgets beside orders_v2'"]) {
     test(`during a run pb question add ${flag} with its single-quoted text is auto-allowed`, async () => {
       assertMainAutoAllowed(await runGate(bashCall(`${PB} question add ${flag} --text 'Should the report count re-runs?'`)));
     });
@@ -910,7 +953,7 @@ describe("what counts as a run", IN_PARALLEL, () => {
     ["a quote ending the text early", `${PB} question add --text 'a' && rm -rf src '`],
     ["a quoted argument on another verb", `${PB} plan next 'docs/my plan.md'`],
     ["text that is not quoted", `${PB} question add --text Should it? $(rm -rf src)`],
-    ["a --same-as that is not a number", `${PB} question add --same-as $(rm) --text 'a'`],
+    ["a --recommend that is not quoted", `${PB} question add --recommend $(rm) --text 'a'`],
   ]) {
     test(`pb question add's quoted text is allowed only whole and only for that verb: ${what} gets no decision`, async () => {
       assertSilent(await runGate(bashCall(command, { cwd: makeRepo(), session: NEVER_IN_A_RUN })));
@@ -1045,7 +1088,7 @@ describe("the verb table", () => {
   test("shared-node/verbs.mjs holds D5's verbs by class", async () => {
     const { VERB_CLASSES } = await import(VERBS_MODULE);
 
-    assert.deepEqual(VERB_CLASSES, { runner: RUNNER_VERBS, main: MAIN_VERBS, human: HUMAN_VERBS });
+    assert.deepEqual(VERB_CLASSES, { runner: RUNNER_VERBS, main: MAIN_VERBS, subagent: SUBAGENT_VERBS, human: HUMAN_VERBS });
   });
 
   test("each verb belongs to one class", async () => {

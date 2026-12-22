@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
 import { baseLedger } from "./ledger-fixture.mjs";
-import { approvalQuestion, configQuestion } from "../../shared-node/config-wait.mjs";
 import { gateAnswer, gateQuestion, gatesFor, goOnQuestion, statedTypeOf } from "../../shared-node/gates.mjs";
 import { loadStages, runTypeOf } from "../../shared-node/stages.mjs";
 import { namedType, typedRule } from "../../shared-node/typed-answer.mjs";
@@ -50,8 +49,7 @@ test("each question pb asks takes typed words as its documented answer", () => {
     [{ gate: "G:task-end" }, "redo"],
     [{ gate: "G:publish" }, "redo"],
     [{ gate: "G:review", wait: "go-on" }, "redo"],
-    [{ gate: "config-changed" }, "Stop"],
-    [{ gate: "config-approval" }, "Not now"],
+    [{ gate: "config-changed" }, "redo"],
     [null, "go-on"],
   ];
   for (const [needsHuman, answer] of expected) {
@@ -68,7 +66,7 @@ const contract = loadStages(fileURLToPath(new URL("../..", import.meta.url)));
 const WORDS = "the second scenario misses the empty list";
 
 // Every question pb stores in needsHuman for the session to ask: each gate of each task type, the go-on question after the
-// human's stop, and the two config waits.
+// human's stop.
 function everyQuestion() {
   const asks = Object.keys(contract.taskTypes).flatMap((taskType) =>
     gatesFor(contract, taskType).map((gate) => ({ taskType, stage: gate.stage, needsHuman: { gate: gate.name, reason: "a doubt", seq: 3, question: gateQuestion(gate.name, { taskType }) } })),
@@ -77,8 +75,6 @@ function everyQuestion() {
   return [
     ...asks,
     { taskType: "bug_fix", stage: "code-scenarios", ...stopped, needsHuman: { gate: "G:scenarios", wait: "go-on", reason: "stopped", seq: 3, question: goOnQuestion("G:scenarios") } },
-    { taskType: "bug_fix", stage: "code-tdd", needsHuman: { gate: "config-changed", reason: "changed", seq: 3, question: configQuestion() } },
-    { taskType: "config_change", stage: "code-safety-net", needsHuman: { gate: "config-approval", reason: "no globs", seq: 3, question: approvalQuestion() } },
   ];
 }
 

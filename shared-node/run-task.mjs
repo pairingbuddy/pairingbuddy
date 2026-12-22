@@ -8,6 +8,7 @@
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
+import { kindOf } from "./human-queue.mjs";
 import { taskTitle } from "./questions.mjs";
 import { REDO_STATUS, withStageStatus } from "./stage-graph.mjs";
 import { pbCommand } from "./verbs.mjs";
@@ -126,7 +127,7 @@ export function retaskedLedger(ledger, named) {
 export function withoutStaleQuestions(unit, staleTask) {
   const title = taskTitle(staleTask);
   const questions = Array.isArray(unit.questions) ? unit.questions : [];
-  const kept = questions.filter((question) => question.task !== title || typeof question.answer === "string");
+  const kept = questions.filter((question) => kindOf(question) !== "question" || question.task !== title || typeof question.answer === "string");
   return kept.length === questions.length ? unit : { ...unit, questions: kept };
 }
 

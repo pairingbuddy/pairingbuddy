@@ -57,6 +57,7 @@ test("real CLI: a pass sent back with every test finished carries its list over,
 
   assert.equal(rebuilt.result.stopReason, null, JSON.stringify(repo.ledger().stop));
   assert.ok(!roles.includes("create-test-placeholders"), roles.join(", "));
+  assert.ok(!roles.includes("verify-test-coverage"), `the first pass's coverage check found no gap and is carried: ${roles.join(", ")}`);
   assert.equal(readFileSync(join(repo.dir, "tests/a.mjs"), "utf8"), FINISHED, "the finished tests are as they were");
   assert.equal(prompts.length, 1, "one mend, for the failing test outside the task");
   assert.equal(repo.ledger().tests.full.passed, true);

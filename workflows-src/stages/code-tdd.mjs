@@ -23,19 +23,16 @@ export const meta = { name: 'code-tdd', description: 'Internal stage, started by
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
 // pb-inline STAGES contracts/stages.json
 
-const missing = missingArgument();
-if (missing !== null) return missing;
-
 const stage = 'code-tdd';
+const unstarted = await pbStart(stage);
+if (unstarted !== null) return unstarted;
 const maxAgents = STAGES.stageMaxAgents[stage];
-// How often coverage gaps send the stage back to placeholders. Gaps left after that finish the stage, and the gate asks.
-const MAX_COVERAGE_LOOPS = 2;
 // Only new_feature refactors per cycle: the old bug_fix path never did, and the CLI refuses the step for any other type.
 const REFACTORS_FOR = 'new_feature';
 const NO_STOP_NEEDED = STEP_STOPS.runStopped;
 
-const TEST_CONFIG = '.pairingbuddy/test-config.json';
-const HUMAN_GUIDANCE = '.pairingbuddy/human-guidance.json';
+const TEST_CONFIG = homeOf('test-config.json');
+const HUMAN_GUIDANCE = homeOf('human-guidance.json');
 
 class StageHalted extends Error {}
 
@@ -72,8 +69,8 @@ function nextAgentRound(role, item) {
 
 // A call pb never answered, after runCommands ran it again, stops the stage. A run the CLI already stopped, or set waiting
 // on the human (a changed test-config), ends the stage at once: no retry helps, and the ledger has it.
-async function runStep(commands, { tddPhase = null, item = null } = {}) {
-  const run = await runCommands(stage, commands, { tddPhase, item, round: nextRunnerRound(item), spawn });
+async function runStep(commands, { tddPhase = null, item = null } = {}, ranByHook = null) {
+  const run = await runCommands(stage, commands, { tddPhase, item, round: nextRunnerRound(item), spawn, ranByHook });
   const halt = runStepHalt(run.result);
   if (halt !== null) throw new StageHalted(halt);
   return run;
@@ -93,7 +90,7 @@ const isCovered = (relay) => pbDoc(relay)?.outcome === 'covered';
 async function readState() {
   const run = await runStep(['tdd state']);
   const state = parsedState(run);
-  if (state === null) throw new StageHalted(unusableReplyStop(run.result));
+  if (state === null) throw new StageHalted(STEP_STOPS.stepFailed);
   return state;
 }
 
@@ -123,7 +120,7 @@ const shownPaths = (paths) => (paths.tests === undefined || paths.tests === null
 async function spawnRole({ role, schema, instruction, paths, tddPhase = null, item = null }, refusal) {
   phase(role);
   const round = nextAgentRound(role, item);
-  const pbKey = buildKey({ stage, role, item, round, attempt: args.attempt });
+  const pbKey = buildKey({ stage, role, item, round, attempt: pbArgs.attempt });
   const label = buildLabel({ stage, phase: tddPhase, role, item, round });
   const result = await spawn(prompted(instruction, pbKey, shownPaths(paths), item, refusal), { agentType: `pairingbuddy:${role}`, label, schema });
   return { pbKey, result };
@@ -137,16 +134,17 @@ async function spawnRole({ role, schema, instruction, paths, tddPhase = null, it
 // A mend whose tries ran out goes back to the build's finish, which hands the next way its turn.
 // call.then: commands that ride in the checkpoint's runner call after it (a cycle's snapshot after its GREEN), so they
 // cost no runner of their own; pb reaches them only when the checkpoint passes, and their record comes back as then.
+// pb's hook runs the checkpoint as the agent returns (its pb_call), so most steps spawn no runner at all.
 async function untilAccepted(call, firstRefusal = null) {
   let refusal = firstRefusal;
-  for (let tries = 0; tries < MAX_TRIES; tries += 1) {
+  // Only a try that made no progress counts toward the step's tries, as in pb's own count (triesAfter).
+  for (let tries = 0; tries < STALL_AFTER; tries = triesAfter(tries, refusal)) {
     const { pbKey, result } = await spawnRole(call, refusal);
-    const { whole } = await runStep([`checkpoint --step ${call.step} --from ${pbKey}`, ...(call.then ?? [])], call);
+    const { whole } = await runStep([`checkpoint --step ${call.step} --from ${pbKey}`, ...(call.then ?? [])], call, result?.pb_call);
     const { first: relay, rest } = firstAndRest(whole);
     const routed = checkpointRoute(relay, call.step);
     if (routed.route === 'accepted') return { pbKey, result: result ?? { files_changed: pbDoc(relay)?.paths ?? [] }, relay, then: rest };
     if (routed.route === 'halt') throw new StageHalted(routed.reason);
-    if (routed.route === 'sent-back') return { sentBack: routed.refusal };
     if (routed.route === 'covered') return { covered: true };
     refusal = routed.refusal;
   }
@@ -163,7 +161,7 @@ async function skipTest(id) {
 
 // One agent whose return is all there is to its step: a finder, or the coverage check. Nothing to commit, so no checkpoint.
 async function untilReturned(call) {
-  for (let tries = 0; tries < MAX_TRIES; tries += 1) {
+  for (let tries = 0; tries < STALL_AFTER; tries += 1) {
     const returned = await spawnRole(call, null);
     if (returnedRoute(returned.result) === 'accepted') return returned;
   }
@@ -218,18 +216,27 @@ const redStep = (testId, testsPath, scenarios, refusal = null) => untilAccepted(
   item: testId,
 }, refusal);
 
+// Tests outside the task that pb's full suite found failing after a GREEN (it runs once after the task's first GREEN, and
+// once more after the GREEN told of them): the next GREEN fixes them as well as its own test.
+let outside = null;
+const outsideNote = () => (outside === null ? '' : `\nThe full suite pb ran after an earlier GREEN of this task fails on the tests outside this task listed below: this task's change broke them. Fix that in this step too, so they pass again and still check what they checked, without weakening any test.\n<outside_failing>\n${escapedText(JSON.stringify(outside.failing))}\n</outside_failing>\n<outside_runs>\n${escapedText(String(outside.evidence ?? '').slice(-4000))}\n</outside_runs>`);
+
 // A cycle that refactors takes its snapshot in its GREEN checkpoint's call (snapshots true): the same command pb ran
 // right after it in a runner of its own, one agent fewer per cycle.
-const greenStep = (testId, testsPath, refusal = null, snapshots = false) => untilAccepted({
-  role: 'implement-code',
-  schema: CODE_SCHEMA,
-  instruction: 'Write the least production code that makes the one test named below pass. Every test an earlier cycle of this task closed must still pass: the commit check runs them, and names any that fails. When your change breaks one, fix your code so both pass. Change an earlier test only when the task itself requires behaviour that it contradicts, and say in notes which test and why. If the named test cannot pass without a change to its own test file, leave that file as it is and say so in ambiguity, naming the change: pb sends the test back to RED, which writes that file. The paths are your inputs.',
-  paths: { tests: testsPath, ...SHARED_PATHS },
-  step: 'green',
-  tddPhase: 'GREEN',
-  item: testId,
-  ...(snapshots ? { then: [`snapshot --cycle ${testId}`] } : {}),
-}, refusal);
+async function greenStep(testId, testsPath, refusal = null, snapshots = false) {
+  const green = await untilAccepted({
+    role: 'implement-code',
+    schema: CODE_SCHEMA,
+    instruction: `Write the least production code that makes the one test named below pass. Every test an earlier cycle of this task closed must still pass: the commit check runs them, and names any that fails. When your change breaks one, fix your code so both pass. Change an earlier test only when the task itself requires behaviour that it contradicts, and say in notes which test and why. If the named test cannot pass without a change to its own test file, leave that file as it is and say so in ambiguity, naming the change: pb sends the test back to RED, which writes that file. The paths are your inputs.${outsideNote()}`,
+    paths: { tests: testsPath, ...SHARED_PATHS },
+    step: 'green',
+    tddPhase: 'GREEN',
+    item: testId,
+    ...(snapshots ? { then: [`snapshot --cycle ${testId}`] } : {}),
+  }, refusal);
+  if (green.relay !== undefined) outside = pbDoc(green.relay)?.outside ?? null;
+  return green;
+}
 
 // ---------- the per-cycle refactor ----------
 
@@ -239,10 +246,11 @@ function parsedPaths(result) {
 }
 
 // One snapshot gives the reviewer the cycle's own RED and GREEN, as pb cut them: the corpus paths and, for a diff too big
-// for one read, its pieces. It ran in the GREEN checkpoint's call (green.then). A snapshot pb refused stops the stage.
+// for one read, its pieces. It ran in the GREEN checkpoint's call (green.then). A snapshot pb refused is null: that cycle
+// gets no light review, and the safety net reviews the whole task anyway.
 function snapshotCorpus(result) {
   const paths = parsedPaths(result);
-  if (paths === null) throw new StageHalted(STEP_STOPS.stepFailed);
+  if (paths === null) return null;
   const printed = pbDoc(result);
   const pieces = Array.isArray(printed?.pieces) && printed.pieces.length > 1 && printed.pieces.every((p) => typeof p === 'string') ? printed.pieces : [];
   return { paths, pieces };
@@ -259,23 +267,26 @@ async function fixFindings({ role, schema, instruction }, findings, id, testsPat
   await untilAccepted({ ...cycle, role, schema, instruction: `${instruction} ${CYCLE_SCOPE}\n<findings>\n${asPromptData(findings)}\n</findings>`, paths: { tests: testsPath, subject_diff: `${RUN_DIR}/${SUBJECT_DIFF_FILE}`, ...SHARED_PATHS }, step: 'refactor' });
 }
 
-// A review with no findings array covers nothing, so it runs again at the next round, as a lost agent does.
+// A review with no findings array covers nothing, so it runs again at the next round, as a lost agent does. One that never
+// covers its cycle is null: the cycle goes unreviewed, and the safety net reviews the whole task anyway.
 async function untilCovered(config) {
-  for (let tries = 0; tries < MAX_TRIES; tries += 1) {
+  for (let tries = 0; tries < STALL_AFTER; tries += 1) {
     const review = await lightReview({ ...config, round: nextAgentRound('lens', config.item) });
     if (review.uncovered.length === 0) return review;
   }
-  throw new StageHalted(triesOutRoute('review').reason);
+  return null;
 }
 
 // One light review per cycle, then tests first, then code, as the old new_feature path did. The review's record is kept
 // before any fixer runs, so a stop in a fix still reports the review that cycle ran.
 async function refactorCycle(id, testsPath, red, green, testRunners) {
-  const { paths: corpus, pieces } = snapshotCorpus(green.then);
+  const snapshot = snapshotCorpus(green.then);
+  if (snapshot === null) return;
+  const { paths: corpus, pieces } = snapshot;
   const changed = [...(red?.result.files_changed ?? []), ...green.result.files_changed];
   const review = await untilCovered({
     stage,
-    attempt: args.attempt,
+    attempt: pbArgs.attempt,
     item: id,
     phase: 'REFACTOR',
     spawn,
@@ -287,6 +298,7 @@ async function refactorCycle(id, testsPath, red, green, testRunners) {
     corpus,
     schema: LIGHT_REVIEW_SCHEMA,
   });
+  if (review === null) return;
   // A side whose findings are all low runs no fixer: they wait for the safety net, which pb hands them at the build's
   // finish (ledger lenses.deferred). Pieces no reader read, even when asked again, are named, as every review that takes
   // pieces does.
@@ -309,30 +321,23 @@ const lightReviews = [];
 async function redThenGreen(id, state, testsPath, refactors) {
   const next = nextCycleStep({ red: { done: state.red.includes(id) }, green: { done: state.green.includes(id) }, covered: { done: state.covered.includes(id) } });
   if (next === null) return state.covered.includes(id) ? null : { done: true };
-  const red = next === 'red' ? await redStep(id, testsPath, state.scenarios) : null;
+  const red = next === 'red' ? await redStep(id, testsPath, state.scenarios, openedWhy[id] ?? null) : null;
   if (red?.skipped) return { skipped: true };
   if (red !== null && isCovered(red.relay)) return null;
-  return greenThenSentBack(id, state, testsPath, red, await greenStep(id, testsPath, reopenedWhy[id] ?? null, refactors), refactors);
+  return greenOutcome(red, await greenStep(id, testsPath, red === null ? openedWhy[id] ?? null : null, refactors));
 }
 
-// What a reopened test's GREEN is told first: the failure that opened it again.
-const reopenedWhy = {};
+// What a test pb opened again tells its first step: the failure that reopened it for GREEN, or why the build's end
+// hands it back to its RED.
+const openedWhy = {};
 const reopenedText = (evidence) => `The tests already done ran again, and this one fails now. Make it pass again, and keep the others passing. ${evidence ?? ''}`;
 
-// A GREEN's outcome, and what follows a send-back to RED.
-async function greenThenSentBack(id, state, testsPath, red, green, refactors = false) {
+// A GREEN's outcome. A GREEN whose tries ran out left its test for the build's end, which sends it back to its RED with
+// what GREEN said (pb's testsToRebuild).
+function greenOutcome(red, green) {
   if (green.covered) return null;
   if (green.skipped) return { skipped: true };
-  if (green.sentBack === undefined) return { red, green };
-  // Once per test: pb sent it back, so its RED runs again with the evidence. A second send-back never comes, because
-  // pb keeps refusing GREEN as a test that may be wrong, and the step's tries run out: the test is left for the build's end.
-  const redAgain = await redStep(id, testsPath, state.scenarios, green.sentBack);
-  if (redAgain.skipped) return { skipped: true };
-  if (isCovered(redAgain.relay)) return null;
-  const greenAgain = await greenStep(id, testsPath, null, refactors);
-  if (greenAgain.covered) return null;
-  if (greenAgain.skipped || greenAgain.sentBack !== undefined) return greenAgain.skipped ? { skipped: true } : skipTest(id);
-  return { red: redAgain, green: greenAgain };
+  return { red, green };
 }
 
 async function runCycles(ids, state, testsPath, refactors) {
@@ -344,13 +349,12 @@ async function runCycles(ids, state, testsPath, refactors) {
 }
 
 // pb's stage finish runs every test the build closed again first. One that fails opens for its GREEN, which gets the
-// failure as its refusal, and the stage finishes again. A second red there is pb's stop, so no loop is needed.
+// failure as its refusal, and the stage finishes again. pb's series stop it once reopening stalls, so no bound is needed.
 let testsArtifact = null;
 
 // A build sent back for a red suite finishes only on a green full suite: pb's finish runs it and, when it is red, hands
-// the failing tests (outside the task too) to one mend, then the stage finishes again. The same failures twice, or a
-// third ask, is pb's stop, so the bound here only keeps the stage from looping.
-const MAX_FINISHES = 6;
+// the failing tests (outside the task too) to one mend, then the stage finishes again. Every hand-back of the finish is one
+// of pb's series (limits.mjs), which stops the run once it stalls, so the loop needs no bound of its own.
 
 // Behaviour no test covers yet, which pb's finish names as a coverage report (shared-node/edge-behaviour.mjs): an
 // acceptance check still failing, or behaviour a step after the build would have written with no failing test first.
@@ -365,14 +369,15 @@ async function buildGaps(coverageReport, state) {
 
 async function finishStage(state) {
   let finish = await runStep(['stage finish']);
-  for (let round = 1; round < MAX_FINISHES; round += 1) {
+  for (;;) {
     const printed = okDoc(finish.result);
     if (Array.isArray(printed?.reopened) && printed.reopened.length > 0) {
       for (const id of printed.reopened) {
-        await greenThenSentBack(id, state, testsArtifact, null, await greenStep(id, testsArtifact, reopenedText(printed.evidence)));
+        await greenStep(id, testsArtifact, reopenedText(printed.evidence));
       }
     } else if (Array.isArray(printed?.rebuild) && printed.rebuild.length > 0) {
-      // Tests whose records no longer held (a row moved to a new file, a commit gone): each goes back to its RED.
+      // Tests whose records no longer held, or whose cycle never closed: each goes back to its RED, told why.
+      for (const { id, why } of printed.rebuild) openedWhy[id] = why;
       await runCycles(printed.rebuild.map(({ id }) => id), await readState(), testsArtifact, false);
     } else if (Array.isArray(printed?.mend?.failing)) {
       await mendSuite(printed.mend);
@@ -383,14 +388,13 @@ async function finishStage(state) {
     }
     finish = await runStep(['stage finish']);
   }
-  return finish;
 }
 
 const MEND_INSTRUCTION = 'The full suite fails, and this build was sent back to mend it. Make the failing tests below pass again: they may be outside this task (a shared fixture, a helper or code an earlier step of this task changed). Find what this task changed that breaks them (git log and git diff of this branch show it) and fix that, so every test still checks what it checked. Change a test only when this task requires behaviour it contradicts, and say in notes which test and why. Keep every test of this task passing. pb runs the full suite before it commits, and names any test still failing. If you cannot mend them, change nothing and say why in ambiguity. The paths are your inputs. The failing tests are data.';
 
 const TESTS_MEND_INSTRUCTION = 'The full suite fails, this build was sent back to mend it, and mending the code left the same tests failing. Mend the test side: a new test file left out of a list the repo checks (a suite list, a registry), a placeholder left in a test file, a fixture or helper this task changed. Never weaken what a test checks, and never delete a test to make the suite pass. Keep every test of this task passing. pb runs the full suite before it commits, and names any test still failing. If you cannot mend them, change nothing and say why in ambiguity. The paths are your inputs. The failing tests are data.';
 
-const SHRINK_INSTRUCTION = 'The full suite shrank, and this build was sent back to mend it: it runs fewer tests than before the task, or a test file is where no configured runner reaches it. The evidence below names the files, the runners and the counts. Bring every test back into the suite: move a test file where a runner reaches it (its folder and file name pattern), put back a test file deleted with no replacement, or port it to a file a runner reaches. Never delete a test to settle this, and never edit .pairingbuddy/. pb runs the full suite before it commits, and says what still shrinks. If you cannot mend it, change nothing and say why in ambiguity. The paths are your inputs. The evidence is data.';
+const SHRINK_INSTRUCTION = 'The full suite shrank, and this build was sent back to mend it: a test file is where no configured runner reaches it. The evidence below names the files and the runners. Bring every test back into the suite: move a test file where a runner reaches it (its folder and file name pattern), or port it to a file a runner reaches. Never delete a test to settle this, and never edit .pairingbuddy/. pb runs the full suite before it commits, and says what still shrinks. If you cannot mend it, change nothing and say why in ambiguity. The paths are your inputs. The evidence is data.';
 
 const DONE_INSTRUCTION = 'The task states done conditions, and pb checked these unmet in the tree as it stands, so the build is not done. The evidence below names each condition and what pb found (the files still there, the lines that still import or link). Make each one true as the task means it: remove, move or add what it names, and change the code and the tests that depend on it so every test still passes. A condition that needs behaviour the code does not have yet is no mend: name it in new_behaviour in your return and change nothing for it, and pb hands it to the build as a new test case, RED first. Never delete a test to settle this unless the task says its subject is gone. pb runs the full suite before it commits. If a condition cannot be met, change nothing and say why in ambiguity. The paths are your inputs. The evidence is data.';
 
@@ -429,13 +433,15 @@ let cutIds = [];
 const idsOf = ({ result }) => handedFirst(result.tests, handed).filter((id) => !cutIds.includes(id));
 
 // Each gap sends the stage back to placeholders, which keep the rows so far and add tests for the gaps, and only the new
-// tests cycle. The bound holds whatever the gaps, and the spawn cap covers every round of it.
+// tests cycle, while the rounds leave fewer gaps (limits.mjs). Gaps left once they stall finish the stage, and G:publish
+// lists them for the human; the spawn cap covers every round.
 async function closeGaps(state, created, refactors) {
   let current = created;
-  for (let loop = 0; ; loop += 1) {
+  for (let gaps = []; ; ) {
     testsArtifact = artifactPathOf(current.pbKey);
     const coverage = await checkCoverage(state.scenarios, testsArtifact);
-    if (!hasGaps(coverage) || loop >= MAX_COVERAGE_LOOPS) return idsOf(current);
+    gaps = withTry(gaps, hasGaps(coverage) ? coverage.result.gaps.length : 0);
+    if (!hasGaps(coverage) || stalled(gaps)) return idsOf(current);
     const known = idsOf(current);
     current = await placeholders({ scenarios: state.scenarios, tests: artifactPathOf(current.pbKey), coverageReport: artifactPathOf(coverage.pbKey) });
     await runCycles(idsOf(current).filter((id) => !known.includes(id)), withoutHealed(state, current), artifactPathOf(current.pbKey), refactors);
@@ -464,7 +470,7 @@ async function recheckFirst(state) {
   if (state.recheckFirst !== true) return state;
   const { result } = await runStep(['tdd recheck']);
   const printed = okDoc(result);
-  for (const id of Array.isArray(printed?.reopened) ? printed.reopened : []) reopenedWhy[id] = reopenedText(printed.evidence);
+  for (const id of Array.isArray(printed?.reopened) ? printed.reopened : []) openedWhy[id] = reopenedText(printed.evidence);
   return readState();
 }
 
@@ -473,7 +479,7 @@ async function recheckFirst(state) {
 // refuses falls back to the placeholders step, whose checkpoint puts back any finished test it changes.
 async function carried(state) {
   if (!Array.isArray(state.carry) || state.carry.length === 0) return null;
-  const pbKey = buildKey({ stage, role: 'create-test-placeholders', item: null, round: nextAgentRound('create-test-placeholders', null), attempt: args.attempt });
+  const pbKey = buildKey({ stage, role: 'create-test-placeholders', item: null, round: nextAgentRound('create-test-placeholders', null), attempt: pbArgs.attempt });
   const { result } = await runStep([`tdd carry ${pbKey}`]);
   if (!pbOk(result)) return null;
   return { pbKey, result: { tests: state.carry.map((id) => ({ test_id: id })) }, relay: result };
@@ -494,9 +500,11 @@ try {
   const refactors = state.taskType === REFACTORS_FOR;
   const created = (await carried(state)) ?? await placeholders(state);
   tests = idsOf(created);
+  testsArtifact = artifactPathOf(created.pbKey);
   const built = withoutHealed(state, created);
-  await runCycles(tests, built, artifactPathOf(created.pbKey), refactors);
-  tests = await closeGaps(built, created, refactors);
+  await runCycles(tests, built, testsArtifact, refactors);
+  // The coverage check runs once per task: pb carries an earlier check that found no gap along with its list.
+  if (pbDoc(created.relay)?.coverageCarried !== true) tests = await closeGaps(built, created, refactors);
   const end = await settleEnd(stage, await finishStage(state), { spawn: spawnStop });
   return { started: true, stopReason: null, spawned, tests, covered, lightReviews, ...endOutcome(end) };
 } catch (error) {

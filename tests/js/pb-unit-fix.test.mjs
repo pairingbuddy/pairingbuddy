@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { targetBranch } from "../../shared-node/publish.mjs";
+import { publishFacts } from "../../shared-node/gates.mjs";
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { baseLedger } from "./ledger-fixture.mjs";
 import { env, makeRepo, pbWithEnv } from "./cli-repo-fixture.mjs";
@@ -86,7 +87,7 @@ describe("unit fix", () => {
     const rebasedHead = git(repo, "rev-parse", "HEAD");
     const taskDir = join(repo.dir, ".pairingbuddy", "run", "task");
     mkdirSync(taskDir, { recursive: true });
-    writeLedger(join(taskDir, "ledger.json"), { ...baseLedger(), kind: "publish", taskType: "publish", stage: { name: "pr-draft", status: "done", runId: "r1", attempt: 1 }, stages: [{ name: "pr-draft", status: "done" }], gates: { "G:publish": { source: "human", answer: "approve", headSha: rebasedHead } } });
+    writeLedger(join(taskDir, "ledger.json"), { ...baseLedger(), kind: "publish", taskType: "publish", stage: { name: "pr-draft", status: "done", runId: "r1", attempt: 1 }, stages: [{ name: "pr-draft", status: "done" }], gates: { "G:publish": { source: "human", answer: "approve", ...publishFacts(repo.dir) } } });
 
     const published = pbPr({ headRefOid: head }, "publish");
 
@@ -117,7 +118,7 @@ describe("unit fix", () => {
     assert.equal(result.result, "needs-human-command");
     assert.equal(result.gate, "G:publish");
     for (const sha of [head, rebasedHead, moved]) assert.ok(result.reason.includes(sha.slice(0, 7)), `names ${sha.slice(0, 7)}: ${result.reason}`);
-    assert.match(result.humanCommand, /human approve G:publish/);
+    assert.match(result.humanCommand, /"Approve" in \/pb-questions/);
     const approvedNow = pbPr({}, "human", "approve", "G:publish");
     assert.equal(approvedNow.code, 0, approvedNow.stderr);
     const published = pbPr({ headRefOid: head }, "publish");

@@ -179,7 +179,7 @@
           ]
         },
         "inputs": {
-          "description": "What fed the stage at its start, as fingerprints (task, head, tree, build, config, guidance; null for a part that did not read). A stop on pb's own refusal with all of them unchanged is not rerun. May be absent.",
+          "description": "What fed the stage at its start, as fingerprints (task, head, tree, env, build, config, guidance; null for a part that did not read). A stop on pb's own refusal with all of them unchanged is not rerun. May be absent.",
           "type": "object",
           "additionalProperties": {
             "type": [
@@ -221,7 +221,15 @@
       }
     },
     "stopsCleared": {
-      "description": "How many stops or crashes pb stage fail cleared, per stage name. Under auto a stage's stop is cleared and the stage run again at most AUTO_CLEARS times (shared-node/auto-route.mjs), then its unit is set aside. May be absent.",
+      "description": "How many failed runs in a row with no progress pb stage fail cleared, per stage name: a run that left fewer failing tests than stageBest starts it over. Under auto a stage runs again until STALL_AFTER of them (shared-node/auto-route.mjs), then its unit is set aside. May be absent.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "stageBest": {
+      "description": "The fewest failing tests a failed run of the stage left, per stage name (shared-node/limits.mjs stallAfter). May be absent.",
       "type": "object",
       "additionalProperties": {
         "type": "integer",
@@ -236,7 +244,7 @@
       }
     },
     "finalChecks": {
-      "description": "The final checks (live, paid or manual runs) the session ran and recorded with pb final-check, newest last; a later record for an id replaces the earlier one. A failed one keeps G:task-end from passing by itself. May be absent.",
+      "description": "Final check results, the one store (shared-node/final-check-results.mjs), newest last; a later record for an id replaces the earlier one. A code run keeps the ones the session ran and recorded with pb final-check: a failed one keeps G:task-end from passing by itself. A publish run keeps the ones the unit's tasks named (pb final-check run, before the draft, with no question), each with its task, description, command, why and person, which the draft is told of; not run when it needs a person or pb could not run it, and then the draft lists it under How to test locally. May be absent.",
       "type": "array",
       "items": {
         "type": "object",
@@ -255,8 +263,24 @@
           "result": {
             "enum": [
               "pass",
-              "fail"
+              "fail",
+              "not run"
             ]
+          },
+          "task": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          },
+          "person": {
+            "const": true
+          },
+          "description": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
           },
           "note": {
             "type": "string"
@@ -668,7 +692,7 @@
       }
     },
     "sentBack": {
-      "description": "Each time a stage was handed what the stage before it should never have passed (scenarios with no test case) and sent the run back to rerun that stage: the stage it came from, the stage it went back to, and the seq of the write that did it. A second send-back to the same stage stops the run instead. pb stage back writes them. May be absent.",
+      "description": "Each time a stage was handed what the stage before it should never have passed (scenarios with no test case) and sent the run back to rerun that stage: the stage it came from, the stage it went back to, the seq of the write that did it, and what it left open (failing tests, gaps or unmet conditions), when known. A second send-back to the same stage that left no fewer open than the best before stops the run instead. pb stage back writes them. May be absent.",
       "type": "array",
       "items": {
         "type": "object",
@@ -689,6 +713,10 @@
           },
           "seq": {
             "type": "integer"
+          },
+          "open": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       }
@@ -1239,14 +1267,13 @@
             "items": {
               "type": "string"
             }
+          },
+          "head": {
+            "description": "The HEAD the attempt's review read: a later safety-net round reviews only what changed since it.",
+            "type": "string"
           }
         }
       }
-    },
-    "autoRetries": {
-      "description": "How many times pb took this unit up again on its own after its own failure set it aside (a stop past its reruns, a crash, a dead stage, a loop, a refusal). Past AUTO_RETRIES (shared-node/parked.mjs) the unit waits on the human. May be absent.",
-      "type": "integer",
-      "minimum": 0
     }
   }
 }

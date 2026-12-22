@@ -1,6 +1,7 @@
 import "./isolated-tmpdir.mjs";
 // T1d: the Stop, SessionStart and compact hooks tell a turn what comes next. Every test drives the real hook as a
 // subprocess against a temp repo, with the Stop payload recorded by probe P5.
+import { startArgs } from "./start-args.mjs";
 import { INTAKE_DONE, withIntake } from "./ledger-fixture.mjs";
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,11 +12,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { LOOP_LIMIT } from "../../shared-node/auto-route.mjs";
+import { STALL_AFTER } from "../../shared-node/auto-route.mjs";
 import { readLedger, updateLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { COMMIT_FAILED, HUMAN_STOPPED } from "../../shared-node/verbs.mjs";
 import { runReport } from "../../shared-node/next-action.mjs";
-import { BETWEEN_UNITS } from "../../shared-node/stall.mjs";
 import { gateQuestion } from "../../shared-node/gates.mjs";
 import { pbJson } from "./pb-json.mjs";
 
@@ -145,8 +145,8 @@ function gate(cwd, tool, toolInput, session = "stop-session") {
 
 const startCall = (attempt = 1) => ({ name: `pairingbuddy:${CONFIG}`, args: { attempt, pluginRoot: ROOT, task: { description: TASK } } });
 
-// The args a model would copy out of the text. The gate takes them or it does not.
-const argsIn = (text) => JSON.parse(text.match(/with the args (\{.*\})\./)[1]);
+// With a human the gate lets a stage start through to its prompt.
+const assertStarts = (out) => assert.equal(out?.permissionDecision, "ask", JSON.stringify(out));
 
 describe("Stop hook", () => {
   test("is registered for Stop, with the form the probe plugin used", () => {
@@ -227,7 +227,7 @@ describe("Stop hook", () => {
 
   test("the stop stage finish really raises is told, here and at SessionStart", () => {
     const { dir, ledgerPath } = openRealRun();
-    assert.equal(gate(dir, "Workflow", startCall()), null);
+    assertStarts(gate(dir, "Workflow", startCall()));
     assert.equal(pb(dir, "stage", "finish").status, 1);
     assert.equal(readLedger(ledgerPath).stage.status, "active", "the stage is still active");
 
@@ -239,7 +239,7 @@ describe("Stop hook", () => {
 
   test("a stage that never started is told once its lease is gone, and the gate takes the restart it gives", () => {
     const { dir, ledgerPath } = openRealRun();
-    assert.equal(gate(dir, "Workflow", startCall()), null);
+    assertStarts(gate(dir, "Workflow", startCall()));
     assert.equal(stop(dir), "", "inside the lease");
     updateLedger(ledgerPath, (ledger) => ({ ...ledger, stage: { ...ledger.stage, startedAt: secondsAgo(3600) } }));
 
@@ -247,19 +247,17 @@ describe("Stop hook", () => {
     assertBlocks(stdout, /pairingbuddy:code-config/);
     assertBlocks(stdout, /node \S*cli\/pb\.mjs stage fail/);
     assert.doesNotMatch(stopReason(stdout), /Wait for its workflow/);
-    assert.deepEqual(argsIn(stopReason(stdout)), startCall().args);
-    assert.equal(gate(dir, "Workflow", { name: `pairingbuddy:${CONFIG}`, args: argsIn(stopReason(stdout)) }), null);
+    assertStarts(gate(dir, "Workflow", { name: `pairingbuddy:${CONFIG}` }));
   });
 
   test("a start released by pb stage release is told at once, and the gate takes the restart it gives", () => {
     const { dir } = openRealRun();
-    assert.equal(gate(dir, "Workflow", startCall()), null);
+    assertStarts(gate(dir, "Workflow", startCall()));
     assert.equal(pb(dir, "stage", "release").status, 0);
 
     const stdout = stop(dir);
     assertBlocks(stdout, /pairingbuddy:code-config/);
-    assert.deepEqual(argsIn(stopReason(stdout)), startCall().args);
-    assert.equal(gate(dir, "Workflow", { name: `pairingbuddy:${CONFIG}`, args: argsIn(stopReason(stdout)) }), null);
+    assertStarts(gate(dir, "Workflow", { name: `pairingbuddy:${CONFIG}` }));
   });
 
   test("a stage past its lease with a recorded run stays silent", () => {
@@ -268,7 +266,7 @@ describe("Stop hook", () => {
 
   for (const permission_mode of ["auto", "default", "acceptEdits", "bypassPermissions", "plan"]) {
     test(`gives the next stage in ${permission_mode} mode`, () => {
-      assertBlocks(stop(makeRun().dir, { permission_mode }), /pairingbuddy:code-config.*"attempt":1,"pluginRoot":".*","task":\{"description"/);
+      assertBlocks(stop(makeRun().dir, { permission_mode }), /Start the workflow pairingbuddy:code-config by name; pb fills in its args/);
     });
   }
 
@@ -286,33 +284,32 @@ describe("Stop hook", () => {
   test("the next stage carries the real task from the ledger, as JSON", () => {
     const { dir } = openRealRun();
     const reason = stopReason(stop(dir));
-    assert.deepEqual(argsIn(reason), startCall().args);
     assert.doesNotMatch(reason, /<[^>]*task[^>]*>/);
-    assert.equal(gate(dir, "Workflow", { name: `pairingbuddy:${CONFIG}`, args: argsIn(reason) }), null);
+    assertStarts(gate(dir, "Workflow", { name: `pairingbuddy:${CONFIG}`, args: { task: { description: "a wording the session kept" } } }));
   });
 
   test("a run that stored no task says so, with no placeholder and no task in the args", () => {
     const reason = stopReason(stop(makeRun({ task: "" }).dir));
     assert.doesNotMatch(reason, /<[^>]*>/);
-    assert.equal(argsIn(reason).task, undefined);
     assert.match(reason, /no task/);
   });
 
   test("a stage sent to a next attempt names that attempt", () => {
     const ledger = { stage: { ...ACTIVE, status: "failed" }, stages: [{ name: CONFIG, status: "failed" }] };
-    assertBlocks(stop(makeRun(ledger).dir), /pairingbuddy:code-config.*"attempt":2/);
+    const { dir } = makeRun(ledger);
+    assertBlocks(stop(dir), /pairingbuddy:code-config by name/);
+    assert.equal(startArgs(dir, CONFIG).attempt, 2);
   });
 
   test("a due gate comes before anything else", () => {
     assertBlocks(stop(makeRun(allDone()).dir), /node \S*cli\/pb\.mjs gate eval/);
   });
 
-  test("a gate waiting on the human names the command only they run", () => {
+  test("a gate waiting on the human names the choice only they pick", () => {
     const { dir } = makeRun(allDone({ needsHuman: { gate: TASK_END, reason: "permission mode is default", seq: 1, question: gateQuestion(TASK_END) } }));
     const stdout = stop(dir);
-    assertBlocks(stdout, /G:task-end/);
     assertBlocks(stdout, /permission mode is default/);
-    assertBlocks(stdout, /human approve G:task-end/);
+    assertBlocks(stdout, /"Approve" in \/pb-questions/);
   });
 
   test("a gate waiting on the human is asked with the question box first, the exact question in hand", () => {
@@ -321,17 +318,17 @@ describe("Stop hook", () => {
     const reason = stopReason(stop(dir));
 
     assert.ok(reason.includes(`AskUserQuestion, passing exactly this question: ${JSON.stringify({ questions: [gateQuestion(TASK_END)] })}`), reason);
-    assert.ok(reason.indexOf("AskUserQuestion") < reason.indexOf("human approve G:task-end"), "the ! command is the fallback, named after the question box");
+    assert.ok(reason.indexOf("AskUserQuestion") < reason.indexOf('"Approve" in /pb-questions'), "/pb-questions is the fallback, named after the question box");
   });
 
-  test("a gate waiting on the human is named in plain words, and only the ! command carries the gate id", () => {
+  test("a gate waiting on the human is named in plain words, and only the question carries the gate id", () => {
     const { dir } = makeRun(allDone({ needsHuman: { gate: TASK_END, reason: "permission mode is default", seq: 1, question: gateQuestion(TASK_END) } }));
 
     const reason = stopReason(stop(dir));
 
     assert.ok(reason.includes("waiting for your sign-off at the end"), reason);
     assert.ok(reason.includes("still needs your sign-off at the end"), reason);
-    const outsideCommand = reason.replace(/!cd \S+ && node \S+ human approve G:task-end/, "").replace(/AskUserQuestion, passing exactly this question: \{.*?\}\]\}/, "");
+    const outsideCommand = reason.replace(/AskUserQuestion, passing exactly this question: \{.*?\}\]\}/, "");
     assert.doesNotMatch(outsideCommand, /G:task-end/, outsideCommand);
   });
 
@@ -371,16 +368,14 @@ describe("Stop hook", () => {
     assertBlocks(stop(makeRun(allDone({ gates: { [TASK_END]: { source: "auto" } } })).dir), /node \S*cli\/pb\.mjs task end/);
   });
 
-  test("a pending config proposal holds nothing up: the run goes on, and the human is shown the lines", () => {
+  test("a config change pb made holds nothing up: the run goes on, and the human is not sent anywhere mid-run", () => {
     const { dir } = makeRun(allDone({ gates: { [TASK_END]: { source: "auto" } } }));
-    const line = "!.pairingbuddy/bin/pb human config apply 1";
-    writeFileSync(join(dir, ".pairingbuddy", "run", "config-proposals.json"), JSON.stringify({ proposals: [{ n: 1, file: "test-config.json", key: "config_globs", old: [], new: ["ops/**"], reason: "r", status: "pending", lines: { apply: line, refuse: "!.pairingbuddy/bin/pb human config refuse 1" } }] }));
+    writeFileSync(join(dir, ".pairingbuddy", "run", "plan-questions.json"), JSON.stringify({ questions: [{ kind: "proposal", n: 1, file: "test-config.json", key: "config_globs", old: [], new: ["ops/**"], reason: "r", status: "applied", by: "pb", lines: { reverse: "!.pairingbuddy/bin/pb human config reverse 1" } }] }));
 
     const told = stopReason(stop(dir));
 
     assert.match(told, /node \S*cli\/pb\.mjs task end/);
-    assert.ok(told.includes(line), told);
-    assert.doesNotMatch(told, /go no further/);
+    assert.doesNotMatch(told, /config_globs|\/pb-questions|go no further/);
   });
 
   test("finds the run a session left, from any cwd", () => {
@@ -408,7 +403,7 @@ describe("Stop hook", () => {
   test("a ledger edited by hand is reported, not hidden", () => {
     const { dir, ledgerPath } = makeRun();
     writeFileSync(ledgerPath, readFileSync(ledgerPath, "utf8").replace('"task": "T38"', '"task": "edited"'));
-    assertBlocks(stop(dir), /human accept/);
+    assertBlocks(stop(dir), /type \/pb-questions accept/);
   });
 
   test("a ledger that is not JSON is reported once, and does not throw", () => {
@@ -447,23 +442,26 @@ describe("Stop hook cannot loop a turn", () => {
     assertBlocks(stop(dir, { stop_hook_active: true }), /code-safety-net/);
   });
 
-  test("a chain ends at the ceiling even if the action changes every time", () => {
+  test("a chain ends where its actions come round again, a cycle, however many new ones came first", () => {
     const { dir, ledgerPath } = makeRun({ stage: { ...ACTIVE, status: "failed" }, stages: [{ name: CONFIG, status: "failed" }] });
     const told = [];
-    for (let i = 0; i < 60; i += 1) {
-      updateLedger(ledgerPath, (ledger) => ({ ...ledger, stage: { ...ledger.stage, attempt: ledger.stage.attempt + 1 } }));
-      told.push(stop(dir, { stop_hook_active: i > 0 }));
+    const failed = [INTAKE_DONE, { name: CONFIG, status: "failed" }];
+    const configDone = [INTAKE_DONE, { name: CONFIG, status: "done" }];
+    const netDone = [...configDone, { name: SAFETY_NET, status: "done" }];
+    for (const stages of [failed, configDone, netDone, failed]) {
+      updateLedger(ledgerPath, (ledger) => ({ ...ledger, stages }));
+      told.push(stop(dir, { stop_hook_active: told.length > 0 }));
     }
-    assert.equal(told.at(-1), "");
-    const silent = told.findIndex((stdout) => stdout === "");
-    assert.ok(silent > 0, "the first calls still tell");
-    assert.ok(told.slice(silent).every((stdout) => stdout === ""), "once silent, the chain stays silent");
+    assert.ok(told.slice(0, 3).every((stdout) => stdout !== ""), "each new action is told");
+    assert.equal(told.at(-1), "", "an action already told in the chain is not told again");
   });
 
   test("a new turn starts a new chain", () => {
     const { dir, taskDir, ledgerPath } = makeRun();
-    writeFileSync(join(taskDir, "stop-notice-stop-session.json"), JSON.stringify({ action: "old", chain: 1000 }));
-    assert.equal(stop(dir, { stop_hook_active: true }), "");
+    assertBlocks(stop(dir, { stop_hook_active: false }), /code-config/);
+    const notice = join(taskDir, "stop-notice-stop-session.json");
+    writeFileSync(notice, JSON.stringify({ ...JSON.parse(readFileSync(notice, "utf8")), action: "old" }));
+    assert.equal(stop(dir, { stop_hook_active: true }), "", "told in this chain already");
     assertBlocks(stop(dir, { stop_hook_active: false }), /code-config/);
     assert.ok(existsSync(ledgerPath));
   });
@@ -713,7 +711,7 @@ describe("guardian", () => {
     const { dir } = makeRun({ spend: { agents: 7, tokens: 0 } });
     const context = guardian(dir, { args: ["always"] });
     assert.ok(!context.includes(GUARDIAN_TEXT));
-    assert.match(context, /pairingbuddy:code-config.*"attempt":1,"pluginRoot":".*","task":\{"description"/);
+    assert.match(context, /Start the workflow pairingbuddy:code-config by name; pb fills in its args/);
     const status = JSON.parse(context.match(/pb status: (\{.*\})/)[1]);
     assert.deepEqual(status.next, { stage: CONFIG, attempt: 1 });
     assert.equal(status.spend.task.agents, 7);
@@ -765,7 +763,7 @@ describe("session-start-adoption-line", () => {
     assert.equal(lines.length, 1, context);
     assert.ok(lines[0].includes(run.owner.lastSeen), lines[0]);
     assert.match(lines[0], /must not drive/, lines[0]);
-    assert.match(lines[0], /human adopt/, lines[0]);
+    assert.match(lines[0], /\/pb-questions adopt/, lines[0]);
   });
 
   test("owner-and-unowned-run-get-no-adoption-line", () => {
@@ -776,10 +774,10 @@ describe("session-start-adoption-line", () => {
     const ownerContext = sessionStart(owned, "resume", owner);
     const unownedContext = sessionStart(unowned, "resume");
 
-    assert.doesNotMatch(ownerContext, /human adopt/, ownerContext);
+    assert.doesNotMatch(ownerContext, /adopt/, ownerContext);
     assert.ok(!ownerContext.includes(owner), ownerContext);
     assert.doesNotMatch(ownerContext, /must not drive/, ownerContext);
-    assert.doesNotMatch(unownedContext, /human adopt/, unownedContext);
+    assert.doesNotMatch(unownedContext, /adopt/, unownedContext);
     assert.doesNotMatch(unownedContext, /must not drive/, unownedContext);
   });
 
@@ -787,14 +785,14 @@ describe("session-start-adoption-line", () => {
     const lastSeen = new Date(Date.now() - 2 * 60_000).toISOString();
     const report = runReport({ root: "/some/root", owner: "session-A", lastSeen, status: null, action: "Do the thing." }, "session-B");
 
-    assert.match(report, /If that session is closed, the human types !.* human adopt --force\b/, report);
+    assert.match(report, /If that session is closed, the human picks .*\/pb-questions adopt --force\b/, report);
   });
 
   test("an owner not seen for ten minutes gets the plain line, which adopt takes without --force", () => {
     const lastSeen = new Date(Date.now() - 11 * 60_000).toISOString();
     const report = runReport({ root: "/some/root", owner: "session-A", lastSeen, status: null, action: "Do the thing." }, "session-B");
 
-    assert.match(report, /human adopt\./, report);
+    assert.match(report, /\/pb-questions adopt\)\./, report);
     assert.doesNotMatch(report, /--force/, report);
   });
 
@@ -828,19 +826,6 @@ test("stop-unit-with-no-run-tells-a-no-human-session-to-go-on", () => {
 
   assertBlocks(first, /no human answers[\s\S]*guidance[\s\S]*pb status --action/i);
   assertBlocks(again, /pb question add[\s\S]*guidance/, "a stop in the same chain is told again: nobody would answer it");
-});
-
-test("stop-unit-with-no-run-keeps-the-stall-for-the-unit-at-the-loop-limit", () => {
-  const dir = makeUnitOnly();
-  const session = newSession();
-  stop(dir, { session_id: session, permission_mode: "auto" }, { env: HUMAN_ENV });
-  for (let i = 0; i < 5; i += 1) stop(dir, { session_id: session, permission_mode: "auto", stop_hook_active: true }, { env: HUMAN_ENV });
-
-  const kept = JSON.parse(readFileSync(join(dir, ".pairingbuddy", "run", "stall.json"), "utf8"));
-
-  assert.match(kept.action, /guidance/);
-  assert.equal(kept.session, session);
-  assert.equal(kept.unit, "feat/x 0", "kept under where the unit was, so it clears once the unit moves on");
 });
 
 test("stop-unit-with-no-run-is-silent-where-its-plan-stops-at-a-human-task", () => {
@@ -882,21 +867,18 @@ describe("Stop hook with no human: a session's own doubt does not hold the run",
     const told = [stop(dir, noHuman(), { env: HUMAN_ENV })];
     for (let i = 0; i < 6; i += 1) told.push(stop(dir, noHuman({ stop_hook_active: true }), { env: HUMAN_ENV }));
 
-    assert.deepEqual(told.map((stdout) => stdout !== ""), Array.from({ length: 7 }, (_, i) => i < LOOP_LIMIT - 1));
+    assert.deepEqual(told.map((stdout) => stdout !== ""), Array.from({ length: 7 }, (_, i) => i < STALL_AFTER - 1));
   });
 
-  test("at the loop limit, the run records the stall once, with the step it stopped on", () => {
+  // A session that keeps ending its turn on its own step is pb's own fault, never a question for the human: the turn
+  // ends and nothing is kept for the views to read as waiting.
+  test("at the loop limit, the turn ends and no stall is kept for the human", () => {
     const { dir, ledgerPath } = makeRun();
     stop(dir, noHuman(), { env: HUMAN_ENV });
     for (let i = 0; i < 5; i += 1) stop(dir, noHuman({ stop_hook_active: true }), { env: HUMAN_ENV });
 
-    const { stalls, seq } = readLedger(ledgerPath);
-
-    assert.equal(stalls.length, 1);
-    assert.equal(stalls[0].seq, seq, "recorded at the write that holds it, so the views know nothing moved since");
-    assert.match(stalls[0].action, /code-config/);
-    assert.equal(stalls[0].session, "doubt-session");
-    assert.ok(Number.isFinite(Date.parse(stalls[0].at)));
+    assert.equal(readLedger(ledgerPath).stalls, undefined);
+    assert.equal(existsSync(join(dir, ".pairingbuddy", "run", "stall.json")), false);
   });
 
   test("with a human, the step is told once and with no rule: the session may be waiting on them", () => {
@@ -961,18 +943,6 @@ describe("Stop hook after a publish, with plan tasks left", () => {
     const first = stop(dir, noHuman(), { env: HUMAN_ENV });
 
     assertBlocks(first, /pb(\.mjs)? plan next docs\/plan\.md[\s\S]*Task 2: Two/);
-  });
-
-  test("at the loop limit, the stall is kept between units, with the step named plainly", () => {
-    const dir = makePublished();
-    stop(dir, noHuman(), { env: HUMAN_ENV });
-    for (let i = 0; i < 5; i += 1) stop(dir, noHuman({ stop_hook_active: true }), { env: HUMAN_ENV });
-
-    const kept = JSON.parse(readFileSync(join(dir, ".pairingbuddy", "run", "stall.json"), "utf8"));
-
-    assert.match(kept.action, /plan next/);
-    assert.equal(kept.session, "publish-session");
-    assert.equal(kept.unit, BETWEEN_UNITS, "kept as between units, so it clears once the next unit opens");
   });
 
   test("a session with a human is told nothing: it may be ending there on purpose", () => {

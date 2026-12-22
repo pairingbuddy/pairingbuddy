@@ -8,7 +8,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { STAGE_TRIES, HARD, HOLD_KINDS, HOLD_ROUTES, PARK, RETRY, STOP_ROUTES, autoDecide, routeOf } from "../../shared-node/auto-route.mjs";
+import { STALL_AFTER, HARD, HOLD_KINDS, HOLD_ROUTES, PARK, RETRY, STOP_ROUTES, autoDecide, routeOf } from "../../shared-node/auto-route.mjs";
 import { STAGE_STOP_REASONS, STOP_CODES } from "../../shared-node/stop-codes.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
@@ -69,9 +69,9 @@ test("a stop pb can rerun is rerun while the stage has tries left; the stop of i
   const hold = { kind: "stop", code: "step-failed", why: "a step failed" };
   assert.equal(routeOf(hold), RETRY);
   assert.equal(autoDecide({ hold, clears: 0, park: "park" }).do, "retry");
-  assert.equal(autoDecide({ hold, clears: STAGE_TRIES - 2, park: "park" }).do, "retry");
-  assert.deepEqual(autoDecide({ hold, clears: STAGE_TRIES - 1, park: "park" }), { do: "park", spent: true });
-  assert.deepEqual(autoDecide({ hold, clears: STAGE_TRIES - 1, park: null }), { do: "park", spent: true }, "set aside for the human's decision even with no other work to go on");
+  assert.equal(autoDecide({ hold, clears: STALL_AFTER - 2, park: "park" }).do, "retry");
+  assert.deepEqual(autoDecide({ hold, clears: STALL_AFTER - 1, park: "park" }), { do: "park", spent: true });
+  assert.deepEqual(autoDecide({ hold, clears: STALL_AFTER - 1, park: null }), { do: "park", spent: true }, "set aside for the human's decision even with no other work to go on");
 });
 
 test("a crash is cleared and the step runs again, like a stop pb can rerun", () => {

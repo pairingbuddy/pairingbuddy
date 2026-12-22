@@ -9,8 +9,8 @@ const lenses = JSON.parse(readFileSync(new URL("../../contracts/lenses.json", im
 
 test("max-fix-undos-equals-lenses-max-attempts", () => {
   assert.equal(
-    limits.MAX_FIX_UNDOS,
+    limits.STALL_AFTER,
     lenses.maxAttempts,
-    "MAX_FIX_UNDOS in shared-node/limits.mjs must equal maxAttempts in contracts/lenses.json",
+    "STALL_AFTER in shared-node/limits.mjs must equal maxAttempts in contracts/lenses.json",
   );
 });
