@@ -6,6 +6,7 @@ import { BAND, LEDGER_PATH, ROOT, SNAPSHOT_RUNNING, bandRowTexts, start } from '
 import { paneLines } from './testing/replay'
 import { firstGlance } from './testing/glance'
 import { HEAVY } from './testing/time'
+import { RESTART_FIX } from '../shared-node/build-drift.mjs'
 
 const MARKER_PATH = `${ROOT}/.pairingbuddy/pb-changed.json`
 const MARKER = { sessionId: 's1', from: '1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', to: '2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', at: '2026-12-18T10:00:00.000Z' }
@@ -26,9 +27,10 @@ test('the pane says pb changed under the session, with both builds, and gives th
   engineWithMarker(on)
   await start($)
 
-  const status = firstGlance(await paneLines($, { bodyColumns: 120 })).slice(0, 2)
+  const status = firstGlance(await paneLines($, { bodyColumns: 120 }))
 
-  expect(status).toEqual(['✗ STOPPED · pb changed under this session (1111111 → 2222222)', 'fix: run /restart, then go on'])
+  expect(status[0]).toBe('✗ STOPPED · pb changed under this session (1111111 → 2222222)')
+  expect(status.slice(1).join(' ')).toContain(`fix: ${RESTART_FIX}`)
 })
 
 test('the band leads with the same one line', HEAVY, async ($, on) => {

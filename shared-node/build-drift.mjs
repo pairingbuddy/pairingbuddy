@@ -7,7 +7,9 @@
 import { HARD, routeOf } from "./auto-route.mjs";
 import { PB_CHANGED } from "./stop-codes.mjs";
 
-export const RESTART_FIX = "run /restart, then go on";
+// The one line every message that asks for a restart uses. Claude Code refuses its restart command while Remote Control
+// is connected, so the line names the way round: disconnect first, or exit, start again in this folder and resume.
+export const RESTART_FIX = "Run /restart (if Remote Control is connected, disconnect it first, or exit Claude Code, start it again in this folder and run /resume), then go on.";
 
 const known = (build) => typeof build === "string" && build !== "";
 
@@ -29,7 +31,7 @@ export function buildDrift({ loaded = null, running = null, workflow = null } = 
 }
 
 export const driftWhy = ({ from, to }) => `pb changed under this session (${shortBuild(from)} → ${shortBuild(to)})`;
-export const driftLine = (drift) => `${driftWhy(drift)}: ${RESTART_FIX}`;
+export const driftLine = (drift) => `${driftWhy(drift)}. ${RESTART_FIX}`;
 
 const isMarker = (marker) => marker !== null && typeof marker === "object" && known(marker.from) && known(marker.to);
 
@@ -48,5 +50,5 @@ export function driftOver(run, marker) {
   if (!isMarker(marker)) return run;
   if (run.running === true) return { ...run, pbChanged: true };
   const waits = routeOf({ kind: PB_CHANGED }) === HARD;
-  return { ...run, pbChanged: true, humanHolds: waits, nothingCanGoOn: waits, action: `${driftLine(marker)}. The session runs an older pb than the one it calls, so no new stage starts. Nothing was lost or pushed: after the restart the run goes on where it held. Tell the human this in plain words, then end the turn.` };
+  return { ...run, pbChanged: true, humanHolds: waits, nothingCanGoOn: waits, action: `${driftLine(marker)} The session runs an older pb than the one it calls, so no new stage starts. Nothing was lost or pushed: after the restart the run goes on where it held. Tell the human this in plain words, then end the turn.` };
 }
