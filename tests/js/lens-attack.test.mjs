@@ -25,6 +25,7 @@ const WRAPPER_STAGE = [
   "// pb-inline-module shared-node/shell-word.mjs",
   "// pb-inline-module shared-node/spent-line.mjs",
   "",
+  "pbArgs = args;",
   "return await lensAttack(args);",
   "",
 ].join("\n");

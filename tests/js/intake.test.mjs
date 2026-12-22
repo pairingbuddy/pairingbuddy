@@ -64,15 +64,6 @@ test("intake-ends-with-the-runner", async () => {
   assert.equal(phases.at(-1), "runner");
   assert.equal(result.runner.pbKey, "intake.runner.-.r2.a1", "the result carries the runner's return");
 });
-test("intake-missing-task-returns-not-started-without-agent", async () => {
-  const { calls, result, phases } = await runScript(stagePath(), { args: { attempt: 1, pluginRoot: ARGS.pluginRoot }, agent: async () => { throw new Error("agent called"); } });
-
-  assert.equal(result.started, false);
-  assert.match(result.reason, /task/, "the reason names the missing task");
-  assert.equal(calls.length, 0, "no agent is spawned");
-  assert.deepEqual(phases, [], "no phase starts");
-});
-
 test("lens-runs-once-at-sonnet-no-refuter", async () => {
   const classified = (prompt) => ({ pb_key: keyInPrompt(prompt), ambiguity: "", task_type: "new_feature", confidence: "certain", rationale: "the task adds behaviour" });
   const relayed = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"] }) };

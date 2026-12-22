@@ -92,8 +92,8 @@ written on its own. `tests/js/one-source.test.mjs` greps that only the one funct
 
 | Fact | Where it lives | The one reader |
 |---|---|---|
-| The task's text, answers included | `ledger.task` | `stageArgs` (`shared-node/stage-args.mjs`): the gate hands every stage start its args, so the session relays none |
-| The attempt and plugin root a stage runs at | the ledger and pb | `stageArgs` |
+| The task's text, answers included | `ledger.task` | `stageArgs` (`shared-node/stage-args.mjs`): a stage's first call (`pbStart`) reads its args from pb, answered by the runner-return hook, so whatever the session relays is never read |
+| The attempt and plugin root a stage runs at | the ledger and pb | `stageArgs`, through the same first call; the tap records a stage's run by its name alone |
 | A config change pb knows of (applied, accepted, or the human's own edit) | `run/config-known.json` | `isKnownConfig` (`shared-node/config-known.mjs`): every pinned-hash check, the run's, the unit's and publish's, from the pin the run or unit opened with |
 | Which stage may start now | the ledger, the task type's graph and gates, the unit's base | `nextStart` (`shared-node/next-start.mjs`): `pb status` names that start and the gate lets only it through |
 | Whether a plan task is done | its plan box (ticked, or skipped), with pb human task done's mark beside it | `taskDone`, `handDoneTitles` and `humanRecorded` (`shared-node/plan.mjs`), over the unit's tasks as `readUnitPlanTasks` (`shared-node/next-unit.mjs`) reads them: the plan views, the plan verbs, publish and the G:publish facts |

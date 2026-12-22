@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
 import { changeMoveReason } from "../../shared-node/approval-carry.mjs";
@@ -16,7 +17,8 @@ import { fullRunStanding, suiteAtHead } from "../../shared-node/full-suite.mjs";
 import { readLedger } from "../../shared-node/ledger.mjs";
 import { taskDone } from "../../shared-node/plan.mjs";
 import { ROOT, runGate } from "./gate-harness.mjs";
-import { CONFIG, makeLedger, stageCall, withPlugin, withRepo } from "./workflow-fixture.mjs";
+import { BUNDLE_PATH, CONFIG, activeStage, makeLedger, stageCall, withPlugin, withRepo } from "./workflow-fixture.mjs";
+import { keyInPrompt, runScript } from "./harness.mjs";
 
 const CODE_DIRS = ["cli", "shared-node", "hooks", "mod", "workflows-src"];
 
@@ -44,45 +46,72 @@ const readersOf = (pattern) => SOURCES.filter(({ text }) => pattern.test(text)).
 
 // ---------- the task text ----------
 
-test("the task text: only stage-args.mjs hands a stage its task, from the ledger", () => {
+test("the stage's args: a stage reads its task, attempt and plugin root from pb at its start, never from the session's relay", () => {
   assert.deepEqual(readersOf(/withoutFailing\(ledger\.task\)/), ["shared-node/stage-args.mjs"]);
-  assert.deepEqual(readersOf(/Wrong attempt for|Wrong pluginRoot for|Placeholder task for/), [], "pb fills attempt, pluginRoot and task, so the gate refuses none of them");
+  assert.deepEqual(readersOf(/\bstageArgs\(/), ["hooks/runner-return.mjs", "shared-node/stage-args.mjs"], "the runner-return hook answers the stage's first call from pb's own records");
+  assert.deepEqual(SOURCES.filter(({ path, text }) => path.startsWith("workflows-src/") && /(?<![\w.-])args\??\./.test(text)).map(({ path }) => path), [], "no stage reads what the session relayed");
+  assert.deepEqual(readersOf(/Wrong attempt for|Wrong pluginRoot for|Placeholder task for|updatedInput = \{ \.\.\.payload\.tool_input/), [], "the gate neither refuses nor rewrites a stage's args: the stage reads them from pb");
 });
 
-const startPayload = (dir, args) => stageCall(dir, CONFIG, args);
-const updated = (result) => JSON.parse(result.stdout).hookSpecificOutput;
+const HOOK = join(ROOT, "hooks", "runner-return.mjs");
+const runnerHook = (dir, toolInput) =>
+  JSON.parse(execFileSync(process.execPath, [HOOK], { cwd: dir, encoding: "utf8", input: JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "StructuredOutput", agent_type: "pairingbuddy:runner", cwd: dir, session_id: "one-source", tool_input: toolInput }) })).hookSpecificOutput.updatedInput;
 
-test("the task text: a stage starts on the ledger's task, whatever the session relayed", async () => {
-  await withPlugin({}, async (plugin) => {
-    await withRepo({ ledger: { ...makeLedger(), task: "Task 23: round half up" } }, async (repo) => {
-      const result = await runGate(startPayload(repo.dir, { attempt: 7, pluginRoot: "/elsewhere", task: { description: "Task 23: an older wording the session kept" } }), { pluginRoot: plugin });
+// The gate's updatedInput is proven on StructuredOutput only (probe P22), never on a Workflow call: a relay that drifted, or
+// none, must not reach what the stage runs on.
+test("the stage's args: a stage started with a wrong relayed task, attempt and plugin root runs on the ledger's and pb's", async () => {
+  await withRepo({ ledger: { ...makeLedger({ stage: activeStage(CONFIG, 2) }), task: "Task 23: round half up" } }, async (repo) => {
+    const seen = {};
+    const agent = async (prompt, opts) => {
+      if (opts.agentType !== "pairingbuddy:runner") {
+        Object.assign(seen, { prompt, key: keyInPrompt(prompt) });
+        return { pb_key: keyInPrompt(prompt), files_changed: [] };
+      }
+      if (keyInPrompt(prompt).split(".")[2] === "args") return runnerHook(repo.dir, { pb_key: keyInPrompt(prompt), cli_exit_code: 0 });
+      seen.runner = prompt;
+      throw new Error("seen the stage's first pb command");
+    };
+    const relayed = { attempt: 7, pluginRoot: "/elsewhere", task: { description: "Task 23: an older wording the session kept" } };
 
-      const out = updated(result);
-      assert.equal(out.permissionDecision, "allow", result.stdout);
-      assert.deepEqual(out.updatedInput.args, { attempt: 1, pluginRoot: plugin, task: { description: "Task 23: round half up" } });
-      assert.equal(readLedger(repo.ledgerPath).stage.attempt, 1, "the attempt is pb's own");
-    });
+    await assert.rejects(runScript(BUNDLE_PATH, { args: relayed, pbArgs: null, agent }), /seen the stage's first pb command/);
+
+    assert.match(seen.key, /\.a2$/, "the attempt the ledger marked");
+    assert.match(seen.prompt, /Task 23: round half up/);
+    assert.doesNotMatch(seen.prompt, /older wording/);
+    assert.ok(seen.runner.includes(`${ROOT}/cli/pb.mjs`) && !seen.runner.includes("/elsewhere"), "pb's own plugin root");
   });
 });
 
-test("the task text: with a human present the start still asks, carrying pb's args", async () => {
+test("the stage's args: a stage pb hands none starts nothing", async () => {
+  for (const name of readdirSync(join(ROOT, "workflows")).filter((file) => file.endsWith(".js"))) {
+    const agent = async (prompt, opts) => {
+      if (opts.agentType === "pairingbuddy:runner" && keyInPrompt(prompt).split(".")[2] === "args") return { pb_key: keyInPrompt(prompt), cli_exit_code: -1, cli_output: "" };
+      throw new Error("a stage with no args spawned an agent");
+    };
+    const { result, phases } = await runScript(join(ROOT, "workflows", name), { args: { attempt: 1, pluginRoot: ROOT, task: { description: "relayed" } }, pbArgs: null, agent });
+
+    assert.equal(result.started, false, name);
+    assert.deepEqual(phases, [], `${name} starts no phase`);
+  }
+});
+
+test("the stage's args: with a human present the start still asks", async () => {
   await withPlugin({}, async (plugin) => {
     await withRepo({ ledger: { ...makeLedger(), task: "Task 23: round half up" } }, async (repo) => {
-      const result = await runGate({ ...startPayload(repo.dir, {}), permission_mode: "default" }, { pluginRoot: plugin });
+      const result = await runGate({ ...stageCall(repo.dir, CONFIG, {}), permission_mode: "default" }, { pluginRoot: plugin });
 
-      const out = updated(result);
+      const out = JSON.parse(result.stdout).hookSpecificOutput;
       assert.equal(out.permissionDecision, "ask", result.stdout);
-      assert.equal(out.updatedInput.args.task.description, "Task 23: round half up");
+      assert.equal(out.updatedInput, undefined, "the stage reads its args from pb");
     });
   });
 });
 
-test("the task text: a run that stored none keeps the session's first task in the ledger, and hands on that", async () => {
+test("the task text: a run that stored none keeps the session's first task in the ledger", async () => {
   await withPlugin({}, async (plugin) => {
     await withRepo({ ledger: { ...makeLedger(), task: "" } }, async (repo) => {
-      const result = await runGate(startPayload(repo.dir, { task: { description: "Fix the rounding" } }), { pluginRoot: plugin });
+      await runGate(stageCall(repo.dir, CONFIG, { task: { description: "Fix the rounding" } }), { pluginRoot: plugin });
 
-      assert.equal(updated(result).updatedInput.args.task.description, "Fix the rounding");
       assert.equal(readLedger(repo.ledgerPath).task, "Fix the rounding");
     });
   });

@@ -102,6 +102,7 @@ const WRAPPER_STAGE = [
   "// pb-inline-module shared-node/spent-line.mjs",
   "// pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json",
   "",
+  "pbArgs = args;",
   "return await fixLoop(args.config, args.survivors);",
   "",
 ].join("\n");

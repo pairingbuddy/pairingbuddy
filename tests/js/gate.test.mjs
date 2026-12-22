@@ -635,11 +635,10 @@ test("a recorded run stays active however old its startedAt", () =>
   withRepo({ ledger: makeLedger({ stage: activeStage(CONFIG, 1, EXPIRED) }) }, (repo) =>
     assertDeniedWithoutWrite(repo, stageCall(repo.dir, CONFIG), MESSAGES.secondActive(CONFIG, 1, workflowName(CONFIG)))));
 
-test("a restart runs on pb's attempt, pluginRoot and task, whatever the call relays", () =>
+test("a restart relaying another attempt and pluginRoot goes through: the stage reads pb's", () =>
   withRepo({ ledger: makeLedger({ stage: unstartedStage(CONFIG, 2) }) }, async (repo) => {
-    const result = await runGate(stageCall(repo.dir, CONFIG, { pluginRoot: "/x", attempt: 3 }));
-
-    assert.deepEqual(JSON.parse(result.stdout).hookSpecificOutput.updatedInput.args, { attempt: 2, pluginRoot: ROOT, task: { description: "Task 23" } });
+    assertAllowed(await runGate(stageCall(repo.dir, CONFIG, { pluginRoot: "/x", attempt: 3 })));
+    assert.equal(readLedger(repo.ledgerPath).stage.attempt, 2);
   }));
 
 test("a restart still needs the built bundle", () =>
@@ -650,16 +649,11 @@ test("another stage is denied while one has no recorded run, and the message nam
   withRepo({ ledger: makeLedger({ stage: unstartedStage(CONFIG, 2) }) }, (repo) =>
     assertDeniedWithoutWrite(repo, stageCall(repo.dir, SAFETY_NET), MESSAGES.neverStarted(CONFIG, 2, workflowName(SAFETY_NET)))));
 
-// ---------- args: pb's own (shared-node/stage-args.mjs) ----------
+// ---------- args: the stage reads pb's own (shared-node/stage-args.mjs), so the gate refuses no relay ----------
 
 for (const relayed of [{ pluginRoot: ROOT, attempt: 2 }, { attempt: 0, pluginRoot: "/x" }, { attempt: "1", pluginRoot: "" }, { attempt: null, task: "<this task>" }, { task: { description: "an older wording" } }, undefined]) {
-  test(`a start relaying ${JSON.stringify(relayed)} runs on pb's args`, () =>
-    withRepo({}, async (repo) => {
-      const result = await runGate(stageCall(repo.dir, CONFIG, relayed));
-
-      assertAllowed(result);
-      assert.deepEqual(JSON.parse(result.stdout).hookSpecificOutput.updatedInput.args, { attempt: 1, pluginRoot: ROOT, task: { description: "Task 23" } });
-    }));
+  test(`a start relaying ${JSON.stringify(relayed)} goes through`, () =>
+    withRepo({}, async (repo) => assertAllowed(await runGate(stageCall(repo.dir, CONFIG, relayed)))));
 }
 
 test("a failed stage starts at the next attempt", () =>
@@ -837,13 +831,6 @@ test("CLAUDE_PLUGIN_ROOT decides which bundle and pluginRoot the gate compares a
 test("with CLAUDE_PLUGIN_ROOT unset the gate uses the plugin that holds the hook", () =>
   withRepo({}, async (repo) => {
     assertAllowed(await runGate(stageCall(repo.dir, CONFIG, GOOD_ARGS, { script: BUNDLE }), { pluginRoot: null }));
-  }));
-
-test("with CLAUDE_PLUGIN_ROOT unset pb hands the stage the plugin that holds the hook", () =>
-  withRepo({}, async (repo) => {
-    const result = await runGate(stageCall(repo.dir, CONFIG, { pluginRoot: "/x", attempt: 1 }), { pluginRoot: null });
-
-    assert.equal(JSON.parse(result.stdout).hookSpecificOutput.updatedInput.args.pluginRoot, ROOT);
   }));
 
 // ---------- task type routing ----------

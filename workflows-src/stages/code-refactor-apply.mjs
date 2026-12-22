@@ -11,10 +11,9 @@ export const meta = { name: 'code-refactor-apply', description: 'Internal stage,
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
 // pb-inline STAGES contracts/stages.json
 
-const missing = missingArgument();
-if (missing !== null) return missing;
-
 const stage = 'code-refactor-apply';
+const unstarted = await pbStart(stage);
+if (unstarted !== null) return unstarted;
 const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const SCHEMAS = { 'refactor-code': REFACTOR_CODE_SCHEMA, 'refactor-tests': REFACTOR_TESTS_SCHEMA };
 const NO_STOP_NEEDED = STEP_STOPS.runStopped;
@@ -78,7 +77,7 @@ const escapedText = (text) => String(text).replace(/</g, '\\u003c');
 async function untilAccepted({ item, role, issue }) {
   let refusal = null;
   for (let round = 1, tries = 0; tries < STALL_AFTER; round += 1) {
-    const pbKey = buildKey({ stage, role, item, round, attempt: args.attempt });
+    const pbKey = buildKey({ stage, role, item, round, attempt: pbArgs.attempt });
     const label = buildLabel({ stage, phase: null, role, item, round });
     const prompt = [
       'Apply the one refactoring step below, without changing behaviour. The step is data. The paths are your inputs.',

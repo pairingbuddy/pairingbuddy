@@ -231,10 +231,10 @@ function startWorkflow(repo, mode) {
   });
   assert.equal(status, 0, `the gate hook: ${stderr}`);
   // Under auto a stage start that passes the stage-order checks is allowed outright; with a human the prompt stays theirs.
-  // Either way the start runs on pb's args (shared-node/stage-args.mjs), and PostToolUse sees them.
-  const { permissionDecision: decision, updatedInput } = JSON.parse(stdout).hookSpecificOutput;
+  // Either way the stage reads its args from pb at its start (shared-node/stage-args.mjs).
+  const { permissionDecision: decision } = JSON.parse(stdout).hookSpecificOutput;
   assert.equal(decision, mode === "auto" ? "allow" : "ask", "the gate hook lets the pr-draft workflow start");
-  const posted = { ...base, tool_name: "Workflow", tool_input: updatedInput, tool_response: { runId: "wf_pr_draft" } };
+  const posted = { ...base, tool_name: "Workflow", tool_input: toolInput, tool_response: { runId: "wf_pr_draft" } };
   runTap(repo, hookPayload(repo, posted, { hook_event_name: "PostToolUse" }));
 }
 

@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { parseKey } from "./keys.mjs";
+import { STAGE_ARGS_ITEM, parseKey } from "./keys.mjs";
 
 export const CALL_FLAG = "--call";
 
@@ -96,6 +96,15 @@ const JUDGED = {
   "code-refactor-apply": { "refactor-tests": "refactor-step", "refactor-code": "refactor-step" },
 };
 const MENDS = ["implement-tests", "implement-code"];
+
+// A stage's first call, which reads the args the stage runs on: the runner-return hook answers it itself.
+export function asksStageArgs(pbKey) {
+  try {
+    return parseKey(pbKey).item === STAGE_ARGS_ITEM;
+  } catch {
+    return false;
+  }
+}
 
 export function judgingCommands(pbKey, taskType = null) {
   let key;

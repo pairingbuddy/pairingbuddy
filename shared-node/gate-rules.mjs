@@ -29,7 +29,6 @@ import { shellWord } from "./shell-word.mjs";
 import { STAGE_STOP_REASONS } from "./stop-codes.mjs";
 import { cleanAttemptLedger } from "./attempt-start.mjs";
 import { readStageInputs } from "./stage-inputs.mjs";
-import { stageArgs } from "./stage-args.mjs";
 import { taskText } from "./run-task.mjs";
 import { nextStart } from "./next-start.mjs";
 import { SHIM_DIR, VERB_CLASSES, classOf, humanCommand, isHelpLine, matchVerb, shaMismatchRemedy } from "./verbs.mjs";
@@ -58,7 +57,7 @@ const AUTO_ALLOW_REASON = "Runner CLI command, auto-allowed by the Pairing Buddy
 const MAIN_AUTO_ALLOW_REASON = "Main-context CLI command, auto-allowed by the Pairing Buddy gate during a run.";
 const noHumanAnswers = (payload) => payload?.permission_mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
 const STAGE_START_ALLOW_REASON = "Pairing Buddy stage start that passed the stage-order checks, auto-allowed by the Pairing Buddy gate.";
-const STAGE_START_ASK_REASON = "Pairing Buddy stage start that passed the stage-order checks: pb filled in its args from the run's records.";
+const STAGE_START_ASK_REASON = "Pairing Buddy stage start that passed the stage-order checks: the stage reads its args from the run's records.";
 const SUBAGENT_AUTO_ALLOW_REASON = "Planning agent CLI command, auto-allowed by the Pairing Buddy gate.";
 const NO_RUN_AUTO_ALLOW_REASON ="Main-context CLI command, auto-allowed by the Pairing Buddy gate with no run open.";
 const PB_CALL = /(?<![\w.-])pb(?:\.mjs)?(?=\s+([\w.-]+)(?:\s+([\w.-]+))?)/g;
@@ -613,21 +612,21 @@ function checkRun(root, context) {
   }
 }
 
-// A stage start (or resume) that got this far passed every stage-order check, and runs on pb's args (stage-args.mjs), not
-// the session's. Under auto it is allowed outright, so auto mode's classifier never denies the one step that moves the
-// run, and never falls back to a prompt nobody answers. In a session with a human the start's prompt is their consent to
-// spend tokens on the stage, so pb asks it with pb's args and never answers it for them. Null for any other call.
+// A stage start (or resume) that got this far passed every stage-order check. The stage reads its args from pb at its start
+// (stage-args.mjs, through the runner-return hook), so whatever the session relayed is never what it runs on. Under auto it
+// is allowed outright, so auto mode's classifier never denies the one step that moves the run, and never falls back to a
+// prompt nobody answers. In a session with a human the start's prompt is their consent to spend tokens on the stage, so pb
+// asks it and never answers it for them. Null for any other call.
 function stageStart(runRoots, payload) {
   if (payload.tool_name !== "Workflow" || payload.agent_id !== undefined || calledStage(payload.tool_input ?? {}) === undefined) return null;
   const root = runRoots.find((dir) => existsSync(ledgerPathOf(dir)));
   if (root === undefined) return null;
-  const updatedInput = { ...payload.tool_input, args: stageArgs(readLedger(ledgerPathOf(root)), root, PLUGIN_ROOT) };
-  return noHumanAnswers(payload) ? { decision: "allow", reason: STAGE_START_ALLOW_REASON, updatedInput } : { decision: "ask", reason: STAGE_START_ASK_REASON, updatedInput };
+  return noHumanAnswers(payload) ? { decision: "allow", reason: STAGE_START_ALLOW_REASON } : { decision: "ask", reason: STAGE_START_ASK_REASON };
 }
 
 const ledgerPathOf = (root) => join(root, ".pairingbuddy", "run", "task", "ledger.json");
 
-// Returns the reason for an explicit allow, a stage start's { decision, reason, updatedInput }, or null to add no decision. sessionRoot is the run the session's own
+// Returns the reason for an explicit allow, a stage start's { decision, reason }, or null to add no decision. sessionRoot is the run the session's own
 // position gave, cwd or pointer; a run reached only through a target path does not bind it.
 export function checkCall({ runRoots, sessionRoot, payload, targets, reads = [], canonicalPath }) {
   assertNoDrift(payload);

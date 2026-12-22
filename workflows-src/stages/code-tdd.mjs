@@ -23,10 +23,9 @@ export const meta = { name: 'code-tdd', description: 'Internal stage, started by
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
 // pb-inline STAGES contracts/stages.json
 
-const missing = missingArgument();
-if (missing !== null) return missing;
-
 const stage = 'code-tdd';
+const unstarted = await pbStart(stage);
+if (unstarted !== null) return unstarted;
 const maxAgents = STAGES.stageMaxAgents[stage];
 // Only new_feature refactors per cycle: the old bug_fix path never did, and the CLI refuses the step for any other type.
 const REFACTORS_FOR = 'new_feature';
@@ -121,7 +120,7 @@ const shownPaths = (paths) => (paths.tests === undefined || paths.tests === null
 async function spawnRole({ role, schema, instruction, paths, tddPhase = null, item = null }, refusal) {
   phase(role);
   const round = nextAgentRound(role, item);
-  const pbKey = buildKey({ stage, role, item, round, attempt: args.attempt });
+  const pbKey = buildKey({ stage, role, item, round, attempt: pbArgs.attempt });
   const label = buildLabel({ stage, phase: tddPhase, role, item, round });
   const result = await spawn(prompted(instruction, pbKey, shownPaths(paths), item, refusal), { agentType: `pairingbuddy:${role}`, label, schema });
   return { pbKey, result };
@@ -287,7 +286,7 @@ async function refactorCycle(id, testsPath, red, green, testRunners) {
   const changed = [...(red?.result.files_changed ?? []), ...green.result.files_changed];
   const review = await untilCovered({
     stage,
-    attempt: args.attempt,
+    attempt: pbArgs.attempt,
     item: id,
     phase: 'REFACTOR',
     spawn,
@@ -480,7 +479,7 @@ async function recheckFirst(state) {
 // refuses falls back to the placeholders step, whose checkpoint puts back any finished test it changes.
 async function carried(state) {
   if (!Array.isArray(state.carry) || state.carry.length === 0) return null;
-  const pbKey = buildKey({ stage, role: 'create-test-placeholders', item: null, round: nextAgentRound('create-test-placeholders', null), attempt: args.attempt });
+  const pbKey = buildKey({ stage, role: 'create-test-placeholders', item: null, round: nextAgentRound('create-test-placeholders', null), attempt: pbArgs.attempt });
   const { result } = await runStep([`tdd carry ${pbKey}`]);
   if (!pbOk(result)) return null;
   return { pbKey, result: { tests: state.carry.map((id) => ({ test_id: id })) }, relay: result };

@@ -14,19 +14,30 @@ import { fileURLToPath } from "node:url";
 
 const RUNNER_AGENT = "pairingbuddy:runner";
 const PB = fileURLToPath(new URL("../cli/pb.mjs", import.meta.url));
+const PLUGIN_ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 const TAP = fileURLToPath(new URL("./tap.mjs", import.meta.url));
 // Under this hook's own timeout (hooks.json), so a long suite says "still running" and the stage collects it after.
 const JOB_WAIT_MS = "480000";
 
 const answer = (updatedInput) => process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput } }));
 
+const ledgerAt = (root) => JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "task", "ledger.json"), "utf8"));
+
 const taskTypeAt = (root) => {
   try {
-    return JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "task", "ledger.json"), "utf8")).taskType ?? null;
+    return ledgerAt(root).taskType ?? null;
   } catch {
     return null;
   }
 };
+
+// A stage's first call reads the args it runs on (workflows-src/shared/stage-steps.mjs pbStart): pb answers it here, from
+// its own records, so the stage reaches pb's task, attempt and root whatever the session relayed to the Workflow call.
+async function stageArgsRecords(root) {
+  const { stageArgs } = await import("../shared-node/stage-args.mjs");
+  const doc = { ok: true, args: stageArgs(ledgerAt(root), root, PLUGIN_ROOT) };
+  return [{ words: ["stage", "args"], exitCode: 0, output: `${JSON.stringify(doc)}\n`, doc }];
+}
 
 // The commands run in order, each under the return's key, and stop at the first that does not exit 0, as a runner does.
 // A key pb already answered under is not run again: the agent called StructuredOutput once more.
@@ -43,14 +54,15 @@ function judge(root, input, commands, { readCallResults }) {
 }
 
 try {
-  const { judgingCommands, readCallResults, runnerReturn } = await import("../shared-node/call-results.mjs");
+  const { asksStageArgs, judgingCommands, readCallResults, runnerReturn } = await import("../shared-node/call-results.mjs");
   const { findSessionRoot } = await import("../shared-node/run-root.mjs");
   const input = JSON.parse(readFileSync(0, "utf8"));
   const toolInput = input.tool_input;
   const pbKey = toolInput?.pb_key;
   const root = input.tool_name === "StructuredOutput" && typeof pbKey === "string" ? findSessionRoot(input.cwd, input.session_id) : null;
   if (input.agent_type === RUNNER_AGENT && input.tool_name === "StructuredOutput" && typeof pbKey === "string") {
-    answer(runnerReturn(toolInput, root === null ? [] : readCallResults(root, pbKey)));
+    const records = root === null ? [] : asksStageArgs(pbKey) ? await stageArgsRecords(root) : readCallResults(root, pbKey);
+    answer(runnerReturn(toolInput, records));
   } else if (root !== null && input.agent_type === `pairingbuddy:${pbKey.split(".")[1]}`) {
     const commands = judgingCommands(pbKey, taskTypeAt(root));
     if (commands.length > 0) {

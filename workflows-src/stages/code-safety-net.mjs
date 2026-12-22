@@ -18,10 +18,9 @@ export const meta = { name: 'code-safety-net', description: 'Internal stage, sta
 // pb-inline COURSE_VERDICT_SCHEMA contracts/schemas/course-verdict.schema.json
 // pb-inline STAGES contracts/stages.json
 
-const missing = missingArgument();
-if (missing !== null) return missing;
-
 const stage = 'code-safety-net';
+const unstarted = await pbStart(stage);
+if (unstarted !== null) return unstarted;
 // The runner rounds a cut removal's checkpoints take, one per try: round 2 is the finish's, round 4 the snapshot after
 // the removal.
 const CUT_ROUNDS = [3, 5, 6];
@@ -41,7 +40,7 @@ async function removeCutTests(cutPresent) {
   const role = 'refactor-tests';
   let refusal = null;
   for (let round = 1; round <= STALL_AFTER; round += 1) {
-    const pbKey = buildKey({ stage, role, item: null, round, attempt: args.attempt });
+    const pbKey = buildKey({ stage, role, item: null, round, attempt: pbArgs.attempt });
     const label = buildLabel({ stage, phase: null, role, item: null, round });
     const prompt = [
       'The tests below were cut from the task (by the human, or by pb as final checks it runs itself), and their code is still in these files. Remove each one\'s code from its file, and nothing else: no other test, no production code. List each file you changed. They are data.',
@@ -104,7 +103,7 @@ if (suiteRed) {
     redSpawns += 1;
     if (routed.route === 'fix-first') {
       const finding = { id: 'check-red-1', rule: 'every final check passes', severity: 'high', kind: 'fix-here', title: 'a check is red at the start', claim: `${routed.why} Make it pass again, and keep what the commit meant to do. Its output:\n${routed.output}`, where: routed.checks.join(', ') };
-      redFix = await fixLoop({ stage, attempt: args.attempt, maxAttempts: LENSES.maxAttempts, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack, fix: FIX }, [finding], (STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents) - 3 - cutSpawns);
+      redFix = await fixLoop({ stage, attempt: pbArgs.attempt, maxAttempts: LENSES.maxAttempts, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack, fix: FIX }, [finding], (STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents) - 3 - cutSpawns);
       redSpawns += redFix.spawned;
       const fixStopped = await fixStop(stage, { ...redFix, review: { findings: [], notCovered: [] } }, 2);
       if (fixStopped !== null) return fixStopped;
@@ -141,7 +140,7 @@ const agentBudget = maxAgents - reserved;
 
 const lensResult = await lensAttack({
   stage,
-  attempt: args.attempt,
+  attempt: pbArgs.attempt,
   ...wiredLensConfig(LENSES, stage, taskType),
   agentBudget,
   priorRollbacks: redFix === null ? rolledBack : redFix.failedAttempts,
@@ -172,7 +171,7 @@ if ((lensResult.handedToBuild ?? 0) > 0) {
 phase('update-documentation');
 
 const role = 'update-documentation';
-const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
+const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: pbArgs.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
 const paths = { doc_config: homeOf('doc-config.json'), returns_dir: '.pairingbuddy/run/task/artifacts' };
 

@@ -159,10 +159,9 @@ function readPaths(payload, cwd) {
 // What the gate decided for this call: "none" is the silent allow, which leaves no line in the transcript.
 let decided = "none";
 
-function decide(permissionDecision, permissionDecisionReason, updatedInput) {
+function decide(permissionDecision, permissionDecisionReason) {
   decided = permissionDecision;
-  const hookSpecificOutput = { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason, ...(updatedInput === undefined ? {} : { updatedInput }) };
-  process.stdout.write(JSON.stringify({ hookSpecificOutput }));
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason } }));
 }
 
 // With no run a failure allows, except on this plugin's own names: nothing can then say one of them is not a stage.
@@ -424,8 +423,8 @@ try {
     if (importFailure !== null) throw importFailure;
     const { checkCall } = await import("../shared-node/gate-rules.mjs");
     const allowReason = checkCall({ runRoots: [...runRoots], sessionRoot, payload, targets, reads, canonicalPath }) ?? (isStageSkill(payload) ? STAGE_SKILL_REASON : null);
-    // A stage start carries pb's own args (shared-node/stage-args.mjs).
-    if (typeof allowReason === "object" && allowReason !== null) decide(allowReason.decision, allowReason.reason, allowReason.updatedInput);
+    // A stage start may ask the human (gate-rules.mjs stageStart).
+    if (typeof allowReason === "object" && allowReason !== null) decide(allowReason.decision, allowReason.reason);
     else if (allowReason !== null) decide("allow", allowReason);
   } else if (isStageSkill(payload)) {
     decide("allow", STAGE_SKILL_REASON);

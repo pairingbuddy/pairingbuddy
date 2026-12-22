@@ -359,7 +359,7 @@ test("the coding skill no longer tells the session to ask the human after a fail
 
 // ---------- 8. permission prompts ----------
 
-test("with a human, a stage start's prompt stays theirs: the gate asks it, with pb's args", () => {
+test("with a human, a stage start's prompt stays theirs: the gate asks it", () => {
   const done = { name: "code-scenarios", status: "done", runId: "wf_s", attempt: 1, startedAt: null };
   const repo = makeRepo({ stage: done, stages: [{ name: "intake", status: "done", attempt: 1 }, done], gates: { "G:type": { source: "auto" }, "G:scenarios": { source: "auto" } } });
   assert.match(status(repo).action, /pairingbuddy:code-tdd by name/);
@@ -367,7 +367,6 @@ test("with a human, a stage start's prompt stays theirs: the gate asks it, with 
   const said = hook("gate-boot.mjs", repo, { hook_event_name: "PreToolUse", permission_mode: "default", tool_name: "Workflow", tool_input: { name: "pairingbuddy:code-tdd" } });
 
   assert.equal(said?.hookSpecificOutput?.permissionDecision, "ask", JSON.stringify(said));
-  assert.equal(said.hookSpecificOutput.updatedInput.args.task.description, "Task 9: Rounding", "pb hands the stage its args");
 });
 
 test("under auto, a stage start pb names is allowed by the gate outright, so auto mode's classifier has nothing to deny or fall back on", () => {

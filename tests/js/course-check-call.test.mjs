@@ -20,6 +20,7 @@ const WRAPPER_STAGE = [
   "// pb-inline-module shared-node/keys.mjs",
   "// pb-inline-module shared-node/labels.mjs",
   "",
+  "pbArgs = args;",
   "return await courseCheck(args);",
   "",
 ].join("\n");

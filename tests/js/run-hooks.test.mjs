@@ -145,11 +145,8 @@ function gate(cwd, tool, toolInput, session = "stop-session") {
 
 const startCall = (attempt = 1) => ({ name: `pairingbuddy:${CONFIG}`, args: { attempt, pluginRoot: ROOT, task: { description: TASK } } });
 
-// With a human the gate lets a stage start through to its prompt, with pb's own args (shared-node/stage-args.mjs).
-function assertStarts(out, args = startCall().args) {
-  assert.equal(out?.permissionDecision, "ask", JSON.stringify(out));
-  assert.deepEqual(out.updatedInput.args, args);
-}
+// With a human the gate lets a stage start through to its prompt.
+const assertStarts = (out) => assert.equal(out?.permissionDecision, "ask", JSON.stringify(out));
 
 describe("Stop hook", () => {
   test("is registered for Stop, with the form the probe plugin used", () => {

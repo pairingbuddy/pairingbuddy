@@ -153,17 +153,6 @@ test("code-safety-net-a-quoted-command-runs-in-a-real-shell", async (t) => {
   assert.match(stderr, /no run here/, "the CLI ran, so the path reached it whole");
 });
 
-for (const [name, drop, reason] of [["task", { task: "" }, /task/], ["plugin-root", { pluginRoot: null }, /pluginRoot/]]) {
-  test(`code-safety-net-missing-${name}-returns-not-started-without-agent`, async () => {
-    const { calls, phases, result } = await runStage({ ...ARGS, ...drop }, async () => { throw new Error("agent called"); });
-
-    assert.equal(result.started, false);
-    assert.match(result.reason, reason);
-    assert.equal(calls.length, 0, "no agent is spawned");
-    assert.deepEqual(phases, [], "no phase starts");
-  });
-}
-
 test("code-safety-net-snapshot-runner-first", async () => {
   const { calls } = await runStage(ARGS, agentRelaying("new_feature", {}, ["CLAUDE.md"]));
 
