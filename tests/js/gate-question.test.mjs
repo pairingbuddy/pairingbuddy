@@ -320,7 +320,6 @@ const WHYS = [
   ["runners unit, e2e have no selector_template, so pb cannot run one test on its own", "Runners unit, e2e can't run one test on their own: add a selector_template to each in .pairingbuddy/test-config.json, and the run asks you to accept the change."],
   ["the scope lens found the scope may not serve the stated intent", "A reviewer doubts the tidy-up fits the goal."],
   ["the run stopped: the human answered stop at G:type", "The run stopped and needs you."],
-  ["retries are exhausted for code-tdd", "A step ran out of retries."],
   ["the config hash changed during the run", "A config file changed during the run."],
   ["the git-config hash changed during the run", "A config file changed during the run."],
   ["the return pb1-x.json carries an open ambiguity", "A step was unsure about something."],

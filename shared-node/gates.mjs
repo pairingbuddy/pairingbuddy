@@ -310,7 +310,6 @@ const PLAIN_WHYS = [
   [/no selector_template/, (reason) => selectorWhy(reason)],
   [/^the scope lens found/, "A reviewer doubts the tidy-up fits the goal."],
   [/^the run stopped/, "The run stopped and needs you."],
-  [/^retries are exhausted/, "A step ran out of retries."],
   [/config hash changed during the run$/, "A config file changed during the run."],
   [/open ambiguity/, "A step was unsure about something."],
   [/^a decide finding survived/, "A review found something only you can decide."],
