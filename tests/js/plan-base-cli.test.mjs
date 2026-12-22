@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "./pb-in-process.mjs";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { env, makeRepo, pb, pbWithEnv, pushFromSecondClone, writePlan } from "./cli-repo-fixture.mjs";
@@ -28,6 +28,15 @@ const planText = ({ base = "Base branch: feature/widgets", done = false, human =
   ...(human ? [`- [ ] **Task 1: [HUMAN] ${human.title}**`, "", `  ${human.body}`, ""] : []),
   `- [${done ? "x" : " "}] **Task 2: Add widget**`, "", "  Build the widget.", "", "  Type: config_change", "",
 ].join("\n");
+
+function pushToBranch(repo, branch, file, content) {
+  const clone = join(repo.dir, "..", `${repo.dir.split("/").pop()}-${branch.replace("/", "-")}`);
+  execFileSync("git", ["clone", "-q", "-b", branch, repo.remoteDir, clone], { env: env() });
+  writeFileSync(join(clone, file), content);
+  git(clone, "add", file);
+  git(clone, "-c", "user.name=Other", "-c", "user.email=o@example.com", "commit", "-q", "-m", `add ${file}`);
+  git(clone, "push", "-q", "origin", branch);
+}
 
 function repoWith(plan) {
   const repo = makeRepo({ openTask: false, remote: true });
@@ -63,15 +72,40 @@ test("pb human base create pushes the base from main, and the plan's unit opens 
   assert.equal(unit.planBase, "feature/widgets");
 });
 
-test("when main moves on, the plan goes on on the base as it is, asking the human nothing", () => {
+test("when main moves on, the plan waits for the human to approve pb merging main into the base, and goes on after", () => {
   const repo = repoWith(planText());
   assert.equal(pb(repo, "human", "base", "create", "--plan", PLAN_PATH).code, 0);
-  pushFromSecondClone(repo, "newer.txt");
+  const newMain = pushFromSecondClone(repo, "newer.txt");
+  const head = git(repo.dir, "rev-parse", "HEAD");
 
+  const waits = pb(repo, "plan", "next", PLAN_PATH);
+  const updated = pb(repo, "human", "base", "update", "--plan", PLAN_PATH);
   const next = pb(repo, "plan", "next", PLAN_PATH);
 
+  assert.notEqual(waits.code, 0);
+  assert.match(outputOf(waits), /pb merges main into feature\/widgets and pushes it to origin/);
+  assert.match(outputOf(waits), /human base update --plan/);
+  assert.equal(updated.code, 0, outputOf(updated));
+  const tip = remoteTip(repo, "feature/widgets");
+  assert.equal(git(repo.remoteDir, "merge-base", "--is-ancestor", newMain, tip), "", "main's new tip is in the base");
+  assert.equal(git(repo.dir, "rev-parse", "HEAD"), head, "the human's branch is not touched");
   assert.equal(next.code, 0, outputOf(next));
   assert.equal(JSON.parse(next.stdout).next.title, "Task 2: Add widget");
+});
+
+test("a merge of main into the base that conflicts pushes nothing and names the conflicting files", () => {
+  const repo = repoWith(planText());
+  assert.equal(pb(repo, "human", "base", "create", "--plan", PLAN_PATH).code, 0);
+  pushToBranch(repo, "feature/widgets", "clash.txt", "base\n");
+  pushFromSecondClone(repo, "clash.txt", "main\n");
+  const before = remoteTip(repo, "feature/widgets");
+
+  const updated = pb(repo, "human", "base", "update", "--plan", PLAN_PATH);
+
+  assert.notEqual(updated.code, 0);
+  assert.match(outputOf(updated), /conflicts in clash\.txt/);
+  assert.equal(remoteTip(repo, "feature/widgets"), before, "nothing was pushed");
+  assert.equal(git(repo.dir, "status", "--porcelain"), "", "the human's tree is not touched");
 });
 
 test("once the plan's code is done, pb human base land opens the base's pull request into main and records it", () => {

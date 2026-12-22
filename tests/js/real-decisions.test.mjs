@@ -28,7 +28,6 @@ import { typedRule } from "../../shared-node/typed-answer.mjs";
 import { stackFor } from "../../shared-node/stack.mjs";
 import { unitStatus } from "../../shared-node/unit-status.mjs";
 import { parsePlan } from "../../shared-node/plan.mjs";
-import { baseStep } from "../../shared-node/plan-base.mjs";
 import { watchGate } from "../../shared-node/watch.mjs";
 import { isLongVerb } from "../../shared-node/long-job.mjs";
 
@@ -107,7 +106,6 @@ const OWN_LIMITS = [
   ["PR state unknown: a human decides where to stack", "fix: pb reads gh again", () => unitStatus({ unit: { stackedOn: { unit: "A" }, baseSha: "b" }, baseTip: "c", dependencyState: undefined, headContains: () => false }).status === "current" && (() => { try { stackFor({ units: [{ unit: "A", pr: "u" }, { unit: "B", dependsOn: "A" }], unit: "B", prs: {}, stackDepth: 3 }); return false; } catch (e) { return /pb reads it again/.test(e.message) && !/a human decides/.test(e.message); } })()],
   ["tracked plan: every plan verb and publish refuse", "fix: copied once into the plan store", () => gone("cli/pb.mjs", "is tracked by git, and pb writes into it")],
   ["Depends on: a heuristic over the Adds line refuses every plan verb", "fix: the human's plan stands as written", () => parsePlan("# P\n\n## Tasks\n\n### T1: A\n\nAdds: x-mod\n\n- [ ] **Task 1: A**\n\n### T2: B\n\n- [ ] **Task 2: B**\n\n  Use x-mod.\n").problems.length === 0],
-  ["plan base update: the human types a line each time the trunk moves", "fix: units open on the base as it is; the trunk comes in at landing", () => baseStep({ codeLeft: 1, onRemote: true, behind: true, ahead: false, landed: false }) === null],
   ["pb-changed: an older pb under watch waits on the human", "fix: the watcher's headless resume is the restart", () => watchGate({ action: "x", pbChanged: true, nothingCanGoOn: true }) === "run"],
   ["gate error: a gate exception silently denies every call", "fix: kept as a pb crash, so the step runs again", () => src("hooks/gate.mjs").includes('verb: "gate"')],
   ["dirty tree: seven verbs refuse the human's own files", "fix: pb's own leftovers are put away, the human's never touched", () => gone("cli/pb.mjs", "assertCleanTree", "assertCleanBut", "so pb unit open would refuse")],
