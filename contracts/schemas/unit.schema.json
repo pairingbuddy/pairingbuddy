@@ -111,9 +111,8 @@
       "items": { "type": "object", "required": ["gate", "task", "note"], "properties": { "gate": { "type": "string" }, "task": { "type": "string" }, "note": { "type": "string", "minLength": 1, "maxLength": 200 } } }
     },
     "finalChecks": {
-      "description": "The final checks pb ran because the human asked (pb final-check run), oldest first, for the draft and G:publish: the number of the question that asked, the result (pass, fail, or not run when pb could not run it) and a note. A failed one is a G:publish question. May be absent (none).",
-      "type": "array",
-      "items": { "type": "object", "required": ["question", "description", "result", "note"], "properties": { "question": { "type": "integer", "minimum": 1 }, "description": { "type": "string" }, "command": { "type": "string" }, "result": { "enum": ["pass", "fail", "not run"] }, "note": { "type": "string" }, "at": { "type": "string" } } }
+      "description": "Written by an older pb only: final check results now live on the run's ledger (finalChecks). pb no longer reads it. May be absent (none).",
+      "type": "array"
     },
     "openedFromReview": { "description": "The code run open now was born of a review (pb run open); pb task end moves it onto the task's record. May be absent (no).", "type": "boolean" },
     "autoReworked": { "description": "The loss-of-work findings pb already sent to rework once on its own, by their one-line gist: the same finding again waits for the human. May be absent (none).", "type": "array", "items": { "type": "string" } }

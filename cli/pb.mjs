@@ -87,6 +87,7 @@ import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus,
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
 import { ConfigHashChanged, TestRunRefused, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
+import { ranQuestion, withFinalChecks } from "../shared-node/final-check-results.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
 import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
@@ -1807,7 +1808,7 @@ function finalCheck(args) {
   if (!id || id.startsWith("--") || !["--pass", "--fail"].includes(verdict) || at !== 2 || note === "") throw new UsageError(usage);
   const { path } = runLedgerPath("no run here, so there is no task to record a final check on");
   const check = { id, result: verdict.slice(2), note, at: new Date().toISOString() };
-  updateLedger(path, (ledger) => ({ ...ledger, finalChecks: [...(ledger.finalChecks ?? []), check] }));
+  updateLedger(path, (ledger) => withFinalChecks(ledger, [check]));
   return { ok: true, recorded: id, result: check.result };
 }
 
@@ -1815,22 +1816,24 @@ function finalCheck(args) {
 const FINAL_CHECK_LIMIT_MS = 30 * 60 * 1000;
 
 // pb final-check run: the checks the human asked pb to run before the pull request (an answer settled as run), each run
-// once in the repo and recorded in the unit's finalChecks for the draft and G:publish. A failed one is a G:publish question;
+// once in the repo and recorded on the publish run's ledger for the draft. A failed one is a G:publish question;
 // one pb cannot run (no command, or its command not found) is an open note there. Neither stops anything.
 function finalChecksRun() {
   const root = toplevel();
   const unit = readOpenUnit(root);
   if (unit === null) throw new Refusal("no unit is open, so there is no final check to run");
-  const ran = pendingChecks(unit).map(({ question, description, command }) => {
+  const { path } = runLedgerPath("no run here, so there is no final check to record");
+  const ran = pendingChecks(unit, (n) => ranQuestion(readLedger(path), n)).map(({ question, description, command }, i) => {
     const run = command ? spawnSync("sh", ["-c", command], { cwd: root, encoding: "utf8", timeout: FINAL_CHECK_LIMIT_MS }) : null;
     const said = run === null ? "pb has no command for it" : run.error?.code === "ETIMEDOUT" ? `it did not finish in ${FINAL_CHECK_LIMIT_MS / 60000} minutes` : `${`${run.stdout ?? ""}${run.stderr ?? ""}`.trim().split("\n").slice(-3).join(" ")} (exit ${run.status})`;
     const result = run === null || run.status === 127 || (run.error && run.error.code !== "ETIMEDOUT") ? "not run" : run.status === 0 ? "pass" : "fail";
-    return { question, description, ...(command ? { command } : {}), result, note: said.slice(0, 200), at: new Date().toISOString() };
+    return { id: `q${question}.${i + 1}`, question, description, ...(command ? { command } : {}), result, note: said.slice(0, 200), at: new Date().toISOString() };
   });
   const task = (q) => unit.questions[q - 1].task;
   const failed = ran.filter(({ result }) => result === "fail").map(({ question, description, note }) => ({ step: "final checks", task: task(question), ambiguity: `The final check you asked pb to run failed: ${description}: ${note}. Rework, or publish as it is?`, ...acting("Rework it in this unit", "Publish as it is", { does: "rework" }) }));
   const notes = ran.filter(({ result }) => result === "not run").map(({ question, description, note }) => ({ gate: PUBLISH_GATE, task: task(question), note: `${description}: pb could not run it (${note})`.slice(0, 200) }));
-  let next = { ...unit, finalChecks: [...(unit.finalChecks ?? []), ...ran], ...(notes.length > 0 ? { openNotes: [...(unit.openNotes ?? []), ...notes] } : {}) };
+  updateLedger(path, (ledger) => withFinalChecks(ledger, ran));
+  let next = { ...unit, ...(notes.length > 0 ? { openNotes: [...(unit.openNotes ?? []), ...notes] } : {}) };
   for (const doubt of failed) next = addQuestions(next, { gate: PUBLISH_GATE, task: doubt.task, doubts: [doubt] }, { joinRepeats: false });
   writeJsonAtomic(unitPathOf(root), next);
   return { ok: true, ran: ran.map(({ description, result, note }) => ({ description, result, note })) };

@@ -59,9 +59,7 @@ export function publishTask(unit, planTasks) {
     const body = bodies.get(title);
     return body ? `- ${title}\n${indented(body)}` : `- ${title}`;
   });
-  // The final checks pb ran because the human asked (pb final-check run): the draft says what ran and how it went.
-  const checks = (unit.finalChecks ?? []).map(({ description, result, note }) => `- ${description}: ${result} (${note})`);
-  return { description, context: ["Its tasks:", ...rows, ...(checks.length > 0 ? ["Final checks pb ran:", ...checks] : [])].join("\n") };
+  return { description, context: ["Its tasks:", ...rows].join("\n") };
 }
 
 // The stage and gate that judge only a task's text: intake classifies it and G:type answers the classification. A run that

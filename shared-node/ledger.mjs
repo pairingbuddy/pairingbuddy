@@ -127,7 +127,7 @@ function checkNullableObject(value, path, shape, errors, options) {
 }
 
 // One final check's result as the session recorded it with pb final-check: a live, paid or manual run it did itself.
-const isFinalCheck = (x) => isObject(x) && isString(x.id) && x.id !== "" && ["pass", "fail"].includes(x.result) && isString(x.note) && isString(x.at);
+const isFinalCheck = (x) => isObject(x) && isString(x.id) && x.id !== "" && ["pass", "fail", "not run"].includes(x.result) && isString(x.note) && isString(x.at);
 
 // A turn a session with no human ended while the next step was its own to take, after the Stop hook told it again.
 // A comment pb publish held back after an auto pass (cli/pb.mjs holdComment).
@@ -168,7 +168,7 @@ export function validateLedger(ledger) {
     humanCommits: [(x) => Array.isArray(x) && x.every(isString), "an array of strings"],
     stopsCleared: [isCounts, "an object of counts per stage"],
     stageBest: [isCounts, "an object of counts per stage"],
-    finalChecks: [(x) => Array.isArray(x) && x.every(isFinalCheck), "an array of { id, result pass|fail, note, at }"],
+    finalChecks: [(x) => Array.isArray(x) && x.every(isFinalCheck), "an array of { id, result pass|fail|not run, note, at }"],
     retries: [isObject, "an object"],
     spend: [() => true, ""],
     stop: [() => true, ""],

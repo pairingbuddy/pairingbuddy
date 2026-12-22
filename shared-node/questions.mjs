@@ -209,6 +209,7 @@ export function pendingRework(unit) {
 export const settleVerb = (question) => answerAct(question)?.does ?? null;
 
 // The checks the human asked pb to run before the pull request that have not run yet, each with its question's number.
-export const pendingChecks = (unit) => listed(unit).flatMap((q, i) => (q.settled === "run" && !(unit.finalChecks ?? []).some(({ question }) => question === i + 1) ? (q.act?.checks ?? []).map((check) => ({ ...check, question: i + 1 })) : []));
+// ran(n): whether pb already ran the checks of question n (final-check-results.mjs ranQuestion).
+export const pendingChecks = (unit, ran) => listed(unit).flatMap((q, i) => (q.settled === "run" && !ran(i + 1) ? (q.act?.checks ?? []).map((check) => ({ ...check, question: i + 1 })) : []));
 
 export class QuestionRefused extends Error {}

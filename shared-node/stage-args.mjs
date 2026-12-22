@@ -5,6 +5,10 @@
 import { handedFailing } from "./existing-tests.mjs";
 import { withoutFailing } from "./handoffs.mjs";
 import { homesOf } from "./plan-store.mjs";
+import { finalCheckText } from "./final-check-results.mjs";
+
+// The stage that writes the pull request: it is told the final checks that ran (pb final-check run runs them before it).
+const DRAFT_STAGE = "pr-draft";
 
 // The stages that read the run's task type and failing tests before their first agent: the scenarios stage asks a bug fix
 // for its family at once, and covers each failing test.
@@ -18,7 +22,7 @@ export function stageArgs(ledger, root, pluginRoot) {
   return {
     attempt,
     pluginRoot,
-    task: { description: withoutFailing(ledger.task) },
+    task: { description: [withoutFailing(ledger.task), stage === DRAFT_STAGE ? finalCheckText(ledger) : ""].filter(Boolean).join("\n\n") },
     ...(Object.keys(homes).length === 0 ? {} : { homes }),
     ...(typed && typeof ledger.taskType === "string" && ledger.taskType !== "" ? { taskType: ledger.taskType } : {}),
     ...(failing.length === 0 ? {} : { failing }),

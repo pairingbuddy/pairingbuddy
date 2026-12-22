@@ -17,6 +17,9 @@ import { fullRunStanding, suiteAtHead } from "../../shared-node/full-suite.mjs";
 import { readLedger } from "../../shared-node/ledger.mjs";
 import { taskDone } from "../../shared-node/plan.mjs";
 import { scenariosKeyOf } from "../../shared-node/standing-scenarios.mjs";
+import { failedFinalChecks, finalCheckResults, ranQuestion, withFinalChecks } from "../../shared-node/final-check-results.mjs";
+import { pendingChecks } from "../../shared-node/questions.mjs";
+import { stageArgs } from "../../shared-node/stage-args.mjs";
 import { judgedShrink, suiteReach } from "../../shared-node/suite-shrink.mjs";
 import { selectedPlans, taskTestRows } from "../../shared-node/test-run.mjs";
 import { ROOT, runGate } from "./gate-harness.mjs";
@@ -303,6 +306,27 @@ test("finished tests: a list that drops a finished test's row has it put back fr
 
   assert.deepEqual(rows.map(({ test_id, test_function }) => ({ test_id, test_function })), [{ test_id: "t2", test_function: "t2" }, { test_id: "t1", test_function: "t1" }], "the finished t1 is back; a cut one and an unfinished one are not");
   assert.deepEqual(readersOf(/assertRowsKept/), []);
+});
+
+// ---------- final check results ----------
+
+test("final check results: one store, the run's ledger, read and written through final-check-results.mjs alone", () => {
+  assert.deepEqual(readersOf(/\b(?:ledger|unit|current|next|record|run)\??\.finalChecks\b|\(\{ finalChecks \}\) =>/), ["shared-node/final-check-results.mjs"]);
+});
+
+// pb final-check and pb final-check run kept their results apart: the draft and the pending checks read one, G:task-end
+// and the report the other.
+test("final check results: a check pb ran for the human is one result beside the session's, never run again, and the draft is told of it", () => {
+  const unit = { questions: [{ gate: "G:scenarios", task: "Task A", ambiguity: "Run them?", settled: "run", act: { does: "run", checks: [{ description: "Smoke passes", command: "true" }] } }] };
+  const ledger = { stage: { name: "pr-draft", status: "active", attempt: 1 }, stages: [], task: "Publish the pull request", finalChecks: [] };
+  assert.equal(pendingChecks(unit, (n) => ranQuestion(ledger, n)).length, 1);
+
+  const ran = withFinalChecks(ledger, [{ id: "q1.1", question: 1, description: "Smoke passes", result: "pass", note: "ok (exit 0)", at: "2026-12-22T10:00:00.000Z" }, { id: "live-smoke", result: "fail", note: "S4 timed out", at: "2026-12-22T10:01:00.000Z" }]);
+
+  assert.deepEqual(pendingChecks(unit, (n) => ranQuestion(ran, n)), [], "a check pb ran once is not asked again");
+  assert.deepEqual(finalCheckResults(ran).map(({ id }) => id), ["q1.1", "live-smoke"]);
+  assert.deepEqual(failedFinalChecks(ran).map(({ id }) => id), ["live-smoke"]);
+  assert.match(stageArgs(ran, ROOT, ROOT).task.description, /Final checks run:\n- Smoke passes: pass \(ok \(exit 0\)\)\n- live-smoke: fail \(S4 timed out\)/);
 });
 
 // ---------- the suite's count ----------
