@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
+import { graphFor, loadStages } from "../../shared-node/stages.mjs";
+import { assertAllowed, runGate } from "./gate-harness.mjs";
 import { keyInPrompt, runScript } from "./harness.mjs";
 import { execFileSync, spawnSync } from "./pb-in-process.mjs";
+import { stageCall } from "./workflow-fixture.mjs";
 
 const PLUGIN_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const PB_USAGE_EXIT = 2;
@@ -46,6 +50,37 @@ test("design stage commands for a valid return are all commands pb accepts", asy
   assert.deepEqual(refusedAsUsage, [], "pb refuses none of the stages' commands as a usage error");
 });
 
-test("the run designing-ux opens lets design-domain design-build and design-gallery start under the gate", () => {
-  assert.fail("not implemented yet: the opened run is a pb run kind and the gate allows the three design stages");
+test("the run designing-ux opens lets design-domain design-build and design-gallery start under the gate", async (t) => {
+  const skill = readFileSync(join(PLUGIN_ROOT, "skills", "designing-ux", "SKILL.md"), "utf8");
+  const kind = /\brun open --kind ([a-z][a-z-]*)/.exec(skill)?.[1];
+  assert.ok(kind, "SKILL.md tells the session to open a run with pb run open --kind <kind>");
+  const repo = mkdtempSync(join(tmpdir(), "pb-design-run-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
+  git("init", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "start");
+  git("checkout", "-q", "-b", "design/booking");
+  const task = { description: "design a booking app" };
+  mkdirSync(join(repo, ".pairingbuddy"));
+  writeFileSync(join(repo, ".pairingbuddy", "task.json"), JSON.stringify(task));
+  const stages = ["design-domain", "design-build", "design-gallery"];
+  const ledgerPath = join(repo, ".pairingbuddy", "run", "task", "ledger.json");
+
+  const opened = spawnSync(process.execPath, [join(PLUGIN_ROOT, "cli", "pb.mjs"), "run", "open", "--kind", kind], { cwd: repo, encoding: "utf8" });
+
+  assert.equal(opened.status, 0, `pb opens a ${kind} run: ${opened.stdout}${opened.stderr}`);
+  assert.deepEqual(graphFor(loadStages(PLUGIN_ROOT), readLedger(ledgerPath).taskType).stages, stages, "the run's stages are the design stages in order");
+  for (const stage of stages) {
+    const gate = await runGate(stageCall(repo, stage, { pluginRoot: PLUGIN_ROOT, attempt: 1, task }));
+
+    assertAllowed(gate);
+    const ledger = readLedger(ledgerPath);
+    assert.deepEqual([ledger.stage.name, ledger.stage.status], [stage, "active"], `the gate marks ${stage} as started`);
+    // Stands in for the stage's own run and its pb stage finish.
+    writeLedger(ledgerPath, {
+      ...ledger,
+      stage: { ...ledger.stage, status: "done", runId: `wf_${stage}` },
+      stages: [...ledger.stages.filter(({ name }) => name !== stage), { name: stage, status: "done" }],
+    });
+  }
 });
