@@ -159,7 +159,7 @@ export const USAGE = {
   "human task": "pb human task done <task number or title> [--plan <plan.md>] | pb human task skip <task number or title> ['<reason>'] [--plan <plan.md>]",
   "human allow-folder": "pb human allow-folder add <folder> | remove <folder> | list",
   "human take-base": "pb human take-base",
-  "human base": "pb human base create|land [--plan <plan.md>]",
+  "human base": "pb human base create|update|land [--plan <plan.md>]",
   test: "pb test [--full | --baseline]",
   checkpoint: `pb checkpoint --step ${checkpointVerbSteps().join("|")} --from <key>`,
   "plan next": "pb plan next [<plan id> | <plan.md>] [--dry-run]",
@@ -212,7 +212,7 @@ export const EFFECTS = {
   "human abandon": "Leaves the unit: everything under .pairingbuddy/run/ goes (the unit's record and its open run). Commits, the branch and the working tree are not touched.",
   "human cut-test": "Takes the named tests off the code run's list, evidence and all; each cut keeps its reason and evidence and becomes a final check a person still runs, listed in the report.",
   "human take-base": "Merges the open unit's moved base in now; a merge rewrites no recorded commit. Conflicts stay marked and recorded for the Mend. Refused while a stage runs or on a dirty tree.",
-  "human base": "Your approval for the plan's base branch (its Base branch: line): create pushes it from the trunk; land opens its pull request into the trunk and writes the plan's Base PR: line. Never a force push; your tree and branch are not touched.",
+  "human base": "Your approval for the plan's base branch (its Base branch: line): create pushes it from the trunk; update merges the trunk into it in a temporary worktree and pushes the merge, refused with nothing pushed on a conflict; land opens its pull request into the trunk and writes the plan's Base PR: line. Never a force push; your tree and branch are not touched.",
   "human adopt": "Makes this session the open run's owner; nothing else changes. --force takes it from an owner seen recently.",
   "human pause": "The running stage finishes, then no new stage starts until pb human resume. Nothing is cleared or undone: the run stays as it is.",
 };
@@ -6185,7 +6185,7 @@ function planBaseState(root, planPath) {
   const trunkRef = `refs/remotes/${remote}/${trunk}`;
   const count = (range) => Number(tryGit(root, ["rev-list", "--count", range]) ?? 0);
   const codeLeft = units.flatMap((u) => u.tasks).filter((t) => !t.human && !t.checked && !t.skipped).length;
-  const facts = { codeLeft, onRemote: tip !== null, ahead: tip !== null && count(`${trunkRef}..${tip}`) > 0, landed: base.pr !== null };
+  const facts = { codeLeft, onRemote: tip !== null, behind: tip !== null && count(`${tip}..${trunkRef}`) > 0, ahead:tip !== null && count(`${trunkRef}..${tip}`) > 0, landed: base.pr !== null };
   return { branch: base.branch, trunk, remote, trunkRef, tip, step: baseStep(facts) };
 }
 
@@ -6193,16 +6193,16 @@ function planBaseState(root, planPath) {
 function assertPlanBase(root, planPath) {
   const state = planBaseState(root, planPath);
   if (state?.step == null) return;
-  const why = { create: `The plan builds on ${state.branch}, which ${state.remote} does not have yet`, land: "Every code task of the plan is done" }[state.step];
+  const why = { create: `The plan builds on ${state.branch}, which ${state.remote} does not have yet`, update: `${state.trunk} has commits ${state.branch} lacks`, land: "Every code task of the plan is done" }[state.step];
   throw new Refusal(`${why}: ${baseStepWords(state.step, state)} once the human approves. Nothing was pushed. The human types:\n${humanCommand(root, `base ${state.step} --plan ${shellWord(planPath)}`)}`);
 }
 
-// pb human base create|land [--plan <plan.md>]: the human approves the step the plan's base needs now, and pb does the git
-// work. The human's tree and branch are never touched, and nothing is force-pushed.
+// pb human base create|update|land [--plan <plan.md>]: the human approves the step the plan's base needs now, and pb does
+// the git work. The human's tree and branch are never touched, and nothing is force-pushed.
 function humanBase(args) {
   const [step, ...rest] = args;
   const named = rest.length === 0 ? null : rest[0] === "--plan" && rest.length === 2 && !rest[1].startsWith("-") ? rest[1] : undefined;
-  if (!["create", "land"].includes(step) || named === undefined) throw usageError("human base");
+  if (!["create", "update", "land"].includes(step) || named === undefined) throw usageError("human base");
   const root = toplevel();
   const plan = chosenPlan(named, `human base ${step} --plan`);
   const state = planBaseState(root, plan);
@@ -6211,8 +6211,35 @@ function humanBase(args) {
   const problem = branchProblemOf(root, state.branch);
   if (problem !== null) throw new Refusal(`${problem}. Nothing was touched`);
   if (step === "create") runGit(root, ["push", "-q", state.remote, `${state.trunkRef}:refs/heads/${state.branch}`], { context: "nothing was pushed" });
+  if (step === "update") pushTrunkMerge(root, state);
   const pr = step === "land" ? openLandingPr(root, state, plan) : undefined;
   return { ok: true, step, branch: state.branch, ...(pr && { pr }), next: `Done: ${baseStepWords(step, state)}. Run ${pbCommand("status --action")} to go on.` };
+}
+
+// Merges the trunk into the base in a worktree of its own and pushes the merge, a fast-forward. A conflict pushes nothing.
+function pushTrunkMerge(root, { branch, remote, trunk, trunkRef, tip }) {
+  ensureRunRoot(root);
+  const dir = join(root, ".pairingbuddy", "run", `base-merge.${process.pid}`);
+  try {
+    runGit(root, ["worktree", "add", "-q", "--detach", dir, tip], { context: "nothing was pushed" });
+    if (tryGit(dir, ["merge", "-q", "--no-edit", "-m", `Merge ${trunk} into ${branch}`, trunkRef]) === null) {
+      const files = (tryGit(dir, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n").filter(Boolean);
+      throw new Refusal(`merging ${trunk} into ${branch} conflicts in ${files.join(", ") || "some files"}, so nothing was pushed. Merge ${trunk} into ${branch} by hand, resolving those files, and push it; the plan then goes on`);
+    }
+    rebuildBaseMerge(root, dir);
+    runGit(dir, ["push", "-q", remote, `HEAD:refs/heads/${branch}`], { context: "nothing was pushed" });
+  } finally {
+    tryGit(root, ["worktree", "remove", "--force", dir]);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// The plan base's own take-in rebuilds what git merged as text, as a unit's does (rebuildAfterTakeIn): the generated files
+// in one commit of their own on the merge. A generator that fails pushes nothing.
+function rebuildBaseMerge(root, dir) {
+  const { staged, failed } = rebuildGenerated(dir, declaredGenerators(root));
+  if (failed.length > 0) throw new Refusal(`the generated files could not be rebuilt after merging the trunk in (${failed.map(failedLine).join("; ")}), so nothing was pushed`);
+  if (staged.length > 0) runGit(dir, ["commit", "-q", "-m", REBUILD_SUBJECT, "--", ...staged], { context: "nothing was pushed" });
 }
 
 // Opens the base's pull request into the trunk and writes the plan's Base PR: line under its Base branch: line.
