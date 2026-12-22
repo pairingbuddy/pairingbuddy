@@ -15,15 +15,17 @@ export const KEEP_LOCAL_CHOICE = "Keep it local";
 export const GO_ON_CHOICE = "Go on";
 
 // The word pb human parked takes for a choice shown here; typed words for a unit waiting to publish are a rework.
-export const CHOICE_WORDS = { [PUBLISH_CHOICE]: "publish", [KEEP_LOCAL_CHOICE]: "keep-local", [GO_ON_CHOICE]: "go-on" };
+// A human task's one choice, once the person did it: pb records it done, which ticks its box.
+export const DID_IT_CHOICE = "I did it";
+export const CHOICE_WORDS = { [PUBLISH_CHOICE]: "publish", [KEEP_LOCAL_CHOICE]: "keep-local", [GO_ON_CHOICE]: "go-on", [DID_IT_CHOICE]: "done" };
 
 const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
 
-// The human task's answer is theirs to do, then its pb human task done line, which ticks its box (parked.mjs).
-export const TASK_DONE_ANSWER = "pb human task done";
+// The human task's answer, once they did it: pb records its first pending task done, which ticks its box (cli/pb.mjs).
+export const TASK_DONE_ANSWER = "done";
 
 // How the ask names each answer: a choice's label, or the words the ask says it in.
-export const ANSWER_NAMES = { publish: PUBLISH_CHOICE, "keep-local": KEEP_LOCAL_CHOICE, "go-on": GO_ON_CHOICE, rework: "type what should change" };
+export const ANSWER_NAMES = { publish: PUBLISH_CHOICE, "keep-local": KEEP_LOCAL_CHOICE, "go-on": GO_ON_CHOICE, done: DID_IT_CHOICE, rework: "type what should change" };
 
 // The word pb human parked takes for a question's choice: its label in lower case, one word ("Go on" is go-on).
 export const answerWord = (label) => String(label).trim().toLowerCase().replace(/\s+/g, "-");
@@ -125,7 +127,7 @@ function waitOf(entry, ledger, context) {
   }
   if (entry?.kind === "human-task") {
     const why = typeof entry.why === "string" ? entry.why : "its next task is a human task";
-    return { ...base, what: why, ask: `"${base.unit}" waits for you: ${why}. Do it, then type its ${TASK_DONE_ANSWER} line; pb takes the unit up again at the next task boundary.`, options: [] };
+    return { ...base, what: why, ask: `"${base.unit}" waits for you: ${why}. Do it, then pick ${DID_IT_CHOICE}; pb takes the unit up again at the next task boundary.`, options: [DID_IT_CHOICE] };
   }
   return null;
 }

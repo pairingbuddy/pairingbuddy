@@ -305,12 +305,11 @@ describe("Stop hook", () => {
     assertBlocks(stop(makeRun(allDone()).dir), /node \S*cli\/pb\.mjs gate eval/);
   });
 
-  test("a gate waiting on the human names the command only they run", () => {
+  test("a gate waiting on the human names the choice only they pick", () => {
     const { dir } = makeRun(allDone({ needsHuman: { gate: TASK_END, reason: "permission mode is default", seq: 1, question: gateQuestion(TASK_END) } }));
     const stdout = stop(dir);
-    assertBlocks(stdout, /G:task-end/);
     assertBlocks(stdout, /permission mode is default/);
-    assertBlocks(stdout, /human approve G:task-end/);
+    assertBlocks(stdout, /"Approve" in \/pb-questions/);
   });
 
   test("a gate waiting on the human is asked with the question box first, the exact question in hand", () => {
@@ -319,17 +318,17 @@ describe("Stop hook", () => {
     const reason = stopReason(stop(dir));
 
     assert.ok(reason.includes(`AskUserQuestion, passing exactly this question: ${JSON.stringify({ questions: [gateQuestion(TASK_END)] })}`), reason);
-    assert.ok(reason.indexOf("AskUserQuestion") < reason.indexOf("human approve G:task-end"), "the ! command is the fallback, named after the question box");
+    assert.ok(reason.indexOf("AskUserQuestion") < reason.indexOf('"Approve" in /pb-questions'), "/pb-questions is the fallback, named after the question box");
   });
 
-  test("a gate waiting on the human is named in plain words, and only the ! command carries the gate id", () => {
+  test("a gate waiting on the human is named in plain words, and only the question carries the gate id", () => {
     const { dir } = makeRun(allDone({ needsHuman: { gate: TASK_END, reason: "permission mode is default", seq: 1, question: gateQuestion(TASK_END) } }));
 
     const reason = stopReason(stop(dir));
 
     assert.ok(reason.includes("waiting for your sign-off at the end"), reason);
     assert.ok(reason.includes("still needs your sign-off at the end"), reason);
-    const outsideCommand = reason.replace(/!cd \S+ && node \S+ human approve G:task-end/, "").replace(/AskUserQuestion, passing exactly this question: \{.*?\}\]\}/, "");
+    const outsideCommand = reason.replace(/AskUserQuestion, passing exactly this question: \{.*?\}\]\}/, "");
     assert.doesNotMatch(outsideCommand, /G:task-end/, outsideCommand);
   });
 
@@ -369,7 +368,7 @@ describe("Stop hook", () => {
     assertBlocks(stop(makeRun(allDone({ gates: { [TASK_END]: { source: "auto" } } })).dir), /node \S*cli\/pb\.mjs task end/);
   });
 
-  test("a pending config proposal holds nothing up: the run goes on, and the human is shown the lines", () => {
+  test("a pending config proposal holds nothing up: the run goes on, and the human is sent to /pb-questions with its summary", () => {
     const { dir } = makeRun(allDone({ gates: { [TASK_END]: { source: "auto" } } }));
     const line = "!.pairingbuddy/bin/pb human config apply 1";
     writeFileSync(join(dir, ".pairingbuddy", "run", "plan-questions.json"), JSON.stringify({ questions: [{ kind: "proposal", n: 1, file: "test-config.json", key: "config_globs", old: [], new: ["ops/**"], reason: "r", status: "pending", lines: { apply: line, refuse: "!.pairingbuddy/bin/pb human config refuse 1" } }] }));
@@ -377,7 +376,8 @@ describe("Stop hook", () => {
     const told = stopReason(stop(dir));
 
     assert.match(told, /node \S*cli\/pb\.mjs task end/);
-    assert.ok(told.includes(line), told);
+    assert.ok(told.includes("test-config.json › config_globs") && told.includes("in /pb-questions"), told);
+    assert.ok(!told.includes(line), told);
     assert.doesNotMatch(told, /go no further/);
   });
 
@@ -406,7 +406,7 @@ describe("Stop hook", () => {
   test("a ledger edited by hand is reported, not hidden", () => {
     const { dir, ledgerPath } = makeRun();
     writeFileSync(ledgerPath, readFileSync(ledgerPath, "utf8").replace('"task": "T38"', '"task": "edited"'));
-    assertBlocks(stop(dir), /human accept/);
+    assertBlocks(stop(dir), /type \/pb-questions accept/);
   });
 
   test("a ledger that is not JSON is reported once, and does not throw", () => {
@@ -766,7 +766,7 @@ describe("session-start-adoption-line", () => {
     assert.equal(lines.length, 1, context);
     assert.ok(lines[0].includes(run.owner.lastSeen), lines[0]);
     assert.match(lines[0], /must not drive/, lines[0]);
-    assert.match(lines[0], /human adopt/, lines[0]);
+    assert.match(lines[0], /\/pb-questions adopt/, lines[0]);
   });
 
   test("owner-and-unowned-run-get-no-adoption-line", () => {
@@ -777,10 +777,10 @@ describe("session-start-adoption-line", () => {
     const ownerContext = sessionStart(owned, "resume", owner);
     const unownedContext = sessionStart(unowned, "resume");
 
-    assert.doesNotMatch(ownerContext, /human adopt/, ownerContext);
+    assert.doesNotMatch(ownerContext, /adopt/, ownerContext);
     assert.ok(!ownerContext.includes(owner), ownerContext);
     assert.doesNotMatch(ownerContext, /must not drive/, ownerContext);
-    assert.doesNotMatch(unownedContext, /human adopt/, unownedContext);
+    assert.doesNotMatch(unownedContext, /adopt/, unownedContext);
     assert.doesNotMatch(unownedContext, /must not drive/, unownedContext);
   });
 
@@ -788,14 +788,14 @@ describe("session-start-adoption-line", () => {
     const lastSeen = new Date(Date.now() - 2 * 60_000).toISOString();
     const report = runReport({ root: "/some/root", owner: "session-A", lastSeen, status: null, action: "Do the thing." }, "session-B");
 
-    assert.match(report, /If that session is closed, the human types !.* human adopt --force\b/, report);
+    assert.match(report, /If that session is closed, the human picks .*\/pb-questions adopt --force\b/, report);
   });
 
   test("an owner not seen for ten minutes gets the plain line, which adopt takes without --force", () => {
     const lastSeen = new Date(Date.now() - 11 * 60_000).toISOString();
     const report = runReport({ root: "/some/root", owner: "session-A", lastSeen, status: null, action: "Do the thing." }, "session-B");
 
-    assert.match(report, /human adopt\./, report);
+    assert.match(report, /\/pb-questions adopt\)\./, report);
     assert.doesNotMatch(report, /--force/, report);
   });
 

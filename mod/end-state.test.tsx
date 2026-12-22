@@ -218,7 +218,7 @@ test('between runs, a person-only task left in the unit is next, not the pull re
   serve(rig, { [UNIT]: planUnit, [PLAN]: planText(' ') })
   await rig.clock.advance(POLL_MS * 2)
 
-  expect(rowOf(await paneLines($), 'STATUS')).toBe('STATUS   ○ between runs · next: you do Task 2, then pb human task done')
+  expect(rowOf(await paneLines($), 'STATUS')).toBe('STATUS   ○ between runs · next: you do Task 2, then /pb-questions done 2')
 })
 
 test('once every step is done, a person-only task left in the unit is next, not the pull request', HEAVY, async ($, on) => {
@@ -229,7 +229,7 @@ test('once every step is done, a person-only task left in the unit is next, not 
   await lensReturn($, 'corpus-misalignment', [])
   await rig.clock.advance(POLL_MS * 2)
 
-  expect(rowOf(await paneLines($), 'STATUS')).toBe('STATUS   ● working · next: you do Task 2, then pb human task done')
+  expect(rowOf(await paneLines($), 'STATUS')).toBe('STATUS   ● working · next: you do Task 2, then /pb-questions done 2')
 })
 
 test('a plan the unit record names outside the repo is never read', HEAVY, async ($, on) => {

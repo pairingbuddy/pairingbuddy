@@ -8,7 +8,7 @@
 //   tap recorded nothing:{ok, result:"needs-human-command", gate, reason, humanCommand}
 //   question:            {question:"<subject and facts lines>\n<plain why>\n<plain ask>", header:"<plain, at most 12 characters>", options:[{label,...}] approve|redo|stop, multiSelect:false},
 //                        stored as needsHuman.question: the hooks record an answer only to that exact question
-//   humanCommand:        !cd <run root> && node <absolute path>/pb.mjs human approve <gate>
+//   humanCommand:        "Approve" in /pb-questions, the choice that runs pb human approve <gate>
 //   answered redo:       the gate record and the stage's done state go, so no gate is due and the stage re-runs at attempt+1
 //   answered stop:       {ok, result:"needs-human", gate, reason, question, humanCommand}: the go-on question (needsHuman.wait go-on), with ledger.stop kept until the human answers Go on
 // All three exit 0. No gate due, or a broken ledger, exits 1. Any argument exits 2.
@@ -234,7 +234,7 @@ describe("a human's stop sets ledger.stop", () => {
     assert.equal(output.result, "needs-human");
     assert.equal(output.gate, G_FIRST);
     assert.deepEqual(output.question.options.map(({ label }) => label), ["Go on", "Stay stopped"]);
-    assert.match(output.humanCommand, new RegExp(`human approve ${G_FIRST}$`));
+    assert.equal(output.humanCommand, '"Approve" in /pb-questions');
     const ledger = repo.ledger();
     assert.deepEqual(ledger.needsHuman.question, output.question, "the hooks take only this question");
     assert.equal(ledger.gates[G_FIRST].answer, "stop", "asking changes no answer");
@@ -305,14 +305,14 @@ describe("a human's stop sets ledger.stop", () => {
     const reason = decisionOf(result).permissionDecisionReason;
     assert.match(reason, /stop/);
     assert.match(reason, /gate eval/);
-    assert.match(reason, new RegExp(`human approve ${G_FIRST}`));
+    assert.match(reason, /"Approve" in \/pb-questions/);
     assert.doesNotMatch(withoutPaths(reason), /abandon/i);
   });
 
   test("restarting the stopped stage gets the same deny, not 'next stage'", () => {
     const repo = stopped();
 
-    assertDenied(runGate(repo, stageCall(repo, FIRST)), new RegExp(`human approve ${G_FIRST}`));
+    assertDenied(runGate(repo, stageCall(repo, FIRST)), /"Approve" in \/pb-questions/);
   });
 
   test("on the last gate the deny names the way on, not 'all stages are done'", () => {
@@ -321,7 +321,7 @@ describe("a human's stop sets ledger.stop", () => {
 
     const result = runGate(repo, stageCall(repo, CONFIG));
 
-    assertDenied(result, new RegExp(`human approve ${TASK_END}`));
+    assertDenied(result, /"Approve" in \/pb-questions/);
     assert.doesNotMatch(decisionOf(result).permissionDecisionReason, /are done/);
   });
 
@@ -329,14 +329,14 @@ describe("a human's stop sets ledger.stop", () => {
     const repo = stopped();
     const call = { ...mainBash(repo, "ls", "default"), tool_name: "Agent", tool_input: { subagent_type: "pairingbuddy:apply-config-change", description: "x", prompt: "x" } };
 
-    assertDenied(runGate(repo, call), new RegExp(`human approve ${G_FIRST}`));
+    assertDenied(runGate(repo, call), /"Approve" in \/pb-questions/);
   });
 
   test("an inline script's deny names the human's way on", () => {
     const repo = stopped();
     const call = { ...stageCall(repo, FIRST), tool_input: { script: "pairingbuddy:x" } };
 
-    assertDenied(runGate(repo, call), new RegExp(`human approve ${G_FIRST}`));
+    assertDenied(runGate(repo, call), /"Approve" in \/pb-questions/);
   });
 
   test("the human's approve clears the stop and opens the next stage", () => {
@@ -416,13 +416,13 @@ describe("pb gate eval needs the policy recorded first", () => {
 
 // ---------- a sha mismatch points at the way out ----------
 
-describe("a sha mismatch names pb human accept", () => {
+describe("a sha mismatch names Accept in /pb-questions", () => {
   const edited = (ledger) => {
     const repo = makeRepo({ ledger });
     writeFileSync(repo.ledgerPath, readFileSync(repo.ledgerPath, "utf8").replace('"task": "Task 26"', '"task": "Edited"'));
     return repo;
   };
-  const acceptPattern = (repo) => new RegExp(`!cd ${repo.dir} && node \\S*pb\\.mjs human accept`);
+  const acceptPattern = () => /"Accept" in \/pb-questions/;
 
   test("gate eval refuses cleanly with the command", () => {
     const repo = edited();
@@ -436,13 +436,15 @@ describe("a sha mismatch names pb human accept", () => {
     assert.doesNotMatch(result.stderr, /unexpected failure/);
   });
 
-  test("the command it prints works, and eval runs again", () => {
+  test("the wait it keeps offers the accept, which works, and eval runs again", () => {
     const repo = edited();
-    const [command] = /!cd .*$/m.exec(runPb(repo).stderr);
+    runPb(repo);
+    const { actions } = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "human-wait.json"), "utf8"));
 
-    const accepted = spawnSync("sh", ["-c", command.slice(1)], { cwd: makeDir("gate-eval-outside-"), env: baseEnv(repo.plugin), encoding: "utf8" });
+    const accepted = runPb(repo, ["human", ...actions[0].argv]);
 
-    assert.equal(accepted.status, 0, accepted.stderr);
+    assert.deepEqual(actions, [{ label: "Accept", argv: ["accept"] }]);
+    assert.equal(accepted.code, 0, accepted.stderr);
     assert.equal(runPb(repo).code, 0);
   });
 

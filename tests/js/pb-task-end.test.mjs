@@ -497,7 +497,7 @@ describe("gates and stages come first", IN_PARALLEL, () => {
     const repo = makeRepo();
     writeFileSync(repo.ledgerPath, readFileSync(repo.ledgerPath, "utf8").replace('"task": "Task 31"', '"task": "Edited"'));
 
-    assertRefused(taskEnd(repo), /human accept/);
+    assertRefused(taskEnd(repo), /"Accept" in \/pb-questions/);
     assertRunKept(repo);
   });
 
@@ -644,7 +644,7 @@ describe("the plan checkbox", IN_PARALLEL, () => {
 
     assertRefused(result, /Task 4: \[HUMAN\] Sign it/);
     assert.match(result.stderr, /human task/);
-    assert.match(result.stderr, /only a person does it, then types .* human task done 4 --plan/);
+    assert.match(result.stderr, /only a person does it, then picks "I did task 4" in \/pb-questions/);
     assert.equal(planOf(repo), humanPlan);
     assertRunKept(repo);
     assert.equal(readFileSync(unitPath, "utf8"), unitText);

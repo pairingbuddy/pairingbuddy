@@ -109,15 +109,20 @@ test('/pb-questions takes typed words for a parked unit at G:type as a redo with
   expect(result?.text).toMatch(/1 parked unit answered/)
 })
 
-test('/pb-questions with only a parked unit waiting on a [HUMAN] task names it, with no unit open', HEAVY, async ($, on) => {
+// A parked unit's [HUMAN] task is the person's to do; once they did it, "I did it" records it (pb human parked <id> done).
+test('/pb-questions asks a parked unit waiting on a [HUMAN] task with "I did it", which records it done', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   serve(rig, { [`${PARKED}/parked.json`]: { id: '001-export', unit: 'Import', kind: 'human-task', branch: null, why: 'its first task, "[HUMAN] Pick the format", is a human task' } })
-  recordRuns(on)
+  const runs = recordRuns(on)
+  const seen = playDialogs(rig, ['I did it'])
   await start($)
 
   const result: any = await $.command.run({ command: 'pb-questions', args: '' })
 
-  expect(result?.text).toMatch(/1 parked unit waits for you: Import \(its first task, "\[HUMAN\] Pick the format", is a human task\)/)
+  expect(seen[0]?.question).toMatch(/"Import" waits for you: its first task, "\[HUMAN\] Pick the format", is a human task/)
+  expect(seen[0]?.options.slice(0, 1)).toEqual(['I did it'])
+  expect(runs.filter(argv => argv[0] === 'node').map(argv => argv.slice(2))).toEqual([['human', 'parked', '001-export', 'done']])
+  expect(result?.text).toMatch(/1 parked unit answered/)
 })
 
 // Live, 2026-12-16: "the same tests still fail" named no test, and offered Go on, which replays the same failure on the same

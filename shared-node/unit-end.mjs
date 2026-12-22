@@ -525,7 +525,7 @@ export function unitEndRoute(root, ledger) {
     return `The human answered ${answered.length === 1 ? "a question" : `${answered.length} questions`} set aside for them, and pb never publishes past an answer: ${how}. Then run ${pbCommand("status --action")} again.`;
   }
   const step = unitPlanStep(root, unit);
-  if (step?.stop?.reason === "human") return `The unit's next task, "${step.stop.title}", is a human task: only a person does it, so the unit is not ready to publish. Tell the human in plain words to do it, then type ${taskDoneCommand(root, unit.plan, step.stop.title)}, and end the turn; once they have, run ${pbCommand("status --action")} again.`;
+  if (step?.stop?.reason === "human") return `The unit's next task, "${step.stop.title}", is a human task: only a person does it, so the unit is not ready to publish. Tell the human in plain words to do it, then pick ${taskDoneCommand(root, unit.plan, step.stop.title)}, and end the turn; once they have, run ${pbCommand("status --action")} again.`;
   if (step?.next != null && planNext !== null) return `The unit's plan has a task left, "${step.next.title}", so the unit is not ready to publish. Run ${planNext}: it ends this publish run (a new one drafts the pull request once the unit is done) and names the task, then open its run as it says.`;
   const { head, headTree } = headOf(root);
   const failed = failedSuiteNeedingTask(unit, ledger.tests?.full, head, headTree);

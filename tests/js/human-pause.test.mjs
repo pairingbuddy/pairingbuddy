@@ -32,7 +32,7 @@ test("a paused run with nothing running waits on the human and says how to go on
   assert.equal(run.humanHolds, true);
   assert.equal(run.nothingCanGoOn, true);
   assert.match(run.action, /paused by you/i);
-  assert.match(run.action, /pb human resume/);
+  assert.match(run.action, /goes on when they say go on/);
   assert.doesNotMatch(run.action, /pairingbuddy:code-tdd/, "no next stage is named while paused");
 });
 
@@ -106,7 +106,7 @@ test("a limit's hold ends on its own at the reset, or with the human when no tim
 
   const open = { at: null, ...limitHold({ resetAt: null }) };
   assert.equal(pauseStands(open, Date.parse("2030-01-01T00:00:00.000Z")), true);
-  assert.match(pausedOver({ running: false, action: "x" }, open).action, /usage limit reached; type ! pb human resume/);
+  assert.match(pausedOver({ running: false, action: "x" }, open).action, /usage limit reached; say go on to go on/);
 });
 
 // ---------- wiring ----------

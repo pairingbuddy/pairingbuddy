@@ -52,7 +52,7 @@ const autoWithoutLensRecord = ({ unit, approval }) => {
 // pb never reviewed a task the human recorded with pb human task done, so the auto policy cannot publish it.
 const autoWithHandDone = ({ approval, planHandDone }) => {
   if (approval !== "auto" || !planHandDone || planHandDone.length === 0) return null;
-  return `G:publish was passed by the auto policy, but these tasks were done by hand and pb never reviewed them: ${list(planHandDone)}. The human approves with pb human approve G:publish`;
+  return `G:publish was passed by the auto policy, but these tasks were done by hand and pb never reviewed them: ${list(planHandDone)}. The human approves it in /pb-questions`;
 };
 
 const LISTED_FILES = 8;
@@ -76,7 +76,7 @@ export function rewrittenBranch(unit) {
 
 const autoWithHandResolved = ({ unit, approval }) => {
   const reason = approval === "auto" ? handResolved(unit) : null;
-  return reason === null ? null : `G:publish was passed by the auto policy, but there are ${reason}. The human approves with pb human approve G:publish`;
+  return reason === null ? null : `G:publish was passed by the auto policy, but there are ${reason}. The human approves it in /pb-questions`;
 };
 
 // The stage the publish run sends back to when no suite ran on HEAD: it runs the full suite itself (pr-draft). pb runs its
@@ -118,7 +118,7 @@ const stopped = ({ runStop }) => (runStop === null ? null : `the run stopped: ${
 const staleApproval = ({ voidReason }) => voidReason ?? null;
 
 const UNAPPROVED = {
-  none: "G:publish has no approval; run pb gate eval, and the human approves it with pb human approve G:publish",
+  none: "G:publish has no approval; run pb gate eval, and the human approves it in /pb-questions",
   "keep-local": "the human answered keep local at G:publish, so the unit is kept local and is not published",
 };
 

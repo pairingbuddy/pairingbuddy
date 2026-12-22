@@ -76,7 +76,7 @@ describe("human-adopt", () => {
     assert.match(result.stderr, /\b3 minutes ago\b/, "it says how many minutes ago the owner was last seen");
     assert.ok(result.stderr.includes(lastSeen), "it shows the lastSeen time");
     assert.match(result.stderr, /close (that|the|it)\b[^\n]*first|close[^\n]*session[^\n]*first/i, "it says to close that session first");
-    assert.match(result.stderr, /human adopt --force/, "it names the same line retyped with --force");
+    assert.match(result.stderr, /"Adopt the run anyway" in \/pb-questions/, "it names the same line retyped with --force");
     assert.ok(readFileSync(ledgerPath).equals(before), "the ledger bytes are unchanged");
   });
 
@@ -103,7 +103,7 @@ describe("human-adopt", () => {
 
     assert.equal(result.code, 1, `exits 1: stdout ${result.stdout}, stderr ${result.stderr}`);
     assert.match(result.stderr, new RegExp(`first-session[^\\n]*process ${process.pid}[^\\n]*still runs`), "it names the session and its live process");
-    assert.match(result.stderr, /human adopt --force/, "it names the same line retyped with --force");
+    assert.match(result.stderr, /"Adopt the run anyway" in \/pb-questions/, "it names the same line retyped with --force");
     assert.ok(readFileSync(ledgerPath).equals(before), "the ledger bytes are unchanged");
   });
 

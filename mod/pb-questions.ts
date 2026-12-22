@@ -1,7 +1,8 @@
 import type { EngineInterface } from 'claude-code'
 import { renderQuestionsPage } from '../shared-node/questions-page.mjs'
 import { likelySettledQuestions, openQuestions, taskTitle } from '../shared-node/questions.mjs'
-import { humanQueue, pendingProposals } from '../shared-node/human-queue.mjs'
+import { humanQueue } from '../shared-node/human-queue.mjs'
+import { DOOR_KINDS, directArgv, doorItems } from '../shared-node/human-door.mjs'
 import { stampOf } from './plan-page'
 import { REPORTS_DIR } from './report'
 import { readParked, sessionHome, type ParkedWait } from './inputs'
@@ -10,9 +11,9 @@ import { forYou, forYouSummary } from '../shared-node/needs-you.mjs'
 import { answeredLine } from '../shared-node/glance.mjs'
 import { ask, askFailed } from './ask'
 
-// /pb-questions: the questions for you, one dialog at a time, starting with the first that needs an answer; "/pb-questions
-// see all" opens them all on a page instead. The mod only reads: an answer is recorded by pb human answer or pb human
-// parked, run as a process, never written here.
+// /pb-questions: the one door for everything pb waits on the human for, one dialog at a time, starting with the first that
+// needs an answer; "/pb-questions see all" opens them all on a page instead. The mod only reads: each answer is recorded by
+// the pb human verb its choice runs (human-door.mjs), as a process, never written here.
 const UNIT = '.pairingbuddy/run/unit.json'
 // With no unit open, the questions about the plan.
 const PLAN_QUESTIONS = '.pairingbuddy/run/plan-questions.json'
@@ -64,7 +65,7 @@ export const HOW_TO_ANSWER = 'To answer, pick a suggestion or choose "Type somet
 // A parked unit's how line says what typed words do at its question, by the one rule (shared-node/typed-answer.mjs). An ask
 // about a stop or a hold lists its choices and what each does already (shared-node/ask-evidence.mjs), typed words among them.
 const WALK_HOW = '"Skip this one" leaves it for later; "Stop answering" ends here.'
-export const parkedHow = (wait: ParkedWait) => (wait.choices ? `Choose "Type something" for your own words. ${WALK_HOW}` : `To answer, pick a choice or choose "Type something": ${wait.typed?.does ?? 'write your answer.'} ${WALK_HOW}`)
+export const parkedHow = (wait: ParkedWait) => (wait.choices ? `Choose "Type something" for your own words. ${WALK_HOW}` : wait.typed ? `To answer, pick a choice or choose "Type something": ${wait.typed.does} ${WALK_HOW}` : `Pick a choice once it is so. ${WALK_HOW}`)
 
 function dialogText(question: Question): string {
   const where = [taskTitle(question.task), oneLine(question.step)].filter(Boolean).join(' · ')
@@ -74,7 +75,7 @@ function dialogText(question: Question): string {
 type Recorded = { ok: true } | { ok: false; why: string }
 
 // Runs pb human <words> as a process, the human's own answer given in the dialog: pb human answer, the one writer of
-// answers, or pb human config apply|refuse.
+// answers, or the verb a door item's choice names.
 async function runHuman($: EngineInterface, words: string[]): Promise<Recorded> {
   try {
     const ran = await $.process.run(['node', `${$.plugin.root}/cli/pb.mjs`, 'human', ...words], { cwd: await sessionHome($) })
@@ -176,26 +177,43 @@ async function recordParked($: EngineInterface, wait: ParkedWait, reply: string)
   }
 }
 
-// The config changes that wait on the human's apply or refuse, each asked with what it changes and why (approval-summary.mjs);
-// Apply or Refuse runs pb human config apply|refuse, the one writer. Returns the line to end on when the walk stopped there.
-const APPLY = 'Apply'
-const REFUSE = 'Refuse'
-const CONFIG_HOW = `"Apply" writes the change; "Refuse" drops it. ${WALK_HOW}`
-const changesWord = (count: number) => `${count} config ${count === 1 ? 'change' : 'changes'} answered`
-async function walkProposals($: EngineInterface, unit: UnitRecord, opening: string | null): Promise<{ answered: number; stopped: string | null }> {
-  const pending = pendingProposals(unit) as { n: number; summary: string }[]
+// The door's items (human-door.mjs doorItems): the config changes, the run's gate, and what a kept refusal handed the human
+// (a base step, a [HUMAN] task, an accept), each asked with what it does and why. A choice runs its pb human verb; typed
+// words go after the item's typed verb (a gate's redo). Returns the line to end on when the walk stopped there.
+type DoorItem = { kind: string; summary: string; choices: { label: string; argv: string[] }[]; typed?: string[] }
+const LEADS: Record<string, string> = { config: 'A config change waits for your answer', gate: 'A gate waits for your approval' }
+const HOWS: Record<string, string> = { config: `"Apply" writes the change; "Refuse" drops it. ${WALK_HOW}`, gate: `Choose "Type something" to send it back with your words. ${WALK_HOW}` }
+const headerOf = (kind: string) => kind.charAt(0).toUpperCase() + kind.slice(1)
+const doneWord = (items: DoorItem[], count: number) => (items.every(({ kind }) => kind === 'config') ? `${count} config ${count === 1 ? 'change' : 'changes'} answered` : `${count} of ${items.length} waiting ${items.length === 1 ? 'step' : 'steps'} answered`)
+async function walkItems($: EngineInterface, items: DoorItem[], opening: string | null): Promise<{ answered: number; stopped: string | null }> {
   let answered = 0
-  for (const [i, { n, summary }] of pending.entries()) {
-    const asked = await ask($, `${i === 0 && opening ? `${opening}.\n\n` : ''}A config change waits for your answer:\n${summary}`, [APPLY, REFUSE, SKIP, STOP], dialogHeader('Config', i + 1, pending.length), `\n\n${CONFIG_HOW}`)
-    if (!asked.ok && !asked.dismissed) return { answered, stopped: await dialogFailed($, unit, asked.why) }
+  for (const [i, item] of items.entries()) {
+    const text = `${i === 0 && opening ? `${opening}.\n\n` : ''}${LEADS[item.kind] ?? 'pb waits on you'}:\n${item.summary}`
+    const asked = await ask($, text, [...item.choices.slice(0, 2).map(({ label }) => label), SKIP, STOP], dialogHeader(headerOf(item.kind), i + 1, items.length), `\n\n${HOWS[item.kind] ?? WALK_HOW}`)
+    if (!asked.ok && !asked.dismissed) return { answered, stopped: await dialogFailed($, (await unitRecord($)) ?? {}, asked.why) }
     const reply = asked.ok ? asked.reply : STOP
-    if (reply === STOP) return { answered, stopped: `Pairing Buddy: ${changesWord(answered)} · /pb-questions to come back` }
-    if (reply !== APPLY && reply !== REFUSE) continue
-    const recorded = await runHuman($, ['config', reply.toLowerCase(), String(n)])
-    if (!recorded.ok) return { answered, stopped: `Pairing Buddy: answered ${answered}, then config change ${n} was not recorded: ${recorded.why}` }
+    if (reply === STOP) return { answered, stopped: `Pairing Buddy: ${doneWord(items, answered)} · /pb-questions to come back` }
+    const argv = item.choices.find(({ label }) => label === reply)?.argv ?? (item.typed && reply !== SKIP && reply.trim() !== '' ? [...item.typed, reply.trim()] : null)
+    if (argv === null) continue
+    const recorded = await runHuman($, argv)
+    if (!recorded.ok) return { answered, stopped: `Pairing Buddy: answered ${answered}, then "${reply}" was not recorded: ${recorded.why}` }
     answered++
   }
   return { answered, stopped: null }
+}
+
+// The door's items as they stand now: the queue's, the run's gate and the kept refusal's. kind: only those of that kind.
+const REFUSAL = '.pairingbuddy/run/human-wait.json'
+async function readItems($: EngineInterface, unit: UnitRecord | null, kind: string | undefined): Promise<DoorItem[]> {
+  const [ledger, refusal] = await Promise.all([recordAt($, LEDGER), recordAt($, REFUSAL)])
+  return (doorItems({ unit, ledger, refusal }) as DoorItem[]).filter(item => kind === undefined || item.kind === kind)
+}
+
+// /pb-questions <words> for what the human starts themselves (directArgv: done <n>, skip <n> <why>, accept, adopt,
+// allow <folder>): the verb runs at once, and the line says what came of it.
+async function runDirect($: EngineInterface, argv: string[]): Promise<string> {
+  const recorded = await runHuman($, argv)
+  return recorded.ok ? `Pairing Buddy: done · pb human ${argv.join(' ')}` : `Pairing Buddy: not done: ${recorded.why}`
 }
 
 // The parked units first: each waited while the work went on, so each is asked on its own, oldest first. Returns the line
@@ -213,7 +231,8 @@ async function walkParked($: EngineInterface, parked: ParkedWait[], opening: str
     if (!asked.ok && !asked.dismissed) return { answered, stopped: await dialogFailed($, (await unitRecord($)) ?? {}, asked.why) }
     const reply = asked.ok ? asked.reply : STOP
     if (reply === STOP) return { answered, stopped: `Pairing Buddy: ${answered} parked ${answered === 1 ? 'unit' : 'units'} answered · /pb-questions to come back` }
-    if (reply === SKIP || reply.trim() === '') continue
+    // Typed words for a wait that takes none (a human task, done once they did it) are left unrecorded, as a skip.
+    if (reply === SKIP || reply.trim() === '' || (replyWord(wait, reply) === null && wait.typed === undefined)) continue
     const recorded = await recordParked($, wait, reply.trim())
     if (!recorded.ok) return { answered, stopped: `Pairing Buddy: answered ${answered}, then ${wait.unit} was not recorded: ${recorded.why}` }
     answered++
@@ -232,11 +251,24 @@ const summaryOf = (unit: UnitRecord | null, parked: ParkedWait[]) => forYouSumma
 // unblocks most work first (readParked), then the unit's questions; the first dialog opens with the count.
 const isAskable = (wait: ParkedWait) => wait.options.length > 0 || wait.typed !== undefined
 
+// The kind of item /pb-questions <word> jumps to, or undefined.
+const kindIn = (args: string) => DOOR_KINDS.find((kind: string) => new RegExp(`^${kind}s?$`, 'i').test(args.trim()))
+
 export async function runQuestions($: EngineInterface, args = ''): Promise<string> {
+  const direct = directArgv(args) as string[] | null
+  if (direct !== null) return runDirect($, direct)
+  const kind = kindIn(args)
+  if (kind !== undefined) {
+    const only = await readItems($, await unitRecord($), kind)
+    if (only.length === 0) return `Pairing Buddy: nothing of kind ${kind} waits for you`
+    const { answered, stopped } = await walkItems($, only, null)
+    return stopped ?? `Pairing Buddy: ${doneWord(only, answered)}`
+  }
   const parked = await readParked($)
   const unitFirst = await unitRecord($)
-  if (SAYS_SEE.test(args) && unitFirst !== null && openCount(unitFirst) + pendingProposals(unitFirst).length > 0) {
-    const count = openCount(unitFirst) + pendingProposals(unitFirst).length
+  const itemsFirst = await readItems($, unitFirst, undefined)
+  if (SAYS_SEE.test(args) && unitFirst !== null && openCount(unitFirst) + itemsFirst.length > 0) {
+    const count = openCount(unitFirst) + itemsFirst.length
     return seePage($, unitFirst, `${count} ${count === 1 ? 'question' : 'questions'} for you`)
   }
   // A parked ask cut short in its dialog says the page holds it in full.
@@ -248,15 +280,16 @@ export async function runQuestions($: EngineInterface, args = ''): Promise<strin
     walkedParked = true
     const unit = await unitRecord($)
     const after = `Pairing Buddy: ${answered} parked ${answered === 1 ? 'unit' : 'units'} answered · pb takes them up at the next task boundary`
-    if (unit === null || (openCount(unit) === 0 && pendingProposals(unit).length === 0)) return after
+    if ((unit === null || openCount(unit) === 0) && (await readItems($, unit, undefined)).length === 0) return after
   }
   let unit = await unitRecord($)
-  if (unit !== null && pendingProposals(unit).length > 0) {
-    const { answered, stopped } = await walkProposals($, unit, walkedParked ? null : summaryOf(unit, parked))
+  const items = await readItems($, unit, undefined)
+  if (items.length > 0) {
+    const { answered, stopped } = await walkItems($, items, walkedParked ? null : summaryOf(unit, parked))
     if (stopped !== null) return stopped
     walkedParked = true
     unit = await unitRecord($)
-    if (unit === null || openCount(unit) === 0) return `Pairing Buddy: ${changesWord(answered)}`
+    if (unit === null || openCount(unit) === 0) return `Pairing Buddy: ${doneWord(items, answered)}`
   }
   // Parked units that wait on the human for something only they do (a [HUMAN] task) are named, with nothing else to ask.
   if (parked.length > 0 && (unit === null || openCount(unit) === 0)) return `Pairing Buddy: ${parkedLine(parked)}`

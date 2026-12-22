@@ -12,7 +12,7 @@ import { capHolds, capOf, capReason, capWaitWords, unfinishedCount } from "./unf
 import { PUBLISH_GATE, isPublishApproved, publishApproval } from "./gates.mjs";
 import { isPublishRun } from "./ledger.mjs";
 import { parkingStep } from "./parking.mjs";
-import { entryFacts, parkedAnswerBlock, parkedEntries } from "./parked.mjs";
+import { entryFacts, parkedEntries } from "./parked.mjs";
 import { parkedPaths } from "./parked-paths.mjs";
 import { ROUTES } from "./parked-view.mjs";
 import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
@@ -185,9 +185,8 @@ function stepAction(root, ledger, step, { active, entries, planNext, plan, planP
   const waiting = entries.filter(({ waiting: waits }) => waits);
   const each = waiting.map(({ unit, why }) => `"${unit}"${why ? ` (${why})` : ""}`).join(", ");
   // Finish before starting: the plan has a unit to start, but the cap on unfinished units holds it.
-  if (step.capped) return { holds: true, action: `${capWaitWords(waiting.length)}: ${each}. ${capReason(step.capped)}. Nothing was pushed. Tell the human in plain words that ${capWaitWords(waiting.length)}, and to type /pb-questions to answer them, then end the turn.${parkedAnswerBlock(root, waiting.map(({ id }) => id))}` };
+  if (step.capped) return { holds: true, action: `${capWaitWords(waiting.length)}: ${each}. ${capReason(step.capped)}. Nothing was pushed. Tell the human in plain words that ${capWaitWords(waiting.length)}, and to type /pb-questions to answer them, then end the turn.` };
   // A plan that does not read is why nothing else is found: the human hears that too, not only the units that wait.
   const broken = planProblems.length === 0 ? "" : ` The plan ${plan} reads with problems, so pb cannot look past them for other work: ${planProblems.slice(0, 3).join("; ")}.`;
-  // Each waiting unit's own lines go with it, so no one guesses pb human approve, which answers only the open unit.
-  return { holds: true, action: `${unitsWord(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} on the human, and nothing else in the plan can go on without them: ${each}.${broken} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer them, then end the turn.${parkedAnswerBlock(root, waiting.map(({ id }) => id))}` };
+  return { holds: true, action: `${unitsWord(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} on the human, and nothing else in the plan can go on without them: ${each}.${broken} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer them, then end the turn.` };
 }

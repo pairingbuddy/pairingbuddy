@@ -479,7 +479,7 @@ class TestShaMismatch:
         refused = pb(clone, tmp_path, "status")
         assert refused.returncode == 1
         assert "sha mismatch" in refused.stderr
-        assert "human accept" in refused.stderr
+        assert "/pb-questions accept" in refused.stderr
         assert "sha mismatch" in denial(write_call(clone, tmp_path))
 
         recover(clone, tmp_path, "sha-mismatch")

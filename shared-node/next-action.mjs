@@ -22,7 +22,7 @@ import { nextStart } from "./next-start.mjs";
 import { HARD, STAGE_SILENT_MS, STALL_AFTER, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed, pausedOver, routeOf, triesSpentAt } from "./auto-route.mjs";
 import { stalled } from "./limits.mjs";
 import { loopHold } from "./auto-loop.mjs";
-import { parkedAnswerBlock, parkedEntries } from "./parked.mjs";
+import { parkedEntries } from "./parked.mjs";
 import { stageDead, stageGhost, stageLimit } from "./stage-liveness.mjs";
 import { readPause } from "./pause.mjs";
 import { driftOver } from "./build-drift.mjs";
@@ -112,7 +112,7 @@ const plainGate = (gate) => plainName(gate) ?? `the human's OK at ${gate}`;
 
 // The question box first, since the tap records its answer; the ! command only when an asked question left the gate waiting.
 function askHuman(root, gate, question, command = humanCommand(root, `approve ${gate}`)) {
-  const fallback = `tell the human the run still needs ${plainGate(gate)} and show them ${command}, then go no further: only they run it.`;
+  const fallback = `tell the human the run still needs ${plainGate(gate)} and to pick ${command}, then go no further: only they can.`;
   if (question === undefined) return `Ask the human for it: ${fallback}`;
   const asked = JSON.stringify({ questions: [question] });
   return `If you have not asked them yet, ask with AskUserQuestion, passing exactly this question: ${asked}. Then run ${pbCommand("status --action")}. If you asked and it still waits, ${fallback}`;
@@ -138,7 +138,7 @@ export function nextAction(contract, ledger, root, pluginRoot) {
   if (ledger.needsHuman?.wait === GO_ON_WAIT) return `The human stopped the run at ${plainGate(ledger.needsHuman.gate)}. ${askHuman(root, ledger.needsHuman.gate, ledger.needsHuman.question)}`;
   const answered = answeredGate(gates, ledger);
   if (answered?.answer === "stop") return `The human answered stop at ${plainGate(answered.name)}, so the run stays stopped. Report ${pbCommand("status")} to them and go no further. Only if they say they want to go on, run ${pbCommand("gate eval")}: it gives the question that asks them, and only their answer lifts the stop.`;
-  if (answered !== undefined) return `The human answered ${answered.answer} at ${plainGate(answered.name)}. Only they can go on: ask them to type ${humanCommand(root, `approve ${answered.name}`)}`;
+  if (answered !== undefined) return `The human answered ${answered.answer} at ${plainGate(answered.name)}. Only they can go on: ask them to pick ${humanCommand(root, `approve ${answered.name}`)}`;
   if (ledger.stop !== null) {
     const futile = futileOf(ledger, root);
     if (futile.futile) return `The run has stopped: ${stopCause(ledger.stop)} ${futileStep(futile.why)}`;
@@ -242,8 +242,8 @@ function unlessRefused(action, root) {
 function withProposals(action, root) {
   const waiting = pendingProposals(readJsonOr(queuePathOf(root), {}));
   if (action == null || waiting.length === 0) return action;
-  const each = waiting.map(({ summary, apply, refuse }) => `${summary} (apply: ${apply}; refuse: ${refuse})`).join("; ");
-  return `${action} Meanwhile a config change waits on the human: ${each}. Show them what it changes and why with those lines if you have not, and go on with the config as it stands; publishing waits for their answer.`;
+  const each = waiting.map(({ summary }) => summary).join("; ");
+  return `${action} Meanwhile a config change waits on the human: ${each}. Show them what it changes and why if you have not, and that they apply or refuse it in /pb-questions, and go on with the config as it stands; publishing waits for their answer.`;
 }
 
 // status is null when there is nothing to report but the action. action is null for run state with no open task.
@@ -372,13 +372,7 @@ function waitAction(root, why) {
     waiting = [];
   }
   const others = waiting.length === 0 ? "" : ` Also waiting: ${waiting.map(({ unit, why: parkedWhy }) => `"${unit}"${parkedWhy ? ` (${parkedWhy})` : ""}`).join(", ")}.`;
-  let lines = "";
-  try {
-    lines = parkedAnswerBlock(root, waiting.map(({ id }) => id));
-  } catch {
-    lines = "";
-  }
-  return `Nothing can go on without the human: ${why}.${others} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer, then end the turn.${lines}`;
+  return `Nothing can go on without the human: ${why}.${others} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer, then end the turn.`;
 }
 
 // A publish run's wait at G:publish yields to the base take-in (or its conflicts) pb itself does first: no human holds it.
@@ -404,14 +398,14 @@ function humanLineAction(ledger, root) {
   const wait = withHumanWait(ledger, { refusal })?.needsHuman;
   if (wait === ledger.needsHuman || wait?.gate === undefined) return undefined;
   const lines = wait.options.map((option) => (option.endsWith(".") ? option : `${option}.`)).join(" ");
-  return `The run waits on a line only the human types: ${wait.why}. ${lines} You have shown it to them: go no further until they type it, then go on.`;
+  return `The run waits on a line only the human types: ${wait.why}. ${lines} You have shown it to them: go no further until they have, then go on.`;
 }
 
 // How the human moves the run here. An owner seen recently makes a plain adopt refuse, so the line is the --force one at
 // once, on the condition that the owner's session is closed: one round, not a refusal and a retype.
 function adoptAdvice(root, lastSeen) {
-  if (seenRecently(lastSeen)) return `If that session is closed, the human types ${humanCommand(root, "adopt --force")} to move the run here; if it is still working, leave the run to it.`;
-  return `To move it here the human types ${humanCommand(root, "adopt")}.`;
+  if (seenRecently(lastSeen)) return `If that session is closed, the human picks ${humanCommand(root, "adopt --force")} to move the run here; if it is still working, leave the run to it.`;
+  return `To move it here the human picks ${humanCommand(root, "adopt")}.`;
 }
 
 // How long ago a time was, in the words a human reads: "just now", "3 minutes ago", "2 hours ago", "4 days ago".

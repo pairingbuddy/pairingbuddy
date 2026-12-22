@@ -151,7 +151,7 @@ test("a config change in the human's queue is no question on the page: it is lis
   assert.match(html, /0 open/);
   assert.match(html, /CONFIG CHANGES WAITING FOR YOU/);
   assert.ok(html.includes("test-config.json › lint_commands: none → npm run lint. Why: run the checks"), html);
-  assert.ok(html.includes(lines.apply) && html.includes(lines.refuse), "with both lines");
+  assert.ok(html.includes("Apply or refuse it in /pb-questions") && !html.includes(lines.apply), "with the door, not the lines");
 });
 
 test("the findings accepted without asking are listed after the questions, each with its note", () => {

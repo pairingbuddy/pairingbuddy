@@ -693,7 +693,7 @@ test("config-change-is-proposed: a protected config change goes to pb config pro
   const section = routerSection();
 
   sentencesSaying("the session proposes the change", section, /`pb config propose /, /test-config\.json|git-config\.json/);
-  sentencesSaying("the human applies it with the line pb prints, never by editing the file", section, /`apply`/, /[Nn]ever/, /sed|edit the file/);
+  sentencesSaying("the human applies it in /pb-questions, never by editing the file", section, /Apply in \/pb-questions/, /[Nn]ever/, /sed|edit the file/);
 });
 
 test("publish-refusal-is-reported-never-done-by-hand: a pb publish refusal is reported with its way through, never worked around with a hand push or PR", () => {

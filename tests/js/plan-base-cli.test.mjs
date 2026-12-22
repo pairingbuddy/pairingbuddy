@@ -52,9 +52,9 @@ test("a plan whose base branch is not on the remote waits for the human to appro
 
   assert.notEqual(next.code, 0);
   assert.match(outputOf(next), /pb creates feature\/widgets from main and pushes it to origin/);
-  assert.match(outputOf(next), /human base create --plan/);
+  assert.match(outputOf(next), /"Create the base" in \/pb-questions/);
   assert.notEqual(open.code, 0);
-  assert.match(outputOf(open), /human base create --plan/);
+  assert.match(outputOf(open), /"Create the base" in \/pb-questions/);
   assert.equal(remoteTip(repo, "feature/widgets"), null, "nothing was pushed before the human approved");
 });
 
@@ -84,7 +84,7 @@ test("when main moves on, the plan waits for the human to approve pb merging mai
 
   assert.notEqual(waits.code, 0);
   assert.match(outputOf(waits), /pb merges main into feature\/widgets and pushes it to origin/);
-  assert.match(outputOf(waits), /human base update --plan/);
+  assert.match(outputOf(waits), /"Update the base" in \/pb-questions/);
   assert.equal(updated.code, 0, outputOf(updated));
   const tip = remoteTip(repo, "feature/widgets");
   assert.equal(git(repo.remoteDir, "merge-base", "--is-ancestor", newMain, tip), "", "main's new tip is in the base");
@@ -129,13 +129,13 @@ test("once the plan's code is done, pb human base land opens the base's pull req
   const landed = pbWithEnv(repo, shim.env(), "human", "base", "land", "--plan", PLAN_PATH);
   const after = pbWithEnv(repo, shim.env(), "plan", "next", PLAN_PATH);
 
-  assert.match(outputOf(waits), /human base land --plan/);
+  assert.match(outputOf(waits), /"Land the base" in \/pb-questions/);
   assert.equal(landed.code, 0, outputOf(landed));
   const [create] = shim.prCreates();
   assert.deepEqual(flagValues(create.argv, "--base"), ["main"]);
   assert.deepEqual(flagValues(create.argv, "--head"), ["feature/widgets"]);
   assert.match(readFileSync(join(repo.dir, PLAN_PATH), "utf8"), new RegExp(`Base branch: feature/widgets\nBase PR: ${FAKE_PR_URL}`));
-  assert.doesNotMatch(outputOf(after), /human base land/, "the landing PR is opened once");
+  assert.doesNotMatch(outputOf(after), /Land the base/, "the landing PR is opened once");
 });
 
 test("an older plan's [HUMAN] task to create and push a branch does not block: the stop says pb does it and how", () => {
@@ -144,6 +144,6 @@ test("an older plan's [HUMAN] task to create and push a branch does not block: t
   const next = pb(repo, "plan", "next", PLAN_PATH);
 
   assert.match(outputOf(next), /Base branch: <name>/);
-  assert.match(outputOf(next), /the line pb names then, with what it pushes and why/);
-  assert.match(outputOf(next), /human task skip 1/);
+  assert.match(outputOf(next), /approves it in \/pb-questions, which shows what it pushes and why/);
+  assert.match(outputOf(next), /"Skip task 1" in \/pb-questions/);
 });

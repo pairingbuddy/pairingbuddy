@@ -4,7 +4,6 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { allowedFolders, isInside } from "./allowed-folders.mjs";
 import { callRepo, ghParts, gitVerb, readsOnly, recognizes } from "./d17.mjs";
@@ -30,7 +29,6 @@ const isNetworkUrl = (url) => (/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && !/^file:/
 export const identityOf = (url, baseDir) => (isNetworkUrl(url) ? repoSlug(url) : resolve(baseDir, url.replace(/^file:\/\//i, "")));
 
 export const HOME_REPO_FILE = "home-repo.json";
-const CLI_PATH = fileURLToPath(new URL("../cli/pb.mjs", import.meta.url));
 
 function recordedSlug(root) {
   try {
@@ -155,7 +153,7 @@ function isScratchRepo(repo) {
 const inGitDirectory = (path) => path.split("/").some((part) => part.toLowerCase() === ".git");
 
 const allowHint = (folder) =>
-  ` If the session should write to that folder (notes, say), only the human can allow it, by typing this at the prompt: !pb human allow-folder add ${shellWord(folder)} (pb's full path is: node ${shellWord(CLI_PATH)}).`;
+  ` If the session should write to that folder (notes, say), only the human can allow it, by typing this at the prompt: /pb-questions allow ${shellWord(folder)}`;
 
 // The reason to deny a write to these paths, or null: none may land in another repo's checkout, unless the human allowed
 // a folder that holds it.

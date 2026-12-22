@@ -294,9 +294,9 @@ function activeDenial(stage, ledger) {
 function answeredStep(ledger, { gates, root }, gate = answeredGate(gates, ledger)) {
   if (gate === undefined) return null;
   const stopped = ledger.stop === null ? "" : ` The run stopped: ${ledger.stop.reason}.`;
-  const typed = `${humanCommand(root, `approve ${gate.name}`)} at the prompt`;
-  if (gate.answer === "stop") return `Gate ${gate.name} was answered stop.${stopped} Only the human can go on from here: if they say they want to, run pb gate eval, which asks them in the session; if it cannot be asked, they type ${typed}.`;
-  return `Gate ${gate.name} was answered ${gate.answer}.${stopped} Only the human can go on from here: ask them to type ${typed}.`;
+  const typed = humanCommand(root, `approve ${gate.name}`);
+  if (gate.answer === "stop") return `Gate ${gate.name} was answered stop.${stopped} Only the human can go on from here: if they say they want to, run pb gate eval, which asks them in the session; if it cannot be asked, they pick ${typed}.`;
+  return `Gate ${gate.name} was answered ${gate.answer}.${stopped} Only the human can go on from here: ask them to pick ${typed}.`;
 }
 
 function stageDenial(stage, ledger, graph, toolInput, scripts) {
@@ -404,7 +404,7 @@ function checkWorkflow({ ledgerPath, ledger, graph, payload }) {
       return;
     }
     // The human paused the run (pb human pause): a stage already running finishes, but no new one starts.
-    if (readPause(dirname(dirname(dirname(dirname(ledgerPath))))) !== null) throw new Denied(`The human paused the run (pb human pause), so stage ${stage} does not start. Tell them it is paused and goes on when they say go on or type ! pb human resume, then end the turn.`);
+    if (readPause(dirname(dirname(dirname(dirname(ledgerPath))))) !== null) throw new Denied(`The human paused the run, so stage ${stage} does not start. Tell them it is paused and goes on when they say go on, then end the turn.`);
     startStage(ledgerPath, stage, graph, payload, scripts);
     return;
   }

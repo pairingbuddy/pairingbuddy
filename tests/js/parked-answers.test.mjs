@@ -56,7 +56,8 @@ for (const { name, entry, ledger } of CASES) {
 
     const wait = parkedWait(full, ledger);
 
-    if (wait === null || (wait.options.length === 0 && wait.typed === undefined)) return;
+    // A wait with no typed answer (a human task: done once they did it) takes no words: the dialog skips them.
+    if (wait === null || wait.typed === undefined) return;
     assert.ok(parkedAnswers(full, ledger).includes(wait.typed.word), `${wait.typed.word} is not an answer it takes`);
     assert.ok(wait.typed.does.length > 0, "the help line says what typed words do");
   });
@@ -155,7 +156,7 @@ test("pb human parked <id> go-on on a unit waiting at a gate question refuses an
   const said = pb(repo, "human", "parked", id, "go-on");
 
   assert.notEqual(said.code, 0);
-  assert.match(`${said.stderr}${said.stdout}`, /approve/);
+  assert.match(`${said.stderr}${said.stdout}`, /approve/i);
 });
 
 // A parked unit's answers are the words pb human parked takes, typed as they stand: a wait's labels ("Go on", "Stay
