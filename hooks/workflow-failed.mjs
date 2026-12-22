@@ -3,8 +3,8 @@
 // denied, leaves its stage marked started with no run, and every reader takes it for starting until the 120-second lease
 // runs out: the Stop hook stays silent and a question gets through. Here the start is freed at once (pb stage release does
 // the same), so pb status --action names the start again. A denied pb step is also handed back to the session as one it
-// may retry (the PermissionDenied retry field), since pb named it and nothing else moves the run on, at most
-// PERMISSION_RETRIES times for the same call in a session (shared-node/auto-route.mjs): a call the classifier keeps denying
+// may retry (the PermissionDenied retry field), since pb named it and nothing else moves the run on, until
+// its retries of the same call in a session stall (shared-node/limits.mjs): a call the classifier keeps denying
 // is left denied, never retried for ever. Never fails the call.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,14 +31,14 @@ async function freeStart(payload) {
 
 // Counts one more retry of this call in this session, and says whether it may go. A count that cannot be kept lets none go.
 async function retryMayGo(payload) {
-  const { permissionRetryMayGo } = await import("../shared-node/auto-route.mjs");
+  const { stalled } = await import("../shared-node/limits.mjs");
   try {
     const path = join(tmpdir(), `pairingbuddy-permission-retries-${encodeURIComponent(String(payload.session_id))}.json`);
     const counts = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
     const call = JSON.stringify([payload.tool_name, payload.tool_input?.name ?? payload.tool_input?.command ?? ""]);
     const used = Number.isInteger(counts[call]) ? counts[call] : 0;
     writeFileSync(path, JSON.stringify({ ...counts, [call]: used + 1 }));
-    return permissionRetryMayGo(used);
+    return !stalled(used);
   } catch {
     return false;
   }

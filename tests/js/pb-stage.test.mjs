@@ -3,6 +3,8 @@
 //
 // Output contract: each verb prints one JSON object with ok: true and exits 0. A refusal exits 1 and prints nothing to
 // stdout. Bad arguments exit 2.
+import { startArgs } from "./start-args.mjs";
+import { STALL_AFTER } from "../../shared-node/limits.mjs";
 import "./isolated-tmpdir.mjs";
 import { withIntake, workStages } from "./ledger-fixture.mjs";
 import { after, describe } from "node:test";
@@ -151,7 +153,7 @@ function decision(stdout) {
 // Under auto pb allows a stage start that passes its checks outright: the same as a silent allow here.
 function startStage(repo, plugin, stage, attempt) {
   const said = decision(hook(GATE, payload(repo, "Workflow", { name: `pairingbuddy:${stage}`, args: { pluginRoot: plugin, attempt, task: { description: "set x" } } }), plugin));
-  return said.kind === "allow" ? { kind: "none", reason: "" } : said;
+  return said.kind === "allow" || said.kind === "ask" ? { kind: "none", reason: "" } : said;
 }
 
 // The agent the key names, unless a test says otherwise.
@@ -344,15 +346,6 @@ describe("stage finish", IN_PARALLEL, () => {
     assert.deepEqual([report.stage, report.attempt, report.runId], [CONFIG, ATTEMPT, "wf_1"]);
   });
 
-  test("a config checkpoint with no change stops the run on the return's question, so the stage cannot finish", () => {
-    const repo = makeRepo();
-    writeReturn(repo, CONFIG_KEY, { files_changed: [], ambiguity: "Which file did the task mean?" });
-
-    assertRefused(pb(repo, "checkpoint", "--step", "config", "--from", CONFIG_KEY), /changed nothing: Which file did the task mean\?/);
-
-    assert.match(repo.ledger().stop?.reason ?? "", /changed nothing/);
-  });
-
   // The config agent found the task is no config change: the run goes on as the type it named, where an unattended run
   // would otherwise stand stopped all night on a question the task's own type answers.
   test("a config return that names the task's real type finishes code-config and re-types the task, so its graph goes on", () => {
@@ -467,9 +460,8 @@ describe("stage order follows finish and fail through the real gate", IN_PARALLE
     const repo = makeRepo();
     ok(repo, "stage", "fail");
 
-    assert.match(startStage(repo, plugin, CONFIG, ATTEMPT).reason, /Use attempt 3/);
     assert.match(startStage(repo, plugin, NET, 1).reason, /next stage is pairingbuddy:code-config/);
-    assert.equal(startStage(repo, plugin, CONFIG, ATTEMPT + 1).kind, "none");
+    assert.equal(startStage(repo, plugin, CONFIG, ATTEMPT).kind, "none", "pb marks the next attempt, whatever the call relayed");
 
     assert.deepEqual([repo.ledger().stage.status, repo.ledger().stage.attempt], ["active", ATTEMPT + 1]);
   });
@@ -558,7 +550,7 @@ describe("stage fail", IN_PARALLEL, () => {
     });
     const before = repo.ledger();
 
-    assertRefused(pb(repo, "stage", "fail"), /human approve G:task-end/);
+    assertRefused(pb(repo, "stage", "fail"), /"Approve" in \/pb-questions/);
 
     assert.deepEqual(repo.ledger(), before);
   });
@@ -631,7 +623,7 @@ describe("stage fail", IN_PARALLEL, () => {
     });
     const before = repo.ledger();
 
-    assertRefused(pb(repo, "stage", "fail"), /human approve G:task-end/);
+    assertRefused(pb(repo, "stage", "fail"), /"Approve" in \/pb-questions/);
 
     assert.deepEqual(repo.ledger(), before);
   });
@@ -749,8 +741,8 @@ describe("a failed attempt stays void", IN_PARALLEL, () => {
 
   test("a report stamped with the standing attempt counts", () => {
     const repo = makeRepo(doneNet(ATTEMPT));
-    writeFileSync(repo.reportPath, JSON.stringify({ stage: NET, attempt: ATTEMPT, gaps: ["g1"] }));
-    assert.match(gateAsks(repo), /coverage gaps/);
+    writeFileSync(repo.reportPath, JSON.stringify({ stage: NET, attempt: ATTEMPT, survivors: [{ id: "f1", class: "decide" }] }));
+    assert.match(gateAsks(repo), /decide finding/);
   });
 
   test("the failed attempt itself no longer counts, before any restart", () => {
@@ -930,10 +922,10 @@ describe("a return counts only from the agent its key names", IN_PARALLEL, () =>
   test("the named agent's return is captured and the checkpoint reads it", () => {
     const repo = makeRepo();
 
-    deliverReturn(repo, CONFIG_KEY, { commit_subject: "", files_changed: [], ambiguity: "Which file did the task mean?" });
+    deliverReturn(repo, CONFIG_KEY, { commit_subject: "", files_changed: [] });
 
     assert.equal(artifactExists(repo, CONFIG_KEY), true);
-    assertRefused(pb(repo, "checkpoint", "--step", "config", "--from", CONFIG_KEY), /Which file did the task mean\?/);
+    assertRefused(pb(repo, "checkpoint", "--step", "config", "--from", CONFIG_KEY), /changed nothing/);
   });
 });
 
@@ -1173,22 +1165,6 @@ describe("status", IN_PARALLEL, () => {
     assert.equal(answer.ok, true);
     assert.equal(answer.run, null, "no run is open");
     assert.match(answer.action, /no run here/, "the action says so, in the words the skill reads");
-  });
-
-  test("with --action and no run, a dirty tree is named first, before the session asks the human anything", () => {
-    const empty = makeDir("pb-no-run-");
-    git(empty, "init", "-q");
-    writeFileSync(join(empty, "notes.txt"), "left over\n");
-
-    const result = pb({ dir: empty }, "status", "--action");
-
-    assert.equal(result.code, 0, result.stderr);
-    const answer = JSON.parse(result.stdout);
-    assert.equal(answer.run, null);
-    assert.deepEqual(answer.dirty, ["notes.txt"]);
-    assert.match(answer.action, /dirty/);
-    assert.match(answer.action, /notes\.txt/);
-    assert.match(answer.action, /before you ask the human anything else/);
   });
 
   test("pb-status-shows-known-tokens", () => {
@@ -1487,10 +1463,11 @@ describe("stage back", IN_PARALLEL, () => {
     assert.equal(ledger.stages.find(({ name }) => name === SCENARIOS).status, "redo");
     assert.equal(Object.hasOwn(ledger.gates, "G:scenarios"), false, "the scenarios gate comes due again");
     assert.equal(nextStage(graphFor(loadStages(ROOT), ledger.taskType), ledger), SCENARIOS);
-    assert.match(JSON.stringify(ok(repo, "status", "--action")), /pairingbuddy:code-scenarios by name with the args \{\\"attempt\\":3/, "pb names the scenarios stage, past its last attempt");
+    assert.match(JSON.stringify(ok(repo, "status", "--action")), /pairingbuddy:code-scenarios by name/, "pb names the scenarios stage");
+    assert.equal(startArgs(repo.dir ?? repo, SCENARIOS).attempt, 3, "past its last attempt");
   });
 
-  test("a second time stops the run, and the stop names the scenarios stage in plain words", () => {
+  test("send-backs that stall go on with the problem a doubt at G:publish, never a stop", () => {
     const repo = tddOnEmptyScenarios();
     ok(repo, "stage", "back");
     // The scenarios stage reran at attempt 3, empty again, and the tests stage started on it at attempt 2.
@@ -1502,12 +1479,16 @@ describe("stage back", IN_PARALLEL, () => {
       stage: activeStage(TDD, 2),
     });
 
-    const result = ok(repo, "stage", "back");
+    const second = ok(repo, "stage", "back");
+    assert.equal(second.stop, undefined, "a send-back while the series has not stalled goes back again");
+    const again = repo.ledger();
+    writeLedger(repo.ledgerPath, { ...again, stages: again.stages.map((entry) => (entry.name === SCENARIOS ? { ...entry, status: "done" } : entry)), stage: activeStage(TDD, 3) });
 
-    const { stop } = repo.ledger();
-    assert.equal(result.stop.code, "blocked");
-    assert.equal(stop.why, "write test scenarios: the scenarios step returned no test cases, so the tests step would have nothing to write tests from");
-    assert.match(stop.detail, /ran again/);
+    const result = pb(repo, "stage", "back");
+
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /listed the problem for the human at G:publish/);
+    assert.equal(repo.ledger().stop, null, "no stop");
   });
 
   // The safety net runs the full suite before its first fix: a red one means the build left a test failing, so the
@@ -1568,7 +1549,7 @@ describe("stage back", IN_PARALLEL, () => {
     assert.deepEqual(ledger.fixes.rollbacks.map(({ key, kind, sha, base }) => [key, kind, sha, base]), [[`${NET}.fix.g1.r1.a1`, "check-red", fix, head]]);
   });
 
-  test("the same check red the same way at the same HEAD is not run again: the run stops, naming the check, its error, the commit and that it was pb's own", () => {
+  test("the same check red the same way at the same HEAD is not mended the same way again: the build is sent back, never a stop", () => {
     const { repo, fix } = netOnOwnFixRed();
     ok(repo, "stage", "back");
     // The revert did not turn it green: the same red at the next start, at the same HEAD as a start already seen.
@@ -1579,17 +1560,14 @@ describe("stage back", IN_PARALLEL, () => {
 
     const result = ok(repo, "stage", "back");
 
-    const { stop } = repo.ledger();
-    assert.equal(result.stop.code, "check-red");
-    assert.match(stop.detail, /`npm run typecheck` fails: .*TS2322/);
-    assert.match(stop.detail, /the same way at this same HEAD/);
-    assert.match(stop.detail, new RegExp(`one of the 2 commits since it last passed \\(${fix.slice(0, 7)}, ${head.slice(0, 7)}\\), all pb's own`));
-    assert.equal(stop.inputs?.head, head, "the stop keeps the inputs it was raised on, for the futile-rerun rule");
-    assert.doesNotMatch(stop.detail, /left a test failing/);
+    assert.equal(repo.ledger().stop, null, "no stop");
+    assert.equal(result.to, TDD, "the build mends it");
+    assert.notEqual(result.route, "reverted");
+    assert.ok(fix);
   });
 
-  test("a second red suite after the build reran stops the run: the failure is not one the build can mend", () => {
-    const repo = netOnRedSuite({ sentBack: [{ from: NET, to: TDD, seq: 1 }] });
+  test("red suites whose send-backs stalled stop the run: the failure is not one the build can mend", () => {
+    const repo = netOnRedSuite({ sentBack: Array.from({ length: STALL_AFTER - 1 }, (_, seq) => ({ from: NET, to: TDD, seq })) });
 
     const result = ok(repo, "stage", "back");
 

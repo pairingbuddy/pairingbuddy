@@ -119,8 +119,9 @@ test("catalog-name-breaking-key-rule-reported", () => {
 
 // Scenario: attempt-cap-contract. The lenses contract carries the hard cap of fix attempts per stage (node tests, shared-node)
 // Test case: lenses-max-attempts-is-5
-test("contracts/lenses.json has a top-level maxAttempts of 5", () => {
-  assert.equal(REAL_LENS_MAP.maxAttempts, 5, "the lenses contract caps fix attempts per stage at 5");
+test("contracts/lenses.json caps fix attempts at the one stall rule's STALL_AFTER", async () => {
+  const { STALL_AFTER } = await import("../../shared-node/limits.mjs");
+  assert.equal(REAL_LENS_MAP.maxAttempts, STALL_AFTER);
 });
 // Test case: lens-map-refuses-bad-max-attempts
 test("lensMapProblems reports a problem when maxAttempts is not a positive integer (e.g. 0 or 2.5)", () => {

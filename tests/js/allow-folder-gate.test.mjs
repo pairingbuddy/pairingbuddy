@@ -44,7 +44,7 @@ describe("the allowed folders list in the gate", { concurrency: 4 }, () => {
     for (const [tool, input] of calls) {
       const result = await gate(cwd, env, tool, input);
       assert.equal(result?.permissionDecision, "deny", JSON.stringify(input));
-      assert.match(result.permissionDecisionReason, /human allow-folder/);
+      assert.match(result.permissionDecisionReason, /\/pb-questions allow/);
     }
     assert.equal(await gate(cwd, env, "Bash", { command: "cat ~/.config/pairingbuddy/allowed-folders.json; mkdir -p ~/.config/tool" }), null);
   });

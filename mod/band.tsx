@@ -86,6 +86,9 @@ export function barRows(segment: Segment, room: number): string[][] {
   return barLines(segment.text, room, BAND_BAR_LINES).map((text: string) => (room > 0 && text.length < room ? [text, ' '.repeat(room - text.length)] : [text]))
 }
 
+// A stop with its own head (the restart) has its fix right under the bar: one row, cut at a word with "…" past the room.
+export const fixRow = (fix: string, room: number) => barLines(fix, room, 1)[0]
+
 // What needs the human (shared-node/needs-you.mjs forYou) leads the band's row in every state, pane shown or not, so the
 // signal is there with the pane closed: in the colour a wait takes, and in the longest form that takes at most half the row.
 const FOR_YOU_PROPS = { color: 'warning', bold: true }
@@ -147,6 +150,7 @@ export function Band({ Box, Text, band, goal, goalTracer, columns, running, wait
     <Text key="rule" dimColor>{rule(columns)}</Text>
     {gist && <Text key="goal" bold wrap="truncate-end">{gist}</Text>}
     {loud && barRows(loud, bandColumns(columns)).map((parts, row) => <Box key={`bar-${row}`}>{parts.map((part, i) => <Text key={`bar-${i}`} wrap="truncate-end" {...STATUS_LOOKS[loud.state!].headProps}>{part}</Text>)}</Box>)}
+    {loud?.fix && <Text key="bar-fix" bold wrap="truncate-end" {...STATUS_LOOKS[loud.state!].whatProps}>{fixRow(loud.fix, bandColumns(columns))}</Text>}
     <Box flexShrink={1}>
       {leadTexts}
       {shown

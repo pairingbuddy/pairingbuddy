@@ -30,7 +30,7 @@ A unit that opens on the base after a parked, unpublished earlier letter of its 
 
 ### Depth
 
-Depth is the number of open PRs down the chain. The cap is `pr.stack_depth` (default 3). `0` means a unit never stacks: with an open dependency it stops at `G:next-unit` and waits until the dependency merges; it does not fall back to the base. Past the cap the unit stops at `G:next-unit` with reason `stack-depth` and waits until a base merges.
+Depth is the number of open PRs down the chain. The cap is `pr.stack_depth` (default 100: bounded, never what stops a night's plan). `0` means a unit never stacks: with an open dependency it stops at `G:next-unit` and waits until the dependency merges; it does not fall back to the base. Past the cap the unit stops at `G:next-unit` with reason `stack-depth` and waits until a base merges.
 
 ### When a base moves
 

@@ -39,7 +39,6 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { recordAnswer } from "../../shared-node/gates.mjs";
-import { addQuestions } from "../../shared-node/questions.mjs";
 import { DEFAULTS } from "../../shared-node/gitconf.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
 import { readDraftArtifact } from "../../shared-node/pr-lint-run.mjs";
@@ -119,7 +118,7 @@ export function fixPublishGate(repo, outcome) {
     const path = join(dir, "run", "unit.json");
     const unit = readJson(path);
     if ((unit.questions ?? []).some(({ ambiguity }) => ambiguity === PUBLISH_GATE_ASK_REASON)) return;
-    writeFileSync(path, `${JSON.stringify(addQuestions(unit, { gate: "G:task-end", task: "smoke setup", doubts: [{ step: "setup", ambiguity: PUBLISH_GATE_ASK_REASON }] }), null, 2)}\n`);
+    writeFileSync(path, `${JSON.stringify({ ...unit, questions: [...(unit.questions ?? []), { gate: "G:task-end", task: "smoke setup", step: "setup", ambiguity: PUBLISH_GATE_ASK_REASON }] }, null, 2)}\n`);
     return;
   }
   // "pass" opens no question here; holdPublishGate answers each one the model defers.

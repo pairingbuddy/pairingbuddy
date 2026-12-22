@@ -10,13 +10,6 @@ const stoppedLedger = () => ({
   stop: { reason: "implement-tests ran out of fix attempts", seq: 7, code: "attempt-cap" },
 });
 
-// A ledger whose stage code-scenarios stopped at the attempt cap after the given rollbacks
-const attemptCapLedger = (stopReason, rollbackKeys) => ({
-  stage: { name: "code-scenarios", status: "running", attempt: 1 },
-  stop: { reason: stopReason, seq: 9, code: "attempt-cap" },
-  fixes: { rollbacks: rollbackKeys.map((key) => ({ key })) },
-});
-
 test("exit-zero-with-stop-in-ledger-reports-failure", () => {
   const { result, status } = runSolo({
     stubs: () => ({ claude: "exit 0" }),
@@ -99,56 +92,6 @@ test("exit-zero-with-finished-ledger-still-complete", () => {
   assert.match(result.stdout, /^✓ Session complete$/m, "a finished run must still report completion");
   assert.doesNotMatch(result.stdout, /✗ Session/, "a finished run must carry no failure line");
   assert.equal(result.status, 0, "a finished run must exit 0");
-});
-
-test("attempt-cap-stop-shows-attempt-count", () => {
-  const ledger = attemptCapLedger("attempt-cap: stage code-scenarios rolled back 3 fix attempts, its cap of 5", [
-    "code-scenarios.fix.g1.r1.a1",
-    "code-scenarios.fix.g1.r1.a2",
-    "code-scenarios.fix.g1.r1.a3",
-  ]);
-
-  const { result } = runSolo({
-    stubs: () => ({ claude: "exit 0" }),
-    files: { ".pairingbuddy/run/task/ledger.json": ledger },
-  });
-
-  assert.match(
-    result.stdout,
-    /^✗ Session stopped: attempt-cap: stage code-scenarios rolled back 3 fix attempts, its cap of 5\nfixes undone: 3 of 5 allowed$/m,
-    "the summary must show the stop line, then the attempts made (3, from the rollbacks) against the cap (5, from the stop reason)",
-  );
-});
-
-test("attempt-cap-stop-shows-each-lesson", () => {
-  const ledger = attemptCapLedger("attempt-cap: stage code-scenarios rolled back 2 fix attempts, its cap of 5", [
-    "code-scenarios.fix.g1.r1.a1",
-    "code-scenarios.fix.g1.r1.a2",
-  ]);
-  const notes = [
-    "## Rollback 1: code-scenarios.fix.g1.r1.a1",
-    "",
-    "The fix merged two scenarios and lost a test case.",
-    "",
-    "## Rollback 2: code-scenarios.fix.g1.r1.a2",
-    "",
-    "The fix renamed an id that other files point to.",
-    "",
-  ].join("\n");
-
-  const { result } = runSolo({
-    stubs: () => ({ claude: "exit 0" }),
-    files: {
-      ".pairingbuddy/run/task/ledger.json": ledger,
-      ".pairingbuddy/run/task/notes/code-scenarios.md": notes,
-    },
-  });
-
-  assert.match(
-    result.stdout,
-    /^✗ Session stopped: attempt-cap: stage code-scenarios rolled back 2 fix attempts, its cap of 5\nfixes undone: 2 of 5 allowed\nlessons:\n- The fix merged two scenarios and lost a test case\.\n- The fix renamed an id that other files point to\.$/m,
-    "the summary must show the stop line, the attempts line, then each lesson of the stage that hit the cap, one per line, in rollback order",
-  );
 });
 
 // A ledger whose run finished with nothing stopped or waiting

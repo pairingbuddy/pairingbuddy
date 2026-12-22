@@ -18,12 +18,14 @@ const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const WRAPPER_STAGE = [
   "export const meta = { name: 'lens-wrapper', description: 'test wrapper' };",
   "// pb-inline-module shared-node/step-recovery.mjs",
+  "// pb-inline-module shared-node/limits.mjs",
   "// pb-inline-module shared-node/keys.mjs",
   "// pb-inline-module shared-node/labels.mjs",
   "// pb-inline-module shared-node/lens-merge.mjs",
   "// pb-inline-module shared-node/shell-word.mjs",
   "// pb-inline-module shared-node/spent-line.mjs",
   "",
+  "pbArgs = args;",
   "return await lensAttack(args);",
   "",
 ].join("\n");
@@ -585,12 +587,12 @@ test("spawn-past-agent-budget-not-made", async () => {
   assert.ok(result.unrefuted.every(({ id }) => logs.some((message) => message.includes(id))), "the budget-skipped finding is logged");
 });
 
-test("budget-stop-records-stop-reason", async () => {
+test("a-refuter-the-budget-cut-leaves-its-finding-unrefuted-and-is-no-stop", async () => {
   const config = { ...TWO_LENSES, refute: "one", maxRefuters: 2, agentBudget: 3 };
 
   const { result, logs } = await runLensAttack(config, budgetStandIn);
 
-  assert.equal(result.stopReason, "agent-budget", "the budget prevented a refuter spawn");
+  assert.equal(result.stopReason, null, "a budget cut is no stop");
   assert.deepEqual(result.unrefuted.map(({ id }) => id), ["patterns-1"], "the finding whose refuter was not spawned is unrefuted");
   assert.match(logs.join("\n"), /patterns-1.*agent budget/, "the log names the budget as the reason");
 });
@@ -654,7 +656,6 @@ test("report-and-workflow-agree-on-survivors-refuted-unrefuted-and-uncovered", a
   // maxRefuters is 6 and one lens call counts against the budget of 4, so three findings are sent and the rest are not.
   const { result, report } = await workflowAndReport(() => eight, refuterFor, 4);
 
-  assert.equal(result.stopReason, "agent-budget", "the budget cut a refuter");
   assert.ok(result.refuted.length > 0 && result.unrefuted.length > 0 && result.survivors.length > 0, "the case covers refuted, unrefuted and surviving findings");
   assert.deepEqual(idsOf(report.survivors), idsOf(result.survivors), "survivors match");
   assert.deepEqual(idsOf(report.refuted), idsOf(result.refuted), "refuted match");

@@ -92,7 +92,7 @@ The plan document uses markdown with checkboxes for progress tracking.
 
 **Entry point:** How it is run: the command, page, job or API call.
 
-**Verification:** How the human checks this TB works end-to-end, by running its entry point.
+**Verification:** The automated check that this TB works end-to-end, by running its entry point.
 
 ---
 
@@ -117,7 +117,6 @@ The plan document uses markdown with checkboxes for progress tracking.
 ### TB2: Name
 
 Depends on: TB1: Name
-Adds: `path/to/new-module.ext`, new-stage
 
 ...
 ```
@@ -194,7 +193,7 @@ Tasks within a TB are sequential — top to bottom. No explicit dependency marke
 
 TBs declare dependencies via the `depends_on` field. This is handled at the TB level, not the task level. If TB3 depends on TB1 and TB2, all tasks in TB1 and TB2 must be complete before any task in TB3 starts.
 
-In the plan a dependency is a `Depends on: <unit>` line between the unit's heading and its first task, naming the earlier unit's heading text exactly. pb stacks the unit on that unit's branch; without the line it builds the unit on the base, without the earlier work. A unit depends on at most one unit, so for TB3 above write `Depends on: TB2: ...` and give TB2 `Depends on: TB1: ...`. Each unit also lists what it adds (`Adds: <name>, <name>`: files, stages, modules), so `pb plan next <plan.md> --dry-run` can flag a later unit that names one of them with no `Depends on:` line leading to the unit that adds it.
+In the plan a dependency is a `Depends on: <unit>` line between the unit's heading and its first task, naming the earlier unit's heading text exactly. pb stacks the unit on that unit's branch; without the line it builds the unit on the base, without the earlier work. A unit depends on at most one unit, so for TB3 above write `Depends on: TB2: ...` and give TB2 `Depends on: TB1: ...`.
 
 ### Verification Tasks
 
@@ -207,7 +206,7 @@ Every TB ends with a verification task. This is a first-class task, not an after
 ### What Verification Tasks Do
 
 - Confirm the TB's goal is achieved: it runs the slice's entry point on the real path (the command, page, job or API call) and checks the slice's demo
-- May include e2e tests, integration tests, or manual verification, as long as they run the real entry point
+- Are automated: e2e tests, integration tests, browser checks (Playwright) or a scripted run, as long as they run the real entry point
 - Run the full test suite to check for regressions; the suite alone never verifies a slice
 - Document what was verified and how
 
@@ -226,4 +225,4 @@ Every TB ends with a verification task. This is a first-class task, not an after
   - No regressions in existing functionality
 ```
 
-The type of verification (automated vs manual, e2e vs integration) is determined during execution based on what makes sense for the specific TB.
+The kind of automated check is chosen during execution. What truly needs a person goes into the plan's one final `[HUMAN]` task, never into a TB.

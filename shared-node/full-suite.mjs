@@ -8,14 +8,26 @@ export function fullSuiteStage(graph) {
   return graph?.nodes?.find((node) => (node.evidence ?? []).includes("tests:full"))?.name ?? null;
 }
 
-// How a recorded full suite stands for HEAD: "missing", "failed", "moved" (it ran on other content), or "green". A run
-// at another commit with HEAD's tree stands: committing exactly what the suite ran on keeps it.
+// How a recorded full suite stands for HEAD: "missing", "moved" (it ran on other content), "failed", or "green". A run at
+// another commit with HEAD's tree stands: committing exactly what the suite ran on keeps it. The one reader of whether
+// the suite is green on HEAD: task end, a stage's finish, the gates, publish and the unit's end all read it here.
 export function fullRunStanding(full, head, headTree) {
   if (full === undefined || full === null) return "missing";
-  if (!suiteGreen(full)) return "failed";
-  if (full.head === head) return "green";
-  return typeof full.tree === "string" && full.tree === headTree ? "green" : "moved";
+  const onHead = full.head === head || (typeof full.tree === "string" && typeof headTree === "string" && full.tree === headTree);
+  if (!onHead) return "moved";
+  return suiteGreen(full) ? "green" : "failed";
 }
+
+// The newest of these recorded suites that ran on HEAD's content (fullRunStanding), or null when none did.
+export function suiteAtHead(records, head, headTree) {
+  return records.filter((record) => ["green", "failed"].includes(fullRunStanding(record, head, headTree))).at(-1) ?? null;
+}
+
+// The full suites a unit recorded, oldest first: each task's at its end, the one after a base merge, then the publish run's own.
+export const unitSuites = (unit, runSuite = null) => [...(unit?.tasks ?? []).map((task) => task?.fullSuite), unit?.rebaseSuite, runSuite].filter((suite) => suite !== null && suite !== undefined);
+
+// A recorded suite as a unit or a publish keeps it: whether it is green (suiteGreen), and the head and tree it ran on.
+export const suiteSummary = (record) => (record === undefined || record === null ? null : { passed: suiteGreen(record), head: record.head, ...(typeof record.tree === "string" ? { tree: record.tree } : {}) });
 
 // A full suite pb already ran on this very tree under this config, which pb test --full keeps rather than run again: a
 // passing full run, or the baseline (the caller judges it against itself). A failing full run runs again, as a human who
@@ -32,12 +44,5 @@ export function reusableFull({ full, baseline } = {}, { tree, configHash }) {
 export function lastTaskGreen(unit, head, runCommits) {
   const last = unit?.tasks?.at(-1);
   if (typeof last?.headSha !== "string" || last.headSha !== head || (runCommits ?? []).length > 0) return false;
-  return suiteGreen(last.fullSuite) && last.fullSuite.head === last.headSha;
-}
-
-// The newest full-suite result recorded at `head`: a task's at its end, the one after a base merge, then the publish run's
-// own. Null when none ran there.
-export function suiteAtHead(unit, runSuite, head) {
-  const suites = [...(unit?.tasks ?? []).map((task) => task.fullSuite), unit?.rebaseSuite, runSuite].filter((suite) => suite?.head === head);
-  return suites.at(-1) ?? null;
+  return fullRunStanding(last.fullSuite, last.headSha, null) === "green";
 }

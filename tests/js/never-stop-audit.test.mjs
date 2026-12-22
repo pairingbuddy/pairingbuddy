@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readLedger, updateLedger, writeLedger } from "../../shared-node/ledger.mjs";
-import { FAILED_BLOCKS, HOLD_ROUTES, PERMISSION_RETRIES, RETRY, routeOf } from "../../shared-node/auto-route.mjs";
+import { HOLD_ROUTES, RETRY, STALL_AFTER, routeOf } from "../../shared-node/auto-route.mjs";
 import { STAGE_SILENT_MS } from "../../shared-node/auto-route.mjs";
 import { stateFingerprint } from "../../shared-node/auto-loop.mjs";
 import { sha256 } from "./tap-fixture.mjs";
@@ -201,6 +201,7 @@ test("SessionStart says nobody answers when the session's permission mode is aut
   assert.match(out.hookSpecificOutput.additionalContext, /<pairingbuddy-no-human>/);
 });
 
+// The human's dirty files hold nothing up: pb leaves them as they are and names its own next step.
 test("with no unit open and a dirty tree, pb status --action under auto does not tell the session to ask the human", () => {
   const repo = makeRepo();
   rmSync(join(repo.dir, ".pairingbuddy", "run"), { recursive: true, force: true });
@@ -209,9 +210,8 @@ test("with no unit open and a dirty tree, pb status --action under auto does not
   const out = spawnSync(process.execPath, [CLI, "status", "--action", "--json"], { cwd: repo.dir, env: cleanEnv({ PAIRINGBUDDY_GATE_POLICY: "auto" }), encoding: "utf8" });
   const said = pbJson(out.stdout);
 
-  assert.doesNotMatch(said.action, /ask them/);
-  assert.equal(said.nothingCanGoOn, true);
-  assert.match(said.action, /notes\.txt/);
+  assert.doesNotMatch(said.action, /ask them|ask the human|notes\.txt/);
+  assert.notEqual(said.humanHolds, true);
 });
 
 // ---------- 9. the Stop hook is never silent on its own failure ----------
@@ -229,9 +229,9 @@ test("a Stop hook that keeps failing blocks at most its cap of times in a row, n
   const repo = makeRepo({ stop: { reason: "step-failed: x", seq: 1, code: "step-failed" } });
   const failing = () => hook("stop.mjs", repo, { hook_event_name: "Stop", stop_hook_active: true, session_id: "failing-hook-session" }, { PAIRINGBUDDY_TEST_STOP_HOOK_THROW: "1" });
 
-  const told = Array.from({ length: FAILED_BLOCKS + 1 }, failing);
+  const told = Array.from({ length: STALL_AFTER + 1 }, failing);
 
-  assert.deepEqual(told.map((said) => said?.decision ?? null), [...Array(FAILED_BLOCKS).fill("block"), null]);
+  assert.deepEqual(told.map((said) => said?.decision ?? null), [...Array(STALL_AFTER).fill("block"), null]);
 });
 
 test("hooks.json gives the Stop hook an explicit timeout", () => {
@@ -290,9 +290,9 @@ test("after a publish that opened no pull request (kept local), the session that
     writeFileSync(join(runs, id, "kept.json"), JSON.stringify({ unit: "Release one", endedAt: at }));
     writeFileSync(join(runs, id, "ledger.json"), JSON.stringify({ kind, owner: { sessionId: SESSION }, plan: { path: "plan.md" } }));
   }
-  const { nextUnitAction } = await import("../../shared-node/next-unit.mjs");
+  const { nextUnitStep } = await import("../../shared-node/next-unit.mjs");
 
-  assert.match(nextUnitAction(repo.dir, SESSION) ?? "", /plan next plan\.md/);
+  assert.match(nextUnitStep(repo.dir, SESSION)?.action ?? "", /plan next plan\.md/);
 });
 
 test("after a publish, with the plan's next unit to open, AskUserQuestion is denied under auto exactly where the Stop hook blocks", () => {
@@ -340,9 +340,9 @@ test("a pb call the classifier keeps denying is retried at most its cap of times
   const repo = makeRepo({ stage: UNSTARTED, stages: [...STAGES, UNSTARTED] });
   const denied = () => hook("workflow-failed.mjs", repo, { hook_event_name: "PermissionDenied", tool_name: "Workflow", tool_input: WORKFLOW_INPUT, reason: "[Destructive or Unwanted Actions]", session_id: "denied-session" });
 
-  const said = Array.from({ length: PERMISSION_RETRIES + 1 }, denied);
+  const said = Array.from({ length: STALL_AFTER + 1 }, denied);
 
-  assert.deepEqual(said.map((out) => out?.hookSpecificOutput?.retry ?? null), [...Array(PERMISSION_RETRIES).fill(true), null]);
+  assert.deepEqual(said.map((out) => out?.hookSpecificOutput?.retry ?? null), [...Array(STALL_AFTER).fill(true), null]);
 });
 
 test("hooks.json runs the Workflow failure hook on a failed and on a denied call", () => {
@@ -359,23 +359,22 @@ test("the coding skill no longer tells the session to ask the human after a fail
 
 // ---------- 8. permission prompts ----------
 
-test("with a human, a stage start's prompt stays theirs: the gate adds no allow", () => {
+test("with a human, a stage start's prompt stays theirs: the gate asks it", () => {
   const done = { name: "code-scenarios", status: "done", runId: "wf_s", attempt: 1, startedAt: null };
   const repo = makeRepo({ stage: done, stages: [{ name: "intake", status: "done", attempt: 1 }, done], gates: { "G:type": { source: "auto" }, "G:scenarios": { source: "auto" } } });
-  const args = JSON.parse(/with the args (\{.*\})\./.exec(status(repo).action)[1]);
+  assert.match(status(repo).action, /pairingbuddy:code-tdd by name/);
 
-  const said = hook("gate-boot.mjs", repo, { hook_event_name: "PreToolUse", permission_mode: "default", tool_name: "Workflow", tool_input: { name: "pairingbuddy:code-tdd", args } });
+  const said = hook("gate-boot.mjs", repo, { hook_event_name: "PreToolUse", permission_mode: "default", tool_name: "Workflow", tool_input: { name: "pairingbuddy:code-tdd" } });
 
-  assert.equal(said, null, JSON.stringify(said));
+  assert.equal(said?.hookSpecificOutput?.permissionDecision, "ask", JSON.stringify(said));
 });
 
 test("under auto, a stage start pb names is allowed by the gate outright, so auto mode's classifier has nothing to deny or fall back on", () => {
   const done = { name: "code-scenarios", status: "done", runId: "wf_s", attempt: 1, startedAt: null };
   const repo = makeRepo({ stage: done, stages: [{ name: "intake", status: "done", attempt: 1 }, done], gates: { "G:type": { source: "auto" }, "G:scenarios": { source: "auto" } } });
-  const action = status(repo).action;
-  const args = JSON.parse(/with the args (\{.*\})\./.exec(action)[1]);
+  assert.match(status(repo).action, /pairingbuddy:code-tdd by name/);
 
-  const said = hook("gate-boot.mjs", repo, { hook_event_name: "PreToolUse", tool_name: "Workflow", tool_input: { name: "pairingbuddy:code-tdd", args } });
+  const said = hook("gate-boot.mjs", repo, { hook_event_name: "PreToolUse", tool_name: "Workflow", tool_input: { name: "pairingbuddy:code-tdd" } });
 
   assert.equal(said?.hookSpecificOutput?.permissionDecision, "allow", JSON.stringify(said));
 });
@@ -390,14 +389,13 @@ test("a unit pb set aside for its own failure is tried again on its own, but onl
   assert.deepEqual(parkingStep({ active: null, entries, planNext: null }), { do: "switch", id: "p1" });
 });
 
-test("pb's own failure is tried again a set number of times, then it is the human's decision", async () => {
+test("pb's own failure is tried again once for that failure, then it is the human's decision", async () => {
   const { entryFacts } = await import("../../shared-node/parked.mjs");
-  const { AUTO_RETRIES } = await import("../../shared-node/auto-route.mjs");
   const repo = makeRepo();
-  const entry = (autoRetries) => ({ id: "x", unit: "Export", kind: "decision", held: true, selfFault: true, autoRetries });
+  const entry = (offered) => ({ id: "x", unit: "Export", kind: "decision", held: true, selfFault: true, failureKey: "crash", offered });
 
-  const fresh = entryFacts(repo.dir, entry(0), null);
-  const spent = entryFacts(repo.dir, entry(AUTO_RETRIES), null);
+  const fresh = entryFacts(repo.dir, entry([]), null);
+  const spent = entryFacts(repo.dir, entry(["failure:crash"]), null);
 
   assert.equal(fresh.waiting, false);
   assert.equal(fresh.retryLater, true);
@@ -429,7 +427,6 @@ test("pb unit park marks a unit set aside for pb's own failure, and taking it up
   const ledger = readLedger(repo.ledgerPath);
   assert.equal(ledger.stop, null);
   assert.deepEqual(ledger.stopsCleared, {});
-  assert.equal(ledger.autoRetries, 1);
   assert.match(ledger.task, /earlier attempt/i);
 });
 

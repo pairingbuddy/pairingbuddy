@@ -38,7 +38,7 @@ export const writePause = (root, at = new Date().toISOString(), hold = {}) => wr
 
 // The hold a usage limit puts on the run ({ resetAt } of shared-node/watch.mjs limitIn): it ends on its own at the reset,
 // or, with no reset time given, when the human resumes it.
-export const limitHold = ({ resetAt }) => ({ why: `usage limit reached; ${resetAt === null ? "type ! pb human resume to go on" : `resumes after ${resetAt}`}`, ...(resetAt === null ? {} : { until: resetAt }) });
+export const limitHold = ({ resetAt }) => ({ why: `usage limit reached; ${resetAt === null ? "say go on to go on" : `resumes after ${resetAt}`}`, ...(resetAt === null ? {} : { until: resetAt }) });
 export const clearPause = (root) => rmSync(pausePath(root), { force: true });
 
 // The session's latest process start (ISO), or null.

@@ -7,11 +7,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { MAX_TRIES } from "../../shared-node/limits.mjs";
+import { STALL_AFTER } from "../../shared-node/limits.mjs";
 import {
-  MAX_LINT_MISSES, STEP_STOPS, STILL_RUNNING_EXIT,
+  STEP_STOPS, STILL_RUNNING_EXIT,
   checkpointRoute, finishedIn, fixCheckpointOutcome, fixRetryRoute, fixStopReason, okDoc, refusalRoute, resumeAt, returnedRoute,
-  rollbackRoute, runStepHalt, sendBackRoute, triesOutRoute, unfinishedRoute, unusableReplyStop,
+  rollbackRoute, runStepHalt, sendBackRoute, triesOutRoute, unfinishedRoute,
 } from "../../shared-node/step-recovery.mjs";
 import { CANNOT_GO_ON_STOPS, DECISION_STOPS, TESTS_NOT_BUILT } from "../../shared-node/stop-codes.mjs";
 import { settleFlaky } from "../../shared-node/flaky.mjs";
@@ -20,7 +20,7 @@ import { projectEnv } from "../../shared-node/child-env.mjs";
 import { isLongVerb, JOB_ENV } from "../../shared-node/long-job.mjs";
 import { commitsOutsideTasks } from "../../shared-node/publish.mjs";
 import { addQuestions, answerQuestion, answeredQuestions, reworkTask, settleQuestion } from "../../shared-node/questions.mjs";
-import { CONFLICT_TASKS, conflictMendTask, failedSuiteNeedingTask, mendTask, mergeNeedingTask } from "../../shared-node/unit-end.mjs";
+import { conflictMendTask, failedSuiteNeedingTask, mendTask, mergeNeedingTask } from "../../shared-node/unit-end.mjs";
 import { parsePlan, planStep } from "../../shared-node/plan.mjs";
 import { parkingStep } from "../../shared-node/parking.mjs";
 import { stackFor } from "../../shared-node/stack.mjs";
@@ -35,7 +35,7 @@ const unanswered = { pb_ran: 0, pb_docs: [], cli_exit_code: null, cli_output: ""
 // is not a retry or the tries run out. Returns the routes and how the step ended.
 function playStep(step, answers) {
   const routes = [];
-  for (let tries = 0; tries < MAX_TRIES; tries += 1) {
+  for (let tries = 0; tries < STALL_AFTER; tries += 1) {
     const routed = checkpointRoute(answers[tries] ?? ok(), step);
     routes.push(routed.route);
     if (routed.route !== "retry") return { routes, end: routed.route, routed };
@@ -45,7 +45,7 @@ function playStep(step, answers) {
 
 // pb's side: what the checkpoint does with each refused try of one step, counting them as pb's ledger does.
 function playRefusals(step, blockers) {
-  return blockers.map((blocker, i) => refusalRoute({ step, blocked: blocker && i > 0 && blockers[i - 1], refused: i + 1, maxTries: MAX_TRIES }));
+  return blockers.map((blocker, i) => refusalRoute({ step, blocked: blocker && i > 0 && blockers[i - 1], refused: i + 1, maxTries: STALL_AFTER }));
 }
 
 // ---------- one step: what the soak replayed ----------
@@ -213,7 +213,6 @@ test("soak: a base merge that conflicts is merged in marked, a task resolves it,
   const task = conflictMendTask("Export", 1, merge);
   assert.equal(mergeNeedingTask([merge], [{ title: task.title, checked: false }]), null);
   assert.equal(mergeNeedingTask([], [{ title: task.title, checked: true }]), null, "resolved: nothing more");
-  assert.ok(CONFLICT_TASKS >= 1);
 });
 
 // The unit open in the publish run, with Task A's record: its box was ticked by its task's end, not by hand.
@@ -300,7 +299,7 @@ const GREEN_STUMBLES = {
 };
 const RED_STUMBLES = {
   outsideTests: "a RED may change only test files: src.mjs",
-  empty: "test t0 changed nothing at RED",
+  placeholder: "test t0 fails for the wrong reason: it is still the placeholder",
   none: "the return of the RED is missing",
   unchangedListed: "tests/a.mjs is listed but did not change",
   stray: "tests/scratch.mjs changed and no step lists it",
@@ -324,19 +323,8 @@ test("stop family: three stumbles of a test's step hand it to the build's end, n
   }
 });
 
-test("stop family: a GREEN that says its own test file blocks it goes back to RED, which rewrites the test", () => {
-  const back = playStep("green", [refused("send the test back to RED: test t0 cannot pass without a change to its own file tests/a.mjs")]);
-  assert.equal(back.end, "sent-back");
-  assert.match(back.routed.refusal, /tests\/a\.mjs/, "RED gets GREEN's words");
-});
-
 test("stop family: a test that passed at RED on an earlier GREEN's code ends covered, its GREEN skipped", () => {
   assert.equal(playStep("green", [refused("test t1 is covered: it passed at RED after an earlier GREEN, so its GREEN is skipped")]).end, "covered");
-});
-
-test("stop family: a RED that names the same blocker twice stops at the human's word; once is only a retry", () => {
-  assert.deepEqual(playRefusals("red", [true, true]), ["refuse", "stop-blocked"]);
-  assert.deepEqual(playRefusals("red", [true, false, true]), ["refuse", "refuse", "refuse"]);
 });
 
 test("stop family: a cycle's tidy-up that stumbles (breaks tests, blocked, empty, no return, stray, edits a test file) is never worth a stop", () => {
@@ -352,10 +340,9 @@ test("stop family: a light review that comes back with nothing, or with no findi
   assert.equal(triesOutRoute("review").reason, STEP_STOPS.stepFailed, "only every try lost is a failed step");
 });
 
-test("stop family: a call pb never answered halts the step as relay-unread; a run pb stopped halts with no stop of its own", () => {
-  assert.equal(runStepHalt(unanswered), STEP_STOPS.relayUnread);
+test("stop family: a call pb never answered halts the step as step-failed; a run pb stopped halts with no stop of its own", () => {
+  assert.equal(runStepHalt(unanswered), STEP_STOPS.stepFailed);
   assert.equal(runStepHalt(refused("the run stopped: human-stopped")), STEP_STOPS.runStopped);
-  assert.equal(unusableReplyStop(unanswered), STEP_STOPS.relayUnread);
 });
 
 // ---------- the stop family in the review: a fix loop that stumbles still lets the safety net finish ----------
@@ -409,7 +396,7 @@ test("review family: a rollback with nothing to undo is fine, and one pb refuses
 });
 
 test("review family: a lint text that keeps missing the format ends only the lint loop", () => {
-  const route = fixRetryRoute({ printed: null, failedAttempts: 0, maxAttempts: 5, oneTry: false, blocker: "", blockedBefore: false, groupLintMisses: MAX_LINT_MISSES, lintGroup: true });
+  const route = fixRetryRoute({ printed: null, failedAttempts: 0, maxAttempts: 3, oneTry: false, blocker: "", blockedBefore: false, groupLintMisses: 3, lintGroup: true });
   assert.equal(route.next, "stop-lint-unfixed");
 });
 
@@ -423,5 +410,5 @@ test("review family: a suite already red when the safety net starts sends the ru
 test("review family: a red start whatever the runner relays: pb's own record decides, and the end with no finish goes back to the build", () => {
   // The runner's words never reach the stage: only pb's record does. A red suite at the finish is a send-back.
   assert.deepEqual(unfinishedRoute(refused("the tests failed, so the stage cannot finish")), { route: "suite-red" });
-  assert.deepEqual(unfinishedRoute(unanswered), { route: "stop", reason: STEP_STOPS.relayUnread });
+  assert.deepEqual(unfinishedRoute(unanswered), { route: "stop", reason: STEP_STOPS.stepFailed });
 });

@@ -20,7 +20,7 @@ test("the page shows the goal, the count sentence, what is worked on now, then e
   assert.ok(html.includes(PAGE_CSS), "the one look of every page");
   assert.match(html, /<title>Task<\/title>/);
   assert.ok(html.includes("<h1>Add order totals</h1>"), "the goal, as the pane's GOAL reads it");
-  assert.ok(html.includes("0 of 2 done · 2 to go"), "the pane's own count sentence");
+  assert.ok(html.includes("0 of 2 pass · 2 to go"), "the pane's own count sentence");
   assert.ok(html.indexOf('class="box now') < html.indexOf('class="tt"'), "what is worked on now comes first");
   assert.match(html, /GREEN<\/span> <a href="#now">Two lines total 15<\/a>/);
   assert.ok(html.includes("<h3>An order sums its lines</h3>") && html.includes("No lines total 0"));
@@ -33,9 +33,9 @@ test("the bar fills done and already passed out of the total, and its label is t
   const three = [...ROWS, { test_id: "sums-more", test_case_id: "more", scenario_id: "totals" }];
   const tree = scenarioTree([{ ...SCENARIOS[0], test_cases: [...SCENARIOS[0].test_cases, { test_case_id: "more", description: "Three lines" }] }]);
   const html = renderTaskPage({ ledger: ledger({ tests: { perTest } }), spawns: [], tree, rows: three, tests: three.map((r) => r.test_id) });
-  const sentence = "1 of 3 done · 1 already passed · 1 to go";
+  const sentence = "2 of 3 pass · 1 to go (1 needed no new code)";
 
-  assert.match(html, new RegExp(`aria-valuemax="3" aria-valuenow="2" aria-label="${sentence}"`));
+  assert.ok(html.includes(`aria-valuemax="3" aria-valuenow="2" aria-label="${sentence}"`));
   assert.ok(html.includes(`<span>${sentence}</span>`), "the bar's label is the sentence");
   assert.equal(html.split(sentence).length - 1, 3, "the header's bar (label and aria) and the scenario box say the same sentence, nothing else counts");
   assert.ok(!/test cases done|finished/.test(html), "no second wording of the count");

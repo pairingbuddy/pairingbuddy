@@ -1,7 +1,9 @@
 // What a hook can learn about a repo without calling git: HEAD, the default branch and the protected list, read as plain
 // files. Node built-ins only.
 import { readFileSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+
+import { configFileOf } from "./plan-store.mjs";
 
 // The same two names gitconf.mjs defaults to, which this file cannot import without pulling in child_process.
 const DEFAULT_PROTECTED = ["main", "master"];
@@ -73,21 +75,23 @@ export function configuresPushTarget(gitDir) {
 
 function configuredBranches(root) {
   try {
-    const config = JSON.parse(readText(join(root, ".pairingbuddy", "git-config.json")) ?? "null");
+    const config = JSON.parse(readText(configFileOf(root, "git-config.json")) ?? "null");
     const list = config?.protected_branches;
-    const remote = typeof config?.remote === "string" ? config.remote : "origin";
+    const remote = typeof config?.remote === "string" && config.remote !== "" ? config.remote : "origin";
     return { list: Array.isArray(list) && list.every((name) => typeof name === "string") ? list : DEFAULT_PROTECTED, remote };
   } catch {
     return { list: DEFAULT_PROTECTED, remote: "origin" };
   }
 }
 
+// The remote git-config.json names, else origin.
+export const remoteOf = (root) => configuredBranches(root).remote;
+
 // The configured protected branches (the defaults without a usable config) and the remote's default branch, from
-// refs/remotes/<remote>/HEAD. A linked worktree with no config of its own reads the main worktree's.
+// refs/remotes/<remote>/HEAD.
 export function protectedBranches(repo) {
   const common = repo.gitDir === null ? null : commonDirectory(repo.gitDir);
-  const main = common !== null && basename(common) === ".git" ? dirname(common) : repo.top;
-  const { list, remote } = configuredBranches(readText(join(repo.top, ".pairingbuddy", "git-config.json")) === null ? main : repo.top);
+  const { list, remote } = configuredBranches(repo.top);
   const trunk = common === null ? null : /^ref:\s*refs\/remotes\/[^/]+\/(.+?)\s*$/m.exec(readText(join(common, "refs", "remotes", remote, "HEAD")) ?? "");
   return trunk === null ? list : [...list, trunk[1]];
 }

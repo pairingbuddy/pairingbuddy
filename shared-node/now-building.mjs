@@ -1,5 +1,5 @@
 // The TESTS and TEST rows' data: folds per-test progress into marks (done, covered, current, waiting); the pane fits and words
-// them (shared-node/test-words.mjs says a covered test "already passed"). Pure; no node: imports.
+// them (shared-node/test-words.mjs says a covered test "needed no new code"). Pure; no node: imports.
 import { currentStep, elapsed, stageOf, waitedBetween } from "./glance.mjs";
 import { PHASES, refactorsPerCycle } from "./labels.mjs";
 

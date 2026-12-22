@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { addedSkipMarkers, taskOwnStart } from "../../shared-node/skip-markers.mjs";
+import { addedSkipMarkers, onlyResolvesConflicts, taskOwnStart } from "../../shared-node/skip-markers.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
@@ -109,4 +109,28 @@ test("a base merged in the middle of a task: its own change is only its own line
   assert.equal(taskOwnStart("start", "baseTip", isAncestor, () => null), "baseTip", "git could not merge: the base, past which every own line still is");
   assert.equal(taskOwnStart("start", null, isAncestor, mergeTree), "start");
   assert.equal(taskOwnStart(null, "baseTip", isAncestor, mergeTree), null, "a task that committed nothing added nothing");
+});
+
+// A change that only resolves conflicts pb's own base merge left (marker lines dropped, one or both sides kept, nothing new)
+// is checked by pb itself, so the config_change check asks the human nothing about it (live, T12a: a Mend that only
+// deleted CHANGELOG.md's three marker lines asked "Confirm the change?").
+const resolution = (removed, added = []) => [
+  "diff --git a/CHANGELOG.md b/CHANGELOG.md",
+  "--- a/CHANGELOG.md",
+  "+++ b/CHANGELOG.md",
+  ...removed.map(([at, line]) => `@@ -${at} +${at - 1},0 @@\n-${line}`),
+  ...added.map((line) => `@@ -20,0 +20 @@\n+${line}`),
+].join("\n");
+
+test("a mend that only drops the marker lines, or one side with them, is pb's own to check", () => {
+  assert.equal(onlyResolvesConflicts(resolution([[3, "<<<<<<< HEAD"], [5, "======="], [7, ">>>>>>> origin/main"]])), true);
+  assert.equal(onlyResolvesConflicts(resolution([[3, "<<<<<<< HEAD"], [4, "- ours"], [5, "======="], [7, ">>>>>>> origin/main"]])), true);
+});
+
+test("a mend that also adds a line, or drops one outside a conflict, still asks", () => {
+  const markers = [[3, "<<<<<<< HEAD"], [5, "======="], [7, ">>>>>>> origin/main"]];
+  assert.equal(onlyResolvesConflicts(resolution(markers, ["- something new"])), false);
+  assert.equal(onlyResolvesConflicts(resolution([[1, "# Changelog"], ...markers])), false);
+  assert.equal(onlyResolvesConflicts(""), false);
+  assert.equal(onlyResolvesConflicts("diff --git a/x.png b/x.png\nBinary files a/x.png and b/x.png differ"), false);
 });

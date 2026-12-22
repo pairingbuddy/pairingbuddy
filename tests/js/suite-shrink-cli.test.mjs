@@ -30,21 +30,40 @@ test("a full run that lost a test file and left a new one out of every runner's 
   const full = pbTest(repo, "--full");
 
   assert.equal(full.passed, false, JSON.stringify(full));
-  assert.deepEqual(full.shrink.map(({ kind }) => kind), ["unreached", "lost"]);
+  assert.deepEqual(full.shrink.map(({ kind }) => kind), ["unreached"]);
   assert.match(full.shrink[0].text, /spec\/b\.test\.mjs/);
-  assert.match(full.shrink[1].text, /tests\/b\.mjs/);
+  assert.deepEqual(full.shrank.map(({ kind }) => kind), ["lost"], "the loss is kept beside it, a doubt for G:publish");
+  assert.match(full.shrank[0].text, /tests\/b\.mjs/);
   assert.equal(repo.ledger().tests.full.passed, false, "no end reads this run as green");
 });
 
-test("a test file the human approved removing at G:scope is no loss: the full run passes", () => {
+// Whatever the task text says, only the human's G:publish answer settles a smaller suite: the run stays green.
+test("a full run that lost a test file passes, and keeps the loss as a doubt for G:publish", () => {
+  const repo = makeRepo();
+  repo.write("tests/b.mjs", "older\n");
+  git(repo.dir, "add", ".");
+  git(repo.dir, "commit", "-q", "-m", "an older test");
+  repo.outcomes({ marks: true, "tests/a.mjs::t0": 0 });
+  assert.equal(pbTest(repo, "--baseline").passed, true);
+
+  rmSync(join(repo.dir, "tests", "b.mjs"));
+  const full = pbTest(repo, "--full");
+
+  assert.equal(full.passed, true, JSON.stringify(full));
+  assert.equal(full.shrink, undefined);
+  assert.deepEqual(full.shrank.map(({ kind }) => kind), ["lost"]);
+});
+
+// Only the human removes tests: a test they cut (pb human cut-test) names its file, and that file's loss is no shrink.
+test("a test file whose test the human cut is no loss: the full run passes", () => {
   const repo = makeRepo();
   repo.write("tests/b.mjs", "stale\n");
   git(repo.dir, "add", ".");
   git(repo.dir, "commit", "-q", "-m", "a stale test");
   repo.outcomes({ marks: true, "tests/a.mjs::t0": 0 });
   assert.equal(pbTest(repo, "--baseline").passed, true);
-  repo.artifact("code-refactor-scope.scope-refactoring.-.r1.a1", { notes: "", code_issues: [], test_issues: [{ file: "tests/b.mjs", issue_type: "remove-stale-tests", description: "stale" }] });
-  writeLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), { ...repo.ledger(), gates: { "G:scope": { source: "human", answer: "approve" } } });
+  const ledger = repo.ledger();
+  writeLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), { ...ledger, tests: { ...ledger.tests, cut: [{ id: "stale", selector: { runner_id: "fake", test_file: "tests/b.mjs", test_function: "stale" }, reason: "stale", by: "human" }] } });
 
   rmSync(join(repo.dir, "tests", "b.mjs"));
   const full = pbTest(repo, "--full");

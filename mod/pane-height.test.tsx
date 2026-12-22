@@ -77,7 +77,7 @@ test('mid-build a short room folds TESTS to its count and the running test, afte
 
   expect(rowLinesOf(rows, 'STEPS').length, `STEPS folds first:\n${rows.join('\n')}`).toBe(1)
   expect(rowLinesOf(rows, 'TESTS'), 'TESTS keeps its count and the test being built').toEqual([
-    'TESTS    10 of 40 done · 30 to go',
+    'TESTS    10 of 40 pass · 30 to go',
     expect.stringMatching(/^ {9}▸ s3 t3 .*RED/),
   ])
 })

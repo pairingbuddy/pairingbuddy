@@ -22,7 +22,7 @@ test("a secret in the pull request body is refused before the push", () => {
 
   assert.equal(result.code, REFUSED, `pb publish refuses, stdout ${result.stdout}`);
   assert.match(result.stderr, /aws-access-key AKIA… \(20 chars\) in the pull request body/, result.stderr);
-  assert.match(result.stderr, /human leak allow 1/, "the human's line for a false alarm");
+  assert.match(result.stderr, /"Allow it" in \/pb-questions/, "the human's line for a false alarm");
   assert.doesNotMatch(result.stderr, /IOSFODNN7EXAMPLE/, "the secret is not repeated");
   assert.equal(remoteRef(unit.repo, `refs/heads/${unit.branch}`), null, "nothing was pushed");
   assert.deepEqual(gh.prCreates(), [], "no gh pr create");

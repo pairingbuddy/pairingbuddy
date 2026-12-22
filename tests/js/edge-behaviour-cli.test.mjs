@@ -131,7 +131,7 @@ test("behaviour the safety net hands back on a later attempt goes to the build, 
   assert.equal(repo.ledger().stop, null, "no stop: the build writes its tests");
 });
 
-test("the safety net's send-back for behaviour past the build's last attempt sets the unit aside with the gap's evidence, not as a red suite", () => {
+test("the safety net's send-back for behaviour past the build's last attempt is refused, so the stage goes on: no stop, the task's end leaves it to the human", () => {
   const repo = makeRepo({ stage: "code-safety-net" });
   const ledgerPath = join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json");
   const ledger = readLedger(ledgerPath);
@@ -141,11 +141,7 @@ test("the safety net's send-back for behaviour past the build's last attempt set
 
   const { status, stdout, stderr } = pb(repo, "stage", "back");
 
-  assert.equal(status, 0, stderr);
-  assert.equal(JSON.parse(stdout).stop.code, "tests-not-built");
-  const { stop } = repo.ledger();
-  assert.equal(stop.code, "tests-not-built", "a stop that sets the unit aside, never a rerun of the same review");
-  assert.match(stop.failing[0], /edge-1: the signature block \(from the safety-net review's fix/);
-  assert.match(stop.tried, /sent back to the build 2 times/);
-  assert.match(stop.failing[0], /never handed to the build/);
+  assert.equal(status, 1, stdout);
+  assert.match(stderr, /send-backs for this task are spent[\s\S]*G:publish/);
+  assert.equal(repo.ledger().stop, null, "pb never stops on its own limits");
 });

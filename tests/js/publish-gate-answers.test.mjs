@@ -211,7 +211,7 @@ describe("publish-binding", () => {
 
     assert.equal(asked.result, "needs-human");
     assert.equal(asked.gate, GATE);
-    assert.equal(asked.reason, `the G:publish approval no longer holds: HEAD moved from ${bound.slice(0, 7)} to ${current.slice(0, 7)}: a new commit ${current.slice(0, 7)} came after the approval`);
+    assert.equal(asked.reason, `the G:publish approval no longer holds: HEAD moved from ${bound.slice(0, 7)} to ${current.slice(0, 7)}: the unit's own change is not the one approved`);
     assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "the voided record is not kept as a gate");
     assert.deepEqual(repo.ledger().voidedGates, [{ gate: GATE, record: approval, reason: asked.reason }]);
   });

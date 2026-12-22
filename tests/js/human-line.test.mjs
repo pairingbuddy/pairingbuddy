@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { ensureShim, humanCommand } from "../../shared-node/verbs.mjs";
+import { ensureShim, humanLine } from "../../shared-node/verbs.mjs";
 
 const projectRoot = () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "human-line-")));
@@ -20,7 +20,7 @@ test("the human line names the project's shim, not the absolute paths", () => {
   const root = projectRoot();
   ensureShim(root);
 
-  assert.equal(humanCommand(root, "adopt"), "!.pairingbuddy/bin/pb human adopt");
+  assert.equal(humanLine(root, "adopt"), "!.pairingbuddy/bin/pb human adopt");
 });
 
 test("the shim runs this plugin's CLI from the project root, from wherever it is called", () => {
@@ -35,5 +35,5 @@ test("the shim runs this plugin's CLI from the project root, from wherever it is
 test("with no shim for this plugin, the line is the long one that works from anywhere", () => {
   const root = projectRoot();
 
-  assert.match(humanCommand(root, "adopt"), /^!cd \S+ && node \S+pb\.mjs human adopt$/);
+  assert.match(humanLine(root, "adopt"), /^!cd \S+ && node \S+pb\.mjs human adopt$/);
 });

@@ -5,11 +5,13 @@
 // Live: 2026-12-17, a Mend's config change "changed nothing" and attempts 2 and 3 ran on the same inputs; 2026-12-19, the
 // suite-shrink guard stopped a stage tests-red and tries 4 to 6 ran at the same HEAD and tree. Pure, with no imports, so
 // the mod can load it; shared-node/stage-inputs.mjs reads the inputs, and the stage's start records them (gate-rules.mjs
-// startStage). The stage's retry counter stays an upper bound (auto-route.mjs STAGE_TRIES); this check comes first.
+// startStage). The stage's retry counter stays an upper bound (auto-route.mjs STALL_AFTER); this check comes first.
 
 // What feeds a stage, each as a fingerprint string, with the words the human reads. The human's answers reach a stage as
 // its guidance, so a new answer is a changed input.
-export const INPUT_NAMES = { task: "task text", head: "HEAD", tree: "working tree", build: "pb build", config: "config", guidance: "human guidance or answers" };
+// The environment (what git ignores: installed packages, builds) feeds it too, so a failure the environment caused, such
+// as a test runner that was not installed, is never futile once the environment changed (live, 2026-12-21).
+export const INPUT_NAMES = { task: "task text", head: "HEAD", tree: "working tree", env: "installed packages or builds", build: "pb build", config: "config", guidance: "human guidance or answers" };
 export const INPUT_PARTS = Object.keys(INPUT_NAMES);
 
 const complete = (inputs) => inputs !== null && typeof inputs === "object" && INPUT_PARTS.every((part) => typeof inputs[part] === "string" && inputs[part] !== "");

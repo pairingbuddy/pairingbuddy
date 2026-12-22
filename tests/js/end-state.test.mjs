@@ -7,24 +7,25 @@ import { barLines, codeRunOf, doneStatus, endRows, endReviewLines, goalGist, goa
 
 const DASH = "—";
 const TASK = "Add order_total to cart.py. It sums the line totals.";
-const finishedRun = (overrides = {}) => ({ task: TASK, taskEndPassed: true, testsPassing: 1, fullPassed: true, ...overrides });
+const finishedRun = (overrides = {}) => ({ task: TASK, taskEndPassed: true, fullPassed: true, ...overrides });
 
 test("before the task is done every end row reads a dash", () => {
   assert.deepEqual(endRows({}), { done: DASH, pr: DASH }, "no code run recorded");
   assert.deepEqual(endRows({ codeRun: finishedRun({ taskEndPassed: false }), changed: ["cart.py"] }), { done: DASH, pr: DASH }, "the task-end gate has not passed");
 });
 
-test("once the task-end gate passed, DONE names the changed files and the passing tests", () => {
-  const { done } = endRows({ codeRun: finishedRun({ testsPassing: 2 }), changed: ["cart.py", "tests/test_cart.py"] });
+// The count of tests is the TESTS row's one fact: BUILT said it again in its own words ("9 tests passing" beside "17 of 17").
+test("once the task-end gate passed, DONE names the changed files and leaves the tests to TESTS", () => {
+  const { done } = endRows({ codeRun: finishedRun(), changed: ["cart.py", "tests/test_cart.py"] });
 
-  assert.equal(done, "cart.py, tests/test_cart.py · 2 tests passing");
+  assert.equal(done, "cart.py, tests/test_cart.py");
 });
 
 test("DONE folds a long file list into a count", () => {
   const changed = ["a.py", "b.py", "c.py", "d.py", "e.py"];
 
-  assert.equal(endRows({ codeRun: finishedRun(), changed }).done, "a.py, b.py, c.py + 2 more files · 1 test passing");
-  assert.equal(endRows({ codeRun: finishedRun(), changed: null }).done, "1 test passing", "with no changed list the files are left out, never guessed");
+  assert.equal(endRows({ codeRun: finishedRun(), changed }).done, "a.py, b.py, c.py + 2 more files");
+  assert.equal(endRows({ codeRun: finishedRun(), changed: null }).done, "—", "with no changed list the files are left out, never guessed");
 });
 
 // The safety-net round as lensRound gives it: each lens with its id and state, each finding with its id and word.
@@ -115,18 +116,12 @@ test("the code run's record: its task, whether the task-end gate passed, its pas
   const waiting = codeRunOf({ ...codeLedger({}), needsHuman: { gate: "G:task-end" } });
 
   const perTest = { a: { green: { passed: true } }, b: { green: { passed: true } }, c: {} };
-  assert.deepEqual(passed, { runId: "run-1", task: TASK, taskEndPassed: true, testsPassing: 2, perTest, safetyNet: { attempt: 1, startedAt: SAFETY_NET_START }, rollbacks: [] }, "each test keeps only the marks the TESTS row reads");
+  assert.deepEqual(passed, { runId: "run-1", task: TASK, taskEndPassed: true, perTest, safetyNet: { attempt: 1, startedAt: SAFETY_NET_START }, rollbacks: [] }, "each test keeps only the marks the TESTS row reads");
   assert.equal(waiting.taskEndPassed, false, "a gate still waiting has not passed");
   assert.equal(codeRunOf({ kind: "publish", stage: { name: "pr-draft" } }), null, "a publish run is no code run");
   assert.equal(codeRunOf(undefined), null);
 });
 
-// Live Task 107 run: BUILT read "9 tests passing" while TESTS read "17 of 17 passing · 8 covered".
-test("a test an earlier test already covered counts as passing, as the TESTS row counts it", () => {
-  const ledger = { ...codeLedger({ "G:task-end": { source: "auto" } }), tests: { perTest: { a: { green: { passed: true } }, b: { covered: { done: true } }, c: {} } } };
-
-  assert.equal(codeRunOf(ledger).testsPassing, 2, "a passed GREEN and a covered pass, not the test with neither");
-});
 
 test("the end round is the code run's safety-net round, read from the recorded returns once it is over", () => {
   const codeRun = codeRunOf(codeLedger({ "G:task-end": { source: "auto" } }));

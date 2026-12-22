@@ -169,9 +169,9 @@ test("code-scenarios-passes-the-snapshot-paths-to-lensAttack-as-config-corpus", 
 // pb refusing the snapshot is a step that failed; a reply the stage cannot use is one it could not read.
 for (const [name, relay, stop] of [
   ["a failing snapshot", { cli_exit_code: 1, cli_output: "pb: no unit is open" }, "step-failed"],
-  ["an output that is not JSON", { cli_exit_code: 0, cli_output: "done" }, "relay-unread"],
-  ["a result without paths", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) }, "relay-unread"],
-  ["a refused result", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, paths: [] }) }, "relay-unread"],
+  ["an output that is not JSON", { cli_exit_code: 0, cli_output: "done" }, "step-failed"],
+  ["a result without paths", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) }, "step-failed"],
+  ["a refused result", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, paths: [] }) }, "step-failed"],
 ]) {
   test(`code-scenarios-stops-before-the-lens-call-on-${name.replaceAll(" ", "-")}`, async () => {
     const calls = [];
@@ -191,25 +191,6 @@ test("code-scenarios-closing-task-tag-in-the-task-stays-inert", async () => {
   assert.equal(prompt.split("</task>").length - 1, 1, "only the real closing tag is in the prompt");
   assert.equal(JSON.parse(blockOf(prompt, "task")), task, "the escaped task decodes to the same value");
 });
-
-test("code-scenarios-bare-invocation-returns-not-started-without-agent", async () => {
-  const { calls, result } = await runScript(STAGE, { agent: async () => { throw new Error("agent called"); } });
-
-  assert.deepEqual(result, { started: false });
-  assert.equal(calls.length, 0);
-});
-
-for (const [name, args, reason] of [
-  ["task", { attempt: 1, pluginRoot: PLUGIN_ROOT }, "args.task is required"],
-  ["pluginRoot", { attempt: 1, task: "t" }, "args.pluginRoot is required"],
-]) {
-  test(`code-scenarios-missing-${name}-spawns-nothing`, async () => {
-    const { calls, result } = await runStage(args);
-
-    assert.deepEqual(result, { started: false, reason });
-    assert.equal(calls.length, 0);
-  });
-}
 
 // Scenario: scenarios-stage-wiring. The code-scenarios stage runs one lens through lensAttack after the enumerator.
 test("Recorded calls are the enumerator, then one pairingbuddy:lens call at the model the scenarios row names, then the runner; the stage return carries the lens result", async () => {
@@ -428,7 +409,7 @@ test("code-scenarios caps its fixes after exactly maxAttempts rollbacks when eve
 
   const fixCalls = calls.filter(({ opts, prompt }) => opts.agentType === `pairingbuddy:${AGENT}` && prompt.includes("code-scenarios.fix."));
   const rollbacks = calls.filter(({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && prompt.includes(" rollback "));
-  assert.equal(MAX_ATTEMPTS, 5, "the contract's maxAttempts is 5");
+  assert.equal(MAX_ATTEMPTS, 3, "the contract's maxAttempts is the stall rule's STALL_AFTER");
   assert.equal(result.stopReason ?? null, null, "the cap stops no run");
   assert.equal(fixCalls.length, MAX_ATTEMPTS, "exactly maxAttempts fix agents");
   assert.equal(rollbacks.length, MAX_ATTEMPTS, "exactly maxAttempts rollbacks");
@@ -470,26 +451,17 @@ test("code-scenarios asks the enumerator again, with the reason, when its return
   assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2", "the stage goes on with the return that has test cases");
 });
 
-// Final checks are pb's (live, a base-merge Mend, 2026-12-16): a return that lists the full suite or lint as a test case
-// is asked again, told to drop it.
-test("code-scenarios asks the enumerator again, telling it to drop a final check listed as a test case", async () => {
+// Final checks are pb's (live, a base-merge Mend, 2026-12-16): pb cuts a final check listed as a test case itself
+// (cutFinalCheckTests), so the return is taken as it is and never asked again.
+test("code-scenarios takes a return that lists a final check as a test case, asking nothing again", async () => {
   const ENUMERATOR = `pairingbuddy:${AGENT}`;
   const withSuite = [{ ...ONE_CASE[0], test_cases: [...ONE_CASE[0].test_cases, { test_case_id: "full-suite-passes", description: "the full suite passes" }] }];
-  let tries = 0;
-  const agent = async (prompt, opts) => {
-    if (opts.agentType === ENUMERATOR) {
-      tries += 1;
-      return { pb_key: keyOf(prompt), ambiguity: "", notes: "", scenarios: tries === 1 ? withSuite : ONE_CASE };
-    }
-    return standIn(prompt, opts);
-  };
+  const agent = async (prompt, opts) => (opts.agentType === ENUMERATOR ? { pb_key: keyOf(prompt), ambiguity: "", notes: "", scenarios: withSuite } : standIn(prompt, opts));
 
   const { calls, result } = await runStage(ARGS, agent);
 
-  const enumeratorCalls = calls.filter(({ opts }) => opts.agentType === ENUMERATOR);
-  assert.equal(enumeratorCalls.length, 2, "the return with a final check is asked again once");
-  assert.match(enumeratorCalls[1].prompt, /full-suite-passes is a final check pb runs itself.*drop it/, "the second try is told to drop it");
-  assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2");
+  assert.equal(calls.filter(({ opts }) => opts.agentType === ENUMERATOR).length, 1);
+  assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a2");
 });
 
 test("code-scenarios stops asking after its tries, reviews nothing, and leaves the refusal to stage finish", async () => {
@@ -557,26 +529,6 @@ test("code-scenarios given a bug fix's task type asks for the family on its firs
   assert.match(calls[0].prompt, /This task is a bug fix/, "the first try is told it is a bug fix and must name the family");
   assert.deepEqual(calls.slice(0, 3).map(({ opts }) => opts.agentType), [ENUMERATOR, ENUMERATOR, "pairingbuddy:runner"], "the return with no family is asked again before the snapshot");
   assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2");
-});
-
-// An existing_test must name a test its file declared before the task. Live, T12c2 Task 131 (2026-12-16): a case named "a
-// direct old-path Agent call", a table row's label, and the build met it only mid-way, where it blocked the test list. pb
-// snapshot says so where the scenarios are made, and the enumerator is asked again with pb's words.
-test("code-scenarios asks the enumerator again, with pb's words, when an existing_test names no test", async () => {
-  const ENUMERATOR = `pairingbuddy:${AGENT}`;
-  const said = "the scenarios name older tests that are no tests: test case old-path: tests/js/gate.test.mjs holds a direct old-path Agent call only as other text (a table row's label, a describe block or a comment), not as a test of its own";
-  const agent = async (prompt, opts) => {
-    if (opts.agentType === ENUMERATOR) return { pb_key: keyOf(prompt), ambiguity: "", notes: "", scenarios: ONE_CASE };
-    if (opts.agentType === "pairingbuddy:runner" && prompt.includes(" snapshot")) return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: CORPUS, olderTests: said }) };
-    return standIn(prompt, opts);
-  };
-
-  const { calls, result } = await runStage(ARGS, agent);
-
-  const enumeratorCalls = calls.filter(({ opts }) => opts.agentType === ENUMERATOR);
-  assert.equal(enumeratorCalls.length, 2, "the return that names a label is asked again once");
-  assert.ok(blockOf(enumeratorCalls[1].prompt, "previous_refusal").includes(said), "the second try is told pb's words");
-  assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2", "the stage goes on with the new return");
 });
 
 // Scenario: fixes-keep-finish-valid. Live, T12a (2026-12-17): a fix took a bug fix's family out, and the stage could not

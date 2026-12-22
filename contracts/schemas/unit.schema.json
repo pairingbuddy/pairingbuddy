@@ -12,6 +12,7 @@
     "branch": { "type": "string" },
     "type": { "description": "The branch type pb unit open was given (feat, fix, chore, refactor, spike): the guess of the task type before intake, which pb run open checks the runners against. May be absent (units opened before it).", "type": "string" },
     "base": { "type": "string" },
+    "planBase": { "description": "The plan's base branch (its Base branch: line), set by pb unit open: the unit's pull request goes into it, and a stacked unit moves onto it when its dependency merges. May be absent (a plan with no base branch, or no plan).", "type": "string" },
     "baseSha": { "type": "string" },
     "configHash": { "type": "string" },
     "gitConfigHash": { "type": "string" },
@@ -27,16 +28,25 @@
       }
     },
     "questions": {
-      "description": "Questions for you: the doubts a gate passed under the auto policy set aside instead of stopping the run, oldest first, every one in full. The human may answer any of them at any time (pb human answer, from /pb-questions); G:publish asks the ones still open, lists the answered ones as handled, and its approval clears them. May be absent (none).",
+      "description": "The human's queue (shared-node/human-queue.mjs), oldest first, every entry in full; its kind decides what can be done with it. A question (no kind, or kind question): a doubt a gate passed under the auto policy set aside instead of stopping the run; the human may answer it at any time (pb human answer, from /pb-questions); G:publish asks the ones still open, lists the answered ones as handled, and its approval clears them. A note: what the review of a unit's follow-up rework left (shared-node/rework-cap.mjs), or a final check pb could not run (pb final-check run), one line of what it is and where; G:publish lists it, and it is never answered or settled. A proposal: a config change the session proposed (pb config propose), with its state on it, until the human applies or refuses it (pb human config apply|refuse <n>). May be absent (none).",
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["gate", "task", "step", "ambiguity"],
+        "if": { "required": ["kind"], "properties": { "kind": { "enum": ["note", "proposal"] } } },
+        "then": { "oneOf": [{ "properties": { "kind": { "const": "note" } }, "required": ["gate", "task", "note"] }, { "properties": { "kind": { "const": "proposal" } }, "required": ["n", "file", "key", "status"] }] },
+        "else": { "required": ["gate", "task", "step", "ambiguity"] },
         "properties": {
+          "kind": { "description": "question (also when absent), note or proposal.", "enum": ["question", "note", "proposal"] },
+          "note": { "description": "A note's one line.", "type": "string", "minLength": 1, "maxLength": 200 },
+          "n": { "description": "A proposal's number, which its apply and refuse lines name.", "type": "integer", "minimum": 1 },
+          "file": { "type": "string" }, "key": { "type": "string" }, "old": {}, "new": {}, "reason": { "type": "string" }, "at": { "type": "string" },
+          "status": { "description": "A proposal's state: pending until the human applies or refuses it.", "enum": ["pending", "applied", "refused"] },
+          "lines": { "description": "The lines the human types to apply or refuse a proposal.", "type": "object" },
           "gate": { "type": "string" }, "task": { "type": "string" }, "step": { "type": "string" }, "ambiguity": { "type": "string", "minLength": 1 }, "options": { "description": "Answers the step suggested for its doubt, which /pb-questions offers as choices. May be absent.", "type": "array", "maxItems": 3, "items": { "type": "string", "minLength": 1 } },
           "answer": { "description": "The human's answer, from pb human answer, which /pb-questions runs; the question then no longer counts as open.", "type": "string", "minLength": 1 },
           "answeredAt": { "type": "string" },
-          "settled": { "description": "How the session settled the answer at the next task boundary: rework (a rework task was added to the plan) or keep (it only guides the work to come).", "enum": ["rework", "keep"] },
+          "act": { "description": "What picking the option named in answer asks pb to do (answerAct): rework the unit's work, or run the checks before the pull request. Settling that answer always carries it out. May be absent.", "type": "object", "required": ["answer", "does"], "properties": { "answer": { "type": "string", "minLength": 1 }, "does": { "enum": ["rework", "run"] }, "checks": { "type": "array", "items": { "type": "object", "required": ["description"], "properties": { "description": { "type": "string" }, "command": { "type": "string" } } } } } },
+          "settled": { "description": "How the answer was settled at the next task boundary: rework (a rework task was added), run (pb runs the question's checks before the pull request) or keep (it only guides the work to come). An answer that asks pb to act is settled with that act, whatever the session says.", "enum": ["rework", "run", "keep"] },
           "rework": { "description": "The title of the rework task a settled-as-rework answer added to the plan.", "type": "string" },
           "asked": { "description": "How often the doubt was raised: a later doubt from the same gate and task that names the same code, or is in nearly the same words, joins it instead of adding a question. Absent means once.", "type": "integer", "minimum": 2 },
           "notes": { "description": "The words each repeat of the doubt was raised in, its step first, at most 5.", "type": "array", "maxItems": 5, "items": { "type": "string" } },
@@ -86,6 +96,11 @@
               "none": { "type": "string" }
             }
           },
+          "finalChecks": {
+            "description": "The final checks the task's standing scenarios named, which pb final-check run runs in the publish run before the draft (or lists under How to test locally when person is true). May be absent (none).",
+            "type": "array",
+            "items": { "type": "object", "required": ["description"], "properties": { "id": { "type": "string" }, "description": { "type": "string" }, "command": { "type": "string" }, "why": { "type": "string" }, "person": { "const": true } } }
+          },
           "fromReview": { "description": "The task was born of a review: opened from the findings the unit's task before it left, with no word from the human since (shared-node/rework-cap.mjs). May be absent (an older record).", "type": "boolean" },
           "endedAt": { "description": "When pb task end recorded the task (ISO time). May be absent (an older record).", "type": "string" }
         }
@@ -103,10 +118,9 @@
       "type": "array",
       "items": { "type": "object", "required": ["gate", "task", "finding", "note"], "properties": { "gate": { "type": "string" }, "task": { "type": "string" }, "finding": { "type": "string", "minLength": 1 }, "note": { "type": "string", "minLength": 1 } } }
     },
-    "openNotes": {
-      "description": "What the review of a unit's follow-up rework left: it opens no rework on its own, and G:publish lists each note for the human (shared-node/rework-cap.mjs). Each note is one line: what it is and where. May be absent (none).",
-      "type": "array",
-      "items": { "type": "object", "required": ["gate", "task", "note"], "properties": { "gate": { "type": "string" }, "task": { "type": "string" }, "note": { "type": "string", "minLength": 1, "maxLength": 200 } } }
+    "finalChecks": {
+      "description": "Written by an older pb only: final check results now live on the run's ledger (finalChecks). pb no longer reads it. May be absent (none).",
+      "type": "array"
     },
     "openedFromReview": { "description": "The code run open now was born of a review (pb run open); pb task end moves it onto the task's record. May be absent (no).", "type": "boolean" },
     "autoReworked": { "description": "The loss-of-work findings pb already sent to rework once on its own, by their one-line gist: the same finding again waits for the human. May be absent (none).", "type": "array", "items": { "type": "string" } }

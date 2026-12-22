@@ -6,7 +6,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { ANSWERED_NEXT, forYou, linkedToStop, stopStanding, withAnsweredStop } from "../../shared-node/needs-you.mjs";
-import { STOP_SUMMARY_MAX, alertBar, alertKind, alertLine, glance, stopSummary } from "../../shared-node/glance.mjs";
+import { STOP_SUMMARY_MAX, alertKind, alertLine, glance, stopSummary } from "../../shared-node/glance.mjs";
 import { DECISION_STOPS, HUMAN_STOPPED, TESTS_NOT_BUILT } from "../../shared-node/stop-codes.mjs";
 import { plainName } from "../../shared-node/plain-names.mjs";
 import { statusText } from "../../shared-node/next-action.mjs";
@@ -61,7 +61,6 @@ describe("an answered stop on the views", () => {
 
   test("is not loud: no WAITING FOR YOU bar, and the status line says it is answered and what comes next", () => {
     assert.equal(alertKind(ledger), undefined);
-    assert.equal(alertBar(ledger), null);
     assert.equal(alertLine(ledger), `${NOT_BUILT}: answered · ${ANSWERED_NEXT}`);
   });
 
@@ -123,7 +122,6 @@ describe("a stop's waiting text", () => {
 
   test("is what the bar and the status line show", () => {
     const ledger = { stop: stop({ why: behaviours.join("; "), items: behaviours, noun: "behaviour" }), needsHuman: null };
-    assert.equal(alertBar(ledger).text, `⏸ WAITING FOR YOU · ${stopSummary(ledger.stop)}`);
     assert.equal(alertLine(ledger), `waiting for you: ${stopSummary(ledger.stop)}`);
   });
 });

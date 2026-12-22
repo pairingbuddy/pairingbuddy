@@ -20,8 +20,6 @@ function normalised(path) {
 const FENCE = /^\s*(```|~~~)/;
 const LEGACY_LINE = /^Legacy: accepted\s*$/;
 const DEPENDS_LINE = /^Depends on:\s*(.+?)\s*$/;
-// "Adds: <name>, <name>": the files, stages or modules a unit adds, so the plan check can tell a later unit that uses one.
-const ADDS_LINE = /^Adds:\s*(.+?)\s*$/;
 const TRACER_LEVEL = 3;
 const TRACER_INTRO_LINE = /^\*\*(Goal|Verification):\*\*\s*(.+?)\s*$/;
 const SECTION_LEVEL = 2;
@@ -78,7 +76,7 @@ const isIndented = (line) => /^\s/.test(line);
 // A unit waiting for its first box: its name and the PR: / Legacy / Depends on / Adds lines seen under its heading.
 // When a unit has more than one Depends on line the first wins: dependsOn keeps it, and the other checks judge it;
 // repeatedDepends only records that a later line was seen, so the repeat is reported as a problem.
-const opening = (name, direct, headingLine) => ({ name, direct, headingLine, pr: null, legacy: false, dependsOn: null, repeatedDepends: false, adds: [] });
+const opening = (name, direct, headingLine) => ({ name, direct, headingLine, pr: null, legacy: false, dependsOn: null, repeatedDepends: false });
 
 // What a heading opens: { direct, name } for a PR: group (direct false) or a level-3 tracer (direct true), or null when it
 // opens neither. The name may be empty.
@@ -87,16 +85,11 @@ function unitHeading({ level, text }) {
   return level === TRACER_LEVEL ? { direct: true, name: headingName(text) } : null;
 }
 
-// The names an Adds line lists: comma separated, with backticks and spaces around each dropped.
-const addedNames = (list) => list.split(",").map((name) => name.trim().replace(/^`+|`+$/g, "").trim()).filter(Boolean);
-
-// Records the PR: / Legacy / Depends on / Adds lines seen under a pending unit's heading.
+// Records the PR: / Legacy / Depends on lines seen under a pending unit's heading.
 function notePendingLine(pending, line) {
   const pr = PR_LINE.exec(line)?.[1];
   if (pr) pending.pr = pr;
   if (LEGACY_LINE.test(line)) pending.legacy = true;
-  const adds = ADDS_LINE.exec(line)?.[1];
-  if (adds) pending.adds.push(...addedNames(adds));
   const dependsOn = DEPENDS_LINE.exec(line)?.[1];
   if (!dependsOn) return;
   if (pending.dependsOn) pending.repeatedDepends = true;
@@ -117,8 +110,18 @@ function continuesBody(line) {
 // A task as the plan reports it: with its unit and tracer.
 const taskInUnit = ({ unit, tracer }, { title, body }) => ({ unit, tracer, title, body });
 
+// Whether a plan task is done with, the one reader of it: its box is ticked (by pb at the task's end, or by the human for a
+// [HUMAN] task or with pb human task done), or the human skipped it. Every plan view, verb and the mod reads it here.
+export const taskDone = ({ checked, skipped }) => checked === true || skipped === true;
+
+// The titles of the tasks the human recorded with pb human task done, which pb never reviewed: the one reader of the mark.
+export const handDoneTitles = (tasks) => (tasks ?? []).filter((task) => task.handDone).map(({ title }) => title);
+
+// Whether the human's own record of a task stands: pb human task done's mark, or a [HUMAN] task's ticked box.
+export const humanRecorded = (task) => task.handDone === true || (task.human && task.checked === true);
+
 // A task still to do: unticked, and not one the human held or dropped.
-const isPending = ({ checked, skipped }) => !checked && !skipped;
+const isPending = (task) => !taskDone(task);
 const firstUncheckedTask = (unit) => unit.tasks.find(isPending);
 
 // The first unchecked task in document order with its unit and tracer, or null when every task is checked.
@@ -187,36 +190,6 @@ function dependencyNames(units, unit) {
   return names;
 }
 
-const escaped = (name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-// Whether text names name as a whole word: no letter, digit, "_" or "-" right before or after it.
-const mentions = (text, name) => new RegExp(`(?<![\\w-])${escaped(name)}(?![\\w-])`).test(text);
-
-// A unit's own words: its task titles and bodies.
-const unitText = ({ tasks }) => tasks.map(({ title, body }) => `${title}\n${body}`).join("\n");
-
-// Whether a unit's work is already in: it has a PR: line, or the human accepted it as legacy.
-const isIn = ({ pr, legacy }) => Boolean(pr) || legacy;
-
-// One problem per later unit that uses what an earlier unit adds (its Adds line) with no Depends on chain leading to that
-// unit: pb would build it on the base without that work. A unit already in, or an earlier unit already in, is left out.
-function missingDependencyProblems(units) {
-  const problems = [];
-  for (const [at, unit] of units.entries()) {
-    if (isIn(unit)) continue;
-    const text = unitText(unit);
-    const chain = dependencyNames(units, unit);
-    for (const earlier of units.slice(0, at)) {
-      if (isIn(earlier) || chain.includes(earlier.unit)) continue;
-      const used = earlier.adds.filter((name) => mentions(text, name));
-      if (used.length === 0) continue;
-      const what = used.map((name) => `"${name}"`).join(", ");
-      problems.push(`the unit "${unit.unit}" uses ${what}, which the earlier unit "${earlier.unit}" adds, but no Depends on line leads it to "${earlier.unit}", so pb would build it on the base without that work: add "Depends on: ${earlier.unit}" under its heading, or depend on a unit that depends on it`);
-    }
-  }
-  return problems;
-}
-
 // A tracer's number and letter (T8a, TB8a, Tracer 8a: "8", "a"), or null when its name carries no letter after the number.
 const LETTERED_TRACER = /^(?:Tracer\s+|TB|T)(\d+)([a-z])(?![a-z0-9])/;
 const letteredTracer = (unit) => {
@@ -239,6 +212,17 @@ export function letterChainNotices(units, unitName, parked) {
     .map(({ earlier, tracer }) => `unit "${unitName}" (${own.label}) follows "${earlier.unit}" (${tracer.label}), which is parked and not published, but no Depends on line leads it there: it opens on the base without that work. If it builds on "${earlier.unit}", add "Depends on: ${earlier.unit}" under its heading and open it again, or the two pull requests duplicate work and conflict at merge`);
 }
 
+// A plan is written so pb runs it start to end with no human: the one [HUMAN] task it may hold is its last, the final
+// human verification. One problem per [HUMAN] task before the plan's last task. A writing check for the plan check (pb plan
+// next --dry-run), never a stop: a plan already running keeps its [HUMAN] tasks.
+export function humanTaskProblems(units) {
+  const tasks = units.flatMap((unit) => unit.tasks);
+  return tasks
+    .slice(0, -1)
+    .filter((task) => task.human)
+    .map(({ title }) => `the task "${title}" needs a person before the plan's end; give its work to pb, or move what truly needs a person into the plan's one final [HUMAN] task`);
+}
+
 // Format problems, by group: placement (a box outside any tracer, or directly under a tracer that also has PR: groups),
 // duplicates (task titles, unit names), dependencies (unknown, self, later, repeated Depends on line, missing) and an empty plan.
 function formatProblems(strays, misplacedUnits, units, repeatedDepends, text) {
@@ -256,7 +240,6 @@ function formatProblems(strays, misplacedUnits, units, repeatedDepends, text) {
     ...repeatedDependencyProblems(units, repeatedDepends),
     ...selfDependencyProblems(units),
     ...laterDependencyProblems(units, position),
-    ...missingDependencyProblems(units),
     ...duplicateTitleProblems(units, text),
   ];
 }
@@ -277,7 +260,7 @@ export function parsePlan(text) {
   const lines = linesWithFences(text);
   const hasTasks = lines.some(({ line, fenced }) => !fenced && isTasksHeading(headingOf(line)));
   const openUnit = (waiting, owner) => {
-    const opened = { unit: waiting.name, tracer: owner?.name ?? null, pr: waiting.pr, legacy: waiting.legacy, dependsOn: waiting.dependsOn, adds: waiting.adds, headingLine: waiting.headingLine, tasks: [] };
+    const opened = { unit: waiting.name, tracer: owner?.name ?? null, pr: waiting.pr, legacy: waiting.legacy, dependsOn: waiting.dependsOn, headingLine: waiting.headingLine, tasks: [] };
     units.push(opened);
     if (waiting.repeatedDepends) repeatedDepends.add(opened);
     if (waiting.direct) directUnits.push({ opened, owner });
@@ -346,7 +329,7 @@ function recordedTitles(unit, plan, openUnit) {
 
 // Titles of the checked non-human tasks of a unit that have no record: a box ticked by hand earns nothing, but a [HUMAN] task is the human's to tick.
 // A task the human recorded with pb human task done needs no record either.
-const handTicked = (unit, recorded) => unit.tasks.filter((task) => task.checked && !task.human && !task.handDone && !recorded.has(task.title)).map((task) => task.title);
+const handTicked = (unit, recorded) => unit.tasks.filter((task) => task.checked && !task.human && !humanRecorded(task) && !recorded.has(task.title)).map((task) => task.title);
 
 // What a hand-ticked stop adds: the hand-ticked task titles, and the unchecked titles when every unchecked task is a human's.
 function handTickedStop(unit, recorded) {
@@ -372,7 +355,7 @@ function unitState(unit, recorded) {
   // A unit whose every task the human skipped, or skipped all but ticked [HUMAN] ones, has nothing to publish.
   if (kept.length < unit.tasks.length && kept.every((task) => task.human)) return "accepted";
   const agentTasks = kept.filter((task) => !task.human);
-  return agentTasks.length > 0 && agentTasks.every((task) => recorded.has(task.title) || task.handDone) ? "unpublished" : "legacy";
+  return agentTasks.length > 0 && agentTasks.every((task) => recorded.has(task.title) || humanRecorded(task)) ? "unpublished" : "legacy";
 }
 
 // The state of every unit, in order, under the same records planStep uses. A unit in parked (the names of the units pb

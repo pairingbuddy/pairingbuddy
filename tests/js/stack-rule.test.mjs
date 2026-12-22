@@ -119,7 +119,8 @@ describe("stacking-rule", () => {
     );
   });
 
-  describe("unknown-pr-state-is-refused", () => {
+  // A PR state gh did not give is pb's own read to make again, never the human's decision.
+  describe("unknown-pr-state-is-refused-for-a-retry", () => {
     const cases = [
       { name: "a DRAFT state", prs: prLine("DRAFT") },
       { name: "a PR url missing from prs", prs: {} },
@@ -129,11 +130,8 @@ describe("stacking-rule", () => {
       test(name, () => {
         const attempt = () => stackFor({ units: alphaThenBeta(), unit: "Beta", prs, stackDepth: 3 });
 
-        assert.throws(
-          attempt,
-          refusedNaming("Alpha"),
-          "an unknown dependency PR state is refused with a StackRefused naming the dependency unit",
-        );
+        assert.throws(attempt, refusedNaming("Alpha"), "an unknown dependency PR state is refused with a StackRefused naming the dependency unit");
+        assert.throws(attempt, (error) => /pb reads it again/.test(error.message) && !/a human decides/.test(error.message), "pb reads it again; no human decides");
       });
     }
   });

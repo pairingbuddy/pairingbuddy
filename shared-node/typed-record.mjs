@@ -4,6 +4,8 @@ import { appendGuidance, recordAnswer, redoNote } from "./gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "./human-waits.mjs";
 import { withStatedType } from "./stated-type.mjs";
 import { typedRule } from "./typed-answer.mjs";
+import { taskTitle } from "./questions.mjs";
+import { addAnsweredInUnit } from "./unit-files.mjs";
 
 // The ledger with the typed words recorded as the answer to the question it waits on. At G:type, a type the words name is
 // added to the task as the human's stated type, so the redone classification is that type and the next G:type passes on it.
@@ -22,5 +24,11 @@ export function typedNote(ledger, text, gates, timestamp = new Date().toISOStrin
   return { agent: ledger?.stage?.name ?? "intake", timestamp, context: `the human's typed answer at ${at}`, feedback: text };
 }
 
-// Adds the typed words to root's guidance, which holds the unit they answered.
-export const addTypedNote = (root, ledger, text, gates) => appendGuidance(root, [typedNote(ledger, text, gates)]);
+// Adds the typed words to root's guidance, which holds the unit they answered, and to its unit as the answer to what was
+// asked, so every stage of the task reads them on top of its text.
+export function addTypedNote(root, ledger, text, gates) {
+  const note = typedNote(ledger, text, gates);
+  appendGuidance(root, [note]);
+  const asked = [ledger?.needsHuman?.question?.question, ledger?.needsHuman?.reason, ledger?.stop?.why, ledger?.stop?.reason].find((words) => typeof words === "string" && words.trim() !== "");
+  if (typeof ledger?.task === "string") addAnsweredInUnit(root, { gate: ledger.needsHuman?.gate ?? "session", task: taskTitle(ledger.task), step: note.agent, ambiguity: asked ?? "What should change?", answer: text, answeredAt: note.timestamp });
+}
