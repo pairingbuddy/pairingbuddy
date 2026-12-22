@@ -2036,8 +2036,7 @@ function withGreenBefore(record, root, config) {
 
 // A full run judged against the task's baseline: its failures the baseline had are excused (baseline.mjs), and a suite
 // that runs fewer tests than the baseline did, or leaves a test file no runner reaches, does not pass (suite-shrink.mjs).
-const judgedFull = (run, baseline, { root, config, ledger }) => judgedShrink(judgedRecord(run, testsOnly(baseline), baselineFacts(root, baseline)), { baseline, reach: suiteReach(config, repoFiles(root)), task: ledger.task, approvals: shrinkApprovals(root, ledger), config });
-const shrinkApprovals = (root, ledger) => ({ scope: { approved: isHumanApproved(ledger, "G:scope"), issues: standingScope(artifactsDirOf(root), ledger)?.content.test_issues ?? [] }, cuts: ledger.tests?.cut ?? [] });
+const judgedFull = (run, baseline, { root, config, ledger }) => judgedShrink(judgedRecord(run, testsOnly(baseline), baselineFacts(root, baseline)), { baseline, reach: suiteReach(config, repoFiles(root)), task: ledger.task, approvals: { cuts: ledger.tests?.cut ?? [] }, config });
 
 // What git says of a baseline for the excuse rule (baseline.mjs): whether a merge came since it was taken. Its head is
 // HEAD (or both are unborn): none. A merge between them, a head git cannot read, or one HEAD does not hold: one did.

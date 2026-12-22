@@ -16,23 +16,21 @@ const spawnedScopeOrLens = (calls) => calls.some(({ opts }) => ["pairingbuddy:sc
 
 // Harness control-flow tests for the built code-refactor-scope stage, modelled on tests/js/code-scenarios.test.mjs.
 
-// Scenario: refactor-scope-start-requires-green
-test("red-tests-stop-tests-red", async () => {
-  // When the relayed test --full JSON has passed false, the stage stops with 'stage stop tests-red' and spawns no scope agent and no lens.
-  const agent = async (prompt, { agentType, schema }) =>
-    agentType === "pairingbuddy:runner"
-      ? { pb_key: keyInPrompt(prompt), cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: false, runs: [{ exitCode: 1 }] }) }
-      : {};
+// Scenario: refactor-scope-start-requires-green. A red suite at the scope's start takes the one red-suite route every
+// stage's end takes (pb stage back): pb's send-back, and the tests-red stop only when pb refuses it.
+test("red-tests-take-the-red-suite-route", async () => {
+  const agent = async (prompt, { agentType }) => {
+    if (agentType !== "pairingbuddy:runner") return {};
+    const key = keyInPrompt(prompt);
+    if (prompt.includes("stage back")) return { pb_key: key, cli_exit_code: 1, cli_output: "pb: no stage before this one left the suite red" };
+    return { pb_key: key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: false, runs: [{ exitCode: 1 }] }) };
+  };
 
   const { calls, result } = await runScript(stagePath(), { args: ARGS, agent });
 
-  assert.deepEqual(
-    runnerCommandsOf(calls),
-    [pb("test --full"), pb("stage stop tests-red")],
-    "the stage runs test --full, then records the tests-red stop, and runs nothing else",
-  );
+  assert.deepEqual(runnerCommandsOf(calls), [pb("test --full"), pb("stage back"), pb("stage stop tests-red")]);
   assert.equal(spawnedScopeOrLens(calls), false, "no scope agent and no lens");
-  assert.equal(result.stopReason, "tests-red", "the stage returns stopReason tests-red");
+  assert.equal(result.stopReason, "tests-red");
 });
 
 const GREEN_RELAY = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: true, runs: [{ exitCode: 0 }] }) };

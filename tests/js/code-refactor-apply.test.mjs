@@ -158,17 +158,17 @@ test("apply-retries-a-lost-agent-at-the-next-round-without-a-checkpoint", async 
 const refusedCheckpoint = (text) => ({ cli_exit_code: 1, cli_output: text, pb_ran: 1, pb_docs: [null] });
 const isStep1Checkpoint = (command) => command.startsWith("checkpoint") && command.includes(".step1.");
 
-test("apply-stops-step-failed-after-max-tries", async () => {
+// A refactoring step refused on every try is left as is, like a cycle's refactor: the task's end lists undone steps.
+test("apply-leaves-a-step-refused-on-every-try-as-is-and-goes-on", async () => {
   const { calls, result } = await runStage({
     runner: ([command]) => (isStep1Checkpoint(command) ? refusedCheckpoint("pb: the tests failed, so nothing was committed: exit codes 1") : undefined),
   });
 
   const step1Spawns = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:refactor-code");
   assert.equal(step1Spawns.length, STALL_AFTER, "step1 is tried exactly STALL_AFTER times");
-  assert.equal(calls.some(({ opts }) => opts.agentType === "pairingbuddy:refactor-tests"), false, "step2 is never spawned");
-  assert.deepEqual(commandsOf(calls.at(-1).prompt), ["stage stop step-failed"], "the last call is the stop runner");
-  assert.equal(calls.some(({ prompt }) => prompt.includes("stage finish")), false, "the stage does not finish");
-  assert.equal(result.stopReason, "step-failed");
+  assert.equal(calls.some(({ opts }) => opts.agentType === "pairingbuddy:refactor-tests"), true, "step2 goes on");
+  assert.ok(calls.some(({ prompt }) => prompt.includes("stage finish")), "the stage finishes");
+  assert.equal(result.stopReason, null);
 });
 
 const RUN_STOPPED_REFUSALS = ["pb: the run stopped: the commit could not be signed", "pb: the run has stopped: the commit could not be signed"];

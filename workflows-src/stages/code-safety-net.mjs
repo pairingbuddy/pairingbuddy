@@ -22,8 +22,8 @@ const missing = missingArgument();
 if (missing !== null) return missing;
 
 const stage = 'code-safety-net';
-// The runner rounds a cut removal's checkpoints take, one per try: round 2 is the stop's and the finish's, round 4 the
-// snapshot after the removal.
+// The runner rounds a cut removal's checkpoints take, one per try: round 2 is the finish's, round 4 the snapshot after
+// the removal.
 const CUT_ROUNDS = [3, 5, 6];
 const RESNAPSHOT_ROUND = 4;
 // The runner round that sends the run back, or stops it, when the suite was red before the first fix.
@@ -63,26 +63,16 @@ async function removeCutTests(cutPresent) {
   return false;
 }
 
-// The suite, then the snapshot that says how it went. A suite pb refused, or one pb never answered, stops the stage
-// (snapshotOrStop). A snapshot that finds no suite of this attempt on record, right after pb ran it, cannot tell green
-// from red: the stage stops.
-async function suiteThenSnapshot(round) {
-  const read = await snapshotOrStop(stage, START_COMMANDS, { round });
-  if (read.stopped || read.suiteRun !== false) return read;
-  const runner = await runCommands(stage, [`stage stop ${STEP_STOPS.stepFailed}`], { round, item: 'suite-stop' });
-  return { stopped: { started: true, stopReason: STEP_STOPS.stepFailed, runner } };
-}
+// The suite, then the snapshot that says how it went (snapshotOrStop): the snapshot reads the run pb just made.
+const suiteThenSnapshot = (round) => snapshotOrStop(stage, START_COMMANDS, { round });
 
 let snapshot = await suiteThenSnapshot(1);
 if (snapshot.stopped) return snapshot.stopped;
 let cutSpawns = 0;
 const { cutPresent } = snapshot;
-if (cutPresent.length > 0) {
-  const removed = await removeCutTests(cutPresent);
-  if (!removed) {
-    const runner = await runCommands(stage, [`stage stop ${STEP_STOPS.stepFailed}`], { round: 2 });
-    return { started: true, stopReason: STEP_STOPS.stepFailed, runner };
-  }
+// A cut test no remover could take out is pb's own leftover, never a stop: the stage goes on, and its full suite at the
+// end judges the tree as it is.
+if (cutPresent.length > 0 && await removeCutTests(cutPresent)) {
   snapshot = await suiteThenSnapshot(RESNAPSHOT_ROUND);
   if (snapshot.stopped) return snapshot.stopped;
   cutSpawns += 1;

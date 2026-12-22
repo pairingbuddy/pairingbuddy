@@ -3685,10 +3685,11 @@ function parsedPaths(result) {
 }
 
 // One snapshot gives the reviewer the cycle's own RED and GREEN, as pb cut them: the corpus paths and, for a diff too big
-// for one read, its pieces. It ran in the GREEN checkpoint's call (green.then). A snapshot pb refused stops the stage.
+// for one read, its pieces. It ran in the GREEN checkpoint's call (green.then). A snapshot pb refused is null: that cycle
+// gets no light review, and the safety net reviews the whole task anyway.
 function snapshotCorpus(result) {
   const paths = parsedPaths(result);
-  if (paths === null) throw new StageHalted(STEP_STOPS.stepFailed);
+  if (paths === null) return null;
   const printed = pbDoc(result);
   const pieces = Array.isArray(printed?.pieces) && printed.pieces.length > 1 && printed.pieces.every((p) => typeof p === 'string') ? printed.pieces : [];
   return { paths, pieces };
@@ -3705,19 +3706,22 @@ async function fixFindings({ role, schema, instruction }, findings, id, testsPat
   await untilAccepted({ ...cycle, role, schema, instruction: `${instruction} ${CYCLE_SCOPE}\n<findings>\n${asPromptData(findings)}\n</findings>`, paths: { tests: testsPath, subject_diff: `${RUN_DIR}/${SUBJECT_DIFF_FILE}`, ...SHARED_PATHS }, step: 'refactor' });
 }
 
-// A review with no findings array covers nothing, so it runs again at the next round, as a lost agent does.
+// A review with no findings array covers nothing, so it runs again at the next round, as a lost agent does. One that never
+// covers its cycle is null: the cycle goes unreviewed, and the safety net reviews the whole task anyway.
 async function untilCovered(config) {
   for (let tries = 0; tries < STALL_AFTER; tries += 1) {
     const review = await lightReview({ ...config, round: nextAgentRound('lens', config.item) });
     if (review.uncovered.length === 0) return review;
   }
-  throw new StageHalted(triesOutRoute('review').reason);
+  return null;
 }
 
 // One light review per cycle, then tests first, then code, as the old new_feature path did. The review's record is kept
 // before any fixer runs, so a stop in a fix still reports the review that cycle ran.
 async function refactorCycle(id, testsPath, red, green, testRunners) {
-  const { paths: corpus, pieces } = snapshotCorpus(green.then);
+  const snapshot = snapshotCorpus(green.then);
+  if (snapshot === null) return;
+  const { paths: corpus, pieces } = snapshot;
   const changed = [...(red?.result.files_changed ?? []), ...green.result.files_changed];
   const review = await untilCovered({
     stage,
@@ -3733,6 +3737,7 @@ async function refactorCycle(id, testsPath, red, green, testRunners) {
     corpus,
     schema: LIGHT_REVIEW_SCHEMA,
   });
+  if (review === null) return;
   // A side whose findings are all low runs no fixer: they wait for the safety net, which pb hands them at the build's
   // finish (ledger lenses.deferred). Pieces no reader read, even when asked again, are named, as every review that takes
   // pieces does.

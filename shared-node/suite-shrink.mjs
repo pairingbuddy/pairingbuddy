@@ -95,13 +95,9 @@ export function statesRemoval(task, file) {
 // Whether the task states that tests go: a line that says remove and says tests.
 const statesTestsRemoved = (task) => String(task ?? "").split("\n").some((line) => REMOVAL.test(line) && MENTIONS_TESTS.test(line));
 
-// The human-approved records of the task, as lines a removal is read from: the task text with the human's answers, the
-// tidy-up list's test issues (approved at G:scope, or the task says tests go), and each test the human cut.
-export function approvedText(task, { scope, cuts } = {}) {
-  const issues = scope?.approved === true || statesTestsRemoved(task) ? (scope?.issues ?? []) : [];
-  const lines = [...issues.map(({ file, issue_type: type, description }) => `${type} ${file} ${description ?? ""}`), ...(cuts ?? []).map(({ selector }) => `cut ${selector?.test_file ?? ""}`)];
-  return [String(task ?? ""), ...lines.map((line) => line.replace(/\s+/g, " "))].join("\n");
-}
+// Only the human removes tests, so a shrink reads only the human's records: the task text (their answers are written into
+// it) and each test they cut, as a line that names its file.
+const approvedText = (task, cuts) => [String(task ?? ""), ...cuts.map(({ selector }) => `cut ${selector?.test_file ?? ""}`)].join("\n");
 
 // ---------- the judgment ----------
 
@@ -112,11 +108,14 @@ const listed = (files) => files.slice(0, SHOWN).join(", ") + (files.length > SHO
 const reachOf = (config) => Object.entries(config?.runners ?? {}).map(([id, runner]) => `${id} (${runner.test_directory}, ${runner.file_pattern ?? "the usual test names"})`).join("; ");
 
 // The problems of a full run against the task's baseline, [] when the suite still runs all it ran. baseline: the task's
-// baseline record ({ runs, reach }); runs: the full run's; reach: suiteReach now; task, approvals: see approvedText; config:
+// baseline record ({ runs, reach }); runs: the full run's; reach: suiteReach now; task: the task text; approvals: { cuts },
+// the human's cut tests; config:
 // the runners now. A part the baseline did not record (no reach, a count a run does not say) judges nothing.
 export function shrinkProblems({ baseline, runs, reach, task, approvals, config }) {
   if (!Array.isArray(baseline?.runs)) return [];
-  const approved = approvedText(task, approvals);
+  const cuts = approvals?.cuts ?? [];
+  const approved = approvedText(task, cuts);
+  const testsRemoved = statesTestsRemoved(task);
   const problems = [];
   const before = baseline.reach;
   let lostStated = false;
@@ -130,7 +129,7 @@ export function shrinkProblems({ baseline, runs, reach, task, approvals, config 
     const now = new Set(reach.reached);
     const newcomers = new Set(reach.reached.filter((file) => !before.reached.includes(file)).map(stemOf));
     const gone = before.reached.filter((file) => !now.has(file) && !newcomers.has(stemOf(file)));
-    const unstated = gone.filter((file) => !statesRemoval(approved, file));
+    const unstated = testsRemoved ? [] : gone.filter((file) => !statesRemoval(approved, file));
     lostStated = gone.length > 0 && unstated.length === 0;
     if (unstated.length > 0) {
       const still = new Set(reach.unreached);
@@ -146,7 +145,7 @@ export function shrinkProblems({ baseline, runs, reach, task, approvals, config 
     const ids = [...new Set([...then.keys(), ...nowCounts.keys()])].sort();
     const total = (counts) => sum(ids.map((id) => counts.get(id) ?? 0));
     const [was, is] = [total(then), total(nowCounts)];
-    if (is < was && !lostStated && !statesTestsRemoved(approved)) {
+    if (is < was - cuts.length && !lostStated && !testsRemoved) {
       const per = ids.map((id) => `${id} ${then.get(id) ?? 0} → ${nowCounts.get(id) ?? 0}`).join(", ");
       problems.push({ kind: "count", before: was, after: is, text: `the full suite runs fewer tests: ${was} tests before the task, ${is} now (${per}), and nothing the human approved in the task removes tests. Bring the missing tests back into the suite` });
     }
