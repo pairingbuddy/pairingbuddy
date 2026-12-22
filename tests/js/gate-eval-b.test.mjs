@@ -678,7 +678,7 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
   const openUnit = (repo, over = {}) => writeFileSync(UNIT_PATH(repo), JSON.stringify({ unit: "T1a", tasks: [], commits: [], ...over }));
   const unitOf = (repo) => JSON.parse(readFileSync(UNIT_PATH(repo), "utf8"));
 
-  test("with a unit open, a doubt under auto passes the gate and goes to the unit's questions", () => {
+  test("with a unit open, a doubt under auto passes the gate and is decided by pb on the unit's questions", () => {
     const repo = scenariosRepo({ ambiguity: "Does the fix cover the retry path?" });
     openUnit(repo);
 
@@ -687,7 +687,7 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
     assert.deepEqual(passed, { ok: true, result: "auto-pass", gate: G_SCENARIOS, source: "auto", deferred: 1 });
     assert.deepEqual(repo.ledger().gates[G_SCENARIOS], { source: "auto", deferred: [{ step: "listing scenarios", ambiguity: "Does the fix cover the retry path?" }] });
     assert.equal(repo.ledger().needsHuman, null);
-    assert.deepEqual(unitOf(repo).questions, [{ gate: G_SCENARIOS, task: "Task 26", step: "listing scenarios", ambiguity: "Does the fix cover the retry path?" }]);
+    assert.deepEqual(unitOf(repo).questions.map(({ answeredAt: _at, ...question }) => question), [{ gate: G_SCENARIOS, task: "Task 26", step: "listing scenarios", ambiguity: "Does the fix cover the retry path?", answer: "Go on as the task says", answeredBy: "pb", settled: "keep" }]);
   });
 
   // pb runs the checks it can before pr-draft and lists the rest in the draft: nothing about them is asked here.

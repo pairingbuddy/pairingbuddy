@@ -511,10 +511,11 @@ function testRows(config, artifactsDir, stage, tests = {}) {
 }
 
 // A row whose named runner does not take its file runs under the runner that does: which runner a file's tests are is
-// test-config.json's fact (runnerIdOfTestFile), and a runner pb added for the file comes after the list was written.
+// test-config.json's fact (runnerIdOfTestFile), and a runner pb added for the file comes after the list was written. A
+// runner the config does not have is refused as before.
 function withFileRunner(config, row) {
-  const named = Object.hasOwn(config.runners, row.runner_id) && runnerTakes(checkedRunner(config, row.runner_id), config.runners[row.runner_id].file_pattern, row.test_file);
-  const own = named ? null : runnerIdOfTestFile(config, row.test_file);
+  if (!Object.hasOwn(config.runners, row.runner_id) || runnerTakes(checkedRunner(config, row.runner_id), config.runners[row.runner_id].file_pattern, row.test_file)) return row;
+  const own = runnerIdOfTestFile(config, row.test_file);
   return own === null ? row : { ...row, runner_id: own };
 }
 

@@ -65,7 +65,7 @@ test("a checkout whose runner cannot start opens no unit: the refusal says the e
 const UNIT_RUNNER = { runners: { unit: { name: "unit", command: "node fake.mjs", test_directory: "tests", file_pattern: "*.test.mjs", run_args: [] } } };
 
 // pb runs its own commands: the install it detected is run by pb, never handed to the human to type.
-test("with no setup_commands and a lock file but no installed packages, pb runs the install itself, and the unit opens with it proposed", () => {
+test("with no setup_commands and a lock file but no installed packages, pb runs the install itself, and the unit opens with it applied", () => {
   const repo = freshCheckout(UNIT_RUNNER, { "package-lock.json": "{}\n" });
   const bin = join(repo.dir, "..", `bin-${Date.now()}`);
   mkdirSync(bin, { recursive: true });
@@ -75,7 +75,7 @@ test("with no setup_commands and a lock file but no installed packages, pb runs 
 
   assert.equal(opened.code, 0, `${opened.stderr}${opened.stdout}`);
   const { proposals } = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "proposals.json"), "utf8"));
-  assert.deepEqual(proposals.map(({ key, new: value, status }) => ({ key, value, status })), [{ key: "setup_commands", value: ["npm ci"], status: "pending" }]);
+  assert.deepEqual(proposals.map(({ key, new: value, status }) => ({ key, value, status })), [{ key: "setup_commands", value: ["npm ci"], status: "applied" }]);
 });
 
 test("an install pb ran that does not make the checkout ready opens no unit, and asks with the exact error", () => {

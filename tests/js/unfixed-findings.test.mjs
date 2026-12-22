@@ -300,7 +300,8 @@ describe("pb status carries a ticked task's unfixed problems into the unit's que
 
     const status = pbJson(runPb(repo, ["status", "--json"]).stdout);
 
-    assert.equal(status.questions?.open, 1);
+    assert.equal(status.questions?.open ?? 0, 0, "pb decided the question it carried");
+    assert.equal(unitOf(repo).questions[0].answeredBy, "pb");
   });
 
   test("a task whose G:task-end a human approved is not carried: the human accepted it", () => {
@@ -384,7 +385,7 @@ describe("a unit left with questions kept only as a count gets them back", () =>
     assert.ok(texts.some((text) => /ticked done/.test(text) && /order_total ignores quantity/.test(text)), "the carried review, from the kept run's review");
     assert.ok(!texts.some((text) => /Run the live smoke against a real session/.test(text)), "the final checks are no question");
     assert.deepEqual(status.questionsRecovered, { rebuilt: 2, lost: 0 });
-    assert.equal(status.questions?.open, 2, "every question counted is one the unit lists");
+    assert.equal(status.questions?.open ?? 0, 0, "the rebuilt questions are decided by pb, as every question is");
   });
 
   test("a question whose text is nowhere comes back as one that says so, which the human can see and answer", () => {
@@ -428,12 +429,12 @@ describe("a unit left with questions kept only as a count gets them back", () =>
     const repo = freshRun();
     withCount(repo, 1);
 
-    const added = runPb(repo, ["question", "add", "--new", "--text", "Rework", "the", "bugs?"]);
+    const added = runPb(repo, ["question", "add", "--text", "Rework", "the", "bugs?"]);
 
     assert.equal(added.code, 0, added.stderr);
     const unit = unitOf(repo);
     assert.equal(Object.hasOwn(unit, "questionsMore"), false);
     assert.equal(unit.questions.length, 2);
-    assert.equal(pbJson(added.stdout).open, 2);
+    assert.equal(pbJson(added.stdout).n, 2);
   });
 });

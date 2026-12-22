@@ -368,17 +368,14 @@ describe("Stop hook", () => {
     assertBlocks(stop(makeRun(allDone({ gates: { [TASK_END]: { source: "auto" } } })).dir), /node \S*cli\/pb\.mjs task end/);
   });
 
-  test("a pending config proposal holds nothing up: the run goes on, and the human is sent to /pb-questions with its summary", () => {
+  test("a config change pb made holds nothing up: the run goes on, and the human is not sent anywhere mid-run", () => {
     const { dir } = makeRun(allDone({ gates: { [TASK_END]: { source: "auto" } } }));
-    const line = "!.pairingbuddy/bin/pb human config apply 1";
-    writeFileSync(join(dir, ".pairingbuddy", "run", "plan-questions.json"), JSON.stringify({ questions: [{ kind: "proposal", n: 1, file: "test-config.json", key: "config_globs", old: [], new: ["ops/**"], reason: "r", status: "pending", lines: { apply: line, refuse: "!.pairingbuddy/bin/pb human config refuse 1" } }] }));
+    writeFileSync(join(dir, ".pairingbuddy", "run", "plan-questions.json"), JSON.stringify({ questions: [{ kind: "proposal", n: 1, file: "test-config.json", key: "config_globs", old: [], new: ["ops/**"], reason: "r", status: "applied", by: "pb", lines: { reverse: "!.pairingbuddy/bin/pb human config reverse 1" } }] }));
 
     const told = stopReason(stop(dir));
 
     assert.match(told, /node \S*cli\/pb\.mjs task end/);
-    assert.ok(told.includes("test-config.json › config_globs") && told.includes("in /pb-questions"), told);
-    assert.ok(!told.includes(line), told);
-    assert.doesNotMatch(told, /go no further/);
+    assert.doesNotMatch(told, /config_globs|\/pb-questions|go no further/);
   });
 
   test("finds the run a session left, from any cwd", () => {
