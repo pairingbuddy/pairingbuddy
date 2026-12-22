@@ -1015,6 +1015,26 @@ test("a new-path pairingbuddy agent is denied with no run state", () =>
     assert.equal(existsSync(join(repo.dir, ".pairingbuddy")), false, "a deny opens nothing");
   }));
 
+test("a pairingbuddy Agent call with no run state is denied when the stage-calls module fails to load", async () => {
+  const plugin = realpathSync(mkdtempSync(join(tmpdir(), "gate-no-stage-calls-")));
+  try {
+    for (const dir of ["hooks", "shared-node", "contracts"]) cpSync(join(ROOT, dir), join(plugin, dir), { recursive: true });
+    rmSync(join(plugin, "shared-node", "stage-calls.mjs"));
+
+    await withRepo({ ledger: null }, async (repo) => {
+      const gate = join(plugin, "hooks", "gate-boot.mjs");
+      assertDeniedNaming(
+        await runGate(agentCall(repo.dir, "pairingbuddy:lens"), { gate, pluginRoot: plugin }),
+        /Gate error with no run open: cannot tell whether pairingbuddy:lens may be called.*stage-calls\.mjs/,
+      );
+      assertAllowed(await runGate(agentCall(repo.dir, "general-purpose"), { gate, pluginRoot: plugin }));
+      assert.equal(existsSync(join(repo.dir, ".pairingbuddy")), false, "a deny opens nothing");
+    });
+  } finally {
+    rmSync(plugin, { recursive: true, force: true });
+  }
+});
+
 test("an Agent call for general-purpose is allowed in the main context and from a subagent during a run", () =>
   withRepo({ ledger: makeLedger({ stage: activeStage(CONFIG) }) }, async (repo) => {
     const { agent_id, agent_type } = fixture("pretooluse-workflow-agent-bash.json");
