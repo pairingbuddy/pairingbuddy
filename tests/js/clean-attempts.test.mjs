@@ -148,7 +148,7 @@ test("real gate: a start the gate refuses puts nothing away", () => {
   repo.write("helper.mjs", "left by the run\n");
   stopAndFail(repo);
 
-  const refused = gateStart(repo, "code-tdd", 5);
+  const refused = gateStart(repo, "code-safety-net", 1);
 
   assert.equal(refused.decision, "deny", refused.text);
   assert.ok(existsSync(join(repo.dir, "helper.mjs")));

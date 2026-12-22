@@ -164,11 +164,12 @@ describe("publish-evidence-refusals", () => {
   });
 
   test("stale-suite-with-another-refusal-stays: a stale suite beside another refusal sends nothing back", () => {
-    const unit = publishableUnit({ fullSuite: { passed: true, head: "a".repeat(40) }, dirty: true });
+    const unit = publishableUnit({ fullSuite: { passed: true, head: "a".repeat(40) } });
+    git(unit.repo, "switch", "-q", "-c", "elsewhere");
 
     const stderr = refused(unit);
 
-    assert.match(stderr, /uncommitted/);
+    assert.match(stderr, /checked-out branch is elsewhere/);
     assert.equal(unit.repo.ledger().sentBack, undefined, "nothing was sent back");
     assert.ok("G:publish" in unit.repo.ledger().gates, "the approval stands");
   });
@@ -200,14 +201,15 @@ describe("publish-evidence-refusals", () => {
     assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
   });
 
-  test("refuses-dirty-tree", () => {
+  // Whose dirty file, the one rule: the human's own files are never touched and never a reason to refuse. What goes out
+  // is the unit's commits.
+  test("publishes past the human's uncommitted files, and leaves them as they are", () => {
     const unit = publishableUnit({ dirty: true });
-    writeFileSync(join(unit.repo.dir, ".pairingbuddy", "scratch.txt"), "ignored\n");
 
-    const stderr = refused(unit);
+    const { result } = publishUnit(unit);
 
-    assert.match(stderr, /uncommitted\.txt/, "the refusal lists the untracked source file");
-    assert.doesNotMatch(stderr, /scratch\.txt/, "a file under gitignored .pairingbuddy/ is not listed");
+    assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+    assert.equal(existsSync(join(unit.repo.dir, "uncommitted.txt")), true, "the human's file stays");
   });
 
   test("refuses-changed-config-hashes", () => {
@@ -226,46 +228,20 @@ describe("publish-evidence-refusals", () => {
     }
   });
 
-  // The live T4d publish: the human accepted a changed test-config.json in the unit's code run, which then ended and was
-  // kept under reports/runs/. The publish run opened with the new hash; the unit still had the old one.
-  const acceptedInKeptRun = (unitKeyOf) => {
+  // The live T4d publish: the human accepted a changed test-config.json in the unit's code run, which then ended. The
+  // change is known from the one record (config-known.mjs), whatever run made it, and no pin moves to copy it.
+  test("pb human accept with a unit open leaves the unit's pin where it opened, and publish does not refuse", () => {
     const unit = publishableUnit();
     const { configHash } = readUnitRecord(unit.repo);
     const configPath = join(unit.repo.dir, ".pairingbuddy", "test-config.json");
     appendFileSync(configPath, "\n");
-    const newHash = sha256(readFileSync(configPath, "utf8"));
-    changeLedger(unit.repo, () => ({ configHash: newHash }));
-    const kept = join(unit.repo.dir, ".pairingbuddy", "reports", "runs", "code-run-1");
-    mkdirSync(kept, { recursive: true });
-    writeFileSync(join(kept, "ledger.json"), JSON.stringify({ kind: "code", configHash: newHash, configAcceptances: [{ oldHash: configHash, newHash, seq: 7 }] }));
-    writeFileSync(join(kept, "kept.json"), JSON.stringify({ unit: unitKeyOf(readUnitRecord(unit.repo)), endedAt: "2026-11-23T20:28:07.351Z" }));
-    return unit;
-  };
-
-  test("a test-config change the human accepted in this unit's kept run does not refuse", () => {
-    const unit = acceptedInKeptRun(({ branch, baseSha }) => `${branch} ${baseSha}`);
-
-    const { result } = publishUnit(unit);
-
-    assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
-  });
-
-  test("pb human accept with a unit open moves the unit's hash too, so publish does not refuse", () => {
-    const unit = publishableUnit();
-    const { configHash } = readUnitRecord(unit.repo);
-    const configPath = join(unit.repo.dir, ".pairingbuddy", "test-config.json");
-    appendFileSync(configPath, "\n");
-    const newHash = sha256(readFileSync(configPath, "utf8"));
 
     const accepted = pb(unit.repo, "human", "accept");
 
     assert.equal(accepted.code, 0, `pb human accept: ${accepted.stderr}`);
     const record = readUnitRecord(unit.repo);
-    assert.equal(record.configHash, newHash, "the unit pins the accepted hash");
-    assert.deepEqual(record.configAcceptances, [JSON.parse(accepted.stdout).config], "the unit records the acceptance");
-    assert.equal(record.configAcceptances[0].oldHash, configHash, "from the hash the unit opened with");
-    const schema = JSON.parse(readFileSync(new URL("../../contracts/schemas/unit.schema.json", import.meta.url), "utf8"));
-    assert.deepEqual(violations(schema, record), [], "the record validates against the unit schema");
+    assert.equal(record.configHash, configHash, "the unit keeps the hash it opened with");
+    assert.equal(record.configAcceptances, undefined, "and no copy of the acceptance");
     const { result } = publishUnit(unit);
     assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
   });
@@ -305,26 +281,25 @@ describe("publish-evidence-refusals", () => {
     }
   });
 
-  // Live, 2026-12-17: a clean take-in of the base before publishing lapsed the human's approval. The one wiring of the
-  // rule (approval-carry.mjs) with real git: the approval carries past a clean merge of the base with a green suite on
-  // it, and a commit after the merge lapses it.
-  test("an approval carries past a clean take-in of the base and lapses on a commit after it", () => {
+  // Live, 2026-12-17: a clean take-in of the base before publishing lapsed the human's approval. An approval binds the
+  // unit's own change (changeId, approval-carry.mjs), never the HEAD commit: a take-in keeps it, a change of the unit's
+  // own lapses it.
+  test("an approval carries past a take-in of the base and lapses when the unit's own change moves", () => {
     const { repo } = publishableUnit();
     pushFromSecondClone(repo, "base-moved.txt");
     git(repo, "fetch", "-q", "origin");
     git(repo, "merge", "-q", "--no-edit", "origin/main");
-    changeUnit(repo, { rebaseSuite: { passed: true, head: git(repo, "rev-parse", "HEAD") } });
 
-    assert.equal(publishVoidReason(readLedger(repo), repo.dir), null, "a clean merge of the base keeps the approval");
+    assert.equal(publishVoidReason(readLedger(repo), repo.dir), null, "a merge of the base keeps the approval");
 
     commitMore(repo, "after-merge");
-    assert.match(publishVoidReason(readLedger(repo), repo.dir), /HEAD moved from \w{7} to \w{7}: a new commit \w{7} came after the approval/);
+    assert.match(publishVoidReason(readLedger(repo), repo.dir), /HEAD moved from \w{7} to \w{7}: the unit's own change is not the one approved/);
   });
 
   // Live, 2026-12-18: in a repo that declares generators, pb adds its own commit after a take-in that left the generated
-  // files stale (rebuildAfterTakeIn), and that commit lapsed the approval at every base move. It carries when the
-  // generators reproduce it from its parent; a hand edit of the outputs under the same subject does not.
-  test("an approval carries past pb's rebuild of the generated files after a take-in, and lapses on a hand edit of them", () => {
+  // files stale (rebuildAfterTakeIn), and that commit lapsed the approval at every base move. The generated outputs are
+  // no part of the unit's change, so the approval stands, and the question shown before it too.
+  test("an approval carries past pb's rebuild commit of the generated files after a take-in", () => {
     const { repo } = publishableUnit();
     const approved = readLedger(repo).gates["G:publish"];
     writeFileSync(gitConfigPath(repo), JSON.stringify({ ...JSON.parse(readFileSync(gitConfigPath(repo), "utf8")), generated: [{ command: "node gen.mjs", outputs: ["out.txt"] }] }));
@@ -335,21 +310,10 @@ describe("publish-evidence-refusals", () => {
     writeFileSync(join(repo.dir, "out.txt"), "FROM THE BASE\n");
     git(repo, "add", "out.txt");
     git(repo, "commit", "-q", "-m", REBUILD_SUBJECT);
-    changeUnit(repo, { rebaseSuite: { passed: true, head: git(repo, "rev-parse", "HEAD") } });
     const shown = { headSha: approved.headSha, changeId: approved.changeId, base: approved.base, target: approved.target };
 
-    assert.equal(publishVoidReason(readLedger(repo), repo.dir), null, "pb's rebuild after a clean take-in keeps the approval");
+    assert.equal(publishVoidReason(readLedger(repo), repo.dir), null, "pb's rebuild after a take-in keeps the approval");
     assert.doesNotThrow(() => publishBinding(repo.dir, readLedger(repo), shown), "and the question shown before it still stands");
-
-    git(repo, "reset", "-q", "--hard", "HEAD~1");
-    writeFileSync(join(repo.dir, "out.txt"), "EDITED BY HAND\n");
-    git(repo, "add", "out.txt");
-    git(repo, "commit", "-q", "-m", REBUILD_SUBJECT);
-    changeUnit(repo, { rebaseSuite: { passed: true, head: git(repo, "rev-parse", "HEAD") } });
-    const handEdit = /the rebuild commit \w{7} is not what the generators make from its parent/;
-
-    assert.match(publishVoidReason(readLedger(repo), repo.dir), handEdit);
-    assert.throws(() => publishBinding(repo.dir, readLedger(repo), shown), handEdit);
   });
 
   // A commit on the branch that no task recorded (a session's fix-up, say) is not a guarantee: the full suite ran on it,
@@ -502,7 +466,8 @@ describe("publish-never-merges-or-forces", () => {
 
 describe("publish-private-refs", () => {
   test("refused-publish-keeps-private-refs", () => {
-    const unit = publishableUnit({ dirty: true });
+    const unit = publishableUnit();
+    git(unit.repo, "switch", "-q", "-c", "elsewhere");
     makePrivateRefs(unit.repo, unit.branch);
 
     refused(unit);

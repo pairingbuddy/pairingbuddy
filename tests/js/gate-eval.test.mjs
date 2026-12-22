@@ -420,7 +420,6 @@ const writeReturn = (repo, ambiguity, extra = {}) =>
 const ALWAYS_STOP = [
   { condition: "a decide finding", reason: /decide/, arrange: (repo) => writeReport(repo, { survivors: [{ id: "f1", class: "decide" }] }) },
   { condition: "a non-null ambiguity", reason: /ambiguity/, arrange: (repo) => writeReturn(repo, "Which file did the task mean?") },
-  { condition: "exhausted retries", reason: /retries/, ledger: { retries: { [CONFIG]: { used: 3, max: 3 } } } },
   { condition: "a config hash change", reason: /config hash/, arrange: (repo) => writeFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), '{"runners":{"x":{}}}\n') },
   { condition: "a failed publish", reason: /publish/, ledger: { stop: { reason: "publish-failed", seq: 0, code: COMMIT_FAILED } } },
   { condition: "a stop", reason: /agent-budget/, ledger: { stop: { reason: AGENT_BUDGET, seq: 0, code: AGENT_BUDGET } } },
@@ -823,10 +822,12 @@ describe("a human's redo reopens the stage", () => {
     assert.deepEqual([repo.ledger().stage.name, repo.ledger().stage.attempt, repo.ledger().stage.status], [FIRST, 2, "active"]);
   });
 
-  test("the old attempt is denied, naming the right one", () => {
+  test("a start relaying the old attempt runs at the next one", () => {
     const repo = answeredRepo("redo");
 
-    assertDenied(runGate(repo, attemptCall(repo, FIRST, 1)), /Use attempt 2/);
+    runGate(repo, attemptCall(repo, FIRST, 1));
+
+    assert.equal(repo.ledger().stage.attempt, 2);
   });
 
   test("the finished redo brings the same gate due again", () => {

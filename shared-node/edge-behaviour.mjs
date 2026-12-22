@@ -195,6 +195,21 @@ export function withEdgeGaps(tests, texts, from, prefix = "edge") {
 
 const gapsOf = (tests) => (Array.isArray(tests?.edgeGaps) ? tests.edgeGaps : []);
 
+// The tests record with the scenarios no test covers joined to the one list of behaviour with no test: what the build's
+// coverage check left once its rounds stalled, and what the review found ({ scenario_id, test_case_id?, description }).
+// Each is a gap under its test case's id (else its scenario's), which a test written for it builds, once.
+export function withUntestedGaps(tests, gaps, from) {
+  const known = new Set(gapsOf(tests).map(({ id }) => id));
+  const added = [];
+  for (const gap of Array.isArray(gaps) ? gaps : []) {
+    const id = gap?.test_case_id ?? gap?.scenario_id;
+    if (typeof id !== "string" || id === "" || known.has(id)) continue;
+    known.add(id);
+    added.push({ id, text: String(gap.description ?? ""), from });
+  }
+  return added.length === 0 ? tests : { ...tests, edgeGaps: [...gapsOf(tests), ...added] };
+}
+
 // A gap is built by a test written for it (a row whose test case or scenario is the gap's id, as the coverage report names
 // it) that the cycle closed as pb status shows it (isClosedCycle): RED, then GREEN, or a pass at once, new test or
 // existing (live, build unit T12d: a new test passed at once; live, 2026-12-18: the behaviours already had tests in the

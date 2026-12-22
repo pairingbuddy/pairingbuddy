@@ -1,4 +1,5 @@
 import "./isolated-tmpdir.mjs";
+import { namedStart } from "./start-args.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "./pb-in-process.mjs";
@@ -19,10 +20,9 @@ const pb = (repo, ...args) => JSON.parse(execFileSync(process.execPath, [CLI, ..
 // What the Workflow hook writes as a stage starts: the stage pb status --action named, active at its attempt.
 const startNamed = (repo) => {
   const { action } = pb(repo, "status", "--action");
-  const named = /pairingbuddy:(\S+) by name with the args \{"attempt":(\d+)/.exec(action);
+  const named = namedStart(action, repo.dir);
   assert.ok(named, `pb names a stage to start: ${action}`);
-  const [, name, attemptText] = named;
-  const attempt = Number(attemptText);
+  const { stage: name, args: { attempt } } = named;
   updateLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), (ledger) => ({ ...ledger, stage: { name, status: "active", runId: `wf_${name}_${attempt}`, attempt, startedAt: null } }));
   return { name, attempt };
 };

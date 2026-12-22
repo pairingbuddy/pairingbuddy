@@ -159,9 +159,9 @@ function readPaths(payload, cwd) {
 // What the gate decided for this call: "none" is the silent allow, which leaves no line in the transcript.
 let decided = "none";
 
-function decide(permissionDecision, permissionDecisionReason) {
+function decide(permissionDecision, permissionDecisionReason, updatedInput) {
   decided = permissionDecision;
-  const hookSpecificOutput = { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason };
+  const hookSpecificOutput = { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason, ...(updatedInput === undefined ? {} : { updatedInput }) };
   process.stdout.write(JSON.stringify({ hookSpecificOutput }));
 }
 
@@ -303,18 +303,17 @@ const isGuidanceQuestion = ({ agent_type: agentType, tool_input: input }) =>
 const noHumanAnswers = ({ permission_mode: mode }) =>
   mode === "auto" || process.env[POLICY_ENV] === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
 
-// Run or no run: between plan tasks a unit is open, and the guidance question must not stop the run there either.
-const isUnaskedGuidanceQuestion = (payload) => payload?.tool_name === "AskUserQuestion" && isGuidanceQuestion(payload) && noHumanAnswers(payload);
+const NO_GUIDANCE_ASKED = "No human answers under the auto policy or claude -p, so nothing is asked. Carry the guidance over as it stands, write the output, and finish.";
 
-function denyQuestionWithNoHuman() {
-  decide("deny", "No human answers under the auto policy or claude -p, so nothing is asked. Carry the guidance over as it stands, write the output, and finish.");
-}
-
-// Under auto the session never asks the human while any work can move (docs/design/strict-at-the-edges.md, the top rule):
-// the main context's AskUserQuestion is denied with pb's next step, unless pb shows nothing can go on. A run another session
-// owns, and a session with no pb run or unit, are left to the other checks.
-async function autoQuestionDenial(payload, cwd, sessionRoot) {
-  if (payload?.tool_name !== "AskUserQuestion" || payload.agent_id !== undefined || payload.agent_type !== undefined || !noHumanAnswers(payload)) return null;
+// May the session ask the human: the one rule (docs/design/strict-at-the-edges.md, the top rule). Under auto, or claude -p,
+// nothing is asked while any work can move (shared-node/auto-route.mjs workCanMove, the Stop hook's own reading): the
+// main context's AskUserQuestion is denied with pb's next step, unless pb shows nothing can go on. Carrying the guidance
+// over is always a move, run or no run, so the guidance question is never asked then. A run another session owns, and a
+// session with no pb run or unit, are left to the other checks. Null when the question may go to the human.
+async function questionDenial(payload, cwd, sessionRoot) {
+  if (payload?.tool_name !== "AskUserQuestion" || !noHumanAnswers(payload)) return null;
+  if (isGuidanceQuestion(payload)) return NO_GUIDANCE_ASKED;
+  if (payload.agent_id !== undefined || payload.agent_type !== undefined) return null;
   let root = sessionRoot ?? pbRepoTop(cwd);
   if (root === null) {
     const { findSessionHome } = await import("../shared-node/run-root.mjs");
@@ -414,25 +413,20 @@ try {
   targets.forEach(addRunRoot);
   if (payload?.tool_name === "Bash") await addCommandRunRoots(payload, cwd);
   const crossRepo = (await allowListDenial(payload, cwd, targets)) ?? (await crossRepoDenial(payload, cwd, targets, sessionRoot ?? [...runRoots][0] ?? pbRepoTop(cwd)));
-  const autoAsk = crossRepo === null ? await autoQuestionDenial(payload, cwd, sessionRoot).catch(() => null) : null;
-  // The question rules with their own words come first; the never-stop denial covers every other question while work can move.
+  const asked = crossRepo === null ? await questionDenial(payload, cwd, sessionRoot).catch(() => null) : null;
   if (crossRepo !== null) {
     decide("deny", crossRepo);
-  } else if (isUnaskedGuidanceQuestion(payload)) {
-    denyQuestionWithNoHuman();
+  } else if (asked !== null) {
+    decide("deny", asked);
   } else if (CONFINED_AGENT.test(payload?.agent_type) && runRoots.size === 0) {
     await denyConfinedCallWithNoRun(payload, cwd, reads);
   } else if (runRoots.size > 0) {
     if (importFailure !== null) throw importFailure;
     const { checkCall } = await import("../shared-node/gate-rules.mjs");
-    // A question while work can move is denied with pb's next step, which says more than the question rule alone.
-    if (autoAsk !== null) decide("deny", autoAsk);
-    else {
-      const allowReason = checkCall({ runRoots: [...runRoots], sessionRoot, payload, targets, reads, canonicalPath }) ?? (isStageSkill(payload) ? STAGE_SKILL_REASON : null);
-      if (allowReason !== null) decide("allow", allowReason);
-    }
-  } else if (autoAsk !== null) {
-    decide("deny", autoAsk);
+    const allowReason = checkCall({ runRoots: [...runRoots], sessionRoot, payload, targets, reads, canonicalPath }) ?? (isStageSkill(payload) ? STAGE_SKILL_REASON : null);
+    // A stage start carries pb's own args (shared-node/stage-args.mjs).
+    if (typeof allowReason === "object" && allowReason !== null) decide(allowReason.decision, allowReason.reason, allowReason.updatedInput);
+    else if (allowReason !== null) decide("allow", allowReason);
   } else if (isStageSkill(payload)) {
     decide("allow", STAGE_SKILL_REASON);
   } else if (payload?.tool_name === "Workflow") {

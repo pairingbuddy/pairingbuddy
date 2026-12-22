@@ -5,7 +5,6 @@ import { addQuestions, taskTitle, answerQuestion, answerAct, closeLikelySettled,
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { writeDecision } from "./task-decision.mjs";
 import { openNotes, settlesAsNote } from "./rework-cap.mjs";
-import { recordConfigChange } from "./config-known.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -82,67 +81,6 @@ function keptTasks(runsDir) {
     tasks.set(task, { task, runIds: [...seen.runIds, record.runId], endedAt: Math.max(seen.endedAt, endedAtOf(record)) });
   }
   return [...tasks.values()].sort((a, b) => b.endedAt - a.endedAt);
-}
-
-// The test-config hash the human last accepted in this unit's kept runs: the acceptances are followed from the unit's own
-// hash, run by run in the order they ended, so only a chain that starts at the unit counts. Null when there is none. Runs
-// of other units never count.
-export function keptAcceptedConfigHash(root, unit) {
-  const runsDir = join(root, ".pairingbuddy", ...KEPT_RUNS);
-  const key = keyOf(unit);
-  if (key === null || !existsSync(runsDir)) return null;
-  const acceptances = keptRecords(runsDir)
-    .filter(({ kept }) => kept.unit === key)
-    .sort((a, b) => endedAtOf(a) - endedAtOf(b))
-    .flatMap(({ runId }) => {
-      const recorded = jsonOf(join(runsDir, runId, "ledger.json"))?.configAcceptances;
-      return Array.isArray(recorded) ? [...recorded].sort((a, b) => a?.seq - b?.seq) : [];
-    });
-  const last = acceptances.reduce((hash, accepted) => (accepted?.oldHash === hash && typeof accepted.newHash === "string" ? accepted.newHash : hash), unit.configHash);
-  return last === unit.configHash ? null : last;
-}
-
-// An open unit's record that cannot take the accepted test-config. The run's ledger has pinned it already.
-export class UnitConfigRefused extends Error {}
-
-const unitRecordFor = (path) => {
-  const why = "the unit cannot pin the accepted test-config. The run's ledger has pinned it";
-  let unit;
-  try {
-    unit = JSON.parse(readFileSync(path, "utf8"));
-  } catch (e) {
-    throw new UnitConfigRefused(`run/unit.json is unreadable, so ${why}: ${e.message}`);
-  }
-  if (!Array.isArray(unit?.tasks)) throw new UnitConfigRefused(`run/unit.json has no tasks list, so ${why}`);
-  return unit;
-};
-
-// A test-config the human accepted while a unit is open is pinned in the unit too, so its hash never falls behind the
-// run's ledger and pb publish does not refuse it. pb human accept and the tap's Accept both come here.
-// The change is recorded for every run too (shared-node/config-known.mjs), so a parked unit's run pinned at the old hash
-// does not hold on it.
-export function acceptConfigInUnit(root, { oldHash, newHash, seq }) {
-  if (oldHash !== undefined) recordConfigChange(root, { file: "test-config.json", oldHash, newHash, how: "accepted" });
-  const path = join(root, ".pairingbuddy", "run", "unit.json");
-  if (!existsSync(path)) return;
-  const unit = unitRecordFor(path);
-  if (unit.configHash === newHash) return;
-  const configAcceptances = [...(unit.configAcceptances ?? []), { oldHash: unit.configHash, newHash, seq }];
-  const temp = `${path}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify({ ...unit, configHash: newHash, configAcceptances }, null, 2)}\n`);
-  renameSync(temp, path);
-}
-
-// A git-config change the human applied (pb human config apply) is pinned in the open unit, so pb publish does not read it
-// as changed since the unit opened. A unit that never recorded a git-config hash is left as it is.
-export function pinGitConfigInUnit(root, newHash) {
-  const path = join(root, ".pairingbuddy", "run", "unit.json");
-  if (!existsSync(path)) return;
-  const unit = JSON.parse(readFileSync(path, "utf8"));
-  if (unit.gitConfigHash === undefined || unit.gitConfigHash === newHash) return;
-  const temp = `${path}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify({ ...unit, gitConfigHash: newHash }, null, 2)}\n`);
-  renameSync(temp, path);
 }
 
 // The doubts an auto pass deferred, added to the open unit's questions so G:publish asks them before anything goes out.

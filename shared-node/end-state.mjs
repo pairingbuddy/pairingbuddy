@@ -6,6 +6,7 @@ import { FINDING_WORDS, cutAtWord, findingGist, findingLines, fit, lensRound, wr
 
 export { wrapAtWords };
 import { isPassed } from "./gate-passed.mjs";
+import { taskDone } from "./plan.mjs";
 
 const DASH = "—";
 const PART_BREAK = " · ";
@@ -206,7 +207,7 @@ function prOutcome(pr) {
 export const READY = "ready for your next task";
 
 // The plan's next unit to build: the first with boxes left; undefined when the plan has none left, or there is no plan.
-export const nextUnitOf = (plan) => plan?.units?.find((unit) => unit.tasks.some((task) => !task.checked))?.unit;
+export const nextUnitOf = (plan) => plan?.units?.find((unit) => unit.tasks.some((task) => !taskDone(task)))?.unit;
 
 // What comes once the unit is done: the plan's next unit when it has one left (nextUnit), else that it is ready for the next
 // task. STATUS, the band and the native notice all say it so.

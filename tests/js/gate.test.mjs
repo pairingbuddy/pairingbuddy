@@ -24,10 +24,6 @@ const MESSAGES = {
   missingBundle: (workflow, bundle) => `Cannot start ${workflow}: its built bundle ${bundle} is missing.`,
   byName: (stage) => `Stage ${stage} cannot run under another name or none. Call ${workflowName(stage)} by name.`,
   unreadable: (path, position) => `Script file ${path} could not be read. ${position}`,
-  attempt: (workflow, got, right) => `Wrong attempt for ${workflow}: got ${JSON.stringify(got)}. Use attempt ${right}.`,
-  pluginRoot: (workflow, got) => `Wrong pluginRoot for ${workflow}: got ${JSON.stringify(got)}. Use pluginRoot ${ROOT}.`,
-  task: (workflow, got, task = "Task 23") => `Missing task for ${workflow}: got ${JSON.stringify(got)}. Pass the task as args.task, as ${JSON.stringify({ description: task })}.`,
-  placeholder: (workflow, got, task = "Task 23") => `Placeholder task for ${workflow}: got ${JSON.stringify(got)}. Pass the task as args.task, as ${JSON.stringify({ description: task })}.`,
   script: (workflow, bundle) => `Script for ${workflow} does not match the built bundle ${bundle}. Call ${workflow} by name with no script.`,
   inline: (next) => `Inline script containing pairingbuddy: is denied. The next stage is ${next}: call it by name.`,
   inlineActive: (stage) => `Inline script containing pairingbuddy: is denied. Stage ${stage} is still running.`,
@@ -37,7 +33,6 @@ const MESSAGES = {
   agentAllDone: (agent) => `Direct Agent call for ${agent} is denied during this run. All stages for config_change are done.`,
   noRun: (stage) => `Stage ${stage} cannot start with no run open. Use /pairingbuddy:code, which opens the run.`,
   noRunAgent: (agent) => `Agent ${workflowName(agent)} runs only inside a stage, and no run is open. Use /pairingbuddy:code, which opens the run.`,
-  sessionAsks: "Under auto mode nobody is asked while a run or unit is open: only the question pb gate eval gives reaches the human. Set a doubt aside with pb question add --text '<your question, with no single quote>' and go on; a skill with a no-human path takes it.",
   noHumanHere: "No human answers under the auto policy or claude -p, so nothing is asked. Carry the guidance over as it stands, write the output, and finish.",
 };
 
@@ -640,13 +635,12 @@ test("a recorded run stays active however old its startedAt", () =>
   withRepo({ ledger: makeLedger({ stage: activeStage(CONFIG, 1, EXPIRED) }) }, (repo) =>
     assertDeniedWithoutWrite(repo, stageCall(repo.dir, CONFIG), MESSAGES.secondActive(CONFIG, 1, workflowName(CONFIG)))));
 
-test("a restart at a later attempt is denied with the same attempt as the right value", () =>
-  withRepo({ ledger: makeLedger({ stage: unstartedStage(CONFIG, 2) }) }, (repo) =>
-    assertDeniedWithoutWrite(repo, stageCall(repo.dir, CONFIG, { pluginRoot: ROOT, attempt: 3, task: { description: "set x" } }), MESSAGES.attempt(workflowName(CONFIG), 3, 2))));
+test("a restart runs on pb's attempt, pluginRoot and task, whatever the call relays", () =>
+  withRepo({ ledger: makeLedger({ stage: unstartedStage(CONFIG, 2) }) }, async (repo) => {
+    const result = await runGate(stageCall(repo.dir, CONFIG, { pluginRoot: "/x", attempt: 3 }));
 
-test("a restart still needs the right pluginRoot", () =>
-  withRepo({ ledger: makeLedger({ stage: unstartedStage(CONFIG) }) }, (repo) =>
-    assertDeniedWithoutWrite(repo, stageCall(repo.dir, CONFIG, { pluginRoot: "/x", attempt: 1 }), MESSAGES.pluginRoot(workflowName(CONFIG), "/x"))));
+    assert.deepEqual(JSON.parse(result.stdout).hookSpecificOutput.updatedInput.args, { attempt: 2, pluginRoot: ROOT, task: { description: "Task 23" } });
+  }));
 
 test("a restart still needs the built bundle", () =>
   withRepo({ ledger: makeLedger({ stage: unstartedStage(CONFIG) }) }, (repo) =>
@@ -656,17 +650,17 @@ test("another stage is denied while one has no recorded run, and the message nam
   withRepo({ ledger: makeLedger({ stage: unstartedStage(CONFIG, 2) }) }, (repo) =>
     assertDeniedWithoutWrite(repo, stageCall(repo.dir, SAFETY_NET), MESSAGES.neverStarted(CONFIG, 2, workflowName(SAFETY_NET)))));
 
-// ---------- attempt ----------
+// ---------- args: pb's own (shared-node/stage-args.mjs) ----------
 
-for (const wrong of [2, 0, "1", null, undefined]) {
-  test(`attempt ${JSON.stringify(wrong)} is denied with the right value`, () =>
-    withRepo({}, (repo) =>
-      assertDeniedWithoutWrite(repo, stageCall(repo.dir, CONFIG, { pluginRoot: ROOT, attempt: wrong }), MESSAGES.attempt(workflowName(CONFIG), wrong, 1))));
+for (const relayed of [{ pluginRoot: ROOT, attempt: 2 }, { attempt: 0, pluginRoot: "/x" }, { attempt: "1", pluginRoot: "" }, { attempt: null, task: "<this task>" }, { task: { description: "an older wording" } }, undefined]) {
+  test(`a start relaying ${JSON.stringify(relayed)} runs on pb's args`, () =>
+    withRepo({}, async (repo) => {
+      const result = await runGate(stageCall(repo.dir, CONFIG, relayed));
+
+      assertAllowed(result);
+      assert.deepEqual(JSON.parse(result.stdout).hookSpecificOutput.updatedInput.args, { attempt: 1, pluginRoot: ROOT, task: { description: "Task 23" } });
+    }));
 }
-
-test("a failed stage re-runs only at the next attempt", () =>
-  withRepo({ ledger: makeLedger(CONFIG_FAILED) }, (repo) =>
-    assertDeniedWithoutWrite(repo, stageCall(repo.dir, CONFIG), MESSAGES.attempt(workflowName(CONFIG), 1, 2))));
 
 test("a failed stage starts at the next attempt", () =>
   withRepo({ ledger: makeLedger(CONFIG_FAILED) }, async (repo) => {
@@ -682,77 +676,6 @@ test("a failed stage still holds back the stage after it", () =>
   withRepo({ ledger: makeLedger(CONFIG_FAILED) }, (repo) =>
     assertDeniedWithoutWrite(repo, stageCall(repo.dir, SAFETY_NET), MESSAGES.order(workflowName(SAFETY_NET), workflowName(CONFIG)))));
 
-// ---------- pluginRoot ----------
-
-const wrongPluginRoot = (expected, got) => `Wrong pluginRoot for ${workflowName(CONFIG)}: got ${JSON.stringify(got)}. Use pluginRoot ${expected}.`;
-
-test("symlinked-plugin-root-accepted", () =>
-  withPlugin({}, (pluginRoot) =>
-    withRepo({}, async (repo) => {
-      const parent = realpathSync(mkdtempSync(join(tmpdir(), "gate-link-")));
-      try {
-        const link = join(parent, "plugin-link");
-        symlinkSync(pluginRoot, link);
-
-        const result = await runGate(stageCall(repo.dir, CONFIG, { pluginRoot: link, attempt: 1, task: { description: "set x" } }), { pluginRoot });
-
-        assertAllowed(result);
-      } finally {
-        rmSync(parent, { recursive: true, force: true });
-      }
-    })));
-
-test("different-real-root-denied-unchanged-message", () =>
-  withPlugin({}, (pluginRoot) =>
-    withPlugin({}, (other) =>
-      withRepo({}, (repo) =>
-        assertDeniedWithoutWrite(
-          repo,
-          stageCall(repo.dir, CONFIG, { pluginRoot: other, attempt: 1, task: { description: "set x" } }),
-          wrongPluginRoot(pluginRoot, other),
-          { pluginRoot },
-        )))));
-
-test("nonexistent-root-falls-back-to-string", () =>
-  withPlugin({}, (pluginRoot) =>
-    withRepo({}, (repo) => {
-      const missing = join(pluginRoot, "does-not-exist");
-      return assertDeniedWithoutWrite(
-        repo,
-        stageCall(repo.dir, CONFIG, { pluginRoot: missing, attempt: 1, task: { description: "set x" } }),
-        wrongPluginRoot(pluginRoot, missing),
-        { pluginRoot },
-      );
-    })));
-
-for (const wrong of ["/x", "", undefined]) {
-  test(`pluginRoot ${JSON.stringify(wrong)} is denied with the right value`, () =>
-    withRepo({}, (repo) =>
-      assertDeniedWithoutWrite(repo, stageCall(repo.dir, CONFIG, { pluginRoot: wrong, attempt: 1 }), MESSAGES.pluginRoot(workflowName(CONFIG), wrong))));
-}
-
-// A stage refuses these inside the workflow, after the gate marked it active, and that strands it where no Stop hook speaks.
-const PLACEHOLDERS = [
-  { description: "<this task>" },
-  { description: " <this task> " },
-  { description: "<task>" },
-  { description: "<the task description>", context: "c" },
-  "<this task>",
-];
-
-for (const wrong of PLACEHOLDERS) {
-  test(`a placeholder for the task is denied: ${JSON.stringify(wrong)}`, () =>
-    withRepo({}, (repo) =>
-      assertDeniedWithoutWrite(repo, stageCall(repo.dir, CONFIG, { ...GOOD_ARGS, task: wrong }), MESSAGES.placeholder(workflowName(CONFIG), wrong))));
-}
-
-for (const task of [{ description: "Render <div> tags" }, { description: "a <b> c" }, "plain text"]) {
-  test(`a task that only holds angle brackets starts: ${JSON.stringify(task)}`, () =>
-    withRepo({}, async (repo) => {
-      assertAllowed(await runGate(stageCall(repo.dir, CONFIG, { ...GOOD_ARGS, task })));
-    }));
-}
-
 test("a run that stored no task asks for one without a placeholder in the deny", () =>
   withRepo({ ledger: { ...makeLedger(), task: "" } }, async (repo) => {
     const { permissionDecisionReason: reason } = JSON.parse((await runGate(stageCall(repo.dir, CONFIG, { ...GOOD_ARGS, task: undefined }))).stdout).hookSpecificOutput;
@@ -760,27 +683,12 @@ test("a run that stored no task asks for one without a placeholder in the deny",
     assert.match(reason, /a description/);
   }));
 
-for (const wrong of ["", null, undefined]) {
-  test(`task ${JSON.stringify(wrong)} is denied at the gate, so no stage is left active`, () =>
-    withRepo({}, (repo) =>
-      assertDeniedWithoutWrite(repo, stageCall(repo.dir, CONFIG, { ...GOOD_ARGS, task: wrong }), MESSAGES.task(workflowName(CONFIG), wrong))));
+// A stage refuses these inside the workflow, after the gate marked it active, and that strands it where no Stop hook speaks.
+for (const wrong of ["", null, undefined, { description: "<this task>" }, " <task> "]) {
+  test(`a run that stored no task denies the task ${JSON.stringify(wrong)} at the gate, so no stage is left active`, () =>
+    withRepo({ ledger: { ...makeLedger(), task: "" } }, (repo) =>
+      assertDeniedWithoutWrite(repo, stageCall(repo.dir, CONFIG, { ...GOOD_ARGS, task: wrong }), `This run stored no task, so ${workflowName(CONFIG)} needs the human's task: pass it as args.task, an object with a description (got ${JSON.stringify(wrong)}).`)));
 }
-
-test("a restart still needs the task", () =>
-  withRepo({ stage: unstartedStage(CONFIG) }, (repo) =>
-    assertDeniedWithoutWrite(repo, stageCall(repo.dir, CONFIG, { ...GOOD_ARGS, task: undefined }), MESSAGES.task(workflowName(CONFIG), undefined))));
-
-test("a stage call with no args is denied, not crashed on", () =>
-  withRepo({}, async (repo) => {
-    const payload = workflowCall(repo.dir, { name: workflowName(CONFIG) });
-
-    const result = await runGate(payload);
-
-    assert.equal(result.code, 0, `stderr: ${result.stderr}`);
-    const { permissionDecision, permissionDecisionReason } = JSON.parse(result.stdout).hookSpecificOutput;
-    assert.equal(permissionDecision, "deny");
-    assert.match(permissionDecisionReason, /^Wrong (attempt|pluginRoot) for pairingbuddy:code-config: got undefined\./);
-  }));
 
 // ---------- script ----------
 
@@ -931,9 +839,12 @@ test("with CLAUDE_PLUGIN_ROOT unset the gate uses the plugin that holds the hook
     assertAllowed(await runGate(stageCall(repo.dir, CONFIG, GOOD_ARGS, { script: BUNDLE }), { pluginRoot: null }));
   }));
 
-test("with CLAUDE_PLUGIN_ROOT unset a wrong pluginRoot is denied with the hook's plugin as the right value", () =>
-  withRepo({}, (repo) =>
-    assertDeniedWithoutWrite(repo, stageCall(repo.dir, CONFIG, { pluginRoot: "/x", attempt: 1 }), MESSAGES.pluginRoot(workflowName(CONFIG), "/x"), { pluginRoot: null })));
+test("with CLAUDE_PLUGIN_ROOT unset pb hands the stage the plugin that holds the hook", () =>
+  withRepo({}, async (repo) => {
+    const result = await runGate(stageCall(repo.dir, CONFIG, { pluginRoot: "/x", attempt: 1 }), { pluginRoot: null });
+
+    assert.equal(JSON.parse(result.stdout).hookSpecificOutput.updatedInput.args.pluginRoot, ROOT);
+  }));
 
 // ---------- task type routing ----------
 

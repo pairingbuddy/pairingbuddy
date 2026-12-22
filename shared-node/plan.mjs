@@ -110,8 +110,18 @@ function continuesBody(line) {
 // A task as the plan reports it: with its unit and tracer.
 const taskInUnit = ({ unit, tracer }, { title, body }) => ({ unit, tracer, title, body });
 
+// Whether a plan task is done with, the one reader of it: its box is ticked (by pb at the task's end, or by the human for a
+// [HUMAN] task or with pb human task done), or the human skipped it. Every plan view, verb and the mod reads it here.
+export const taskDone = ({ checked, skipped }) => checked === true || skipped === true;
+
+// The titles of the tasks the human recorded with pb human task done, which pb never reviewed: the one reader of the mark.
+export const handDoneTitles = (tasks) => (tasks ?? []).filter((task) => task.handDone).map(({ title }) => title);
+
+// Whether the human's own record of a task stands: pb human task done's mark, or a [HUMAN] task's ticked box.
+export const humanRecorded = (task) => task.handDone === true || (task.human && task.checked === true);
+
 // A task still to do: unticked, and not one the human held or dropped.
-const isPending = ({ checked, skipped }) => !checked && !skipped;
+const isPending = (task) => !taskDone(task);
 const firstUncheckedTask = (unit) => unit.tasks.find(isPending);
 
 // The first unchecked task in document order with its unit and tracer, or null when every task is checked.
@@ -308,7 +318,7 @@ function recordedTitles(unit, plan, openUnit) {
 
 // Titles of the checked non-human tasks of a unit that have no record: a box ticked by hand earns nothing, but a [HUMAN] task is the human's to tick.
 // A task the human recorded with pb human task done needs no record either.
-const handTicked = (unit, recorded) => unit.tasks.filter((task) => task.checked && !task.human && !task.handDone && !recorded.has(task.title)).map((task) => task.title);
+const handTicked = (unit, recorded) => unit.tasks.filter((task) => task.checked && !task.human && !humanRecorded(task) && !recorded.has(task.title)).map((task) => task.title);
 
 // What a hand-ticked stop adds: the hand-ticked task titles, and the unchecked titles when every unchecked task is a human's.
 function handTickedStop(unit, recorded) {
@@ -334,7 +344,7 @@ function unitState(unit, recorded) {
   // A unit whose every task the human skipped, or skipped all but ticked [HUMAN] ones, has nothing to publish.
   if (kept.length < unit.tasks.length && kept.every((task) => task.human)) return "accepted";
   const agentTasks = kept.filter((task) => !task.human);
-  return agentTasks.length > 0 && agentTasks.every((task) => recorded.has(task.title) || task.handDone) ? "unpublished" : "legacy";
+  return agentTasks.length > 0 && agentTasks.every((task) => recorded.has(task.title) || humanRecorded(task)) ? "unpublished" : "legacy";
 }
 
 // The state of every unit, in order, under the same records planStep uses. A unit in parked (the names of the units pb

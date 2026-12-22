@@ -262,13 +262,15 @@ test("a base merged in by hand: status names pb unit status, which records the m
 
 // ---------- a stale approval ----------
 
-test("an approval HEAD has moved past is asked again: status names gate eval, which asks the human, and its doubts come back", () => {
+test("an approval the unit's change has moved past is asked again: status names gate eval, which asks the human, and its doubts come back", () => {
   const { repo } = idlePublishRun();
   const doubt = { step: "the session", ambiguity: "Is the CSV header right?", task: "Task A" };
   const path = ledgerFile(repo);
   const ledger = JSON.parse(readFileSync(path, "utf8"));
   assert.equal(ledger.gates[GATE].source, "human");
-  git(repo, "commit", "-q", "--allow-empty", "-m", "a later commit");
+  writeFileSync(join(repo.dir, "later.txt"), "a later change\n");
+  git(repo, "add", "later.txt");
+  git(repo, "commit", "-q", "-m", "a later commit");
   changeUnit(repo, { tasks: readUnitRecord(repo).tasks.map((task) => ({ ...task, fullSuite: { passed: true, head: headOf(repo.dir) } })) });
   // The approval carried the doubt the human saw: once it no longer stands, the doubt is open again.
   updateLedger(path, (current) => ({ ...current, gates: { ...current.gates, [GATE]: { ...current.gates[GATE], doubts: [doubt] } } }));

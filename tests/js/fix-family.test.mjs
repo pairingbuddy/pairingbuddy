@@ -1,5 +1,6 @@
 // Scenario: fix-twice. A bug fix covers the reported case and the family of cases it uncovers: the scenarios for a bug fix
 // name each sibling site that shares the mechanism, with a test case for it, or say what was searched and why none matched.
+import { stageArgs } from "../../shared-node/stage-args.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -45,8 +46,7 @@ test("the scenarios stage starts with the run's task type in its args", () => {
   const stage = { name: "code-scenarios", status: "active", runId: null, attempt: 1, startedAt: new Date().toISOString() };
   const ledger = { taskType: "bug_fix", task: "fix the crash", stage, stages: [], gates: {}, tests: {}, stop: null, needsHuman: null, spend: { agents: 0, tokens: 0, tokensKnown: false } };
 
-  const action = nextAction(loadStages(pluginRoot), ledger, "/repo", pluginRoot);
+  const args = stageArgs(ledger, "/repo", pluginRoot);
 
-  const args = JSON.parse(/with the args (\{.*?\})\./.exec(action)?.[1] ?? "null");
-  assert.equal(args?.taskType, "bug_fix", action);
+  assert.equal(args.taskType, "bug_fix");
 });

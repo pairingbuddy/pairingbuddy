@@ -1,6 +1,6 @@
 // Pure planning for pb publish: which evidence refuses, which steps run in which order, and the argv of the commands.
 // No I/O here; the CLI gathers the facts and executes what this plans.
-import { suiteGreen } from "./baseline.mjs";
+import { fullRunStanding, suiteAtHead, unitSuites } from "./full-suite.mjs";
 import { postableComment } from "./pr-comment.mjs";
 import { isHumanTitle } from "./plan.mjs";
 import { answeredQuestions } from "./questions.mjs";
@@ -90,33 +90,25 @@ const invalidGateSources = ({ unit }) => {
 export const SUITE_STAGE = "pr-draft";
 const SENT_BACK_FOR_SUITE = `the run was sent back to the "write the pull request" step, which runs the full suite on HEAD: run pb status --action and start the stage it names, then pb publish again`;
 
-// The full-suite results pb recorded for the unit, oldest first: each task's at its end, the suite after a rebase, then
-// one run in the publish run itself.
-export const recordedSuites = ({ unit, runSuite }) => [
-  ...unit.tasks.map((task) => task.fullSuite), unit.rebaseSuite && { ...unit.rebaseSuite, after: " after the rebase" }, runSuite,
-].filter((suite) => suite?.head);
-
-// A suite ran on HEAD's content when it ran at HEAD, or at a commit with HEAD's tree: a rewrite of the unit's commit
-// messages moves HEAD and changes no file. suiteTrees maps a recorded head to its tree, null when git no longer has it.
-const ranOnHead = ({ head, headTree, suiteTrees }) => (suite) => suite.head === head || (headTree != null && suiteTrees?.[suite.head] === headTree);
+// The newest full suite the unit or this run recorded on HEAD's content (shared-node/full-suite.mjs), or null. A rewrite of
+// the unit's commit messages moves HEAD and changes no file, so a suite on the same tree still counts.
+const suiteOnHead = ({ unit, runSuite, head, headTree }) => suiteAtHead(unitSuites(unit, runSuite), head, headTree);
 
 // True when the unit has tasks and no full suite ran on HEAD's content: a run of the suite, not a code change, is what
 // is missing, so the draft stage can run it (facts.suiteSendBack says pb sent the run back for that).
-export const suiteMissingOnHead = (facts) => facts.unit.tasks.length > 0 && !recordedSuites(facts).some(ranOnHead(facts));
+export const suiteMissingOnHead = (facts) => facts.unit.tasks.length > 0 && suiteOnHead(facts) === null;
 
 // The newest result recorded on HEAD's content decides; with none there, the newest result says which head it was at.
 const staleFullSuite = (facts) => {
-  const { unit, head } = facts;
+  const { unit, head, headTree } = facts;
   if (unit.tasks.length === 0) return null;
-  const suites = recordedSuites(facts);
-  const atHead = suites.filter(ranOnHead(facts)).at(-1);
-  if (atHead) return atHead.passed === true ? null : `the full suite failed at HEAD ${short(head)}${atHead.after ?? ""}; a new task of the unit fixes it: run pb status --action, which names it`;
-  const newest = suites.at(-1);
+  const atHead = suiteOnHead(facts);
+  if (atHead) return fullRunStanding(atHead, head, headTree) === "green" ? null : `the full suite failed at HEAD ${short(head)}${atHead === unit.rebaseSuite ? " after the rebase" : ""}; a new task of the unit fixes it: run pb status --action, which names it`;
+  const newest = unitSuites(unit, facts.runSuite).filter((suite) => typeof suite.head === "string").at(-1);
   if (!newest) return `no full-suite result at HEAD is recorded for the unit; ${SENT_BACK_FOR_SUITE}`;
-  return `the full suite ${newest.passed === true ? "passed" : "failed"} at ${short(newest.head)} but HEAD is ${short(head)}; ${SENT_BACK_FOR_SUITE}`;
+  return `the full suite ${fullRunStanding(newest, newest.head, null) === "green" ? "passed" : "failed"} at ${short(newest.head)} but HEAD is ${short(head)}; ${SENT_BACK_FOR_SUITE}`;
 };
 
-const dirtyTree = ({ dirty }) => (dirty.length === 0 ? null : `the tree has uncommitted files: ${list(dirty)}. Commit them in a task, or remove them, then run pb publish again`);
 
 const changedConfig = ({ changedConfigs }) => (changedConfigs.length === 0 ? null : `these files changed since the unit opened: ${list(changedConfigs)}. A wanted change is recorded by pb config propose <file> <key> '<value>', then the human's pb human config apply <n> (a pending proposal only needs the apply); an unwanted one is put back`);
 
@@ -155,7 +147,7 @@ export const BRANCH_CHECKS = [branchUnusable, branchProtected, notOnUnitBranch, 
 
 // The evidence checks, in the order they are reported.
 export const EVIDENCE_CHECKS = [
-  recordedTasks, untickedTasks, unsettledAnswers, withoutSafetyNet, invalidGateSources, staleFullSuite, dirtyTree, changedConfig,
+  recordedTasks, untickedTasks, unsettledAnswers, withoutSafetyNet, invalidGateSources, staleFullSuite, changedConfig,
   staleApproval, unapproved, autoWithoutLensRecord, autoWithHandDone, autoWithHandResolved,
 ];
 
@@ -244,10 +236,9 @@ function pureRebaseSteps(facts) {
   const reasons = [
     ...(facts.taskRunOpen ? ["a task run is open, so the unit is not finished"] : []),
     ...(facts.approval === "human" ? [] : ["a rewritten published branch is pushed only with a human's approval at G:publish"]),
-    ...(facts.approval !== "human" || facts.approvedHead === head ? [] : [`HEAD moved since the approval: G:publish approved ${String(facts.approvedHead).slice(0, 7)} and HEAD is ${String(head).slice(0, 7)}`]),
-    ...(suiteGreen(unit.rebaseSuite) && unit.rebaseSuite.head === head ? [] : [`no full suite passed at HEAD ${String(head).slice(0, 7)} after the rebase: run pb unit status`]),
+    ...(facts.approval !== "human" || (facts.approvalMoved ?? null) === null ? [] : [`the G:publish approval no longer holds: ${facts.approvalMoved}`]),
+    ...(fullRunStanding(unit.rebaseSuite, head, facts.headTree) === "green" ? [] : [`no full suite passed at HEAD ${String(head).slice(0, 7)} after the rebase: run pb unit status`]),
     ...(remoteSha === before ? [] : [`the remote ${unit.branch} is at ${String(remoteSha).slice(0, 7)}, not the PR head ${before.slice(0, 7)} it was rebased from, so someone pushed since and nothing was pushed`]),
-    ...(facts.dirty?.length > 0 ? [`the tree is dirty: ${facts.dirty.join(", ")}`] : []),
   ];
   if (reasons.length > 0) return refused(reasons);
   return {

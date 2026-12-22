@@ -23,7 +23,7 @@ test("red-tests-take-the-red-suite-route", async () => {
     if (agentType !== "pairingbuddy:runner") return {};
     const key = keyInPrompt(prompt);
     if (prompt.includes("stage back")) return { pb_key: key, cli_exit_code: 1, cli_output: "pb: no stage before this one left the suite red" };
-    return { pb_key: key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: false, runs: [{ exitCode: 1 }] }) };
+    return { pb_key: key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: false, standing: "failed", runs: [{ exitCode: 1 }] }) };
   };
 
   const { calls, result } = await runScript(stagePath(), { args: ARGS, agent });
@@ -33,7 +33,7 @@ test("red-tests-take-the-red-suite-route", async () => {
   assert.equal(result.stopReason, "tests-red");
 });
 
-const GREEN_RELAY = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: true, runs: [{ exitCode: 0 }] }) };
+const GREEN_RELAY = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: true, standing: "green", runs: [{ exitCode: 0 }] }) };
 
 // What pb's record of the suite run can say that the stage cannot start from. pb refused it: step-failed. pb answered
 // without a usable verdict: step-failed. pb never answered (a lost runner, or one that ran nothing): the call runs again,
@@ -42,8 +42,8 @@ const GREEN_RELAY = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, k
 const RERUNS = 3;
 const UNUSABLE_RELAYS = {
   "pb refused": [(key) => ({ pb_key: key, cli_exit_code: 1, cli_output: "pb: no run here" }), 1, "step-failed"],
-  "ok not true": [(key) => ({ pb_key: key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, key: "full", passed: true }) }), 1, "step-failed"],
-  "passed not a boolean": [(key) => ({ pb_key: key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: "yes" }) }), 1, "step-failed"],
+  "ok not true": [(key) => ({ pb_key: key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, key: "full", passed: true, standing: "green" }) }), 1, "step-failed"],
+  "standing not a word": [(key) => ({ pb_key: key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", standing: true }) }), 1, "step-failed"],
   "pb never answered": [(key) => ({ pb_key: key, cli_exit_code: 0, cli_output: "not json {" }), 1 + RERUNS, "step-failed"],
   "lost runner (null)": [() => null, 1 + RERUNS, "step-failed"],
 };

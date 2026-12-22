@@ -13,7 +13,7 @@ const task = (over = {}) => ({ title: "Task A", stages: ["code-safety-net"], gat
 const facts = (over = {}) => ({
   unit: { branch: "feat/x", tasks: [task()], commits: [HEAD] },
   runStop: null, publishMode: undefined, coordination: "Merge after #2.", commits: [HEAD], taskRunOpen: false, changedConfigs: [], approval: "human", voidReason: null, lint: { status: "ok", ok: true, failures: [] },
-  safetyNets: ["code-safety-net"], planBoxes: null, planProblem: null, head: HEAD, dirty: [],
+  safetyNets: ["code-safety-net"], planBoxes: null, planProblem: null, head: HEAD,
   branchProblem: null, branchIsProtected: false, currentBranch: "feat/x", branchTip: HEAD, remoteSha: null,
   ...over,
 });
@@ -49,17 +49,17 @@ describe("publishSteps: a publish", () => {
   });
 
   test("stop is reported before anything else, and alone", () => {
-    const plan = publishSteps(facts({ runStop: { reason: "the build keeps failing" }, dirty: ["a.txt"], commits: [] }));
+    const plan = publishSteps(facts({ runStop: { reason: "the build keeps failing" }, currentBranch: "other", commits: [] }));
 
     assert.deepEqual(plan.refusals, ["the run stopped: the build keeps failing"]);
     assert.deepEqual(plan.steps, []);
   });
 
   test("reports every refusal, the evidence and the branch together", () => {
-    const plan = publishSteps(facts({ dirty: ["a.txt"], currentBranch: "other", branchTip: OLD }));
+    const plan = publishSteps(facts({ currentBranch: "other", branchTip: OLD, changedConfigs: ["git-config.json"] }));
 
     assert.equal(plan.refusals.length, 3);
-    assert.match(plan.refusals.join("|"), /uncommitted files: a\.txt/);
+    assert.match(plan.refusals.join("|"), /git-config\.json/);
     assert.match(plan.refusals.join("|"), /checked-out branch is other, not the unit branch feat\/x/);
     assert.match(plan.refusals.join("|"), /feat\/x is at bbbbbbb but HEAD is aaaaaaa/);
     assert.deepEqual(plan.steps, []);
@@ -306,11 +306,11 @@ describe("publish-spike-and-full-suite", () => {
 
   test("same-tree-suite-counts: a suite at a commit whose tree is HEAD's tree (messages rewritten) counts, another tree does not", () => {
     const TREE = "d".repeat(40);
-    const rewritten = { ...facts().unit, tasks: [task({ fullSuite: { passed: true, head: OLD } })] };
+    const rewritten = (tree) => ({ ...facts().unit, tasks: [task({ fullSuite: { passed: true, head: OLD, ...(tree === undefined ? {} : { tree }) } })] });
 
-    assert.deepEqual(evidenceRefusals(facts({ unit: rewritten, headTree: TREE, suiteTrees: { [OLD]: TREE } })), []);
-    assert.match(evidenceRefusals(facts({ unit: rewritten, headTree: TREE, suiteTrees: { [OLD]: "e".repeat(40) } })).join(), /HEAD is aaaaaaa/);
-    assert.match(evidenceRefusals(facts({ unit: rewritten, headTree: TREE, suiteTrees: { [OLD]: null } })).join(), /HEAD is aaaaaaa/);
+    assert.deepEqual(evidenceRefusals(facts({ unit: rewritten(TREE), headTree: TREE })), []);
+    assert.match(evidenceRefusals(facts({ unit: rewritten("e".repeat(40)), headTree: TREE })).join(), /HEAD is aaaaaaa/);
+    assert.match(evidenceRefusals(facts({ unit: rewritten(undefined), headTree: TREE })).join(), /HEAD is aaaaaaa/);
   });
 
   test("changed-config-names-the-way-through: the refusal for a config changed since the unit opened says how pb records a wanted change", () => {
@@ -327,7 +327,7 @@ describe("publish-spike-and-full-suite", () => {
 describe("publishSteps: a pure rebase of a published branch", () => {
   const BEFORE = "c".repeat(40);
   const rebasedUnit = { branch: "feat/x", tasks: [], commits: [], fixOf: "https://github.com/o/r/pull/3", pr: { url: "https://github.com/o/r/pull/3" }, rebased: { onto: "main", parentFrom: "d".repeat(40), parentTo: "e".repeat(40), headBefore: BEFORE }, rebaseSuite: { passed: true, head: HEAD } };
-  const rebaseFacts = (over = {}) => facts({ unit: rebasedUnit, commits: [], coordination: null, lint: null, remoteSha: BEFORE, approvedHead: HEAD, ...over });
+  const rebaseFacts = (over = {}) => facts({ unit: rebasedUnit, commits: [], coordination: null, lint: null, remoteSha: BEFORE, approvalMoved: null, ...over });
 
   test("pushes HEAD with a lease on the PR head it was rebased from, then closes as published", () => {
     const plan = publishSteps(rebaseFacts());
@@ -353,8 +353,8 @@ describe("publishSteps: a pure rebase of a published branch", () => {
     assert.match(publishSteps(rebaseFacts({ unit: { ...rebasedUnit, rebaseSuite: { passed: true, head: OLD } } })).refusals.join("; "), /no full suite passed at HEAD/);
   });
 
-  test("an approval of another HEAD does not send this one", () => {
-    assert.match(publishSteps(rebaseFacts({ approvedHead: OLD })).refusals.join("; "), /HEAD moved since the approval/);
+  test("an approval of another change does not send this one", () => {
+    assert.match(publishSteps(rebaseFacts({ approvalMoved: "the unit's own change is not the one approved" })).refusals.join("; "), /the unit's own change is not the one approved/);
   });
 
   test("a rebased fix unit with task commits of its own pushes with the same lease", () => {
@@ -371,7 +371,7 @@ describe("publishSteps: a pure rebase of a published branch", () => {
 });
 
 // The rule cases publish.test.mjs used to run through the CLI over a real repo, one per refusal. The CLI keeps one wiring
-// test per refusal family (publish.test.mjs: the dirty tree, the stale suite sent back, the approval bound to HEAD, a stop).
+// test per refusal family (publish.test.mjs: the human's own files published past, the stale suite sent back, the approval bound to HEAD, a stop).
 describe("publish-evidence-refusals (the rules, with no repo)", () => {
   test("refuses-unit-without-task-records-when-no-plan", () => {
     const reasons = evidenceRefusals(facts({ unit: { ...facts().unit, tasks: [] }, planBoxes: null }));

@@ -5,6 +5,7 @@
 // test list as written (the old names) and reported four gaps, and the placeholders check then wanted the old name for an
 // existing row while the coverage check wanted the new one. Now one resolver reads a test before the task and now, the
 // agents read the list as pb resolves it, a label is refused where the scenarios are made, and the stale stop clears.
+import { startArgs } from "./start-args.mjs";
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -173,8 +174,7 @@ test("real CLI: the scenarios stage is started with one failing list, the one pb
   const old = ["tests/b.mjs::subagent is allowed", "tests/b.mjs::a direct call", "subagent is allowed", "a direct call"];
   updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, task: `${ledger.task}\n\n${failingBlock(old)}`, stage: { ...ledger.stage, status: "active", runId: null, startedAt: "2026-01-01T00:00:00.000Z" } }));
 
-  const { action } = pbCall(repo, "status", "--action").out;
-  const args = JSON.parse(/with the args (\{.*?\})\./.exec(action)[1]);
+  const args = startArgs(repo.dir ?? repo, "code-scenarios");
 
   assert.doesNotMatch(args.task.description, /Failing tests|a direct call/);
   assert.deepEqual(args.failing, ["tests/b.mjs::subagent is allowed"]);

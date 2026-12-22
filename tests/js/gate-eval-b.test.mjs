@@ -900,9 +900,9 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
 
     assert.equal(pbJson(runPb(repo, ["status"]).stdout).next.attempt, 2);
     const call = stageCall(repo, SCENARIOS);
-    assertDenied(runGate(repo, call), /Use attempt 2/);
 
-    assertNotDenied(runGate(repo, { ...call, tool_input: { ...call.tool_input, args: { ...call.tool_input.args, attempt: 2 } } }));
+    // pb hands the start its attempt, whatever the call relayed.
+    assertNotDenied(runGate(repo, call));
     assert.deepEqual([repo.ledger().stage.attempt, repo.ledger().stage.status], [2, "active"]);
     writeScenarios(repo, 2, "");
     updateLedger(repo.ledgerPath, (ledger) => ({ ...ledger, stage: { ...ledger.stage, status: "done" }, stages: [{ name: SCENARIOS, status: "done", attempt: 2 }] }));

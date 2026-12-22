@@ -1,11 +1,10 @@
-// The config changes pb knows of: each change the human made through pb (pb human config apply) or accepted (pb human
-// accept, the Accept answer) is recorded with its old and new hash in .pairingbuddy/run/config-known.json, which stays in
-// the root's run/ when a unit is parked; a change applied before that record existed is read back from the applied
-// proposals (proposalChanges). Every check of a pinned config hash (a test run's read, the gates' config stop, pb publish)
-// uses knownConfigChange: a file whose hash is reached from the pin by known changes only is the one the run may use,
-// whatever unit it is in. An unrecorded step (an edit by hand) still holds. The hash stays the file's bytes: pb cannot
-// tell a reviewed hand edit from a stray one, whatever field it touches, so even a timeout-only edit by hand is asked
-// once, and a change pb proposed never is. Node built-ins only.
+// The config changes pb knows of, the one record of them: each change the human made through pb (pb human config apply),
+// accepted (pb human accept), or made by hand to a file every test run can use (test-run.mjs readTestConfig) is recorded
+// with its old and new hash in .pairingbuddy/run/config-known.json, which stays in the root's run/ when a unit is parked;
+// a change applied before that record existed is read back from the applied proposals (proposalChanges). The run and
+// the unit keep the hashes they opened with, never moved: every check of a pinned config hash (a test run's read, the
+// gates' config facts, pb publish) asks isKnownConfig whether the file as it stands is reached from that pin by known
+// changes. Node built-ins only.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -122,36 +121,4 @@ export function recordConfigChange(root, { file, oldHash, newHash, how }) {
   const temp = `${path}.${process.pid}.tmp`;
   writeFileSync(temp, `${JSON.stringify({ changes: [...changes, { file, oldHash, newHash, how, at: new Date().toISOString() }] }, null, 2)}\n`);
   renameSync(temp, path);
-}
-
-// The words of every refusal pb gives on a pinned test-config the file no longer matches (test-run.mjs ConfigHashChanged,
-// and the run's stop for the human that carries it).
-export const isConfigRefusal = (refusal) => typeof refusal?.message === "string" && refusal.message.includes("the config hash changed: ");
-
-// Whether every config pin of a record (a ledger or a unit) reaches the files as they stand by known changes.
-const settles = (pins, current, known) =>
-  pins !== null && pins !== undefined && typeof pins.configHash === "string" && known(T, pins.configHash, current[T]) && (pins.gitConfigHash === undefined || known(G, pins.gitConfigHash, current[G]));
-
-// The record pinned on the files as they stand; a test-config move is recorded as an acceptance at seq, as the human's
-// Accept records it. A record that pinned no git-config is left without one.
-function repinned(pins, current, seq) {
-  const test = pins.configHash === current[T] ? {} : { configHash: current[T], configAcceptances: [...(pins.configAcceptances ?? []), { oldHash: pins.configHash, newHash: current[T], seq }] };
-  const git = pins.gitConfigHash === undefined || pins.gitConfigHash === current[G] ? {} : { gitConfigHash: current[G] };
-  return { ...pins, ...test, ...git };
-}
-
-// A run (its ledger, its unit, its kept refusal) settled on the config files as they stand, when every change since its
-// pins is known: each pin moves to the file as it stands, and a kept config hash refusal
-// goes. Pure: current is { file: its hash }, known(file, pinned, current) the record's rule. An unknown change (a hand
-// edit) leaves everything as it is. Returns { ledger, unit } (null where nothing changes) and clearRefusal.
-export function settleKnownConfig({ ledger, unit, refusal, current, known }) {
-  const seq = typeof ledger?.seq === "number" ? ledger.seq + 1 : 0;
-  const nextLedger = settles(ledger, current, known) ? repinned(ledger, current, seq) : null;
-  const nextUnit = settles(unit, current, known) ? repinned(unit, current, seq) : null;
-  const changed = (before, after) => after !== null && !same(before, after);
-  return {
-    ledger: changed(ledger, nextLedger) ? nextLedger : null,
-    unit: changed(unit, nextUnit) ? nextUnit : null,
-    clearRefusal: isConfigRefusal(refusal) && settles(ledger ?? unit, current, known),
-  };
 }
