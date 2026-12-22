@@ -34,7 +34,7 @@ test("the rule: failures going 4, 3, 2, 1 never stall; STALL_AFTER tries stuck s
 
 // [what pb counts, may one more go after these tries (each what it left failing, null when not known)]
 const SERIES = [
-  ["send-backs to one stage", (tries) => sendBackMayGo(tries.slice(0, -1).map((open, seq) => ({ to: "code-tdd", seq, open })), "code-tdd", tries.at(-1))],
+  ["send-backs", (tries) => sendBackMayGo(tries.slice(0, -1).map((open, seq) => ({ from: "code-safety-net", to: "code-tdd", seq, open })), tries.at(-1))],
   ["a stage's failed runs", (tries) => !triesSpentAt(tries.reduce((ledger, failing) => withStageTry(ledger, "code-tdd", failing), { stage: { name: "code-tdd", status: "failed", attempt: 1 } }), "code-tdd")],
   ["a step's refused tries", (tries) => { let state; let n = 0; for (const f of tries) { state = stallAfter(state, f); n = triesAfter(n, `pb: refused${progressLine(state)}`); } return n < STALL_AFTER; }],
   ["conflict tasks", (tries) => conflictRoute({ tried: tries, hasPlan: true }).do !== PARK],
@@ -44,6 +44,26 @@ for (const [name, mayGo] of SERIES) {
   test(`one rule: ${name} go on while they make progress and stop when stuck`, () => {
     for (const tries of prefixes(SHRINKING)) assert.equal(mayGo(tries), true, `${name}: ${tries}`);
     assert.equal(mayGo(STUCK), false, `${name}: stuck`);
+  });
+}
+
+// Every round that sends work back is one try of one series, whatever sent it and wherever it went: the review, the
+// task end's suite check, its edge gaps and its done conditions alternating never loop past STALL_AFTER.
+const SENDERS = [
+  { from: "code-safety-net", to: "code-tdd" },
+  { from: "task end", to: "code-safety-net" },
+  { from: "task end: edge gaps", to: "code-tdd" },
+  { from: "task end: done conditions", to: "code-safety-net" },
+];
+
+for (const sender of SENDERS) {
+  test(`one rule: a send-back from ${sender.from} counts in the one series of send-backs`, () => {
+    const others = SENDERS.filter((other) => other !== sender);
+    const before = Array.from({ length: STALL_AFTER - 2 }, (_, seq) => ({ ...others[seq % others.length], seq, open: 2 }));
+    assert.equal(sendBackMayGo(before, 2), true, "below the cap");
+    assert.equal(sendBackMayGo([...before, { ...sender, seq: STALL_AFTER, open: 2 }], 2), false, `${sender.from}: no progress`);
+    assert.equal(sendBackMayGo([...before, { ...sender, seq: STALL_AFTER }]), false, `${sender.from}: no count`);
+    assert.equal(sendBackMayGo([...before, { ...sender, seq: STALL_AFTER, open: 1 }]), true, `${sender.from}: fewer open is progress`);
   });
 }
 
