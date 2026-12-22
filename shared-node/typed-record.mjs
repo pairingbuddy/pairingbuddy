@@ -3,7 +3,7 @@
 import { appendGuidance, recordAnswer, redoNote } from "./gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "./human-waits.mjs";
 import { withStatedType } from "./stated-type.mjs";
-import { typedRule } from "./typed-answer.mjs";
+import { namedRoute, typedRule } from "./typed-answer.mjs";
 import { taskTitle } from "./questions.mjs";
 import { addAnsweredInUnit } from "./unit-files.mjs";
 
@@ -12,7 +12,9 @@ import { addAnsweredInUnit } from "./unit-files.mjs";
 export function recordTyped(ledger, text, { root = null, gates, types = [], answeredAt = new Date().toISOString() }) {
   const { answer, taskType } = typedRule(ledger.needsHuman, text, types);
   const recorded = isHumanWait(ledger) ? recordWaitAnswer(ledger, answer, { root, gates, answeredAt }) : recordAnswer(ledger, ledger.needsHuman.gate, answer, gates, {}, answeredAt);
-  return taskType === null ? recorded : { ...recorded, task: withStatedType(recorded.task, taskType) };
+  const routeBack = namedRoute(ledger.needsHuman, text);
+  const routed = routeBack === null ? recorded : { ...recorded, routeBack };
+  return taskType === null ? routed : { ...routed, task: withStatedType(routed.task, taskType) };
 }
 
 // The guidance entry that keeps the typed words. A step sent back gets them as its redo's note; otherwise (a config wait, a

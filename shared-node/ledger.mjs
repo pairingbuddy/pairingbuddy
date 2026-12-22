@@ -39,7 +39,7 @@ export const ADOPT_RECENT_MS = 10 * 60_000;
 
 // Whether the owner was seen within ADOPT_RECENT_MS.
 export const seenRecently = (lastSeen) => ownerAgeMs(lastSeen) < ADOPT_RECENT_MS;
-const TOP_KEYS = ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "gitConfigHash", "policy", "stage", "stages", "gates", "tests", "commits", "checkRed", "humanCommits", "stopsCleared", "stageBest", "finalChecks", "retries", "spend", "stop", "needsHuman", "acceptances", "configAcceptances", "checkpoints", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects"];
+const TOP_KEYS = ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "gitConfigHash", "policy", "stage", "stages", "gates", "tests", "commits", "checkRed", "humanCommits", "stopsCleared", "stageBest", "finalChecks", "retries", "spend", "stop", "needsHuman", "acceptances", "configAcceptances", "checkpoints", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects", "routeBack"];
 
 // A ledger the CLI reports as a refusal rather than a crash.
 export class LedgerRefused extends Error {}
@@ -188,6 +188,8 @@ export function validateLedger(ledger) {
     sentBack: [(x) => Array.isArray(x) && x.every(isSentBack), "an array of { from, to, seq }"],
     runId: [(x) => isString(x) && x !== "", "a non-empty string"],
     guidance: [isObject, "an object"],
+    // Where the answer at G:iterate sends one design exploration back to (shared-node/typed-answer.mjs namedRoute).
+    routeBack: [(x) => isObject(x) && isNonEmptyString(x.exploration) && isNonEmptyString(x.stage), "{ exploration, stage }"],
     // The dirty paths the run accounts as no step's change, with their blobs (shared-node/leftovers.mjs); at null: too many to keep.
     tree: [(x) => isObject(x) && (x.at === null || (isObject(x.at) && Object.values(x.at).every(isNonEmptyString))) && (x.written === undefined || (Array.isArray(x.written) && x.written.every(isNonEmptyString))), "{ at: null or an object of path to blob, written: optional list of paths }"],
     // What an attempt's clean start put away (shared-node/attempt-start.mjs); entries from before it name the given-up keys (from).
@@ -199,7 +201,7 @@ export function validateLedger(ledger) {
     // Checks red at a stage's start (shared-node/check-red.mjs): where each check last passed, and each red start.
     checkRed: [isCheckRed, "{ greenAt: run key to HEAD, starts: [{ stage, attempt, head, signature }], mends: [{ stage, attempt, action revert|fix, commit?, revert? }] }"],
     subjects: [(x) => Array.isArray(x) && x.every((entry) => isObject(entry) && isNonEmptyString(entry.stage) && Number.isInteger(entry.attempt) && Array.isArray(entry.pieces) && entry.pieces.every(isString)), "an array of { stage, attempt, pieces }"],
-  }, errors, { optional: ["humanCommits", "stopsCleared", "stageBest", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects", "checkRed"] });
+  }, errors, { optional: ["humanCommits", "stopsCleared", "stageBest", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects", "checkRed", "routeBack"] });
   if (!isObject(ledger)) return { valid: false, errors };
 
   for (const key of TOP_KEYS) {

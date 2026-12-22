@@ -26,5 +26,6 @@ export function stageArgs(ledger, root, pluginRoot) {
     ...(Object.keys(homes).length === 0 ? {} : { homes }),
     ...(typed && typeof ledger.taskType === "string" && ledger.taskType !== "" ? { taskType: ledger.taskType } : {}),
     ...(failing.length === 0 ? {} : { failing }),
+    ...(ledger.routeBack === undefined ? {} : { routeBack: ledger.routeBack }),
   };
 }

@@ -6,6 +6,7 @@
 
 const TYPE_GATE = "G:type";
 const PUBLISH_GATE = "G:publish";
+const ITERATE_GATE = "G:iterate";
 const GO_ON_WAIT = "go-on";
 
 // Each task type as a human may spell it: any case, with a space, a dash, an underscore or nothing between its words.
@@ -24,6 +25,13 @@ export function namedType(text, types) {
 }
 
 const AGAIN = "pb does that step again with your words as its guidance.";
+
+// The route words typed at G:iterate name, "<exploration> <design stage>": { exploration, stage }, or null.
+export function namedRoute(needsHuman, text) {
+  if (needsHuman?.gate !== ITERATE_GATE) return null;
+  const route = /^\s*(\S+)\s+(design-domain|design-build|design-gallery)\s*$/.exec(text);
+  return route === null ? null : { exploration: route[1], stage: route[2] };
+}
 
 // What typed words do at the question needsHuman holds (null: a unit pb holds with no question of its own):
 // { answer, taskType, does }. answer is the question's own answer, as the ledger records it; taskType the type the words

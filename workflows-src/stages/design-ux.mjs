@@ -12,8 +12,8 @@ export const meta = { name: 'design-ux', description: 'Internal stage, started b
 // pb-inline LENSES contracts/lenses.json
 // pb-inline LENS_SCHEMA contracts/schemas/lens-result.schema.json
 
-const missing = missingArgument();
-if (missing !== null) return missing;
+const unstarted = await pbStart('design-ux');
+if (unstarted !== null) return unstarted;
 
 // One pipeline per exploration: its domain, build and gallery stages run in order, told apart by the exploration id.
 const BUILD_STAGE = 'design-build';
@@ -62,12 +62,12 @@ const ROUND = 1;
 async function critique(exploration, built, round = ROUND) {
   const { lenses: rowLenses, refute, maxRefuters, maxFindingsPerLens } = LENSES.rows.find((row) => row.stage === BUILD_STAGE);
   const lenses = rowLenses.map((lens) => ({ ...lens, name: `${exploration.name}-${lens.name}${round === ROUND ? '' : `-r${round}`}` }));
-  return lensAttack({ stage: BUILD_STAGE, attempt: args.attempt, lenses, refute, maxRefuters, maxFindingsPerLens, corpus: built.files_changed ?? [], subject: built, schema: LENS_SCHEMA });
+  return lensAttack({ stage: BUILD_STAGE, attempt: pbArgs.attempt, lenses, refute, maxRefuters, maxFindingsPerLens, corpus: built.files_changed ?? [], subject: built, schema: LENS_SCHEMA });
 }
 
 async function runStep(step, exploration, round, findings = []) {
-  const pbKey = buildKey({ stage: step.stage, role: step.role, item: exploration.name, round, attempt: args.attempt });
-  const label = buildLabel({ stage: step.stage, phase: null, role: step.role, item: exploration.name, round: args.attempt });
+  const pbKey = buildKey({ stage: step.stage, role: step.role, item: exploration.name, round, attempt: pbArgs.attempt });
+  const label = buildLabel({ stage: step.stage, phase: null, role: step.role, item: exploration.name, round: pbArgs.attempt });
   return pbAgent(designPrompt(step, exploration, pbKey, findings), { agentType: step.agentType, label, schema: DESIGN_RESULT_SCHEMA });
 }
 
@@ -89,13 +89,13 @@ async function runPipeline(exploration) {
   const results = [];
   let critiqued;
   // An answer at G:iterate routes this exploration back to the stage it names; earlier stages keep their results.
-  const routed = args.routeBack?.exploration === exploration.name;
+  const routed = pbArgs.routeBack?.exploration === exploration.name;
   // The other explorations are untouched: a route-back starts none of their stages.
-  if (args.routeBack && !routed) return { exploration: exploration.name, results };
+  if (pbArgs.routeBack && !routed) return { exploration: exploration.name, results };
   let steps = PIPELINE;
   if (routed) {
-    const routedStep = PIPELINE.find((step) => step.stage === args.routeBack.stage);
-    if (!routedStep) throw new Error(`routeBack names an unknown stage: ${args.routeBack.stage}`);
+    const routedStep = PIPELINE.find((step) => step.stage === pbArgs.routeBack.stage);
+    if (!routedStep) throw new Error(`routeBack names an unknown stage: ${pbArgs.routeBack.stage}`);
     // The routed stage and every later one run again: their results build on the stage that changed.
     steps = PIPELINE.slice(PIPELINE.indexOf(routedStep));
   }
@@ -112,6 +112,6 @@ async function runPipeline(exploration) {
   return { exploration: exploration.name, results, ...(critiqued === undefined ? {} : { critique: critiqued }) };
 }
 
-const explorations = await Promise.all((args.explorations ?? DEFAULT_EXPLORATIONS).map(runPipeline));
+const explorations = await Promise.all((pbArgs.explorations ?? DEFAULT_EXPLORATIONS).map(runPipeline));
 const end = await endStage('design-ux', ['stage finish']);
 return { started: true, explorations, ...endOutcome(end) };

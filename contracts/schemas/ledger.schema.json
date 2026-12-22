@@ -691,6 +691,25 @@
         }
       }
     },
+    "routeBack": {
+      "description": "The design exploration and stage the human's answer at G:iterate named: the design stage runs that exploration again from that stage and leaves the others as they are. May be absent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "exploration",
+        "stage"
+      ],
+      "properties": {
+        "exploration": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stage": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
     "sentBack": {
       "description": "Each time a stage was handed what the stage before it should never have passed (scenarios with no test case) and sent the run back to rerun that stage: the stage it came from, the stage it went back to, the seq of the write that did it, and what it left open (failing tests, gaps or unmet conditions), when known. A second send-back to the same stage that left no fewer open than the best before stops the run instead. pb stage back writes them. May be absent.",
       "type": "array",
