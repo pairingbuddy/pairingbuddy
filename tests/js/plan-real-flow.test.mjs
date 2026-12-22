@@ -24,6 +24,19 @@ async function runPlan(args, replanned = NEW_PLAN) {
   return { ...run, nodeCalls, finishes };
 }
 
+test("a plan stage started with no planId stops before any plan agent runs", async () => {
+  for (const args of [{ planId: undefined }, { planId: "", replan: true, planText: OLD_PLAN }]) {
+    const run = await runPlan(args);
+
+    assert.equal(run.nodeCalls.length, 0, "no plan agent runs");
+    assert.ok(!run.calls.some(({ prompt }) => /plans\/undefined|plan_id: /.test(prompt)), "nothing is asked about a plan with no id");
+    assert.equal(run.finishes.length, 0, "the stage does not finish");
+    assert.ok(run.calls.some(({ prompt }) => /stage stop step-failed/.test(prompt)), "pb holds the stop");
+    assert.equal(run.result.stopReason, "step-failed");
+    assert.match(run.result.reason, /planId/, "the return says what to pass");
+  }
+});
+
 test("edge-1-replan-path-calls-merge-helpers", async () => {
   const { readFile } = await import("node:fs/promises");
   const skill = await readFile(new URL("../../skills/planning/SKILL.md", import.meta.url), "utf8");

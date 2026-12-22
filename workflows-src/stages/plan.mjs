@@ -16,6 +16,13 @@ if (unstarted !== null) return unstarted;
 // pb records none of the re-plan ones, so they come from what the stage was started with, and pb's args win over them.
 const asked = { ...args, ...pbArgs };
 
+// Every node works in the plan's own folder, so with no planId no agent runs: the stage stops and says what to pass.
+if (!asked.planId) {
+  const stopReason = STEP_STOPS.stepFailed;
+  const runner = await runCommands(stage, [`stage stop ${stopReason}`]);
+  return { started: true, stage, stopReason, reason: 'the plan stage was started with no planId: start it again with the args planId: <the plan id>', runner };
+}
+
 // The nodes of the plan task type, in the contract's order. G:plan-done is the last: the final human round of planning.
 // It is put to the human even in auto mode, and it is skipped only after the human's explicit answer below.
 const NODES = ['plan-architecture', 'decompose-tracer-bullets', 'sequence-tasks', 'plan-check'];

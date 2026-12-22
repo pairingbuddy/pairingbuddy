@@ -13,7 +13,8 @@ import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 
 const WORKFLOWS = fileURLToPath(new URL("../../workflows/", import.meta.url));
 const STAGES = readdirSync(WORKFLOWS).filter((file) => file.endsWith(".js")).map((file) => file.replace(/\.js$/, "")).sort();
-const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "set x" } };
+// planId is the plan stage's own arg, which it stops without.
+const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "set x" }, planId: "p1" };
 const commandsOf = (prompt) => blockOf(prompt, "commands").split("\n").map((line) => line.replace(/^node \S+ /, ""));
 const stageOfKey = (prompt) => /^Return pb_key exactly as: ([^.\s]+)\./m.exec(prompt)[1];
 const json = (doc) => ({ cli_exit_code: 0, cli_output: JSON.stringify(doc) });
