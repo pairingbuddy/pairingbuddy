@@ -14,8 +14,6 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 CACHES = ["__pycache__", ".pytest_cache", ".ruff_cache", "node_modules", ".venv"]
 
 
-<<<<<<< HEAD
-=======
 def drop_repo_local_git_vars(environ):
     """Remove the variables that point git at a repo (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE and
     the rest git itself lists). Inherited from a git hook or a rebase --exec, they would send every
@@ -31,17 +29,6 @@ def drop_repo_local_git_vars(environ):
 drop_repo_local_git_vars(os.environ)
 
 
-def js_pool_first(items):
-    pool = [item for item in items if item.nodeid == JS_POOL_TEST]
-    rest = [item for item in items if item.nodeid != JS_POOL_TEST]
-    items[:] = pool + rest
-
-
-def pytest_collection_modifyitems(items):
-    js_pool_first(items)
-
-
->>>>>>> origin/feature/deterministic-workflows
 def run_hook(
     env_vars: dict,
     stdin_payload: dict | None = None,

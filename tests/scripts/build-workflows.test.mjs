@@ -1,8 +1,8 @@
 // Tests for the workflow bundler (scripts/build-workflows.mjs).
 //
-// Covers scenarios bundle-builds-self-contained-script, build-is-reproducible and
-// bare-invocation-returns-not-started. The tests call node via subprocess against a
-// fixture source tree under tests/fixtures/ built into a temp folder.
+// Covers scenarios bundle-builds-self-contained-script and build-is-reproducible. A start
+// with no args runs as one with empty args (tests/js/stage-end.test.mjs). The tests call
+// node via subprocess against a fixture source tree under tests/fixtures/ built into a temp folder.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -70,8 +70,8 @@ test("built file inlines declared json", (t) => {
   assert.deepEqual(JSON.parse(match[1]), declared, "inlined value must equal the declared file");
   assert.ok(!built.includes("pb-inline"), "the pb-inline directive line must be removed from the output");
   assert.ok(
-    built.indexOf("if (args === undefined)") < match.index && match.index < built.indexOf(sharedSource.trim()),
-    "the constant must sit after the meta and guard and before the shared code",
+    built.indexOf("export const meta") < match.index && match.index < built.indexOf(sharedSource.trim()),
+    "the constant must sit after the meta and before the shared code",
   );
 });
 
@@ -118,45 +118,6 @@ test("rebuild matches golden output", (t) => {
     built.equals(golden),
     "built output must equal the committed golden file (paths, dates and shared-file order)",
   );
-});
-
-const BARE_INVOCATION_RUNNER = `
-const { readFileSync } = require('node:fs');
-const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-const body = readFileSync(process.argv[1], 'utf8').replace(/^export /gm, '');
-const agent = () => { throw new Error('agent called during a bare invocation'); };
-new AsyncFunction('args', 'agent', body)(undefined, agent)
-  .then((result) => console.log(JSON.stringify(result)));
-`;
-
-// Runs a built script under node as a bare invocation: args undefined, agent throws.
-function runBareInvocation(script) {
-  return runNode(["-e", BARE_INVOCATION_RUNNER, script]);
-}
-
-test("every built script returns started false", (t) => {
-  // test_case_id: every-built-script-returns-started-false
-  const { root, out } = workspace(t);
-  buildTrivialStage(root, out);
-  const scripts = [
-    ...readdirSync(out).sort().map((name) => join(out, name)),
-    ...readdirSync(join(REPO_ROOT, "workflows"))
-      .filter((name) => name.endsWith(".js"))
-      .sort()
-      .map((name) => join(REPO_ROOT, "workflows", name)),
-  ];
-
-  for (const script of scripts) {
-    const result = runBareInvocation(script);
-
-    const name = basename(script);
-    assert.equal(result.status, 0, `${name} did not run cleanly: ${result.stderr}`);
-    assert.deepEqual(
-      JSON.parse(result.stdout),
-      { started: false },
-      `${name} must return {started: false} before touching agent`,
-    );
-  }
 });
 
 const FORBIDDEN_SOURCE = [
