@@ -1,20 +1,22 @@
 // Scenario: the plugin checkout moves while a Claude Code session runs. The session keeps the workflows, the mod and the
 // hooks it loaded at its start, while every pb call reads the new CLI, so a stage could run half on one build and half on
 // the other. SessionStart records the build the session loaded; a stage start on another build is refused, the run
-// holds like a human pause, and the views say "pb changed under this session (old → new): run /restart, then go on".
+// holds like a human pause, and the views say "pb changed under this session (old → new). Run /restart (...), then go on." Every message that asks for
+// a restart uses the one shared line (RESTART_FIX), which also names the way round Remote Control, since Claude Code
+// refuses /restart while Remote Control is connected.
 // Pure rules first, then one wiring test of the stage-start refusal.
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "./pb-in-process.mjs";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { HARD, routeOf } from "../../shared-node/auto-route.mjs";
-import { buildDrift, driftLine, driftOver, shortBuild, withBuildDrift } from "../../shared-node/build-drift.mjs";
+import { RESTART_FIX, buildDrift, driftLine, driftOver, driftWhy, shortBuild, withBuildDrift } from "../../shared-node/build-drift.mjs";
 import { noteBuildDrift, readDriftMarker, recordSessionBuild, sessionBuildOf } from "../../shared-node/session-build.mjs";
 import { waitingText } from "../../shared-node/glance.mjs";
 import { plainName } from "../../shared-node/plain-names.mjs";
@@ -39,10 +41,31 @@ test("the CLI on another build than the session loaded, or than the workflow was
   assert.deepEqual(buildDrift({ loaded: NEW, running: NEW, workflow: OLD }), { from: OLD, to: NEW });
 });
 
-test("the stop names both builds short and says how to go on, in one bounded line", () => {
-  assert.equal(driftLine({ from: OLD, to: NEW }), "pb changed under this session (1111111 → 2222222): run /restart, then go on");
+const SHARED_RESTART = "Run /restart (if Remote Control is connected, disconnect it first, or exit Claude Code, start it again in this folder and run /resume), then go on.";
+
+test("the restart line names the way round Remote Control, which refuses /restart", () => {
+  assert.equal(RESTART_FIX, SHARED_RESTART);
+});
+
+test("the stop names both builds short and says how to go on, within fixed bounds", () => {
+  assert.equal(driftLine({ from: OLD, to: NEW }), `pb changed under this session (1111111 → 2222222). ${SHARED_RESTART}`);
   assert.equal(shortBuild(`files-${"c".repeat(40)}`), "files-ccccccc");
-  assert.ok(driftLine({ from: "x".repeat(500), to: "y".repeat(500) }).length <= 120);
+  assert.ok(driftWhy({ from: "x".repeat(500), to: "y".repeat(500) }).length <= 80, "the head line stays short");
+  assert.ok(driftLine({ from: "x".repeat(500), to: "y".repeat(500) }).length <= 82 + RESTART_FIX.length);
+});
+
+// Every message pb gives that asks for a restart (the status action, the gate's refusal, the pane's and band's fix) says
+// it in the shared line, and no source spells /restart anywhere else, so a new message cannot drift from it.
+const SOURCE_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
+const sourcesUnder = (dir) => readdirSync(join(SOURCE_ROOT, dir), { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile() && /\.(mjs|js|ts|tsx|sh)$/.test(entry.name) && !/\.test\./.test(entry.name))
+  .map((entry) => join(entry.parentPath, entry.name))
+  .filter((path) => !/\/(node_modules|testing|fixtures)\//.test(path));
+
+test("no source spells the restart line except the shared constant", () => {
+  const spelled = ["shared-node", "cli", "hooks", "mod"].flatMap(sourcesUnder).filter((path) => readFileSync(path, "utf8").includes("/restart"));
+  assert.deepEqual(spelled.map((path) => path.slice(SOURCE_ROOT.length + 1)), ["shared-node/build-drift.mjs"]);
+  assert.equal(readFileSync(join(SOURCE_ROOT, "shared-node", "build-drift.mjs"), "utf8").split("/restart").length - 1, 1, "build-drift.mjs spells it once, in RESTART_FIX");
 });
 
 test("the views read a drift marker as a stop with the restart as its fix", () => {
@@ -50,7 +73,7 @@ test("the views read a drift marker as a stop with the restart as its fix", () =
   const ledger = withBuildDrift({ stage: { name: "code-tdd" }, stop: null }, marker);
 
   assert.equal(ledger.stop.code, "pb-changed");
-  assert.equal(ledger.stop.fix, "fix: run /restart, then go on");
+  assert.equal(ledger.stop.fix, `fix: ${SHARED_RESTART}`);
   assert.equal(waitingText(ledger), "pb changed under this session (1111111 → 2222222)");
   assert.equal(plainName("pb-changed"), "pb changed under this session");
   assert.equal(withBuildDrift({ stop: null }, null).stop, null, "no marker, no stop");
@@ -64,7 +87,7 @@ test("a drift holds the run for the human like a pause, and lets a running stage
   assert.equal(held.pbChanged, true);
   assert.equal(held.humanHolds, true);
   assert.equal(held.nothingCanGoOn, true);
-  assert.match(held.action, /pb changed under this session \(1111111 → 2222222\): run \/restart, then go on/);
+  assert.ok(held.action.startsWith(`pb changed under this session (1111111 → 2222222). ${SHARED_RESTART} `), held.action);
   assert.doesNotMatch(held.action, /pairingbuddy:code-tdd/);
 
   const running = { running: true, action: "Wait for its workflow.", humanHolds: false };
@@ -150,10 +173,10 @@ test("a stage start on another build than the session loaded is refused, the run
 
   const refused = startStage(repo, NEW);
   assert.equal(refused?.hookSpecificOutput?.permissionDecision, "deny", JSON.stringify(refused));
-  assert.match(refused.hookSpecificOutput.permissionDecisionReason, /pb changed under this session \(1111111 → 2222222\): run \/restart, then go on/);
+  assert.ok(refused.hookSpecificOutput.permissionDecisionReason.includes(`pb changed under this session (1111111 → 2222222). ${SHARED_RESTART}`), refused.hookSpecificOutput.permissionDecisionReason);
   const held = status(repo, NEW);
   assert.equal(held.nothingCanGoOn, true);
-  assert.match(held.action, /run \/restart/);
+  assert.ok(held.action.includes(SHARED_RESTART), held.action);
 
   hook("session-start.mjs", repo, { hook_event_name: "SessionStart", source: "resume" }, NEW);
   assert.doesNotMatch(status(repo, NEW).action ?? "", /restart/);

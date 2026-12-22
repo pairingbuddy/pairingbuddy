@@ -398,7 +398,7 @@ function checkWorkflow({ ledgerPath, ledger, graph, payload }) {
     // The session runs another pb build than this one (the plugin checkout moved under it): no stage starts or resumes on
     // a mix of the two. Nothing changes, so a restart on this build goes on where the run held.
     const drift = noteBuildDrift(dirname(dirname(dirname(dirname(ledgerPath)))), payload.session_id, () => pbBuild());
-    if (drift !== null) throw new Denied(`${driftLine(drift)}. The session runs an older pb than the one it calls, so stage ${stage} does not start. Nothing was lost: tell the human in plain words, then end the turn.`);
+    if (drift !== null) throw new Denied(`${driftLine(drift)} The session runs an older pb than the one it calls, so stage ${stage} does not start. Nothing was lost: tell the human in plain words, then end the turn.`);
     if (toolInput.resumeFromRunId !== undefined) {
       resumeStage(ledgerPath, stage, payload, scripts);
       return;
