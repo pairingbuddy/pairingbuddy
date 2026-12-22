@@ -98,6 +98,15 @@ Ask these in the main context with AskUserQuestion, before any exploration start
 
 Ask them before the design-domain stage starts. Pass the answers to the design-domain stage as the exploration direction.
 
+## Opening the run
+
+The design stages start only inside a design run. Before the first one:
+
+1. Write `.pairingbuddy/task.json` as `{"description": "..."}`: what the user asked to have designed.
+2. Run `node <pluginRoot>/cli/pb.mjs run open --kind design` from the project root, on a branch that is not protected.
+
+When the session's design work is over, or a stage stops it, end the run with `node <pluginRoot>/cli/pb.mjs run end`.
+
 ## Starting the design-domain stage
 
 Start the `pairingbuddy:design-domain` workflow by name with the Workflow tool, with these args:

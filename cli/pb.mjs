@@ -117,6 +117,8 @@ import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
 
 export { KINDS };
 const RUN_OPEN_KINDS = KINDS.filter((k) => k !== "refresh");
+// Asked for as a kind, held as a code run typed design from the start: no intake types it.
+const DESIGN_RUN = "design";
 
 // The one line each verb's usage error names, and what pb --help and pb <verb> --help print, so the two never drift.
 export const USAGE = {
@@ -133,7 +135,7 @@ export const USAGE = {
   "human pause": "pb human pause",
   "human resume": "pb human resume",
   "pr lint": "pb pr lint",
-  "run open": `pb run open --kind ${RUN_OPEN_KINDS.join("|")} | pb run open --kind code [--plan <plan.md>]`,
+  "run open": `pb run open --kind ${RUN_OPEN_KINDS.join("|")} | pb run open --kind code [--plan <plan.md>] | pb run open --kind ${DESIGN_RUN}`,
   "run retask": "pb run retask",
   "run end": "pb run end",
   "pr refresh": "pb pr refresh",
@@ -267,7 +269,7 @@ function assertBranchNotProtected(gitConfig, root, branch, action, hint = "") {
 function parseKind(args) {
   const i = args.indexOf("--kind");
   const kind = i === -1 ? undefined : args[i + 1];
-  if (!RUN_OPEN_KINDS.includes(kind)) throw usageError("run open");
+  if (!RUN_OPEN_KINDS.includes(kind) && kind !== DESIGN_RUN) throw usageError("run open");
   return kind;
 }
 
@@ -483,10 +485,11 @@ function assertSelectorsFor(root, branchType) {
 }
 
 function runOpen(args) {
-  const kind = parseKind(args);
+  const asked = parseKind(args);
+  const kind = asked === DESIGN_RUN ? "code" : asked;
   const planPath = flagValue(args, "--plan");
   const hasPlan = args.includes("--plan");
-  if (hasPlan && (kind !== "code" || planPath === undefined || planPath.startsWith("-"))) throw usageError("run open");
+  if (hasPlan && (asked !== "code" ||planPath === undefined || planPath.startsWith("-"))) throw usageError("run open");
   const root = toplevel();
   assertNotStopped(root);
   if (kind === "publish") assertPublishable(root);
@@ -494,15 +497,17 @@ function runOpen(args) {
   const gitConfig = loadGitConfigOrRefuse(root); // bootstraps git-config.json when missing; hashed below
   assertBranchNotProtected(gitConfig, root, branch, "open a run", "; start the work on a unit branch with pb unit open");
 
-  const configHash = validatedConfigHash(root);
-  if (kind === "code") assertSelectorsFor(root, readOpenUnit(root)?.type);
+  // A design run runs no test, so a project with no test config can open one.
+  const untested = asked === DESIGN_RUN && !existsSync(join(root, ".pairingbuddy", "test-config.json"));
+  const configHash = untested ? createHash("sha256").digest("hex") : validatedConfigHash(root);
+  if (asked === "code") assertSelectorsFor(root, readOpenUnit(root)?.type);
   // A Mend names the merge whose conflicts are open now before its text becomes the run's task.
   if (kind === "code" && !existsSync(taskDirOf(root))) freshenMendTasks(root);
   const planned = hasPlan ? planTask(planPath) : null;
   // An open run is the refusal to give, before what task.json holds: that run took it.
   if (existsSync(taskDirOf(root))) refuseRunOpen(taskDirOf(root), kind);
   const task = openTaskOf(root, kind, planned);
-  const taskType = kind === "publish" ? "publish" : kind === "code" ? lightMendTypeOf(root, task, configHash) : null;
+  const taskType = asked === DESIGN_RUN ? DESIGN_RUN : kind === "publish" ? "publish" : kind === "code" ? lightMendTypeOf(root, task, configHash) : null;
   const fromReview = kind === "code" ? reviewBorn(root, planned) : null;
 
   const curated = kind === "code" ? curatedGuidance(root) : null;
