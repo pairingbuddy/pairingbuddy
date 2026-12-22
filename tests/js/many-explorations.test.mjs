@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import { blockOf, keyInPrompt, runScript } from "./harness.mjs";
 import { baseLedger } from "./ledger-fixture.mjs";
+import { recordedAnswer, runTap } from "./tap-fixture.mjs";
 import { askReason, dueGate, fileHash, gateQuestion, gatesFor, isPassed, reopenStage } from "../../shared-node/gates.mjs";
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { stageArgs } from "../../shared-node/stage-args.mjs";
@@ -372,8 +373,35 @@ test("typed-iterate-answer-routes-back", async () => {
   assert.ok(lensItems.every((item) => item.startsWith("calm-")), "every critique lens belongs to calm");
 });
 
-test("redo-with-notes-routes-back", () => {
-  assert.fail("not implemented: redo with notes 'bold design-gallery' at G:iterate routes back only bold's design-gallery");
+test("redo-with-notes-routes-back", async () => {
+  const root = mkdtempSync(join(tmpdir(), "many-explorations-"));
+  const ledgerPath = join(root, ".pairingbuddy", "run", "task", "ledger.json");
+  mkdirSync(join(root, ".pairingbuddy", "run", "task"), { recursive: true });
+  const question = gateQuestion("G:iterate", { taskType: "design" });
+  writeLedger(ledgerPath, {
+    ...baseLedger(),
+    taskType: "design",
+    stage: { name: "design-gallery", status: "done", runId: "r1", attempt: 1 },
+    stages: [{ name: "design-gallery", status: "done" }],
+    needsHuman: { gate: "G:iterate", reason: "it is a decide gate, which always asks", seq: 0, question },
+  });
+  runTap({ dir: root }, recordedAnswer({ dir: root }, question, "redo", { notes: "bold design-gallery" }));
+  const answered = readLedger(ledgerPath);
+  assert.equal(answered.needsHuman, null, "the tap recorded the redo answer at G:iterate");
+  const restarted = { ...answered, stage: { name: "design-gallery", status: "active", runId: null, attempt: 2 } };
+
+  const handed = stageArgs(restarted, root, PLUGIN_ROOT);
+
+  assert.deepEqual(handed.routeBack, { exploration: "bold", stage: "design-gallery" }, "pb hands the stage the route the redo notes named");
+
+  const { calls } = await runScript(designPath(), { args: {}, pbArgs: { ...handed, explorations: [{ name: "calm" }, { name: "bold" }] }, agent: designStandIn() });
+
+  const designCalls = calls.filter(({ opts }) => DESIGN_AGENTS.includes(opts.agentType));
+  assert.deepEqual(
+    designCalls.map(({ prompt, opts }) => [JSON.parse(blockOf(prompt, "paths")).exploration_name, opts.agentType]),
+    [["bold", DESIGN_AGENTS[2]]],
+    "only bold's design-gallery runs",
+  );
 });
 
 test("later-redo-drops-earlier-route", () => {
