@@ -56,7 +56,23 @@ test("designing-ux skill stops the exploration when a stage returns a stopReason
 });
 
 test("designing-ux skill writes the design-domain output to domain-spec.json before later steps read it", () => {
-  assert.fail("not implemented yet: design-domain output is written to domain-spec.json");
+  const skill = readFileSync(new URL("../../skills/designing-ux/SKILL.md", import.meta.url), "utf8");
+  const rules = {
+    "names the design-domain stage": /\bdesign-domain\b/,
+    "writes the result's output": /\bwrit(?:e|es|ing)\b[\s\S]{0,200}\boutput\b|\boutput\b[\s\S]{0,200}\b(?:write|writes|written)\b/i,
+    "to the exploration's domain-spec.json": /\{name\}\/domain-spec\.json/,
+    "before a later step reads it": /\bbefore\b[\s\S]{0,200}?\b(?:architect|reads?|later (?:step|agent|stage))/i,
+  };
+
+  const sections = skill.split(/^(?=#{2,3} )/m);
+  const unsaid = (section) => Object.keys(rules).filter((rule) => !rules[rule].test(section.replace(/\s+/g, " ")));
+  const fewestUnsaid = sections.map(unsaid).sort((a, b) => a.length - b.length)[0];
+  const explorerWrites = skill
+    .split("\n")
+    .filter((line) => /design.ux.explorer/.test(line) && /domain.spec/.test(line) && !/\breturns?\b/i.test(line));
+
+  assert.deepEqual(fewestUnsaid, [], "no section says the skill writes the design-domain output; the closest leaves these unsaid");
+  assert.deepEqual(explorerWrites, [], "the skill still says design-ux-explorer writes domain-spec.json");
 });
 
 test("designing-ux skill writes design-build and design-gallery outputs to config.json and the gallery output", () => {
