@@ -233,7 +233,6 @@ export const textOnlyConflict = (files, isTestFile = () => false) => files.lengt
 // sign-off. pb knows the type of the task it wrote, so no classifier is asked and G:type never asks the human (live,
 // 2026-12-17: a code conflict's Mend was classified "refactoring, unsure: no test to write" and parked at G:type).
 export const CODE_MEND_TYPE = "code_mend";
-export const MEND_TYPES = [LIGHT_MEND_TYPE, CODE_MEND_TYPE];
 
 // The task type a code run opens with when its task is the Mend of the merge pending now: the light route when that
 // merge's files are prose only, else the code mend route; null for any other task, whose intake decides the type.

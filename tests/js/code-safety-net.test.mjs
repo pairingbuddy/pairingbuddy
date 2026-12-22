@@ -180,6 +180,15 @@ test("code-safety-net-a-red-suite-with-no-build-to-send-back-to-stops-as-tests-r
   assert.equal(result.stopReason, "tests-red");
 });
 
+test("code-safety-net-a-red-suite-whose-mends-stalled-goes-on-to-the-review-and-docs-with-no-stop", async () => {
+  const goOn = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, from: "code-safety-net", goOn: true, problem: "the full suite fails at the safety net" }) };
+  const { calls, result } = await runStage(ARGS, redSnapshotThen(goOn));
+
+  assert.equal(countOf(calls, "pairingbuddy:update-documentation"), 1, "the stage goes on to its end");
+  assert.ok(!calls.some(({ prompt, opts }) => opts.agentType === "pairingbuddy:runner" && / stage stop /.test(blockOf(prompt, "commands"))), "no stop");
+  assert.ok(result.stopReason !== "tests-red");
+});
+
 // A check red at the start that pb's own commit turned red is mended before the review: pb reverted it (the suite runs
 // again), or its error goes to a fixer as the stage's first work, and the suite runs again before any lens.
 const TSC_OUTPUT = "test/fixtures/order.ts(4,3): error TS2322: Type 'string' is not assignable to type 'number'.";

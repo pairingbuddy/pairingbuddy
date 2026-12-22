@@ -33,6 +33,31 @@ test("red-tests-take-the-red-suite-route", async () => {
   assert.equal(result.stopReason, "tests-red");
 });
 
+// A red the base brought in goes to a mend first (pb sends the run to intake as a bug fix), and once pb's mends stall the
+// scope goes on with the suite a doubt at G:publish: never a stop.
+const redThenBack = (back) => async (prompt, { agentType }) => {
+  if (agentType !== "pairingbuddy:runner") return {};
+  const key = keyInPrompt(prompt);
+  if (prompt.includes("stage back")) return { pb_key: key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, from: "code-refactor-scope", ...back }) };
+  return { pb_key: key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: false, standing: "failed", runs: [{ exitCode: 1 }] }) };
+};
+
+test("a red start is mended first: the run goes to intake as a bug fix, with no stop", async () => {
+  const { calls, result } = await runScript(stagePath(), { args: ARGS, agent: redThenBack({ to: "intake" }) });
+
+  assert.deepEqual(runnerCommandsOf(calls), [pb("test --full"), pb("stage back")]);
+  assert.equal(result.sentBack, "intake");
+  assert.equal(result.stopReason, undefined);
+});
+
+test("a red start whose mends stalled goes on to scope the refactoring, with no stop", async () => {
+  const { calls, result } = await runScript(stagePath(), { args: ARGS, agent: redThenBack({ goOn: true }) });
+
+  assert.equal(spawnedScopeOrLens(calls), true, "the scope agent runs");
+  assert.ok(!runnerCommandsOf(calls).some((commands) => commands.includes("stage stop")), "no stop");
+  assert.ok(result.stopReason !== "tests-red");
+});
+
 const GREEN_RELAY = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: true, standing: "green", runs: [{ exitCode: 0 }] }) };
 
 // What pb's record of the suite run can say that the stage cannot start from. pb refused it: step-failed. pb answered

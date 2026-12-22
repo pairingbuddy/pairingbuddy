@@ -2,7 +2,7 @@
 // Why a stage's own script may stop the run. A script has no shell, so this is how a stop reaches the ledger.
 export const STAGE_STOP_REASONS = {
   "agent-budget": "agent-budget: the stage spawned its maxAgents, and a re-run keeps every test already done",
-  "tests-red": "tests-red: the full suite fails, and refactoring, the review's fixes and a stage's last commit go on only from green tests; no earlier step can be run again to mend it",
+  "tests-red": "tests-red: the full suite fails, and the build's mends of it stopped making progress",
   "step-failed": "step-failed: a step of the stage failed past its retries, or pb had no usable answer to it, and a re-run keeps every test already done",
 };
 
