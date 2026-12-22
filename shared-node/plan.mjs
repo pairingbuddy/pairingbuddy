@@ -212,6 +212,17 @@ export function letterChainNotices(units, unitName, parked) {
     .map(({ earlier, tracer }) => `unit "${unitName}" (${own.label}) follows "${earlier.unit}" (${tracer.label}), which is parked and not published, but no Depends on line leads it there: it opens on the base without that work. If it builds on "${earlier.unit}", add "Depends on: ${earlier.unit}" under its heading and open it again, or the two pull requests duplicate work and conflict at merge`);
 }
 
+// A plan is written so pb runs it start to end with no human: the one [HUMAN] task it may hold is its last, the final
+// human verification. One problem per [HUMAN] task before the plan's last task. A writing check for the plan check (pb plan
+// next --dry-run), never a stop: a plan already running keeps its [HUMAN] tasks.
+export function humanTaskProblems(units) {
+  const tasks = units.flatMap((unit) => unit.tasks);
+  return tasks
+    .slice(0, -1)
+    .filter((task) => task.human)
+    .map(({ title }) => `the task "${title}" needs a person before the plan's end; give its work to pb, or move what truly needs a person into the plan's one final [HUMAN] task`);
+}
+
 // Format problems, by group: placement (a box outside any tracer, or directly under a tracer that also has PR: groups),
 // duplicates (task titles, unit names), dependencies (unknown, self, later, repeated Depends on line, missing) and an empty plan.
 function formatProblems(strays, misplacedUnits, units, repeatedDepends, text) {
