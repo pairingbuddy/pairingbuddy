@@ -118,9 +118,9 @@ test("a pb run in place, as a test of pb runs it, inherits nothing private eithe
 });
 
 test("the private list names the job's settings, pb's own switches, node's test context and a hook's git settings", () => {
-  for (const name of ["PB_JOB_DONE", "PB_JOB_WAIT_MS", "NODE_TEST_CONTEXT", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) assert.ok(PRIVATE_ENV.names.includes(name), name);
+  for (const name of ["PB_JOB_DONE", "PB_JOB_WAIT_MS", "NODE_TEST_CONTEXT", "CLAUDE_PLUGIN_ROOT", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) assert.ok(PRIVATE_ENV.names.includes(name), name);
   assert.ok(PRIVATE_ENV.prefixes.includes("PAIRINGBUDDY_"));
-  const env = projectEnv({ PATH: "/bin", HOME: "/h", PB_JOB_DONE: "x", PAIRINGBUDDY_SOLO: "true", GIT_DIR: "/g", NODE_TEST_CONTEXT: "child" });
+  const env = projectEnv({ PATH: "/bin", HOME: "/h", PB_JOB_DONE: "x", PAIRINGBUDDY_SOLO: "true", GIT_DIR: "/g", NODE_TEST_CONTEXT: "child", CLAUDE_PLUGIN_ROOT: "/p" });
   assert.deepEqual(env, { PATH: "/bin", HOME: "/h" });
 });
 
