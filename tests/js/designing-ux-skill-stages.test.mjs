@@ -1,8 +1,21 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 test("designing-ux skill starts the design-domain workflow with the args the runner reads", () => {
-  assert.fail("not implemented yet: skill starts design-domain with task, pluginRoot, attempt, name, outputPath, stateDir and openingAnswers");
+  const skill = readFileSync(new URL("../../skills/designing-ux/SKILL.md", import.meta.url), "utf8");
+  const argNames = ["task", "pluginRoot", "attempt", "name", "outputPath", "stateDir", "openingAnswers"];
+
+  const starts = skill.split(/^(?=#{2,3} )/m).filter((section) => /Workflow tool/.test(section) && /\bdesign-domain\b/.test(section));
+
+  assert.notEqual(starts.length, 0, "no section starts the design-domain workflow with the Workflow tool");
+  const namesArg = (section, arg) => new RegExp(`\`${arg}\`|"${arg}"|\\b${arg}\\s*[:=]`).test(section);
+  const missing = argNames.filter((arg) => !starts.some((section) => namesArg(section, arg)));
+  assert.deepEqual(missing, [], "args the design-domain start does not name");
+  assert.ok(
+    starts.some((section) => /openingAnswers[\s\S]{0,200}opening questions|opening questions[\s\S]{0,200}openingAnswers/i.test(section)),
+    "the design-domain start does not say openingAnswers holds the answers to the opening questions",
+  );
 });
 
 test("designing-ux skill starts design-build and design-gallery the same way and calls no design agent directly", () => {
