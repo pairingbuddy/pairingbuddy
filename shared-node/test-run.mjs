@@ -477,21 +477,14 @@ function assertUnderTestDirectory({ test_id: id, test_file: file }, { id: runner
   if (inside === "" || isOutside(inside)) throw new TestRunRefused(`test ${id} has test_file ${file}, which is outside the test_directory ${testDirectory} of runner ${runner}`);
 }
 
-// The finished tests a list left out, as perTest records them: a finished test stands on its records, so pb puts its row
-// back (as the placeholders step puts its body back). A cut test is off the task.
-function finishedRowsLeftOut(rows, tests) {
-  const listed = new Set(rows.map(({ test_id: id }) => id));
-  const cut = new Set((Array.isArray(tests?.cut) ? tests.cut : []).map(({ id }) => id));
-  return Object.entries(tests?.perTest ?? {})
-    .filter(([id, entry]) => !listed.has(id) && !cut.has(id) && isClosedCycle(entry) && typeof entry.selector?.test_function === "string")
-    .map(([id, { selector }]) => ({ test_id: id, ...selector }));
-}
-
-// Every row of one attempt's tests artifact, with the finished tests it left out put back and every rename the ledger keeps
-// (tests.renamed, by test id) applied, each one checked, since a model wrote them.
-function testRows(config, artifactsDir, stage, tests) {
+// Every row of one attempt's tests artifact, each one checked, since a model wrote them. A finished test the list left out
+// stands on its records, so pb puts its row back as perTest records it (as the placeholders step puts its body back); a cut
+// one is off the task. Every rename the ledger keeps (tests.renamed, by test id) is applied.
+function testRows(config, artifactsDir, stage, tests = {}) {
   const listed = readTests(latestTestsFile(artifactsDir, stage));
-  const rows = applyRenames([...listed, ...finishedRowsLeftOut(listed, tests)], tests?.renamed ?? {});
+  const off = new Set([...listed.map(({ test_id: id }) => id), ...(Array.isArray(tests.cut) ? tests.cut : []).map(({ id }) => id)]);
+  const finished = Object.entries(tests.perTest ?? {}).filter(([id, entry]) => !off.has(id) && isClosedCycle(entry) && typeof entry.selector?.test_function === "string");
+  const rows = applyRenames([...listed, ...finished.map(([id, { selector }]) => ({ test_id: id, ...selector }))], tests.renamed ?? {});
   const seen = new Set();
   for (const row of rows) {
     checkRow(row);
