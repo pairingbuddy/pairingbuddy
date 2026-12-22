@@ -137,6 +137,13 @@ When the design-build stage finishes, write its result's `output` to `.pairingbu
 
 When the design-gallery stage finishes, write its result's `output` to `.pairingbuddy/design-ux/gallery-output.json`.
 
+## Re-running a stage
+
+Start a stage again with the same args, with `attempt` set to the next attempt: one higher than its last start for that exploration.
+
+- A re-run for domain issues goes through the design-domain stage. Its new `output` overwrites `domain-spec.json`.
+- A visual-only (tactical) iteration goes through the design-build stage. Its new `output` overwrites `config.json`.
+
 ## When a stage stops or does not start
 
 A stage that returns a `stopReason`, or a stage that does not start, ends the exploration:
@@ -165,7 +172,7 @@ Creates, iterates, and manages production-ready design systems. Generates three-
 
 **Iteration routing:**
 - Strategic issues → Re-run from Architect
-- Tactical issues → Re-run Visual Builder only
+- Tactical issues → Start design-build again only
 
 ## Parallel Exploration
 
