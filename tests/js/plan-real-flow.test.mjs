@@ -15,7 +15,10 @@ async function runPlan(args, replanned = NEW_PLAN) {
   const agent = async (prompt, opts) => (opts.agentType === undefined && opts.schema
     ? { plan_text: replanned }
     : { pb_key: keyInPrompt(prompt), cli_exit_code: 0, cli_output: "" });
-  const run = await runScript(stagePath, { args: { attempt: 1, planId: "p1", pluginRoot: "/pl", ...args }, agent });
+  // As live: the session relays the plan's choices, maybe with a stale attempt and root; pb hands only its own args.
+  const relayed = { attempt: 7, planId: "p1", pluginRoot: "/elsewhere", ...args };
+  const pbArgs = { attempt: 1, pluginRoot: "/pl", task: { description: "plan it" } };
+  const run = await runScript(stagePath, { args: relayed, pbArgs, agent });
   const nodeCalls = run.calls.filter(({ opts }) => opts.agentType !== undefined && opts.agentType !== "pairingbuddy:runner");
   const finishes = run.calls.filter(({ prompt }) => /stage finish/.test(prompt));
   return { ...run, nodeCalls, finishes };
@@ -391,6 +394,10 @@ test("edge-14-plan-workflow-records-stage-names-s7-asserts", async () => {
   const run = await runPlan({});
   assert.equal(run.finishes.length, 1, "the plan workflow finishes its stage once");
   assert.equal(run.calls.at(-1), run.finishes[0], "the one finish comes after the last node");
+  for (const { prompt } of run.nodeCalls) {
+    assert.match(prompt, /Return pb_key exactly as: plan\.\S+\.a1$/,"each node is keyed by pb's attempt, not the session's");
+  }
+  assert.ok(run.finishes[0].prompt.includes("/pl/cli/pb.mjs") && !run.finishes[0].prompt.includes("/elsewhere"), "the finish runs pb from pb's plugin root, not the session's");
 });
 
 test("edge-15-plan-nodes-recorded-by-name-in-ledger", async () => {

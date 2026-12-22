@@ -61,6 +61,11 @@ test("the stage's args: a stage reads its task, attempt and plugin root from pb 
   assert.deepEqual(readersOf(/withoutFailing\(ledger\.task\)/), ["shared-node/stage-args.mjs"]);
   assert.deepEqual(readersOf(/\bstageArgs\(/), ["hooks/runner-return.mjs", "shared-node/stage-args.mjs"], "the runner-return hook answers the stage's first call from pb's own records");
   assert.deepEqual(SOURCES.filter(({ path, text }) => path.startsWith("workflows-src/") && /(?<![\w.-])args\??\./.test(text)).map(({ path }) => path), [], "no stage reads what the session relayed");
+  // The one exception: pb records none of the plan's own choices, so the plan stage takes those, and only those, from the relay.
+  assert.deepEqual(readersOf(/\.\.\.args\b/).filter((path) => path.startsWith("workflows-src/")), ["workflows-src/stages/plan.mjs"], "only the plan stage spreads the session's relay");
+  const plan = SOURCES.find(({ path }) => path === "workflows-src/stages/plan.mjs").text;
+  assert.match(plan, /\{ \.\.\.args, \.\.\.pbArgs \}/, "pb's args win over the relayed ones");
+  assert.deepEqual([...new Set([...plan.matchAll(/\basked\.(\w+)/g)].map(([, name]) => name))].sort(), ["answer", "planId", "planText", "replan"], "the plan stage reads only its own choices from the merged args");
   assert.deepEqual(readersOf(/Wrong attempt for|Wrong pluginRoot for|Placeholder task for|updatedInput = \{ \.\.\.payload\.tool_input/), [], "the gate neither refuses nor rewrites a stage's args: the stage reads them from pb");
 });
 
