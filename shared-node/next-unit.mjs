@@ -5,9 +5,11 @@ import { join } from "node:path";
 import { planFileOf } from "./plan-store.mjs";
 import { blockedUnitNames, parkedUnitNames } from "./parked.mjs";
 import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
-import { NEXT_UNIT_LEAD } from "./stall.mjs";
 import { KEPT_RUNS } from "./unit-files.mjs";
 import { pbCommand } from "./verbs.mjs";
+
+// The words the action after a publish opens with.
+const NEXT_UNIT_LEAD = "The unit is published and the plan has tasks left: open the next unit.";
 
 const jsonOf = (path) => {
   try {
@@ -61,12 +63,17 @@ function planStepFor(root, plan, openUnit) {
   return stepped.next ? stepped : { ...stepped, next: stepPastHuman(units, context, stepped.stop) ?? stepped.next };
 }
 
-// The open unit's tasks in its plan, as { title, checked }; [] with no plan inside the repo, or one that does not read.
+// The open unit's tasks in its plan, as parsePlan gives them (plan.mjs taskDone and handDoneTitles read them): the one
+// reader of the unit's plan tasks. Throws when the plan cannot be read; [] with no plan inside the repo.
+export function readUnitPlanTasks(root, unitFile) {
+  if (!inRepo(unitFile?.plan) || typeof unitFile.unit !== "string" || unitFile.unit === "") return [];
+  return parsePlan(readFileSync(planFileOf(root, unitFile.plan), "utf8")).units.find(({ unit }) => unit === unitFile.unit)?.tasks ?? [];
+}
+
+// The same, [] when the plan does not read.
 export function unitPlanTasks(root, unitFile) {
-  if (!inRepo(unitFile?.plan)) return [];
   try {
-    const { units } = parsePlan(readFileSync(planFileOf(root, unitFile.plan), "utf8"));
-    return (units.find(({ unit }) => unit === unitFile.unit)?.tasks ?? []).map(({ title, checked }) => ({ title, checked }));
+    return readUnitPlanTasks(root, unitFile);
   } catch {
     return [];
   }
@@ -92,12 +99,9 @@ export function unitReadyToPublish(root, unitFile) {
   return step === null || step.stop?.reason === "unpublished";
 }
 
-// What the session that published does next: open the plan's next task, as pb plan next names it. Null when no run or unit
-// should open: a run or unit is open, this session did not publish, the plan reads with problems, or it stops (a [HUMAN]
-// task, a unit to publish or accept, or the plan is done), since those are the human's or already told elsewhere.
-export const nextUnitAction = (root, sessionId) => nextUnitStep(root, sessionId)?.action ?? null;
-
-// The same step with whether only the human moves it on: { action, holds }, or null. A plan that reads with problems holds.
+// What the session that published does next, open the plan's next task as pb plan next names it, with whether only the
+// human moves it on: { action, holds }, or null when no run or unit should open (a run or unit is open, or this session did
+// not publish). A plan that reads with problems holds.
 export function nextUnitStep(root, sessionId) {
   const runDir = join(root, ".pairingbuddy", "run");
   if (existsSync(join(runDir, "task", "ledger.json")) || existsSync(join(runDir, "unit.json"))) return null;

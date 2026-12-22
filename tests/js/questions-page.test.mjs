@@ -131,14 +131,27 @@ test("a question pb answered itself says pb's answer, never yours", () => {
   assert.doesNotMatch(html, /Your answer: Rework/);
 });
 
-test("the open notes a follow-up's review left are listed, each with its task", () => {
-  const unit = { unit: "T1a", questions: [], openNotes: [{ gate: "G:task-end", task: "Rework 2 in T1a: keep the branch", note: "the warning names the wrong file (hooks/plan-record.mjs:40)" }] };
+test("the open notes a follow-up's review left are listed, each with its task, and none is a question to answer", () => {
+  const unit = { unit: "T1a", questions: [{ kind: "note", gate: "G:task-end", task: "Rework 2 in T1a: keep the branch", note: "the warning names the wrong file (hooks/plan-record.mjs:40)" }] };
 
   const html = renderQuestionsPage({ unit });
 
   assert.match(html, /OPEN NOTES/);
   assert.match(html, /the warning names the wrong file \(hooks\/plan-record\.mjs:40\)/);
   assert.match(html, /Rework 2 in T1a: keep the branch/);
+  assert.match(html, /0 open/);
+});
+
+test("a config change pb made is no question on the page: it is listed with what it changed and why, for the end review", () => {
+  const lines = { reverse: "!pb human config reverse 1" };
+  const unit = { unit: "T1a", questions: [{ kind: "proposal", n: 1, file: "test-config.json", key: "lint_commands", old: [], new: ["npm run lint"], reason: "run the checks", status: "applied", by: "pb", lines }] };
+
+  const html = renderQuestionsPage({ unit });
+
+  assert.match(html, /0 open/);
+  assert.match(html, /CONFIG CHANGES PB MADE/);
+  assert.ok(html.includes("test-config.json › lint_commands: none → npm run lint. Why: run the checks"), html);
+  assert.ok(html.includes("Keep or reverse it in /pb-questions") && !html.includes(lines.reverse), "with the door, not the line");
 });
 
 test("the findings accepted without asking are listed after the questions, each with its note", () => {

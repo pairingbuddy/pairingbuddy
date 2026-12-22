@@ -39,19 +39,21 @@ function openRunAtTaskEnd() {
   return repo;
 }
 
+// The human's own edit of git-config.json that loads is theirs, and the gate goes on; one pb cannot load makes it ask.
 test("git-config-edit-detected-at-next-check", () => {
+  const broken = openRunAtTaskEnd();
+  writeFileSync(join(broken.dir, ".pairingbuddy", "git-config.json"), '{"remote":5}\n');
   const edited = openRunAtTaskEnd();
   writeFileSync(join(edited.dir, ".pairingbuddy", "git-config.json"), '{"remote":"upstream"}\n');
-  const unchanged = openRunAtTaskEnd();
 
-  const stopped = pb(edited, "gate", "eval");
-  const passed = pb(unchanged, "gate", "eval");
+  const stopped = pb(broken, "gate", "eval");
+  const passed = pb(edited, "gate", "eval");
 
   assert.equal(stopped.code, 0, `gate eval exits 0: ${stopped.stderr}`);
   const stop = JSON.parse(stopped.stdout);
-  assert.equal(stop.result, "needs-human", "the edited git-config.json makes the gate ask");
+  assert.equal(stop.result, "needs-human", "a git-config.json pb cannot load makes the gate ask");
   assert.equal(stop.gate, "G:task-end", "the stop is on the due gate");
-  assert.match(stop.reason, /git-config hash changed/, "the reason names the git-config hash change");
+  assert.match(stop.reason, /git-config hash changed/, "the reason names the git-config change");
   assert.equal(passed.code, 0, `gate eval exits 0: ${passed.stderr}`);
-  assert.equal(JSON.parse(passed.stdout).result, "auto-pass", "an unchanged git-config.json does not stop the gate");
+  assert.equal(JSON.parse(passed.stdout).result, "auto-pass", "the human's own edit that loads does not stop the gate");
 });

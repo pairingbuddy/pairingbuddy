@@ -23,8 +23,16 @@ export function parseKindOf(path) {
 const REGEX_AFTER = new Set(["", "(", ",", "=", ":", "[", "!", "&", "|", "?", "{", "}", ";", "+", "-", "*", "%", "<", ">", "~", "^"]);
 const REGEX_KEYWORDS = new Set(["return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "yield", "await"]);
 
-// { line, message } for the first bracket that does not close in order, or null when every bracket does.
-export function bracketProblem(text, kind) {
+// The lines that start with code (no string, comment, template or regex), or null when pb cannot read the text so.
+export function codeLines(text, kind) {
+  const lines = new Set();
+  const atStart = (at) => /^[ \t]*$/.test(text.slice(text.lastIndexOf("\n", at - 1) + 1, at));
+  return kind !== null && typeof text === "string" && bracketProblem(text, kind, (at, line) => atStart(at) && lines.add(line)) === null ? lines : null;
+}
+
+// { line, message } for the first bracket that does not close in order, or null when every bracket does. onCode(index,
+// line) is called at each character of code.
+export function bracketProblem(text, kind, onCode = () => {}) {
   const stack = [];
   let line = 1;
   let i = 0;
@@ -117,6 +125,7 @@ export function bracketProblem(text, kind) {
       last = "a";
       continue;
     }
+    onCode(i, line);
     if (Object.hasOwn(OPENERS, ch)) {
       stack.push({ ch, line });
       last = ch;

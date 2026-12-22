@@ -67,17 +67,14 @@ function withHint(text: string, hints: string[], width: number) {
 const TESTS_HINTS = [' · /pb-task shows all', ' · /pb-task']
 const GAP = '  '
 
-// The TESTS row's first line once the total is known: one sentence that adds up to the total while the build runs, then how
-// many pass (shared-node/test-words.mjs, the one wording the task page and the report read too).
-const countLine = (count: NonNullable<NonNullable<View['progress']>['count']>) => countSentence(count)
-
 // One TESTS row, a line per test: the folded counts first, then each test by its mark, the current one with its cycle marker and
 // step age, then "+n more" ("+n more so far" while the total is unknown). The current test's name gives way first, so its marker and age always fit the width.
 // short, for a short pane: the counts and the current test only.
 function testsParts({ progress, test }: Pick<View, 'progress' | 'test'>, width: number, short = false): Part[][] {
   const folded = foldedSentence({ done: progress?.folded ?? 0, covered: progress?.coveredFolded ?? 0 })
-  // Once the total is known its count leads, always on the first line, and stands for the folded tests too.
-  const head = progress?.count ? [countLine(progress.count)] : folded ? [folded] : []
+  // Once the total is known its count leads, always on the first line, and stands for the folded tests too: how many pass of
+  // the total, in the one wording the task page and the report read too (shared-node/test-words.mjs).
+  const head = progress?.count ? [countSentence(progress.count)] : folded ? [folded] : []
   const lines: Part[][] = head.map(text => [{ text }])
   const entries = progress?.entries ?? []
   const currentLine = (name: string): Part[] => {
@@ -139,8 +136,9 @@ const isLoud = (status: Status) => status.state === 'needsYou' || status.state =
 // STATUS as lines: the head, then what follows it, wrapping at its parts, then words; never cut. A loud state's head and
 // what are the bar's, so STATUS keeps only the fix.
 function statusLines(status: Status, width: number): Part[][] {
-  // The fix is a command to type, so it has its own line, plain, wrapped at words only.
-  const fix: Part[][] = status.fix ? wrapAtParts(status.fix, width).map((line: string) => [{ text: line }]) : []
+  // The fix is a command to type, so it has its own line, plain, wrapped at words only. A stop with its own head has its
+  // fix under the bar instead (barRows), said once.
+  const fix: Part[][] = status.fix && !status.head ? wrapAtParts(status.fix, width).map((line: string) => [{ text: line }]) : []
   if (isLoud(status)) return [...(status.questions ? wrapAtParts(status.questions, width).map((line: string) => [{ text: line, props: { color: QUESTION_COLOUR } }]) : []), ...fix]
   const look = STATUS_LOOKS[status.state]
   const text = [look.head, [status.what, status.questions].filter(Boolean).join(' · ')].filter(Boolean).join(look.sep)
@@ -154,16 +152,20 @@ function statusLines(status: Status, width: number): Part[][] {
 
 // A loud state's bar across the top of the pane: its head and what about, wrapped at words onto at most BAR_LINES lines
 // (only beyond them cut, the report holds it whole), each padded to the pane's width so the reverse colours span it; none
-// while the run works, is done or is quiet.
+// while the run works, is done or is quiet. A stop with its own head (the restart) leads with it, and its fix sits right
+// under the bar, in the stop's colour, on at most FIX_LINES_MOST lines (only beyond them cut with "…"; the report holds it).
 const BAR_LINES = 3
+export const FIX_LINES_MOST = 3
 function barRows(status: Status, columns: number): Part[][] {
   if (!isLoud(status)) return []
   const look = STATUS_LOOKS[status.state]
-  const words = [look.head, status.what].filter(Boolean).join(look.sep)
-  return barLines(words, columns, BAR_LINES).map((text: string) => {
+  const words = [status.head ?? look.head, status.what].filter(Boolean).join(look.sep)
+  const bar = barLines(words, columns, BAR_LINES).map((text: string) => {
     const pad = columns > 0 ? columns - cells(text) : 0
     return [{ text, props: look.headProps }, ...(pad > 0 ? [{ text: ' '.repeat(pad), props: look.headProps }] : [])]
   })
+  const fix = status.head && status.fix ? barLines(status.fix, columns, FIX_LINES_MOST).map((text: string) => [{ text, props: { ...look.whatProps, bold: true } }]) : []
+  return [...bar, ...fix]
 }
 
 // WHY's bounds, in lines of the pane's width: the cause, each option and how many options; the whole text is in the report.

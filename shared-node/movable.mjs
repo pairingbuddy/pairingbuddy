@@ -6,7 +6,7 @@
 // Pure, with no node: imports.
 //
 // state: { entry, ledger, answered?, refusal?, crashed?, rebuilt? }
-// - entry: the parked entry (kind, goOn, held, selfFault, autoRetries).
+// - entry: the parked entry (kind, goOn, held, selfFault).
 // - ledger: the parked run's { stop, needsHuman }, or null with no run.
 // - answered: { answer, gate } of a gate the human answered that still blocks (gates.mjs answeredGate), or undefined.
 // - refusal: the refusal the unit was set aside on (run/human-wait.json), or null.

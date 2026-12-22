@@ -21,6 +21,17 @@ export function standingKeysAmong(files, match) {
 // The return that stands among the file names that match accepts (standingOrder), or null.
 export const newestKeyAmong = (files, match) => standingKeysAmong(files, match)[0]?.pbKey ?? null;
 
+// The stages whose fix loop rewrites an artifact, each with the producer of its first version.
+export const ARTIFACT_PRODUCERS = { intake: "classify-task", "code-scenarios": "enumerate-scenarios-and-test-cases", "code-spike-document": "document-spike", "pr-draft": "draft-pull-request" };
+
+// The current version of a stage attempt's artifact among the file names: its last kept fix, else the producer's return
+// (standingOrder). A fix the ledger rolled back never is. Every gate and gate fact judges this version, never one it replaced.
+export function currentVersionKey(files, { name, attempt }, ledger) {
+  const rolledBack = new Set((ledger?.fixes?.rollbacks ?? []).map((rollback) => rollback?.key));
+  const isVersion = ({ pbKey, role, item, stage, attempt: at }) => stage === name && at === attempt && ((role === ARTIFACT_PRODUCERS[name] && item === null) || role === "fix") && !rolledBack.has(pbKey);
+  return newestKeyAmong(files, isVersion);
+}
+
 // The fixes of this attempt to set aside so the newest version the stage can finish with stands, newest first: walking the
 // versions as they stand (standingKeysAmong), each fix problemOf finds a problem in, up to the first version it finds none
 // in. None when the newest version can finish, or when no version this attempt's fixes sit on top of can: a fix is set
@@ -50,8 +61,21 @@ export function droppedCaseRowIds(rows, standing, earlier) {
 }
 
 // A key that can hold the scenarios that stand: an enumerator return or a code-scenarios fix whose attempt is not void.
-export const isStandingScenarios = (ledger) => ({ role, item, stage, attempt }) =>
+const isStandingScenarios = (ledger) => ({ role, item, stage, attempt }) =>
   ((role === "enumerate-scenarios-and-test-cases" && item === null) || (role === "fix" && stage === "code-scenarios")) && !isVoidedAttempt(ledger, stage, attempt);
+
+// Every version of the scenarios among the file names, the one that stands first (standingOrder).
+export const scenariosVersions = (files, ledger) => standingKeysAmong(files, isStandingScenarios(ledger));
+
+// The scenarios the build stands on, the one reader of them: what the scenarios stage handed on as it finished
+// (stages[code-scenarios].handedOn), which G:scenarios passed, while its attempt stands. Before that (the stage still
+// running, a scenarios attempt past it, or a ledger from before the record), the version that stands among the file names.
+export function scenariosKeyOf(files, ledger) {
+  const handed = (Array.isArray(ledger?.stages) ? ledger.stages : []).find(({ name }) => name === "code-scenarios")?.handedOn?.key;
+  const key = typeof handed === "string" ? returnFileKey(`${handed}.json`) : null;
+  if (key !== null && !isVoidedAttempt(ledger, key.stage, key.attempt)) return handed;
+  return newestKeyAmong(files, isStandingScenarios(ledger));
+}
 
 // A key that can hold the tests that stand: a placeholders return whose attempt is not void. The newest lists every test of
 // the task, the rows of earlier rounds included.
@@ -82,11 +106,11 @@ export function scenarioTree(scenarios) {
 }
 
 // The final checks beside the tests: criteria only a live, paid or manual run can show (a smoke run against a real model, a
-// cost cap, a deploy, a human verdict), so no test can pass them. Each keeps its command, when given, and why it is not a
-// test. A malformed list drops the whole list, as scenarioRows does.
+// cost cap, a deploy, a human verdict), so no test can pass them. Each keeps its id, its command, why it is not a test, and
+// person when it needs a person (pb runs the others). A malformed list drops the whole list, as scenarioRows does.
 export function finalCheckRows(checks) {
   if (!Array.isArray(checks) || checks.length === 0) return undefined;
-  const rows = checks.map((c) => ({ description: oneLine(c?.description), ...(oneLine(c?.command) ? { command: oneLine(c.command) } : {}), ...(oneLine(c?.why) ? { why: oneLine(c.why) } : {}) }));
+  const rows = checks.map((c) => ({ ...(oneLine(c?.check_id) ? { id: oneLine(c.check_id) } : {}), description: oneLine(c?.description), ...(oneLine(c?.command) ? { command: oneLine(c.command) } : {}), ...(oneLine(c?.why) ? { why: oneLine(c.why) } : {}), ...(c?.needs_person === true ? { person: true } : {}) }));
   return rows.every(({ description }) => description !== undefined) ? rows : undefined;
 }
 

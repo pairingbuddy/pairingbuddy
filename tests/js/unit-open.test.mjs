@@ -116,6 +116,12 @@ test("unit-schema-takes-the-questions-for-you", () => {
   const { ambiguity, ...noText } = question;
   assert.match(violations(schema, { ...valid, questions: [noText] }).join("\n"), /ambiguity/, "a question with no text is refused");
   assert.deepEqual(violations(schema, { ...valid, questions: Array(21).fill(question) }), [], "every question is kept in full: no cap refuses the 21st");
+
+  const note = { kind: "note", gate: "G:task-end", task: "Rework 2", note: "a stale comment (a.mjs:3)" };
+  const proposal = { kind: "proposal", n: 1, file: "test-config.json", key: "lint_commands", old: [], new: ["npm run lint"], reason: "r", status: "pending", at: "2026-12-22T00:00:00Z", lines: { apply: "a", refuse: "r" } };
+  assert.deepEqual(violations(schema, { ...valid, questions: [question, note, proposal] }), [], "the queue holds notes and proposals beside the questions");
+  assert.match(violations(schema, { ...valid, questions: [{ ...note, note: undefined, ambiguity: "x" }] }).join("\n"), /note/, "a note with no line is refused");
+  assert.equal(Object.hasOwn(schema.properties, "openNotes"), false, "the notes have no queue of their own");
 });
 
 test("custom-branch-template-is-honoured", () => {
@@ -275,7 +281,8 @@ test("branch-name-that-is-protected-or-invalid-refuses", () => {
 
 // Scenario: unit-open-guards-and-base
 
-test("dirty-tree-refuses-without-touching-anything", () => {
+// Whose dirty file: the human's are never touched and never a reason to refuse. The unit opens with them as they are.
+test("a dirty tree is the human's: the unit opens and leaves their files as they are", () => {
   const dirtyings = [
     { name: "a modified tracked file", file: "a.txt", content: "changed\n" },
     { name: "an untracked file outside .pairingbuddy/", file: "scratch.txt", content: "scratch\n" },
@@ -285,13 +292,10 @@ test("dirty-tree-refuses-without-touching-anything", () => {
     mkdirSync(join(repo.dir, ".pairingbuddy"), { recursive: true });
     writeFileSync(join(repo.dir, ".pairingbuddy", "git-config.json"), "{}\n");
     writeFileSync(join(repo.dir, file), content);
-    const before = snapshotRepo(repo);
 
     const result = pbUnitOpen(repo, {}, "--type", "feat", "--slug", "x");
 
-    assert.equal(result.code, 1, `${name}: pb unit open refuses with the deliberate refusal exit code`);
-    assert.ok((result.stderr + result.stdout).includes(`the tree is dirty, so the unit cannot open. Commit or remove these, nothing was touched: ${file}`), `${name}: the refusal says the tree is dirty and names ${file}`);
-    assertUntouched(repo, before, name);
+    assert.equal(result.code, 0, `${name}: ${result.stderr}`);
     assert.equal(readFileSync(join(repo.dir, file), "utf8"), content, `${name}: the dirty file is untouched`);
   }
 
@@ -503,15 +507,12 @@ test("task-end-appends-record-and-it-survives-run-task-removal", () => {
 test("task-end-with-refusal-or-missing-unit-leaves-state-untouched", () => {
   const taskDir = (repo) => join(repo.dir, ".pairingbuddy", "run", "task");
 
+  // A dirty file is the human's: task end leaves it as it is and never refuses for it.
   const dirty = unitRepo({ finished: true });
-  const unitPath = join(dirty.dir, ".pairingbuddy", "run", "unit.json");
   writeFileSync(join(dirty.dir, "a.txt"), "changed\n");
-  const before = readFileSync(unitPath);
   const dirtyResult = pb(dirty, "task", "end");
-  assert.notEqual(dirtyResult.code, 0, "a dirty tree refuses task end");
-  assert.match(dirtyResult.stderr + dirtyResult.stdout, /dirty/i, "the refusal says the tree is dirty");
-  assert.deepEqual(readFileSync(unitPath), before, "unit.json is byte-identical after the dirty refusal");
-  assert.equal(existsSync(taskDir(dirty)), true, "run/task stays after the dirty refusal");
+  assert.equal(dirtyResult.code, 0, `a dirty tree never refuses task end: ${dirtyResult.stderr}`);
+  assert.equal(readFileSync(join(dirty.dir, "a.txt"), "utf8"), "changed\n", "the human's file is untouched");
 
   const unfinished = unitRepo({ finished: false });
   const unfinishedPath = join(unfinished.dir, ".pairingbuddy", "run", "unit.json");

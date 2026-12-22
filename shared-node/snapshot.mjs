@@ -3,12 +3,12 @@
 // the C locale, so the same commit gives the same bytes on any machine.
 export const GIT_ENV = { LC_ALL: "C" };
 const GIT_RAW = ["-c", "core.quotepath=off"];
-export const subjectDiffArgv = (baseSha) => [...GIT_RAW, "diff", "--no-color", "--no-ext-diff", "--no-textconv", `${baseSha}..HEAD`];
-export const subjectStatArgv = (baseSha) => [...GIT_RAW, "diff", "--stat=120", "--no-color", "--no-ext-diff", "--no-textconv", `${baseSha}..HEAD`];
+export const subjectDiffArgv = (baseSha) => [...GIT_RAW, "diff", "--no-color", "--no-ext-diff", "--no-textconv", baseSha, "HEAD"];
+export const subjectStatArgv = (baseSha) => [...GIT_RAW, "diff", "--stat=120", "--no-color", "--no-ext-diff", "--no-textconv", baseSha, "HEAD"];
 export const SUBJECT_DIFF_FILE = "subject.diff";
 export const CHANGED_FILE = "changed.json";
 export const CORPUS_FILE = "corpus.json";
-export const changedArgv = (baseSha) => [...GIT_RAW, "diff", "--name-status", "-z", "--no-ext-diff", "--no-textconv", "--no-renames", `${baseSha}..HEAD`];
+export const changedArgv = (baseSha) => [...GIT_RAW, "diff", "--name-status", "-z", "--no-ext-diff", "--no-textconv", "--no-renames", baseSha, "HEAD"];
 
 // Code point order, the same on every machine. The default sort compares UTF-16 units, which puts a character outside the BMP before U+E000..U+FFFF.
 export const byCodePoint = (a, b) => {
@@ -70,21 +70,25 @@ export const namedFiles = (tracked, taskText) => {
   return [...new Set(named)].sort(byCodePoint).slice(0, NEAREST_TOTAL_CAP);
 };
 
-// Where a review's subject starts. A task run in a unit reviews its own changes: from where the unit's last ended task left
-// HEAD, or the unit's base for its first task. Only publish and refresh runs (the PR) and a snapshot outside a run review the
-// whole unit, so a rework on a long branch is never reviewed as the whole branch. What a base merge brought in is no part
-// of the task either: the newest base merge HEAD holds past that start, taken in before any commit of the run, starts the
-// subject instead (holds(sha, of): whether of holds sha; without it no merge is looked at). A merge taken in after the
-// run's own commits leaves the start where it was, so none of them goes unreviewed.
-export const reviewBaseOf = ({ unit, ledger, holds = null }) => {
+// Where a review's subject starts, before what a base merge brought in is taken out of it (taskOwnStart). A task run in a
+// unit reviews its own changes: from where the unit's last ended task left HEAD, or the unit's base for its first task.
+// Only publish and refresh runs (the PR) and a snapshot outside a run review the whole unit.
+export const reviewBaseOf = ({ unit, ledger }) => {
   if (ledger === null || ledger === undefined || ledger.kind === "publish" || ledger.kind === "refresh") return unit.baseSha;
   const last = Array.isArray(unit.tasks) ? unit.tasks.at(-1) : undefined;
-  const start = typeof last?.headSha === "string" && last.headSha !== "" ? last.headSha : unit.baseSha;
-  if (holds === null) return start;
-  const own = Array.isArray(ledger.commits) ? ledger.commits : [];
-  const merges = [...(unit.baseMerges ?? []), ...(unit.mergeConflicts ?? [])].map((merge) => merge?.sha).filter((sha) => typeof sha === "string" && sha !== "");
-  const past = merges.filter((sha) => sha !== start && holds(sha, "HEAD") && !holds(sha, start) && !own.some((commit) => holds(commit, sha)));
-  return past.find((sha) => past.every((other) => holds(other, sha))) ?? start;
+  return typeof last?.headSha === "string" && last.headSha !== "" ? last.headSha : unit.baseSha;
+};
+
+// The round before a later attempt of a review stage, whose HEAD (ledger subjects, as each snapshot records it) starts this
+// round's subject: it reviews only what changed since, and checks that round's findings and gaps (live: each safety-net
+// round re-reviewed the whole task, found 3 to 4 new gaps, and never converged). null for the first round, another stage,
+// or a HEAD that HEAD no longer holds (a rollback past it): the round reviews the whole task.
+export const earlierRoundOf = ({ ledger, stage, holds }) => {
+  const { name, attempt } = ledger?.stage ?? {};
+  if (name !== stage) return null;
+  const rounds = (Array.isArray(ledger.subjects) ? ledger.subjects : []).filter((one) => one.stage === name && one.attempt < attempt && typeof one.head === "string");
+  const earlier = rounds.sort((a, b) => a.attempt - b.attempt).at(-1);
+  return earlier !== undefined && holds(earlier.head, "HEAD") ? earlier : null;
 };
 
 // Where a TDD cycle's light review starts: the parent of the cycle's RED commit, else of its GREEN commit (no RED commit

@@ -8,7 +8,7 @@
 //   tap recorded nothing:{ok, result:"needs-human-command", gate, reason, humanCommand}
 //   question:            {question:"<subject and facts lines>\n<plain why>\n<plain ask>", header:"<plain, at most 12 characters>", options:[{label,...}] approve|redo|stop, multiSelect:false},
 //                        stored as needsHuman.question: the hooks record an answer only to that exact question
-//   humanCommand:        !cd <run root> && node <absolute path>/pb.mjs human approve <gate>
+//   humanCommand:        "Approve" in /pb-questions, the choice that runs pb human approve <gate>
 //   answered redo:       the gate record and the stage's done state go, so no gate is due and the stage re-runs at attempt+1
 //   answered stop:       {ok, result:"needs-human", gate, reason, question, humanCommand}: the go-on question (needsHuman.wait go-on), with ledger.stop kept until the human answers Go on
 // All three exit 0. No gate due, or a broken ledger, exits 1. Any argument exits 2.
@@ -420,10 +420,6 @@ const writeReturn = (repo, ambiguity, extra = {}) =>
 const ALWAYS_STOP = [
   { condition: "a decide finding", reason: /decide/, arrange: (repo) => writeReport(repo, { survivors: [{ id: "f1", class: "decide" }] }) },
   { condition: "a non-null ambiguity", reason: /ambiguity/, arrange: (repo) => writeReturn(repo, "Which file did the task mean?") },
-  { condition: "coverage gaps", reason: /coverage/, arrange: (repo) => writeReport(repo, { gaps: [{ scenario_id: "s1", description: "no test" }] }) },
-  { condition: "exhausted retries", reason: /retries/, ledger: { retries: { [CONFIG]: { used: 3, max: 3 } } } },
-  { condition: "an uncovered lens", reason: /uncovered/, arrange: (repo) => writeReport(repo, { uncovered: ["security"] }) },
-  { condition: "an unrefuted high-severity finding past the cap", reason: /unrefuted/, arrange: (repo) => writeReport(repo, { unrefuted: [{ id: "f2", severity: "high" }] }) },
   { condition: "a config hash change", reason: /config hash/, arrange: (repo) => writeFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), '{"runners":{"x":{}}}\n') },
   { condition: "a failed publish", reason: /publish/, ledger: { stop: { reason: "publish-failed", seq: 0, code: COMMIT_FAILED } } },
   { condition: "a stop", reason: /agent-budget/, ledger: { stop: { reason: AGENT_BUDGET, seq: 0, code: AGENT_BUDGET } } },
@@ -651,12 +647,12 @@ describe("needs-human output", () => {
     assert.deepEqual(repo.ledger().needsHuman.question, question);
   });
 
-  test("carries the ! command for this plugin's CLI", () => {
+  test("carries the choice in /pb-questions that approves it", () => {
     const repo = makeRepo();
 
     const { humanCommand } = gateEval(repo);
 
-    assert.equal(humanCommand, `!cd ${repo.dir} && node ${join(ROOT, "cli", "pb.mjs")} human approve ${TASK_END}`);
+    assert.equal(humanCommand, '"Approve" in /pb-questions');
   });
 
   test("stores the question it issued in needsHuman, so the hooks match the answer against it", () => {
@@ -826,10 +822,12 @@ describe("a human's redo reopens the stage", () => {
     assert.deepEqual([repo.ledger().stage.name, repo.ledger().stage.attempt, repo.ledger().stage.status], [FIRST, 2, "active"]);
   });
 
-  test("the old attempt is denied, naming the right one", () => {
+  test("a start relaying the old attempt runs at the next one", () => {
     const repo = answeredRepo("redo");
 
-    assertDenied(runGate(repo, attemptCall(repo, FIRST, 1)), /Use attempt 2/);
+    runGate(repo, attemptCall(repo, FIRST, 1));
+
+    assert.equal(repo.ledger().stage.attempt, 2);
   });
 
   test("the finished redo brings the same gate due again", () => {

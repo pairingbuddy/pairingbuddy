@@ -62,9 +62,32 @@ test("a runner that ran nothing returns that pb never answered, whatever it clai
 
 test("the hook leaves every other agent's return alone", () => {
   const repo = makeRepo();
-  const input = { pb_key: "code-tdd.implement-code.t0.r1.a1", commit_subject: "x", files_changed: [] };
-  assert.equal(hook(repo, { tool_name: "StructuredOutput", agent_type: "pairingbuddy:implement-code", tool_input: input }), null);
+  const coverage = { pb_key: "code-tdd.verify-test-coverage.-.r1.a1", status: "complete", gaps: [] };
+  assert.equal(hook(repo, { tool_name: "StructuredOutput", agent_type: "pairingbuddy:verify-test-coverage", tool_input: coverage }), null);
+  // A return filed under another role's key is not judged: only the agent the key names may have its step run.
+  const forged = { pb_key: "code-tdd.implement-code.t0.r1.a1", commit_subject: "x", files_changed: [] };
+  assert.equal(hook(repo, { tool_name: "StructuredOutput", agent_type: "pairingbuddy:lens", tool_input: forged }), null);
   assert.equal(hook(repo, { tool_name: "Bash", agent_type: "pairingbuddy:runner", tool_input: { command: "ls" } }), null);
+});
+
+// A build agent's return is judged as it lands: pb files it and runs its checkpoint, and the return carries pb's record.
+// A second StructuredOutput under the same key runs nothing again.
+test("the hook runs a build agent's checkpoint once, and its return carries pb's record of it", () => {
+  const repo = makeRepo();
+  repo.write("tests/a.mjs", "placeholder t0\n");
+  const input = { pb_key: "code-tdd.create-test-placeholders.-.r1.a1", ambiguity: "", notes: "", commit_subject: "add placeholders", files_changed: ["tests/a.mjs"], tests: [row("t0")], pb_call: { pb_ran: 1, pb_docs: [{ ok: true }] } };
+  const payload = { tool_name: "StructuredOutput", agent_type: "pairingbuddy:create-test-placeholders", tool_input: input };
+
+  const { pb_call: call, ...returned } = hook(repo, payload).hookSpecificOutput.updatedInput;
+
+  const { pb_call: _claimed, ...own } = input;
+  assert.deepEqual(returned, own, "the agent's own words pass as they were");
+  assert.deepEqual(call.commands, ["checkpoint --step placeholders --from code-tdd.create-test-placeholders.-.r1.a1"]);
+  assert.equal(call.cli_exit_code, 0, call.cli_output);
+  assert.equal(call.pb_ran, 1);
+  assert.equal(call.pb_docs[0].committed, true);
+  assert.equal(hook(repo, payload).hookSpecificOutput.updatedInput.pb_call.pb_ran, 1, "pb's record of the one run");
+  assert.equal(readCallResults(repo.dir, input.pb_key).length, 1);
 });
 
 // The whole build stage, with a runner that never relays pb's words faithfully: the stage finishes as it does with an

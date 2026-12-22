@@ -7,6 +7,9 @@ import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 
 const REBUILD = "rebuildAfterTakeIn";
+// The plan base branch's take-in (pb human base update) is no unit's, so it rebuilds through its own step, which runs the
+// same generators.
+const BASE_REBUILD = "rebuildBaseMerge";
 // git merge or git rebase as an argv: ["merge", ...], ("merge", ...). An abort undoes one, and a fast-forward to the base at
 // unit open brings in no merge of two sides, so neither is a take-in.
 const TAKE_IN = /[[(]\s*"(?:merge|rebase)"\s*,(?![^\n]*"--(?:abort|ff-only)")/;
@@ -29,7 +32,7 @@ export function uncoveredTakeIns(source) {
   const names = Object.keys(functions);
   const calls = (body, name) => new RegExp(`\\b${name}\\(`).test(body);
   const callees = Object.fromEntries(names.map((name) => [name, names.filter((other) => other !== name && calls(functions[name].slice(functions[name].indexOf("{")), other))]));
-  const covered = new Set(names.filter((name) => calls(functions[name], REBUILD) && name !== REBUILD));
+  const covered = new Set(names.filter((name) => [REBUILD, BASE_REBUILD].some((step) => calls(functions[name], step) && name !== step)));
   for (let grew = true; grew; ) {
     grew = false;
     for (const name of names) if (!covered.has(name) && callees[name].some((callee) => covered.has(callee))) grew = covered.add(name) !== null;

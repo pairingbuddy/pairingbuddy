@@ -83,7 +83,7 @@ test("plan-next-names-the-reopen-line-when-kept-spike-runs-cover-the-ticks", () 
   const r = pb(repo, "plan", "next", "docs/plan.md");
 
   assert.equal(r.code, 1, `plan next refuses, stdout ${r.stdout}`);
-  assert.match(r.stderr, /human reopen --plan docs\/plan\.md/, `the refusal names the line the human types, stderr ${r.stderr}`);
+  assert.match(r.stderr, /"Reopen the unit" in \/pb-questions/, `the refusal names the line the human types, stderr ${r.stderr}`);
 });
 
 test("plan-next-names-no-reopen-line-for-a-box-ticked-by-hand", () => {

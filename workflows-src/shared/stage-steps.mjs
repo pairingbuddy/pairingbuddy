@@ -9,18 +9,27 @@ const spentLines = (commands) =>
     ? [spentTokensLine(Math.max(0, Math.floor(budget.spent() - spentAtStart)))]
     : [];
 
-const isMissing = (value) => value === undefined || value === null || value === '';
+// The args this stage runs on: the attempt the ledger marked, the ledger's task and this plugin's root, read from pb at the
+// stage's start (pbStart), never from the session's relay. The gate's updatedInput is proven on StructuredOutput only, so
+// the runner-return hook answers this first call from pb's own records (shared-node/stage-args.mjs): the runner runs no
+// command, and a relay that drifted, or none, reaches nothing the stage does.
+let pbArgs = {};
 
-function missingArgument() {
-  if (isMissing(args.task)) return { started: false, reason: 'args.task is required' };
-  if (isMissing(args.pluginRoot)) return { started: false, reason: 'args.pluginRoot is required' };
+// Reads pb's args, or returns the reason the stage could not start.
+async function pbStart(stage) {
+  const pbKey = buildKey({ stage, role: 'runner', item: STAGE_ARGS_ITEM, round: 1, attempt: 1 });
+  const prompt = ['Run the commands below, in order, exactly as written.', returnKeyLine(pbKey), '', '<commands>', '</commands>'].join('\n');
+  const label = buildLabel({ stage, phase: null, role: 'runner', item: STAGE_ARGS_ITEM, round: 1 });
+  const handed = pbDoc(await pbAgent(prompt, { agentType: 'pairingbuddy:runner', label, schema: RUNNER_SCHEMA }))?.args;
+  if (handed === null || typeof handed !== 'object') return { started: false, reason: 'pb handed no args for this stage: run pb status --action' };
+  pbArgs = handed;
   return null;
 }
 
 // The serialized task cannot end its block or start a line of its own.
-const taskBlock = () => ['<task>', JSON.stringify(args.task).replace(/</g, '\\u003c'), '</task>'];
+const taskBlock = () => ['<task>', JSON.stringify(pbArgs.task).replace(/</g, '\\u003c'), '</task>'];
 
-const pbCommand = (words) => `node ${shellWord(`${args.pluginRoot}/cli/pb.mjs`)} ${words}`;
+const pbCommand = (words) => `node ${shellWord(`${pbArgs.pluginRoot}/cli/pb.mjs`)} ${words}`;
 
 // A call pb did not answer to the end is run again from the first command it did not answer (step-recovery's resumeAt).
 const cutOffItem = (item, n) => `${item ?? 'run'}-again${n}`;
@@ -30,15 +39,21 @@ const cutOffItem = (item, n) => `${item ?? 'run'}-again${n}`;
 // return. spawn counts it, for a stage that keeps a count. A call pb did not answer to the end is run again from the first
 // command it did not answer, under its own key. result is the last return; whole is pb's record of every command of the
 // call, the ones answered before a cut included, for a step whose commands are read apart (firstAndRest).
-async function runCommands(stage, commands, { tddPhase = null, item = null, round = 1, spawn = pbAgent } = {}) {
-  let run = await runOnce(stage, commands, { tddPhase, item, round, spawn });
+// ranByHook: the record pb's hook kept as the step's agent returned (its pb_call, hooks/runner-return.mjs). When it ran
+// these very commands no runner is spawned for what pb answered there: only what it left runs, as after a cut.
+async function runCommands(stage, commands, { tddPhase = null, item = null, round = 1, spawn = pbAgent, ranByHook = null } = {}) {
+  const hooked = ranByHook?.commands?.[0] === commands[0] && pbAnswered(ranByHook);
+  let run = hooked ? { result: ranByHook } : await runOnce(stage, commands, { tddPhase, item, round, spawn });
   let whole = run.result;
   let left = commands;
-  for (let n = 1, at = resumeAt(run.result, left.length); n <= MAX_CUT_OFFS && at !== -1; n += 1, at = resumeAt(run.result, left.length)) {
+  // Run again while the reruns make progress (limits.mjs): fewer commands left, or pb's long job still running, which has
+  // its own timeout.
+  for (let n = 1, tries = [], at = resumeAt(run.result, left.length); at !== -1 && !stalled(tries); n += 1, at = resumeAt(run.result, left.length)) {
     const standing = commands.length - left.length + at;
     left = left.slice(at);
     run = await runOnce(stage, left, { tddPhase, item: cutOffItem(item, n), round, spawn });
     whole = resumedRecord(whole, standing, run.result);
+    tries = stillRunning(run.result) ? [] : withTry(tries, left.length);
   }
   return { ...run, whole };
 }
@@ -46,7 +61,7 @@ async function runCommands(stage, commands, { tddPhase = null, item = null, roun
 async function runOnce(stage, commands, { tddPhase, item, round, spawn }) {
   phase('runner');
   const role = 'runner';
-  const pbKey = buildKey({ stage, role, item, round, attempt: args.attempt });
+  const pbKey = buildKey({ stage, role, item, round, attempt: pbArgs.attempt });
   const label = buildLabel({ stage, phase: tddPhase, role, item, round });
   const prompt = [
     'Run the commands below, in order, exactly as written.',
@@ -66,7 +81,7 @@ async function runOnce(stage, commands, { tddPhase, item, round, spawn }) {
 // pre-fix lists stay behind these, under lensAttack.
 const endState = (lensResult, result) => ({ review: lensResult.review, result: lensResult.final ?? result });
 
-// The early return for a lens round that stopped the stage, or null to carry on. Only a step-failed or relay-unread stop ends it here:
+// The early return for a lens round that stopped the stage, or null to carry on. Only a step-failed stop ends it here:
 // a fix loop that reached its cap leaves its findings as is and the stage goes on.
 async function fixStop(stage, lensResult, round) {
   const reason = fixStopReason(lensResult);

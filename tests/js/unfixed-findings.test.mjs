@@ -157,20 +157,6 @@ describe("pb task end with an auto pass on real problems left unfixed", () => {
     gates: { "G:type": { source: "auto" }, "G:scenarios": { source: "auto" }, [TASK_END]: taskEnd },
     stages: [{ name: "intake", status: "done", attempt: 1 }, ...makeLedger().stages],
   });
-  // An older pb passed G:task-end under auto on them, or the record was made before the review ran again.
-  test("refuses, withdraws the auto pass, and names the problems, so pb gate eval asks the human", () => {
-    const repo = makeRepo(atTaskEnd({ source: "auto" }));
-    reviewed(join(repo.taskDir, "artifacts"));
-    recordGreenFullSuite(repo.dir, repo.ledgerPath);
-
-    const ended = runPb(repo, ["task", "end"]);
-
-    assert.notEqual(ended.code, 0, `pb task end refuses: ${ended.stdout}`);
-    assert.match(ended.stderr, /real problem unfixed: order_total ignores quantity \(cart\.py:3\)/);
-    assert.match(ended.stderr, /pb\.mjs gate eval/);
-    assert.equal(repo.ledger().gates[TASK_END], undefined, "the auto pass is withdrawn");
-    assert.equal(gateEval(repo).result, "needs-human");
-  });
 
   test("a human's approval stands: the human accepted the problems as they are", () => {
     const repo = makeRepo(atTaskEnd({ source: "human", answer: "approve" }));
@@ -314,7 +300,8 @@ describe("pb status carries a ticked task's unfixed problems into the unit's que
 
     const status = pbJson(runPb(repo, ["status", "--json"]).stdout);
 
-    assert.equal(status.questions?.open, 1);
+    assert.equal(status.questions?.open ?? 0, 0, "pb decided the question it carried");
+    assert.equal(unitOf(repo).questions[0].answeredBy, "pb");
   });
 
   test("a task whose G:task-end a human approved is not carried: the human accepted it", () => {
@@ -382,9 +369,10 @@ describe("a unit left with questions kept only as a count gets them back", () =>
     return repo;
   };
 
-  test("rebuilds a gate's deferred doubt, a carried review and the final checks, and keeps no count", () => {
+  // Final checks are no question: pb runs them before the draft, or lists them for a person.
+  test("rebuilds a gate's deferred doubt and a carried review, never the final checks, and keeps no count", () => {
     const repo = currentRunPassedScenarios();
-    withCount(repo, 3, { reviewsCarried: ["run-a"] });
+    withCount(repo, 2, { reviewsCarried: ["run-a"] });
     keptRun(repo, "run-a", { taskEnd: { source: "auto", deferred: [DEFERRED] } });
 
     const status = pbJson(runPb(repo, ["status", "--json"]).stdout);
@@ -392,12 +380,12 @@ describe("a unit left with questions kept only as a count gets them back", () =>
     const unit = unitOf(repo);
     assert.equal(Object.hasOwn(unit, "questionsMore"), false, "no bare count is left");
     const texts = unit.questions.map(({ ambiguity }) => ambiguity);
-    assert.equal(texts.length, 3, JSON.stringify(texts));
+    assert.equal(texts.length, 2, JSON.stringify(texts));
     assert.ok(texts.includes(DEFERRED.ambiguity), "the deferred doubt, from the kept run's gate record");
     assert.ok(texts.some((text) => /ticked done/.test(text) && /order_total ignores quantity/.test(text)), "the carried review, from the kept run's review");
-    assert.ok(texts.some((text) => /Run the live smoke against a real session/.test(text)), "the final checks, from the run's scenarios");
-    assert.deepEqual(status.questionsRecovered, { rebuilt: 3, lost: 0 });
-    assert.equal(status.questions?.open, 3, "every question counted is one the unit lists");
+    assert.ok(!texts.some((text) => /Run the live smoke against a real session/.test(text)), "the final checks are no question");
+    assert.deepEqual(status.questionsRecovered, { rebuilt: 2, lost: 0 });
+    assert.equal(status.questions?.open ?? 0, 0, "the rebuilt questions are decided by pb, as every question is");
   });
 
   test("a question whose text is nowhere comes back as one that says so, which the human can see and answer", () => {
@@ -441,12 +429,12 @@ describe("a unit left with questions kept only as a count gets them back", () =>
     const repo = freshRun();
     withCount(repo, 1);
 
-    const added = runPb(repo, ["question", "add", "--new", "--text", "Rework", "the", "bugs?"]);
+    const added = runPb(repo, ["question", "add", "--text", "Rework", "the", "bugs?"]);
 
     assert.equal(added.code, 0, added.stderr);
     const unit = unitOf(repo);
     assert.equal(Object.hasOwn(unit, "questionsMore"), false);
     assert.equal(unit.questions.length, 2);
-    assert.equal(pbJson(added.stdout).open, 2);
+    assert.equal(pbJson(added.stdout).n, 2);
   });
 });

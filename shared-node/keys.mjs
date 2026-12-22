@@ -13,6 +13,10 @@ const FINDING_ID = /^(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*-[1-9]\d*$/;
 const FIX_GROUP = /^g[1-9]\d*$/;
 const FIX_GROUP_ROLES = ["fix", "course-checker"];
 
+// The item of a stage's first call, which reads the args it runs on from pb (workflows-src/shared/stage-steps.mjs pbStart):
+// the runner-return hook answers it from pb's own records.
+export const STAGE_ARGS_ITEM = "args";
+
 // D8: round 1 is the lens round, and fix attempt n is round n+1.
 const LENS_ROUND = 1;
 

@@ -71,7 +71,7 @@ for (const columns of WIDTHS) {
 
     expect(tooWide(lines, columns), `every line fits ${columns} columns`).toEqual([])
     expect(tests.length, `TESTS is at most 5 lines: ${JSON.stringify(tests)}`).toBeLessThanOrEqual(5)
-    expect(tests[0], 'the done tests fold into the count of the total').toBe('TESTS    10 of 40 done · 30 to go')
+    expect(tests[0], 'the done tests fold into the count of the total').toBe('TESTS    10 of 40 pass · 30 to go')
     expect(tests.at(-1), 'the waiting tests past the shown ones are counted, with the page that shows them all as it fits').toMatch(new RegExp(`^ {${LABEL_WIDTH}}\\+27 more( · /pb-task( shows all)?)?$`))
     // A test line stays one line: a long name is cut at a word and marked by …; the report's SCENARIOS holds it whole.
     // Only a finding's title, too long for the room, is cut, at a word and marked by …; what happens to it stays whole.
@@ -89,7 +89,7 @@ for (const columns of WIDTHS) {
     // BUILT wraps instead of being cut: every word it holds is drawn, and it ends with the tests.
     const squash = (text: string) => text.replace(/[\s·]/g, '')
     const built = rowLinesOf(lines, 'BUILT').map(line => line.slice(LABEL_WIDTH)).join('')
-    const whole = `${BIG_FILES.slice(0, 3).map(file => file.path).join(', ')} + 17 more files · 40 tests passing`
+    const whole = `${BIG_FILES.slice(0, 3).map(file => file.path).join(', ')} + 17 more files`
     expect(squash(built), `BUILT is drawn whole, wrapped: ${JSON.stringify(lines)}`).toBe(squash(whole))
     // Only a finding's title, too long for the room, is cut, at a word and marked by …; what happens to it stays whole.
     expect(lines.filter(line => line.includes('…')).every(line => /^ +left as is · \S.*\S…$/.test(line)), `only finding titles are cut with an ellipsis: ${JSON.stringify(lines)}`).toBe(true)

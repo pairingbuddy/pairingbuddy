@@ -79,7 +79,7 @@
           {
             "type": "command",
             "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/runner-return.mjs",
-            "timeout": 60
+            "timeout": 600
           }
         ]
       }

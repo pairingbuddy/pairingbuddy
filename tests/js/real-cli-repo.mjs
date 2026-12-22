@@ -238,13 +238,13 @@ function pbOnce(cwd, args, env = gitEnv()) {
 
 const HOOK = join(ROOT, "hooks", "runner-return.mjs");
 
-function runnerReturnHook(cwd, toolInput, env) {
+function runnerReturnHook(cwd, toolInput, env, agentType = "pairingbuddy:runner") {
   return new Promise((resolve, reject) => {
-    const child = execFile(process.execPath, [HOOK], { cwd, encoding: "utf8", timeout: 60_000, env }, (error, stdout) => {
+    const child = execFile(process.execPath, [HOOK], { cwd, encoding: "utf8", timeout: 120_000, env }, (error, stdout) => {
       if (error) reject(error);
       else resolve(stdout.trim() === "" ? toolInput : JSON.parse(stdout).hookSpecificOutput.updatedInput);
     });
-    child.stdin.end(JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "StructuredOutput", agent_type: "pairingbuddy:runner", cwd, session_id: "real-cli-repo", tool_input: toolInput }));
+    child.stdin.end(JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "StructuredOutput", agent_type: agentType, cwd, session_id: "real-cli-repo", tool_input: toolInput }));
   });
 }
 
@@ -261,17 +261,20 @@ async function runPb(repo, prompt, env, pbKey, runnerSays = (output) => output) 
   return runnerReturnHook(repo.dir, { pb_key: pbKey, cli_exit_code: code, cli_output: runnerSays(printed.join("")) }, env);
 }
 
-// Each stand-in agent does its step to the repo and writes its return, as the real agent and its hook do. An act that
+// Each stand-in agent does its step to the repo and writes its return, as the real agent and its hooks do: the return goes
+// through the real runner-return hook, which judges a build agent's return as it lands (pb_call). An act that
 // returns null stands for an agent that came back with nothing: no return is written.
 // env, when given, is the whole environment pb runs with (a repo from another fixture, a gh stand-in first on PATH).
 // runnerSays, when given, is what the runner makes of pb's words before it returns them: the hook replaces them all the same.
-export function agents(repo, act, env = undefined, { runnerSays } = {}) {
+// hookless, when given, names the returns whose hook never answered (killed at its timeout, say): a runner runs their step.
+export function agents(repo, act, env = undefined, { runnerSays, hookless = () => false } = {}) {
   return async (prompt, opts) => {
     const pbKey = keyInPrompt(prompt);
     if (opts.agentType === "pairingbuddy:runner") return runPb(repo, prompt, env ?? gitEnv(), pbKey, runnerSays);
     const content = act(opts.agentType.replace("pairingbuddy:", ""), pbKey, prompt);
     if (content === null) return null;
     repo.artifact(pbKey, content);
-    return { pb_key: pbKey, ambiguity: "", ...content };
+    if (hookless(pbKey)) return { pb_key: pbKey, ambiguity: "", ...content };
+    return runnerReturnHook(repo.dir, { pb_key: pbKey, ambiguity: "", ...content }, env ?? gitEnv(), opts.agentType);
   };
 }

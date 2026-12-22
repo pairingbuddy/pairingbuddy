@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readLedger, updateLedger, writeLedger } from "../../shared-node/ledger.mjs";
-import { CYCLE_LIMIT, LOOP_LIMIT, STAGE_TRIES } from "../../shared-node/auto-route.mjs";
+import { STALL_AFTER } from "../../shared-node/auto-route.mjs";
 import { LOOP_FILE, stateFingerprint } from "../../shared-node/auto-loop.mjs";
 import { sha256 } from "./tap-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
@@ -92,7 +92,7 @@ test("a stage stopped by pb's own process is cleared and run again under auto, n
 });
 
 test("a stop on the stage's last try is set aside, never cleared for a rerun, and pb takes it up again later as its own failure", () => {
-  const repo = makeRepo({ stop: STEP_FAILED, stopsCleared: { "code-tdd": STAGE_TRIES - 1 } });
+  const repo = makeRepo({ stop: STEP_FAILED, stopsCleared: { "code-tdd": STALL_AFTER - 1 } });
 
   const said = status(repo);
   assert.equal(said.nothingCanGoOn, false);
@@ -106,7 +106,7 @@ test("a stop on the stage's last try is set aside, never cleared for a rerun, an
 
 test("the loop guard catches a cycle between states, which never repeats one state in a row", () => {
   const repo = makeRepo({ stop: STEP_FAILED });
-  writeFileSync(join(repo.dir, ".pairingbuddy", "run", LOOP_FILE), JSON.stringify({ fingerprint: "another state", count: 0, statusCount: 0, history: Array(CYCLE_LIMIT).fill(stateFingerprint(repo.dir)), head: "", sinceHead: 0 }));
+  writeFileSync(join(repo.dir, ".pairingbuddy", "run", LOOP_FILE), JSON.stringify({ history: Array(STALL_AFTER).fill(`stop:${stateFingerprint(repo.dir)}`) }));
 
   const said = status(repo);
 
@@ -137,9 +137,9 @@ test("the Stop hook blocks the turn's end while a route stands, every time, unti
   const repo = makeRepo({ stop: STEP_FAILED });
 
   const told = [];
-  for (let i = 0; i < LOOP_LIMIT + 2; i += 1) told.push(stopHook(repo));
+  for (let i = 0; i < STALL_AFTER + 2; i += 1) told.push(stopHook(repo));
 
-  for (const said of told.slice(0, LOOP_LIMIT - 1)) {
+  for (const said of told.slice(0, STALL_AFTER - 1)) {
     assert.equal(said?.decision, "block", JSON.stringify(told));
     assert.match(said.reason, /stage fail/);
   }

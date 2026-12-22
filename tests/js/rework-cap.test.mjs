@@ -6,8 +6,8 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { FOLLOW_UPS, REWORKS_IN_ROW, autoDecide, holdFrom, reworkIsLast, reworkMayOpen } from "../../shared-node/auto-route.mjs";
-import { NOTE_MAX, followUpAtCap, openNotes, openedFromReview, reviewReworksInRow, reworkRefused, settlesAsNote } from "../../shared-node/rework-cap.mjs";
+import { FOLLOW_UPS, autoDecide, holdFrom, reworkIsLast, reworkMayOpen } from "../../shared-node/auto-route.mjs";
+import { NOTE_MAX, findingNotes, followUpAtCap, openedFromReview, reviewReworksInRow, reworkRefused, settlesAsNote } from "../../shared-node/rework-cap.mjs";
 
 const ENDED = "2026-12-14T10:00:00.000Z";
 const BEFORE = "2026-12-14T09:00:00.000Z";
@@ -19,7 +19,6 @@ const reviewQuestion = (title, over = {}) => ({ gate: "G:task-end", task: title,
 describe("the cap is the one failure pattern's", () => {
   test("a unit has one follow-up in a row: a rework, then its follow-up", () => {
     assert.equal(FOLLOW_UPS, 1);
-    assert.equal(REWORKS_IN_ROW, 2);
   });
 
   test("the first and second review-born task may open, the third may not; the second is the last", () => {
@@ -47,7 +46,7 @@ describe("a task opened with no plan is born of a review when the task before it
   });
 
   test("the last task left an open note", () => {
-    const unit = { tasks: [task("Rework 2")], openNotes: [{ task: "Rework 2", note: "a stale comment (a.mjs:3)" }] };
+    const unit = { tasks: [task("Rework 2")], questions: [{ kind: "note", gate: "G:publish", task: "Rework 2", note: "a stale comment (a.mjs:3)" }] };
 
     assert.equal(openedFromReview(unit), true);
   });
@@ -179,17 +178,17 @@ describe("an open note is one line: what it is and where", () => {
   test("each finding an item names is a note of its own", () => {
     const items = [{ step: "the final review", ambiguity: "R2 was ticked done while its review had found 2 real problems. Should they be reworked?", findings: ["order_total ignores quantity (cart.py:3)", "a stale comment (a.mjs:9)"] }];
 
-    assert.deepEqual(openNotes(items, "R2\n\nbody"), [{ task: "R2", note: "order_total ignores quantity (cart.py:3)" }, { task: "R2", note: "a stale comment (a.mjs:9)" }]);
+    assert.deepEqual(findingNotes(items, "R2\n\nbody"), [{ task: "R2", note: "order_total ignores quantity (cart.py:3)" }, { task: "R2", note: "a stale comment (a.mjs:9)" }]);
   });
 
   test("an item with no finding is its words, without the question it asks", () => {
     const items = [{ step: "final checks", ambiguity: "R2: a final check failed: live-smoke (timed out). Should the task be reworked so they pass?" }];
 
-    assert.deepEqual(openNotes(items, "R2"), [{ task: "R2", note: "R2: a final check failed: live-smoke (timed out)." }]);
+    assert.deepEqual(findingNotes(items, "R2"), [{ task: "R2", note: "R2: a final check failed: live-smoke (timed out)." }]);
   });
 
   test("a note is one line, cut with an ellipsis past its limit", () => {
-    const [{ note }] = openNotes([{ findings: [`a ${"very ".repeat(80)}long\nfinding (x.mjs:1)`] }], "R2");
+    const [{ note }] = findingNotes([{ findings: [`a ${"very ".repeat(80)}long\nfinding (x.mjs:1)`] }], "R2");
 
     assert.equal(note.length, NOTE_MAX);
     assert.ok(note.endsWith("…"));

@@ -140,27 +140,13 @@ describe("each failed precondition of resume is denied", () => {
       assertDeniedResume(absent, repo, before, /no recorded run/, "a null resumeFromRunId must not match a null recorded runId");
     }));
 
-  test("resume-wrong-attempt-denied", () =>
+  test("a resume relaying another attempt and pluginRoot goes through: the stage reads pb's", () =>
     withRecordedRun({}, async ({ repo, pluginRoot, stage, before }) => {
-      assert.equal(before.attempt, 1, "setup: the ledger records attempt 1");
-      const call = resumeCall(repo.dir, pluginRoot, { runId: stage.runId, attempt: before.attempt + 1 });
-      assert.equal(call.tool_input.resumeFromRunId, stage.runId, "setup: the call names the recorded run");
+      const call = resumeCall(repo.dir, `${pluginRoot}-elsewhere`, { runId: stage.runId, attempt: before.attempt + 1 });
 
       const result = await runGate(call, { pluginRoot });
 
-      assertDeniedResume(result, repo, before, /Wrong attempt|got 2/, "resuming with an attempt other than the recorded one is denied", { remedy: /Resume at attempt 1\b/ });
-    }));
-
-  test("resume-wrong-plugin-root-denied", () =>
-    withRecordedRun({}, async ({ repo, pluginRoot, stage, before }) => {
-      const otherRoot = `${pluginRoot}-elsewhere`;
-      const call = resumeCall(repo.dir, otherRoot, { runId: stage.runId });
-      assert.equal(call.tool_input.resumeFromRunId, stage.runId, "setup: the call names the recorded run");
-      assert.equal(call.tool_input.args.attempt, before.attempt, "setup: the call carries the recorded attempt");
-
-      const result = await runGate(call, { pluginRoot });
-
-      assertDeniedResume(result, repo, before, /pluginRoot/, "resuming with a pluginRoot that is not the plugin root is denied", { remedy: new RegExp(`Use pluginRoot ${pluginRoot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) });
+      assert.match(JSON.parse(result.stdout).hookSpecificOutput.permissionDecision, /^(allow|ask)$/);
     }));
 
   test("resume-with-mismatched-script-denied", () =>

@@ -66,11 +66,11 @@ export function carriedRecordOf(entry, facts) {
   return { record, dropped, why: named.join("; ") };
 }
 
-// The stop when tests sent back to their RED and GREEN once more are still not built (ids, by perTest): a test the route
+// The stop when tests sent back to their RED and GREEN are still not built, the rebuilds stalled (ids, by perTest): a test the route
 // sends to a step its gate refuses is named with that conflict, which no try can get past, never as tests not built alone.
 export function rebuildStop(ids, perTest = {}) {
   const conflicts = ids.map((id) => routeConflict(id, perTest[id] ?? {})).filter((text) => text !== null);
-  const built = `The build was about to finish with tests of this task not built (${ids.join(", ")}): they were sent back to their RED and GREEN once in this attempt and are still not done.`;
+  const built = `The build was about to finish with tests of this task not built (${ids.join(", ")}): they were sent back to their RED and GREEN until that stopped making progress, and are still not done.`;
   if (conflicts.length === 0) return { why: "tests not built", detail: built };
   return { why: CONFLICT_WHY, detail: `${built} No try could build them: ${conflicts.join("; ")}.` };
 }

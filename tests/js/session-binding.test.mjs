@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { gateQuestion } from "../../shared-node/gates.mjs";
 import { buildKey } from "../../shared-node/keys.mjs";
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
+import { humanLine } from "../../shared-node/verbs.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const CLI = join(ROOT, "cli", "pb.mjs");
@@ -99,6 +100,12 @@ function assertSilent(result) {
   assert.deepEqual(result, { code: 0, stdout: "", stderr: "" }, "the gate adds no decision here");
 }
 
+// With a human, a stage start goes on to its prompt, carrying pb's own args (shared-node/stage-args.mjs).
+function assertStartAsked(result) {
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(decisionOf(result)?.permissionDecision, "ask", result.stdout);
+}
+
 function assertDenied(result, pattern) {
   assert.equal(result.code, 0, result.stderr);
   const decision = decisionOf(result);
@@ -179,7 +186,7 @@ describe("a main-context payload inside a run binds its session", () => {
     const session = newSession();
     const { seq } = repo.ledger();
 
-    assertSilent(runGate(stage(repo.dir, session, CONFIG)));
+    assertStartAsked(runGate(stage(repo.dir, session, CONFIG)));
 
     assert.equal(repo.ledger().owner.sessionId, session);
     assert.equal(repo.ledger().seq, seq + 1);
@@ -327,7 +334,7 @@ describe("a bound session is held to the run from any cwd", () => {
   test("a stage started from outside runs, so the run can go on from there", () => {
     const { repo, session, outside } = boundRepo();
 
-    assertSilent(runGate(stage(outside, session, CONFIG)));
+    assertStartAsked(runGate(stage(outside, session, CONFIG)));
 
     assert.equal(repo.ledger().stage.name, CONFIG);
   });
@@ -460,7 +467,7 @@ describe("the tap uses the same lookup", () => {
 
   test("a Workflow runId from outside is recorded", () => {
     const { repo, session, outside } = boundRepo();
-    assertSilent(runGate(stage(outside, session, CONFIG)));
+    assertStartAsked(runGate(stage(outside, session, CONFIG)));
     const payload = { ...fixture("posttooluse-workflow.json"), session_id: session, cwd: outside };
     payload.tool_input = { ...payload.tool_input, name: `pairingbuddy:${CONFIG}`, args: { attempt: 1 } };
 
@@ -490,10 +497,12 @@ describe("the tap uses the same lookup", () => {
 
 // ---------- the printed command ----------
 
+// gate eval names the choice in /pb-questions; the line behind it, kept on the record and in the report, is this.
 function printedCommand(repo) {
   const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, "gate", "eval"], { cwd: repo.dir, env: hookEnv(), encoding: "utf8" });
   assert.equal(status, 0, stderr);
-  return JSON.parse(stdout).humanCommand;
+  assert.equal(JSON.parse(stdout).humanCommand, '"Approve" in /pb-questions');
+  return humanLine(repo.dir, `approve ${TASK_END}`);
 }
 
 function runPrinted(command, cwd) {

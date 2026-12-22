@@ -129,7 +129,7 @@ export function isStranded(ledger, seen) {
 
 // The line that takes the run over, through the project's shim (shared-node/verbs.mjs SHIM, written by pb run open). The owner
 // was not seen for STRANDED_MS, so adopt needs no --force.
-export const TAKE_OVER_LINE = "type: !.pairingbuddy/bin/pb human adopt";
+export const TAKE_OVER_LINE = "type: /pb-questions adopt";
 
 // The ledger as the views read it: a stranded stage is the question waiting on the human. Its seq is the ledger's, which
 // stands while nothing writes it, so the alert fires once. seen.shim: the shim is there, so the take-over line can name it.
