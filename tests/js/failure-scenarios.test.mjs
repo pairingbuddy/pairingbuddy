@@ -103,7 +103,7 @@ test("chaos: a session told the same step on the same state again and again is i
   const hold = loopHoldFrom(marker, "f");
   assert.equal(hold.kind, "loop");
   assert.equal(autoDecide({ hold, clears: 0, park: "park" }).do, "park");
-  assert.equal(autoTurnEnd({ run: { running: false, action: "x", owner: null, humanHolds: false }, sessionId: "s", count: STALL_AFTER + 1 }), "stall");
+  assert.equal(autoTurnEnd({ run: { running: false, action: "x", owner: null, humanHolds: false }, sessionId: "s", count: STALL_AFTER + 1 }), "end");
 });
 
 // The chaos plan: Export (finished, at its publish), Import (depends on Export), Report (independent).

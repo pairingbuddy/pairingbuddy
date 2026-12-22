@@ -2,7 +2,6 @@ import type { EngineInterface } from 'claude-code'
 import { renderTaskPage } from '../shared-node/task-page.mjs'
 import { taskRuns } from '../shared-node/task-runs.mjs'
 import { planNow } from '../shared-node/plan-now.mjs'
-import { isRun } from '../shared-node/stall.mjs'
 import { readInputs, readKeptRuns, readReportLists, sessionHome, type Spawn } from './inputs'
 import { fromSnapshot, REPORTS_DIR } from './report'
 import { openPlan, planLine, planPageName, stampOf } from './plan-page'
@@ -41,13 +40,13 @@ export async function writeTaskPage($: EngineInterface, spawns: Spawn[], now: nu
   try {
     const live = await readInputs($, spawns)
     const snapshot = (await $.state.get(LAST_RUN)).value as Parameters<typeof fromSnapshot>[0]
-    const inputs = isRun(live.ledger) ? live : fromSnapshot(snapshot, live)
+    const inputs = live.ledger ? live : fromSnapshot(snapshot, live)
     if (!inputs.ledger) return { none: true }
     const lists = await readReportLists($, inputs.ledger)
     const runs = taskRuns({ ledger: inputs.ledger, kept: await readKeptRuns($), unitKey: (snapshot as { unit?: { key?: string } } | null)?.unit?.key ?? null, scenarios: lists.scenarios, scenarioTree: lists.scenarioTree, testRows: lists.testRows })
     const code = runs.find((run: { ledger?: { kind?: string } }) => run.ledger?.kind !== 'publish') ?? { ledger: inputs.ledger, scenarioTree: lists.scenarioTree, testRows: lists.testRows }
     // Only the live run's agents say what is worked on now; a finished or kept run has nothing running.
-    const own = code.ledger === live.ledger && isRun(live.ledger)
+    const own = code.ledger === live.ledger && Boolean(live.ledger)
     // The scenarios as the task first stood and its newest test rows, as the report reads them.
     const html = renderTaskPage({
       ledger: code.ledger,

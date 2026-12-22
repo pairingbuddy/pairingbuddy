@@ -15,7 +15,6 @@ import { STALL_AFTER } from "../../shared-node/auto-route.mjs";
 import { readLedger, updateLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { COMMIT_FAILED, HUMAN_STOPPED } from "../../shared-node/verbs.mjs";
 import { runReport } from "../../shared-node/next-action.mjs";
-import { BETWEEN_UNITS } from "../../shared-node/stall.mjs";
 import { gateQuestion } from "../../shared-node/gates.mjs";
 import { pbJson } from "./pb-json.mjs";
 
@@ -830,19 +829,6 @@ test("stop-unit-with-no-run-tells-a-no-human-session-to-go-on", () => {
   assertBlocks(again, /pb question add[\s\S]*guidance/, "a stop in the same chain is told again: nobody would answer it");
 });
 
-test("stop-unit-with-no-run-keeps-the-stall-for-the-unit-at-the-loop-limit", () => {
-  const dir = makeUnitOnly();
-  const session = newSession();
-  stop(dir, { session_id: session, permission_mode: "auto" }, { env: HUMAN_ENV });
-  for (let i = 0; i < 5; i += 1) stop(dir, { session_id: session, permission_mode: "auto", stop_hook_active: true }, { env: HUMAN_ENV });
-
-  const kept = JSON.parse(readFileSync(join(dir, ".pairingbuddy", "run", "stall.json"), "utf8"));
-
-  assert.match(kept.action, /guidance/);
-  assert.equal(kept.session, session);
-  assert.equal(kept.unit, "feat/x 0", "kept under where the unit was, so it clears once the unit moves on");
-});
-
 test("stop-unit-with-no-run-is-silent-where-its-plan-stops-at-a-human-task", () => {
   const dir = makeUnitOnly();
   mkdirSync(join(dir, "docs"), { recursive: true });
@@ -885,18 +871,15 @@ describe("Stop hook with no human: a session's own doubt does not hold the run",
     assert.deepEqual(told.map((stdout) => stdout !== ""), Array.from({ length: 7 }, (_, i) => i < STALL_AFTER - 1));
   });
 
-  test("at the loop limit, the run records the stall once, with the step it stopped on", () => {
+  // A session that keeps ending its turn on its own step is pb's own fault, never a question for the human: the turn
+  // ends and nothing is kept for the views to read as waiting.
+  test("at the loop limit, the turn ends and no stall is kept for the human", () => {
     const { dir, ledgerPath } = makeRun();
     stop(dir, noHuman(), { env: HUMAN_ENV });
     for (let i = 0; i < 5; i += 1) stop(dir, noHuman({ stop_hook_active: true }), { env: HUMAN_ENV });
 
-    const { stalls, seq } = readLedger(ledgerPath);
-
-    assert.equal(stalls.length, 1);
-    assert.equal(stalls[0].seq, seq, "recorded at the write that holds it, so the views know nothing moved since");
-    assert.match(stalls[0].action, /code-config/);
-    assert.equal(stalls[0].session, "doubt-session");
-    assert.ok(Number.isFinite(Date.parse(stalls[0].at)));
+    assert.equal(readLedger(ledgerPath).stalls, undefined);
+    assert.equal(existsSync(join(dir, ".pairingbuddy", "run", "stall.json")), false);
   });
 
   test("with a human, the step is told once and with no rule: the session may be waiting on them", () => {
@@ -961,18 +944,6 @@ describe("Stop hook after a publish, with plan tasks left", () => {
     const first = stop(dir, noHuman(), { env: HUMAN_ENV });
 
     assertBlocks(first, /pb(\.mjs)? plan next docs\/plan\.md[\s\S]*Task 2: Two/);
-  });
-
-  test("at the loop limit, the stall is kept between units, with the step named plainly", () => {
-    const dir = makePublished();
-    stop(dir, noHuman(), { env: HUMAN_ENV });
-    for (let i = 0; i < 5; i += 1) stop(dir, noHuman({ stop_hook_active: true }), { env: HUMAN_ENV });
-
-    const kept = JSON.parse(readFileSync(join(dir, ".pairingbuddy", "run", "stall.json"), "utf8"));
-
-    assert.match(kept.action, /plan next/);
-    assert.equal(kept.session, "publish-session");
-    assert.equal(kept.unit, BETWEEN_UNITS, "kept as between units, so it clears once the next unit opens");
   });
 
   test("a session with a human is told nothing: it may be ending there on purpose", () => {

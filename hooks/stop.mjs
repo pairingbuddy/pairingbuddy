@@ -49,26 +49,6 @@ function decide({ taskDir, action }, sessionId, inChain) {
   return writeNotice(path, { action, told: [...told, action] }) || !inChain;
 }
 
-// The run keeps the stall, so the report can say the session stopped with a step to take and nobody to answer it. A unit
-// open with no run has no ledger, so its stall goes to run/stall.json under where the unit is, and clears once it moves on;
-// with no unit open, after a publish, it is kept as between units, until the next unit opens.
-async function recordStall({ taskDir, action }, sessionId) {
-  const ledgerPath = join(taskDir, "ledger.json");
-  const stall = { action, at: new Date().toISOString(), session: sessionId };
-  if (!existsSync(ledgerPath)) return recordUnitStall(taskDir, stall);
-  const { updateLedger } = await import("../shared-node/ledger.mjs");
-  // seq: the write that holds it, so the views read it as standing until a later write moves the run on.
-  updateLedger(ledgerPath, (ledger) => ({ ...ledger, stalls: [...(ledger.stalls ?? []), { ...stall, seq: ledger.seq + 1 }] }));
-}
-
-async function recordUnitStall(runDir, stall) {
-  const unitPath = join(runDir, "unit.json");
-  const { BETWEEN_UNITS, UNIT_STALL_FILE, unitStallKey } = await import("../shared-node/stall.mjs");
-  // No unit open: the stall is after a publish, before the plan's next unit opens.
-  const unit = existsSync(unitPath) ? unitStallKey(JSON.parse(readFileSync(unitPath, "utf8"))) : BETWEEN_UNITS;
-  writeFileSync(join(runDir, UNIT_STALL_FILE), JSON.stringify({ ...stall, unit }));
-}
-
 // The same test the gate and SessionStart use: the auto policy, or claude -p.
 const noHumanAnswers = (payload) =>
   payload.permission_mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
@@ -80,7 +60,7 @@ const NO_HUMAN_RULE = "No human answers in this session, so a turn that ends her
 // takes its automatic route (shared-node/auto-route.mjs), and the hook blocks the end with pb's next step every time, fresh
 // turn or not. It lets the turn end only when pb shows nothing can go on, or no step is the session's (a stage is running,
 // another session owns the run). The loop guard (shared-node/auto-loop.mjs): the same state told STALL_AFTER times is a
-// loop, which sets the unit aside; told twice that many times, the end goes through and the run records the stall.
+// loop, which sets the unit aside; told twice that many times, the end goes through.
 async function tellUnderAuto(payload, root) {
   const { readAutoRun } = await import("../shared-node/auto-read.mjs");
   const { noteTold } = await import("../shared-node/auto-loop.mjs");
@@ -93,12 +73,6 @@ async function tellUnderAuto(payload, root) {
   if (said === "reread") {
     run = await read();
     said = afterLoop(run, payload.session_id);
-  }
-  // The loop ends at the human's queue: the run keeps the stall, so the views say the session stopped on a step. With no
-  // ledger, the stall is the unit's (or between units), kept in run/.
-  if (said === "stall") {
-    await recordStall({ ...run, taskDir: existsSync(join(run.taskDir, "ledger.json")) ? run.taskDir : join(root, ".pairingbuddy", "run") }, payload.session_id);
-    return;
   }
   if (said !== "block") return;
   process.stdout.write(JSON.stringify({ decision: "block", reason: `Pairing Buddy run at ${root}. ${NO_HUMAN_RULE} ${run.action}` }));

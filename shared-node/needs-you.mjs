@@ -185,7 +185,6 @@ const NO_HUMAN_GUARD = "no-human";
 export const RESOLVED_WHY = {
   reviewedAgain: "the review ran again later",
   answered: "you answered it",
-  wentOn: "the run went on after it",
 };
 
 // The latest round of each review, by stage: a finding of an earlier round of the same review was looked at again.
@@ -221,7 +220,6 @@ export function needsYou(entries = [], { unit = null } = {}) {
     const standing = entry.kind === "deferred" ? deferredStanding(entry, unit) : null;
     if (standing === "answered") resolved.push({ ...entry, why: RESOLVED_WHY.answered });
     else if (standing === "settled") continue;
-    else if (entry.kind === "stall" && entry.standing === false) resolved.push({ ...entry, why: RESOLVED_WHY.wentOn });
     else if (entry.kind === "finding" && entry.round < latest.get(entry.stage)) resolved.push({ ...entry, why: RESOLVED_WHY.reviewedAgain });
     else items.push(entry);
   }

@@ -58,7 +58,6 @@ export function stateFingerprint(root) {
     gitOut(root, ["rev-parse", "HEAD"]),
     gitOut(root, ["status", "--porcelain"]),
     text(join(run, "unit.json")),
-    // stall.json is the hook's own record, like the ledger's stalls: left out.
     ledgerState(join(run, "task", "ledger.json")),
     // The crash as a step changes it: its verb and message, never the time it was kept, which is new on every crash.
     crashState(join(run, "task", "crash.json")),

@@ -111,18 +111,6 @@ describe("tests that passed before their code", () => {
   });
 });
 
-describe("a stall", () => {
-  test("stops being current once the run moved on after it", () => {
-    const { items, resolved } = needsYou([
-      { kind: "stall", key: "s1", label: "stalled at the review", standing: false },
-      { kind: "stall", key: "s2", label: "stalled at the build", standing: true },
-    ]);
-
-    assert.deepEqual(items.map((item) => item.label), ["stalled at the build"]);
-    assert.deepEqual(resolved.map(({ why }) => why), ["the run went on after it"]);
-  });
-});
-
 describe("the same entry twice", () => {
   test("is listed once", () => {
     const held = { kind: "held", key: "held:post it", label: "post it" };

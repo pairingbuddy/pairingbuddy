@@ -67,7 +67,6 @@ import { findRunRoot } from "../shared-node/run-root.mjs";
 import { recoverCountedQuestions } from "../shared-node/question-recovery.mjs";
 import { HUMAN_WAIT_FILE, humanLinesIn } from "../shared-node/human-wait.mjs";
 import { FINISH_VERBS, refusalState, standingRefusal } from "../shared-node/refused-verb.mjs";
-import { UNIT_STALL_FILE, standingStall, standingUnitStall, stallReport } from "../shared-node/stall.mjs";
 import { unitReadyToPublish } from "../shared-node/next-unit.mjs";
 import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
@@ -528,9 +527,6 @@ function runOpen(args) {
   if (kind === "publish") writeRepoLabels(dir);
   // A spike setup another run left is never this run's: pb spike setup reads only the files written after this claim.
   const cleared = clearRunInputs(join(root, ".pairingbuddy"));
-  // The run moved the unit on from where a session stalled with no run: its stall is over, and a run closed with no task
-  // recorded must not bring it back.
-  rmSync(join(root, ".pairingbuddy", "run", UNIT_STALL_FILE), { force: true });
   // The short pb a human's ! line names from here on.
   ensureShim(root);
   const takenIn = kind === "code" ? baseFirstAtOpen(root, gitConfig) : null;
@@ -4685,34 +4681,21 @@ function noRunAnswerAsIs() {
   } catch {
     return { ok: true, run: null, action: NO_RUN_ACTION };
   }
-  const stall = unitStallOf(root);
   const parked = unitStatusRunning(root) ? null : parkingAction(root, null);
   // Under auto a wait on the human with no run open is where nothing can go on, as readRun says it with a run open: the
   // night watch then ends on it, instead of resuming a session that can only stall (the cap's wait, every unit waiting).
   const auto = process.env.PAIRINGBUDDY_GATE_POLICY === "auto";
-  if (parked !== null) return { ok: true, run: null, ...stall, action: parked.action, ...(parked.holds ? { humanHolds: true, ...(auto ? { nothingCanGoOn: true } : {}) } : {}) };
+  if (parked !== null) return { ok: true, run: null, action: parked.action, ...(parked.holds ? { humanHolds: true, ...(auto ? { nothingCanGoOn: true } : {}) } : {}) };
   const conflicts = unitConflictAction(root);
-  if (conflicts !== null) return { ok: true, run: null, ...stall, action: conflicts };
-  if (unitHasFinishedTask(root)) return { ok: true, run: null, ...stall, action: `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` };
+  if (conflicts !== null) return { ok: true, run: null, action: conflicts };
+  if (unitHasFinishedTask(root)) return { ok: true, run: null, action: `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` };
   const dirty = existsSync(unitPathOf(root)) ? [] : remainingFiles(root);
-  if (dirty.length === 0) return { ok: true, run: null, ...stall, action: NO_RUN_ACTION };
+  if (dirty.length === 0) return { ok: true, run: null, action: NO_RUN_ACTION };
   // Under auto nobody answers a question: these are changes pb never moves (H5), so nothing can go on until the human
   // commits or removes them, and the session says so and ends its turn instead of asking.
   if (process.env.PAIRINGBUDDY_GATE_POLICY === "auto") return { ok: true, run: null, dirty, humanHolds: true, nothingCanGoOn: true, action: `Nothing can go on without the human: the tree has uncommitted changes that are not pb's (${dirty.join(", ")}), and pb never moves them, so pb unit open would refuse. Nothing was pushed. Tell the human in plain words to commit or remove these files, then end the turn.` };
   const action = `No run is open (no run here), but the tree is dirty, so pb unit open would refuse: ${dirty.join(", ")}. Show the human these files and ask them to commit or remove them before you ask the human anything else, then go no further.`;
   return { ok: true, run: null, dirty, action };
-}
-
-// The stall the Stop hook kept while no run is open, for the open unit or, with none open, between units: as { stall } while
-// it stands, else nothing.
-function unitStallOf(root) {
-  try {
-    const unitFile = existsSync(unitPathOf(root)) ? JSON.parse(readFileSync(unitPathOf(root), "utf8")) : undefined;
-    const stall = standingUnitStall(JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", UNIT_STALL_FILE), "utf8")), unitFile);
-    return stall ? { stall: stallReport(stall) } : {};
-  } catch {
-    return {};
-  }
 }
 
 // The open unit's questions for the human, as { questions: { open, likelySettled } } while any is open, else nothing.
@@ -4850,9 +4833,8 @@ function status(args) {
   const { root, path } = runLedgerPath();
   const contract = loadStages(PLUGIN_ROOT);
   const ledger = seenRun(readLedger(path), dirname(path));
-  const stalled = standingStall(ledger);
   const putAway = putAwayAtStart(ledger);
-  const state = { ...withStopStanding(runStatus(contract, ledger, artifactsDirOf(root)), root), ...edgeGapsShown(root, ledger), ...(stalled ? { stall: stallReport(stalled) } : {}), ...(putAway === null ? {} : { putAway }), ...unitQuestionsOf(root) };
+  const state = { ...withStopStanding(runStatus(contract, ledger, artifactsDirOf(root)), root), ...edgeGapsShown(root, ledger), ...(putAway === null ? {} : { putAway }), ...unitQuestionsOf(root) };
   const result = withAction ? { ok: true, ...state, ...withAnsweredAction(actionOf(contract, ledger, root), answeredStop) } : { ok: true, ...state };
   if (args.includes("--json") || !process.stdout.isTTY) return result;
   return new PlainText(statusText(state, { owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, action: result.action }));
