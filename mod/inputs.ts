@@ -54,7 +54,7 @@ export type Ledger = {
   plan?: { path?: string; title?: string }
   // The pb verb that crashed (shared-node/crash.mjs); set by the mod, never by pb.
   crashed?: string
-  stop?: { code?: string; reason?: string; seq?: number; fix?: string; why?: string; detail?: string; options?: string[]; items?: string[]; noun?: string; failing?: string[] }
+  stop?: { code?: string; reason?: string; seq?: number; head?: string; fix?: string; why?: string; detail?: string; options?: string[]; items?: string[]; noun?: string; failing?: string[] }
   // Set by the mod, never by pb: every question the stop raised has the human's answer (shared-node/needs-you.mjs).
   stopAnswered?: boolean
   needsHuman?: { gate?: string | null; seq?: number; fix?: string; askedAt?: string; why?: string; detail?: string; options?: string[] }
