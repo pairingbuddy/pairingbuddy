@@ -76,7 +76,28 @@ test("designing-ux skill writes the design-domain output to domain-spec.json bef
 });
 
 test("designing-ux skill writes design-build and design-gallery outputs to config.json and the gallery output", () => {
-  assert.fail("not implemented yet: design-build output is written to config.json and gallery output is written");
+  const skill = readFileSync(new URL("../../skills/designing-ux/SKILL.md", import.meta.url), "utf8");
+  const writesOutput = /\bwrit(?:e|es|ing|ten)\b.{0,200}?(?<![-\w])output\b|(?<![-\w])output\b.{0,200}?\b(?:write|writes|written)\b/i;
+  const stages = {
+    "design-build": {
+      "names the design-build stage": /\bdesign-build\b/,
+      "writes the result's output": writesOutput,
+      "to the exploration's config.json": /\{name\}\/config\.json/,
+      "before the validator, critic and gallery read it": /\bbefore\b(?=[^.]{0,200}\bvalidator\b)(?=[^.]{0,200}\bcritic\b)(?=[^.]{0,200}\bgallery\b)/i,
+    },
+    "design-gallery": {
+      "names the design-gallery stage": /\bdesign-gallery\b/,
+      "writes the result's output": writesOutput,
+      "as the gallery output file": /\bgallery-output\.json\b/,
+    },
+  };
+  const sections = skill.split(/^(?=#{2,3} )/m).map((section) => section.replace(/\s+/g, " "));
+  const fewestUnsaid = (rules) =>
+    sections.map((section) => Object.keys(rules).filter((rule) => !rules[rule].test(section))).sort((a, b) => a.length - b.length)[0];
+
+  const unsaid = Object.entries(stages).flatMap(([stage, rules]) => fewestUnsaid(rules).map((rule) => `${stage}: ${rule}`));
+
+  assert.deepEqual(unsaid, [], "no section says the skill writes these stage outputs; the closest leaves these unsaid");
 });
 
 test("designing-ux skill re-runs domain and visual iteration through the stages at the next attempt", () => {
