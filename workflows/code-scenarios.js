@@ -125,7 +125,7 @@ const RESULT_SCHEMA = {
     },
     "final_checks": {
       "type": "array",
-      "description": "Optional. Acceptance criteria only a live, paid or manual run can show (a smoke run against a real model, a cost cap, a deploy, a human verdict, a file of live-run results), so no test can pass them. They run at the end and are never built as tests",
+      "description": "Optional. Acceptance criteria only a live, paid or manual run can show (a smoke run against a real model, a cost cap, a deploy, a human verdict, a file of live-run results), so no test can pass them. pb runs each it can before the pull request; one that needs a person goes in the pull request's How to test locally. Never built as tests",
       "items": {
         "type": "object",
         "required": [
@@ -143,11 +143,15 @@ const RESULT_SCHEMA = {
           },
           "command": {
             "type": "string",
-            "description": "The command a person runs for it, when the task or the repo names one"
+            "description": "The command pb runs for it, written from the description when the task or the repo names none; with needs_person, the exact steps and commands a person follows to test it locally. A check that needs no person and gives no command is refused"
           },
           "why": {
             "type": "string",
             "description": "Why no test can show it, with its cost or time when known"
+          },
+          "needs_person": {
+            "type": "boolean",
+            "description": "True when it needs a person, a paid service or an external account (a paid API, a real deploy, clicking through a UI, real credentials): pb does not run it, and the pull request lists its steps under How to test locally"
           }
         },
         "additionalProperties": false
@@ -2257,8 +2261,11 @@ function scenarioCaseCount(scenarios) {
 // fixed twice: for the reported case and for its family, so its return must also name the family (familyProblem).
 // Which older or handed failing tests the cases name, and a final check listed as a case, are pb's bookkeeping, never a
 // refusal: pb cuts final checks itself (cutFinalCheckTests), and the full suite judges the rest.
+// pb runs every final check that needs no person itself, so each such check gives the command pb runs.
 function scenariosProblem(result, taskType) {
   if (scenarioCaseCount(result?.scenarios) === 0) return 'the scenarios step returned no test cases, so the tests step would have nothing to write tests from';
+  const bare = (Array.isArray(result?.final_checks) ? result.final_checks : []).filter((check) => check?.needs_person !== true && !(typeof check?.command === 'string' && check.command.trim() !== ''));
+  if (bare.length > 0) return `final check ${bare.map((check) => check?.check_id).join(', ')} gives no command: pb runs every final check that needs no person itself, so write its command from its description, or set needs_person when it needs a person, a paid service or an external account`;
   return taskType === 'bug_fix' ? familyProblem(result) : null;
 }
 

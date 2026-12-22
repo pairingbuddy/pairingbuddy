@@ -176,7 +176,7 @@ export function answerAct({ answer, act } = {}) {
   return /^rework\b/.test(said) ? { does: "rework" } : null;
 }
 
-// The unit with answered question n settled: "keep", "run" (its checks run before the pull request), or "rework" with the
+// The unit with answered question n settled: "keep", "run" (an older pb's answer to run final checks), or "rework" with the
 // title of the task the rework runs as.
 export function settleQuestion(unit, n, how, reworkTitle) {
   const question = listed(unit)[n - 1];
@@ -215,9 +215,5 @@ export function pendingRework(unit) {
 
 // The settle verb an answer that asks pb to act names (rework or run), or null when the session judges it.
 export const settleVerb = (question) => answerAct(question)?.does ?? null;
-
-// The checks the human asked pb to run before the pull request that have not run yet, each with its question's number.
-// ran(n): whether pb already ran the checks of question n (final-check-results.mjs ranQuestion).
-export const pendingChecks = (unit, ran) => listed(unit).flatMap((q, i) => (q.settled === "run" && !ran(i + 1) ? (q.act?.checks ?? []).map((check) => ({ ...check, question: i + 1 })) : []));
 
 export class QuestionRefused extends Error {}

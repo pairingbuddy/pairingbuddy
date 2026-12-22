@@ -16,7 +16,7 @@ import { pb, pushFromSecondClone } from "./cli-repo-fixture.mjs";
 import { GATE, git, readUnitRecord } from "./publish-fixture.mjs";
 import { changeUnit, ledgerFile, planFile, publishRun, runDirOf, statusAction, taskDirOf, withPlan } from "./publishable-unit-fixture.mjs";
 import { withoutPaths } from "./path-words.mjs";
-import { acting, finalChecksDoubt } from "../../shared-node/gates.mjs";
+import { acting, gateQuestion } from "../../shared-node/gates.mjs";
 import { stageArgs } from "../../shared-node/stage-args.mjs";
 
 const PLAN_PATH = ".pairingbuddy/plan.md";
@@ -96,7 +96,6 @@ test("a Rework answer in a publish run whose unit has no name or plan: status ne
 // offers carries its act in data, and settling queues that act whatever verb the session gives.
 const FAMILY = [
   ["reworking a finding", { step: "a reviewer", ambiguity: "Task A left a finding only you decide. Should it be reworked?", ...acting("Rework them in this unit", "Leave them as they are", { does: "rework" }) }, "rework", /Rework 1 in Export/],
-  ["running the live checks", finalChecksDoubt([{ description: "Smoke S7 passes live", command: "true" }]), "run", /final-check run/],
 ];
 for (const [what, doubt, verb, queued] of FAMILY) {
   test(`an answer that picks the option for ${what}: pb never offers only --keep for it, and settling with --keep still queues it`, () => {
@@ -107,27 +106,40 @@ for (const [what, doubt, verb, queued] of FAMILY) {
     assert.match(listed.answered[0].settle, new RegExp(`question settle 1 --${verb}$`), JSON.stringify(listed));
     const settled = json(pb(repo, "question", "settle", "1", "--keep"));
     assert.equal(settled.settled, verb, "the answer decides the verb, never the session");
-    if (verb === "run") json(pb(repo, "run", "open", "--kind", "publish"));
-    const next = verb === "rework" ? JSON.stringify(json(pb(repo, "plan", "next", PLAN_PATH)).next) : statusAction(repo);
+    const next = JSON.stringify(json(pb(repo, "plan", "next", PLAN_PATH)).next);
     assert.match(next, queued, "the act is the unit's next step");
   });
 }
 
-test("the live checks the human asked for run before pr-draft: a pass is recorded for the draft, a failure is a G:publish question, a check with no command a note", () => {
+// pb runs every final check it can and asks the human only for what needs a person ("Can I just spin it up locally and
+// test?"). The family: a check with a command runs before pr-draft with no question and its result reaches the draft; a
+// failed one is a G:publish question; one that needs a person, or one pb could not run, lands in the draft's How to test
+// locally and is a line at G:publish, and nothing asks before the pull request.
+test("final checks before pr-draft: pb runs each with a command and asks nothing; one that needs a person goes to the draft's How to test locally", () => {
+  const finalChecks = [
+    { id: "boots", description: "Docker stack boots", command: "true" },
+    { id: "cap", description: "Cost cap holds", command: "exit 3" },
+    { id: "live", description: "S1 passes against the paid model", command: "node smoke.mjs S1", why: "about $2", person: true },
+    { id: "gone", description: "The CLI prints its help", command: "pb-no-such-tool --help" },
+  ];
   const { repo } = idlePublishRun();
-  const checks = [{ description: "Smoke passes", command: "true" }, { description: "Cost cap holds", command: "exit 3" }, { description: "A person reads the page" }];
-  changeUnit(repo, { questions: [{ gate: "G:scenarios", task: "Task A", ...finalChecksDoubt(checks), answer: "Run them before the PR", answeredAt: ANSWERED.answeredAt, settled: "run" }] });
-  assert.match(statusAction(repo), /final-check run/);
+  changeUnit(repo, { tasks: readUnitRecord(repo).tasks.map((record) => ({ ...record, finalChecks })) });
+  assert.match(statusAction(repo), /final-check run/, "pb runs them with no question");
+  assert.deepEqual(readUnitRecord(repo).questions ?? [], [], "nothing asks before the checks run");
+
   const ran = json(pb(repo, "final-check", "run"));
-  assert.deepEqual(ran.ran.map(({ result }) => result), ["pass", "fail", "not run"]);
+
+  assert.deepEqual(ran.ran.map(({ result }) => result), ["pass", "fail", "not run", "not run"]);
   const unit = readUnitRecord(repo);
-  const ledger = readLedger(ledgerFile(repo));
-  assert.deepEqual(ledger.finalChecks.map(({ description, result }) => [description, result]), checks.map(({ description }, i) => [description, ran.ran[i].result]), "the results are the run's, in the one store");
-  assert.match(unit.questions.at(-1).ambiguity, /Cost cap holds/);
-  assert.equal(unit.questions.at(-1).gate, "G:publish");
-  assert.match(unit.questions.find(({ kind }) => kind === "note").note, /A person reads the page/);
+  assert.deepEqual(unit.questions.map(({ gate, ambiguity }) => [gate, /Cost cap holds/.test(ambiguity)]), [["G:publish", true]], "only the failed check asks, at G:publish");
+  assert.equal(unit.questions.some(({ kind }) => kind === "note"), false, "a check for a person holds nothing");
   assert.doesNotMatch(statusAction(repo), /final-check run/, "the checks ran once");
-  assert.match(stageArgs({ ...ledger, stage: { name: "pr-draft", status: "active", attempt: 1 } }, repo.dir, repo.dir).task.description, /Smoke passes: pass/, "the draft is told what ran");
+  const ledger = readLedger(ledgerFile(repo));
+  const draft = stageArgs({ ...ledger, stage: { name: "pr-draft", status: "active", attempt: 1 } }, repo.dir, repo.dir).task.description;
+  assert.match(draft, /Docker stack boots: pass/, "the draft is told what ran");
+  assert.match(draft, /How to test locally[^\n]*\n- S1 passes against the paid model: `node smoke\.mjs S1` \(needs a person: about \$2\)\n- The CLI prints its help: `pb-no-such-tool --help`/);
+  const { question } = gateQuestion(GATE, { reason: "the publish policy asks", facts: { title: "feat: export", finalChecks: ledger.finalChecks } });
+  assert.match(question, /S1 passes against the paid model/, "G:publish notes the check a person runs");
 });
 
 test("a fourth Rework answer still adds its task: each one is the human's own request", () => {

@@ -187,7 +187,7 @@ export function addAnsweredInUnit(root, question) {
 }
 
 // The session settled the human's answer to question n at a task boundary. An answer that asks pb to act (answerAct) is
-// carried out whatever verb is given: "run" queues its checks, which pb runs before pr-draft (pb final-check run);
+// carried out whatever verb is given: "run" (an older pb's) only records it, since pb runs every final check it can;
 // "rework" adds a task that changes the work already done: in the plan before the unit's next task, or with no plan as the
 // unit's own next step (pendingRework). Any other answer is kept, unless the session settles it as rework: it only
 // guides the steps. The human's answer has no cap: each rework task is their own answer asking for it. pb's own rework

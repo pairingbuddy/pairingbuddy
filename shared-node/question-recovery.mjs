@@ -6,8 +6,7 @@ import { join } from "node:path";
 
 import { proposalChanges, recordConfigChange } from "./config-known.mjs";
 import { PROPOSABLE } from "./config-propose.mjs";
-import { carriedReviewDoubt, finalChecksDoubt, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed } from "./gates.mjs";
-import { standingFinalChecks } from "./gate-facts.mjs";
+import { carriedReviewDoubt, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed } from "./gates.mjs";
 import { withNotes } from "./human-queue.mjs";
 import { configFileOf } from "./plan-store.mjs";
 import { addQuestions, holdsDoubt } from "./questions.mjs";
@@ -46,7 +45,6 @@ function unitRuns(root, unit) {
 
 // Every question pb raised for the unit whose text it can still read, as { gate, task, doubt }:
 // - the doubts a gate deferred (its record keeps them);
-// - the final checks G:scenarios left on the unit when auto passed it (the run's scenarios keep them);
 // - the problems a ticked task's review left unfixed, carried into the unit (the kept run's review keeps them).
 function rebuildable(root, unit, contract) {
   const carried = new Set(Array.isArray(unit.reviewsCarried) ? unit.reviewsCarried : []);
@@ -57,11 +55,6 @@ function rebuildable(root, unit, contract) {
       for (const doubt of Array.isArray(record?.deferred) ? record.deferred : []) {
         if (typeof doubt?.ambiguity === "string") found.push({ gate, task: doubt.task ?? ledger.task, doubt });
       }
-    }
-    const scenarios = gates["G:scenarios"];
-    if (scenarios?.source === "auto" && !Array.isArray(scenarios.deferred)) {
-      const checks = standingFinalChecks(join(dir, "artifacts"), ledger);
-      if (checks !== undefined) found.push({ gate: "G:scenarios", task: ledger.task, doubt: finalChecksDoubt(checks) });
     }
     if (runId !== null && carried.has(runId) && !isHumanApproved(ledger, "G:task-end") && !reviewQueuedAtTaskEnd(ledger)) {
       const left = triageUnfixed(join(dir, "artifacts"), ledger, contract).queued;

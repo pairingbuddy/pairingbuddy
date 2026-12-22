@@ -368,9 +368,10 @@ describe("a unit left with questions kept only as a count gets them back", () =>
     return repo;
   };
 
-  test("rebuilds a gate's deferred doubt, a carried review and the final checks, and keeps no count", () => {
+  // Final checks are no question: pb runs them before the draft, or lists them for a person.
+  test("rebuilds a gate's deferred doubt and a carried review, never the final checks, and keeps no count", () => {
     const repo = currentRunPassedScenarios();
-    withCount(repo, 3, { reviewsCarried: ["run-a"] });
+    withCount(repo, 2, { reviewsCarried: ["run-a"] });
     keptRun(repo, "run-a", { taskEnd: { source: "auto", deferred: [DEFERRED] } });
 
     const status = pbJson(runPb(repo, ["status", "--json"]).stdout);
@@ -378,12 +379,12 @@ describe("a unit left with questions kept only as a count gets them back", () =>
     const unit = unitOf(repo);
     assert.equal(Object.hasOwn(unit, "questionsMore"), false, "no bare count is left");
     const texts = unit.questions.map(({ ambiguity }) => ambiguity);
-    assert.equal(texts.length, 3, JSON.stringify(texts));
+    assert.equal(texts.length, 2, JSON.stringify(texts));
     assert.ok(texts.includes(DEFERRED.ambiguity), "the deferred doubt, from the kept run's gate record");
     assert.ok(texts.some((text) => /ticked done/.test(text) && /order_total ignores quantity/.test(text)), "the carried review, from the kept run's review");
-    assert.ok(texts.some((text) => /Run the live smoke against a real session/.test(text)), "the final checks, from the run's scenarios");
-    assert.deepEqual(status.questionsRecovered, { rebuilt: 3, lost: 0 });
-    assert.equal(status.questions?.open, 3, "every question counted is one the unit lists");
+    assert.ok(!texts.some((text) => /Run the live smoke against a real session/.test(text)), "the final checks are no question");
+    assert.deepEqual(status.questionsRecovered, { rebuilt: 2, lost: 0 });
+    assert.equal(status.questions?.open, 2, "every question counted is one the unit lists");
   });
 
   test("a question whose text is nowhere comes back as one that says so, which the human can see and answer", () => {

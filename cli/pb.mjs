@@ -21,7 +21,7 @@ import { judgedShrink, shrankDoubt, shrinkText, suiteReach } from "../shared-nod
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, proofDoubtText, proveByMutation, sendBackText } from "../shared-node/mutation-proof.mjs";
 import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
-import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
+import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
 import { writeDecision } from "../shared-node/task-decision.mjs";
@@ -45,9 +45,9 @@ import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/un
 import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
 import { openedFromReview, reworkCapRefusal, reworkRefused } from "../shared-node/rework-cap.mjs";
-import { notesOf, proposalsOf, withNotes } from "../shared-node/human-queue.mjs";
+import { notesOf, proposalsOf } from "../shared-node/human-queue.mjs";
 import { ANSWERED, linkedToStop, questionCounts, stopLink, stopStanding } from "../shared-node/needs-you.mjs";
-import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, pendingChecks, settleVerb, handledQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
+import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, settleVerb, handledQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
 import { isKnownConfig, recordConfigChange } from "../shared-node/config-known.mjs";
 import { SPIKE_SETUP_FILE, abandonRun, planQuestionsPathOf, readQueue, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, queueAtGate, queuePathOf, takePlanQuestions, endRun, keepRun, KEPT_RUNS, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
@@ -82,13 +82,13 @@ import { plainName, stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection, returnFileKey } from "../shared-node/stage-graph.mjs";
 import { LENS_MAP, lensRoundAt, buildReport, deferredOfBuild, rolledBackCount, closeStage, finishProblems, handoffProblem, unkeepableFixProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, scenariosKey, standingScope, suiteRedProblem, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
 import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-node/cycle-rules.mjs";
-import { droppedCaseRowIds, familyRows, fixesToSetAside, scenariosVersions } from "../shared-node/standing-scenarios.mjs";
+import { droppedCaseRowIds, familyRows, finalCheckRows, fixesToSetAside, scenariosVersions } from "../shared-node/standing-scenarios.mjs";
 import { failingBlock, failingIdsInTask, failingTestIds, outsideFailures, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
 import { ConfigHashChanged, TestRunRefused, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
-import { ranQuestion, withFinalChecks } from "../shared-node/final-check-results.mjs";
+import { pendingFinalChecks, unitFinalChecks, withFinalChecks } from "../shared-node/final-check-results.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
 import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
@@ -919,7 +919,7 @@ function gateEval(args) {
     return { ok: true, result: "auto-pass", gate, source: "auto", deferred: deferred.length, ...acceptedCount(queuedAside), ...(queuedAside.notes.length > 0 ? { noted: queuedAside.notes.length } : {}) };
   }
   if (reason === null && queuedAside.accepted.length > 0) queueAtGate(root, { gate, task: readLedger(path).task, doubts: [], ...queuedAside });
-  if (reason === null) return { ok: true, result: "auto-pass", gate, source: "auto", ...(stated === null ? {} : { stated: stated.type, statedBy: stated.by }), ...acceptedCount(queuedAside), ...deferFinalChecks(root, gate, path, contract) };
+  if (reason === null) return { ok: true, result: "auto-pass", gate, source: "auto", ...(stated === null ? {} : { stated: stated.type, statedBy: stated.by }), ...acceptedCount(queuedAside) };
   writeWhole(fullAt, full);
   const asked = { ok: true, result: "needs-human", gate, reason, question, humanCommand: approveCommand(root, gate) };
   return gate === PUBLISH_GATE ? { ...asked, shown } : asked;
@@ -927,17 +927,6 @@ function gateEval(args) {
 
 // How many unfixed findings the triage accepted with a note, for gate eval's answer; {} for none.
 const acceptedCount = ({ accepted }) => (accepted.length === 0 ? {} : { accepted: accepted.length });
-
-// Under auto with a unit open, G:scenarios passing leaves its final checks on the unit's questions: they need a live, paid or
-// manual run, which auto mode never starts and never waits for. Gives { finalChecks: n } when it left the question, else {}.
-function deferFinalChecks(root, gate, path, contract) {
-  if (gate !== "G:scenarios" || !unitIsOpen(root)) return {};
-  const ledger = readLedger(path);
-  const { finalChecks } = gateFacts(gate, root, ledger, contract);
-  if (!Array.isArray(finalChecks) || finalChecks.length === 0) return {};
-  deferQuestionsInUnit(root, { gate, task: ledger.task, doubts: [finalChecksDoubt(finalChecks)] });
-  return { finalChecks: finalChecks.length };
-}
 
 // The open unit when it is a fix unit only rebased onto its moved base, with no task commits; else null.
 function rebaseOnlyUnit(root) {
@@ -1512,8 +1501,8 @@ function humanAnswer(args) {
 }
 
 // The session settles the human's answer to question n between tasks, as pb plan next asks: --rework adds a rework task
-// to the plan, --run queues the checks the answer asked for, --keep only records it. An answer that asks pb to act is
-// carried out whatever the flag (answerAct).
+// to the plan, --keep only records it, as does --run (an older pb's answer asking to run final checks: pb now runs each it
+// can before the draft). An answer that asks pb to act is carried out whatever the flag (answerAct).
 function questionSettle(args) {
   const [number, flag] = args;
   if (!/^\d+$/.test(number ?? "") || !["--rework", "--run", "--keep"].includes(flag) || args.length !== 2) throw usageError("question settle");
@@ -1523,10 +1512,8 @@ function questionSettle(args) {
   const n = Number(number);
   try {
     const settled = settleQuestionInUnit(root, n, flag.slice(2));
-    // With no plan, no pb plan next ends the publish run the rework outgrew, so the settle does; checks to run go before
-    // a fresh draft, so their results reach it.
-    const outgrown = settled.settled === "run" || namedStepTask(root) !== null;
-    return { ok: true, n, ...settled, ...(outgrown && openRunOf(root)?.kind === "publish" ? { endedPublishRun: endIdlePublishRun(root) } : {}) };
+    // With no plan, no pb plan next ends the publish run the rework outgrew, so the settle does.
+    return { ok: true, n, ...settled, ...(namedStepTask(root) !== null && openRunOf(root)?.kind === "publish" ? { endedPublishRun: endIdlePublishRun(root) } : {}) };
   } catch (e) {
     if (e instanceof QuestionRefused) throw new Refusal(`${e.message}. Nothing was touched`);
     throw e;
@@ -1808,27 +1795,26 @@ function finalCheck(args) {
 // How long pb waits on one final check it runs: a live smoke run takes minutes.
 const FINAL_CHECK_LIMIT_MS = 30 * 60 * 1000;
 
-// pb final-check run: the checks the human asked pb to run before the pull request (an answer settled as run), each run
-// once in the repo and recorded on the publish run's ledger for the draft. A failed one is a G:publish question;
-// one pb cannot run (no command, or its command not found) is an open note there. Neither stops anything.
+// pb final-check run: the final checks the unit's tasks named, before the draft, with no question. Each with a command runs
+// once in the repo; one that needs a person, or whose command pb could not run, is not run and goes to the draft's How to
+// test locally and a line at G:publish, holding nothing. All are recorded on the publish run's ledger; a failed one is a
+// G:publish question.
 function finalChecksRun() {
   const root = toplevel();
   const unit = readOpenUnit(root);
   if (unit === null) throw new Refusal("no unit is open, so there is no final check to run");
   const { path } = runLedgerPath("no run here, so there is no final check to record");
-  const ran = pendingChecks(unit, (n) => ranQuestion(readLedger(path), n)).map(({ question, description, command }, i) => {
-    const run = command ? spawnSync("sh", ["-c", command], { cwd: root, encoding: "utf8", timeout: FINAL_CHECK_LIMIT_MS }) : null;
-    const said = run === null ? "pb has no command for it" : run.error?.code === "ETIMEDOUT" ? `it did not finish in ${FINAL_CHECK_LIMIT_MS / 60000} minutes` : `${`${run.stdout ?? ""}${run.stderr ?? ""}`.trim().split("\n").slice(-3).join(" ")} (exit ${run.status})`;
+  const ran = pendingFinalChecks(unitFinalChecks(unit), readLedger(path)).map((check) => {
+    const run = check.person === true || !check.command ? null : spawnSync("sh", ["-c", check.command], { cwd: root, encoding: "utf8", timeout: FINAL_CHECK_LIMIT_MS });
+    const said = run === null ? `needs a person${check.why ? `: ${check.why}` : ""}` : run.error?.code === "ETIMEDOUT" ? `it did not finish in ${FINAL_CHECK_LIMIT_MS / 60000} minutes` : `${`${run.stdout ?? ""}${run.stderr ?? ""}`.trim().split("\n").slice(-3).join(" ")} (exit ${run.status})`;
     const result = run === null || run.status === 127 || (run.error && run.error.code !== "ETIMEDOUT") ? "not run" : run.status === 0 ? "pass" : "fail";
-    return { id: `q${question}.${i + 1}`, question, description, ...(command ? { command } : {}), result, note: said.slice(0, 200), at: new Date().toISOString() };
+    return { ...check, result, note: said.slice(0, 200), at: new Date().toISOString() };
   });
-  const task = (q) => unit.questions[q - 1].task;
-  const failed = ran.filter(({ result }) => result === "fail").map(({ question, description, note }) => ({ step: "final checks", task: task(question), ambiguity: `The final check you asked pb to run failed: ${description}: ${note}. Rework, or publish as it is?`, ...acting("Rework it in this unit", "Publish as it is", { does: "rework" }) }));
-  const notes = ran.filter(({ result }) => result === "not run").map(({ question, description, note }) => ({ gate: PUBLISH_GATE, task: task(question), note: `${description}: pb could not run it (${note})`.slice(0, 200) }));
+  const failed = ran.filter(({ result }) => result === "fail").map(({ task, description, note }) => ({ step: "final checks", task, ambiguity: `A final check pb ran failed: ${description}: ${note}. Rework, or publish as it is?`, ...acting("Rework it in this unit", "Publish as it is", { does: "rework" }) }));
   updateLedger(path, (ledger) => withFinalChecks(ledger, ran));
-  let next = withNotes(unit, notes);
+  let next = unit;
   for (const doubt of failed) next = addQuestions(next, { gate: PUBLISH_GATE, task: doubt.task, doubts: [doubt] }, { joinRepeats: false });
-  writeJsonAtomic(unitPathOf(root), next);
+  if (failed.length > 0) writeJsonAtomic(unitPathOf(root), next);
   return { ok: true, ran: ran.map(({ description, result, note }) => ({ description, result, note })) };
 }
 
@@ -5133,15 +5119,16 @@ function readUnitForRecord(root, ledger) {
   const headSha = headOf(root);
   if (headSha === null) throw new Refusal("there is no commit yet, so the task cannot end. Nothing was touched");
   const lessons = taskLessons(root);
-  return { path, unit, record: newTaskRecord({ ledger, headSha, lessons, family: taskFamily(root, ledger), fromReview: unit.openedFromReview === true }), commits: ledger.commits, humanCommits: ledger.humanCommits ?? [] };
+  return { path, unit, record: newTaskRecord({ ledger, headSha, lessons, ...taskScenarios(root, ledger), fromReview: unit.openedFromReview === true }), commits: ledger.commits, humanCommits: ledger.humanCommits ?? [] };
 }
 
-// A bug fix's family as its standing scenarios return names it, so the pull request can say where else the bug was tested,
-// or null when the return names none.
-function taskFamily(root, ledger) {
+// From the task's standing scenarios: a bug fix's family, so the pull request can say where else the bug was tested (null
+// when the return names none), and the final checks the publish run runs or lists for a person.
+function taskScenarios(root, ledger) {
   const dir = artifactsDirOf(root);
   const key = scenariosKey(dir, ledger);
-  return (key === null ? undefined : familyRows(readReturn(dir, key))) ?? null;
+  const standing = key === null ? undefined : readReturn(dir, key);
+  return { family: familyRows(standing) ?? null, finalChecks: finalCheckRows(standing?.final_checks) ?? [] };
 }
 
 // A retry after a crash finds its own record last, and appends nothing more.

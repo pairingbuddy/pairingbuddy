@@ -96,6 +96,11 @@
               "none": { "type": "string" }
             }
           },
+          "finalChecks": {
+            "description": "The final checks the task's standing scenarios named, which pb final-check run runs in the publish run before the draft (or lists under How to test locally when person is true). May be absent (none).",
+            "type": "array",
+            "items": { "type": "object", "required": ["description"], "properties": { "id": { "type": "string" }, "description": { "type": "string" }, "command": { "type": "string" }, "why": { "type": "string" }, "person": { "const": true } } }
+          },
           "fromReview": { "description": "The task was born of a review: opened from the findings the unit's task before it left, with no word from the human since (shared-node/rework-cap.mjs). May be absent (an older record).", "type": "boolean" },
           "endedAt": { "description": "When pb task end recorded the task (ISO time). May be absent (an older record).", "type": "string" }
         }

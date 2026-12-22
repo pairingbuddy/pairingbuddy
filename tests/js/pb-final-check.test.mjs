@@ -74,6 +74,20 @@ describe("pb final-check", IN_PARALLEL, () => {
   });
 });
 
+// pb runs every final check it can and asks only for what needs a person: the scenarios agent gives each check's command or
+// says it needs a person, the drafter writes How to test locally, and no question asks whether to run them.
+test("final checks: the agent gives a command or needs_person, the PR body has How to test locally, and nothing asks to run them", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (...parts) => readFileSync(join(ROOT, ...parts), "utf8");
+
+  const agent = read("agents", "enumerate-scenarios-and-test-cases.md");
+  assert.match(agent, /write one from the check's description/);
+  assert.match(agent, /sets `needs_person` to true/);
+  assert.match(read("skills", "creating-pull-requests", "SKILL.md"), /\*\*How to test locally\*\*/);
+  assert.match(read("agents", "draft-pull-request.md"), /How to test locally/);
+  for (const file of ["shared-node/gates.mjs", "cli/pb.mjs", "shared-node/question-recovery.mjs"]) assert.doesNotMatch(read(file), /Run them before the pull request\?/, file);
+});
+
 test("skill-coding-records-final-checks: the coding skill tells the session to record each final check it runs, and that a failed one is no question for the inbox", async () => {
   const { readFileSync } = await import("node:fs");
   const skill = readFileSync(join(ROOT, "skills", "coding", "SKILL.md"), "utf8");
