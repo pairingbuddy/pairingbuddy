@@ -57,7 +57,7 @@ import { addedSkipMarkers, onlyResolvesConflicts, taskOwnStart } from "../shared
 import { configDiff } from "../shared-node/config-seen.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
 import { StackRefused, dependencyChainOf, stackFor } from "../shared-node/stack.mjs";
-import { isHumanTitle, letterChainNotices, parsePlan, planStep, stepPastHumans, unitStates } from "../shared-node/plan.mjs";
+import { handDoneTitles, humanRecorded, isHumanTitle, letterChainNotices, parsePlan, planStep, stepPastHumans, taskDone, unitStates } from "../shared-node/plan.mjs";
 import { readsPieces } from "../shared-node/lens-merge.mjs";
 import { unitSummary as unitSummaryForLenses } from "../shared-node/unit-summary.mjs";
 import { clearRunInputs, publishTask, retaskProblem, retaskedLedger, runEndProblem, runTask, stampedTask, taskText, withoutStaleQuestions } from "../shared-node/run-task.mjs";
@@ -67,7 +67,7 @@ import { findRunRoot } from "../shared-node/run-root.mjs";
 import { recoverCountedQuestions } from "../shared-node/question-recovery.mjs";
 import { HUMAN_WAIT_FILE, humanLinesIn } from "../shared-node/human-wait.mjs";
 import { FINISH_VERBS, refusalState, standingRefusal } from "../shared-node/refused-verb.mjs";
-import { unitReadyToPublish } from "../shared-node/next-unit.mjs";
+import { readUnitPlanTasks, unitReadyToPublish } from "../shared-node/next-unit.mjs";
 import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
@@ -1485,7 +1485,7 @@ function acceptLegacy(unit, plan) {
   const found = units.find((u) => u.unit === unit);
   if (!found) throw new Refusal(`no unit named "${unit}", so nothing was written`);
   if (found.pr) throw new Refusal(`unit "${unit}" is already published (it has a PR: line), so nothing was written`);
-  if (found.tasks.some((t) => !t.checked)) throw new Refusal(`unit "${unit}" is not fully checked: legacy is only for a fully checked unit, so nothing was written`);
+  if (!found.tasks.every(taskDone)) throw new Refusal(`unit "${unit}" is not fully checked: legacy is only for a fully checked unit, so nothing was written`);
   if (found.legacy) return { ok: true, unit, plan, legacy: "already accepted" };
   const lines = text.split("\n");
   lines.splice(found.headingLine + 1, 0, "Legacy: accepted");
@@ -1804,7 +1804,7 @@ function humanTask(args) {
     return { ...said, skipped: "recorded", reason, next: "Tell the session to go on: pb plan next passes over this task. To take it back, delete the line under its box" };
   }
   // A [HUMAN] task is the human's by its title: their command ticks its box, with no record line under it.
-  if (task.handDone || (task.human && task.checked)) return { ...said, done: "already recorded" };
+  if (humanRecorded(task)) return { ...said, done: "already recorded" };
   replaceFile(realPlan, (task.human ? withTicked : withHandDone)(text, { path: plan, title: task.title }));
   return { ...said, done: "recorded", next: "Tell the session to go on: pb plan next counts this task as done" };
 }
@@ -4992,7 +4992,7 @@ function freshenMendTasks(root) {
   if (planText !== null) {
     const before = planText;
     for (const task of parsePlan(planText).units.find((u) => u.unit === unit.unit)?.tasks ?? []) {
-      const fresh = task.checked || task.skipped ? null : freshOf(task.title);
+      const fresh = taskDone(task) ? null : freshOf(task.title);
       if (fresh !== null) planText = replaceTask(planText, task.title, fresh.text);
     }
     if (planText !== before) writeFileSync(planPath, planText);
@@ -5268,7 +5268,7 @@ function unitHasTasksLeft(root, { path, title }) {
   if (path === "") return false;
   const { units } = parsePlan(readFileSync(planFileOf(root, path), "utf8"));
   const unit = units.find(({ tasks }) => tasks.some((task) => task.title === title));
-  return unit !== undefined && unit.tasks.some((task) => !task.checked);
+  return unit !== undefined && !unit.tasks.every(taskDone);
 }
 
 // Appends the unit's task record, then removes run/task. The refusals all come first, including reading the unit and HEAD, so a refused call changes nothing.
@@ -5348,13 +5348,11 @@ const ownRange = (baseSha, fixBase) => [`${baseSha}..HEAD`, ...(typeof fixBase =
 function unitPlan(root, unit) {
   if (typeof unit.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string" || unit.unit === "") return { planBoxes: null, planUnticked: null, planProblem: null };
   try {
-    const text = readFileSync(planFileOf(root, unit.plan), "utf8");
-    const tasks = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks ?? [];
-    const planHandDone = tasks.filter((task) => task.handDone).map((task) => task.title);
+    const tasks = readUnitPlanTasks(root, unit);
     // A task the human skipped is no part of the unit: it needs no record and no tick.
-    const skipped = new Set(tasks.filter((task) => task.skipped).map((task) => task.title));
-    const boxes = boxesUnder(text, unit.unit)?.filter(({ label }) => !skipped.has(label));
-    return { planBoxes: boxes?.map(({ label }) => label) ?? null, planUnticked: boxes ? humanTasksLeft(boxes) : null, planHandDone, planProblem: null };
+    const skipped = new Set(tasks.filter((task) => task.skipped === true).map(({ title }) => title));
+    const boxes = boxesUnder(readFileSync(planFileOf(root, unit.plan), "utf8"), unit.unit)?.filter(({ label }) => !skipped.has(label));
+    return { planBoxes: boxes?.map(({ label }) => label) ?? null, planUnticked: boxes ? humanTasksLeft(boxes) : null, planHandDone: handDoneTitles(tasks), planProblem: null };
   } catch (e) {
     return { planBoxes: null, planUnticked: null, planProblem: `the plan ${unit.plan} cannot be read: ${e.code ?? e.message}` };
   }
@@ -6153,7 +6151,7 @@ function planBaseState(root, planPath) {
   const tip = tryGit(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/${base.branch}`]) || null;
   const trunkRef = `refs/remotes/${remote}/${trunk}`;
   const count = (range) => Number(tryGit(root, ["rev-list", "--count", range]) ?? 0);
-  const codeLeft = units.flatMap((u) => u.tasks).filter((t) => !t.human && !t.checked && !t.skipped).length;
+  const codeLeft = units.flatMap((u) => u.tasks).filter((t) => !t.human && !taskDone(t)).length;
   const facts = { codeLeft, onRemote: tip !== null, behind: tip !== null && count(`${tip}..${trunkRef}`) > 0, ahead:tip !== null && count(`${trunkRef}..${tip}`) > 0, landed: base.pr !== null };
   return { branch: base.branch, trunk, remote, trunkRef, tip, step: baseStep(facts) };
 }

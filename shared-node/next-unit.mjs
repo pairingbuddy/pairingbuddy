@@ -63,12 +63,17 @@ function planStepFor(root, plan, openUnit) {
   return stepped.next ? stepped : { ...stepped, next: stepPastHuman(units, context, stepped.stop) ?? stepped.next };
 }
 
-// The open unit's tasks in its plan, as { title, checked }; [] with no plan inside the repo, or one that does not read.
+// The open unit's tasks in its plan, as parsePlan gives them (plan.mjs taskDone and handDoneTitles read them): the one
+// reader of the unit's plan tasks. Throws when the plan cannot be read; [] with no plan inside the repo.
+export function readUnitPlanTasks(root, unitFile) {
+  if (!inRepo(unitFile?.plan) || typeof unitFile.unit !== "string" || unitFile.unit === "") return [];
+  return parsePlan(readFileSync(planFileOf(root, unitFile.plan), "utf8")).units.find(({ unit }) => unit === unitFile.unit)?.tasks ?? [];
+}
+
+// The same, [] when the plan does not read.
 export function unitPlanTasks(root, unitFile) {
-  if (!inRepo(unitFile?.plan)) return [];
   try {
-    const { units } = parsePlan(readFileSync(planFileOf(root, unitFile.plan), "utf8"));
-    return (units.find(({ unit }) => unit === unitFile.unit)?.tasks ?? []).map(({ title, checked }) => ({ title, checked }));
+    return readUnitPlanTasks(root, unitFile);
   } catch {
     return [];
   }

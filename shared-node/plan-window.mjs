@@ -1,4 +1,5 @@
 // The window the pane's PLAN block shows of a plan's tree: pure, no I/O, no node: imports.
+import { taskDone } from "./plan.mjs";
 import { plural } from "./glance.mjs";
 
 // The PLAN block's most rows, whatever the plan's size: the focus's unit with all its facts and several rows of context
@@ -21,7 +22,7 @@ export const WAITING_ON_PERSON = "waiting on a person";
 export const NEEDS_PERSON = "needs a person";
 
 // The plan's first unticked task: the one the plan has reached, which a run halts at when it is a [HUMAN] task; null once every box is ticked.
-export const firstUnticked = (units) => units.flatMap(({ tasks }) => tasks).find((task) => !task.checked && !task.skipped) ?? null;
+export const firstUnticked = (units) => units.flatMap(({ tasks }) => tasks).find((task) => !taskDone(task)) ?? null;
 
 // A [HUMAN] task's words: waiting on a person for the one the plan is stopped on (reached: firstUnticked), needs a person for
 // every other unticked one, so each reads as a person's work however far off; none for a ticked or agent task.
@@ -42,7 +43,7 @@ export function unitWords(state, isOpen, publishing) {
 }
 
 // Whether a unit holds the task the live run builds: such a unit reads as the open unit does, record or not.
-export const holdsBuilding = (unit, building) => Boolean(building) && unit.tasks.some((task) => !task.checked && task.title === building);
+export const holdsBuilding = (unit, building) => Boolean(building) && unit.tasks.some((task) => !taskDone(task) && task.title === building);
 
 // The open unit's most commit rows: a unit of many commits shows its latest, the earlier ones counted on one row.
 export const OPEN_COMMIT_ROWS = 4;
@@ -65,7 +66,7 @@ function entriesOf(rows, shown, focus, tight = false) {
     gap.last = row;
     if (rows[row].task) {
       gap.tasks += 1;
-      if (rows[row].task.checked) gap.done += 1;
+      if (taskDone(rows[row].task)) gap.done += 1;
     }
   };
   let above = null;
@@ -169,9 +170,9 @@ export function planFocus(units, building, publishing) {
     }
     return null;
   };
-  const built = building === undefined ? null : at((task) => !task.checked && task.title === building);
+  const built = building === undefined ? null : at((task) => !taskDone(task) && task.title === building);
   const last = units.findLastIndex(({ tasks }) => tasks.length > 0);
-  return built ?? at((task) => !task.checked) ?? (last === -1 ? null : { unit: last, task: units[last].tasks.length - 1 });
+  return built ?? at((task) => !taskDone(task)) ?? (last === -1 ? null : { unit: last, task: units[last].tasks.length - 1 });
 }
 
 // The open unit's commit rows in a PLAN block short of its target (a short pane): the earlier ones counted, and the latest.

@@ -1,5 +1,7 @@
 // Gates: which gate is due, why it must ask, and what counts as passing it. The policy itself is
 // recorded by the gate hook and read here from the ledger, so no caller can supply it. Node built-ins only.
+import { handDoneTitles } from "./plan.mjs";
+import { unitPlanTasks } from "./next-unit.mjs";
 import { configFileOf, planFileOf } from "./plan-store.mjs";
 import { notPostedLine, postableComment, toPostLine } from "./pr-comment.mjs";
 import { createHash } from "node:crypto";
@@ -1118,20 +1120,11 @@ const diskBodyHash = (root) => existsSync(prBodyPath(root)) ? sha256(readFileSyn
 // that misses is pb's own limit: G:publish shows its misses (publishShown), and they never hold a finished unit.
 // The unit's plan tasks the human recorded with pb human task done: pb never reviewed them. Empty with no plan to read.
 export function handDoneTasks(root) {
-  let unit;
   try {
-    unit = readUnit(root);
+    return handDoneTitles(unitPlanTasks(root, readUnit(root)));
   } catch {
     return [];
   }
-  if (typeof unit?.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string") return [];
-  let text;
-  try {
-    text = readFileSync(planFileOf(root, unit.plan), "utf8");
-  } catch {
-    return [];
-  }
-  return parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks.filter((task) => task.handDone).map((task) => task.title) ?? [];
 }
 
 const handDoneReason = (root) => {

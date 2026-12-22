@@ -13,6 +13,7 @@ import { recordConfigChange } from "../../shared-node/config-known.mjs";
 import { changedConfigs, fileHash } from "../../shared-node/gates.mjs";
 import { fullRunStanding, suiteAtHead } from "../../shared-node/full-suite.mjs";
 import { readLedger } from "../../shared-node/ledger.mjs";
+import { taskDone } from "../../shared-node/plan.mjs";
 import { ROOT, runGate } from "./gate-harness.mjs";
 import { CONFIG, makeLedger, stageCall, withPlugin, withRepo } from "./workflow-fixture.mjs";
 
@@ -128,6 +129,15 @@ test("which stage may start: nextStart works it out, and both the gate and statu
   assert.match(textOf("shared-node/gate-rules.mjs"), /\bnextStart\(/);
   assert.match(textOf("shared-node/next-action.mjs"), /\bnextStart\(/);
   assert.doesNotMatch(textOf("shared-node/gate-rules.mjs"), /blockingGate\(|triesSpentAt\(/, "the gate composes no order of its own");
+});
+
+// ---------- is a task done ----------
+
+test("is a task done: the plan box, read through plan.mjs's taskDone; hand-done is parsed in one place", () => {
+  assert.deepEqual(readersOf(/!\s*(?:task|t)\??\.checked\b|\.checked\s*\|\|\s*\w+\.skipped/), ["shared-node/plan.mjs"], "no reader of its own whether a box is done");
+  assert.deepEqual(readersOf(/\.handDone\b/), ["shared-node/plan.mjs"]);
+  assert.equal(taskDone({ checked: false, skipped: true }), true, "a task the human skipped is done with");
+  assert.equal(taskDone({ checked: false }), false);
 });
 
 // ---------- whose dirty file ----------
