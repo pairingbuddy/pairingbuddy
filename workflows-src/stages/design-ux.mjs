@@ -88,6 +88,8 @@ async function buildAndCritique(step, exploration) {
 async function runPipeline(exploration) {
   const results = [];
   let critiqued;
+  // The name is the item of every key of this pipeline, so a name no key can carry is refused here and the others go on.
+  if (!KEY_TOKEN.test(exploration.name)) return { exploration: exploration.name, results, reason: `The exploration name is refused: it must match ${KEY_TOKEN.source}` };
   // An answer at G:iterate routes this exploration back to the stage it names; earlier stages keep their results.
   const routed = pbArgs.routeBack?.exploration === exploration.name;
   // The other explorations are untouched: a route-back starts none of their stages.
