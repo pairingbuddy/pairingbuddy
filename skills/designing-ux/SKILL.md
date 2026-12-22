@@ -125,6 +125,14 @@ Start the `pairingbuddy:design-build` and `pairingbuddy:design-gallery` workflow
 | `outputPath` | The output path stored in session.json |
 | `stateDir` | `.pairingbuddy/design-ux` |
 
+## When a stage stops or does not start
+
+A stage that returns a `stopReason`, or a stage that does not start, ends the exploration:
+
+- Write no state file from that stage.
+- Start no later stage or agent for that exploration.
+- Report the `stopReason`, or why the stage did not start, to the user and ask how to proceed.
+
 ## Overview
 
 Creates, iterates, and manages production-ready design systems. Generates three-tiered token architecture (brand, alias, mapped), interactive HTML visualization, and Tailwind CSS configuration.
