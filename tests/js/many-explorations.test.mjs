@@ -467,8 +467,24 @@ test("name-outside-key-rule-fails-alone", async () => {
   assert.equal(result.stopReason, undefined, "the stage finishes with no stop");
 });
 
-test("missing-or-dash-name-fails-alone", () => {
-  assert.fail("not implemented: a missing name or '-' fails its own pipeline with a reason and starts no agent");
+test("missing-or-dash-name-fails-alone", async () => {
+  const args = { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "one look for the dashboard" }, explorations: [{}, { name: "-" }, { name: "calm" }] };
+
+  const { calls, result } = await runScript(designPath(), { args, agent: designStandIn() });
+
+  const designCalls = calls.filter(({ opts }) => DESIGN_AGENTS.includes(opts.agentType));
+  assert.deepEqual(
+    designCalls.map(({ prompt, opts }) => [JSON.parse(blockOf(prompt, "paths")).exploration_name, opts.agentType]),
+    DESIGN_AGENTS.map((agentType) => ["calm", agentType]),
+    "only calm's stages start: no agent for the missing name or '-'",
+  );
+  const [unnamed, dashed, calm] = result.explorations;
+  for (const [label, refused] of [["the missing name", unnamed], ["'-'", dashed]]) {
+    assert.deepEqual(refused.results, [], `${label}: no stage results`);
+    assert.match(refused.reason ?? "", /name/i, `${label}: its result says why it was refused`);
+  }
+  assert.equal(calm.reason, undefined, "calm is not refused");
+  assert.equal(result.stopReason, undefined, "the stage finishes with no stop");
 });
 
 test("name-too-long-for-critique-fails-alone", () => {
