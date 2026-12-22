@@ -8,8 +8,6 @@
 const BASE_LINE = /^Base branch:[ \t]*(\S+)[ \t]*$/m;
 const BASE_PR_LINE = /^Base PR:[ \t]*(\S+)[ \t]*$/m;
 
-export const BASE_STEPS = ["create", "land"];
-
 // The plan's base branch and its landing PR, or null when the plan names no base.
 export function planBaseOf(text) {
   const branch = BASE_LINE.exec(text)?.[1];

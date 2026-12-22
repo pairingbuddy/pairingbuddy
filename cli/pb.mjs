@@ -232,7 +232,6 @@ const usageError = (verb) => new UsageError(usageLine(verb));
 
 const PLUGIN_ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 
-const FIX_ROLE = "fix";
 const TESTS_ROLE = "create-test-placeholders";
 const COVERAGE_ROLE = "verify-test-coverage";
 const SPIKE_UNIT_STAGE = "code-spike-unit";
@@ -2394,7 +2393,6 @@ function taskNamesOf(context, row) {
   return { earlierNames: [...new Set(earlierNames)], caseTest };
 }
 
-
 // The tests the human cut whose code is still in the working tree: a placeholder left behind fails the full suite later,
 // where the fix that meets it is refused for a failure it did not cause. pb finds each by name in its file, as it does a
 // test already there (isDefinedIn): a file or name that is gone selects nothing.
@@ -3066,7 +3064,6 @@ async function closedRuns(config, closedRows, root) {
   }
   return { plans: checked.map(({ plan }) => plan), runs: checked.map(({ run }) => run), checkedRows: checked.map(({ row }) => row) };
 }
-
 
 // A GREEN must not break a test an earlier cycle closed: its own test passing says nothing of theirs. They run as a
 // refactor's do, each by its own selector, and a failure names the test, so implement-code fixes it in its next try.
@@ -4180,7 +4177,6 @@ async function tddRecheck(args) {
   return { ok: true, reopened: failing, evidence: text, ...(dropped.length === 0 ? {} : { rebuild: dropped }) };
 }
 
-
 // Whether a closed test's row is back at its placeholder: its file last changed by a placeholders step.
 function isStubAgain(root, ledger, rows, id) {
   const row = rows.find(({ test_id: rowId }) => rowId === id);
@@ -5165,7 +5161,6 @@ function assertGreenRunStands(root, path, ledger) {
   updateLedger(path, (current) => ({ ...reopenStage(current, gate.name, gates), sentBack: [...(current.sentBack ?? []), { from: TASK_END_SENDER, to: stage, seq: current.seq + 1 }] }));
   throw new Refusal(`${why}, so the task cannot end yet. The run was sent back to the ${plainName(stage)}, which runs the full suite again on HEAD: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
 }
-
 
 // Whose dirty file, one rule for every verb: what pb's own test runs wrote (tree.written) is pb's, put away under a rollback
 // ref (chaos soak, 2026-12-13: coverage.xml refused pb task end); every other dirty file is the human's, never touched and
@@ -7398,8 +7393,6 @@ function accountWritten(root, path, before) {
     // Keeping the account never fails the verb: at worst the next step names a file a test run wrote.
   }
 }
-
-const theseOrThis = (paths) => (paths.length === 1 ? { it: "it", is: "is", was: "was" } : { it: "them", is: "are", was: "were" });
 
 // A change made during the run that no step of this attempt listed never lands in a commit, and it never stops the run:
 // pb puts it away (kept under a rollback ref, named in leftovers), so the step is judged on what it listed. The human's
