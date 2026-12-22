@@ -164,11 +164,12 @@ describe("publish-evidence-refusals", () => {
   });
 
   test("stale-suite-with-another-refusal-stays: a stale suite beside another refusal sends nothing back", () => {
-    const unit = publishableUnit({ fullSuite: { passed: true, head: "a".repeat(40) }, dirty: true });
+    const unit = publishableUnit({ fullSuite: { passed: true, head: "a".repeat(40) } });
+    git(unit.repo, "switch", "-q", "-c", "elsewhere");
 
     const stderr = refused(unit);
 
-    assert.match(stderr, /uncommitted/);
+    assert.match(stderr, /checked-out branch is elsewhere/);
     assert.equal(unit.repo.ledger().sentBack, undefined, "nothing was sent back");
     assert.ok("G:publish" in unit.repo.ledger().gates, "the approval stands");
   });
@@ -200,14 +201,15 @@ describe("publish-evidence-refusals", () => {
     assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
   });
 
-  test("refuses-dirty-tree", () => {
+  // Whose dirty file, the one rule: the human's own files are never touched and never a reason to refuse. What goes out
+  // is the unit's commits.
+  test("publishes past the human's uncommitted files, and leaves them as they are", () => {
     const unit = publishableUnit({ dirty: true });
-    writeFileSync(join(unit.repo.dir, ".pairingbuddy", "scratch.txt"), "ignored\n");
 
-    const stderr = refused(unit);
+    const { result } = publishUnit(unit);
 
-    assert.match(stderr, /uncommitted\.txt/, "the refusal lists the untracked source file");
-    assert.doesNotMatch(stderr, /scratch\.txt/, "a file under gitignored .pairingbuddy/ is not listed");
+    assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+    assert.equal(existsSync(join(unit.repo.dir, "uncommitted.txt")), true, "the human's file stays");
   });
 
   test("refuses-changed-config-hashes", () => {
@@ -464,7 +466,8 @@ describe("publish-never-merges-or-forces", () => {
 
 describe("publish-private-refs", () => {
   test("refused-publish-keeps-private-refs", () => {
-    const unit = publishableUnit({ dirty: true });
+    const unit = publishableUnit();
+    git(unit.repo, "switch", "-q", "-c", "elsewhere");
     makePrivateRefs(unit.repo, unit.branch);
 
     refused(unit);

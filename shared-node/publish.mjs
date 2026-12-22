@@ -109,7 +109,6 @@ const staleFullSuite = (facts) => {
   return `the full suite ${fullRunStanding(newest, newest.head, null) === "green" ? "passed" : "failed"} at ${short(newest.head)} but HEAD is ${short(head)}; ${SENT_BACK_FOR_SUITE}`;
 };
 
-const dirtyTree = ({ dirty }) => (dirty.length === 0 ? null : `the tree has uncommitted files: ${list(dirty)}. Commit them in a task, or remove them, then run pb publish again`);
 
 const changedConfig = ({ changedConfigs }) => (changedConfigs.length === 0 ? null : `these files changed since the unit opened: ${list(changedConfigs)}. A wanted change is recorded by pb config propose <file> <key> '<value>', then the human's pb human config apply <n> (a pending proposal only needs the apply); an unwanted one is put back`);
 
@@ -148,7 +147,7 @@ export const BRANCH_CHECKS = [branchUnusable, branchProtected, notOnUnitBranch, 
 
 // The evidence checks, in the order they are reported.
 export const EVIDENCE_CHECKS = [
-  recordedTasks, untickedTasks, unsettledAnswers, withoutSafetyNet, invalidGateSources, staleFullSuite, dirtyTree, changedConfig,
+  recordedTasks, untickedTasks, unsettledAnswers, withoutSafetyNet, invalidGateSources, staleFullSuite, changedConfig,
   staleApproval, unapproved, autoWithoutLensRecord, autoWithHandDone, autoWithHandResolved,
 ];
 
@@ -240,7 +239,6 @@ function pureRebaseSteps(facts) {
     ...(facts.approval !== "human" || (facts.approvalMoved ?? null) === null ? [] : [`the G:publish approval no longer holds: ${facts.approvalMoved}`]),
     ...(fullRunStanding(unit.rebaseSuite, head, facts.headTree) === "green" ? [] : [`no full suite passed at HEAD ${String(head).slice(0, 7)} after the rebase: run pb unit status`]),
     ...(remoteSha === before ? [] : [`the remote ${unit.branch} is at ${String(remoteSha).slice(0, 7)}, not the PR head ${before.slice(0, 7)} it was rebased from, so someone pushed since and nothing was pushed`]),
-    ...(facts.dirty?.length > 0 ? [`the tree is dirty: ${facts.dirty.join(", ")}`] : []),
   ];
   if (reasons.length > 0) return refused(reasons);
   return {

@@ -130,6 +130,14 @@ test("which stage may start: nextStart works it out, and both the gate and statu
   assert.doesNotMatch(textOf("shared-node/gate-rules.mjs"), /blockingGate\(|triesSpentAt\(/, "the gate composes no order of its own");
 });
 
+// ---------- whose dirty file ----------
+
+test("whose dirty file: pb puts away what its own test runs wrote, and the human's files hold only a branch change", () => {
+  assert.deepEqual(readersOf(/tree\??\.written/), ["cli/pb.mjs", "shared-node/leftovers.mjs"], "tree.written is read where pb puts its own files away");
+  assert.deepEqual(readersOf(/the tree is dirty,|uncommitted files: |Commit or remove these/), ["shared-node/auto-route.mjs"], "one hold, for a branch change only");
+  assert.doesNotMatch(textOf("shared-node/publish.mjs"), /\bdirty\b/, "publish pushes commits: the human's files never refuse it");
+});
+
 // ---------- may the session ask ----------
 
 test("may the session ask: one rule, workCanMove, in one place", () => {

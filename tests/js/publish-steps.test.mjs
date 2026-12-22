@@ -13,7 +13,7 @@ const task = (over = {}) => ({ title: "Task A", stages: ["code-safety-net"], gat
 const facts = (over = {}) => ({
   unit: { branch: "feat/x", tasks: [task()], commits: [HEAD] },
   runStop: null, publishMode: undefined, coordination: "Merge after #2.", commits: [HEAD], taskRunOpen: false, changedConfigs: [], approval: "human", voidReason: null, lint: { status: "ok", ok: true, failures: [] },
-  safetyNets: ["code-safety-net"], planBoxes: null, planProblem: null, head: HEAD, dirty: [],
+  safetyNets: ["code-safety-net"], planBoxes: null, planProblem: null, head: HEAD,
   branchProblem: null, branchIsProtected: false, currentBranch: "feat/x", branchTip: HEAD, remoteSha: null,
   ...over,
 });
@@ -49,17 +49,17 @@ describe("publishSteps: a publish", () => {
   });
 
   test("stop is reported before anything else, and alone", () => {
-    const plan = publishSteps(facts({ runStop: { reason: "the build keeps failing" }, dirty: ["a.txt"], commits: [] }));
+    const plan = publishSteps(facts({ runStop: { reason: "the build keeps failing" }, currentBranch: "other", commits: [] }));
 
     assert.deepEqual(plan.refusals, ["the run stopped: the build keeps failing"]);
     assert.deepEqual(plan.steps, []);
   });
 
   test("reports every refusal, the evidence and the branch together", () => {
-    const plan = publishSteps(facts({ dirty: ["a.txt"], currentBranch: "other", branchTip: OLD }));
+    const plan = publishSteps(facts({ currentBranch: "other", branchTip: OLD, changedConfigs: ["git-config.json"] }));
 
     assert.equal(plan.refusals.length, 3);
-    assert.match(plan.refusals.join("|"), /uncommitted files: a\.txt/);
+    assert.match(plan.refusals.join("|"), /git-config\.json/);
     assert.match(plan.refusals.join("|"), /checked-out branch is other, not the unit branch feat\/x/);
     assert.match(plan.refusals.join("|"), /feat\/x is at bbbbbbb but HEAD is aaaaaaa/);
     assert.deepEqual(plan.steps, []);
@@ -371,7 +371,7 @@ describe("publishSteps: a pure rebase of a published branch", () => {
 });
 
 // The rule cases publish.test.mjs used to run through the CLI over a real repo, one per refusal. The CLI keeps one wiring
-// test per refusal family (publish.test.mjs: the dirty tree, the stale suite sent back, the approval bound to HEAD, a stop).
+// test per refusal family (publish.test.mjs: the human's own files published past, the stale suite sent back, the approval bound to HEAD, a stop).
 describe("publish-evidence-refusals (the rules, with no repo)", () => {
   test("refuses-unit-without-task-records-when-no-plan", () => {
     const reasons = evidenceRefusals(facts({ unit: { ...facts().unit, tasks: [] }, planBoxes: null }));

@@ -164,13 +164,17 @@ export function takeInStep({ moved, run, way, marked = [], onBranch, clean }) {
   return onBranch && clean ? { do: "take-in" } : { do: "recipe" };
 }
 
+// Whose dirty file, the one rule (shared-node/leftovers.mjs): every dirty file pb's own test runs did not write is the
+// human's, never touched and never a reason to refuse, except a branch change (a merge or a rebase of the unit) that would
+// run over it. The hold for that, or null: done names what was not done ("merged"), again how to go on.
+export const dirtyHold = (dirty, done, again) => (dirty.length === 0 ? null : `the tree is dirty, so nothing was ${done}: commit or remove these first, ${again}: ${dirty.join(", ")}`);
+
 // pb human take-base: the human's own take-in, by a merge, which rewrites no recorded commit, so a task's commits do not
 // hold it. A running stage, a dirty tree or conflicts still marked do. Why it is held, with what to do, or null.
 export function takeBaseHold({ run, dirty, marked = [] }) {
   const again = "then run pb human take-base again";
   if (run?.stageActive) return `a ${run.kind} run's stage ${run.stageName} is running, so nothing was merged: wait until it has finished (pb status shows it), ${again}`;
-  if (dirty.length > 0) return `the tree is dirty, so nothing was merged: commit or remove these first, ${again}: ${dirty.join(", ")}`;
-  return conflictsFirst(marked);
+  return dirtyHold(dirty, "merged", again) ?? conflictsFirst(marked);
 }
 
 // What the open run does about conflicts a base merge left marked (marked: their files). The one rule for every place that
