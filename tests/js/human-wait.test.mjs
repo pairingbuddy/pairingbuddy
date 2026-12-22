@@ -3,10 +3,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { HUMAN_LINE, pendingProposals, withHumanWait } from "../../shared-node/human-wait.mjs";
+import { HUMAN_LINE, withHumanWait } from "../../shared-node/human-wait.mjs";
+import { pendingProposals } from "../../shared-node/human-queue.mjs";
 import { alertBar, alertKind, alertLine, WAITING } from "../../shared-node/glance.mjs";
 
 const proposal = {
+  kind: "proposal",
   n: 2,
   file: "git-config.json",
   key: "pr.title_template",
@@ -29,7 +31,7 @@ test("a-pending-config-proposal-does-not-make-the-run-wait", () => {
 test("pending-proposals-name-each-change-and-both-lines", () => {
   const applied = { ...proposal, n: 1, status: "applied" };
 
-  const listed = pendingProposals([applied, proposal]);
+  const listed = pendingProposals({ questions: [{ gate: "G:task-end", ambiguity: "a question" }, applied, proposal] });
 
   assert.deepEqual(listed, [{ n: 2, change: "the pr.title_template change in git-config.json", apply: proposal.lines.apply, refuse: proposal.lines.refuse }]);
 });

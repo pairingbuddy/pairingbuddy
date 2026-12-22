@@ -4,7 +4,8 @@ import { appendGuidance } from "./gates.mjs";
 import { addQuestions, taskTitle, answerQuestion, answerAct, closeLikelySettled, openQuestions, QuestionRefused, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { writeDecision } from "./task-decision.mjs";
-import { openNotes, settlesAsNote } from "./rework-cap.mjs";
+import { findingNotes, settlesAsNote } from "./rework-cap.mjs";
+import { kindOf, withNotes } from "./human-queue.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -33,11 +34,13 @@ export function closeUnit(runDir) {
   return removeNamed(runDir, UNIT_FILES);
 }
 
-// The plan's own questions outlive the unit that carried them: the unanswered ones go back to the plan-level list.
+// The plan's own questions outlive the unit that carried them: the unanswered ones go back to the plan-level list, with
+// the config proposals still pending, which wait on the human whatever unit is open.
 function keepPlanQuestions(runDir) {
   const unitPath = join(runDir, "unit.json");
   if (!existsSync(unitPath)) return;
-  const kept = (JSON.parse(readFileSync(unitPath, "utf8")).questions ?? []).filter(({ gate, answer }) => gate === "plan" && answer === undefined);
+  const waits = (entry) => (kindOf(entry) === "proposal" ? entry.status === "pending" : kindOf(entry) === "question" && entry.gate === "plan" && entry.answer === undefined);
+  const kept = (JSON.parse(readFileSync(unitPath, "utf8")).questions ?? []).filter(waits);
   if (kept.length > 0) writeFileSync(join(runDir, PLAN_QUESTIONS_FILE), `${JSON.stringify({ questions: kept }, null, 2)}\n`);
 }
 
@@ -87,33 +90,30 @@ function keptTasks(runsDir) {
 // With no unit open there is nowhere to keep them: the gate asks them then and there (unitIsOpen).
 export function deferQuestionsInUnit(root, { gate, task, doubts }) {
   const path = join(root, ".pairingbuddy", "run", "unit.json");
-  const unit = JSON.parse(readFileSync(path, "utf8"));
-  const temp = `${path}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(addQuestions(unit, { gate, task, doubts }), null, 2)}\n`);
-  renameSync(temp, path);
+  writeJson(path, addQuestions(JSON.parse(readFileSync(path, "utf8")), { gate, task, doubts }));
 }
 
 // What an auto gate set aside on the unit in one write: its questions (one pb answers itself carries autoAnswer), the
 // findings it accepted with a note, the loss-of-work findings pb sent to rework once, so it never does so twice, and the
-// open notes a follow-up's review left (shared-node/rework-cap.mjs), each { task, note }.
+// open notes a follow-up's review left (shared-node/rework-cap.mjs), each { task, note }, in the human's queue.
 export function queueAtGate(root, { gate, task, doubts, accepted = [], autoReworked = [], notes = [] }) {
   const path = join(root, ".pairingbuddy", "run", "unit.json");
   const unit = addQuestions(JSON.parse(readFileSync(path, "utf8")), { gate, task, doubts });
   const acceptedNotes = accepted.map(({ finding, note }) => ({ gate, task: taskTitle(task), finding, note }));
-  const next = {
+  const next = withNotes({
     ...unit,
     ...(acceptedNotes.length > 0 ? { acceptedFindings: [...(unit.acceptedFindings ?? []), ...acceptedNotes] } : {}),
     ...(autoReworked.length > 0 ? { autoReworked: [...(unit.autoReworked ?? []), ...autoReworked] } : {}),
-    ...(notes.length > 0 ? { openNotes: [...(unit.openNotes ?? []), ...notes.map((note) => ({ gate, ...note }))] } : {}),
-  };
-  const temp = `${path}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`);
-  renameSync(temp, path);
+  }, notes.map((note) => ({ gate, ...note })));
+  writeJson(path, next);
 }
 
 // The questions the session raised with no unit open: about the plan, not a unit's work.
 export const PLAN_QUESTIONS_FILE = "plan-questions.json";
 export const planQuestionsPathOf = (root) => join(root, ".pairingbuddy", "run", PLAN_QUESTIONS_FILE);
+
+// Where the human's queue is kept (human-queue.mjs): on the open unit, else on the plan-level list.
+export const queuePathOf = (root) => (unitIsOpen(root) ? join(root, ".pairingbuddy", "run", "unit.json") : planQuestionsPathOf(root));
 
 // A unit that opens carries the plan-level questions, so the human sees them beside its own.
 export function takePlanQuestions(root) {
@@ -125,11 +125,8 @@ export function takePlanQuestions(root) {
   rmSync(path);
 }
 
-// The plan-level list as it stands, an empty record when there is none.
-export function readPlanQuestions(root) {
-  const path = planQuestionsPathOf(root);
-  return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
-}
+// The human's queue as it stands where it is kept (or at path), an empty record when there is none.
+export const readQueue = (root, path = queuePathOf(root)) => (existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {});
 
 // The human approved G:publish over the unit's open questions: they are answered, so they leave the unit. The gate record
 // keeps them (its doubts), and they come back if the approval stops standing (reopenApprovedDoubts). No unit open, or none
@@ -139,12 +136,11 @@ export function clearQuestionsInUnit(root) {
   if (!existsSync(path)) return;
   const { questions, ...unit } = JSON.parse(readFileSync(path, "utf8"));
   if (questions === undefined) return;
-  // Plan questions belong to the plan, and an answer the session has not settled may still ask for a change: both stay.
-  const kept = (questions ?? []).filter((question) => question.gate === "plan" || (typeof question.answer === "string" && question.settled === undefined));
+  // Plan questions belong to the plan, and an answer the session has not settled may still ask for a change: both stay, as
+  // do the queue's notes and proposals, which no answer to a question closes.
+  const kept = (questions ?? []).filter((question) => kindOf(question) !== "question" || question.gate === "plan" || (typeof question.answer === "string" && question.settled === undefined));
   if (kept.length > 0) unit.questions = kept;
-  const temp = `${path}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(unit, null, 2)}\n`);
-  renameSync(temp, path);
+  writeJson(path, unit);
 }
 
 // An approval that no longer stands (HEAD moved past it, its draft changed) no longer answers the doubts it was given over:
@@ -161,7 +157,7 @@ export function reopenApprovedDoubts(root, record) {
   return back.length;
 }
 
-const writeJson = (path, value) => {
+export const writeJson = (path, value) => {
   const temp = `${path}.${process.pid}.tmp`;
   writeFileSync(temp, `${JSON.stringify(value, null, 2)}\n`);
   renameSync(temp, path);
@@ -172,8 +168,7 @@ const writeJson = (path, value) => {
 // guidance instead. Returns the question and how many stay open. Throws a QuestionRefused with no unit open, no such
 // question or no answer.
 export function answerQuestionInUnit(root, n, text, at = new Date().toISOString()) {
-  const unitPath = join(root, ".pairingbuddy", "run", "unit.json");
-  const path = existsSync(unitPath) ? unitPath : planQuestionsPathOf(root);
+  const path = queuePathOf(root);
   if (!existsSync(path)) throw new QuestionRefused("no unit is open, so there is no question for you to answer");
   const unit = answerQuestion(JSON.parse(readFileSync(path, "utf8")), n, text, at);
   writeJson(path, unit);
@@ -209,8 +204,7 @@ export function settleQuestionInUnit(root, n, how) {
   const kept = settleQuestion(unit, n, "keep"); // refuses an unknown, unanswered or settled question before anything is written
   const question = unit.questions[n - 1];
   if (settlesAsNote(unit, question)) {
-    const notes = openNotes([question], question.task).map((note) => ({ gate: question.gate, ...note }));
-    writeJson(path, { ...kept, openNotes: [...(unit.openNotes ?? []), ...notes] });
+    writeJson(path, withNotes(kept, findingNotes([question], question.task).map((note) => ({ gate: question.gate, ...note }))));
     return { settled: "keep", noted: true, why: "the unit had its one follow-up rework in a row, so pb's own rework answer is an open note for the human at G:publish" };
   }
   const { title, text } = reworkTask(unit.unit ?? unit.branch, reworkCount(unit) + 1, question);

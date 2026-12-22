@@ -1,4 +1,4 @@
-// Minimal draft-07 subset checker (no validator dependency in this repo): type, required, properties, items, maxItems, enum, minLength, maxLength, additionalProperties:false.
+// Minimal draft-07 subset checker (no validator dependency in this repo): type, required, properties, items, maxItems, enum, const, if/then/else, oneOf, minLength, maxLength, additionalProperties:false.
 const kindOf = (v) => (Array.isArray(v) ? "array" : v === null ? "null" : Number.isInteger(v) ? "integer" : typeof v);
 
 export function violations(schema, value, path = "$") {
@@ -23,6 +23,15 @@ export function violations(schema, value, path = "$") {
     for (const [key, sub] of Object.entries(schema.properties ?? {})) {
       if (key in value) out.push(...violations(sub, value[key], `${path}.${key}`));
     }
+  }
+  if (schema.const !== undefined && JSON.stringify(value) !== JSON.stringify(schema.const)) out.push(`${path}: is not ${JSON.stringify(schema.const)}`);
+  if (schema.if !== undefined) {
+    const branch = violations(schema.if, value, path).length === 0 ? schema.then : schema.else;
+    if (branch !== undefined) out.push(...violations(branch, value, path));
+  }
+  if (schema.oneOf !== undefined) {
+    const each = schema.oneOf.map((sub) => violations(sub, value, path));
+    if (each.filter((found) => found.length === 0).length !== 1) out.push(`${path}: matches not exactly one of oneOf: ${each.flat().join("; ")}`);
   }
   if (kind === "array" && schema.maxItems !== undefined && value.length > schema.maxItems) out.push(`${path}: more than ${schema.maxItems} items`);
   if (kind === "array" && schema.items) {

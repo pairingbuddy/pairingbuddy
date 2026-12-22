@@ -124,7 +124,7 @@ test("the live checks the human asked for run before pr-draft: a pass is recorde
   assert.deepEqual(unit.finalChecks.map(({ description, result }) => [description, result]), checks.map(({ description }, i) => [description, ran.ran[i].result]));
   assert.match(unit.questions.at(-1).ambiguity, /Cost cap holds/);
   assert.equal(unit.questions.at(-1).gate, "G:publish");
-  assert.match(unit.openNotes.at(-1).note, /A person reads the page/);
+  assert.match(unit.questions.find(({ kind }) => kind === "note").note, /A person reads the page/);
   assert.doesNotMatch(statusAction(repo), /final-check run/, "the checks ran once");
   assert.match(publishTask(unit, []).context, /Smoke passes: pass/, "the draft is told what ran");
 });

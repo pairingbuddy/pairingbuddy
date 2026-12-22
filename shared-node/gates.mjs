@@ -31,9 +31,9 @@ import { headOf } from "./checkpoint.mjs";
 import { baseRefOf, changeIdOf, changeMoveReason } from "./approval-carry.mjs";
 import { publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
 import { settledLine } from "./needs-you.mjs";
-import { followUpAtCap, openNotes } from "./rework-cap.mjs";
+import { findingNotes, followUpAtCap } from "./rework-cap.mjs";
 import { parsePlan } from "./plan.mjs";
-import { pendingProposals } from "./human-wait.mjs";
+import { notesOf, pendingProposals } from "./human-queue.mjs";
 import { isKnownConfig } from "./config-known.mjs";
 import { PrLintConfigRefused } from "./pr-lint.mjs";
 import { PrLintRunRefused, isRefreshSubject, prBodyPath, prLintPath, readDraftArtifact, readPrSubject, readUnit, runPrLint, sha256 } from "./pr-lint-run.mjs";
@@ -348,7 +348,7 @@ const plainWhy = (reason) => {
 };
 
 const AMBIGUITY_REASON = /open ambiguity/;
-// G:publish asking the doubts the unit collected (questionsReason).
+// G:publish asking the doubts the unit collected (queueReason).
 const QUESTIONS_REASON = /^questions for you are open: \d+$/;
 
 // The open doubts a question shows: the facts' doubts when the gate asks over them, else none.
@@ -1079,7 +1079,7 @@ export function deferredAtGate(contract, ledger, gate, root, unit) {
   const review = reviewItems(root, ledger);
   const own = gate.name === TASK_END_GATE ? taskEndItems(root, ledger, contract, unit) : { items: [], accepted: [], autoReworked: [] };
   const items = [...review, ...own.items];
-  if (gate.name === TASK_END_GATE && followUpAtCap(unit)) return { items: [], accepted: own.accepted, autoReworked: [], notes: openNotes(items, ledger.task) };
+  if (gate.name === TASK_END_GATE && followUpAtCap(unit)) return { items: [], accepted: own.accepted, autoReworked: [], notes: findingNotes(items, ledger.task) };
   return { items, accepted: own.accepted, autoReworked: own.autoReworked, notes: [] };
 }
 
@@ -1126,37 +1126,19 @@ const handDoneReason = (root) => {
   return titles.length === 0 ? null : `these tasks were done by hand and pb never reviewed them: ${titles.join(", ")}`;
 };
 
-// The config changes the session proposed that still wait on the human's apply or refuse: the run built on the config as
-// it stood, so G:publish asks before anything goes out, under any policy.
-function proposalsReason(root) {
-  let file;
-  try {
-    file = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "config-proposals.json"), "utf8"));
-  } catch {
-    return null;
-  }
-  const waiting = pendingProposals(file?.proposals);
+export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && draftUnfixedReason(root, ledger) === null && unitHasLensRecords(readUnit(root)) && queueReason(ledger, root) === null && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && rewrittenBranch(readUnit(root)) === null;
+
+// What waits on the human in the queue (human-queue.mjs), under any policy: the doubts auto passes deferred, the open notes
+// a follow-up's review left, and the config changes the session proposed, since the run built on the config as it stood.
+// A refresh run has no unit, so its queue is the plan-level list (unit-files.mjs queuePathOf), and it asks over proposals.
+function queueReason(ledger, root) {
+  const refresh = isRefreshRun(ledger);
+  const queue = refresh ? parsedOrNull(join(root, ".pairingbuddy", "run", "plan-questions.json")) : readUnit(root);
+  const [questions, notes, waiting] = [refresh ? 0 : publishQuestionCount(queue), refresh ? 0 : notesOf(queue).length, pendingProposals(queue)];
+  if (questions > 0) return `questions for you are open: ${questions}`;
+  if (notes > 0) return `the unit's follow-up rework left open notes: ${notes}`;
   if (waiting.length === 0) return null;
-  const each = waiting.map(({ change, apply, refuse }) => `${change} (apply: ${apply}; refuse: ${refuse})`).join("; ");
-  return `a config change waits for your answer: ${each}`;
-}
-
-export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && draftUnfixedReason(root, ledger) === null && unitHasLensRecords(readUnit(root)) && publishQuestionCount(readUnit(root)) === 0 && openNotesReason(ledger, root) === null && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && rewrittenBranch(readUnit(root)) === null && proposalsReason(root) === null;
-
-
-// The doubts auto passes deferred to the unit (questions.mjs): G:publish asks them all, under any policy, before anything goes out.
-function questionsReason(ledger, root) {
-  if (isRefreshRun(ledger)) return null;
-  const count = publishQuestionCount(readUnit(root));
-  return count === 0 ? null : `questions for you are open: ${count}`;
-}
-
-// The open notes a follow-up's review left on the unit (shared-node/rework-cap.mjs): G:publish never passes on its own over
-// them, so the human sees each before the pull request goes out, and can still ask for another rework.
-function openNotesReason(ledger, root) {
-  if (isRefreshRun(ledger)) return null;
-  const notes = readUnit(root)?.openNotes;
-  return Array.isArray(notes) && notes.length > 0 ? `the unit's follow-up rework left open notes: ${notes.length}` : null;
+  return `a config change waits for your answer: ${waiting.map(({ change, apply, refuse }) => `${change} (apply: ${apply}; refuse: ${refuse})`).join("; ")}`;
 }
 
 // The unit's questions as the doubts G:publish shows and its record keeps, each with the task that raised it.
@@ -1166,7 +1148,7 @@ export const unitQuestionDoubts = (root) => publishQuestions(readUnit(root)).fil
 // Why the publish gate asks whatever the policy says, or null. Under auto it passes once autoPublishPasses holds; any other policy is left to policyReason.
 function publishReason(ledger, root, voided) {
   if (voided === null && autoPublishPasses(ledger, root)) return null;
-  return voided ?? draftUnfixedReason(root, ledger) ?? questionsReason(ledger, root) ?? openNotesReason(ledger, root) ?? proposalsReason(root) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? null : handResolved(readUnit(root)) ?? rewrittenBranch(readUnit(root))) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (ledger.policy.mode === "auto" ? "no lens record yet for the safety net" : null);
+  return voided ?? draftUnfixedReason(root, ledger) ?? queueReason(ledger, root) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? null : handResolved(readUnit(root)) ?? rewrittenBranch(readUnit(root))) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (ledger.policy.mode === "auto" ? "no lens record yet for the safety net" : null);
 }
 
 const publishRecord = (ledger) => (Object.hasOwn(ledger.gates, PUBLISH_GATE) ? ledger.gates[PUBLISH_GATE] : undefined);

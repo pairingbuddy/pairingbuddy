@@ -45,10 +45,11 @@ import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/un
 import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
 import { openedFromReview, reworkCapRefusal, reworkRefused } from "../shared-node/rework-cap.mjs";
+import { notesOf, proposalsOf, withNotes } from "../shared-node/human-queue.mjs";
 import { ANSWERED, linkedToStop, questionCounts, stopLink, stopStanding } from "../shared-node/needs-you.mjs";
 import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, pendingChecks, settleVerb, handledQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
 import { isKnownConfig, recordConfigChange } from "../shared-node/config-known.mjs";
-import { SPIKE_SETUP_FILE, abandonRun, planQuestionsPathOf, readPlanQuestions, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, queueAtGate, takePlanQuestions, endRun, keepRun, KEPT_RUNS, unitIsOpen } from "../shared-node/unit-files.mjs";
+import { SPIKE_SETUP_FILE, abandonRun, planQuestionsPathOf, readQueue, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, queueAtGate, queuePathOf, takePlanQuestions, endRun, keepRun, KEPT_RUNS, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, cycleBaseOf, earlierRoundOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
@@ -64,7 +65,7 @@ import { clearRunInputs, publishTask, retaskProblem, retaskedLedger, runEndProbl
 import { checkCoverage, missingChecks } from "../shared-node/check-detect.mjs";
 import { shellWord } from "../shared-node/shell-word.mjs";
 import { findRunRoot } from "../shared-node/run-root.mjs";
-import { recoverCountedQuestions } from "../shared-node/question-recovery.mjs";
+import { healHumanQueue, recoverCountedQuestions } from "../shared-node/question-recovery.mjs";
 import { HUMAN_WAIT_FILE, humanLinesIn } from "../shared-node/human-wait.mjs";
 import { FINISH_VERBS, refusalState, standingRefusal } from "../shared-node/refused-verb.mjs";
 import { readUnitPlanTasks, unitReadyToPublish } from "../shared-node/next-unit.mjs";
@@ -103,7 +104,7 @@ import { parkedPaths } from "../shared-node/parked-paths.mjs";
 import { parkingAction, parkingFacts, unfinishedCap } from "../shared-node/park-route.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
 import { readyProblem } from "../shared-node/ready.mjs";
-import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
+import { PROPOSABLE, ProposalRefused, parsedValue, valueAt, withValue } from "../shared-node/config-propose.mjs";
 import { stallAfter, stalled, stalledTries, withTry } from "../shared-node/limits.mjs";
 import { progressLine, refusalRoute } from "../shared-node/step-recovery.mjs";
 import { isLongVerb, recordJobExit, runAsJob, takeJobEnv } from "../shared-node/long-job.mjs";
@@ -612,7 +613,7 @@ function reviewBorn(root, planned) {
   const unit = readOpenUnit(root);
   if (unit === null) return null;
   const fromReview = openedFromReview(unit, { planTitle: planned?.plan.title });
-  if (reworkRefused(unit, fromReview)) throw new Refusal(reworkCapRefusal(Array.isArray(unit.openNotes) ? unit.openNotes.length : 0, pbCommand("run open --kind publish")));
+  if (reworkRefused(unit, fromReview)) throw new Refusal(reworkCapRefusal(notesOf(unit).length, pbCommand("run open --kind publish")));
   return fromReview;
 }
 
@@ -806,7 +807,7 @@ function publishQuestions(root) {
   const handled = handledQuestions(unit);
   const settled = likelySettledQuestions(unit).filter(({ gate }) => gate !== "plan").length;
   const accepted = Array.isArray(unit.acceptedFindings) ? unit.acceptedFindings.map(({ task, finding, note }) => ({ task, finding, note })) : [];
-  const notes = Array.isArray(unit.openNotes) ? unit.openNotes.map(({ task, note }) => ({ task, note })) : [];
+  const notes = notesOf(unit).map(({ task, note }) => ({ task, note }));
   return { ...(doubts.length === 0 ? {} : { doubts }), ...(handled.length === 0 ? {} : { handled }), ...(settled === 0 ? {} : { settled }), ...(accepted.length === 0 ? {} : { accepted }), ...(notes.length === 0 ? {} : { notes }) };
 }
 
@@ -1554,8 +1555,8 @@ function questionAdd(args) {
   const path = ledgerPathOf(root);
   const inUnit = existsSync(unitPathOf(root));
   if (!inUnit) ensureRunRoot(root);
-  const file = inUnit ? unitPathOf(root) : planQuestionsPathOf(root);
-  const record = inUnit ? JSON.parse(readFileSync(file, "utf8")) : readPlanQuestions(root);
+  const file = queuePathOf(root);
+  const record = readQueue(root);
   const ledger = inUnit && existsSync(path) ? readLedger(path) : null;
   const question = inUnit
     ? { gate: "session", task: ledger !== null ? taskTitleOf(ledger) : "between tasks", step: "the session", ambiguity: text }
@@ -1671,17 +1672,18 @@ function configPropose(args) {
   return { ok: true, proposal, apply: proposal.lines.apply, refuse: proposal.lines.refuse, next: "Show the human the file, key, old and new value and the reason, with both lines. Then go on with the run on the config as it stands: nothing waits for their answer but the publish gate, and an applied change takes effect at the next check run" };
 }
 
-// A proposal on file's key, for the human to apply or refuse. One already pending with the same key and value stands.
+// A proposal on file's key, for the human to apply or refuse, in the human's queue. One already pending with the same key
+// and value stands. Its number skips the plan-level list's too, which a unit opening takes in.
 function addProposal(root, file, key, proposed, reason, current) {
   proposedFile(root, file, key, proposed); // refuses a change the file would not accept
-  const proposals = readProposals(root);
-  const same = proposals.find((one) => one.status === "pending" && one.file === file && one.key === key && JSON.stringify(one.new) === JSON.stringify(proposed));
-  if (same !== undefined) return same;
-  const n = proposals.length + 1;
+  const record = readQueue(root);
+  const same = proposalsOf(record).find((one) => one.status === "pending" && one.file === file && one.key === key && JSON.stringify(one.new) === JSON.stringify(proposed));
+  if (same !== undefined) return record.questions[same.number - 1];
+  const n = Math.max(0, ...[...proposalsOf(record), ...proposalsOf(readQueue(root, planQuestionsPathOf(root)))].map((one) => one.n)) + 1;
   const typed = (action) => humanCommand(root, `config ${action} ${n}`);
   // The lines and the time ride on the record, so the views show the wait and what to type while it stands.
-  const proposal = { n, file, key, old: valueAt(current, key) ?? null, new: proposed, reason, status: "pending", at: new Date().toISOString(), lines: { apply: typed("apply"), refuse: typed("refuse") } };
-  writeProposals(root, [...proposals, proposal]);
+  const proposal = { kind: "proposal", n, file, key, old: valueAt(current, key) ?? null, new: proposed, reason, status: "pending", at: new Date().toISOString(), lines: { apply: typed("apply"), refuse: typed("refuse") } };
+  writeJsonAtomic(queuePathOf(root), { ...record, questions: [...(record.questions ?? []), proposal] });
   return proposal;
 }
 
@@ -1692,25 +1694,25 @@ function humanConfig(args) {
   const n = Number(number);
   if (!["apply", "refuse"].includes(action) || !Number.isInteger(n) || args.length !== 2) throw usageError("human config");
   const root = toplevel();
-  const proposals = readProposals(root);
-  const proposal = proposals[n - 1];
+  const record = readQueue(root);
+  const proposal = proposalsOf(record).find((one) => one.n === n);
   if (proposal === undefined) throw new Refusal(`there is no config proposal ${n}. Nothing was touched`);
   if (proposal.status !== "pending") throw new Refusal(`config proposal ${n} is already ${proposal.status}. Nothing was touched`);
   const at = new Date().toISOString();
-  if (action === "refuse") return finishProposal(root, proposals, n, { status: "refused", at });
+  if (action === "refuse") return finishProposal(root, record, proposal.number, { status: "refused", at });
   const changed = proposedFile(root, proposal.file, proposal.key, proposal.new);
   const path = configFileOf(root, proposal.file);
   const oldHash = existsSync(path) ? fileHash(path) : null;
   writeFileSync(path, `${JSON.stringify(changed, null, 2)}\n`);
   // Recorded for every unit's runs, parked ones too, so none holds on the change the human made through pb.
   if (oldHash !== null) recordConfigChange(root, { file: proposal.file, oldHash, newHash: fileHash(path), how: "applied" });
-  return { ...finishProposal(root, proposals, n, { status: "applied", at }), ...(proposal.file === "git-config.json" ? { gitConfigHash: fileHash(path) } : { config: { oldHash, newHash: fileHash(path) } }) };
+  return { ...finishProposal(root, record, proposal.number, { status: "applied", at }), ...(proposal.file === "git-config.json" ? { gitConfigHash: fileHash(path) } : { config: { oldHash, newHash: fileHash(path) } }) };
 }
 
-function finishProposal(root, proposals, n, outcome) {
-  const done = proposals.map((proposal, i) => (i === n - 1 ? { ...proposal, ...outcome } : proposal));
-  writeProposals(root, done);
-  return { ok: true, proposal: done[n - 1] };
+function finishProposal(root, record, number, outcome) {
+  const proposal = { ...record.questions[number - 1], ...outcome };
+  writeJsonAtomic(queuePathOf(root), { ...record, questions: record.questions.map((entry, i) => (i === number - 1 ? proposal : entry)) });
+  return { ok: true, proposal };
 }
 
 // The repo boundary's home (shared-node/repo-boundary.mjs), fixed for the unit: origin can change later, this cannot,
@@ -1830,7 +1832,7 @@ function finalChecksRun() {
   const task = (q) => unit.questions[q - 1].task;
   const failed = ran.filter(({ result }) => result === "fail").map(({ question, description, note }) => ({ step: "final checks", task: task(question), ambiguity: `The final check you asked pb to run failed: ${description}: ${note}. Rework, or publish as it is?`, ...acting("Rework it in this unit", "Publish as it is", { does: "rework" }) }));
   const notes = ran.filter(({ result }) => result === "not run").map(({ question, description, note }) => ({ gate: PUBLISH_GATE, task: task(question), note: `${description}: pb could not run it (${note})`.slice(0, 200) }));
-  let next = { ...unit, finalChecks: [...(unit.finalChecks ?? []), ...ran], ...(notes.length > 0 ? { openNotes: [...(unit.openNotes ?? []), ...notes] } : {}) };
+  let next = withNotes({ ...unit, finalChecks: [...(unit.finalChecks ?? []), ...ran] }, notes);
   for (const doubt of failed) next = addQuestions(next, { gate: PUBLISH_GATE, task: doubt.task, doubts: [doubt] }, { joinRepeats: false });
   writeJsonAtomic(unitPathOf(root), next);
   return { ok: true, ran: ran.map(({ description, result, note }) => ({ description, result, note })) };
@@ -7990,6 +7992,7 @@ async function main(argv) {
     const root = findRunRoot(process.cwd()) ?? toplevel();
     jobEndState = () => headTreeOf(root);
   }
+  healHumanQueue(findRunRoot(process.cwd()));
   const recovered = recoverQuestionsInUnit();
   checkRunBuild();
   const result = await runVerb(name, rest);

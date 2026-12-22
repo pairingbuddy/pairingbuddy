@@ -18,6 +18,7 @@ import { permissionLine, withPermissionAsk } from "./permission-wait.mjs";
 import { familyRows, finalCheckRows, isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
 import { PAGE_CSS, pill, progressBar, slider } from "./page-design.mjs";
 import { needsYou } from "./needs-you.mjs";
+import { pendingProposals } from "./human-queue.mjs";
 import { countSentence } from "./test-words.mjs";
 import { TASK_TESTS_CSS, taskTests, testGroupsHtml } from "./task-tests.mjs";
 
@@ -802,9 +803,9 @@ function deferredEntries({ task }) {
 }
 
 // The config changes the session proposed that wait on the human's line: the run went on with the config as it stood, and
-// the pull request waits for the answer.
-function configItems({ ledger }) {
-  const waits = Array.isArray(ledger?.configWaits) ? ledger.configWaits : [];
+// the pull request waits for the answer. The mod's ledger carries them as it read them; else the unit's queue says.
+function configItems({ ledger, unit }) {
+  const waits = Array.isArray(ledger?.configWaits) ? ledger.configWaits : pendingProposals(unit);
   return waits.map(({ change, apply, refuse }) => `<li>Apply or refuse ${escape(change)}: type <code>${escape(apply)}</code> to apply it, or <code>${escape(refuse)}</code> to refuse it. <small>(the run goes on with the config as it stands; the pull request waits for your answer)</small></li>`);
 }
 

@@ -5,7 +5,8 @@ import { withPermissionAsk } from '../shared-node/permission-wait.mjs'
 import { standingGateOff, withGateOff } from '../shared-node/gate-off.mjs'
 import { withBuildDrift } from '../shared-node/build-drift.mjs'
 import { ownerProbePid, withStranded } from '../shared-node/stranded.mjs'
-import { pendingProposals, withHumanWait } from '../shared-node/human-wait.mjs'
+import { withHumanWait } from '../shared-node/human-wait.mjs'
+import { humanQueue, pendingProposals } from '../shared-node/human-queue.mjs'
 import { withCrash } from '../shared-node/crash.mjs'
 import { readLabel } from '../shared-node/labels.mjs'
 import { boxesUnder, humanTasksLeft } from '../shared-node/plan-text.mjs'
@@ -24,9 +25,8 @@ const ARTIFACTS = '.pairingbuddy/run/task/artifacts'
 const GATE_OFF = '.pairingbuddy/run/gate-off.json'
 // The session runs another pb build than the CLI it calls (shared-node/session-build.mjs): a stop until a restart.
 const PB_CHANGED = '.pairingbuddy/pb-changed.json'
-// A wait on a line only the human types (shared-node/human-wait.mjs): the session's config proposals, and the last pb
-// refusal whose only way through is a pb human verb.
-const PROPOSALS = '.pairingbuddy/run/config-proposals.json'
+// A wait on a line only the human types (shared-node/human-wait.mjs): the last pb refusal whose only way through is a pb
+// human verb.
 const HUMAN_WAIT = '.pairingbuddy/run/human-wait.json'
 // A pb verb that failed with a bug in pb (shared-node/crash.mjs).
 const CRASH = '.pairingbuddy/run/task/crash.json'
@@ -360,7 +360,7 @@ async function readGateOff($: EngineInterface): Promise<unknown> {
 // Claude Code's permission prompt, while it stands, reads as the question waiting on the human (withPermissionAsk), so STATUS,
 // the band and the alert treat it as any NEEDS YOU.
 async function readInputsAndTests($: EngineInterface, spawns: Spawn[]): Promise<Inputs> {
-  const [read, legacyFile, now, gateOff, ledgerWrittenMs, shim, proposalsFile, refusal, crash, self, pbChanged, lastRefusal] = await Promise.all([readJson($, LEDGER) as Promise<Ledger>, readJson($, TESTS), readClock($), readGateOff($), writtenMs($, LEDGER), exists($, SHIM), readJson($, PROPOSALS), readJson($, HUMAN_WAIT), readJson($, CRASH), readSelf($), readJson($, PB_CHANGED), readJson($, LAST_REFUSAL)])
+  const [read, legacyFile, now, gateOff, ledgerWrittenMs, shim, proposalsFile, refusal, crash, self, pbChanged, lastRefusal] = await Promise.all([readJson($, LEDGER) as Promise<Ledger>, readJson($, TESTS), readClock($), readGateOff($), writtenMs($, LEDGER), exists($, SHIM), readQueue($), readJson($, HUMAN_WAIT), readJson($, CRASH), readSelf($), readJson($, PB_CHANGED), readJson($, LAST_REFUSAL)])
   const last = spawns.at(-1)
   const stageRanHere = spawns.some(spawn => readLabel(spawn.name).stage === read?.stage?.name)
   // self: this session's id, so a run it owns never reads as its session gone (shared-node/stranded.mjs, the gone rule).
@@ -378,9 +378,14 @@ function withLastRefusal(ledger: Ledger, file: unknown): Ledger {
   return ledger && typeof last?.stage === 'string' && last.stage === ledger.stage?.name && last.attempt === ledger.stage?.attempt ?{ ...ledger, lastRefusal: last as NonNullable<Ledger>['lastRefusal'] } : ledger
 }
 
+// The human's queue: on the open unit, else on the plan-level list (shared-node/unit-files.mjs queuePathOf).
+async function readQueue($: EngineInterface): Promise<unknown> {
+  return (await readJson($, UNIT)) ?? readJson($, PLAN_QUESTIONS)
+}
+
 // A run's ledger with the config changes still waiting on the human's line, which STATUS names while the run goes on.
-function withConfigWaits(ledger: Ledger, file: unknown): Ledger {
-  const waiting = pendingProposals((file as { proposals?: unknown } | undefined)?.proposals)
+function withConfigWaits(ledger: Ledger, queue: unknown): Ledger {
+  const waiting = pendingProposals(queue)
   return ledger && waiting.length > 0 ? { ...ledger, configWaits: waiting } : ledger
 }
 
@@ -412,7 +417,7 @@ export function unitOf(file: unknown): Unit | null {
   const { kept, count } = openQuestions(file)
   // The questions ride on the open unit too, so the /pb-plan page lists them under it (the page bounds what it shows).
   if (count > 0) Object.assign(open, { questions: kept })
-  const listed = Array.isArray((file as { questions?: unknown }).questions) ? ((file as { questions: { ambiguity?: unknown }[] }).questions) : []
+  const listed = humanQueue(file).filter(({ kind }) => kind === 'question')
   const asked = { count: listed.length, texts: listed.map(question => String(question?.ambiguity ?? '')) }
   // The open ones a task that ended green probably settled, which the human can close at once.
   const likelySettled = questionCounts(file).settled

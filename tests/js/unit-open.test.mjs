@@ -116,6 +116,12 @@ test("unit-schema-takes-the-questions-for-you", () => {
   const { ambiguity, ...noText } = question;
   assert.match(violations(schema, { ...valid, questions: [noText] }).join("\n"), /ambiguity/, "a question with no text is refused");
   assert.deepEqual(violations(schema, { ...valid, questions: Array(21).fill(question) }), [], "every question is kept in full: no cap refuses the 21st");
+
+  const note = { kind: "note", gate: "G:task-end", task: "Rework 2", note: "a stale comment (a.mjs:3)" };
+  const proposal = { kind: "proposal", n: 1, file: "test-config.json", key: "lint_commands", old: [], new: ["npm run lint"], reason: "r", status: "pending", at: "2026-12-22T00:00:00Z", lines: { apply: "a", refuse: "r" } };
+  assert.deepEqual(violations(schema, { ...valid, questions: [question, note, proposal] }), [], "the queue holds notes and proposals beside the questions");
+  assert.match(violations(schema, { ...valid, questions: [{ ...note, note: undefined, ambiguity: "x" }] }).join("\n"), /note/, "a note with no line is refused");
+  assert.equal(Object.hasOwn(schema.properties, "openNotes"), false, "the notes have no queue of their own");
 });
 
 test("custom-branch-template-is-honoured", () => {

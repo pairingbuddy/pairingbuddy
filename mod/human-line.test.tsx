@@ -8,16 +8,17 @@ import { serve } from './testing/big-task'
 import { firstGlance } from './testing/glance'
 import { HEAVY } from './testing/time'
 
-const PROPOSALS = '.pairingbuddy/run/config-proposals.json'
+// With no unit open, the human's queue is the plan-level list (shared-node/human-queue.mjs).
+const QUEUE = '.pairingbuddy/run/plan-questions.json'
 const APPLY = '!.pairingbuddy/bin/pb human config apply 1'
 const REFUSE = '!.pairingbuddy/bin/pb human config refuse 1'
-const proposal = { n: 1, file: 'git-config.json', key: 'pr.title_template', old: '{type}: {summary}', new: 'KEY-1 {summary}', reason: 'the team puts the ticket key first', status: 'pending', at: '2026-11-14T10:00:20.000Z', lines: { apply: APPLY, refuse: REFUSE } }
+const proposal = { kind: 'proposal', n: 1, file: 'git-config.json', key: 'pr.title_template', old: '{type}: {summary}', new: 'KEY-1 {summary}', reason: 'the team puts the ticket key first', status: 'pending', at: '2026-11-14T10:00:20.000Z', lines: { apply: APPLY, refuse: REFUSE } }
 // Every step done, nothing running: the session waits on the human's line.
 const BETWEEN = { ...SNAPSHOT_RUNNING, stage: { ...SNAPSHOT_RUNNING.stage, status: 'done' } }
 
 test('a pending config proposal holds nothing up, so the pane does not read as waiting for you', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
-  await serve($, rig, { [LEDGER]: SNAPSHOT_RUNNING, [PROPOSALS]: { proposals: [proposal] } })
+  await serve($, rig, { [LEDGER]: SNAPSHOT_RUNNING, [QUEUE]: { questions: [proposal] } })
 
   const lines = await paneLines($, { bodyColumns: 120 })
   const band = (await bandTexts($, { bodyColumns: 120 })).join('')
@@ -28,7 +29,7 @@ test('a pending config proposal holds nothing up, so the pane does not read as w
 
 test('the pane names a pending config change with the line that applies it, while the run goes on', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
-  await serve($, rig, { [LEDGER]: SNAPSHOT_RUNNING, [PROPOSALS]: { proposals: [proposal] } })
+  await serve($, rig, { [LEDGER]: SNAPSHOT_RUNNING, [QUEUE]: { questions: [proposal] } })
 
   const text = (await paneLines($, { bodyColumns: 160 })).join('\n')
 

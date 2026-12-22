@@ -4,7 +4,7 @@
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -14,8 +14,12 @@ import { recordConfigChange } from "../../shared-node/config-known.mjs";
 import { changedConfigs, fileHash } from "../../shared-node/gates.mjs";
 import { edgeGapStates, withUntestedGaps } from "../../shared-node/edge-behaviour.mjs";
 import { fullRunStanding, suiteAtHead } from "../../shared-node/full-suite.mjs";
+import { humanQueue, pendingProposals } from "../../shared-node/human-queue.mjs";
 import { readLedger } from "../../shared-node/ledger.mjs";
+import { questionCounts } from "../../shared-node/needs-you.mjs";
 import { taskDone } from "../../shared-node/plan.mjs";
+import { healHumanQueue } from "../../shared-node/question-recovery.mjs";
+import { QuestionRefused, answerQuestion, settleQuestion } from "../../shared-node/questions.mjs";
 import { ROOT, runGate } from "./gate-harness.mjs";
 import { BUNDLE_PATH, CONFIG, activeStage, makeLedger, stageCall, withPlugin, withRepo } from "./workflow-fixture.mjs";
 import { keyInPrompt, runScript } from "./harness.mjs";
@@ -208,6 +212,53 @@ test("whose dirty file: pb puts away what its own test runs wrote, and the human
 test("may the session ask: one rule, workCanMove, in one place", () => {
   assert.deepEqual(readersOf(/SESSION_ASKS|noHumanAsked|isUnaskedGuidanceQuestion|autoQuestionDenial/), [], "no second or third rule");
   assert.deepEqual(readersOf(/\bworkCanMove\(/), ["hooks/gate.mjs", "hooks/stop.mjs", "shared-node/auto-route.mjs"]);
+});
+
+// ---------- the human's queue ----------
+
+test("the human's queue: one store, the unit's questions, read through human-queue.mjs; only the heal step knows the old stores", () => {
+  assert.deepEqual(readersOf(/\bopenNotes\b|config-proposals\.json/), ["shared-node/question-recovery.mjs"]);
+  assert.deepEqual(readersOf(/proposalsReason|openNotesReason/), [], "G:publish asks over one queue");
+  assert.deepEqual(readersOf(/(?:function|const) (?:pendingProposals|notesOf)\b/), ["shared-node/human-queue.mjs"]);
+  for (const reader of ["shared-node/questions-page.mjs", "shared-node/report.mjs", "shared-node/gates.mjs", "mod/inputs.ts", "mod/pb-questions.ts"]) {
+    assert.match(textOf(reader), /human-queue\.mjs/, `${reader} reads the queue through its one reader`);
+  }
+});
+
+test("the human's queue: an older pb's open note and config proposal come back through the one reader after the heal, and a note cannot be settled", () => {
+  const root = mkdtempSync(join(tmpdir(), "one-source-queue-"));
+  const run = join(root, ".pairingbuddy", "run");
+  mkdirSync(run, { recursive: true });
+  const question = { gate: "G:task-end", task: "Task 2", step: "review", ambiguity: "Keep the old name?" };
+  writeFileSync(join(run, "unit.json"), JSON.stringify({ branch: "feat/x", baseSha: "b", tasks: [], questions: [question], openNotes: [{ gate: "G:task-end", task: "Rework 2", note: "a stale comment (a.mjs:3)" }] }));
+  const lines = { apply: "!pb human config apply 1", refuse: "!pb human config refuse 1" };
+  writeFileSync(join(run, "config-proposals.json"), JSON.stringify({ proposals: [{ n: 1, file: "test-config.json", key: "lint_commands", old: [], new: ["npm run lint"], reason: "run the checks", status: "pending", lines }] }));
+
+  healHumanQueue(root);
+
+  const unit = JSON.parse(readFileSync(join(run, "unit.json"), "utf8"));
+  assert.deepEqual(humanQueue(unit).map(({ kind, number }) => ({ kind, number })), [{ kind: "question", number: 1 }, { kind: "note", number: 2 }, { kind: "proposal", number: 3 }]);
+  assert.equal(humanQueue(unit)[1].note, "a stale comment (a.mjs:3)");
+  assert.deepEqual(pendingProposals(unit), [{ n: 1, change: "the lint_commands change in test-config.json", ...lines }]);
+  assert.deepEqual(questionCounts(unit), { open: 1, settled: 0 }, "the pane, the band and /pb-questions count the question alone");
+  assert.equal(Object.hasOwn(unit, "openNotes"), false);
+  assert.equal(existsSync(join(run, "config-proposals.json")), false, "the old store is gone, so nothing reads it again");
+  assert.throws(() => answerQuestion(unit, 2, "fix it", "2026-12-22T00:00:00Z"), QuestionRefused);
+  assert.throws(() => settleQuestion({ ...unit, questions: unit.questions.map((entry, i) => (i === 1 ? { ...entry, answer: "x" } : entry)) }, 2, "keep"), /note/);
+  assert.equal(healHumanQueue(root), null, "a healed queue heals nothing twice");
+});
+
+test("the human's queue: with no unit open, an older pb's proposals wait on the plan-level list", () => {
+  const root = mkdtempSync(join(tmpdir(), "one-source-queue-"));
+  const run = join(root, ".pairingbuddy", "run");
+  mkdirSync(run, { recursive: true });
+  writeFileSync(join(run, "config-proposals.json"), JSON.stringify({ proposals: [{ n: 1, file: "git-config.json", key: "pr.title_template", old: null, new: "x", reason: "r", status: "refused" }] }));
+
+  healHumanQueue(root);
+
+  const plan = JSON.parse(readFileSync(join(run, "plan-questions.json"), "utf8"));
+  assert.deepEqual(humanQueue(plan).map(({ kind, status }) => ({ kind, status })), [{ kind: "proposal", status: "refused" }]);
+  assert.deepEqual(pendingProposals(plan), [], "a refused proposal waits on nobody");
 });
 
 // ---------- the approval ----------

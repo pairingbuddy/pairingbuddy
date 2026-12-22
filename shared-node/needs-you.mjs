@@ -2,6 +2,7 @@
 // surface shows an entry another has already let go. An entry stops being current once it is answered, cleared,
 // superseded by a later event, or ended with its task; the report then lists it under a short "resolved" list instead.
 // Pure, with no node: imports, so the mod can load it.
+import { kindOf } from "./human-queue.mjs";
 import { holdsDoubt } from "./questions.mjs";
 import { cutAtWord } from "./lens-round.mjs";
 import { capHolds, capWaitWords } from "./unfinished-cap.mjs";
@@ -12,9 +13,9 @@ const listed = (unit) => (Array.isArray(unit?.questions) ? unit.questions : []);
 const isAnswered = (question) => typeof question?.answer === "string";
 
 // The unit's questions as what they ask of the human: the open ones to ask one by one, the open ones a task that ended
-// green probably settled (closed at once from /pb-questions), and the answered ones, which need nothing more.
+// green probably settled (closed at once from /pb-questions), and the answered ones, which need nothing more. Only questions.
 export function unitNeeds(unit) {
-  const questions = listed(unit);
+  const questions = listed(unit).filter((entry) => kindOf(entry) === "question");
   const open = questions.filter((question) => !isAnswered(question));
   return {
     ask: open.filter((question) => question.likelySettled !== true),

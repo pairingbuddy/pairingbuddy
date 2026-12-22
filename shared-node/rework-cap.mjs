@@ -5,6 +5,7 @@
 // rework: its findings are open notes on the unit, one line each, and G:publish lists them for the human, who can still
 // ask for another rework there. Pure, with no imports but pure modules, so the mod can load it.
 import { reworkIsLast, reworkMayOpen } from "./auto-route.mjs";
+import { kindOf } from "./human-queue.mjs";
 import { isHumanAnswer, taskTitle } from "./questions.mjs";
 
 const TASK_END = "G:task-end";
@@ -14,7 +15,7 @@ const listed = (value) => (Array.isArray(value) ? value : []);
 // The task left findings for review: G:task-end set a question aside for it, or open notes.
 const leftReview = (unit, title) => {
   const name = taskTitle(title);
-  return listed(unit.questions).some((q) => q.gate === TASK_END && q.task === name) || listed(unit.openNotes).some((n) => n.task === name);
+  return listed(unit.questions).some((q) => q.task === name && (q.gate === TASK_END || kindOf(q) === "note"));
 };
 
 // The human answered a question after `since` (an ISO time): the next task may be what they asked for. pb's own answers
@@ -73,7 +74,7 @@ const withoutAsk = (text) => {
 
 // The items G:task-end would have set aside, as open notes of the task: one per finding an item names (its gist and
 // where), else the item's own words.
-export function openNotes(items, task) {
+export function findingNotes(items, task) {
   const name = taskTitle(task);
   return listed(items).flatMap((item) => {
     const findings = listed(item?.findings).map(oneLine).filter((line) => line !== "");

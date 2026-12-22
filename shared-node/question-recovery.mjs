@@ -1,13 +1,17 @@
 // An older pb kept a unit's questions past 20 only as a count (unit.json questionsMore), so their text left the unit and
 // /pb-questions could show none of them. The next pb call rebuilds each one from where pb still holds its text, and turns
 // each it cannot rebuild into a question that says its text is lost, so every question counted is one the unit lists.
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
+import { proposalChanges, recordConfigChange } from "./config-known.mjs";
+import { PROPOSABLE } from "./config-propose.mjs";
 import { carriedReviewDoubt, finalChecksDoubt, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed } from "./gates.mjs";
 import { standingFinalChecks } from "./gate-facts.mjs";
+import { withNotes } from "./human-queue.mjs";
+import { configFileOf } from "./plan-store.mjs";
 import { addQuestions, holdsDoubt } from "./questions.mjs";
-import { KEPT_RUNS } from "./unit-files.mjs";
+import { KEPT_RUNS, queuePathOf, readQueue, writeJson } from "./unit-files.mjs";
 
 // The field an older pb wrote; nothing writes it now.
 export const LEGACY_COUNT = "questionsMore";
@@ -86,4 +90,25 @@ export function recoverCountedQuestions(root, unit, contract) {
     next = { ...next, questions: [...(Array.isArray(next.questions) ? next.questions : []), { ...LOST_QUESTION }] };
   }
   return { unit: next, rebuilt, lost };
+}
+
+// An older pb kept two queues beside the unit's questions: the open notes a follow-up's review left (unit.json openNotes)
+// and the session's config proposals (run/config-proposals.json). The next pb call folds both into the one queue
+// (human-queue.mjs) and removes them; an applied proposal's change is recorded as known (config-known.mjs). True once it
+// folded one in, null when none was left. Never throws: a store it cannot read waits for the next call.
+export function healHumanQueue(root) {
+  try {
+    const legacy = join(root, ".pairingbuddy", "run", "config-proposals.json");
+    const { openNotes = [], ...record } = readQueue(root);
+    if (openNotes.length === 0 && !existsSync(legacy)) return null;
+    const proposals = (existsSync(legacy) ? JSON.parse(readFileSync(legacy, "utf8")).proposals ?? [] : []).map((proposal) => ({ kind: "proposal", ...proposal }));
+    const texts = Object.fromEntries(PROPOSABLE.map((file) => [file, existsSync(configFileOf(root, file)) ? readFileSync(configFileOf(root, file), "utf8") : null]));
+    for (const change of proposalChanges(proposals, texts)) recordConfigChange(root, change);
+    const healed = withNotes(record, openNotes);
+    writeJson(queuePathOf(root), { ...healed, questions: [...(healed.questions ?? []), ...proposals] });
+    rmSync(legacy, { force: true });
+    return true;
+  } catch {
+    return null;
+  }
 }

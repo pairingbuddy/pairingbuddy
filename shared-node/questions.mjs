@@ -1,6 +1,7 @@
 // The unit's "questions for you": the doubts a gate passed by the auto policy deferred instead of stopping the run. They
 // live in run/unit.json, so they outlive the task and the run that raised them, and G:publish asks them all at once before
-// the unit's pull request goes out. Pure, with no imports, so the mod can load it.
+// the unit's pull request goes out. Only the queue's questions are asked, answered or settled here (human-queue.mjs). Pure.
+import { kindOf } from "./human-queue.mjs";
 
 // A task's title: the first line of its plan text, without bold markers. The ledger keeps the task's whole text, and a
 // question names its task by title only; an old record with the whole text reads the same way.
@@ -56,7 +57,7 @@ export function repeatCandidates(record, { gate, task, ambiguity }) {
   const title = taskTitle(task);
   return listed(record)
     .map((q, i) => ({ ...q, n: i + 1 }))
-    .filter((q) => !isAnswered(q) && q.gate === gate && q.task === title && (sharedCode(q.ambiguity, ambiguity) >= SAME_CODE || alike(q.ambiguity, ambiguity)));
+    .filter((q) => isOpen(q) && q.gate === gate && q.task === title && (sharedCode(q.ambiguity, ambiguity) >= SAME_CODE || alike(q.ambiguity, ambiguity)));
 }
 
 // How many of a repeat's own wordings a question keeps as notes; past that only asked counts.
@@ -99,10 +100,15 @@ export const holdsDoubt = (question, ambiguity) => same(question.ambiguity, ambi
 
 const listed = (unit) => (Array.isArray(unit?.questions) ? unit.questions : []);
 const isAnswered = (question) => typeof question.answer === "string";
+const isOpen = (entry) => kindOf(entry) === "question" && !isAnswered(entry);
+// Entry n of another kind takes no answer and is never settled.
+const refuseOtherKind = (entry, n) => {
+  if (entry !== undefined && kindOf(entry) !== "question") throw new QuestionRefused(`item ${n} is ${kindOf(entry) === "note" ? "an open note: read at publish, never answered or settled" : "a config change: the human applies or refuses it with its own line"}`);
+};
 
 // The questions still open on a unit, those not yet answered, and how many. Only questions the unit lists count.
 export function openQuestions(unit) {
-  const kept = listed(unit).filter((question) => !isAnswered(question));
+  const kept = listed(unit).filter(isOpen);
   return { kept, count: kept.length };
 }
 
@@ -110,7 +116,7 @@ export function openQuestions(unit) {
 // the work they doubted is done and green. Nothing is answered: the human still closes them, all at once if they agree.
 export function markLikelySettled(unit, task) {
   const title = taskTitle(task);
-  return { ...unit, questions: listed(unit).map((q) => (!isAnswered(q) && q.task === title ? { ...q, likelySettled: true } : q)) };
+  return { ...unit, questions: listed(unit).map((q) => (isOpen(q) && q.task === title ? { ...q, likelySettled: true } : q)) };
 }
 
 export const SETTLED_ANSWER = "Settled: the task that raised it ended with its full suite passing.";
@@ -145,6 +151,7 @@ export function answerQuestion(unit, n, text, at) {
   const questions = listed(unit);
   const answer = String(text ?? "").trim();
   if (!Number.isInteger(n) || n < 1 || n > questions.length) throw new QuestionRefused(`there is no question ${n} for you: ${questions.length === 0 ? "none is open" : `they are numbered 1 to ${questions.length}`}`);
+  refuseOtherKind(questions[n - 1], n);
   if (answer === "") throw new QuestionRefused("the answer is empty");
   return { ...unit, questions: questions.map((question, i) => (i === n - 1 ? { ...question, answer, answeredAt: at } : question)) };
 }
@@ -173,6 +180,7 @@ export function answerAct({ answer, act } = {}) {
 // title of the task the rework runs as.
 export function settleQuestion(unit, n, how, reworkTitle) {
   const question = listed(unit)[n - 1];
+  refuseOtherKind(question, n);
   if (question === undefined || !isAnswered(question)) throw new QuestionRefused(`question ${n} has no answer to settle`);
   if (question.settled !== undefined) throw new QuestionRefused(`question ${n} is already settled as ${question.settled}`);
   const settled = how === "rework" ? { settled: "rework", rework: reworkTitle } : { settled: how };
