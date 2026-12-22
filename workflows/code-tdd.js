@@ -1630,11 +1630,18 @@ async function runDesignStage({ stage, role, verb, boundary }) {
     ...taskBlock(),
   ].join('\n');
 
-  const schema = pinnedKey(RESULT_SCHEMA, pbKey);
-  const ask = () => pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema });
+  // The key rides in the prompt only, so every call sends one schema (the prompt cache).
+  const ask = () => pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: RESULT_SCHEMA });
+  const isResult = (value) => fitsSchema(value, RESULT_SCHEMA) && value.pb_key === pbKey;
   let result = await ask();
-  // A return that does not fit the schema is not a result: the agent is asked once more.
-  if (!fitsSchema(result, schema)) result = await ask();
+  // A return that does not fit the schema, or holds another key, is not a result: the agent is asked once more.
+  if (!isResult(result)) result = await ask();
+  // Twice without one is a step that failed: no checkpoint, no finish.
+  if (!isResult(result)) {
+    const { reason } = triesOutRoute(stage);
+    const runner = await runCommands(stage, [`stage stop ${reason}`], { round: 1 });
+    return { started: true, pbKey, label, stopReason: reason, runner };
+  }
   const end = await endStage(stage, [`checkpoint --step ${stage} --from ${pbKey}`, 'stage finish'], { round: 1 });
 
   return { started: true, pbKey, label, result, ...endOutcome(end) };
