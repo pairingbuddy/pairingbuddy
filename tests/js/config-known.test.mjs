@@ -10,10 +10,9 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { knownConfigChange, proposalChanges, recordConfigChange, settleKnownConfig } from "../../shared-node/config-known.mjs";
+import { knownConfigChange, proposalChanges, recordConfigChange } from "../../shared-node/config-known.mjs";
 import { changedConfigs } from "../../shared-node/gates.mjs";
 import { ConfigHashChanged, TestRunRefused, readTestConfig } from "../../shared-node/test-run.mjs";
-import { acceptConfigInUnit } from "../../shared-node/unit-files.mjs";
 import { parkRun } from "../../shared-node/parked.mjs";
 
 const T = "test-config.json";
@@ -85,7 +84,7 @@ test("the gate's and publish's config check treat a recorded change as unchanged
 test("a test-config the human accepts is recorded, so a parked run pinned at the old hash knows it", () => {
   const root = repoWith(RAISED);
 
-  acceptConfigInUnit(root, { oldHash: sha(CONFIG), newHash: sha(RAISED), seq: 3 });
+  recordConfigChange(root, { file: T, oldHash: sha(CONFIG), newHash: sha(RAISED), how: "accepted" });
 
   assert.deepEqual(changedConfigs({ configHash: sha(CONFIG) }, root), []);
 });
@@ -151,55 +150,5 @@ describe("changes read back from the applied proposals", () => {
     writeFileSync(join(root, ".pairingbuddy", "run", "config-proposals.json"), JSON.stringify({ proposals: [applied] }));
 
     assert.equal(readTestConfig(root, sha(written(BEFORE))).runners.fake.timeout_seconds, 900);
-  });
-});
-
-// Every run pinned before a known change, open or parked, re-pins to the file as it stands, and an ask that waited only on
-// that change clears without the human: a kept refusal whose words are a config hash refusal.
-describe("settling a run on a known config", () => {
-  const PIN = "a".repeat(64);
-  const NOW = "b".repeat(64);
-  const GIT_PIN = "c".repeat(64);
-  const GIT_NOW = "d".repeat(64);
-  const known = (file, pinned, current) => pinned === current || (file === T && pinned === PIN && current === NOW) || (file === G && pinned === GIT_PIN && current === GIT_NOW);
-  const current = { [T]: NOW, [G]: GIT_NOW };
-  const ledger = (over = {}) => ({ seq: 7, configHash: PIN, gitConfigHash: GIT_PIN, needsHuman: null, ...over });
-  const REFUSAL = { verb: "unit status", message: "the config hash changed: /x/.pairingbuddy/test-config.json is not the file this run opened with. Stop here and tell the human, who can check the file and type pb human accept", lines: ["pb human accept"] };
-
-  test("a run pinned before a known change re-pins, with the change recorded as an acceptance", () => {
-    const settled = settleKnownConfig({ ledger: ledger(), unit: { configHash: PIN, gitConfigHash: GIT_PIN }, refusal: null, current, known });
-
-    assert.equal(settled.ledger.configHash, NOW);
-    assert.equal(settled.ledger.gitConfigHash, GIT_NOW);
-    assert.deepEqual(settled.ledger.configAcceptances, [{ oldHash: PIN, newHash: NOW, seq: 8 }]);
-    assert.equal(settled.unit.configHash, NOW);
-    assert.equal(settled.unit.gitConfigHash, GIT_NOW);
-  });
-
-  test("a kept config hash refusal clears once the change is known, for every way pb words it", () => {
-    for (const message of [REFUSAL.message, `the run stopped for the human: the test settings changed: check and accept them. ${REFUSAL.message}`]) {
-      assert.equal(settleKnownConfig({ ledger: ledger(), unit: null, refusal: { ...REFUSAL, message }, current, known }).clearRefusal, true);
-    }
-  });
-
-  test("an unknown change (a hand edit) holds: nothing re-pins and the asks stand", () => {
-    const edited = { [T]: "e".repeat(64), [G]: GIT_PIN };
-    const settled = settleKnownConfig({ ledger: ledger(), unit: { configHash: PIN }, refusal: REFUSAL, current: edited, known });
-
-    assert.equal(settled.ledger, null);
-    assert.equal(settled.unit, null);
-    assert.equal(settled.clearRefusal, false);
-  });
-
-  test("another refusal or another wait is never touched", () => {
-    const settled = settleKnownConfig({ ledger: ledger({ configHash: NOW, gitConfigHash: GIT_NOW, needsHuman: { gate: "G:publish" } }), unit: null, refusal: { ...REFUSAL, message: "the tree is dirty" }, current, known });
-
-    assert.equal(settled.ledger, null);
-    assert.equal(settled.clearRefusal, false);
-  });
-
-  test("a run that pinned no git-config is left without one", () => {
-    const { gitConfigHash: _drop, ...noGit } = ledger();
-    assert.equal(Object.hasOwn(settleKnownConfig({ ledger: noGit, unit: null, refusal: null, current, known }).ledger, "gitConfigHash"), false);
   });
 });

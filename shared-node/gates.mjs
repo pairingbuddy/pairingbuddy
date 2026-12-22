@@ -807,11 +807,11 @@ function retriesStop({ retries }) {
   return exhausted === undefined ? null : `retries are exhausted for ${exhausted}`;
 }
 
-// The config files whose hash is not the one recorded: test-config.json and git-config.json, in that order. A missing
-// test-config.json counts as changed; acceptedConfigHash, a test-config hash the human accepted since, counts as unchanged.
+// The config files whose hash is not the one recorded, nor reached from it by a change pb knows of (config-known.mjs, the
+// one record): test-config.json and git-config.json, in that order. A missing test-config.json counts as changed.
 // git-config.json is tracked only when the unit recorded a hash; then a missing file counts as changed too.
-export function changedConfigs({ configHash, gitConfigHash, acceptedConfigHash = null }, root) {
-  const differs = (path, file, ...recorded) => !existsSync(path) || !recorded.some((pinned) => isKnownConfig(root, file, pinned, fileHash(path)));
+export function changedConfigs({ configHash, gitConfigHash }, root) {
+  const differs = (path, file, pinned) => !existsSync(path) || !isKnownConfig(root, file, pinned, fileHash(path));
   // The human's own edit of test-config.json that every test run can use is theirs, recorded at this read as at any
   // other (test-run.mjs readTestConfig): only a file no run can use counts as changed.
   const testConfigChanged = () => {
@@ -819,7 +819,7 @@ export function changedConfigs({ configHash, gitConfigHash, acceptedConfigHash =
       readTestConfig(root, configHash);
       return false;
     } catch {
-      return differs(configFileOf(root, "test-config.json"), "test-config.json", configHash, ...(acceptedConfigHash === null ? [] : [acceptedConfigHash]));
+      return differs(configFileOf(root, "test-config.json"), "test-config.json", configHash);
     }
   };
   return [

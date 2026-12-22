@@ -47,9 +47,8 @@ import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-nod
 import { openedFromReview, reworkCapRefusal, reworkRefused } from "../shared-node/rework-cap.mjs";
 import { ANSWERED, linkedToStop, questionCounts, stopLink, stopStanding } from "../shared-node/needs-you.mjs";
 import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, pendingChecks, settleVerb, handledQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
-import { recordConfigChange } from "../shared-node/config-known.mjs";
-import { settleKnownConfigs } from "../shared-node/config-settle.mjs";
-import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, planQuestionsPathOf, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, queueAtGate, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
+import { isKnownConfig, recordConfigChange } from "../shared-node/config-known.mjs";
+import { SPIKE_SETUP_FILE, abandonRun, planQuestionsPathOf, readPlanQuestions, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, queueAtGate, takePlanQuestions, endRun, keepRun, KEPT_RUNS, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, cycleBaseOf, earlierRoundOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
@@ -1351,24 +1350,15 @@ function acceptedEdit(path) {
   }
 }
 
-// A human's own change to test-config. Only a config every test run can use is pinned, so this cannot strand the run.
-// The open unit pins it too, so pb publish, which checks the unit's hash after this run has ended, sees the acceptance.
+// A human's own change to test-config, recorded as known (config-known.mjs, the one record every pin is read through).
+// Only a config every test run can use is recorded, so this cannot strand the run. Null when the change is known already.
 function acceptedConfig(root, path) {
   const configPath = configFileOf(root, "test-config.json");
-  if (!existsSync(configPath) || fileHash(configPath) === readLedger(path).configHash) return null;
+  const oldHash = readLedger(path).configHash;
+  if (!existsSync(configPath) || isKnownConfig(root, "test-config.json", oldHash, fileHash(configPath))) return null;
   const newHash = validatedConfigHash(root);
-  let accepted;
-  updateLedger(path, (ledger) => {
-    accepted = { oldHash: ledger.configHash, newHash, seq: ledger.seq + 1 };
-    return { ...ledger, configHash: newHash, configAcceptances: [...(ledger.configAcceptances ?? []), accepted] };
-  });
-  try {
-    acceptConfigInUnit(root, accepted);
-  } catch (e) {
-    if (e instanceof UnitConfigRefused) throw new Refusal(e.message);
-    throw e;
-  }
-  return accepted;
+  recordConfigChange(root, { file: "test-config.json", oldHash, newHash, how: "accepted" });
+  return { oldHash, newHash };
 }
 
 
@@ -1728,30 +1718,13 @@ function humanConfig(args) {
   writeFileSync(path, `${JSON.stringify(changed, null, 2)}\n`);
   // Recorded for every unit's runs, parked ones too, so none holds on the change the human made through pb.
   if (oldHash !== null) recordConfigChange(root, { file: proposal.file, oldHash, newHash: fileHash(path), how: "applied" });
-  const pinned = proposal.file === "git-config.json" ? pinGitConfig(root, fileHash(path)) : pinTestConfig(root);
-  return { ...finishProposal(root, proposals, n, { status: "applied", at }), ...pinned };
+  return { ...finishProposal(root, proposals, n, { status: "applied", at }), ...(proposal.file === "git-config.json" ? { gitConfigHash: fileHash(path) } : { config: { oldHash, newHash: fileHash(path) } }) };
 }
 
 function finishProposal(root, proposals, n, outcome) {
   const done = proposals.map((proposal, i) => (i === n - 1 ? { ...proposal, ...outcome } : proposal));
   writeProposals(root, done);
   return { ok: true, proposal: done[n - 1] };
-}
-
-function pinGitConfig(root, newHash) {
-  pinGitConfigInUnit(root, newHash);
-  const path = ledgerPathOf(root);
-  if (existsSync(path) && readLedger(path).gitConfigHash !== undefined) updateLedger(path, (ledger) => ({ ...ledger, gitConfigHash: newHash }));
-  return { gitConfigHash: newHash };
-}
-
-// test-config goes the way a human's own edit of it goes: the run's ledger and the unit accept it.
-function pinTestConfig(root) {
-  const path = ledgerPathOf(root);
-  if (existsSync(path)) return { config: acceptedConfig(root, path) };
-  const newHash = validatedConfigHash(root);
-  acceptConfigInUnit(root, { newHash, seq: 0 });
-  return { config: { newHash } };
 }
 
 // The repo boundary's home (shared-node/repo-boundary.mjs), fixed for the unit: origin can change later, this cannot,
@@ -2055,8 +2028,8 @@ async function runTests(args) {
   // A whole-suite run also records the tree it ran on and the config it ran under, so a later commit of exactly that tree
   // keeps the run (assertGreenRunStands), and a full suite asked again on that tree is not run again (reusableFull).
   const tree = kind === null ? null : workingTreeOf(root);
-  const ranOn = tree === null ? {} : { tree, configHash };
-  const reuse = kind === "full" ? reusableFull(tests, { tree, configHash }) : null;
+  const ranOn = tree === null ? {} : { tree, configHash: fileHash(configFileOf(root, "test-config.json")) };
+  const reuse = kind === "full" ? reusableFull(tests, ranOn) : null;
   if (reuse !== null) return reusedFull(path, reuse, { root, config, stage, ledger, baseline: tests?.baseline, head, ranOn });
   const run = { ...(await (kind === null ? suiteRecord(plans, root, stage) : settledSuiteRecord(plans, root, stage, kind === "full" ? notInBaseline(root, tests?.baseline) : undefined))), ...selection, head, ...ranOn };
   const record = kind === "full" ? judgedFull(run, tests?.baseline, { root, config, ledger }) : kind === "baseline" ? withReach(run, root, config) : run;
@@ -4786,7 +4759,6 @@ function status(args) {
   if (unitRoot !== null) carryUnfixedReviews(unitRoot);
   const withAction = args.includes("--action");
   // A run pinned before a config change made through pb, open or parked, re-pins, and its asks on that change clear.
-  if (withAction && unitRoot !== null) settleKnownConfigs(unitRoot);
   // A parked G:type question the current rules answer on their own is answered by pb, not left for the human.
   if (withAction && unitRoot !== null) settleParkedTypeAsks(unitRoot);
   // A stop whose every question the human answered: its answers go on as guidance and it clears, as pb stage fail does.
@@ -5463,7 +5435,7 @@ async function publish(args) {
   const rebaseOnly = commits.length === 0 && isPureRebase(unit);
   const voidReason = bound === null ? null : refusing(() => publishVoidReason(ledger, root, bound.current));
   const facts = {
-    unit, runStop: ledger.stop, publishMode: mode, coordination: bound?.draft.coordination ?? null, commits, changedConfigs: changedConfigs({ ...unit, acceptedConfigHash: keptAcceptedConfigHash(root, unit) }, root), approval: publishApproval(ledger), voidReason, lint: bound === null ? null : publishLint(root, bound.current.bodyHash),
+    unit, runStop: ledger.stop, publishMode: mode, coordination: bound?.draft.coordination ?? null, commits, changedConfigs: changedConfigs(unit, root), approval: publishApproval(ledger), voidReason, lint: bound === null ? null : publishLint(root, bound.current.bodyHash),
     taskRunOpen: !isPublishRun(ledger), runSuite: suiteSummary(ledger.tests?.full),
     ...(rebaseOnly ? { approvalMoved: changeMoveReason(ledger.gates[PUBLISH_GATE] ?? {}, refusing(() => publishFacts(root))) } : {}),
     ...(mode === "none" ? { head: headOf(root) } : bound !== null ? publishingFacts(root, unit, gitConfig, bound.current.headSha) : rebaseOnly ? publishingFacts(root, unit, gitConfig, headOf(root)) : {}),
@@ -6824,7 +6796,6 @@ async function unitSwitch(args) {
   const cause = offerCause(root, entry);
   const back = unparkRun(root, id);
   recordOffer(root, cause);
-  settleKnownConfigs(root);
   runGit(root, ["switch", "-q", back.branch], { context: `the unit's run is back in place but its branch ${back.branch} is not checked out; check it out, then run ${pbCommand("status --action")}` });
   // Base first: the base may have moved while the unit was parked. With the remote's tips read, pb status --action names
   // the take-in before the unit's next stage while its task has no commit, and pb run open takes it in.

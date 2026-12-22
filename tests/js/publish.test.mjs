@@ -226,46 +226,20 @@ describe("publish-evidence-refusals", () => {
     }
   });
 
-  // The live T4d publish: the human accepted a changed test-config.json in the unit's code run, which then ended and was
-  // kept under reports/runs/. The publish run opened with the new hash; the unit still had the old one.
-  const acceptedInKeptRun = (unitKeyOf) => {
+  // The live T4d publish: the human accepted a changed test-config.json in the unit's code run, which then ended. The
+  // change is known from the one record (config-known.mjs), whatever run made it, and no pin moves to copy it.
+  test("pb human accept with a unit open leaves the unit's pin where it opened, and publish does not refuse", () => {
     const unit = publishableUnit();
     const { configHash } = readUnitRecord(unit.repo);
     const configPath = join(unit.repo.dir, ".pairingbuddy", "test-config.json");
     appendFileSync(configPath, "\n");
-    const newHash = sha256(readFileSync(configPath, "utf8"));
-    changeLedger(unit.repo, () => ({ configHash: newHash }));
-    const kept = join(unit.repo.dir, ".pairingbuddy", "reports", "runs", "code-run-1");
-    mkdirSync(kept, { recursive: true });
-    writeFileSync(join(kept, "ledger.json"), JSON.stringify({ kind: "code", configHash: newHash, configAcceptances: [{ oldHash: configHash, newHash, seq: 7 }] }));
-    writeFileSync(join(kept, "kept.json"), JSON.stringify({ unit: unitKeyOf(readUnitRecord(unit.repo)), endedAt: "2026-11-23T20:28:07.351Z" }));
-    return unit;
-  };
-
-  test("a test-config change the human accepted in this unit's kept run does not refuse", () => {
-    const unit = acceptedInKeptRun(({ branch, baseSha }) => `${branch} ${baseSha}`);
-
-    const { result } = publishUnit(unit);
-
-    assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
-  });
-
-  test("pb human accept with a unit open moves the unit's hash too, so publish does not refuse", () => {
-    const unit = publishableUnit();
-    const { configHash } = readUnitRecord(unit.repo);
-    const configPath = join(unit.repo.dir, ".pairingbuddy", "test-config.json");
-    appendFileSync(configPath, "\n");
-    const newHash = sha256(readFileSync(configPath, "utf8"));
 
     const accepted = pb(unit.repo, "human", "accept");
 
     assert.equal(accepted.code, 0, `pb human accept: ${accepted.stderr}`);
     const record = readUnitRecord(unit.repo);
-    assert.equal(record.configHash, newHash, "the unit pins the accepted hash");
-    assert.deepEqual(record.configAcceptances, [JSON.parse(accepted.stdout).config], "the unit records the acceptance");
-    assert.equal(record.configAcceptances[0].oldHash, configHash, "from the hash the unit opened with");
-    const schema = JSON.parse(readFileSync(new URL("../../contracts/schemas/unit.schema.json", import.meta.url), "utf8"));
-    assert.deepEqual(violations(schema, record), [], "the record validates against the unit schema");
+    assert.equal(record.configHash, configHash, "the unit keeps the hash it opened with");
+    assert.equal(record.configAcceptances, undefined, "and no copy of the acceptance");
     const { result } = publishUnit(unit);
     assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
   });

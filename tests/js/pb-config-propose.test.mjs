@@ -1,5 +1,6 @@
 // pb config propose: during a run the session cannot edit test-config.json or git-config.json. It proposes the change
 // instead; pb checks it and keeps it pending, and only the human's typed pb human config apply writes it.
+import { isKnownConfig } from "../../shared-node/config-known.mjs";
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -48,7 +49,7 @@ test("refuses a value the file would not accept, and records nothing", () => {
   assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "config-proposals.json")), false);
 });
 
-test("the human's apply writes the change and pins the new file in the unit and the run, so nothing reads it as changed", () => {
+test("the human's apply writes the change and records it as known, so neither the unit nor the run reads it as changed", () => {
   const repo = makeRepo({ configGlobs: [] });
   const oldHash = hashOf(gitConfigPath(repo));
   writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "TB1", plan: "docs/plan.md", gitConfigHash: oldHash, tasks: [], commits: [] }));
@@ -59,9 +60,10 @@ test("the human's apply writes the change and pins the new file in the unit and 
 
   assert.equal(code, 0, stderr);
   assert.equal(JSON.parse(gitConfigText(repo)).pr.title_template, "KEY-1 {summary}");
+  const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
   const newHash = hashOf(gitConfigPath(repo));
-  assert.equal(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8")).gitConfigHash, newHash);
-  assert.equal(repo.ledger().gitConfigHash, newHash);
+  assert.equal(isKnownConfig(repo.dir, "git-config.json", unit.gitConfigHash, newHash), true, "the unit's pin reaches the file by the recorded change");
+  assert.equal(isKnownConfig(repo.dir, "git-config.json", repo.ledger().gitConfigHash, newHash), true, "and so does the run's");
   assert.equal(JSON.parse(stdout).proposal.status, "applied");
 });
 
@@ -87,7 +89,7 @@ test("an applied test-config change is accepted by the run, as the human's own e
   assert.equal(code, 0, stderr);
   const path = join(repo.dir, ".pairingbuddy", "test-config.json");
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")).runners.fake.run_args, ["--quiet"]);
-  assert.equal(repo.ledger().configHash, hashOf(path));
+  assert.equal(isKnownConfig(repo.dir, "test-config.json", repo.ledger().configHash, hashOf(path)), true);
 });
 
 test("an applied change is known to a run pinned at the old file, as a parked unit's run is", () => {

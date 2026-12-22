@@ -4,10 +4,13 @@
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { changeMoveReason } from "../../shared-node/approval-carry.mjs";
+import { recordConfigChange } from "../../shared-node/config-known.mjs";
+import { changedConfigs, fileHash } from "../../shared-node/gates.mjs";
 import { fullRunStanding, suiteAtHead } from "../../shared-node/full-suite.mjs";
 import { readLedger } from "../../shared-node/ledger.mjs";
 import { ROOT, runGate } from "./gate-harness.mjs";
@@ -94,6 +97,28 @@ test("suite green on HEAD: only full-suite.mjs holds a recorded suite against HE
     assert.match(textOf(reader), /fullRunStanding|suiteAtHead/, `${reader} reads the suite through full-suite.mjs`);
   }
   assert.doesNotMatch(textOf("workflows-src/stages/code-refactor-scope.mjs"), /\.passed\b/, "the refactor scope reads pb's standing, never a raw passed field");
+});
+
+// ---------- the accepted test config ----------
+
+test("accepted config: only config-known.mjs keeps a config change pb knows of, and no pin is moved to copy it", () => {
+  assert.deepEqual(readersOf(/configAcceptances|acceptedConfigHash|keptAcceptedConfigHash|acceptConfigInUnit|pinGitConfigInUnit|settleKnownConfig/), ["shared-node/ledger.mjs"], "only the ledger's shape still allows the field an older pb wrote");
+  assert.deepEqual(readersOf(/config-known\.json|\bKNOWN_FILE\b/), ["shared-node/config-known.mjs", "shared-node/parked-paths.mjs"]);
+});
+
+// Live (#201, #212, #214): a config change accepted in one copy was a change in another, and the run waited on it.
+test("accepted config: a change the human made through pb is known to the unit and to publish from the one record", () => {
+  const root = mkdtempSync(join(tmpdir(), "one-source-config-"));
+  mkdirSync(join(root, ".pairingbuddy", "run"), { recursive: true });
+  const path = join(root, ".pairingbuddy", "test-config.json");
+  writeFileSync(path, '{"runners":{}}\n');
+  const pinned = fileHash(path);
+  writeFileSync(path, '{"runners":{},"max_test_seconds":30}\n');
+  assert.deepEqual(changedConfigs({ configHash: pinned }, root), ["test-config.json"], "a change no record knows of");
+
+  recordConfigChange(root, { file: "test-config.json", oldHash: pinned, newHash: fileHash(path), how: "applied" });
+
+  assert.deepEqual(changedConfigs({ configHash: pinned }, root), [], "known from the record, with the pin where the unit opened");
 });
 
 // ---------- the approval ----------

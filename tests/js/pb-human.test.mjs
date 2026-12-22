@@ -5,11 +5,12 @@
 // Output contract:
 //   approve: {ok, gate, source:"human-cli"}, recording {source:"human-cli", answer:"approve"}
 //   accept:  {ok, oldSha, newSha, seq}, appending the same three fields to ledger.acceptances, for a hand-edited ledger
-//            {ok, config: {oldHash, newHash, seq}}, appending that record to ledger.configAcceptances, for a changed
+//            {ok, config: {oldHash, newHash}}, recording that change in run/config-known.json, for a changed
 //            test-config, and both together when both changed
 //   oldSha is the sha the file carried. newSha is the sha of the content as edited, before the acceptance is
 //   added: the ledger's own sha covers the acceptance, so it cannot appear inside what it signs.
 // A refusal exits 1, bad arguments exit 2, and neither changes a byte of the ledger.
+import { isKnownConfig } from "../../shared-node/config-known.mjs";
 import "./isolated-tmpdir.mjs";
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -500,7 +501,8 @@ describe("pb human accept takes a changed test-config", () => {
   const hashOf = (text) => createHash("sha256").update(text).digest("hex");
   const editConfig = (repo, text) => writeFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), text);
 
-  test("it re-pins the hash and records the old and new hash", () => {
+  // The one record of a known config change is config-known.json (shared-node/config-known.mjs): the pin never moves.
+  test("it records the old and new hash as a known change, and the run's pin stays", () => {
     const repo = makeRepo();
     const before = repo.ledger();
     editConfig(repo, GOOD);
@@ -508,14 +510,15 @@ describe("pb human accept takes a changed test-config", () => {
     const output = succeeded(accept(repo));
 
     const ledger = repo.ledger();
-    assert.equal(ledger.configHash, hashOf(GOOD));
-    assert.deepEqual(ledger.configAcceptances, [{ oldHash: before.configHash, newHash: hashOf(GOOD), seq: ledger.seq }]);
-    assert.deepEqual(output.config, ledger.configAcceptances[0]);
+    assert.equal(ledger.configHash, before.configHash);
+    assert.deepEqual(output.config, { oldHash: before.configHash, newHash: hashOf(GOOD) });
+    assert.equal(isKnownConfig(repo.dir, "test-config.json", before.configHash, hashOf(GOOD)), true);
     assert.equal(ledger.acceptances, undefined, "the ledger was not hand-edited");
   });
 
-  test("a second change adds a second record after the first", () => {
+  test("a second change is known from the same pin", () => {
     const repo = makeRepo();
+    const pin = repo.ledger().configHash;
     editConfig(repo, GOOD);
     succeeded(accept(repo));
     const changedAgain = GOOD.replace("fake.mjs", "fake2.mjs");
@@ -523,7 +526,7 @@ describe("pb human accept takes a changed test-config", () => {
 
     succeeded(accept(repo));
 
-    assert.deepEqual(repo.ledger().configAcceptances.map(({ newHash }) => newHash), [hashOf(GOOD), hashOf(changedAgain)]);
+    assert.equal(isKnownConfig(repo.dir, "test-config.json", pin, hashOf(changedAgain)), true);
   });
 
   test("a hand edit and a changed config are both accepted at once", () => {
@@ -534,7 +537,6 @@ describe("pb human accept takes a changed test-config", () => {
     const output = succeeded(accept(repo));
 
     const ledger = repo.ledger();
-    assert.equal(ledger.configHash, hashOf(GOOD));
     assert.equal(ledger.acceptances.length, 1);
     assert.equal(output.oldSha, ledger.acceptances[0].oldSha);
     assert.equal(output.config.newHash, hashOf(GOOD));

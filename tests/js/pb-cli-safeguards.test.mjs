@@ -1,6 +1,7 @@
 // Safeguards for cli/pb.mjs paths that had no test: how pb gate eval reports a gate a human answered, the argument and
 // refusal paths of the pb human verbs, config acceptance in pb human accept, a set of refusal messages, and how pb
 // reads gh output it cannot use. Every test drives the real CLI against a temp git repo and pins today's behaviour.
+import { isKnownConfig } from "../../shared-node/config-known.mjs";
 import "./isolated-tmpdir.mjs";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -143,31 +144,30 @@ describe("pb human accept", () => {
     assert.equal(refused(pb(repo, "human", "accept", "all"), 2), "pb: usage: pb human accept [--legacy <unit> --plan <plan.md>]\n");
   });
 
-  test("a changed test-config with no ledger edit pins the new hash and records the acceptance, and nothing else", () => {
+  // The one record of a config change pb knows of is config-known.json (shared-node/config-known.mjs): no pin moves.
+  test("a changed test-config with no ledger edit is recorded as known, and the run's pin stays where it opened", () => {
     const repo = makeRepo();
     const oldHash = repo.ledger().configHash;
     const newHash = changeConfig(repo, "node other.mjs");
-    const { seq } = repo.ledger();
 
     const output = succeeded(pb(repo, "human", "accept"));
 
-    const accepted = { oldHash, newHash, seq: seq + 1 };
-    assert.deepEqual(output, { ok: true, config: accepted });
-    assert.equal(repo.ledger().configHash, newHash);
-    assert.deepEqual(repo.ledger().configAcceptances, [accepted]);
+    assert.deepEqual(output, { ok: true, config: { oldHash, newHash } });
+    assert.equal(repo.ledger().configHash, oldHash);
+    assert.equal(isKnownConfig(repo.dir, "test-config.json", oldHash, newHash), true);
     assert.equal(repo.ledger().acceptances, undefined, "no ledger acceptance is recorded");
   });
 
-  test("a second change appends its acceptance after the first", () => {
+  test("a second change is known from the same pin", () => {
     const repo = makeRepo();
-    const firstHash = changeConfig(repo, "node other.mjs");
-    const first = succeeded(pb(repo, "human", "accept")).config;
+    const pin = repo.ledger().configHash;
+    changeConfig(repo, "node other.mjs");
+    succeeded(pb(repo, "human", "accept"));
     const secondHash = changeConfig(repo, "node third.mjs");
 
-    const second = succeeded(pb(repo, "human", "accept")).config;
+    succeeded(pb(repo, "human", "accept"));
 
-    assert.deepEqual(second, { oldHash: firstHash, newHash: secondHash, seq: first.seq + 1 });
-    assert.deepEqual(repo.ledger().configAcceptances, [first, second]);
+    assert.equal(isKnownConfig(repo.dir, "test-config.json", pin, secondHash), true);
   });
 
   test("once accepted, the same config is not accepted again: there is nothing to accept", () => {
