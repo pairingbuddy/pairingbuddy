@@ -155,7 +155,7 @@ describe("changes read back from the applied proposals", () => {
 });
 
 // Every run pinned before a known change, open or parked, re-pins to the file as it stands, and an ask that waited only on
-// that change clears without the human: the config-changed wait, and a kept refusal whose words are a config hash refusal.
+// that change clears without the human: a kept refusal whose words are a config hash refusal.
 describe("settling a run on a known config", () => {
   const PIN = "a".repeat(64);
   const NOW = "b".repeat(64);
@@ -176,12 +176,6 @@ describe("settling a run on a known config", () => {
     assert.equal(settled.unit.gitConfigHash, GIT_NOW);
   });
 
-  test("the config-changed wait clears once the change is known", () => {
-    const settled = settleKnownConfig({ ledger: ledger({ needsHuman: { gate: "config-changed" } }), unit: null, refusal: null, current, known });
-
-    assert.equal(settled.ledger.needsHuman, null);
-  });
-
   test("a kept config hash refusal clears once the change is known, for every way pb words it", () => {
     for (const message of [REFUSAL.message, `the run stopped for the human: the test settings changed: check and accept them. ${REFUSAL.message}`]) {
       assert.equal(settleKnownConfig({ ledger: ledger(), unit: null, refusal: { ...REFUSAL, message }, current, known }).clearRefusal, true);
@@ -190,7 +184,7 @@ describe("settling a run on a known config", () => {
 
   test("an unknown change (a hand edit) holds: nothing re-pins and the asks stand", () => {
     const edited = { [T]: "e".repeat(64), [G]: GIT_PIN };
-    const settled = settleKnownConfig({ ledger: ledger({ needsHuman: { gate: "config-changed" } }), unit: { configHash: PIN }, refusal: REFUSAL, current: edited, known });
+    const settled = settleKnownConfig({ ledger: ledger(), unit: { configHash: PIN }, refusal: REFUSAL, current: edited, known });
 
     assert.equal(settled.ledger, null);
     assert.equal(settled.unit, null);

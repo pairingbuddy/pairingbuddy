@@ -104,7 +104,6 @@ import { parkingAction, parkingFacts, unfinishedCap } from "../shared-node/park-
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
 import { readyProblem } from "../shared-node/ready.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
-import { CONFIG_GATE, TYPED_FALLBACKS } from "../shared-node/config-wait.mjs";
 import { stallAfter, stalled, stalledTries, withTry } from "../shared-node/limits.mjs";
 import { progressLine, refusalRoute } from "../shared-node/step-recovery.mjs";
 import { isLongVerb, recordJobExit, runAsJob, takeJobEnv } from "../shared-node/long-job.mjs";
@@ -857,7 +856,7 @@ function gateEval(args) {
   const { needsHuman } = current;
   if (needsHuman !== null) {
     const { gate, reason } = needsHuman;
-    return { ok: true, result: "needs-human-command", gate, reason, humanCommand: Object.hasOwn(TYPED_FALLBACKS, gate) ? humanCommand(root, TYPED_FALLBACKS[gate]) : approveCommand(root, gate) };
+    return { ok: true, result: "needs-human-command", gate, reason, humanCommand: approveCommand(root, gate) };
   }
   const contract = loadStages(PLUGIN_ROOT);
   const answered = answeredGate(gatesFor(contract, current.taskType), current);
@@ -1521,19 +1520,6 @@ function legacyArgs(args) {
   return [unit, plan];
 }
 
-// The wait a changed test-config raised is over once the human accepts, even when they put the file back as it was. Its
-// time moves to gateWaits, so it stays waiting and never reads as work.
-function answeredConfigWait(path) {
-  if (readLedger(path).needsHuman?.gate !== CONFIG_GATE) return false;
-  updateLedger(path, (ledger) => {
-    if (ledger.needsHuman?.gate !== CONFIG_GATE) return ledger;
-    const { askedAt } = ledger.needsHuman;
-    const waits = typeof askedAt === "string" ? { gateWaits: [...(ledger.gateWaits ?? []), { gate: CONFIG_GATE, askedAt, answeredAt: new Date().toISOString() }] } : {};
-    return { ...ledger, ...waits, needsHuman: null };
-  });
-  return true;
-}
-
 // The human's answer to question n of the unit's questions for you, typed or sent from /pb-questions. Only a person runs it:
 // the gate refuses pb human from a model.
 function humanAnswer(args) {
@@ -1928,9 +1914,8 @@ function humanAccept(args) {
   const { root, path } = runLedgerPath();
   const edit = acceptedEdit(path);
   const config = acceptedConfig(root, path);
-  const answered = answeredConfigWait(path);
-  if (edit === null && config === null && !answered) throw new Refusal(`nothing to accept: ledger ${path} has no sha mismatch, and test-config.json has not changed`);
-  return { ok: true, ...edit, ...(config === null ? {} : { config }), ...(answered ? { answered: CONFIG_GATE } : {}) };
+  if (edit === null && config === null) throw new Refusal(`nothing to accept: ledger ${path} has no sha mismatch, and test-config.json has not changed`);
+  return { ok: true, ...edit, ...(config === null ? {} : { config }) };
 }
 
 // No suite runs on code a base merge left conflict-marked: no check can judge it, and a runner may hang on it (live,

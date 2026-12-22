@@ -13,7 +13,6 @@ import { withStageStatus } from "../../shared-node/stage-graph.mjs";
 import { FAKE_PR_URL, flagValues, GH_FAILURE, viewEnv } from "./gh-shim-fixture.mjs";
 import { pb, pushFromSecondClone } from "./cli-repo-fixture.mjs";
 import { recordedAnswer, runTap, sha256 } from "./tap-fixture.mjs";
-import { ACCEPT_CONFIG, CONFIG_GATE, configQuestion } from "../../shared-node/config-wait.mjs";
 import { violations } from "./schema-check.mjs";
 import { CLEAN_BODY, CLEAN_TITLE, DRAFT_KEY, commitMore, approvedThroughTap, evalGate, git, gitConfigPath, readUnitRecord, REFUSED, unitFile } from "./publish-fixture.mjs";
 import {

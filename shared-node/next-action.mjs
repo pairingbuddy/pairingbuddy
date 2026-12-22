@@ -10,7 +10,6 @@ import { graphFor, isStageActive, isStageUnstarted, loadStages, nextAttempt, nex
 import { humanCommand, pbCommand, shaMismatchRemedy } from "./verbs.mjs";
 import { SPIKE_SETUP_FILE } from "./unit-files.mjs";
 import { fixesLine, forYou, plainName, stageRun } from "./plain-names.mjs";
-import { CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS } from "./config-wait.mjs";
 import { HUMAN_WAIT_FILE, pendingProposals, withHumanWait } from "./human-wait.mjs";
 import { FINISH_VERBS, refusedAction, standingRefusal } from "./refused-verb.mjs";
 import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
@@ -159,10 +158,9 @@ export function nextAction(contract, ledger, root, pluginRoot) {
     const takeIn = baseTakeInRoute(root);
     if (takeIn !== null) return takeIn;
   }
-  if (ledger.needsHuman?.gate === CONFIG_GATE) return `The run is waiting on the human: ${CONFIG_WAIT_LINE}. ${askHuman(root, CONFIG_GATE, ledger.needsHuman.question, humanCommand(root, TYPED_FALLBACKS[CONFIG_GATE]))}`;
   if (ledger.needsHuman !== null) {
     const { gate, reason } = ledger.needsHuman;
-    return `The run is waiting for ${plainGate(gate)}: ${reason}. ${askHuman(root, gate, ledger.needsHuman.question, humanCommand(root, TYPED_FALLBACKS[gate] ?? `approve ${gate}`))}`;
+    return `The run is waiting for ${plainGate(gate)}: ${reason}. ${askHuman(root, gate, ledger.needsHuman.question, humanCommand(root, `approve ${gate}`))}`;
   }
   // A publish run nothing runs in waits on the unit: a base to bring in, an answer, a task, a red suite, a stale approval.
   if (isPublishRun(ledger)) {
