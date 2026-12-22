@@ -112,7 +112,10 @@ function runGates({ gatesFor, loadStages }, ledger) {
 // Pure: the binding of a publish answer is computed once by the caller, never here.
 function withAnswer(modules, ledger, toolResponse, binding) {
   const answer = modules.gateAnswer(ledger, toolResponse);
-  return answer === null ? ledger : modules.recordAnswer(ledger, ledger.needsHuman.gate, answer, runGates(modules, ledger), binding);
+  if (answer === null) return ledger;
+  const recorded = modules.recordAnswer(ledger, ledger.needsHuman.gate, answer, runGates(modules, ledger), binding);
+  // The notes on a redo may name where it goes back to.
+  return answer === "redo" ? modules.withRoute(recorded, ledger.needsHuman, modules.writtenFor(ledger, toolResponse) ?? "") : recorded;
 }
 
 function say(message) {
@@ -218,7 +221,7 @@ function tapRun(modules, root, input) {
 
 try {
   const { KEEP_LOCAL_LABEL, PUBLISH_LABEL, appendRedoFeedback, gateAnswer, gatesFor, isBindingRefusal, publishBinding, recordAnswer, typedAnswerOf, writtenFor } = await import("../shared-node/gates.mjs");
-  const { addTypedNote, recordTyped } = await import("../shared-node/typed-record.mjs");
+  const { addTypedNote, recordTyped, withRoute } = await import("../shared-node/typed-record.mjs");
   const { parseKey } = await import("../shared-node/keys.mjs");
   const { isPublishRun, readLedger, updateLedger } = await import("../shared-node/ledger.mjs");
   const { pbCommand } = await import("../shared-node/verbs.mjs");
@@ -228,7 +231,7 @@ try {
   const { isHumanWait, recordWaitAnswer } = await import("../shared-node/human-waits.mjs");
   const input = JSON.parse(readFileSync(0, "utf8"));
   const root = findSessionRoot(input.cwd, input.session_id);
-  if (root !== null) tapRun({ clearQuestionsInUnit, isHumanWait, recordWaitAnswer, KEEP_LOCAL_LABEL, PUBLISH_LABEL, appendRedoFeedback, closeUnit, endRun, keepRun, gateAnswer, gatesFor, isBindingRefusal, isPublishRun, loadStages, parseKey, pbCommand, publishBinding, readLedger, recordAnswer, addTypedNote, recordTyped, typedAnswerOf, writtenFor, updateLedger, runTypeOf }, root, input);
+  if (root !== null) tapRun({ clearQuestionsInUnit, isHumanWait, recordWaitAnswer, KEEP_LOCAL_LABEL, PUBLISH_LABEL, appendRedoFeedback, closeUnit, endRun, keepRun, gateAnswer, gatesFor, isBindingRefusal, isPublishRun, loadStages, parseKey, pbCommand, publishBinding, readLedger, recordAnswer, addTypedNote, recordTyped, typedAnswerOf, writtenFor, withRoute, updateLedger, runTypeOf }, root, input);
 } catch {
   // not a run situation
 }

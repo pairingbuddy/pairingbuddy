@@ -7,13 +7,18 @@ import { namedRoute, typedRule } from "./typed-answer.mjs";
 import { taskTitle } from "./questions.mjs";
 import { addAnsweredInUnit } from "./unit-files.mjs";
 
+// The recorded ledger, with the route the words written at needsHuman name, when they name one.
+export function withRoute(recorded, needsHuman, text) {
+  const routeBack = namedRoute(needsHuman, text);
+  return routeBack === null ? recorded : { ...recorded, routeBack };
+}
+
 // The ledger with the typed words recorded as the answer to the question it waits on. At G:type, a type the words name is
 // added to the task as the human's stated type, so the redone classification is that type and the next G:type passes on it.
 export function recordTyped(ledger, text, { root = null, gates, types = [], answeredAt = new Date().toISOString() }) {
   const { answer, taskType } = typedRule(ledger.needsHuman, text, types);
   const recorded = isHumanWait(ledger) ? recordWaitAnswer(ledger, answer, { root, gates, answeredAt }) : recordAnswer(ledger, ledger.needsHuman.gate, answer, gates, {}, answeredAt);
-  const routeBack = namedRoute(ledger.needsHuman, text);
-  const routed = routeBack === null ? recorded : { ...recorded, routeBack };
+  const routed = withRoute(recorded, ledger.needsHuman, text);
   return taskType === null ? routed : { ...routed, task: withStatedType(routed.task, taskType) };
 }
 
