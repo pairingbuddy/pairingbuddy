@@ -10,7 +10,10 @@ import { fileURLToPath } from "node:url";
 
 import { blockOf, keyInPrompt, runScript } from "./harness.mjs";
 import { baseLedger } from "./ledger-fixture.mjs";
-import { askReason, dueGate, fileHash, gatesFor, isPassed, reopenStage } from "../../shared-node/gates.mjs";
+import { askReason, dueGate, fileHash, gateQuestion, gatesFor, isPassed, reopenStage } from "../../shared-node/gates.mjs";
+import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
+import { stageArgs } from "../../shared-node/stage-args.mjs";
+import { recordTyped } from "../../shared-node/typed-record.mjs";
 import { withStageStatus } from "../../shared-node/stage-graph.mjs";
 
 import { parseKey } from "../../shared-node/keys.mjs";
@@ -335,8 +338,38 @@ test("route-back-asks-again-after-rerun", () => {
 });
 
 // Scenario iterate-answer-routes-back: the human's answer at G:iterate reaches the design stage as its route-back, through pb's own records.
-test("typed-iterate-answer-routes-back", () => {
-  assert.fail("not implemented: typed 'calm design-build' at G:iterate routes back only calm's design-build and design-gallery");
+test("typed-iterate-answer-routes-back", async () => {
+  const root = mkdtempSync(join(tmpdir(), "many-explorations-"));
+  const ledgerPath = join(root, ".pairingbuddy", "run", "task", "ledger.json");
+  mkdirSync(join(root, ".pairingbuddy", "run", "task"), { recursive: true });
+  const asked = {
+    ...baseLedger(),
+    taskType: "design",
+    stage: { name: "design-gallery", status: "done", runId: "r1", attempt: 1 },
+    stages: [{ name: "design-gallery", status: "done" }],
+    needsHuman: { gate: "G:iterate", reason: "it is a decide gate, which always asks", seq: 0, question: gateQuestion("G:iterate", { taskType: "design" }) },
+  };
+  writeLedger(ledgerPath, recordTyped(asked, "calm design-build", { root, gates: gatesFor(bundled, "design") }));
+  const restarted = { ...readLedger(ledgerPath), stage: { name: "design-gallery", status: "active", runId: null, attempt: 2 } };
+  const inner = designStandIn();
+  const agent = async (prompt, opts) =>
+    opts.agentType === "pairingbuddy:lens" ? { pb_key: keyInPrompt(prompt), findings: [], limits: [] } : inner(prompt, opts);
+
+  const handed = stageArgs(restarted, root, PLUGIN_ROOT);
+
+  assert.deepEqual(handed.routeBack, { exploration: "calm", stage: "design-build" }, "pb hands the stage the route the typed answer named");
+
+  const { calls } = await runScript(designPath(), { args: {}, pbArgs: { ...handed, explorations: [{ name: "calm" }, { name: "bold" }] }, agent });
+
+  const designCalls = calls.filter(({ opts }) => DESIGN_AGENTS.includes(opts.agentType));
+  assert.deepEqual(
+    designCalls.map(({ prompt, opts }) => [JSON.parse(blockOf(prompt, "paths")).exploration_name, opts.agentType]),
+    [["calm", DESIGN_AGENTS[1]], ["calm", DESIGN_AGENTS[2]]],
+    "only calm's design-build and design-gallery run: no design-domain and nothing for bold",
+  );
+  const lensItems = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:lens").map(({ prompt }) => parseKey(keyInPrompt(prompt)).item);
+  assert.equal(lensItems.length, 6, "the six critique lenses read the rebuilt design");
+  assert.ok(lensItems.every((item) => item.startsWith("calm-")), "every critique lens belongs to calm");
 });
 
 test("redo-with-notes-routes-back", () => {
