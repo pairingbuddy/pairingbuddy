@@ -203,6 +203,21 @@ test("design-build and design-gallery second invalid return stop with step-faile
   }
 });
 
-test("a design agent that returns null on both asks stops the stage with step-failed and no stage finish", () => {
-  assert.fail("not implemented yet: a null return on both asks stops with step-failed");
+test("a design agent that returns null on both asks stops the stage with step-failed and no stage finish", async (t) => {
+  const finished = JSON.stringify({ ok: true, finished: true, committed: true });
+  const agent = async (prompt, opts) =>
+    opts.agentType === RUNNER ? { pb_key: keyInPrompt(prompt), cli_exit_code: 0, cli_output: finished } : null;
+
+  const built = builtFromSources(t, ["design-domain"]);
+
+  const { calls, result } = await runScript(join(built, "design-domain.js"), { args: ARGS, agent });
+
+  const explorerCalls = calls.filter(({ opts }) => opts.agentType === STAGE_AGENTS["design-domain"]);
+  const commands = calls.filter(({ opts }) => opts.agentType === RUNNER).map(({ prompt }) => prompt).join("\n");
+  assert.equal(explorerCalls.length, 2, "design-ux-explorer is asked exactly twice");
+  assert.match(commands, /pb\.mjs'? stage stop step-failed /, "the stage records a step-failed stop");
+  assert.doesNotMatch(commands, /pb\.mjs'? checkpoint /, "no checkpoint command is given for a lost agent");
+  assert.doesNotMatch(commands, /pb\.mjs'? stage finish/, "the stage is not finished");
+  assert.equal(result.stopReason, "step-failed", "the stage reports the stop");
+  assert.equal(result.result, undefined, "nothing is passed on as the result");
 });
