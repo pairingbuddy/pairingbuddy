@@ -39,7 +39,20 @@ test("designing-ux skill starts design-build and design-gallery the same way and
 });
 
 test("designing-ux skill stops the exploration when a stage returns a stopReason", () => {
-  assert.fail("not implemented yet: a stage with a stopReason or no start ends the exploration");
+  const skill = readFileSync(new URL("../../skills/designing-ux/SKILL.md", import.meta.url), "utf8");
+  const rules = {
+    "a stopReason or a stage that does not start": /(?:does not|doesn't|fails? to|cannot|can't) start/i,
+    "ends the exploration": /\b(?:ends?|stops?)\b[^.]*\bexploration\b|\bexploration\b[^.]*\b(?:ends|stops)\b/i,
+    "writes no state file from that stage": /\bno state file\b|\b(?:not|never) write\b[^.]*\bstate file/i,
+    "starts no later stage or agent": /\bno (?:later|further|other) (?:stage|agent)|\b(?:not|never) start\b[^.]*\b(?:later|further|another|next) (?:stage|agent)/i,
+  };
+
+  const sections = skill.split(/^(?=#{2,3} )/m).filter((section) => /\bstopReason\b/.test(section));
+
+  assert.notEqual(sections.length, 0, "no section says what a stage's stopReason does");
+  const unsaid = (section) => Object.keys(rules).filter((rule) => !rules[rule].test(section.replace(/\s+/g, " ")));
+  const fewestUnsaid = sections.map(unsaid).sort((a, b) => a.length - b.length)[0];
+  assert.deepEqual(fewestUnsaid, [], "the stopReason section leaves these unsaid");
 });
 
 test("designing-ux skill writes the design-domain output to domain-spec.json before later steps read it", () => {
