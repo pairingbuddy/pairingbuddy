@@ -181,11 +181,8 @@ JS_TEST_FILES = [
     "tests/js/setting-up-spike-skill.test.mjs",
     "tests/js/curating-guidance-skill.test.mjs",
     "tests/js/sequencing-tasks-skill.test.mjs",
-<<<<<<< HEAD
     "tests/js/conflict-marker-resolution.test.mjs",
-=======
     "tests/js/plan-runs-unattended.test.mjs",
->>>>>>> origin/feature/deterministic-workflows
     "tests/js/refactor-scope-contracts.test.mjs",
     "tests/js/refactor-step-checkpoint.test.mjs",
     "tests/js/runner-command-forms.test.mjs",

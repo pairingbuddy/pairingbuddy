@@ -122,7 +122,7 @@ function protectedPlaces(root, canonicalPath, payload) {
     })),
     { name: /\.claude\/settings/, holds: isClaudeSettings, reason: (target) => `.claude/settings files can set the gate policy, so they cannot change during a run: ${target}.` },
     { holds: (target) => isWithin(target, canonicalPath(sessionsDirectory())), reason: (target) => `${target} binds a session to its run, which is denied during a run.` },
-    ...(plan === null ? [] : [{ name: asText(basename(plan)), holds: (target) => target === plan, reason: () => planChangeDenial(plan, ledger.plan.path, payload) }]),
+    ...(plan === null ? [] : [{ name: asText(basename(plan)), holds: (target) => target === plan, reason: () => planChangeDenial(plan, ledger.plan.path, payload, ledger) }]),
   ];
 }
 
@@ -179,39 +179,17 @@ function planAfter({ tool_name: tool, tool_input: input }, oldText) {
   return all ? oldText.split(from).join(to) : oldText.replace(from, () => to);
 }
 
-<<<<<<< HEAD
-function editedPlan({ file_path: path, old_string: oldString, new_string: newString, replace_all: replaceAll }, oldText) {
-  if (typeof oldString !== "string" || typeof newString !== "string") throw new Denied(`Edit of the plan ${path} has no old_string and new_string to compare.`);
-  if (!oldText.includes(oldString)) throw new Denied(`Edit of the plan ${path}: old_string is not in the file, so its checkbox changes cannot be compared.`);
-  return replaceAll ? oldText.split(oldString).join(newString) : oldText.replace(oldString, () => newString);
-}
-
-function writtenPlan({ file_path: path, content }) {
-  if (typeof content !== "string") throw new Denied(`Write of the plan ${path} has no content to compare.`);
-  return content;
-}
-
 const SEQUENCE_TASKS_AGENT = "pairingbuddy:sequence-tasks";
 
 const isSequenceTasksInPlanSequence = ({ agent_type: agentType }, ledger) =>
   agentType === SEQUENCE_TASKS_AGENT && isStageActive(ledger) && ledger.stage.name === "plan-sequence";
 
-function checkPlanChange({ root, ledger, targets, canonicalPath, payload }, planAfter) {
-  if (ledger.plan.path === "") return;
-  const plan = canonicalPath(resolve(root, ledger.plan.path));
-  if (!targets.includes(plan)) return;
-  const oldText = readPlanOrEmpty(plan);
-  if (changesCheckbox(oldText, planAfter(payload.tool_input, oldText))) {
-    throw new Denied(`Plan checkbox changes are denied during a run: ${ledger.plan.path}. Only pb task end sets a checkbox.`);
-  }
-  if (isSubagentCall(payload) && !isSequenceTasksInPlanSequence(payload, ledger)) throw new Denied(`Plan writes by a subagent are denied during a run: ${ledger.plan.path}. Only sequence-tasks may write it, and only during plan-sequence.`);
-=======
-function planChangeDenial(plan, shown, payload) {
+function planChangeDenial(plan, shown, payload, ledger) {
   const oldText = existsSync(plan) ? readFileSync(plan, "utf8") : "";
   const newText = planAfter(payload, oldText);
   if (newText === null) return `pb cannot see what this call does to the checkboxes of the plan ${shown}, so it is denied during a run: change its text with the Edit tool. Only pb task end sets a checkbox.`;
-  return changesCheckbox(oldText, newText) ? `Plan checkbox changes are denied during a run: ${shown}. Only pb task end sets a checkbox.` : null;
->>>>>>> origin/feature/deterministic-workflows
+  if (changesCheckbox(oldText, newText)) return `Plan checkbox changes are denied during a run: ${shown}. Only pb task end sets a checkbox.`;
+  return isSubagentCall(payload) && !isSequenceTasksInPlanSequence(payload, ledger) ? `Plan writes by a subagent are denied during a run: ${shown}. Only sequence-tasks may write it, and only during plan-sequence.` : null;
 }
 
 // ---------- gate policy ----------
