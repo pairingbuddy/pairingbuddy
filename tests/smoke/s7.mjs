@@ -112,8 +112,12 @@ export function ledgerOfSnapshots(snapshots) {
   return { stages, gates };
 }
 
+export function makeS7Repo(record) {
+  return makeS3Repo(record, "new_feature", { ".gitignore": ".pairingbuddy/\n__pycache__/\n.pytest_cache/\n", [PLAN_PATH]: SAMPLE_PLAN });
+}
+
 async function runS7(budget, record, pluginDir) {
-  const { repo } = makeS3Repo(record, "feature", { ".gitignore": ".pairingbuddy/\n__pycache__/\n.pytest_cache/\n", [PLAN_PATH]: SAMPLE_PLAN });
+  const { repo } = makeS7Repo(record);
   const gh = installGhShim({ parent: record });
   const recorder = new RunRecorder(repo, join(record, "recording"), { streamPath: join(record, "stream.jsonl") }).start();
   const result = { passed: false, cause: "" };
