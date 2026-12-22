@@ -191,6 +191,14 @@ test("soak: a full suite whose tests start pb gives its own result: pb's job var
   assert.deepEqual(Object.keys(env).sort(), ["HOME", "PATH"]);
 });
 
+test("a pb call takes a hook's plugin root out of its own environment, so no command it runs for the project gets it", async (t) => {
+  const { runCli } = await import("../../cli/pb.mjs");
+  t.mock.method(console, "error", () => {});
+  process.env.CLAUDE_PLUGIN_ROOT = "/elsewhere";
+  await runCli(["no-such-verb"], { atExit: () => {} });
+  assert.equal(process.env.CLAUDE_PLUGIN_ROOT, undefined);
+});
+
 test("soak: a base merge whose suite outlives the caller runs as a job, collected by the next call and run once", () => {
   assert.ok(isLongVerb("unit status", []));
   assert.ok(isLongVerb("test", ["--full"]));

@@ -8139,6 +8139,8 @@ export async function runCli(args, { atExit = (fn) => process.on("exit", fn), jo
   jobEndState = () => null;
   const jobDone = takeJobEnv();
   inJob = jobDone !== null;
+  // A hook's plugin root is not the project's: no command pb runs for it (a check, a fix, a generator, a git hook) gets it.
+  delete process.env.CLAUDE_PLUGIN_ROOT;
   if (inJob) recordJobExit(jobDone, () => jobEndState());
   const { key: callKey, words } = splitCall(args);
   if (callKey !== null) keepCall(callKey, words, atExit);

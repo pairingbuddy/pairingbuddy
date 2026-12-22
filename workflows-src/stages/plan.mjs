@@ -16,11 +16,14 @@ if (unstarted !== null) return unstarted;
 // pb records none of the re-plan ones, so they come from what the stage was started with, and pb's args win over them.
 const asked = { ...args, ...pbArgs };
 
-// Every node works in the plan's own folder, so with no planId no agent runs: the stage stops and says what to pass.
-if (!asked.planId) {
+// Every node works in the plan's own folder, and a re-plan keeps the done tasks only from the old plan text. With either
+// missing no agent runs: the stage stops and says what to pass.
+const missing = !asked.planId ? 'planId: start it again with the args planId: <the plan id>'
+  : asked.replan && !asked.planText ? 'planText: start the re-plan again with the args planText: <the old plan text>' : null;
+if (missing !== null) {
   const stopReason = STEP_STOPS.stepFailed;
   const runner = await runCommands(stage, [`stage stop ${stopReason}`]);
-  return { started: true, stage, stopReason, reason: 'the plan stage was started with no planId: start it again with the args planId: <the plan id>', runner };
+  return { started: true, stage, stopReason, reason: `the plan stage was started with no ${missing}`, runner };
 }
 
 // The nodes of the plan task type, in the contract's order. G:plan-done is the last: the final human round of planning.

@@ -167,7 +167,7 @@ _stop("Plan complete. Find your plan at: " + plan_config.output_path + " (id " +
 
 ### Plan Run
 
-`_open_plan_run(plan_id)` or `_open_plan_run(plan_id, replan=True, plan_text=plan_md)`: for a new plan, right after `pb plan new`; for a re-plan, right after the human chooses to re-plan and before any plan agent runs. Every start of the plan stage, for a new plan as for a re-plan, passes the Workflow tool arg `planId` (the plan's id); without it the stage stops. A re-plan also passes `replan: true` and `planText` (the old plan text), so the stage runs only the re-plan stages and merges the result. Run `pb run open --kind plan` as its own Bash command from the project root. Then run `pb status --action` and follow it to start the plan stage: it names the stage, which you start with the Workflow tool. The plan run is open before the plan agents run and before G:plan-done is asked.
+`_open_plan_run(plan_id)` or `_open_plan_run(plan_id, replan=True, plan_text=plan_md)`: for a new plan, right after `pb plan new`; for a re-plan, right after the human chooses to re-plan and before any plan agent runs. Every start of the plan stage, for a new plan as for a re-plan, passes the Workflow tool arg `planId` (the plan's id); without it the stage stops. A re-plan also passes `replan: true` and `planText` (the old plan text), so the stage runs only the re-plan stages and merges the result; a re-plan without `planText` stops too. Run `pb run open --kind plan` as its own Bash command from the project root. Then run `pb status --action` and follow it to start the plan stage: it names the stage, which you start with the Workflow tool. The plan run is open before the plan agents run and before G:plan-done is asked.
 
 ### Slice Check
 

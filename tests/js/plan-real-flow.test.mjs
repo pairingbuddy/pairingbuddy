@@ -41,6 +41,15 @@ test("a plan stage started with no planId stops before any plan agent runs", asy
   }
 });
 
+test("a re-plan started with no planText stops before any plan agent runs", async () => {
+  const run = await runPlan({ replan: true, planText: undefined });
+
+  assert.equal(run.nodeCalls.length, 0, "no plan agent rewrites the plan");
+  assert.equal(run.result.stopReason, "step-failed");
+  assert.equal(run.result.plan, undefined, "no plan text is returned to be written");
+  assert.match(run.result.reason, /planText: <the old plan text>/, "the return says what to pass");
+});
+
 // Builds the plan stage alone from workflows-src into a throwaway folder, so the run below checks the source as it
 // stands. The throwaway root has no contracts/stages.json, so the build writes nothing into the repo.
 function buildPlanStage(dir) {
