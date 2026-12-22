@@ -169,7 +169,7 @@ own build each check caused, by the PR that fixed them.
 | `no-selector-template` | S (pb cannot run one test) | S | — | kept, cannot go on |
 | `missing-artifact`, `commit-plan-unusable` | S | S | — | kept, cannot go on |
 | `relay-unread` | S (pb never got an answer) | S | #136, #138 | folded into `step-failed`, rerun |
-| `agent-budget`, `attempt-cap` | S (cost) | S | — | `agent-budget` rerun with no try counted; `attempt-cap` kept |
+| `agent-budget`, `attempt-cap` | S (cost) | S | — | `agent-budget` rerun with no try counted; `attempt-cap` kept for `pb publish` only (no stage writes it) |
 | a runner pb cannot start (`check-failed`) | S | S | #142 | kept, cannot go on |
 | `human-stopped` | the human's own stop | S | — | kept, decision |
 | a step that names the same blocker twice | the human's word | S | #123 | kept, now `blocked` (decision) |

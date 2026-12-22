@@ -125,7 +125,8 @@ test("the gaps go to the build as a coverage report the placeholders step alread
   assert.match(report.gaps[0].description, /failing test/);
   // Live (2026-12-18): the gaps' behaviours already had tests in the repo; any test pb proves fails without the code counts.
   assert.match(report.notes, /existing tests already check a gap, its row's RED names them in already_covered/);
-  assert.match(report.notes, /passes at once, new or existing, is fine: pb takes the branch's code away and checks that it fails/);
+  assert.match(report.notes, /passes at once, new or existing, is fine: it must fail under its RED's mutation/);
+  assert.doesNotMatch(report.notes, /predates the branch/, "the proof is the mutation (#295), not the branch's code taken away");
 });
 
 test("an acceptance check that fails at the build's end is unmet, unless it failed before the task and the task does not name it", () => {

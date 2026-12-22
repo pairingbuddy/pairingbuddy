@@ -557,7 +557,7 @@ const FILE_PATH_WORD = new RegExp(`^${PLAIN_PATH}$`);
 const FILE_FLAGS = new Set(Object.values(FILE_FORMS).flatMap(Object.keys));
 
 // pb question add's doubt is free words, so it alone may end in one single-quoted argument with no quote inside, which the
-// shell takes literally: nothing in it runs. --same-as <n> or --new may come first, once pb named a likely repeat, and a
+// shell takes literally: nothing in it runs. --same-as <n> or --new may come first, and a
 // --recommend with its own single-quoted rework before the text.
 const QUOTED_QUESTION = /^question add (?:--same-as \d+ |--new )?(?:--recommend '[^'\n]+' )?--text '[^'\n]+'$/;
 

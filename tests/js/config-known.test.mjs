@@ -6,7 +6,7 @@ import "./isolated-tmpdir.mjs";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -70,16 +70,29 @@ test("a config changed by hand that no test run can use is refused as feedback, 
   assert.throws(() => readTestConfig(root, sha(CONFIG)), TestRunRefused);
 });
 
-test("the gate's and publish's config check treat a recorded change as unchanged, for either file", () => {
+test("the gate's config check treats a recorded change as unchanged", () => {
   const root = repoWith(RAISED);
-  writeFileSync(join(root, ".pairingbuddy", G), "{}");
-  const pins = { configHash: sha(CONFIG), gitConfigHash: sha("{ }") };
-  assert.deepEqual(changedConfigs(pins, root), [T, G], "unrecorded changes hold");
+  const pins = { configHash: sha(CONFIG) };
+  assert.deepEqual(changedConfigs(pins, root), [T], "an unrecorded change no run can use holds");
 
   recordConfigChange(root, { file: T, oldHash: sha(CONFIG), newHash: sha(RAISED), how: "applied" });
-  recordConfigChange(root, { file: G, oldHash: sha("{ }"), newHash: sha("{}"), how: "applied" });
 
   assert.deepEqual(changedConfigs(pins, root), []);
+});
+
+// The human's own edit of git-config.json is theirs, as their edit of test-config.json is: one that loads is recorded at
+// the read, so no gate asks them to accept it; one that does not load still holds.
+test("a git-config the human edited by hand that loads is recorded, and no gate holds on it", () => {
+  const root = repoWith(CONFIG);
+  const edited = JSON.stringify({ pr: { stack_depth: 1 } });
+  writeFileSync(join(root, ".pairingbuddy", G), edited);
+  const pins = { configHash: sha(CONFIG), gitConfigHash: sha("{}") };
+
+  assert.deepEqual(changedConfigs(pins, root), [], "a hand edit that loads is the human's own");
+  assert.equal(knownConfigChange(JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "config-known.json"), "utf8")).changes, G, sha("{}"), sha(edited)), true, "it is recorded");
+
+  writeFileSync(join(root, ".pairingbuddy", G), JSON.stringify({ pr: { stack_depth: "deep" } }));
+  assert.deepEqual(changedConfigs(pins, root), [G], "a git-config that does not load holds");
 });
 
 test("a test-config the human accepts is recorded, so a parked run pinned at the old hash knows it", () => {

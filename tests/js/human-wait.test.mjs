@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 import { HUMAN_LINE, withHumanWait } from "../../shared-node/human-wait.mjs";
 import { pendingProposals } from "../../shared-node/human-queue.mjs";
-import { alertBar, alertKind, alertLine, WAITING } from "../../shared-node/glance.mjs";
+import { alertKind, alertLine, WAITING } from "../../shared-node/glance.mjs";
 
 const proposal = {
   kind: "proposal",
@@ -54,6 +54,5 @@ test("the-bar-and-the-status-line-say-what-to-type-for", () => {
   const read = withHumanWait({ seq: 7, stop: null, needsHuman: null }, { refusal });
 
   assert.equal(alertKind(read), WAITING);
-  assert.equal(alertBar(read).text, "⏸ WAITING FOR YOU · type the line pb task end gave you");
   assert.equal(alertLine(read), "waiting for you: type the line pb task end gave you");
 });

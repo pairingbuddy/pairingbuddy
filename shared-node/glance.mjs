@@ -207,16 +207,9 @@ function bandSpent({ ledger, spawns, agents: recorded, earlierAgents, now, since
 
 const STOPPED = "stopped";
 
-// The steps whose spent attempts are about the pull request's text or its push, not about fixing code.
-const CAPPED_STEPS = [
-  [/: pb publish failed /, "publishing the pull request kept failing"],
-  [/: stage pr-draft /, "writing the pull request kept failing"],
-];
-
-// A stop reads by the plain name of its code, or undefined when the code has none.
+// A stop reads by the plain name of its code, or undefined when the code has none. Only pb publish writes attempt-cap.
 export function stopName(stop) {
-  const capped = stop?.code === "attempt-cap" ? CAPPED_STEPS.find(([pattern]) => pattern.test(stop.reason ?? "")) : undefined;
-  return capped?.[1] ?? plainName(stop?.code);
+  return stop?.code === "attempt-cap" && /: pb publish failed /.test(stop.reason ?? "") ? "publishing the pull request kept failing" : plainName(stop?.code);
 }
 
 // The one wording for a stop, shared by the pane, the band and the status line: "stopped: <name>", or bare "stopped" when the code has no plain name.
@@ -340,15 +333,8 @@ export function alertLine(ledger) {
   return what ? `${ALERT_WORDS[kind]}: ${what}` : ALERT_WORDS[kind];
 }
 
-// The full-width bar a loud state draws across the band and the top of the pane: its head, then what about; null while
-// nothing stands.
+// The head of the full-width bar a loud state draws across the band and the top of the pane (mod/pane.tsx).
 export const ALERT_HEADS = { [WAITING]: "⏸ WAITING FOR YOU", [FAILED]: "✗ STOPPED" };
-export function alertBar(ledger) {
-  const kind = alertKind(ledger);
-  if (!kind) return null;
-  const what = alertWhat(ledger);
-  return { kind, text: what ? `${ALERT_HEADS[kind]} · ${what}` : ALERT_HEADS[kind] };
-}
 
 // A band segment only when its value is known; an unknown one says nothing, so it is left out.
 const known = (id, text) => (text === undefined ? [] : [{ id, text }]);

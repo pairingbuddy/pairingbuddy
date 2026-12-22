@@ -5,7 +5,6 @@ import { postableComment } from "./pr-comment.mjs";
 import { isHumanTitle } from "./plan.mjs";
 import { answeredQuestions } from "./questions.mjs";
 
-const GATE_SOURCES = ["auto", "human", "human-cli"];
 const short = (sha) => String(sha).slice(0, 7);
 const list = (items) => items.join(", ");
 
@@ -80,11 +79,6 @@ const autoWithHandResolved = ({ unit, approval }) => {
   return reason === null ? null : `G:publish was passed by the auto policy, but there are ${reason}. The human approves with pb human approve G:publish`;
 };
 
-const invalidGateSources = ({ unit }) => {
-  const bad = unit.tasks.flatMap((task) => Object.entries(task.gateSources).filter(([, source]) => !GATE_SOURCES.includes(source)).map(([gate, source]) => `${gate} from ${task.title} has source ${JSON.stringify(source)}`));
-  return bad.length === 0 ? null : `invalid gate sources: ${list(bad)}`;
-};
-
 // The stage the publish run sends back to when no suite ran on HEAD: it runs the full suite itself (pr-draft). pb runs its
 // own suite: the human never types it.
 export const SUITE_STAGE = "pr-draft";
@@ -109,8 +103,6 @@ const staleFullSuite = (facts) => {
   return `the full suite ${fullRunStanding(newest, newest.head, null) === "green" ? "passed" : "failed"} at ${short(newest.head)} but HEAD is ${short(head)}; ${SENT_BACK_FOR_SUITE}`;
 };
 
-
-const changedConfig = ({ changedConfigs }) => (changedConfigs.length === 0 ? null : `these files changed since the unit opened: ${list(changedConfigs)}. A wanted change is recorded by pb config propose <file> <key> '<value>', then the human's pb human config apply <n> (a pending proposal only needs the apply); an unwanted one is put back`);
 
 // An answer the human gave that the session has not settled may ask for a change to the work: pb never publishes past it.
 const unsettledAnswers = ({ unit }) => {
@@ -147,13 +139,12 @@ export const BRANCH_CHECKS = [branchUnusable, branchProtected, notOnUnitBranch, 
 
 // The evidence checks, in the order they are reported.
 export const EVIDENCE_CHECKS = [
-  recordedTasks, untickedTasks, unsettledAnswers, withoutSafetyNet, invalidGateSources, staleFullSuite, changedConfig,
-  staleApproval, unapproved, autoWithoutLensRecord, autoWithHandDone, autoWithHandResolved,
+  recordedTasks, untickedTasks, unsettledAnswers, withoutSafetyNet, staleFullSuite, staleApproval, unapproved, autoWithoutLensRecord, autoWithHandDone, autoWithHandResolved,
 ];
 
-// What closing in place of a push needs: the same fresh approval, unchanged config files and green full suite on HEAD as a
-// publish (H3: closing the unit as done ends its work as surely as a push).
-const LOCAL_CHECKS = [unsettledAnswers, staleFullSuite, changedConfig, staleApproval, unapproved];
+// What closing in place of a push needs: the same fresh approval and green full suite on HEAD as a publish (H3: closing the
+// unit as done ends its work as surely as a push). A config file pb cannot load holds G:publish itself (gates.mjs).
+const LOCAL_CHECKS = [unsettledAnswers, staleFullSuite, staleApproval, unapproved];
 
 const reasonsOf = (checks, facts) => checks.map((check) => check(facts)).filter((reason) => reason !== null);
 
@@ -254,16 +245,14 @@ function pureRebaseSteps(facts) {
 // The whole sequence of pb publish, decided from the gathered facts. Returns { refusals, steps }: either reasons and no
 // steps, or the steps in the order to run them. Facts:
 //   runStop, publishMode, commits (SHAs past the base), taskRunOpen (a run other than the publish run is open),
-//   changedConfigs, approval ("human" | "keep-local" | "auto" | "none"), voidReason, head (the approved SHA),
+//   approval ("human" | "keep-local" | "auto" | "none"), voidReason, head (the approved SHA),
 //   remoteSha (null when absent or unreadable), remoteRebased (the remote branch is the unit's own pre-rebase copy), unit,
 //   plus what the checks above read.
 export function publishSteps(facts) {
   if (facts.runStop !== null && facts.runStop !== undefined) return refused([stopped(facts)]);
   if (facts.commits.length === 0 && isPureRebase(facts.unit)) return pureRebaseSteps(facts);
   if (facts.commits.length === 0) {
-    const open = facts.taskRunOpen ? ["a task run is open, so the unit is not finished"] : [];
-    const reasons = [...open, ...reasonsOf([changedConfig], facts)];
-    return reasons.length > 0 ? refused(reasons) : { refusals: [], steps: [{ do: "close", result: "skip", reason: NO_COMMITS_REASON }] };
+    return facts.taskRunOpen ? refused(["a task run is open, so the unit is not finished"]) : { refusals: [], steps: [{ do: "close", result: "skip", reason: NO_COMMITS_REASON }] };
   }
   if (facts.publishMode === "none") {
     const reasons = reasonsOf(LOCAL_CHECKS, facts);

@@ -161,9 +161,6 @@ FINAL_RENDERED=""
 STOP_REASON=""
 LEDGER_FILE=".pairingbuddy/run/task/ledger.json"
 LEDGER_TEXT_CLIP=200
-NOTES_DIR=".pairingbuddy/run/task/notes"
-ROLLBACK_HEADING="## Rollback"
-ATTEMPT_CAP_CODE="attempt-cap"
 # Matches a plan line "PR: <url> branch: <name>" and captures the url
 PR_LINE_PATTERN='^PR: \([^ ]*\).*$'
 EXIT_UNFINISHED=1
@@ -413,25 +410,6 @@ print_header() {
     printf '%s\n\n' "$header"
 }
 
-# Print the lessons block: the first text line under each rollback heading in the active stage's notes file.
-# Prints nothing when the ledger names no stage or the stage has no notes file yet.
-read_rollback_lessons() {
-    read_state_line "$LEDGER_FILE" "
-        const stageName = state.stage && state.stage.name;
-        const notesFile = '${NOTES_DIR}/' + stageName + '.md';
-        const fs = require('fs');
-        const lessons = [];
-        if (stageName && fs.existsSync(notesFile)) {
-            let afterHeading = false;
-            for (const line of fs.readFileSync(notesFile, 'utf8').split('\\n')) {
-                if (line.startsWith('${ROLLBACK_HEADING}')) { afterHeading = true; continue; }
-                if (afterHeading && line.trim()) { lessons.push('- ' + clip(line, ${LEDGER_TEXT_CLIP})); afterHeading = false; }
-            }
-        }
-        if (lessons.length) console.log('lessons:\\n' + lessons.join('\\n'));
-    "
-}  # end read_rollback_lessons
-
 # Print the pull requests block: one "- <url>" line per "PR: <url> branch: <name>" line of the plan.
 # Prints nothing when the plan holds no such line.
 read_pr_links() {
@@ -456,23 +434,6 @@ print_exit_summary() {
         output="✓ Session complete"
     else
         output="✗ Session interrupted (exit code $CLAUDE_EXIT)"
-    fi
-    local attempts_line
-    # The cap exists only in the stop reason's text ("... its cap of N"), so the line is skipped when that wording changes
-    attempts_line=$(read_state_line "$LEDGER_FILE" "
-        const cap = state.stop && state.stop.code === '${ATTEMPT_CAP_CODE}' && /its cap of (\\d+)/.exec(String(state.stop.reason));
-        const rollbacks = state.fixes && state.fixes.rollbacks;
-        if (cap && Array.isArray(rollbacks)) console.log(\`fixes undone: \${rollbacks.length} of \${cap[1]} allowed\`);
-    ")
-    if [[ -n "$attempts_line" ]]; then
-        output="${output}
-${attempts_line}"
-        local lessons
-        lessons=$(read_rollback_lessons)
-        if [[ -n "$lessons" ]]; then
-            output="${output}
-${lessons}"
-        fi
     fi
     local pr_links
     pr_links=$(read_pr_links)
