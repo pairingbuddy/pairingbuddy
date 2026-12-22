@@ -65,28 +65,6 @@ test("write-ticking-the-main-checkouts-plan-from-a-linked-worktree-is-denied", (
   assert.throws(() => call(w1, "Write", { file_path: plan, content: "- [x] Task 1\n" }, [plan]), denial(`Plan checkbox changes are denied during a run: ${ref}. Only pb task end sets a checkbox.`));
 });
 
-test("write-of-the-plan-with-no-content-is-denied", () => {
-  const root = runRepo({}, "- [ ] Task 1\n");
-  const plan = join(root, PLAN);
-
-  assert.throws(() => call(root, "Write", { file_path: plan }, [plan]), denial(`Write of the plan ${plan} has no content to compare.`));
-});
-
-test("edit-of-the-plan-with-no-old-string-is-denied", () => {
-  const root = runRepo({}, "- [ ] Task 1\n");
-  const plan = join(root, PLAN);
-
-  assert.throws(() => call(root, "Edit", { file_path: plan, new_string: "x" }, [plan]), denial(`Edit of the plan ${plan} has no old_string and new_string to compare.`));
-});
-
-test("edit-of-the-plan-whose-old-string-is-not-in-it-is-denied", () => {
-  const root = runRepo({}, "- [ ] Task 1\n");
-  const plan = join(root, PLAN);
-
-  assert.throws(() => call(root, "Edit", { file_path: plan, old_string: "Task 9", new_string: "Task 10" }, [plan]),
-    denial(`Edit of the plan ${plan}: old_string is not in the file, so its checkbox changes cannot be compared.`));
-});
-
 const SCENARIOS_DONE = {
   taskType: "bug_fix",
   stage: { name: "code-scenarios", status: "done", runId: "wf_1", attempt: 1 },
@@ -114,3 +92,57 @@ test("stage-start-behind-a-gate-that-has-not-passed-is-denied", () => {
   assert.throws(() => call(root, "Workflow", { name: "pairingbuddy:code-tdd" }),
     denial("Stage order: pairingbuddy:code-tdd cannot start now. Gate G:scenarios has not passed: run pb gate eval, and a human must approve it if it asks."));
 });
+
+// ---------- what a call writes ----------
+
+// One rule reads what a call writes, for Write, Edit and Bash alike: a clear write to pb's records is denied with the pb
+// route, a command pb cannot read is denied only when its text names one of them, and normal work passes.
+const PLAN_TEXT = "- [ ] Task 1\n- [x] Task 2\n";
+const RUN_ROUTE = /only pb writes .*pb status --action/;
+const CONFIG_ROUTE = /pb config propose test-config\.json/;
+const PLAN_ROUTE = /pb task end/;
+const SETTINGS = /\.claude\/settings/;
+const bash = (command) => ["Bash", { command }];
+const WRITES = [
+  [bash("echo {} > .pairingbuddy/run/task/ledger.json"), RUN_ROUTE],
+  [bash("printf x | tee -a .pairingbuddy/run/task/report.json"), RUN_ROUTE],
+  [bash("cp /tmp/x.json .pairingbuddy/run/unit.json"), RUN_ROUTE],
+  [bash("mv x.json .pairingbuddy/run/task/report.json"), RUN_ROUTE],
+  [bash("cd .pairingbuddy && echo x > run/unit.json"), RUN_ROUTE],
+  [bash("bash -c 'echo x > .pairingbuddy/run/unit.json'"), RUN_ROUTE],
+  [bash("rm -rf .pairingbuddy/run/task"), RUN_ROUTE],
+  [bash(`node -e "require('fs').writeFileSync('.pairingbuddy/run/task/ledger.json', '{}')"`), RUN_ROUTE],
+  [bash("jq '.x = 1' a.json > .pairingbuddy/test-config.json"), CONFIG_ROUTE],
+  [bash("sed -i '' 's/a/b/' .pairingbuddy/test-config.json"), CONFIG_ROUTE],
+  [bash(`python3 -c "open('.pairingbuddy/test-config.json', 'w').write('{}')"`), CONFIG_ROUTE],
+  [bash("sed -i 's/- \\[ \\]/- [x]/' docs/plans/plan.md"), PLAN_ROUTE],
+  [bash(`perl -pi -e 's/\\[ \\]/[x]/' docs/plans/plan.md`), PLAN_ROUTE],
+  [bash("echo '{}' > .claude/settings.json"), SETTINGS],
+  [["Write", { file_path: ".pairingbuddy/run/task/ledger.json", content: "{}" }], RUN_ROUTE],
+  [["Edit", { file_path: ".pairingbuddy/test-config.json", old_string: "a", new_string: "b" }], CONFIG_ROUTE],
+  [["Edit", { file_path: PLAN, old_string: "- [ ] Task 1", new_string: "- [x] Task 1" }], PLAN_ROUTE],
+  [["Write", { file_path: PLAN }], PLAN_ROUTE],
+  [["Edit", { file_path: PLAN, new_string: "x" }], PLAN_ROUTE],
+  [["Edit", { file_path: PLAN, old_string: "Task 9", new_string: "Task 10" }], PLAN_ROUTE],
+  [bash("echo x > notes.txt"), null],
+  [bash("cat .pairingbuddy/run/task/ledger.json"), null],
+  [bash(`node -e "console.log(1)"`), null],
+  [bash("node scripts/x.mjs docs/other-plan.md"), null],
+  [bash("uv run pytest -q > out.txt"), null],
+  [bash("python3 scripts/gen.py > out.txt"), null],
+  [bash("echo doubt > .pairingbuddy/run/input/q.txt"), null],
+  [bash(`node ${ROOT}/cli/pb.mjs question add --text-file .pairingbuddy/run/input/q.txt`), null],
+  [["Write", { file_path: "docs/notes.md", content: "x" }], null],
+  [["Edit", { file_path: PLAN, old_string: "Task 2", new_string: "Task 2: renamed" }], null],
+];
+
+for (const [[tool, input], denied] of WRITES) {
+  test(`${tool} ${input.command ?? input.file_path} is ${denied === null ? "allowed" : "denied"} during a run`, () => {
+    const root = runRepo({}, PLAN_TEXT);
+    const path = input.file_path === undefined ? undefined : join(root, input.file_path);
+    const run = () => call(root, tool, path === undefined ? input : { ...input, file_path: path }, path === undefined ? [] : [path]);
+
+    if (denied === null) assert.doesNotThrow(run);
+    else assert.throws(run, (error) => error.gateDenial === true && denied.test(error.message));
+  });
+}
