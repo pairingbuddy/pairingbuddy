@@ -12,9 +12,10 @@ import { plainName } from "./plain-names.mjs";
 import { headOf, treeOfCommit } from "./checkpoint.mjs";
 import { fullRunStanding } from "./full-suite.mjs";
 import { flakyRows } from "./flaky.mjs";
+import { finalCheckResults } from "./final-check-results.mjs";
 import { isClosedCycle } from "./cycle-route.mjs";
 import { returnFileKey } from "./stages.mjs";
-import { keptIntakeReturn, lensRoundAt, readReturn, returnsAt, standingScenariosKey } from "./stage-run.mjs";
+import { keptIntakeReturn, lensRoundAt, readReturn, returnsAt, scenariosKey } from "./stage-run.mjs";
 import { familyRows, finalCheckRows, scenarioRows } from "./standing-scenarios.mjs";
 
 const artifactsDirOf = (root) => join(root, ".pairingbuddy", "run", "task", "artifacts");
@@ -30,7 +31,7 @@ function typeFacts(root, ledger) {
 // The final checks of the scenarios that stand in a run's artifacts folder, as G:scenarios shows them; undefined when none.
 export function standingFinalChecks(artifactsDir, ledger) {
   try {
-    const key = standingScenariosKey(artifactsDir, ledger);
+    const key = scenariosKey(artifactsDir, ledger);
     return key === null ? undefined : finalCheckRows(readReturn(artifactsDir, key)?.final_checks);
   } catch {
     return undefined;
@@ -39,7 +40,7 @@ export function standingFinalChecks(artifactsDir, ledger) {
 
 function scenarioFacts(root, ledger) {
   const dir = artifactsDirOf(root);
-  const key = standingScenariosKey(dir, ledger);
+  const key = scenariosKey(dir, ledger);
   const standing = key === null ? undefined : readReturn(dir, key);
   const scenarios = scenarioRows(standing?.scenarios);
   const finalChecks = finalCheckRows(standing?.final_checks);
@@ -89,8 +90,8 @@ const preexistingOf = ({ tests: { full } }) => (Array.isArray(full?.preexisting)
 // The tests of the full run that failed and then passed on the same tree (shared-node/flaky.mjs), which it did not count.
 const flakyOf = ({ tests: { full } }) => { const rows = flakyRows(full); return rows.length > 0 ? rows : undefined; };
 
-// The final checks the session ran and recorded with pb final-check, as the ledger keeps them.
-const ranFinalChecksOf = ({ finalChecks }) => (Array.isArray(finalChecks) && finalChecks.length > 0 ? finalChecks : undefined);
+// The final checks the session ran and recorded with pb final-check, newest per check.
+const ranFinalChecksOf = (ledger) => { const results = finalCheckResults(ledger); return results.length > 0 ? results : undefined; };
 
 // The lens that reads the change against the repo's docs and plan: the safety net's goal check.
 const GOAL_LENS = "corpus-misalignment";

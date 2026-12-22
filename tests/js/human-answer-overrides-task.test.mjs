@@ -1,7 +1,6 @@
 // Scenario: an answer about a task is written into the task itself. pb adds one line, "The human decided: <question> →
-// <answer>", to the open run's task and to the plan's text of that unticked task, so every reader (a stage, the test-count
-// guard, a reopened run) reads the one task text, and the answer counts as a change. Live: the human approved removing
-// duplicate tests from /pb-questions, the test-count guard read only the task text and stopped the task again.
+// <answer>", to the open run's task and to the plan's text of that unticked task, so every reader (a stage, a reopened
+// run) reads the one task text, and the answer counts as a change.
 import { startArgs } from "./start-args.mjs";
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
@@ -15,7 +14,6 @@ import { parsePlan } from "../../shared-node/plan.mjs";
 import { nextAction } from "../../shared-node/next-action.mjs";
 import { readStageInputs } from "../../shared-node/stage-inputs.mjs";
 import { loadStages } from "../../shared-node/stages.mjs";
-import { shrinkProblems } from "../../shared-node/suite-shrink.mjs";
 import { addTypedNote } from "../../shared-node/typed-record.mjs";
 
 const TITLE = "Task 2: Tidy the reader tests";
@@ -32,21 +30,18 @@ function repoAsked() {
 }
 
 const planText = (repo) => readFileSync(join(repo.dir, "docs", "plan.md"), "utf8");
-const fewer = (task) => shrinkProblems({ baseline: { runs: [{ runner: "fake", count: 12 }] }, runs: [{ runner: "fake", count: 10 }], task, config: { runners: { fake: {} } } });
 
-test("the human's answer is written into the task: the count guard, the next stage, the plan and a reopened run all read it", () => {
+test("the human's answer is written into the task: the next stage, the plan and a reopened run all read it", () => {
   const repo = repoAsked();
   const taskJson = join(repo.dir, ".pairingbuddy", "task.json");
   writeFileSync(taskJson, JSON.stringify({ description: TITLE, context: "Keep all tests.", run_id: "run-1" }));
   const before = readStageInputs(repo.dir, repo.ledger().task).task;
-  assert.equal(fewer(repo.ledger().task).length, 1, "with no answer the guard refuses the shrink");
 
   const { code, stderr } = pb(repo, "human", "answer", "1", "remove", "the", "duplicate", "tests");
 
   assert.equal(code, 0, stderr);
   const task = repo.ledger().task;
   assert.equal(task, `${TASK}\n\n${LINE}`);
-  assert.deepEqual(fewer(task), [], "the test-count guard accepts the approved removal");
   assert.ok(JSON.parse(readFileSync(taskJson, "utf8")).context.endsWith(LINE), "the run's task.json has it");
   const args = startArgs(repo.dir, "code-scenarios");
   assert.ok(args.task.description.endsWith(LINE), "the next stage's args carry it");

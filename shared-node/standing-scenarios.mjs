@@ -61,8 +61,21 @@ export function droppedCaseRowIds(rows, standing, earlier) {
 }
 
 // A key that can hold the scenarios that stand: an enumerator return or a code-scenarios fix whose attempt is not void.
-export const isStandingScenarios = (ledger) => ({ role, item, stage, attempt }) =>
+const isStandingScenarios = (ledger) => ({ role, item, stage, attempt }) =>
   ((role === "enumerate-scenarios-and-test-cases" && item === null) || (role === "fix" && stage === "code-scenarios")) && !isVoidedAttempt(ledger, stage, attempt);
+
+// Every version of the scenarios among the file names, the one that stands first (standingOrder).
+export const scenariosVersions = (files, ledger) => standingKeysAmong(files, isStandingScenarios(ledger));
+
+// The scenarios the build stands on, the one reader of them: what the scenarios stage handed on as it finished
+// (stages[code-scenarios].handedOn), which G:scenarios passed, while its attempt stands. Before that (the stage still
+// running, a scenarios attempt past it, or a ledger from before the record), the version that stands among the file names.
+export function scenariosKeyOf(files, ledger) {
+  const handed = (Array.isArray(ledger?.stages) ? ledger.stages : []).find(({ name }) => name === "code-scenarios")?.handedOn?.key;
+  const key = typeof handed === "string" ? returnFileKey(`${handed}.json`) : null;
+  if (key !== null && !isVoidedAttempt(ledger, key.stage, key.attempt)) return handed;
+  return newestKeyAmong(files, isStandingScenarios(ledger));
+}
 
 // A key that can hold the tests that stand: a placeholders return whose attempt is not void. The newest lists every test of
 // the task, the rows of earlier rounds included.

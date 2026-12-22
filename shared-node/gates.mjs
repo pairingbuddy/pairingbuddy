@@ -30,6 +30,7 @@ import { targetBranch, unitHasLensRecords, handResolved, rewrittenBranch } from 
 import { headOf } from "./checkpoint.mjs";
 import { baseRefOf, changeIdOf, changeMoveReason } from "./approval-carry.mjs";
 import { publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
+import { failedFinalChecks } from "./final-check-results.mjs";
 import { settledLine } from "./needs-you.mjs";
 import { findingNotes, followUpAtCap } from "./rework-cap.mjs";
 import { parsePlan } from "./plan.mjs";
@@ -226,9 +227,8 @@ const trimmed = (value) => (typeof value === "string" && value.trim() !== "" ? v
 const FINAL_CHECK_NOTE_MAX = 200;
 function ranFinalCheckLines(finalChecks) {
   if (!Array.isArray(finalChecks)) return [];
-  const latest = new Map(finalChecks.map((check) => [check.id, check]));
   const note = (text) => { const flat = String(text).trim().replace(/\s+/g, " "); return flat.length > FINAL_CHECK_NOTE_MAX ? `${flat.slice(0, FINAL_CHECK_NOTE_MAX - 1)}…` : flat; };
-  return [...latest.values()].map(({ id, result, note: text }) => `Final check ${id} ${result === "fail" ? "failed" : "passed"}: ${note(text)}`);
+  return finalChecks.map(({ id, result, note: text }) => `Final check ${id} ${result === "fail" ? "failed" : "passed"}: ${note(text)}`);
 }
 
 function taskEndLines({ facts, fullAt }) {
@@ -928,13 +928,6 @@ const typeReason = (root, ledger, contract) => selectorReason(root, ledger, cont
 
 const TASK_END_GATE = "G:task-end";
 
-// The final checks the session recorded failed, newest record per id (pb final-check). A failed one is no doubt to set aside:
-// G:task-end asks the human under any policy, auto included.
-export function failedFinalChecks(ledger) {
-  const latest = new Map((Array.isArray(ledger.finalChecks) ? ledger.finalChecks : []).map((check) => [check.id, check]));
-  return [...latest.values()].filter(({ result }) => result === "fail");
-}
-
 // A refactoring step refused on every try is left as is, and the run goes on (a check inside a step never stops it): the
 // task's end is where the human decides whether the task stands without it (docs/design/strict-at-the-edges.md).
 function undoneRefactorReason(ledger) {
@@ -946,6 +939,7 @@ function undoneRefactorReason(ledger) {
   return `the refactoring left ${counted(items.length, "refactoring step")} undone: ${items.join(", ")}`;
 }
 
+// A failed final check (final-check-results.mjs) is no doubt to set aside: G:task-end asks the human under any policy.
 function finalCheckReason(ledger) {
   const failed = failedFinalChecks(ledger).map(({ id }) => id);
   return failed.length === 0 ? null : `a final check failed: ${failed.join(", ")}`;

@@ -1,6 +1,7 @@
 // The HTML run report (R5-3): a pure render of a recorded run into one self-contained string.
 // No fs, no network, no node: imports, so the mod can import it. Recorded text is escaped.
 import { isPassed } from "./gate-passed.mjs";
+import { finalCheckResults } from "./final-check-results.mjs";
 import { plainName } from "./plain-names.mjs";
 import { clock } from "./duration.mjs";
 import { gateLine, glance, plural, runStart, stopName, testLabels, currentStep, triesAtStep, isLooping } from "./glance.mjs";
@@ -15,7 +16,7 @@ import { taskEnded, taskSpend, taskWaited } from "./task-runs.mjs";
 import { shortName } from "./now-building.mjs";
 import { goalOf } from "./end-state.mjs";
 import { permissionLine, withPermissionAsk } from "./permission-wait.mjs";
-import { familyRows, finalCheckRows, isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
+import { familyRows, finalCheckRows, scenariosKeyOf } from "./standing-scenarios.mjs";
 import { PAGE_CSS, pill, progressBar, slider } from "./page-design.mjs";
 import { needsYou } from "./needs-you.mjs";
 import { pendingProposals } from "./human-queue.mjs";
@@ -401,7 +402,7 @@ const scenarioItem = ({ description, tests }) => `<li>${escape(description)}\n<u
 function standingScenariosInput(task) {
   const calls = task.flatMap((run) => (Array.isArray(run.calls) ? run.calls : []));
   const byKey = new Map(calls.map(({ input }) => [input?.pb_key, input]).filter(([key]) => typeof key === "string"));
-  const key = newestKeyAmong([...byKey.keys()].map((pbKey) => `${pbKey}.json`), isStandingScenarios(codeRunIn(task)?.ledger ?? {}));
+  const key = scenariosKeyOf([...byKey.keys()].map((pbKey) => `${pbKey}.json`), codeRunIn(task)?.ledger ?? {});
   return key === null ? undefined : byKey.get(key);
 }
 
@@ -417,7 +418,7 @@ function finalChecksSection({ task }) {
   // as a final check it runs itself (by: "pb") says so.
   const cuts = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id, reason, by }) => ({ id, description: id, why: by === "pb" ? `cut by pb: ${reason}` : `cut by you: ${reason}` }));
   // The results the session recorded with pb final-check, newest per id; a check run that no row names is listed by its id.
-  const ran = new Map((Array.isArray(ledger.finalChecks) ? ledger.finalChecks : []).map((check) => [check.id, check]));
+  const ran = new Map(finalCheckResults(ledger).map((check) => [check.id, check]));
   const listed = new Set([...rows, ...cuts].map(({ id }) => id));
   const unlisted = [...ran.keys()].filter((id) => !listed.has(id)).map((id) => ({ id, description: id }));
   const all = [...rows, ...cuts, ...unlisted];

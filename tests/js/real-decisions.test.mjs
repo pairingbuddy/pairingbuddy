@@ -23,7 +23,7 @@ import { isKnownConfig } from "../../shared-node/config-known.mjs";
 import * as handoffs from "../../shared-node/handoffs.mjs";
 import { finishProblems } from "../../shared-node/stage-run.mjs";
 import { loadStages } from "../../shared-node/stages.mjs";
-import { shrinkProblems, suiteReach } from "../../shared-node/suite-shrink.mjs";
+import { judgedShrink, suiteReach } from "../../shared-node/suite-shrink.mjs";
 import { typedRule } from "../../shared-node/typed-answer.mjs";
 import { stackFor } from "../../shared-node/stack.mjs";
 import { unitStatus } from "../../shared-node/unit-status.mjs";
@@ -67,13 +67,13 @@ function buildFinish() {
   return finishProblems(loadStages(ROOT), ledger, dir, HEAD).every((problem) => !problem.startsWith("tests:cycle"));
 }
 
-// The task's own words or the human's cut excuse a smaller suite; nothing else is read.
-function shrinkReadsTaskAndCuts() {
+// A smaller suite is a doubt the human's G:publish answer settles: the run stays green, whatever the task text says.
+function shrinkIsADoubt() {
   const config = { runners: { node: { command: "node --test", test_directory: "tests", file_pattern: "*.test.mjs", run_args: [] } }, default_runner: "node" };
   const run = (count) => ({ runner: "node", argv: [], exitCode: 0, timedOut: false, excerpt: `ℹ tests ${count}\nℹ pass ${count}\n` });
   const facts = { baseline: { runs: [run(4)], reach: suiteReach(config, ["tests/a.test.mjs", "tests/old.test.mjs"]) }, runs: [run(2)], reach: suiteReach(config, ["tests/a.test.mjs"]), config };
-  return shrinkProblems({ ...facts, task: "the human's answer: remove the stale tests" }).length === 0
-    && shrinkProblems({ ...facts, task: "Tidy up.", approvals: { scope: { approved: true, issues: [{ file: "tests/old.test.mjs" }] } } }).length > 0;
+  const record = judgedShrink({ passed: true, runs: facts.runs }, { ...facts, task: "the human's answer: remove the stale tests" });
+  return record.passed === true && record.shrank.length === 2;
 }
 
 // [what pb used to stop or ask on, what it does now, the proof]
@@ -93,7 +93,7 @@ const OWN_LIMITS = [
   ["handed-on: the scenarios standing are not the ones G:scenarios passed", "fix: the build reads the handed-on record", () => !("handedOnProblem" in handoffs)],
   ["tests:cycle: the finish recounts which tests closed", "fix: the build's end (testsToRebuild) owns it", buildFinish],
   ["rows kept: a re-run's test list dropped or changed a finished row", "fix: the finished test stands on its records, its body put back", () => gone("cli/pb.mjs", "assertRowsKept")],
-  ["suite shrink: a regex over the task, the tidy-up list and the cuts", "fix: only the task text and the human's cuts excuse it", shrinkReadsTaskAndCuts],
+  ["suite shrink: a regex over the task, the tidy-up list and the cuts", "fix: a doubt G:publish lists, which the human's answer settles", shrinkIsADoubt],
   ["cut-test text: a cut test still in its file after the remover's tries", "fix: the safety net goes on, and its suite judges the tree", () => gone("workflows-src/stages/code-safety-net.mjs", "STEP_STOPS.stepFailed")],
   ["snapshot: no suite on record right after pb ran it", "fix: the snapshot reads the run pb made", () => gone("workflows-src/stages/code-safety-net.mjs", "suite-stop")],
   ["refactor-step: a refactoring step refused on every try", "doubt: left as is, listed at the task's end", () => gone("workflows-src/stages/code-refactor-apply.mjs", "triesOutRoute('refactor-step')")],

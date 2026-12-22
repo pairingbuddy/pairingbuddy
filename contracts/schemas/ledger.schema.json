@@ -244,7 +244,7 @@
       }
     },
     "finalChecks": {
-      "description": "The final checks (live, paid or manual runs) the session ran and recorded with pb final-check, newest last; a later record for an id replaces the earlier one. A failed one keeps G:task-end from passing by itself. May be absent.",
+      "description": "Final check results, the one store (shared-node/final-check-results.mjs), newest last; a later record for an id replaces the earlier one. A code run keeps the ones the session ran and recorded with pb final-check: a failed one keeps G:task-end from passing by itself. A publish run keeps the ones the human asked pb to run (pb final-check run), each with the number of the question that asked, its description and command, which the draft is told of; not run when pb could not run it. May be absent.",
       "type": "array",
       "items": {
         "type": "object",
@@ -263,8 +263,19 @@
           "result": {
             "enum": [
               "pass",
-              "fail"
+              "fail",
+              "not run"
             ]
+          },
+          "question": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
           },
           "note": {
             "type": "string"

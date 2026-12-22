@@ -12,7 +12,7 @@ import { parseFixNotes } from "./fix-notes.mjs";
 import { fixKeepProblem, scenariosProblem } from "./handoffs.mjs";
 import { cycleFixSides } from "./light-review.mjs";
 import { plainName } from "./plain-names.mjs";
-import { currentVersionKey, isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
+import { currentVersionKey, newestKeyAmong, scenariosKeyOf } from "./standing-scenarios.mjs";
 import { lensSlug, parseKey } from "./keys.mjs";
 import { acceptVerdict, lensOfPart, mergeLensReturns, pieceCoverage, subjectPiecesAt, wiredLensConfig } from "./lens-merge.mjs";
 import { TOKENS_UNIT, isFinishCommand, returnKeyOf, spentTokensOf } from "./spent-line.mjs";
@@ -72,9 +72,9 @@ export function keptIntakeReturn(artifactsDir, attempt) {
   return { role: returnFileKey(`${pbKey}.json`).role, content: readReturn(artifactsDir, pbKey) };
 }
 
-// The scenarios that stand: the newest enumerator return or code-scenarios fix whose attempt is not void, or null. The tdd
-// stage writes tests from these, and G:scenarios shows them.
-export const standingScenariosKey = (artifactsDir, ledger) => newestReturnMatching(artifactsDir, isStandingScenarios(ledger));
+// The scenarios the build stands on (standing-scenarios.mjs scenariosKeyOf), or null. The tdd stage writes tests from
+// these, and G:scenarios shows them.
+export const scenariosKey = (artifactsDir, ledger) => scenariosKeyOf(artifactFiles(artifactsDir), ledger);
 
 export const SCOPE_ROLE = "scope-refactoring";
 export const SCOPE_STAGE = "code-refactor-scope";
@@ -112,7 +112,7 @@ function artifactProblem(role, { artifactsDir, ledger }) {
 
 // The scenarios that stand, judged as the tests stage would take them, or null while none stands.
 function standingScenariosProblem({ artifactsDir, ledger }) {
-  const key = standingScenariosKey(artifactsDir, ledger);
+  const key = scenariosKey(artifactsDir, ledger);
   if (key === null) return null;
   return scenariosProblem(readReturn(artifactsDir, key), ledger.taskType);
 }

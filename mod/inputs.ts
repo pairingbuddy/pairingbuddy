@@ -1,6 +1,6 @@
 import type { AgentSpawnInput, EngineInterface } from 'claude-code'
 import { testListOf } from '../shared-node/test-list.mjs'
-import { isStandingScenarios, isStandingTests, newestKeyAmong, scenarioRows, scenarioTree } from '../shared-node/standing-scenarios.mjs'
+import { isStandingTests, newestKeyAmong, scenarioRows, scenarioTree, scenariosKeyOf } from '../shared-node/standing-scenarios.mjs'
 import { withPermissionAsk } from '../shared-node/permission-wait.mjs'
 import { standingGateOff, withGateOff } from '../shared-node/gate-off.mjs'
 import { withBuildDrift } from '../shared-node/build-drift.mjs'
@@ -269,11 +269,14 @@ async function readParkedEntries($: EngineInterface): Promise<ParkedEntry[]> {
   return entries.filter((entry): entry is ParkedEntry => Boolean(entry) && typeof entry === 'object')
 }
 
-// The newest standing return of a role in the task's artifacts, or undefined when none reads. Never throws.
-async function readStandingReturn($: EngineInterface, ledger: Ledger, match: (ledger: unknown) => (key: unknown) => boolean): Promise<unknown> {
+// The tests that stand: the newest placeholders return of an attempt that is not void.
+const standingTestsKey = (names: string[], ledger: Ledger) => newestKeyAmong(names, isStandingTests(ledger))
+
+// The return pick names among the task's artifacts, or undefined when none reads. Never throws.
+async function readStandingReturn($: EngineInterface, ledger: Ledger, pick: (names: string[], ledger: Ledger) => string | null): Promise<unknown> {
   try {
     const entries = await $.fs.list(`${await sessionHome($)}/${ARTIFACTS}`)
-    const key = newestKeyAmong(entries.filter(entry => entry.kind === 'file').map(entry => entry.name), match(ledger))
+    const key = pick(entries.filter(entry => entry.kind === 'file').map(entry => entry.name), ledger)
     if (key === null) return undefined
     const artifact = (await readJson($, `${ARTIFACTS}/${key}.json`)) as { pb_key?: unknown } | undefined
     return artifact?.pb_key === key ? artifact : undefined
@@ -368,7 +371,7 @@ async function readInputsAndTests($: EngineInterface, spawns: Spawn[]): Promise<
   // ownerProbe: what this machine says of the owner's recorded process, asked only when the gone rule would claim it gone.
   const seen = { ...quietSeen, ownerProbe: await probeOwner($, ownerProbePid(read, quietSeen)) }
   const ledger = withLastRefusal(withConfigWaits(pausedAtLastWrite(withBuildDrift(withGateOff(withStranded(withHumanWait(withCrash(withPermissionAsk(read), crash) as Ledger, { refusal }), seen), gateOff), pbChanged) as Ledger, ledgerWrittenMs), proposalsFile), lastRefusal)
-  const testsFile = (await readStandingReturn($, ledger, isStandingTests)) ?? legacyFile
+  const testsFile = (await readStandingReturn($, ledger, standingTestsKey)) ?? legacyFile
   return inputsOf({ ledger, testsFile, now, spawns })
 }
 
@@ -519,7 +522,7 @@ async function readKeptRun($: EngineInterface, dir: string): Promise<KeptRun | n
   }
   const returns = await Promise.all(names.filter(name => name.endsWith('.json') && !name.startsWith('.')).map(async name => ({ key: name.slice(0, -'.json'.length), input: await readJson($, `${dir}/artifacts/${name}`) as Record<string, unknown> | undefined })))
   const calls = returns.filter(({ key, input }) => input?.pb_key === key).map(({ input }) => ({ input: input as Record<string, unknown> }))
-  const scenariosKey = newestKeyAmong(names, isStandingScenarios(ledger))
+  const scenariosKey = scenariosKeyOf(names, ledger)
   const raw = scenariosKey === null ? undefined : calls.find(call => call.input.pb_key === scenariosKey)?.input.scenarios
   const scenarios = scenariosKey === null ? undefined : scenarioRows(raw)
   const tree = scenariosKey === null ? undefined : scenarioTree(raw)
@@ -553,7 +556,7 @@ export async function readKeptRuns($: EngineInterface, cache?: Map<string, KeptR
 // scenarios with their ids and the placeholders' test rows, which tie each test to its test case, so the report and the task
 // page group the tests under their scenarios. Never throws.
 export async function readReportLists($: EngineInterface, ledger: Ledger): Promise<{ scenarios?: ScenarioRow[]; scenarioTree?: ScenarioNode[]; testRows?: TestRow[]; changed: string[] | null }> {
-  const [artifact, testsFile, changedFile] = await Promise.all([readStandingReturn($, ledger, isStandingScenarios), readStandingReturn($, ledger, isStandingTests), readJson($, CHANGED)])
+  const [artifact, testsFile, changedFile] = await Promise.all([readStandingReturn($, ledger, scenariosKeyOf), readStandingReturn($, ledger, standingTestsKey), readJson($, CHANGED)])
   const raw = (artifact as { scenarios?: unknown } | undefined)?.scenarios
   const scenarios = artifact ? scenarioRows(raw) : undefined
   const tree = artifact ? scenarioTree(raw) : undefined

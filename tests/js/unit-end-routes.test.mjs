@@ -11,13 +11,13 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { headOf } from "../../shared-node/checkpoint.mjs";
-import { updateLedger } from "../../shared-node/ledger.mjs";
+import { readLedger, updateLedger } from "../../shared-node/ledger.mjs";
 import { pb, pushFromSecondClone } from "./cli-repo-fixture.mjs";
 import { GATE, git, readUnitRecord } from "./publish-fixture.mjs";
 import { changeUnit, ledgerFile, planFile, publishRun, runDirOf, statusAction, taskDirOf, withPlan } from "./publishable-unit-fixture.mjs";
 import { withoutPaths } from "./path-words.mjs";
 import { acting, finalChecksDoubt } from "../../shared-node/gates.mjs";
-import { publishTask } from "../../shared-node/run-task.mjs";
+import { stageArgs } from "../../shared-node/stage-args.mjs";
 
 const PLAN_PATH = ".pairingbuddy/plan.md";
 const PUBLISH_NAMED = /Run node \S+ publish\b/;
@@ -121,12 +121,13 @@ test("the live checks the human asked for run before pr-draft: a pass is recorde
   const ran = json(pb(repo, "final-check", "run"));
   assert.deepEqual(ran.ran.map(({ result }) => result), ["pass", "fail", "not run"]);
   const unit = readUnitRecord(repo);
-  assert.deepEqual(unit.finalChecks.map(({ description, result }) => [description, result]), checks.map(({ description }, i) => [description, ran.ran[i].result]));
+  const ledger = readLedger(ledgerFile(repo));
+  assert.deepEqual(ledger.finalChecks.map(({ description, result }) => [description, result]), checks.map(({ description }, i) => [description, ran.ran[i].result]), "the results are the run's, in the one store");
   assert.match(unit.questions.at(-1).ambiguity, /Cost cap holds/);
   assert.equal(unit.questions.at(-1).gate, "G:publish");
   assert.match(unit.questions.find(({ kind }) => kind === "note").note, /A person reads the page/);
   assert.doesNotMatch(statusAction(repo), /final-check run/, "the checks ran once");
-  assert.match(publishTask(unit, []).context, /Smoke passes: pass/, "the draft is told what ran");
+  assert.match(stageArgs({ ...ledger, stage: { name: "pr-draft", status: "active", attempt: 1 } }, repo.dir, repo.dir).task.description, /Smoke passes: pass/, "the draft is told what ran");
 });
 
 test("a fourth Rework answer still adds its task: each one is the human's own request", () => {
