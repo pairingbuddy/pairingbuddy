@@ -97,6 +97,7 @@ JS_TEST_FILES = [
     "tests/js/stage-end.test.mjs",
     "tests/js/step-end.test.mjs",
     "tests/js/stage-leaves-no-edits.test.mjs",
+    "tests/js/stage-paths.test.mjs",
     "tests/js/given-up-leftovers.test.mjs",
     "tests/js/clean-attempts.test.mjs",
     "tests/js/recovery-matrix.test.mjs",

@@ -125,6 +125,7 @@ import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
 import { baseStep, baseStepWords, isBranchWork, planBaseOf, withBasePr } from "../shared-node/plan-base.mjs";
 import { checkRedText, fixProposal, mendChoice, redCause, redChecks, redSignature, sameRedStart, withGreenChecks } from "../shared-node/check-red.mjs";
 import { readStageInputs } from "../shared-node/stage-inputs.mjs";
+import { stagePaths } from "../shared-node/stage-paths.mjs";
 
 export { KINDS };
 const RUN_OPEN_KINDS = KINDS.filter((k) => k !== "refresh");
@@ -1869,7 +1870,7 @@ function fixChecks(root, config) {
   for (const [command, ...args] of commands) spawnSync(command, args, { cwd: unitGitCwd(root), stdio: "ignore", timeout: GENERATOR_TIMEOUT_MS });
   const changed = remainingFiles(root);
   if (changed.length === 0) return {};
-  runGit(root, ["add", "-A", "--", ...changed], { context: "the fixed files are left unstaged" });
+  stageToCommit(root, changed, "the fixed files are left unstaged");
   if (spawnSync("git", ["commit", "-q", "-m", FIX_SUBJECT], { cwd: unitGitCwd(root), stdio: "ignore" }).status === 0) return { sha: headOf(root) };
   putOutputsBack(root, changed);
   return {};
@@ -3723,7 +3724,11 @@ function withCurrentOutputsCommitted(root, leftovers) {
   const none = { left: leftovers, sha: null };
   if (!outputsCurrent(root, leftovers)) return none;
   const shown = leftovers.length > 3 ? `${leftovers.slice(0, 3).join(", ")} and ${leftovers.length - 3} more` : leftovers.join(", ");
-  if (spawnSync("git", ["add", "--", ...leftovers], { cwd: unitGitCwd(root), stdio: "ignore" }).status !== 0) return none;
+  try {
+    stageToCommit(root, leftovers, "");
+  } catch {
+    return none;
+  }
   if (spawnSync("git", ["commit", "-q", "-m", `chore: rebuild ${shown}`, "--", ...leftovers], { cwd: unitGitCwd(root), stdio: "ignore" }).status !== 0) {
     spawnSync("git", ["reset", "-q", "--", ...leftovers], { cwd: unitGitCwd(root), stdio: "ignore" });
     return none;
@@ -5782,6 +5787,9 @@ function run(cwd, command, args, { context = "", input, trim = true, env, maxBuf
 
 const runGit = (cwd, args, options) => run(unitGitCwd(cwd), "git", args, options);
 
+// Stages paths pb is about to commit (shared-node/stage-paths.mjs), a failure refused with context appended.
+const stageToCommit = (root, paths, context) => stagePaths((args) => runGit(root, args, { context, trim: false }), paths);
+
 // --branch <name> names the branch instead of the template. A missing value, or one that looks like a flag, is a usage error.
 function chosenBranch(args) {
   if (!args.includes("--branch")) return undefined;
@@ -5994,7 +6002,7 @@ function commitMend(root, unit) {
   };
   if (commit.length === 0) return { notes };
   const context = "the resolution is left uncommitted";
-  runGit(root, ["add", "--", ...commit], { context });
+  stageToCommit(root, commit, context);
   runGit(root, ["commit", "-q", "-m", `fix: Resolve the conflicts the base merge left at ${merge.sha.slice(0, 7)}`, "--", ...commit], { context });
   return { sha: headOf(root), notes };
 }
@@ -6009,7 +6017,7 @@ function rebuildGenerated(root, generators) {
     if (done.status !== 0) failed.push({ command: command.join(" "), exitCode: done.status, excerpt: (done.stderr || done.stdout || done.error?.message || `exit ${done.status}`).trim().slice(-1500) });
   }
   const staged = generators.length === 0 ? [] : [...new Set(statusEntries(root).map(({ path }) => path).filter(isGeneratedOf(generators)))];
-  if (staged.length > 0) runGit(root, ["add", "--", ...staged], { context: "the generated files are left unstaged" });
+  stageToCommit(root, staged, "the generated files are left unstaged");
   return { staged, failed };
 }
 
@@ -6325,7 +6333,7 @@ function mergeLeavingConflicts(root, unit, target, why) {
   // A file the unit deleted that the base changed: the add below keeps the base's copy, so the record names the deletion
   // and the Mend deletes it again (unit-end.mjs conflictsLeft).
   const deleted = unitDeletedIn((tryGit(root, ["status", "--porcelain", "--", ...files]) ?? "").split("\n")).filter((file) => files.includes(file));
-  runGit(root, ["add", "--", ...conflicted], { context: "the merge is left in progress" });
+  stageToCommit(root, conflicted, "the merge is left in progress");
   runGit(root, ["commit", "--no-verify", "-q", "-m", `Merge ${target} into ${unit.branch}, conflicts left marked for the unit's next task\n\nMarked: ${files.join(", ")}`], { context: "the merge is left in progress" });
   const sha = headOf(root);
   const current = readUnitOrRefuse(root);
@@ -6360,7 +6368,8 @@ function takeGeneratedSides(root, files) {
     const path = join(root, file);
     const marked = existsSync(path) ? readFileSync(path, "utf8") : null;
     const side = ["--theirs", "--ours"].find((which) => spawnSync("git", ["checkout", which, "--", file], { cwd: unitGitCwd(root), stdio: "ignore" }).status === 0);
-    runGit(root, side === undefined ? ["rm", "-q", "--ignore-unmatch", "--", file] : ["add", "--", file], { context: "the merge is left in progress" });
+    if (side === undefined) runGit(root, ["rm", "-q", "--ignore-unmatch", "--", file], { context: "the merge is left in progress" });
+    else stageToCommit(root, [file], "the merge is left in progress");
     return { file, marked };
   });
 }
@@ -6371,7 +6380,7 @@ function takeGeneratedSides(root, files) {
 // any other conflict, whose commit rebuilds the outputs once the sources are fixed.
 function committedKeptMerge(root, unit, target, { kept, taken, generators, baseSide = [] }) {
   const files = kept.map(({ file }) => file);
-  if (files.length > 0) runGit(root, ["add", "--", ...files], { context: "the merge is left in progress" });
+  stageToCommit(root, files, "the merge is left in progress");
   const rebuilt = taken.length > 0 || generators.length > 0 ? rebuildGenerated(root, generators) : { staged: [], failed: [] };
   const outputs = [...new Set([...taken.map(({ file }) => file).filter((file) => !baseSide.includes(file)), ...rebuilt.staged])];
   const message = [
