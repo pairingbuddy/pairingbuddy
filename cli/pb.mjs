@@ -59,7 +59,7 @@ import { addedSkipMarkers, onlyResolvesConflicts, taskOwnStart } from "../shared
 import { configDiff } from "../shared-node/config-seen.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
 import { StackRefused, dependencyChainOf, stackFor } from "../shared-node/stack.mjs";
-import { handDoneTitles, humanRecorded, isHumanTitle, letterChainNotices, parsePlan, planStep, stepPastHumans, taskDone, unitStates } from "../shared-node/plan.mjs";
+import { handDoneTitles, humanRecorded, humanTaskProblems, isHumanTitle, letterChainNotices, parsePlan, planStep, stepPastHumans, taskDone, unitStates } from "../shared-node/plan.mjs";
 import { readsPieces } from "../shared-node/lens-merge.mjs";
 import { unitSummary as unitSummaryForLenses } from "../shared-node/unit-summary.mjs";
 import { clearRunInputs, publishTask, retaskProblem, retaskedLedger, runEndProblem, runTask, stampedTask, taskText, withoutStaleQuestions } from "../shared-node/run-task.mjs";
@@ -4911,7 +4911,8 @@ function planNext(args) {
   const states = unitStates(units, context);
   const summaries = units.map((u, i) => unitSummary(u, states[i]));
   const reportedStop = stop && { ...stop, says: planStopMessage(root, plan, stop) };
-  return { ok: true, dryRun: true, plan, units: summaries, stop: reportedStop, next, problems, cap: unfinishedCap(root) };
+  // The plan check also names a [HUMAN] task before the plan's last: a plan is written so pb runs it with no human.
+  return { ok: true, dryRun: true, plan, units: summaries, stop: reportedStop, next, problems: [...problems, ...humanTaskProblems(units)], cap: unfinishedCap(root) };
 }
 
 // The cap on unfinished units (shared-node/unfinished-cap.mjs) refuses a new unit while it holds; an open unit goes on.
