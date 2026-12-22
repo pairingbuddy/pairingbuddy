@@ -514,17 +514,6 @@ describe("pb human accept takes a changed test-config", () => {
     assert.equal(ledger.acceptances, undefined, "the ledger was not hand-edited");
   });
 
-  test("the run goes on: pb test no longer refuses the file", () => {
-    const repo = makeRepo();
-    writeFileSync(join(repo.dir, "fake.mjs"), "");
-    editConfig(repo, GOOD);
-    assertRefuses(repo, () => pb(repo, "test", "--full"), /config hash changed[\s\S]*human accept/);
-
-    succeeded(accept(repo));
-
-    assert.equal(pb(repo, "test", "--full").code, 0);
-  });
-
   test("a second change adds a second record after the first", () => {
     const repo = makeRepo();
     editConfig(repo, GOOD);

@@ -74,6 +74,14 @@ The system includes human review points to prevent:
 - Coverage loss during refactoring
 - Misaligned implementations
 
+### Two Principles
+
+**One stall rule.** pb stops only when tries make no progress: `STALL_AFTER` tries in a row that left no fewer failing
+(`stallAfter` in `shared-node/limits.mjs`), and futile-rerun (identical inputs are never rerun) is the only other rule.
+
+**pb asks the human only for real decisions.** A taste or scope call only the human can make (publish approval, a plan
+change, a type ambiguity, a config change that changes behaviour); pb runs its own commands, and its own limits become a fix or a doubt at G:publish.
+
 ---
 
 ## Architecture

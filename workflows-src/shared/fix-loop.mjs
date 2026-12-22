@@ -5,7 +5,7 @@
 //   fixKeepProblem: the pb-inline-module line for shared-node/handoffs.mjs (artifact mode only)
 //   mistakeKey, normalizeApproach: the pb-inline-module line for shared-node/mistake-check.mjs
 //   asPromptData, taskBlock: the other shared sources
-//   lintReportOf, fixCheckpointOutcome, handedToBuildOf, rollbackRoute, fixRetryRoute, MAX_LINT_MISSES, STEP_STOPS: shared-node/step-recovery.mjs
+//   lintReportOf, fixCheckpointOutcome, handedToBuildOf, rollbackRoute, fixRetryRoute, STEP_STOPS: shared-node/step-recovery.mjs
 //   courseCheck: course-check.mjs
 //   runCommands: the stage runtime; agent: the workflow runtime
 // Config fields read:

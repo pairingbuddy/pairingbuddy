@@ -55,17 +55,13 @@ function gateEval(repo) {
 
 const report = (repo, body) => writeFileSync(join(repo.taskDir, "report.json"), JSON.stringify({ survivors: [], gaps: [], uncovered: [], unrefuted: [], ...body }));
 
-// Every decision G:task-end weighs that is not pb being stuck, each with the words its queued question must carry.
-const SOFT = [
-  { name: "coverage gaps the build left", set: (repo) => writeFileSync(join(repo.artifacts, "code-tdd.verify-test-coverage.-.r1.a1.json"), JSON.stringify({ pb_key: "code-tdd.verify-test-coverage.-.r1.a1", ambiguity: "", gaps: [{ scenario: "s1", test: "rounds half up" }] })), words: /coverage gaps remain/ },
-  { name: "a lens the review did not cover", set: (repo) => report(repo, { uncovered: ["family"] }), words: /did not cover: family/ },
+// A decision only the human makes, with the words its queued question must carry.
+const DECISIONS = [
   { name: "a decide finding that survived", set: (repo) => report(repo, { survivors: [{ id: "code-1", class: "decide", title: "Public API changes shape", where: "api.py:1" }] }), words: /only you can decide.*Public API changes shape/ },
-  { name: "a high-severity finding past the refuter cap", set: (repo) => report(repo, { unrefuted: [{ id: "code-2", severity: "high", title: "Rounds money with floats", where: "money.py:4" }] }), words: /past the refuter cap.*Rounds money with floats/ },
-  { name: "coverage gaps the review found", set: (repo) => report(repo, { gaps: [{ scenario: "s2" }] }), words: /coverage gap/ },
 ];
 
 describe("under auto with a unit open, G:task-end never waits on a decision: it queues it", () => {
-  for (const { name, set, words } of SOFT) {
+  for (const { name, set, words } of DECISIONS) {
     test(name, () => {
       const repo = makeRepo();
       set(repo);
@@ -76,6 +72,37 @@ describe("under auto with a unit open, G:task-end never waits on a decision: it 
       const texts = (repo.unit().questions ?? []).map(({ ambiguity }) => ambiguity).join(" | ");
       assert.match(texts, words);
     });
+  }
+});
+
+// What the review and the coverage loop leave on pb's own limits is no question at any gate and no stop, under any
+// policy: the gate passes on it, and it is a doubt G:publish lists (gates.mjs reviewDoubts, queued at pb task end).
+const OWN_LIMITS = [
+  { name: "coverage gaps the build left", set: (repo) => writeFileSync(join(repo.artifacts, "code-tdd.verify-test-coverage.-.r1.a1.json"), JSON.stringify({ pb_key: "code-tdd.verify-test-coverage.-.r1.a1", ambiguity: "", gaps: [{ scenario: "s1", test: "rounds half up" }] })), words: /coverage gaps remain/ },
+  { name: "a lens the review did not cover", set: (repo) => report(repo, { uncovered: ["family"] }), words: /did not read family/ },
+  { name: "a high-severity finding past the refuter cap", set: (repo) => report(repo, { unrefuted: [{ id: "code-2", severity: "high", title: "Rounds money with floats", where: "money.py:4" }] }), words: /past the refuter cap.*Rounds money with floats/ },
+  { name: "coverage gaps the review found", set: (repo) => report(repo, { gaps: [{ scenario: "s2" }] }), words: /coverage gap/ },
+];
+
+describe("pb's own limits are a doubt at G:publish, never a question at a gate", () => {
+  for (const { name, set, words } of OWN_LIMITS) {
+    for (const mode of ["auto", "default"]) {
+      test(`${name} (${mode})`, async () => {
+        const repo = makeRepo({ policy: { mode, source: "permission_mode" } });
+        set(repo);
+
+        const passed = gateEval(repo);
+
+        assert.ok(["auto-pass", "needs-human"].includes(passed.result));
+        assert.doesNotMatch(String(passed.reason ?? ""), words, "the gate does not ask about it");
+        assert.doesNotMatch((repo.unit().questions ?? []).map(({ ambiguity }) => ambiguity).join(" | "), words, "nothing about it waits at the gate");
+        const { reviewDoubts } = await import("../../shared-node/gates.mjs");
+        const { loadStages } = await import("../../shared-node/stages.mjs");
+        const { readLedger } = await import("../../shared-node/ledger.mjs");
+        const doubts = reviewDoubts(repo.dir, readLedger(join(repo.taskDir, "ledger.json")), loadStages(ROOT));
+        assert.match(doubts.map(({ ambiguity }) => ambiguity).join(" | "), words, "it is a doubt for G:publish");
+      });
+    }
   }
 });
 

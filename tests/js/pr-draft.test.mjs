@@ -193,7 +193,7 @@ const LINT_FAILED = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, 
 const LINT_PASSED = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, failures: [], bodyHash: "h" }) };
 const BETTER = { verdict: "better", mistake: "none", what_went_wrong: "" };
 const wrongDirection = (note) => ({ verdict: "wrong-direction", mistake: "missed-finding", what_went_wrong: note });
-const rollbackRelay = ({ note, failedAttempts }) => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, note, failedAttempts, maxAttempts: 5, stopped: false }) });
+const rollbackRelay = ({ note, failedAttempts }) => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, note, failedAttempts, maxAttempts: 3, stopped: false }) });
 const checkerReply = (prompt, verdict) => ({ pb_key: keyOf(prompt), finding_id: "claims-1", ...verdict });
 const isRollbackRunner = (prompt, opts) => isRunner(opts) && commandsOf(prompt).some((command) => command.includes(" rollback"));
 
@@ -457,7 +457,7 @@ test("lens-loop-fix-keys-continue-after-lint-loop", async () => {
   assert.equal(JSON.parse(blockOf(lensFix.prompt, "paths")).draft, lintRedraft, "the lens redraft starts from the lint redraft");
   assert.equal(JSON.parse(blockOf(checker.prompt, "diff")).before, lintRedraft, "the checker compares against the lint redraft");
 });
-test("fifth-failed-attempt-caps-the-fixes: across the lint loop and the lens loop", async () => {
+test("the-last-failed-attempt-caps-the-fixes: across the lint loop and the lens loop", async () => {
   // Lint runs 1 to 3 fail (the first lint and redrafts 1 and 2), run 4 passes (redraft 3 is kept). The claims lens then finds one thing, its redrafts pass lint, and every checker says wrong-direction.
   // The relays count every rollback and never say stopped, so only the loop's own cap can stop the stage.
   const agent = scriptedStandIn({
@@ -471,16 +471,16 @@ test("fifth-failed-attempt-caps-the-fixes: across the lint loop and the lens loo
 
   const rollbackCalls = rollbacksOf(calls);
   const lastRollbackIndex = calls.lastIndexOf(rollbackCalls.at(-1));
-  // Fix calls: the lint loop makes 3 (redrafts 1 and 2 rolled back, redraft 3 kept) and the lens loop makes 3 (rolled back), so 6. The 5th rollback is the lens loop's 3rd.
-  assert.equal(rollbackCalls.length, 5, "exactly five rollbacks, no sixth");
-  assert.equal(fixCallsOf(calls).length, 6, "3 lint-loop redrafts plus 3 lens-loop redrafts");
-  assert.equal(callsOfType(calls.slice(lastRollbackIndex + 1), AGENT).length, 0, "no fix call after the fifth rollback");
+  // Fix calls: the lint loop makes 3 (redrafts 1 and 2 rolled back, redraft 3 kept) and the lens loop makes 1 (rolled back), so 4. The 3rd rollback, the cap, is the lens loop's 1st.
+  assert.equal(rollbackCalls.length, 3, "exactly maxAttempts rollbacks, no more");
+  assert.equal(fixCallsOf(calls).length, 4, "3 lint-loop redrafts plus 1 lens-loop redraft");
+  assert.equal(callsOfType(calls.slice(lastRollbackIndex + 1), AGENT).length, 0, "no fix call after the last rollback");
   // The cap leaves the finding as is and stops no run: the draft goes to its final runner (2026-12-02).
   assertRanToFinal(calls);
   assert.equal(result.stopReason ?? null, null, "the cap stops no run");
-  assert.deepEqual(result.lensAttack.lessons, ["n1", "n2", "n3", "n4", "n5"], "the stage's note holds the lint loop's notes and the lens loop's");
+  assert.deepEqual(result.lensAttack.lessons, ["n1", "n2", "n3"], "the stage's note holds the lint loop's notes and the lens loop's");
 });
-test("fifth-failed-attempt-caps-the-fixes: a re-run's earlier rollbacks count toward the cap", async () => {
+test("the-last-failed-attempt-caps-the-fixes: a re-run's earlier rollbacks count toward the cap", async () => {
   // The snapshot says 4 rollbacks already happened, so the first rollback of this run is the fifth and must stop it.
   const agent = scriptedStandIn({ lints: [LINT_FAILED, LINT_FAILED], rollbackNotes: ["n5"], snapshot: { rolledBack: 4 } });
 
@@ -589,7 +589,7 @@ test("the lens loop gets only the budget the lint loop left", async (t) => {
   const LENSES_SPAWNED = 2;
   // A rejected lens redraft spawns fix, lint runner, checker and rollback runner.
   const PER_REJECTED_REDRAFT = 4;
-  const MAX_AGENTS = 19;
+  const MAX_AGENTS = 15;
   const lensLoopBudget = MAX_AGENTS - PRE_LOOP - RESERVED_FINAL - LINT_LOOP_SPAWNED - LENSES_SPAWNED;
   const lensRedraftsAllowed = Math.floor((lensLoopBudget - PER_REJECTED_REDRAFT) / PER_REJECTED_REDRAFT) + 1;
   const lensRedraftsWithFullBudget = Math.floor((MAX_AGENTS - PRE_LOOP - RESERVED_FINAL - LENSES_SPAWNED - PER_REJECTED_REDRAFT) / PER_REJECTED_REDRAFT) + 1;

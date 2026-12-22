@@ -157,20 +157,6 @@ describe("pb task end with an auto pass on real problems left unfixed", () => {
     gates: { "G:type": { source: "auto" }, "G:scenarios": { source: "auto" }, [TASK_END]: taskEnd },
     stages: [{ name: "intake", status: "done", attempt: 1 }, ...makeLedger().stages],
   });
-  // An older pb passed G:task-end under auto on them, or the record was made before the review ran again.
-  test("refuses, withdraws the auto pass, and names the problems, so pb gate eval asks the human", () => {
-    const repo = makeRepo(atTaskEnd({ source: "auto" }));
-    reviewed(join(repo.taskDir, "artifacts"));
-    recordGreenFullSuite(repo.dir, repo.ledgerPath);
-
-    const ended = runPb(repo, ["task", "end"]);
-
-    assert.notEqual(ended.code, 0, `pb task end refuses: ${ended.stdout}`);
-    assert.match(ended.stderr, /real problem unfixed: order_total ignores quantity \(cart\.py:3\)/);
-    assert.match(ended.stderr, /pb\.mjs gate eval/);
-    assert.equal(repo.ledger().gates[TASK_END], undefined, "the auto pass is withdrawn");
-    assert.equal(gateEval(repo).result, "needs-human");
-  });
 
   test("a human's approval stands: the human accepted the problems as they are", () => {
     const repo = makeRepo(atTaskEnd({ source: "human", answer: "approve" }));

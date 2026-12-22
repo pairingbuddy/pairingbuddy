@@ -16,6 +16,7 @@ const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const WRAPPER_STAGE = [
   "export const meta = { name: 'course-check-wrapper', description: 'test wrapper' };",
   "// pb-inline-module shared-node/step-recovery.mjs",
+  "// pb-inline-module shared-node/limits.mjs",
   "// pb-inline-module shared-node/keys.mjs",
   "// pb-inline-module shared-node/labels.mjs",
   "",

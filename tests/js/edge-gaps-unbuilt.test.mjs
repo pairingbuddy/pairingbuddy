@@ -9,8 +9,6 @@ import assert from "node:assert/strict";
 
 import { DOCS_BY, edgeGapStates, edgeGapsToHand, gapsWithNoTestCase, noTestCaseText, pendingEdgeGaps, unbuiltEdgeGaps, withGapsHanded } from "../../shared-node/edge-behaviour.mjs";
 import { handoffProblem } from "../../shared-node/stage-run.mjs";
-import { evidenceRefusals } from "../../shared-node/publish.mjs";
-import { edgeSendBackMayGo } from "../../shared-node/auto-route.mjs";
 
 const fix = { stage: "code-safety-net", attempt: 1, key: "code-safety-net.fix.g1.r2.a1", step: "fix" };
 const gap = (id, text, more = {}) => ({ id, text, from: fix, ...more });
@@ -123,22 +121,4 @@ test("the build is handed each unbuilt gap once per attempt: one never handed, o
   assert.deepEqual(marked.edgeGaps.map(({ id, handed }) => [id, handed?.attempt, handed?.times]), [["edge-1", 2, 1], ["edge-2", 2, 2], ["edge-3", 2, 2], ["edge-4", 1, 1]]);
 });
 
-test("the task's end sends the run back to the build for its unbuilt gaps within the send-back cap", () => {
-  assert.equal(edgeSendBackMayGo({ sentBack: [] }), true);
-  assert.equal(edgeSendBackMayGo({ sentBack: [{ from: "code-safety-net", to: "code-tdd" }] }), false, "the safety net's send-back spent the cap");
-  assert.equal(edgeSendBackMayGo({ sentBack: [{ from: "code-safety-net", to: "code-scenarios" }] }), true, "a send-back elsewhere spends none of it");
-});
 
-test("publish refuses a unit whose task record holds an unbuilt edge gap, and passes one whose gaps were built", () => {
-  const HEAD = "a".repeat(40);
-  const task = (edgeGaps) => ({ title: "Task A", stages: ["code-safety-net"], gateSources: {}, blocking: [], fullSuite: { passed: true, head: HEAD }, edgeGaps });
-  const facts = (tasks) => ({
-    unit: { unit: "u", branch: "feature", base: "main", baseSha: "b".repeat(40), tasks, commits: [] }, runStop: null, publishMode: "pr", coordination: null, commits: ["c".repeat(40)],
-    changedConfigs: [], approval: "human", voidReason: null, lint: null, taskRunOpen: false, runSuite: null, safetyNets: ["code-safety-net"], planBoxes: null, planUnticked: null, planProblem: null, head: HEAD, dirty: [],
-  });
-
-  const refusals = evidenceRefusals(facts([task([{ id: "edge-1", text: "the totals row", built: false }, { id: "edge-2", text: "the footer", built: true }])]));
-  assert.ok(refusals.some((reason) => /edge-1/.test(reason) && /the totals row/.test(reason) && !/edge-2/.test(reason)), refusals.join("\n"));
-  assert.deepEqual(evidenceRefusals(facts([task([{ id: "edge-2", text: "the footer", built: true }])])).filter((reason) => /behaviour/.test(reason)), []);
-  assert.deepEqual(evidenceRefusals(facts([task(undefined)])).filter((reason) => /behaviour/.test(reason)), [], "a task recorded before pb kept its gaps");
-});

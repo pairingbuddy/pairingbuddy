@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { MAX_TRIES } from "../../shared-node/limits.mjs";
+import { STALL_AFTER } from "../../shared-node/limits.mjs";
 import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 
 // Control-flow tests for the built code-refactor-apply stage. The agents are recording stand-ins, and a runner stand-in
@@ -164,7 +164,7 @@ test("apply-stops-step-failed-after-max-tries", async () => {
   });
 
   const step1Spawns = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:refactor-code");
-  assert.equal(step1Spawns.length, MAX_TRIES, "step1 is tried exactly MAX_TRIES times");
+  assert.equal(step1Spawns.length, STALL_AFTER, "step1 is tried exactly STALL_AFTER times");
   assert.equal(calls.some(({ opts }) => opts.agentType === "pairingbuddy:refactor-tests"), false, "step2 is never spawned");
   assert.deepEqual(commandsOf(calls.at(-1).prompt), ["stage stop step-failed"], "the last call is the stop runner");
   assert.equal(calls.some(({ prompt }) => prompt.includes("stage finish")), false, "the stage does not finish");

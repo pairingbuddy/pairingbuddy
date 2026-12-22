@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 
 import { CHECK_EXCERPT_MAX, checkExcerpt, checkRedText, fixProposal, mendChoice, redCause, redChecks, redSignature, sameRedStart, withGreenChecks } from "../../shared-node/check-red.mjs";
 import { futileRerun } from "../../shared-node/futile-rerun.mjs";
-import { CHECK_RED } from "../../shared-node/stop-codes.mjs";
 
 const TSC_ERROR = "test/fixtures/order.ts(4,3): error TS2322: Type 'string' is not assignable to type 'number'.";
 const typecheckRun = (excerpt = TSC_ERROR) => ({ runner: "lint", argv: ["npm", "run", "typecheck"], exitCode: 2, timedOut: false, excerpt });
@@ -65,24 +64,23 @@ test("no record of the check passing: pb cannot name the commit, and does not ca
   for (const since of [null, []]) assert.deepEqual(redCause({ since, pbCommits: [FIX.sha], checkpoints }), { known: false, own: false, commit: null, commits: [] });
 });
 
-// ---------- what pb does before it asks ----------
+// ---------- what pb does with a red check ----------
 
 test("pb's lone review fix at HEAD is reverted: the tree goes back to the one every check last passed on", () => {
   const cause = redCause({ since: [FIX], pbCommits: [FIX.sha], checkpoints });
 
-  assert.equal(mendChoice({ cause, head: FIX.sha, mended: false }), "revert");
+  assert.equal(mendChoice({ cause, head: FIX.sha }), "revert");
 });
 
 test("a build commit, several commits, or a fix no longer at HEAD goes to a fixer with the error: a revert would undo the task's work", () => {
-  assert.equal(mendChoice({ cause: redCause({ since: [GREEN], pbCommits: [GREEN.sha], checkpoints }), head: GREEN.sha, mended: false }), "fix");
-  assert.equal(mendChoice({ cause: redCause({ since: [GREEN, FIX], pbCommits: [GREEN.sha, FIX.sha], checkpoints }), head: FIX.sha, mended: false }), "fix");
-  assert.equal(mendChoice({ cause: redCause({ since: [FIX], pbCommits: [FIX.sha], checkpoints }), head: "later", mended: false }), "fix");
+  assert.equal(mendChoice({ cause: redCause({ since: [GREEN], pbCommits: [GREEN.sha], checkpoints }), head: GREEN.sha }), "fix");
+  assert.equal(mendChoice({ cause: redCause({ since: [GREEN, FIX], pbCommits: [GREEN.sha, FIX.sha], checkpoints }), head: FIX.sha }), "fix");
+  assert.equal(mendChoice({ cause: redCause({ since: [FIX], pbCommits: [FIX.sha], checkpoints }), head: "later" }), "fix");
 });
 
-test("a commit that is not pb's own, an unknown cause, or a mend already tried at this attempt is the human's", () => {
-  assert.equal(mendChoice({ cause: redCause({ since: [FIX], pbCommits: [], checkpoints }), head: FIX.sha, mended: false }), "park");
-  assert.equal(mendChoice({ cause: redCause({ since: null, pbCommits: [], checkpoints }), head: FIX.sha, mended: false }), "park");
-  assert.equal(mendChoice({ cause: redCause({ since: [FIX], pbCommits: [FIX.sha], checkpoints }), head: FIX.sha, mended: true }), "park");
+test("a commit that is not pb's own, or an unknown cause, goes to the build to mend, never to the human", () => {
+  assert.equal(mendChoice({ cause: redCause({ since: [FIX], pbCommits: [], checkpoints }), head: FIX.sha }), "build");
+  assert.equal(mendChoice({ cause: redCause({ since: null, pbCommits: [], checkpoints }), head: FIX.sha }), "build");
 });
 
 // ---------- no identical rerun ----------
@@ -101,8 +99,8 @@ test("a check-red stop is a futile rerun while nothing that feeds the stage chan
   const inputs = { task: "t", head: "h2", tree: "w", env: "e", build: "b", config: "c", guidance: "g" };
   const startedWith = { ...inputs, head: "h1" };
 
-  assert.equal(futileRerun({ stopRecord: { code: CHECK_RED, inputs }, startedWith, now: inputs }).futile, true, "judged from the inputs at the stop, after pb's own mend moved HEAD");
-  assert.equal(futileRerun({ stopRecord: { code: CHECK_RED, inputs }, startedWith, now: { ...inputs, head: "h3" } }).futile, false);
+  assert.equal(futileRerun({ stopRecord: { code: "tests-red", inputs }, startedWith, now: inputs }).futile, true, "judged from the inputs at the stop, after pb's own mend moved HEAD");
+  assert.equal(futileRerun({ stopRecord: { code: "tests-red", inputs }, startedWith, now: { ...inputs, head: "h3" } }).futile, false);
 });
 
 // ---------- the question ----------

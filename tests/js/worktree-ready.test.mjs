@@ -10,7 +10,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { env, ignorePlan, makeRepo, pb } from "./cli-repo-fixture.mjs";
+import { env, ignorePlan, makeRepo, pb, pbWithEnv } from "./cli-repo-fixture.mjs";
 import { futileRerun } from "../../shared-node/futile-rerun.mjs";
 import { readStageInputs } from "../../shared-node/stage-inputs.mjs";
 
@@ -62,16 +62,34 @@ test("a checkout whose runner cannot start opens no unit: the refusal says the e
   assert.equal(again.code, 0, `${again.stderr}${again.stdout}`);
 });
 
-test("with no setup_commands and a lock file but no installed packages, pb proposes the install and asks with the exact error", () => {
-  const repo = freshCheckout({ runners: { unit: { name: "unit", command: "node fake.mjs", test_directory: "tests", file_pattern: "*.test.mjs", run_args: [] } } }, { "package-lock.json": "{}\n" });
+const UNIT_RUNNER = { runners: { unit: { name: "unit", command: "node fake.mjs", test_directory: "tests", file_pattern: "*.test.mjs", run_args: [] } } };
 
-  const refused = pb(repo, "unit", "open", "--type", "feat", "--slug", "ready");
+// pb runs its own commands: the install it detected is run by pb, never handed to the human to type.
+test("with no setup_commands and a lock file but no installed packages, pb runs the install itself, and the unit opens with it proposed", () => {
+  const repo = freshCheckout(UNIT_RUNNER, { "package-lock.json": "{}\n" });
+  const bin = join(repo.dir, "..", `bin-${Date.now()}`);
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "npm"), "#!/bin/sh\nmkdir -p node_modules\n", { mode: 0o755 });
+
+  const opened = pbWithEnv(repo, { PATH: `${bin}:${process.env.PATH}` }, "unit", "open", "--type", "feat", "--slug", "ready");
+
+  assert.equal(opened.code, 0, `${opened.stderr}${opened.stdout}`);
+  const proposals = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "config-proposals.json"), "utf8")).proposals;
+  assert.deepEqual(proposals.map(({ key, new: value, status }) => ({ key, value, status })), [{ key: "setup_commands", value: ["npm ci"], status: "pending" }]);
+});
+
+test("an install pb ran that does not make the checkout ready opens no unit, and asks with the exact error", () => {
+  const repo = freshCheckout(UNIT_RUNNER, { "package-lock.json": "{}\n" });
+  const bin = join(repo.dir, "..", `bin-${Date.now()}-fail`);
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "npm"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+
+  const refused = pbWithEnv(repo, { PATH: `${bin}:${process.env.PATH}` }, "unit", "open", "--type", "feat", "--slug", "ready");
 
   assert.notEqual(refused.code, 0);
   assert.match(refused.stderr, /node_modules is missing/);
-  const proposals = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "config-proposals.json"), "utf8")).proposals;
-  assert.deepEqual(proposals.map(({ key, new: value, status }) => ({ key, value, status })), [{ key: "setup_commands", value: ["npm ci"], status: "pending" }]);
-  assert.match(refused.stderr, /config apply 1/);
+  assert.match(refused.stderr, /pb's own npm ci did not make it ready/);
+  assert.ok(!unitOpened(repo));
 });
 
 test("a setup command that fails opens no unit, and the refusal carries its own error", () => {

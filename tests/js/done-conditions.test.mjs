@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { checkOf, doneConditionsOf, doneConditionsStop, judgedConditions, unmetConditions, unmetText } from "../../shared-node/done-conditions.mjs";
+import { checkOf, doneConditionsOf, judgedConditions, unmetConditions, unmetText } from "../../shared-node/done-conditions.mjs";
 import { BLOCKED } from "../../shared-node/stop-codes.mjs";
 import { PARK, STOP_ROUTES } from "../../shared-node/auto-route.mjs";
 import { askProblems } from "../../shared-node/ask-evidence.mjs";
@@ -84,17 +84,3 @@ test("the unmet ones, in one text that names each condition and its evidence", (
   assert.match(unmetText(unmetConditions(rows)), /^The task's done conditions are not met: "No `\.py` file remains\." \(2 files still match/);
 });
 
-// The family of the T8c edge-gap stop (Task 121): done conditions still unmet once the safety net had its one more run
-// are a stop that sets the unit aside, naming each condition, its evidence and what was tried, never a bare refusal.
-test("unmet conditions past the safety net's rerun are a stop naming each one, its evidence and what was tried", () => {
-  const rows = judgedConditions("**Acceptance criteria:**\n- No `.py` file remains.", facts);
-
-  const stop = doneConditionsStop(unmetConditions(rows), { sentBack: 1, hasNet: true });
-
-  assert.equal(stop.code, BLOCKED);
-  assert.equal(STOP_ROUTES[stop.code], PARK);
-  assert.match(stop.failing[0], /^"No `\.py` file remains\." \(2 files still match/);
-  assert.match(stop.tried, /sent back to the safety-net review once/);
-  assert.deepEqual(askProblems({ evidence: { failed: stop.failing, tried: stop.tried }, choices: stop.options.map((does) => ({ label: "Answer", does })), ask: stop.detail }), []);
-  assert.match(doneConditionsStop(unmetConditions(rows), { sentBack: 0, hasNet: false }).tried, /no safety-net review/);
-});

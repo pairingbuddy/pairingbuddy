@@ -39,7 +39,7 @@ export const ADOPT_RECENT_MS = 10 * 60_000;
 
 // Whether the owner was seen within ADOPT_RECENT_MS.
 export const seenRecently = (lastSeen) => ownerAgeMs(lastSeen) < ADOPT_RECENT_MS;
-const TOP_KEYS = ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "gitConfigHash", "policy", "stage", "stages", "gates", "tests", "commits", "checkRed", "humanCommits", "stopsCleared", "stageBest", "finalChecks", "retries", "spend", "stop", "needsHuman", "acceptances", "configAcceptances", "checkpoints", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects", "autoRetries"];
+const TOP_KEYS = ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "gitConfigHash", "policy", "stage", "stages", "gates", "tests", "commits", "checkRed", "humanCommits", "stopsCleared", "stageBest", "finalChecks", "retries", "spend", "stop", "needsHuman", "acceptances", "configAcceptances", "checkpoints", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects"];
 
 // A ledger the CLI reports as a refusal rather than a crash.
 export class LedgerRefused extends Error {}
@@ -176,7 +176,6 @@ export function validateLedger(ledger) {
     acceptances: [Array.isArray, "an array"],
     configAcceptances: [Array.isArray, "an array"],
     checkpoints: [Array.isArray, "an array"],
-    configApproval: [() => true, ""],
     lenses: [isObject, "an object"], // pb stage finish writes "safety-net" (counts and lens names, no finding content); the schema documents it
     fixes: [isObject, "an object"],
     voidedGates: [Array.isArray, "an array"],
@@ -197,11 +196,10 @@ export function validateLedger(ledger) {
     // What a check inside a step said on the step's last try, recorded instead of refused (docs/design/strict-at-the-edges.md).
     advice: [(x) => Array.isArray(x) && x.every((entry) => isObject(entry) && isNonEmptyString(entry.stage) && Number.isInteger(entry.attempt) && isNonEmptyString(entry.step) && (entry.item === null || isString(entry.item)) && isString(entry.text) && Number.isInteger(entry.seq)), "an array of { stage, attempt, step, item, text, seq }"],
     // The subject pieces each stage attempt's review read (pb snapshot), from which every surface rebuilds its coverage record.
-    autoRetries: [(x) => Number.isInteger(x) && x >= 0, "a whole number, 0 or more"],
-    // Checks red at a stage's start (shared-node/check-red.mjs): where each check last passed, each red start, each mend.
+    // Checks red at a stage's start (shared-node/check-red.mjs): where each check last passed, and each red start.
     checkRed: [isCheckRed, "{ greenAt: run key to HEAD, starts: [{ stage, attempt, head, signature }], mends: [{ stage, attempt, action revert|fix, commit?, revert? }] }"],
     subjects: [(x) => Array.isArray(x) && x.every((entry) => isObject(entry) && isNonEmptyString(entry.stage) && Number.isInteger(entry.attempt) && Array.isArray(entry.pieces) && entry.pieces.every(isString)), "an array of { stage, attempt, pieces }"],
-  }, errors, { optional: ["humanCommits", "stopsCleared", "stageBest", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects", "autoRetries", "checkRed"] });
+  }, errors, { optional: ["humanCommits", "stopsCleared", "stageBest", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects", "checkRed"] });
   if (!isObject(ledger)) return { valid: false, errors };
 
   for (const key of TOP_KEYS) {
@@ -284,9 +282,6 @@ export function validateLedger(ledger) {
             oldSha: [isSha, "64 lowercase hex characters"], newSha: [isSha, "64 lowercase hex characters"], seq: [isCount, "a non-negative integer"],
           }, errors));
         }
-        break;
-      case "configApproval":
-        checkObject(ledger.configApproval, "configApproval", { source: [(x) => x === "human-cli" || x === "human", "human-cli or human"] }, errors);
         break;
       case "guidance":
         checkObject(ledger.guidance, "guidance", {

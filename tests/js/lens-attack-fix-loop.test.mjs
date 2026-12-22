@@ -18,6 +18,7 @@ const readJson = (path) => JSON.parse(readFileSync(join(REPO, path), "utf8"));
 const WRAPPER_STAGE = [
   "export const meta = { name: 'lens-fix-wrapper', description: 'test wrapper' };",
   "// pb-inline-module shared-node/step-recovery.mjs",
+  "// pb-inline-module shared-node/limits.mjs",
   "// pb-inline-module shared-node/handoffs.mjs",
   "// pb-inline-module shared-node/keys.mjs",
   "// pb-inline-module shared-node/labels.mjs",
@@ -890,7 +891,8 @@ test("A checkpoint pb never answered is run again, with no fix attempt spent and
 
 // Live S4 run: the fix ran red, and both checkpoint runners came back with nothing. pb knew the fix was red. A checkpoint
 // pb never answered, after every rerun, asks pb to roll the fix back, and pb decides from its ledger.
-const NEVER_ANSWERED = Array(9).fill("");
+// The first call and its reruns until they stall (shared-node/limits.mjs).
+const NEVER_ANSWERED = Array(4).fill("");
 test("A checkpoint pb never answered, after every rerun, asks pb to roll the fix back, and a fresh fix is tried", async () => {
   const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, checkpoints: [...NEVER_ANSWERED, undefined] });
 

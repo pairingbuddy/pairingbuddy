@@ -78,8 +78,8 @@ const refusedWith = (relay, words) => pbRefused(relay) && words.test(relay.cli_o
 // command pb refused ends the call, as the runner stops there.
 export const STILL_RUNNING_EXIT = 75;
 const STILL_RUNNING_LINE = /^pb: still running: /m;
-// How often one runner call is run again: with pb's 9-minute wait, well over an hour of one suite.
-export const MAX_CUT_OFFS = 8;
+// pb's long job outlived the call: still running, which is progress, never a try that made none.
+export const stillRunning = (relay) => relay?.cli_exit_code === STILL_RUNNING_EXIT && STILL_RUNNING_LINE.test(relay.cli_output ?? '');
 
 // The index of the command to run again, or -1 when pb answered the call to its end or refused it. A still-running answer
 // that counts more commands than the call held resumes at its last command, never past its end: an empty call runs
@@ -119,19 +119,16 @@ export function runStepHalt(relay) {
   return null;
 }
 
-// A GREEN that failed the same way twice: pb opened the test's RED again, so the test writer gets the evidence.
-const SENT_BACK_TO_RED = /^pb: send the test back to RED/m;
 // pb's word that a GREEN has nothing left to do: the test passed at RED on code an earlier GREEN wrote.
 const ALREADY_COVERED = /^pb: test \S+ is covered: /m;
 
-// What pb's checkpoint of one try says: { route: 'accepted' }, { route: 'halt', reason }, { route: 'sent-back', refusal }
-// and { route: 'covered' } (a GREEN only), or { route: 'retry', refusal }, a new agent at the next round with pb's words.
+// What pb's checkpoint of one try says: { route: 'accepted' }, { route: 'halt', reason }, { route: 'covered' } (a GREEN
+// only), or { route: 'retry', refusal }, a new agent at the next round with pb's words.
 export function checkpointRoute(relay, step) {
   if (pbOk(relay) && pbAnswered(relay)) return { route: 'accepted' };
   const halt = runStepHalt(relay);
   if (halt !== null) return { route: 'halt', reason: halt };
   const refusal = refusalOf(relay);
-  if (step === 'green' && SENT_BACK_TO_RED.test(relay.cli_output ?? '')) return { route: 'sent-back', refusal };
   if (step === 'green' && ALREADY_COVERED.test(relay.cli_output ?? '')) return { route: 'covered' };
   return { route: 'retry', refusal };
 }
@@ -250,9 +247,6 @@ export function rollbackRoute(relay) {
   return { ok: true, printed: pbDoc(relay) };
 }
 
-// How often a text may miss the lint's format in one group before the loop gives up on it.
-export const MAX_LINT_MISSES = 3;
-
 // After a fix was rolled back and counted: { next, failedAttempts, capped, blockedBefore }. next is 'retry', 'leave' (the
 // group's findings stay as they are, for the human at G:task-end) or 'stop-lint-unfixed' (the lint group's text keeps
 // missing the format). pb's count covers the stage attempt and can be ahead of the loop's, so the larger wins; the cap
@@ -264,7 +258,8 @@ export function fixRetryRoute({ printed, failedAttempts, maxAttempts, oneTry, bl
   if (capped || oneTry) return { next: 'leave', ...at, blockedBefore };
   if (blocker !== '' && blockedBefore) return { next: 'leave', ...at, blockedBefore };
   const blockedNow = blocker !== '';
-  if (groupLintMisses >= MAX_LINT_MISSES) return { next: lintGroup ? 'stop-lint-unfixed' : 'leave', ...at, blockedBefore: blockedNow };
+  // A text that misses the lint's format is a try with no progress, under the same cap.
+  if (groupLintMisses >= maxAttempts) return { next: lintGroup ? 'stop-lint-unfixed' : 'leave', ...at, blockedBefore: blockedNow };
   return { next: 'retry', ...at, blockedBefore: blockedNow };
 }
 
@@ -275,13 +270,11 @@ export function fixRetryRoute({ printed, failedAttempts, maxAttempts, oneTry, bl
 const LEFT_AS_IS_STEPS = ['refactor', 'refactor-step'];
 
 // What pb checkpoint does once it has noted a refused try: 'refuse' (the stage's next try gets pb's words),
-// 'leave-blocked' (a cycle's refactor whose fixer twice named what blocks it: undone, left as is), 'leave-refused' (a
-// tidy refused on every try: left as is), or 'stop-blocked' (any other step that twice named its blocker: no third try
-// clears what only another step or the human can). `blocked` is whether two tries in a row named a blocker, `refused` the
-// count of refused tries of this step in the stage attempt.
+// 'leave-blocked' (a cycle's refactor whose fixer twice named what blocks it: undone, left as is), or 'leave-refused' (a
+// tidy refused on every try: left as is). Any other step that names a blocker takes its normal tries: a blocker is never a
+// stop. `blocked` is whether two tries in a row named a blocker, `refused` the count of refused tries of this step.
 export function refusalRoute({ step, blocked, refused, maxTries }) {
   if (blocked && step === 'refactor') return 'leave-blocked';
   if (LEFT_AS_IS_STEPS.includes(step) && refused >= maxTries) return 'leave-refused';
-  if (blocked) return 'stop-blocked';
   return 'refuse';
 }

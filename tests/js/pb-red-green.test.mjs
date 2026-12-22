@@ -9,6 +9,7 @@
 // { stage, attempt, passed, done, exitCodes, timedOut, excerpt, head, sha }. done is true once the step's commit landed, or
 // there was nothing to commit. A test that passes at RED after an earlier GREEN of this task gets covered in place of a
 // GREEN: { stage, attempt, done, exitCodes, timedOut, excerpt, head, sha, after: { test_id, sha } }.
+import { STALL_AFTER } from "../../shared-node/limits.mjs";
 import "./isolated-tmpdir.mjs";
 import { after, describe } from "node:test";
 import { test } from "./test-parts.mjs";
@@ -473,58 +474,6 @@ describe("GREEN", IN_PARALLEL, () => {
     assert.deepEqual([repo.ledger().tests.perTest.t1.green.done, repo.ledger().tests.perTest.t1.green.exitCodes], [false, [1]]);
   });
 
-  test("a second GREEN that fails the same way sends the test back to RED, with the evidence", () => {
-    const repo = makeRepo();
-    greenReady(repo, { outcomes: { "tests/a.mjs::t1": 1 } });
-    const seed = repo.head();
-    assertRefused(repo, seed, step(repo, "green", greenKey()), /not GREEN/);
-    repo.write("src.mjs", "fixed another way\n");
-    writeArtifact(repo, greenKey("t1", 2), fileReturn(greenKey("t1", 2), { commit_subject: "stop the crash", files_changed: ["src.mjs"] }));
-
-    assertRefused(repo, seed, step(repo, "green", greenKey("t1", 2)), /send the test back to RED.*fails the same way whatever the code does/s);
-
-    const entry = repo.ledger().tests.perTest.t1;
-    assert.equal(entry.red.done, false, "RED is open again");
-    assert.equal(entry.green, undefined, "the GREEN tries are void");
-    assert.equal(entry.sentBackToRed.count, 1);
-  });
-
-  // A test whose passing needs a change to its own file can never pass at GREEN, which leaves that file as RED wrote it.
-  test("a GREEN that changes its own test file and says why in ambiguity sends the test back to RED, with its words", () => {
-    const repo = makeRepo();
-    greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs"], ambiguity: "the test bans a flag its own file still uses: may GREEN edit tests/a.mjs?" } });
-    repo.write("tests/a.mjs", "real test, flag removed\n");
-    const seed = repo.head();
-
-    const result = step(repo, "green", greenKey());
-
-    assertRefused(repo, seed, result, /^pb: send the test back to RED: test t1 cannot pass without a change to its own file tests\/a\.mjs/m);
-    assert.match(result.stderr, /may GREEN edit tests\/a\.mjs\?/, "GREEN's words reach the test writer");
-    const entry = repo.ledger().tests.perTest.t1;
-    assert.equal(entry.red.done, false, "RED is open again");
-    assert.equal(entry.sentBackToRed.count, 1);
-  });
-
-  // A refused GREEN's code left in the tree would reach RED's rewrite: RED lists it, and pb refuses it as outside the
-  // test directory. So the send-back puts the tree back to what RED committed, and keeps GREEN's work under a ref.
-  test("a send-back to RED puts GREEN's changes away under a rollback ref, so RED starts from the test it committed", () => {
-    const repo = makeRepo();
-    greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs", "helper.mjs"], ambiguity: "the test bans a flag its own file still uses" } });
-    repo.write("tests/a.mjs", "real test, flag removed\n");
-    repo.write("helper.mjs", "made by GREEN\n");
-    const seed = repo.head();
-
-    const result = step(repo, "green", greenKey());
-
-    assertRefused(repo, seed, result, /^pb: send the test back to RED/m);
-    assert.equal(git(repo.dir, "status", "--porcelain", "--", ".", ":!.pairingbuddy"), "", "the tree is as RED committed it");
-    const refs = git(repo.dir, "for-each-ref", "--format=%(refname)", "refs/pairingbuddy/feature/rollback/code-tdd/").split("\n").filter(Boolean);
-    assert.equal(refs.length, 1, "GREEN's work is kept under one rollback ref");
-    assert.equal(git(repo.dir, "show", `${refs[0]}:src.mjs`), "fixed");
-    assert.equal(git(repo.dir, "show", `${refs[0]}:helper.mjs`), "made by GREEN");
-    assert.match(result.stderr, new RegExp(refs[0].replace(/[/.]/g, "\\$&")), "the refusal names where GREEN's work is kept");
-  });
-
   test("a first GREEN that changes its own test file without a word is refused as its own mistake, and RED stays done", () => {
     const repo = makeRepo();
     greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs"] } });
@@ -553,36 +502,6 @@ describe("GREEN", IN_PARALLEL, () => {
     assert.match(result.stderr, /kept at refs\/pairingbuddy\/feature\/rollback\/code-tdd\/1/);
   });
 
-  test("a second GREEN that changes its own test file sends the test back to RED, even without a word", () => {
-    const repo = makeRepo();
-    greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs"] } });
-    repo.write("tests/a.mjs", "real test, edited\n");
-    const seed = repo.head();
-    step(repo, "green", greenKey());
-    repo.write("tests/a.mjs", "real test, edited again\n");
-    writeArtifact(repo, greenKey("t1", 2), fileReturn(greenKey("t1", 2), { commit_subject: "stop the crash", files_changed: ["src.mjs", "tests/a.mjs"] }));
-
-    assertRefused(repo, seed, step(repo, "green", greenKey("t1", 2)), /^pb: send the test back to RED: test t1 cannot pass without a change to its own file/m);
-    assert.equal(repo.ledger().tests.perTest.t1.sentBackToRed.count, 1);
-  });
-
-  // GREEN's ambiguity is its word that the test blocks it: two tries saying so are no code mistake to retry a third time.
-  test("a second failing GREEN that again names a blocker in ambiguity sends the test back to RED, with both its words", () => {
-    const repo = makeRepo();
-    greenReady(repo, { outcomes: { "tests/a.mjs::t1": 1 }, over: { ambiguity: "the test expects a file no code writes" } });
-    const seed = repo.head();
-    step(repo, "green", greenKey());
-    repo.outcomes({ "tests/a.mjs::t1": 2 });
-    writeArtifact(repo, greenKey("t1", 2), fileReturn(greenKey("t1", 2), { commit_subject: "stop the crash", files_changed: ["src.mjs"], ambiguity: "the test still expects that file" }));
-
-    const result = step(repo, "green", greenKey("t1", 2));
-
-    assertRefused(repo, seed, result, /^pb: send the test back to RED: test t1 is not GREEN on two tries, and GREEN said each time what in the test blocks it/m);
-    assert.match(result.stderr, /the test expects a file no code writes/);
-    assert.match(result.stderr, /the test still expects that file/);
-    assert.equal(repo.ledger().tests.perTest.t1.sentBackToRed.count, 1);
-  });
-
   test("a second GREEN that fails another way is refused as usual, and RED stays done", () => {
     const repo = makeRepo();
     greenReady(repo, { outcomes: { "tests/a.mjs::t1": 1 } });
@@ -596,31 +515,6 @@ describe("GREEN", IN_PARALLEL, () => {
     assertRefused(repo, seed, second, /not GREEN: exit 2/);
     assert.doesNotMatch(second.stderr, /send the test back to RED/);
     assert.equal(repo.ledger().tests.perTest.t1.red.done, true);
-  });
-
-  test("a test sent back once that still fails at GREEN is refused as a test that may be wrong, and not sent back again", () => {
-    const repo = makeRepo();
-    greenReady(repo, { outcomes: { "tests/a.mjs::t1": 1 } });
-    const seed = repo.head();
-    step(repo, "green", greenKey());
-    writeArtifact(repo, greenKey("t1", 2), fileReturn(greenKey("t1", 2), { commit_subject: "stop the crash", files_changed: ["src.mjs"] }));
-    step(repo, "green", greenKey("t1", 2));
-    repo.write("tests/a.mjs", "rewritten test\n");
-    writeArtifact(repo, redKey("t1", 2), fileReturn(redKey("t1", 2), { commit_subject: "cover the crash", files_changed: ["tests/a.mjs"] }));
-    assertPasses(step(repo, "red", redKey("t1", 2)));
-    const afterRed = repo.head();
-    for (const round of [3, 4]) {
-      repo.write("src.mjs", `try ${round}\n`);
-      writeArtifact(repo, greenKey("t1", round), fileReturn(greenKey("t1", round), { commit_subject: "stop the crash", files_changed: ["src.mjs"] }));
-    }
-
-    assertRefused(repo, afterRed, step(repo, "green", greenKey("t1", 3)), /not GREEN/);
-    const second = step(repo, "green", greenKey("t1", 4));
-
-    assertRefused(repo, afterRed, second, /the test may be wrong: it was sent back to RED once/);
-    assert.doesNotMatch(second.stderr, /send the test back to RED/);
-    assert.equal(repo.ledger().tests.perTest.t1.red.done, true, "RED stays done");
-    assert.notEqual(seed, afterRed);
   });
 
   test("a GREEN that breaks a test an earlier cycle closed is refused, naming that test, and nothing is committed", () => {
@@ -1385,49 +1279,6 @@ describe("pb stage stop", IN_PARALLEL, () => {
     assert.deepEqual([status.stop.why, status.stop.detail, status.stop.options], [stop.why, stop.detail, stop.options], "pb status gives them as fields");
   });
 
-  test("step-failed after a send-back to RED says plainly that the test may be wrong, with its output", () => {
-    const repo = makeRepo();
-    greenReady(repo, { outcomes: { "tests/a.mjs::t1": 1 } });
-    step(repo, "green", greenKey());
-    writeArtifact(repo, greenKey("t1", 2), fileReturn(greenKey("t1", 2), { files_changed: ["src.mjs"] }));
-    step(repo, "green", greenKey("t1", 2));
-    repo.write("tests/a.mjs", "rewritten test\n");
-    writeArtifact(repo, redKey("t1", 2), fileReturn(redKey("t1", 2), { files_changed: ["tests/a.mjs"] }));
-    assertPasses(step(repo, "red", redKey("t1", 2)));
-    for (const round of [3, 4]) {
-      writeArtifact(repo, greenKey("t1", round), fileReturn(greenKey("t1", round), { files_changed: ["src.mjs"] }));
-      step(repo, "green", greenKey("t1", round));
-    }
-
-    assertPasses(pb(repo, "stage", "stop", "step-failed"));
-
-    const { stop } = repo.ledger();
-    assert.equal(stop.why, "build test by test: GREEN for t1: the test may be wrong");
-    assert.match(stop.detail, /sent back to RED once/);
-    assert.match(stop.output, /ran tests\/a\.mjs::t1/, "the failure output is kept");
-    assert.match(stop.options[0], /test/);
-  });
-
-  test("step-failed after a send-back for the test's own file says the test may be wrong, with GREEN's reason", () => {
-    const repo = makeRepo();
-    greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs"], ambiguity: "the test bans a flag its own file uses" } });
-    repo.write("tests/a.mjs", "real test, flag removed\n");
-    step(repo, "green", greenKey());
-    repo.outcomes({ "tests/a.mjs::t1": 1 });
-    repo.write("tests/a.mjs", "rewritten test\n");
-    writeArtifact(repo, redKey("t1", 2), fileReturn(redKey("t1", 2), { files_changed: ["tests/a.mjs"] }));
-    assertPasses(step(repo, "red", redKey("t1", 2)));
-    repo.write("tests/a.mjs", "rewritten test, edited again\n");
-    writeArtifact(repo, greenKey("t1", 2), fileReturn(greenKey("t1", 2), { files_changed: ["src.mjs", "tests/a.mjs"], ambiguity: "the test still bans a flag its own file uses" }));
-    const refused = step(repo, "green", greenKey("t1", 2));
-
-    assert.match(refused.stderr, /^pb: test t1 is not GREEN, and the test may be wrong: it still cannot pass without a change to its own file tests\/a\.mjs/m);
-    assertPasses(pb(repo, "stage", "stop", "step-failed"));
-    const { stop } = repo.ledger();
-    assert.equal(stop.why, "build test by test: GREEN for t1: the test may be wrong");
-    assert.match(stop.output, /GREEN said: the test still bans a flag its own file uses/);
-  });
-
   test("step-failed sums up the runner output its last refusal quoted, and keeps the raw text for the report", () => {
     const repo = makeRepo();
     const text = "the tests failed, so nothing was committed. runner pytest failed with exit code 1. Its output:\nhe hash was recorded\\n ok 1 - a ledger\\n---\nFAILED tests/test_js_suite.py::test_js[gate] - AssertionError\n== 1 failed, 9 passed in 3.00s ==\n";
@@ -1488,16 +1339,18 @@ describe("stage finish and the report", IN_PARALLEL, () => {
     assertPasses(step(repo, "placeholders", TESTS_KEY));
   };
 
-  test("a test with no GREEN keeps the stage from finishing: it goes back to its cycle once, then stops the run", () => {
+  test("a test with no GREEN keeps the stage from finishing: it goes back to its cycle until that stalls, then stops the run", () => {
     const repo = finishable();
     placeholdersDone(repo);
     redDone(repo);
 
-    const first = assertPasses(pb(repo, "stage", "finish"));
-
-    assert.equal(first.finished, false);
-    assert.deepEqual(first.rebuild, [{ id: "t1", why: "its cycle never closed" }]);
-    assert.equal(repo.ledger().stop, null);
+    for (let n = 1; n < STALL_AFTER; n += 1) {
+      const sent = assertPasses(pb(repo, "stage", "finish"));
+      assert.equal(sent.finished, false);
+      assert.deepEqual(sent.rebuild, [{ id: "t1", why: "its cycle never closed" }]);
+      assert.equal(repo.ledger().stop, null);
+      redDone(repo);
+    }
 
     const result = pb(repo, "stage", "finish");
 
@@ -1805,21 +1658,6 @@ describe("a step that names a blocker twice", IN_PARALLEL, () => {
     return step(repo, "red", redKey("t1", round));
   };
 
-  test("RED that names a blocker on two refused tries stops the run at once, with its words", () => {
-    const repo = makeRepo();
-    const seed = repo.head();
-    blockedRed(repo, 1, "the test case needs a fixture the placeholders never made");
-
-    const second = blockedRed(repo, 2, "still no fixture for this case");
-
-    assertRefused(repo, seed, second, /^pb: the run stopped: /m);
-    const { stop } = repo.ledger();
-    assert.equal(stop.code, "blocked");
-    assert.match(stop.why, /RED for t1 is blocked/);
-    assert.match(stop.detail, /the test case needs a fixture the placeholders never made/);
-    assert.match(stop.detail, /still no fixture for this case/);
-  });
-
   test("a refused try that names no blocker in between means the next blocker is a first one, and RED is refused as usual", () => {
     const repo = makeRepo();
     const seed = repo.head();
@@ -1889,15 +1727,6 @@ describe("pb tdd recheck: the tests already done run again before the build ends
     assert.equal(entry.green, undefined, "so pb tdd state lists it under red only, and the build runs its GREEN");
   });
 
-  test("a failing test only existing tests cover has no GREEN to open, so the run stops at once, naming it", () => {
-    const existing = { ...coveredEntry("t1"), covered: { done: true, guard: "existing", existing: [{ test_file: "tests/a.mjs", test_function: "old_case" }] } };
-    const repo = recheckRepo({ "tests/a.mjs::t0": 0, "tests/a.mjs::old_case": 1 }, { t0: closed("t0"), t1: existing });
-
-    assertRefused(repo, repo.head(), pb(repo, "tdd", "recheck"), /the run stopped/);
-
-    assert.match(repo.ledger().stop.detail, /t1 is covered only by existing tests/);
-  });
-
   test("stage finish of the build runs that check first: a failing done test opens again instead of the stage finishing", () => {
     const repo = recheckRepo({ "tests/a.mjs::t0": 1, "tests/a.mjs::t1": 0 }, { t0: closed("t0"), t1: closed("t1") });
 
@@ -1919,10 +1748,12 @@ describe("pb tdd recheck: the tests already done run again before the build ends
     assert.equal(assertPasses(pb(repo, "tdd", "state")).recheckFirst, undefined, "the check ran at this attempt");
   });
 
-  test("a second red in the same attempt stops the run, naming the tests, and the stop says to report and wait", () => {
+  test("rechecks that stay red stop the run once they stall, naming the tests, and the stop says to report and wait", () => {
     const repo = recheckRepo({ "tests/a.mjs::t0": 1, "tests/a.mjs::t1": 0 }, { t0: closed("t0"), t1: closed("t1") });
-    assertPasses(pb(repo, "tdd", "recheck"));
-    updateLedger(repo.ledgerPath, (ledger) => ({ ...ledger, tests: { ...ledger.tests, perTest: { ...ledger.tests.perTest, t0: closed("t0") } } }));
+    for (let n = 1; n < STALL_AFTER; n += 1) {
+      assertPasses(pb(repo, "tdd", "recheck"));
+      updateLedger(repo.ledgerPath, (ledger) => ({ ...ledger, tests: { ...ledger.tests, perTest: { ...ledger.tests.perTest, t0: closed("t0") } } }));
+    }
     const seed = repo.head();
 
     assertRefused(repo, seed, pb(repo, "tdd", "recheck"), /the run stopped/);

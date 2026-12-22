@@ -428,7 +428,7 @@ test("code-scenarios caps its fixes after exactly maxAttempts rollbacks when eve
 
   const fixCalls = calls.filter(({ opts, prompt }) => opts.agentType === `pairingbuddy:${AGENT}` && prompt.includes("code-scenarios.fix."));
   const rollbacks = calls.filter(({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && prompt.includes(" rollback "));
-  assert.equal(MAX_ATTEMPTS, 5, "the contract's maxAttempts is 5");
+  assert.equal(MAX_ATTEMPTS, 3, "the contract's maxAttempts is the stall rule's STALL_AFTER");
   assert.equal(result.stopReason ?? null, null, "the cap stops no run");
   assert.equal(fixCalls.length, MAX_ATTEMPTS, "exactly maxAttempts fix agents");
   assert.equal(rollbacks.length, MAX_ATTEMPTS, "exactly maxAttempts rollbacks");

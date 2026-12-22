@@ -5,7 +5,6 @@
 // settles are checked here, in code: a file or a glob that must be gone or there, a name nothing may import or link to,
 // and a test count that must not fall (the suite's own shrink judgment, suite-shrink.mjs). Pure: pb reads the files.
 import { matchesGlob } from "./glob-match.mjs";
-import { BLOCKED } from "./stop-codes.mjs";
 
 // How many files or lines a piece of evidence names before it says how many more.
 const SHOWN = 10;
@@ -190,22 +189,3 @@ export const unmetConditions = (rows) => rows.filter(({ met }) => met === false)
 // The unmet conditions in one text, each with its evidence, for a refusal or the build's mend.
 export const unmetText = (rows) => `The task's done conditions are not met: ${rows.map(({ condition, evidence }) => `"${condition}" (${evidence})`).join("; ")}.`;
 
-const timesWord = (n) => (n === 1 ? "once" : `${n} times`);
-
-// The stop that sets the unit aside once the safety net's rerun left conditions unmet, or the route has none to send the
-// run back to: each condition with its evidence, what was tried, and the choices. Never a bare refusal the session stops
-// on with no record (the family of the T8c edge-gap stop, Task 121). sentBack: the end's send-backs to the safety net.
-export function doneConditionsStop(rows, { sentBack = 0, hasNet = true } = {}) {
-  const failing = rows.map(({ condition, evidence }) => `"${condition}" (${evidence})`);
-  const tried = hasNet
-    ? `the run was sent back to the safety-net review ${timesWord(sentBack)}, which checked them again and fixed what it could, and they are still unmet`
-    : "this task's route has no safety-net review to send the run back to";
-  return {
-    code: BLOCKED,
-    why: `the task's done conditions are not met: ${rows.map(({ condition }) => condition).join("; ")}`,
-    detail: `The task cannot end, and its box stays unticked: its done conditions are not met. ${tried}.`,
-    failing,
-    tried,
-    options: ["Tell the session what each condition needs (a change, a new test case, or that the task text is wrong). pb stage fail clears the stop, and pb task end sends the run back to the safety-net review once more. Do not try to fix pb from this session: report and wait."],
-  };
-}

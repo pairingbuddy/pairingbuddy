@@ -12,7 +12,7 @@ import { join } from "node:path";
 
 import { knownConfigChange, proposalChanges, recordConfigChange, settleKnownConfig } from "../../shared-node/config-known.mjs";
 import { changedConfigs } from "../../shared-node/gates.mjs";
-import { ConfigHashChanged, readTestConfig } from "../../shared-node/test-run.mjs";
+import { ConfigHashChanged, TestRunRefused, readTestConfig } from "../../shared-node/test-run.mjs";
 import { acceptConfigInUnit } from "../../shared-node/unit-files.mjs";
 import { parkRun } from "../../shared-node/parked.mjs";
 
@@ -64,10 +64,10 @@ test("a test run reads a config reached by a recorded change from its pin", () =
   assert.equal(readTestConfig(root, sha(CONFIG)).runners.fake.timeout_seconds, 60);
 });
 
-test("a test run still refuses a config changed by hand", () => {
+test("a config changed by hand that no test run can use is refused as feedback, never a wait on the human", () => {
   const root = repoWith(RAISED);
 
-  assert.throws(() => readTestConfig(root, sha(CONFIG)), ConfigHashChanged);
+  assert.throws(() => readTestConfig(root, sha(CONFIG)), TestRunRefused);
 });
 
 test("the gate's and publish's config check treat a recorded change as unchanged, for either file", () => {

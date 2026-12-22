@@ -80,25 +80,18 @@ const autoWithHandResolved = ({ unit, approval }) => {
   return reason === null ? null : `G:publish was passed by the auto policy, but there are ${reason}. The human approves with pb human approve G:publish`;
 };
 
-// Defence in depth: an auto approval stands only if the PR lint passes at the body as it is now.
-const autoWithFailingLint = ({ approval, lint }) => {
-  if (approval !== "auto" || lint?.ok === true) return null;
-  const detail = lint?.status === "failed" && lint.failures.length > 0 ? lint.failures.map(({ rule }) => rule).join(", ") : (lint?.status ?? "missing");
-  return `G:publish was passed by the auto policy, but the PR lint does not pass at the current body: ${detail}`;
-};
-
 const invalidGateSources = ({ unit }) => {
   const bad = unit.tasks.flatMap((task) => Object.entries(task.gateSources).filter(([, source]) => !GATE_SOURCES.includes(source)).map(([gate, source]) => `${gate} from ${task.title} has source ${JSON.stringify(source)}`));
   return bad.length === 0 ? null : `invalid gate sources: ${list(bad)}`;
 };
 
-const RUN_FULL = "the human runs pb test --full in this publish run, then pb publish again";
-// The stage the publish run sends back to when no suite ran on HEAD: it runs the full suite itself (pr-draft).
+// The stage the publish run sends back to when no suite ran on HEAD: it runs the full suite itself (pr-draft). pb runs its
+// own suite: the human never types it.
 export const SUITE_STAGE = "pr-draft";
 const SENT_BACK_FOR_SUITE = `the run was sent back to the "write the pull request" step, which runs the full suite on HEAD: run pb status --action and start the stage it names, then pb publish again`;
 
 // The full-suite results pb recorded for the unit, oldest first: each task's at its end, the suite after a rebase, then
-// one run in the publish run itself (a human's pb test --full included).
+// one run in the publish run itself.
 export const recordedSuites = ({ unit, runSuite }) => [
   ...unit.tasks.map((task) => task.fullSuite), unit.rebaseSuite && { ...unit.rebaseSuite, after: " after the rebase" }, runSuite,
 ].filter((suite) => suite?.head);
@@ -117,28 +110,13 @@ const staleFullSuite = (facts) => {
   if (unit.tasks.length === 0) return null;
   const suites = recordedSuites(facts);
   const atHead = suites.filter(ranOnHead(facts)).at(-1);
-  if (atHead) return atHead.passed === true ? null : `the full suite failed at HEAD ${short(head)}${atHead.after ?? ""}; a new task of the unit fixes the code, or for a failure that was not the code, ${RUN_FULL}`;
-  const remedy = facts.suiteSendBack === true ? SENT_BACK_FOR_SUITE : RUN_FULL;
+  if (atHead) return atHead.passed === true ? null : `the full suite failed at HEAD ${short(head)}${atHead.after ?? ""}; a new task of the unit fixes it: run pb status --action, which names it`;
   const newest = suites.at(-1);
-  if (!newest) return `no full-suite result at HEAD is recorded for the unit; ${remedy}`;
-  return `the full suite ${newest.passed === true ? "passed" : "failed"} at ${short(newest.head)} but HEAD is ${short(head)}; ${remedy}`;
+  if (!newest) return `no full-suite result at HEAD is recorded for the unit; ${SENT_BACK_FOR_SUITE}`;
+  return `the full suite ${newest.passed === true ? "passed" : "failed"} at ${short(newest.head)} but HEAD is ${short(head)}; ${SENT_BACK_FOR_SUITE}`;
 };
 
 const dirtyTree = ({ dirty }) => (dirty.length === 0 ? null : `the tree has uncommitted files: ${list(dirty)}. Commit them in a task, or remove them, then run pb publish again`);
-
-const openBlocking = ({ unit }) => {
-  const open = unit.tasks.flatMap((task) => task.blocking);
-  return open.length === 0 ? null : `blocking findings are open: ${list(open)}`;
-};
-
-// Behaviour a task's end found still unbuilt (shared-node/edge-behaviour.mjs): pb handed it back to the build and no test
-// written for it was finished (edgeGapStates, the rule pb status shows). pb task end refuses such a task, so a record holding one is a task ended past that
-// check; it never goes out. A task recorded before pb kept its gaps holds none. A gap left to the human (doubt) is asked
-// at G:publish instead.
-const unbuiltEdgeGaps = ({ unit }) => {
-  const open = unit.tasks.flatMap((task) => (Array.isArray(task.edgeGaps) ? task.edgeGaps : []).filter(({ built, doubt }) => built !== true && doubt === undefined));
-  return open.length === 0 ? null : `behaviour the task needs has no test written for it (handed back to the build, never RED then GREEN): ${list(open.map(({ id, text }) => `${id} ${text}`))}. A new task of the unit writes a failing test for each first`;
-};
 
 const changedConfig = ({ changedConfigs }) => (changedConfigs.length === 0 ? null : `these files changed since the unit opened: ${list(changedConfigs)}. A wanted change is recorded by pb config propose <file> <key> '<value>', then the human's pb human config apply <n> (a pending proposal only needs the apply); an unwanted one is put back`);
 
@@ -177,13 +155,13 @@ export const BRANCH_CHECKS = [branchUnusable, branchProtected, notOnUnitBranch, 
 
 // The evidence checks, in the order they are reported.
 export const EVIDENCE_CHECKS = [
-  recordedTasks, untickedTasks, unsettledAnswers, withoutSafetyNet, invalidGateSources, staleFullSuite, dirtyTree, openBlocking, unbuiltEdgeGaps, changedConfig,
-  staleApproval, unapproved, autoWithoutLensRecord, autoWithHandDone, autoWithHandResolved, autoWithFailingLint,
+  recordedTasks, untickedTasks, unsettledAnswers, withoutSafetyNet, invalidGateSources, staleFullSuite, dirtyTree, changedConfig,
+  staleApproval, unapproved, autoWithoutLensRecord, autoWithHandDone, autoWithHandResolved,
 ];
 
 // What closing in place of a push needs: the same fresh approval, unchanged config files and green full suite on HEAD as a
 // publish (H3: closing the unit as done ends its work as surely as a push).
-const LOCAL_CHECKS = [unsettledAnswers, staleFullSuite, unbuiltEdgeGaps, changedConfig, staleApproval, unapproved];
+const LOCAL_CHECKS = [unsettledAnswers, staleFullSuite, changedConfig, staleApproval, unapproved];
 
 const reasonsOf = (checks, facts) => checks.map((check) => check(facts)).filter((reason) => reason !== null);
 

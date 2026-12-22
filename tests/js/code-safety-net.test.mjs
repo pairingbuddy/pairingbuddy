@@ -547,7 +547,7 @@ test("On the attempt cap the safety net leaves the finding as is and goes on to 
     if (role === "checkpoint") return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
     if (role === "rollback") {
       failedAttempts += 1;
-      return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, note: "what went wrong", failedAttempts, maxAttempts: 5, stopped: failedAttempts === 5 }) };
+      return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, note: "what went wrong", failedAttempts, maxAttempts: 3, stopped: failedAttempts === 3 }) };
     }
     if (agentType === "pairingbuddy:lens") return { pb_key: "k", ambiguity: null, findings: JSON.parse(blockOf(prompt, "lens")) === "config-fit" ? oneFinding : [] };
     if (agentType === "pairingbuddy:refuter") return { pb_key: "k", finding_id: sentIdOf(prompt), verdict: "survives", ambiguity: null };
@@ -635,7 +635,7 @@ test("On an attempt cap the CLI did not confirm, the safety net's own count caps
 
   const commandsOf = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner").map(({ prompt }) => blockOf(prompt, "commands"));
   assert.equal(result.stopReason ?? null, null, "the stage goes on");
-  assert.equal(countOf(calls, "pairingbuddy:refactor-code"), 5, "exactly maxAttempts fix agents");
+  assert.equal(countOf(calls, "pairingbuddy:refactor-code"), 3, "exactly maxAttempts fix agents");
   assert.equal(commandsOf.some((c) => c.includes(" stage stop")), false, "no stage stop runner");
   assert.equal(commandsOf.some((c) => c.includes(" stage finish")), true, "the finishing runner runs");
 });
@@ -647,7 +647,7 @@ const fixingAgent = (verdicts) => {
     const role = runnerRole(prompt, agentType);
     if (role === "snapshot") return relayedSnapshot("config_change", ["CLAUDE.md"]);
     if (role === "checkpoint") return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
-    if (role === "rollback") return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, note: "a lesson", failedAttempts: 1, maxAttempts: 5, stopped: false }) };
+    if (role === "rollback") return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, note: "a lesson", failedAttempts: 1, maxAttempts: 3, stopped: false }) };
     if (agentType === "pairingbuddy:lens") return { pb_key: "k", ambiguity: null, findings: JSON.parse(blockOf(prompt, "lens")) === "config-fit" ? oneFinding : [] };
     if (agentType === "pairingbuddy:refuter") return { pb_key: "k", finding_id: sentIdOf(prompt), verdict: "survives", ambiguity: null };
     if (agentType === "pairingbuddy:refactor-code") return { pb_key: keyOfPrompt(prompt), ambiguity: "", commit_subject: "fix it", files_changed: ["src/x.mjs"] };
@@ -755,7 +755,7 @@ test("code-safety-net-negative-rolled-back-does-not-raise-the-cap", async () => 
   const { calls, result } = await runStage(ARGS, agent);
 
   assert.equal(result.lensAttack.capped, true, "the fixes are capped");
-  assert.equal(countOf(calls, "pairingbuddy:refactor-code"), 5, "a negative rolledBack counts as 0, so exactly maxAttempts fix agents run");
+  assert.equal(countOf(calls, "pairingbuddy:refactor-code"), 3, "a negative rolledBack counts as 0, so exactly maxAttempts fix agents run");
 });
 
 // A cut test left in its file fails the full suite, so every fix would be refused for a failure it did not cause. The

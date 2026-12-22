@@ -113,39 +113,6 @@ test("real CLI: an older test that is no test, still to build, is refused with w
   assert.match(refused.out, /test old-path says existing, but tests\/b\.mjs holds a direct call only as other text \(a table row's label/);
 });
 
-test("real CLI: the run the old check stopped as blocked goes on at the next pb status --action, with no human step", () => {
-  const repo = liveState();
-  repo.artifact(listKey(2), { commit_subject: "list", files_changed: [], tests: RAW_ROWS, ambiguity: "the existing rows need the old name and the coverage the new one" });
-  const stop = { reason: "blocked: build test by test: the test list is blocked", seq: 9, code: "blocked", why: "build test by test: the test list is blocked", detail: "x", options: ["x"] };
-  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, stop }));
-  writeFileSync(join(repo.dir, ...TASK_DIR, "last-refusal.json"), JSON.stringify({ stage: "code-tdd", attempt: 1, step: "placeholders", item: null, key: listKey(2), count: 2, text: "test flip says existing, but ..." }));
-
-  assert.equal(pbCall(repo, "status", "--action").ok, true);
-
-  const ledger = repo.ledger();
-  assert.equal(ledger.stop, null, "the stale stop is cleared");
-  assert.equal(ledger.stages.find(({ name }) => name === "code-tdd")?.status, "failed", "the build runs again from its next attempt, keeping every test done");
-  assert.match(ledger.advice.at(-1).text, /the test list pb stopped on as blocked is one pb's checks now take/);
-  assert.equal(existsSync(join(repo.dir, ...TASK_DIR, "last-refusal.json")), false);
-});
-
-test("real CLI: a parked unit the old check stopped as blocked is free to be taken up again at the next pb status --action", () => {
-  const repo = liveState();
-  repo.artifact(listKey(2), { commit_subject: "list", files_changed: [], tests: RAW_ROWS });
-  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, stop: { reason: "blocked: x", seq: 9, code: "blocked", why: "x", detail: "x", options: ["x"] } }));
-  writeFileSync(join(repo.dir, ...TASK_DIR, "last-refusal.json"), JSON.stringify({ stage: "code-tdd", attempt: 1, step: "placeholders", item: null, key: listKey(2), count: 2, text: "x" }));
-  const parked = join(repo.dir, ".pairingbuddy", "parked", "001-agent-deny");
-  mkdirSync(join(parked, ".pairingbuddy", "run"), { recursive: true });
-  renameSync(join(repo.dir, ...TASK_DIR), join(parked, ".pairingbuddy", "run", "task"));
-  writeFileSync(join(parked, "parked.json"), JSON.stringify({ unit: "T12c2 Agent deny", kind: "decision", why: "its run stopped: x", id: "001-agent-deny" }));
-
-  pbCall(repo, "status", "--action");
-
-  const ledger = JSON.parse(readFileSync(join(parked, ".pairingbuddy", "run", "task", "ledger.json"), "utf8"));
-  assert.equal(ledger.stop, null);
-  assert.equal(ledger.stages.find(({ name }) => name === "code-tdd")?.status, "failed");
-});
-
 test("real CLI: a blocked test list pb still refuses keeps its stop", () => {
   const repo = liveState();
   repo.artifact(listKey(2), { commit_subject: "list", files_changed: [], tests: [rowOf("dup", "subagent is allowed")] });

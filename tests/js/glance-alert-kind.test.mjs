@@ -64,7 +64,3 @@ test("a-decision-at-the-edge-waits-on-the-human-and-is-no-failure", () => {
   for (const code of ["step-failed", "check-failed", "relay-unread"]) assert.equal(alertKind({ stop: { code, seq: 4 } }), FAILED, code);
 });
 
-// Nothing broke either: the draft names a label the repo does not have, and the human approves the new draft or makes the label.
-test("a-draft-label-the-repo-lacks-waits-on-the-human-and-is-no-failure", () => {
-  assert.equal(alertKind({ stop: { code: "pr-label-missing", seq: 4 } }), WAITING);
-});

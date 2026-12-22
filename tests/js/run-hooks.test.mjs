@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { LOOP_LIMIT } from "../../shared-node/auto-route.mjs";
+import { STALL_AFTER } from "../../shared-node/auto-route.mjs";
 import { readLedger, updateLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { COMMIT_FAILED, HUMAN_STOPPED } from "../../shared-node/verbs.mjs";
 import { runReport } from "../../shared-node/next-action.mjs";
@@ -447,23 +447,23 @@ describe("Stop hook cannot loop a turn", () => {
     assertBlocks(stop(dir, { stop_hook_active: true }), /code-safety-net/);
   });
 
-  test("a chain ends at the ceiling even if the action changes every time", () => {
+  test("a chain ends where its actions come round again, a cycle, however many new ones came first", () => {
     const { dir, ledgerPath } = makeRun({ stage: { ...ACTIVE, status: "failed" }, stages: [{ name: CONFIG, status: "failed" }] });
     const told = [];
-    for (let i = 0; i < 60; i += 1) {
-      updateLedger(ledgerPath, (ledger) => ({ ...ledger, stage: { ...ledger.stage, attempt: ledger.stage.attempt + 1 } }));
-      told.push(stop(dir, { stop_hook_active: i > 0 }));
+    for (const attempt of [1, 2, 3, 4, 5, 1]) {
+      updateLedger(ledgerPath, (ledger) => ({ ...ledger, stage: { ...ledger.stage, attempt } }));
+      told.push(stop(dir, { stop_hook_active: told.length > 0 }));
     }
-    assert.equal(told.at(-1), "");
-    const silent = told.findIndex((stdout) => stdout === "");
-    assert.ok(silent > 0, "the first calls still tell");
-    assert.ok(told.slice(silent).every((stdout) => stdout === ""), "once silent, the chain stays silent");
+    assert.ok(told.slice(0, 5).every((stdout) => stdout !== ""), "each new action is told");
+    assert.equal(told.at(-1), "", "an action already told in the chain is not told again");
   });
 
   test("a new turn starts a new chain", () => {
     const { dir, taskDir, ledgerPath } = makeRun();
-    writeFileSync(join(taskDir, "stop-notice-stop-session.json"), JSON.stringify({ action: "old", chain: 1000 }));
-    assert.equal(stop(dir, { stop_hook_active: true }), "");
+    assertBlocks(stop(dir, { stop_hook_active: false }), /code-config/);
+    const notice = join(taskDir, "stop-notice-stop-session.json");
+    writeFileSync(notice, JSON.stringify({ ...JSON.parse(readFileSync(notice, "utf8")), action: "old" }));
+    assert.equal(stop(dir, { stop_hook_active: true }), "", "told in this chain already");
     assertBlocks(stop(dir, { stop_hook_active: false }), /code-config/);
     assert.ok(existsSync(ledgerPath));
   });
@@ -882,7 +882,7 @@ describe("Stop hook with no human: a session's own doubt does not hold the run",
     const told = [stop(dir, noHuman(), { env: HUMAN_ENV })];
     for (let i = 0; i < 6; i += 1) told.push(stop(dir, noHuman({ stop_hook_active: true }), { env: HUMAN_ENV }));
 
-    assert.deepEqual(told.map((stdout) => stdout !== ""), Array.from({ length: 7 }, (_, i) => i < LOOP_LIMIT - 1));
+    assert.deepEqual(told.map((stdout) => stdout !== ""), Array.from({ length: 7 }, (_, i) => i < STALL_AFTER - 1));
   });
 
   test("at the loop limit, the run records the stall once, with the step it stopped on", () => {

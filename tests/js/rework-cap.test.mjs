@@ -6,7 +6,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { FOLLOW_UPS, REWORKS_IN_ROW, autoDecide, holdFrom, reworkIsLast, reworkMayOpen } from "../../shared-node/auto-route.mjs";
+import { FOLLOW_UPS, autoDecide, holdFrom, reworkIsLast, reworkMayOpen } from "../../shared-node/auto-route.mjs";
 import { NOTE_MAX, followUpAtCap, openNotes, openedFromReview, reviewReworksInRow, reworkRefused, settlesAsNote } from "../../shared-node/rework-cap.mjs";
 
 const ENDED = "2026-12-14T10:00:00.000Z";
@@ -19,7 +19,6 @@ const reviewQuestion = (title, over = {}) => ({ gate: "G:task-end", task: title,
 describe("the cap is the one failure pattern's", () => {
   test("a unit has one follow-up in a row: a rework, then its follow-up", () => {
     assert.equal(FOLLOW_UPS, 1);
-    assert.equal(REWORKS_IN_ROW, 2);
   });
 
   test("the first and second review-born task may open, the third may not; the second is the last", () => {

@@ -4,7 +4,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 
-import { STAGE_TRIES, triesSpentAt } from "./auto-route.mjs";
+import { STALL_AFTER, triesSpentAt } from "./auto-route.mjs";
 import { withoutCall } from "./call-results.mjs";
 import { isCheckpointCall, isKey, keyFitsStep, parseRollbackArgs } from "./checkpoint.mjs";
 import { KEY_TOKEN, parseKey } from "./keys.mjs";
@@ -34,7 +34,8 @@ import { SHIM_DIR, VERB_CLASSES, classOf, humanCommand, isHelpLine, matchVerb, s
 
 // Strips the quoting a shell removes before it reads words.
 const SHELL_QUOTING = /\\\n|\$(?=['"])|['"\\]/g;
-const EXPECTED_FIELDS = ["session_id", "cwd", "tool_name", "permission_mode"];
+// A payload with no permission_mode reads as a human present (observedPolicy); unknown keys are ignored.
+const EXPECTED_FIELDS = ["session_id", "cwd", "tool_name"];
 const AGENT_PAIR = ["agent_id", "agent_type"];
 const PROTECTED_CONFIGS = ["test-config.json", "git-config.json"];
 const SETTINGS_FILES = ["settings.json", "settings.local.json"];
@@ -74,10 +75,7 @@ function assertNoDrift(payload) {
   if (payload === null) throw new Denied("The hook payload is not a JSON object.");
   const missing = EXPECTED_FIELDS.filter((field) => !isFilledString(payload[field]));
   if (missing.length > 0) throw new Denied(`Platform drift: the hook payload has no ${missing.join(", ")}.`);
-  const keys = Object.keys(payload).filter((key) => key.toLowerCase().includes("agent"));
-  const unknown = keys.filter((key) => !AGENT_PAIR.includes(key));
-  if (unknown.length > 0) throw new Denied(`Platform drift: unrecognised hook payload key ${unknown.join(", ")}.`);
-  if (keys.length > 0 && !AGENT_PAIR.every((key) => isFilledString(payload[key]))) {
+  if (AGENT_PAIR.some((key) => key in payload) && !AGENT_PAIR.every((key) => isFilledString(payload[key]))) {
     throw new Denied(`Platform drift: ${AGENT_PAIR.join(" and ")} must appear together.`);
   }
 }
@@ -191,7 +189,7 @@ function planChangeDenial(plan, shown, payload) {
 // The env var is read here and never by the CLI, because a Bash call's environment does not reach a hook. Claude's
 // settings files do set it, so no call may change them during a run (assertNotProtected).
 function observedPolicy({ permission_mode: mode }) {
-  return process.env[POLICY_ENV] === "auto" ? { mode: "auto", source: POLICY_ENV } : { mode, source: "permission_mode" };
+  return process.env[POLICY_ENV] === "auto" ? { mode: "auto", source: POLICY_ENV } : { mode: mode ?? "default", source: "permission_mode" };
 }
 
 const speaksForRun = ({ owner }, { agent_id: agentId, session_id: sessionId }) =>
@@ -332,8 +330,8 @@ function stageDenial(stage, ledger, graph, toolInput, scripts) {
   // Base first: a moved base comes in before the task's first commit, so no stage builds on old code.
   const takeIn = baseFirstRoute(graph.root, ledger);
   if (takeIn !== null) return `Stage order: ${called} cannot start now. ${takeIn}`;
-  // A stage that failed on each of its tries starts no attempt past them (shared-node/auto-route.mjs STAGE_TRIES).
-  if (triesSpentAt(ledger, stage)) return `Stage tries: ${called} cannot start attempt ${nextAttempt(ledger, stage)}. It failed on each of its ${STAGE_TRIES} tries, pb's cap, so pb starts no further attempt: run pb status --action, which sets the unit aside for the human.`;
+  // A stage that failed on each of its tries starts no attempt past them (shared-node/auto-route.mjs STALL_AFTER).
+  if (triesSpentAt(ledger, stage)) return `Stage tries: ${called} cannot start attempt ${nextAttempt(ledger, stage)}. It failed on each of its ${STALL_AFTER} tries, pb's cap, so pb starts no further attempt: run pb status --action, which sets the unit aside for the human.`;
   if (!existsSync(bundlePath(stage))) return `Cannot start ${called}: its built bundle ${bundlePath(stage)} is missing.`;
   const argsProblem = argsDenial(called, nextAttempt(ledger, stage), toolInput, ledger.task);
   if (argsProblem) return argsProblem;

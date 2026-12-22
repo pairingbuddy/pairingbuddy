@@ -6,14 +6,14 @@
 // The session runs with shared-node/headless-env.mjs over the human's env, so a stage running in the background is waited
 // for however long it takes, not stopped 10 minutes after the turn ends.
 
+import { stalled } from "./limits.mjs";
+
 // What only the human fixes: the account, the login, the model name, a request Claude Code itself refuses.
 const HUMAN_ERRORS = new Set(["authentication_failed", "oauth_org_not_allowed", "account_on_hold", "billing_error", "model_not_found", "invalid_request", "cloud_credential_error"]);
 // With no reset time given, a usage limit is tried again after this long.
 export const DEFAULT_LIMIT_WAIT_MS = 15 * 60_000;
 // An outage backs off 2, 4, 8 ... minutes, at most this long.
 export const MAX_OUTAGE_WAIT_MS = 30 * 60_000;
-// Runs in a row that ended with work left and nothing moved (no commit, no ledger write): past this, pb watch stops.
-export const MAX_STALLED_RUNS = 5;
 
 // The stalled count after a run: a run that moved the work (moved) starts it again, a plain end with nothing moved adds
 // one, and a run that ended on an API failure keeps it, so outages between stalled runs never reset the cap.
@@ -59,7 +59,7 @@ export function watchDecision({ failure, now, outages = 0, stalledRuns = 0 }) {
     }
     return { do: "sleep", ms: Math.min(MAX_OUTAGE_WAIT_MS, 2 ** (outages + 1) * 60_000), why: `the API failed (${failure.error})` };
   }
-  if (stalledRuns >= MAX_STALLED_RUNS) return { do: "stop", why: `the session ended ${stalledRuns} times in a row with work left and nothing moved` };
+  if (stalled(stalledRuns)) return { do: "stop", why: `the session ended ${stalledRuns} times in a row with work left and nothing moved` };
   return { do: "resume" };
 }
 

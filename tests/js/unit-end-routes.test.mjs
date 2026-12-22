@@ -16,7 +16,7 @@ import { pb, pushFromSecondClone } from "./cli-repo-fixture.mjs";
 import { GATE, git, readUnitRecord } from "./publish-fixture.mjs";
 import { changeUnit, ledgerFile, planFile, publishRun, runDirOf, statusAction, taskDirOf, withPlan } from "./publishable-unit-fixture.mjs";
 import { withoutPaths } from "./path-words.mjs";
-import { WRITE_TESTS, finalChecksDoubt } from "../../shared-node/gates.mjs";
+import { acting, finalChecksDoubt } from "../../shared-node/gates.mjs";
 import { publishTask } from "../../shared-node/run-task.mjs";
 
 const PLAN_PATH = ".pairingbuddy/plan.md";
@@ -95,7 +95,7 @@ test("a Rework answer in a publish run whose unit has no name or plan: status ne
 // was settled as keep and pr-draft came next; #274 the same for Rework). One rule for the family: the option a question
 // offers carries its act in data, and settling queues that act whatever verb the session gives.
 const FAMILY = [
-  ["writing the missing tests", { step: "the coverage check", ambiguity: "Task A ended with coverage gaps. Should the missing tests be written?", ...WRITE_TESTS }, "rework", /Rework 1 in Export/],
+  ["reworking a finding", { step: "a reviewer", ambiguity: "Task A left a finding only you decide. Should it be reworked?", ...acting("Rework them in this unit", "Leave them as they are", { does: "rework" }) }, "rework", /Rework 1 in Export/],
   ["running the live checks", finalChecksDoubt([{ description: "Smoke S7 passes live", command: "true" }]), "run", /final-check run/],
 ];
 for (const [what, doubt, verb, queued] of FAMILY) {
@@ -200,8 +200,8 @@ test("a suite Mend still to do that names an earlier HEAD is written for the HEA
   assert.match(plan, /tests\/x\.mjs::breaks/, "the task names what fails now");
 });
 
-test("a full suite still red after the cap of Mend tasks gets no further Mend: the unit is set aside for the human", async () => {
-  const { SUITE_MENDS } = await import("../../shared-node/auto-route.mjs");
+test("a full suite still red after its Mend tasks stalled gets no further Mend: the unit is set aside for the human", async () => {
+  const { STALL_AFTER: SUITE_MENDS } = await import("../../shared-node/limits.mjs");
   const { repo } = idlePublishRun();
   for (let k = 1; k <= SUITE_MENDS; k += 1) addTask(repo, `- [x] **Mend ${k} in Export: the full suite fails at HEAD ${String(k).repeat(7)}**`);
   changeUnit(repo, { rebaseSuite: failedAt(headOf(repo.dir)) });
@@ -347,14 +347,14 @@ test("a newer conflict merge under an open Mend run renames its task to that mer
   assert.ok(readFileSync(planFile(repo), "utf8").includes(`- [ ] **${fresh}**`));
 });
 
-test("conflicts still marked after two tasks tried them are the human's to decide, and no third task is added", () => {
+test("conflicts still marked after the tasks that tried them stalled are the human's to decide, and no further task is added", () => {
   const { repo } = markedUnit();
   const sha = readUnitRecord(repo).mergeConflicts[0].sha.slice(0, 7);
-  addTask(repo, `- [x] **Mend 1 in Export: resolve the conflicts the merge of origin/main left at ${sha}**\n\n- [x] **Mend 2 in Export: resolve the conflicts the merge of origin/main left at ${sha}**`);
+  addTask(repo, `- [x] **Mend 1 in Export: resolve the conflicts the merge of origin/main left at ${sha}**\n\n- [x] **Mend 2 in Export: resolve the conflicts the merge of origin/main left at ${sha}**\n\n- [x] **Mend 3 in Export: resolve the conflicts the merge of origin/main left at ${sha}**`);
   const before = readFileSync(planFile(repo), "utf8");
-  assert.match(statusAction(repo), /after 2 tasks tried to resolve them[\s\S]*the human decides/);
+  assert.match(statusAction(repo), /after the tasks that tried to resolve them made no progress[\s\S]*the human decides/);
   pb(repo, "plan", "next", PLAN_PATH);
-  assert.equal(readFileSync(planFile(repo), "utf8"), before, "no third task");
+  assert.equal(readFileSync(planFile(repo), "utf8"), before, "no further task");
 });
 
 test("resolved conflicts need nothing more: no task, and status goes back to the unit end", () => {

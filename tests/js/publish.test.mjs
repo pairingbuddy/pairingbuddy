@@ -117,26 +117,26 @@ describe("publish-evidence-refusals", () => {
   });
 
   // The draft stage runs the full suite when none ran on HEAD, so the session gets it rerun with no human: once.
-  test("stale-suite-sends-back-to-draft-once: no passing suite on HEAD sends the run back to the draft stage, then a second time asks the human", () => {
+  test("stale-suite-sends-back-to-draft: no passing suite on HEAD sends the run back to the draft stage, every time, asking the human nothing", () => {
     const old = "a".repeat(40);
     const unit = publishableUnit({ fullSuite: { passed: true, head: old } });
 
     const first = refused(unit);
 
     assert.match(first, /sent back to the "write the pull request" step, which runs the full suite on HEAD/);
-    assert.doesNotMatch(first, /pb test --full/, "the session needs no human for the first rerun");
+    assert.doesNotMatch(first, /pb test --full/, "pb runs its own suite");
     const ledger = unit.repo.ledger();
     assert.equal(ledger.stages.find(({ name }) => name === "pr-draft").status, "redo");
     assert.equal("G:publish" in ledger.gates, false, "the approval is voided, so the new draft is approved again");
     assert.deepEqual(ledger.sentBack.map(({ from, to }) => ({ from, to })), [{ from: "publish", to: "pr-draft" }]);
 
-    // The draft stage ran again, and HEAD still has no suite (say it moved again): the stale suite is the human's now.
+    // The draft stage ran again, and HEAD still has no suite (say it moved again): pb sends it back again.
     changeLedger(unit.repo, (current) => withStageStatus(current, "pr-draft", "done"));
     approvedThroughTap(unit.repo);
     const second = refused(unit);
 
-    assert.match(second, /pb test --full/, "a second stale suite is the human's");
-    assert.equal(unit.repo.ledger().sentBack.length, 1);
+    assert.match(second, /sent back to the "write the pull request" step/);
+    assert.equal(unit.repo.ledger().sentBack.length, 2);
   });
 
   test("snapshot-says-suite-missing: in a publish run, pb snapshot says whether a full suite still has to run on HEAD", () => {
@@ -170,7 +170,6 @@ describe("publish-evidence-refusals", () => {
     const stderr = refused(unit);
 
     assert.match(stderr, /uncommitted/);
-    assert.match(stderr, /pb test --full/);
     assert.equal(unit.repo.ledger().sentBack, undefined, "nothing was sent back");
     assert.ok("G:publish" in unit.repo.ledger().gates, "the approval stands");
   });
@@ -214,7 +213,8 @@ describe("publish-evidence-refusals", () => {
 
   test("refuses-changed-config-hashes", () => {
     const changes = {
-      "test-config.json": (repo) => appendFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), "\n"),
+      // A test-config no run can use; one every run can use is the human's own edit, recorded, never refused.
+      "test-config.json": (repo) => writeFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), '{"runners":{"x":{}}}\n'),
       "git-config.json": (repo) => writeFileSync(gitConfigPath(repo), JSON.stringify({ pr: { base_branch: "main" }, changed: true })),
     };
     for (const [file, change] of Object.entries(changes)) {
@@ -249,12 +249,6 @@ describe("publish-evidence-refusals", () => {
     const { result } = publishUnit(unit);
 
     assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
-  });
-
-  test("a test-config change accepted in another unit's kept run still refuses", () => {
-    const unit = acceptedInKeptRun(({ baseSha }) => `feat/other ${baseSha}`);
-
-    assert.match(refused(unit), /test-config\.json/, "the refusal names test-config.json");
   });
 
   test("pb human accept with a unit open moves the unit's hash too, so publish does not refuse", () => {

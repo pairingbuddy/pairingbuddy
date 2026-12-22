@@ -447,16 +447,6 @@ const docsArgs = ["--step", "docs", "--from", DOCS_KEY];
 const docsArtifact = (over = {}) => ({ pb_key: DOCS_KEY, ambiguity: "", commit_subject: "note a", files_changed: ["a.txt"], ...over });
 
 describe("the config step must prove a no-change", IN_PARALLEL, () => {
-  // A config task exists to change something: a return that changed nothing stops the run with its question, so the task
-  // is never ticked with nothing built (under auto mode the question would otherwise wait until the pull request).
-  test("an empty list with an ambiguity stops the run with the question and runs no tests", () => {
-    const repo = changedRepo();
-    writeArtifact(repo, CONFIG_KEY, configArtifact({ files_changed: [], ambiguity: OPEN_QUESTION }));
-
-    assertStops(repo, /the config change changed nothing: Which file did the task mean\?/);
-    assert.deepEqual(repo.ledger().checkpoints ?? [], [], "no evidence is recorded");
-    assert.equal(repo.testRuns(), 0);
-  });
 
   // A task that is not a config change (it needs tests, renames code, spans several steps) is re-routed, not stopped: the
   // return names the type it is, and pb stage finish re-types the task, so an unattended run carries on.
@@ -500,34 +490,6 @@ describe("the config step must prove a no-change", IN_PARALLEL, () => {
     });
   }
 
-  // Live, 2026-12-17: unit 008's Mend named a conflict already resolved on the branch, and its config step "changed
-  // nothing" on attempt after attempt. A conflict Mend with no marker and no unmerged path left has nothing to change.
-  test("a conflict Mend with nothing left to resolve finishes its step with no commit, whatever it asks, and stops nothing", () => {
-    const task = "Mend 2 in T12a Pseudocode: resolve the conflicts the merge of origin/feature/x left at bc34bb5";
-    for (const artifact of [configArtifact({ files_changed: [], ambiguity: OPEN_QUESTION }), configArtifact({ files_changed: [], no_change_reason: "already resolved at HEAD" })]) {
-      const repo = makeRepo({ ledger: { task } });
-      writeArtifact(repo, CONFIG_KEY, artifact);
-      const seed = repo.head();
-      const result = checkpoint(repo);
-      assert.equal(result.committed, false);
-      assert.equal(repo.head(), seed);
-      assert.equal(repo.ledger().stop, null, "no stop and no failed try");
-    }
-    const marked = makeRepo({ ledger: { task } });
-    writeFileSync(join(marked.dir, "a.txt"), "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> base\n");
-    git(marked.dir, "commit", "-q", "-am", "a marker left");
-    writeArtifact(marked, CONFIG_KEY, configArtifact({ files_changed: [], ambiguity: OPEN_QUESTION }));
-    assertStops(marked, /the config change changed nothing/);
-  });
-
-  test("a listed file that did not change, with an ambiguity, stops the run with the question", () => {
-    const repo = makeRepo();
-    writeArtifact(repo, CONFIG_KEY, configArtifact({ ambiguity: OPEN_QUESTION }));
-
-    assertStops(repo, /the config change changed nothing: Which file did the task mean\?/);
-    assert.equal(repo.testRuns(), 0, "a stop here runs no tests");
-  });
-
   test("no return at all is refused for a retry", () => {
     const repo = makeRepo();
 
@@ -544,13 +506,6 @@ describe("the config step must prove a no-change", IN_PARALLEL, () => {
 
     assert.equal(result.committed, true);
     assert.deepEqual(repo.committed(), ["a.txt"]);
-  });
-
-  test("the question stop tells the runner's reader the way out", () => {
-    const repo = makeRepo();
-    writeArtifact(repo, CONFIG_KEY, configArtifact({ ambiguity: OPEN_QUESTION }));
-
-    assert.match(pb(repo, configArgs()).stderr, /pb stage fail/);
   });
 
   test("a stop raised by a key whose attempt is over does not reach the ledger", () => {
@@ -596,12 +551,6 @@ describe("no change makes no commit", IN_PARALLEL, () => {
     assert.deepEqual(repo.ledger().commits, [committed]);
   });
 
-  test("an unchanged artifact with no usable subject stops on its question, not on the subject", () => {
-    const repo = makeRepo();
-    writeArtifact(repo, CONFIG_KEY, configArtifact({ files_changed: [], commit_subject: "", ambiguity: OPEN_QUESTION }));
-
-    assertStops(repo, /changed nothing: Which file/);
-  });
 });
 
 describe("the tests must pass", IN_PARALLEL, () => {
@@ -652,16 +601,6 @@ describe("the tests must pass", IN_PARALLEL, () => {
     assert.match(stderr, /expected 3, got 4/, "its output follows");
   });
 
-  test("a changed test-config commits nothing and sets the run waiting on the human", () => {
-    const repo = changedRepo();
-    const seed = repo.head();
-    writeFileSync(repo.configPath, JSON.stringify({ ...CONFIG, source_directory: "src" }));
-
-    assertNoCommit(repo, seed, pb(repo, configArgs()), /config hash changed/);
-    assert.equal(repo.testRuns(), 0, "no tests run");
-    assert.equal(repo.ledger().stop, null, "no stop");
-    assert.equal(repo.ledger().needsHuman?.gate, "config-changed", "the run waits on the human");
-  });
 });
 
 describe("refused paths", IN_PARALLEL, () => {

@@ -4,7 +4,7 @@
 // "the same tests still fail" named no test and offered Go on, which replays the same failure). Every part shown is
 // bounded with an ellipsis; the questions page shows it whole. Pure, with no imports but the stop codes, so the mod can
 // load it.
-import { ATTEMPT_CAP, BLOCKED, CHECK_RED, HUMAN_STOPPED, TESTS_NOT_BUILT } from "./stop-codes.mjs";
+import { ATTEMPT_CAP, BLOCKED, HUMAN_STOPPED, TESTS_NOT_BUILT } from "./stop-codes.mjs";
 
 export const ASK_LIMITS = { tests: 5, where: 3, excerpt: 320, tried: 240, lead: 200, diffLines: 12, diffLine: 120 };
 export const RECOMMENDED = " (recommended)";
@@ -74,7 +74,7 @@ export function stopEvidence(stop) {
 // ---------- which choices can help ----------
 
 // The stops a rerun with nothing changed repeats: the same code and the same pb fail the same way.
-const REPLAYS = new Set(["tests-red", TESTS_NOT_BUILT, BLOCKED, "step-failed", ATTEMPT_CAP, CHECK_RED]);
+const REPLAYS = new Set(["tests-red", TESTS_NOT_BUILT, BLOCKED, "step-failed", ATTEMPT_CAP]);
 
 // Whether Go on can change the outcome, with why: pb changed since the unit stopped (entry.pbBuild, the build it stopped
 // on, against build, the build now), or the stop is one a rerun can pass once its cause is fixed outside the run (a runner
@@ -110,7 +110,6 @@ export function lineDiff(before, after) {
 // Any other line is no choice: pb runs only its own human verbs, and never one that cuts or skips a test.
 const LINE_LABELS = [
   [/^accept$/, "Accept"],
-  [/^approve-config$/, "Confirm"],
   [/^config apply\b/, "Apply"],
   [/^config refuse\b/, "Refuse"],
   [/^take-base$/, "Take the base in"],

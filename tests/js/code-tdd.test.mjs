@@ -250,7 +250,7 @@ test("code-tdd-a-runner-that-comes-back-with-nothing-is-run-again-and-the-agent-
 test("code-tdd-a-runner-lost-every-time-stops-within-its-bound", async () => {
   const { calls, result } = await runStage({ runner: ([command]) => (command.startsWith("checkpoint --step red") ? null : undefined) });
 
-  assert.equal(calls.filter(({ prompt }) => prompt.includes("checkpoint --step red")).length, 9, "the call and its eight reruns");
+  assert.equal(calls.filter(({ prompt }) => prompt.includes("checkpoint --step red")).length, 4, "the call and its reruns until they stall");
   assert.equal(result.stopReason, "relay-unread", "pb's reply never came, so the stop says so");
 });
 
@@ -364,7 +364,7 @@ test("code-tdd-refused-placeholders-retry-then-stop", async () => {
 });
 
 // pb never answering the state runs it again; an answer pb gave that the stage cannot use is not asked for again.
-for (const [name, output, runs] of [["never answered", "I ran it", 9], ["not ok", "{\"ok\":false}", 1], ["no list", "{\"ok\":true,\"scenarios\":\"x\"}", 1], ["no covered list", "{\"ok\":true,\"scenarios\":\"x\",\"red\":[],\"green\":[]}", 1]]) {
+for (const [name, output, runs] of [["never answered", "I ran it", 4], ["not ok", "{\"ok\":false}", 1], ["no list", "{\"ok\":true,\"scenarios\":\"x\"}", 1], ["no covered list", "{\"ok\":true,\"scenarios\":\"x\",\"red\":[],\"green\":[]}", 1]]) {
   test(`code-tdd-a-state-that-is-${name.replaceAll(" ", "-")}-stops-with-no-agent-spawned`, async () => {
     const { calls, result } = await runStage({ runner: ([command]) => (command === "tdd state" ? { cli_exit_code: 0, cli_output: output } : undefined) });
 
@@ -545,58 +545,6 @@ test("code-tdd sends the run back to the scenarios stage when pb says the scenar
   assert.deepEqual(stepsOf(calls), ["tdd state", "stage back"], "no placeholders agent is spawned");
   assert.equal(result.stopReason, null, "the stage spends no stop of its own");
   assert.equal(result.sentBack, problem);
-});
-
-test("code-tdd a GREEN that pb sends back to RED reruns RED with the evidence, then GREEN, and goes on", async () => {
-  let sendBacks = 1;
-  const { calls, result } = await runStage({
-    runner: ([command]) => {
-      if (!command.startsWith("checkpoint --step green") || sendBacks === 0) return undefined;
-      sendBacks -= 1;
-      return refused("send the test back to RED: test t1 fails the same way whatever the code does");
-    },
-  });
-
-  assert.deepEqual(stepsOf(calls).slice(3, 11), [
-    "implement-tests code-tdd.implement-tests.t1.r1.a1",
-    "checkpoint --step red --from code-tdd.implement-tests.t1.r1.a1",
-    "implement-code code-tdd.implement-code.t1.r1.a1",
-    "checkpoint --step green --from code-tdd.implement-code.t1.r1.a1",
-    "implement-tests code-tdd.implement-tests.t1.r2.a1",
-    "checkpoint --step red --from code-tdd.implement-tests.t1.r2.a1",
-    "implement-code code-tdd.implement-code.t1.r2.a1",
-    "checkpoint --step green --from code-tdd.implement-code.t1.r2.a1",
-  ]);
-  assert.match(blockOf(calls[7].prompt, "previous_refusal"), /fails the same way whatever the code does/);
-  assert.doesNotMatch(calls[9].prompt, /previous_refusal/, "the new GREEN starts fresh");
-  assert.equal(result.stopReason, null);
-});
-
-// The live stop on 2026-12-01: GREEN was blocked by its own test file, pb sent the test back, and the rewritten test
-// passed at RED, so pb kept it as covered. Its GREEN has nothing left to do, so the cycle ends there.
-test("code-tdd a test the send-back RED leaves covered runs no GREEN and the next test goes on", async () => {
-  const { calls, result } = await runStage({
-    tests: [row("t1"), row("t2")],
-    runner: ([command]) => {
-      if (command === "checkpoint --step green --from code-tdd.implement-code.t1.r1.a1") return refused("send the test back to RED: GREEN said each time what in the test blocks it");
-      if (command === "checkpoint --step red --from code-tdd.implement-tests.t1.r2.a1") return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, step: "red", committed: true, outcome: "covered" }) };
-      if (command.startsWith("checkpoint --step green --from code-tdd.implement-code.t1.")) return refused("test t1 is covered: it passed at RED after an earlier GREEN, so its GREEN is skipped");
-      return undefined;
-    },
-  });
-
-  assert.deepEqual(stepsOf(calls).slice(3, 11), [
-    "implement-tests code-tdd.implement-tests.t1.r1.a1",
-    "checkpoint --step red --from code-tdd.implement-tests.t1.r1.a1",
-    "implement-code code-tdd.implement-code.t1.r1.a1",
-    "checkpoint --step green --from code-tdd.implement-code.t1.r1.a1",
-    "implement-tests code-tdd.implement-tests.t1.r2.a1",
-    "checkpoint --step red --from code-tdd.implement-tests.t1.r2.a1",
-    "implement-tests code-tdd.implement-tests.t2.r1.a1",
-    "checkpoint --step red --from code-tdd.implement-tests.t2.r1.a1",
-  ]);
-  assert.equal(result.stopReason, null);
-  assert.deepEqual(result.covered, ["t1"]);
 });
 
 // pb's word that the test is already covered is the step done, not a failed try: whatever got the stage there, GREEN is

@@ -3,7 +3,7 @@
 import { parseKey, buildFindingId } from "./keys.mjs";
 import { readLabel } from "./labels.mjs";
 import { plainName } from "./plain-names.mjs";
-import { MAX_FIX_UNDOS } from "./limits.mjs";
+import { STALL_AFTER } from "./limits.mjs";
 import { acceptVerdict, lensOfFinding, lensOfPart, pieceCoverage, rankLensReturns, subjectPiecesAt } from "./lens-merge.mjs";
 import { ATTEMPT_CAP } from "./stop-codes.mjs";
 import { plural } from "./glance.mjs";
@@ -407,7 +407,7 @@ export function lensRound({ ledger, calls: allCalls = [], spawns: allSpawns = []
     counts: verdictCounts(findings),
     fixes,
     undone: sources.stageRollbacks.length,
-    cap: MAX_FIX_UNDOS,
+    cap: STALL_AFTER,
     stopped,
     capped,
   };

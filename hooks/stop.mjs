@@ -3,8 +3,8 @@
 // nobody told. A stop or a stage that never started leaves the stage active with nothing coming, so both are told. The
 // block form is the one probe P5 recorded reaching the model. It also continues the turn, so a block must never repeat:
 // one next action is told once per session, however many turns pass, and only a changed action blocks again. Each
-// session keeps its own notice, so one cannot erase what another was told. A chain of changing actions ends at
-// MAX_CHAIN, which bounds a loop that a changing action would not. A session that does not own the run is told nothing,
+// session keeps its own notice, so one cannot erase what another was told. An action already told in the chain is not
+// told again, so a cycle of actions ends where it comes round (the futile-rerun rule). A session that does not own the run is told nothing,
 // unless the run has no owner, and Solo is told nothing, because its own Plan Loop drives the stages.
 // stop_hook_active cannot be the guard: it stays true down the chain, so it would leave a second stage untold.
 // With no human (the auto policy, or claude -p) the one failure pattern decides (shared-node/auto-route.mjs autoTurnEnd):
@@ -18,7 +18,6 @@ import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)));
-const MAX_CHAIN = 25;
 
 const noticePath = (taskDir, sessionId) => join(taskDir, `stop-notice-${encodeURIComponent(sessionId)}.json`);
 
@@ -45,9 +44,9 @@ function writeNotice(path, notice) {
 function decide({ taskDir, action }, sessionId, inChain) {
   const path = noticePath(taskDir, sessionId);
   const prior = readNotice(path);
-  const chain = inChain ? (prior?.chain ?? 0) + 1 : 1;
-  if (chain > MAX_CHAIN || prior?.action === action) return false;
-  return writeNotice(path, { action, chain }) || !inChain;
+  const told = inChain && Array.isArray(prior?.told) ? prior.told : [];
+  if (told.includes(action) || prior?.action === action) return false;
+  return writeNotice(path, { action, told: [...told, action] }) || !inChain;
 }
 
 // The run keeps the stall, so the report can say the session stopped with a step to take and nobody to answer it. A unit
@@ -80,7 +79,7 @@ const NO_HUMAN_RULE = "No human answers in this session, so a turn that ends her
 // Under auto (docs/design/strict-at-the-edges.md, the top rule) the turn never ends while any work can move: every hold
 // takes its automatic route (shared-node/auto-route.mjs), and the hook blocks the end with pb's next step every time, fresh
 // turn or not. It lets the turn end only when pb shows nothing can go on, or no step is the session's (a stage is running,
-// another session owns the run). The loop guard (shared-node/auto-loop.mjs): the same state told LOOP_LIMIT times is a
+// another session owns the run). The loop guard (shared-node/auto-loop.mjs): the same state told STALL_AFTER times is a
 // loop, which sets the unit aside; told twice that many times, the end goes through and the run records the stall.
 async function tellUnderAuto(payload, root) {
   const { readAutoRun } = await import("../shared-node/auto-read.mjs");
@@ -128,15 +127,15 @@ async function tellNextAction() {
   process.stdout.write(JSON.stringify({ decision: "block", reason: `Pairing Buddy run at ${root}. ${run.action}` }));
 }
 
-// A hook that keeps failing blocks at most FAILED_BLOCKS times in a row per session (shared-node/auto-route.mjs), so its own
+// A hook that keeps failing blocks until its blocks stall (shared-node/limits.mjs, each one a try with no progress), so its own
 // bug cannot loop a night. A count that cannot be kept blocks no more: an unbounded block is the loop the cap prevents.
 async function failedBlocksLeft(sessionId) {
   try {
-    const { failedBlockMayGo } = await import("../shared-node/auto-route.mjs");
+    const { stalled } = await import("../shared-node/limits.mjs");
     const path = join(tmpdir(), `pairingbuddy-stop-failed-${encodeURIComponent(String(sessionId))}.json`);
     const used = existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")).used ?? 0) : 0;
     writeFileSync(path, JSON.stringify({ used: used + 1 }));
-    return failedBlockMayGo(used);
+    return !stalled(used);
   } catch {
     return false;
   }
