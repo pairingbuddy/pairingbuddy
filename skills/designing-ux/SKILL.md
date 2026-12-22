@@ -115,7 +115,7 @@ Start the `pairingbuddy:design-domain` workflow by name with the Workflow tool, 
 |-----|-------|
 | `task` | `{"description": "..."}`: what the user asked to have designed |
 | `pluginRoot` | The plugin root, two levels above this skill's base directory |
-| `attempt` | 1 for the first start of the stage |
+| `attempt` | 1 for the first start of the stage in the run |
 | `name` | The exploration name |
 | `outputPath` | The output path stored in session.json |
 | `stateDir` | `.pairingbuddy/design-ux` |
@@ -129,7 +129,7 @@ Start the `pairingbuddy:design-build` and `pairingbuddy:design-gallery` workflow
 |-----|-------|
 | `task` | The task passed to design-domain |
 | `pluginRoot` | The plugin root, two levels above this skill's base directory |
-| `attempt` | 1 for the first start of the stage |
+| `attempt` | 1 for the first start of the stage in the run |
 | `name` | The exploration name |
 | `outputPath` | The output path stored in session.json |
 | `stateDir` | `.pairingbuddy/design-ux` |
@@ -148,7 +148,7 @@ When the design-gallery stage finishes, write its result's `output` to `.pairing
 
 ## Re-running a stage
 
-Start a stage again with the same args, with `attempt` set to the next attempt: one higher than its last start for that exploration.
+Start a stage again with the same args, with `attempt` set to the next attempt: one higher than its last start in the run, whichever exploration that start was for.
 
 - A re-run for domain issues goes through the design-domain stage. Its new `output` overwrites `domain-spec.json`.
 - A visual-only (tactical) iteration goes through the design-build stage. Its new `output` overwrites `config.json`.
