@@ -128,7 +128,7 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 5. For each TB, write its `demo`: in the human's terms, what they can do at its end that they could not before. Write its `entry_point`: how it is run (the command, page, job or API call). Neither names code work: a slice is never a code change, a refactor, a migration on its own, or a layer
 6. Put every cross-cutting fix (a logging fix, a migration, a rename, a refactor) inside the slice whose path needs it, as one of its tasks, never as a slice of its own, unless it is independently shippable value the human can run
 7. For each unknown with `suggested_action: "spike"`, mark the TB whose path needs the answer as including a spike and describe what the spike needs to answer: a spike is a task inside that slice, never a slice of its own
-8. Ensure each TB ends with a clear verification description: how the human checks the slice works end-to-end by running its entry point on the real path, not only the tests
+8. Ensure each TB ends with a clear verification description: the automated check (a test, a browser check, a scripted run) that the slice works end-to-end by running its entry point on the real path, not only the tests. pb runs the plan with no human, so what truly needs a person waits for the plan's one final `[HUMAN]` task, never a slice
 9. Ensure each TB is independently valuable (YAGNI — you can stop after any TB)
 10. For each TB, provide a high-level list of tasks (details will be expanded by the sequence-tasks agent)
 11. Set dependencies between TBs (which must complete before which)
@@ -182,7 +182,7 @@ Should I proceed with this approach?"
 
 For tracer bullet decomposition, this means presenting:
 - Lead each slice with its demo: what the human can run, see or use at its end that they could not before, and its entry point (how it is run), in their terms. The code it takes comes after, as its task summary, never first
-- Each TB's verification approach: how the human checks it by running its entry point
+- Each TB's verification approach: the automated check that runs its entry point
 - The ordering rationale (why TB1 before TB2), following the order the human's own goal implies
 - Which TBs include spikes and what they answer
 - Dependencies between TBs
@@ -239,7 +239,7 @@ Writes to `.pairingbuddy/plans/{plan_id}/plan-tracer-bullets.json`:
       "goal": "string (what this TB delivers when complete)",
       "demo": "string (what the human can run, see or use at its end that they could not before, in their terms)",
       "entry_point": "string (how the human runs it: the command, page, job or API call)",
-      "verification": "string (how the human checks it end-to-end by running its entry point)",
+      "verification": "string (the automated check that it works end-to-end: a test, browser check or scripted run of its entry point)",
       "depends_on": ["string (TB ids that must be complete first)"],
       "tasks_summary": ["string (high-level task descriptions)"],
       "includes_spike": false,

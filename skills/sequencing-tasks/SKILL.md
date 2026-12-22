@@ -19,7 +19,7 @@ Reference material for breaking tracer bullets into sequenced, self-contained ta
 1. Tasks follow the slice's behaviour, never one task per layer (a models task, then an API task, then a UI task): the first task makes the thinnest version of the slice's path run from its entry point
 2. Subsequent tasks add one behaviour along that path at a time, one test case at a time
 3. Each task builds naturally on the previous; a cross-cutting fix the path needs (logging, a migration) is a task here, where the path needs it
-4. Verification task is always last in the TB: it runs the slice's entry point on the real path and checks the slice's demo, never only the test suite
+4. Verification task is always last in the TB: an automated check (a test, a browser check, a scripted run) that runs the slice's entry point on the real path and checks the slice's demo, never only the test suite
 5. Every task leaves the whole test suite green, or pb cannot end it and the plan stops. A change that removes or renames something others still use (a table, a column, an API, a file) takes two steps: add the new one next to the old one and move its readers over, then remove the old one in a later task, once nothing reads it
 
 ### Rich Task Description Format
@@ -47,7 +47,7 @@ At run time the stated type is the task's type, so the run never stops to ask it
 
 **Entry point:** How it is run: the command, page, job or API call.
 
-**Verification:** How the human checks this TB works end-to-end, by running its entry point.
+**Verification:** The automated check that this TB works end-to-end, by running its entry point.
 
 - [ ] **Task 1: Title**
 
@@ -66,6 +66,7 @@ At run time the stated type is the task's type, so the run never stops to ask it
 
 ### Human Tasks
 
+pb runs the plan start to end with no human, so a plan holds at most one `[HUMAN]` task, and it is the plan's last task: the final human verification of what no test, browser check or scripted run can check, with exact steps.
 A task whose title starts with `[HUMAN]` is a human task, written `- [ ] **Task N: [HUMAN] Title**`.
 Write `[HUMAN]` exactly, uppercase and in brackets, right after `Task N:` or at the very start of the title.
 No agent runs a human task, and it needs no task record.
@@ -73,9 +74,8 @@ No agent runs a human task, and it needs no task record.
 Only a person does the work, then picks "I did task N" in /pb-questions (or types `/pb-questions done N`), which ticks its box.
 Give it a stop line and Steps and Done when, like any other task.
 
-A `[HUMAN]` task is only for what needs a person: access, an outside system or environment (staging data, a console), or a judgment call.
-Git branch work is never a human task: creating a branch, pushing it, merging the trunk into it, pointing the PR base at it, or merging it back is pb's.
-When a task mixes the two, split it: the git part goes to pb, and the person's part (the staging check) stays a `[HUMAN]` task.
+Everything an agent can do is pb's, never a human task: branch work, config, setup commands, local services, test runners.
+`pb plan next --dry-run` names a `[HUMAN]` task before the plan's last task as a problem.
 
 ### Base Branch
 
@@ -90,7 +90,6 @@ Base branch: feature/widgets
 Write no task for the branch: every unit of the plan opens on it and opens its pull request into it, and the trunk stays the PR base of everything else.
 pb creates the branch from the trunk before the first unit, merges the trunk into it when the trunk moves, and opens its pull request into the trunk once every code task is done, writing `Base PR: <url>` under the line.
 Each of these pushes waits for the human, who approves it in /pb-questions, which shows what pb pushes and why (create, update or land the base).
-A `[HUMAN]` check that comes after the feature lands (data in staging) is the plan's last task.
 
 ### Task Sizing
 

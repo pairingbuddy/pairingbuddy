@@ -92,7 +92,7 @@ The plan document uses markdown with checkboxes for progress tracking.
 
 **Entry point:** How it is run: the command, page, job or API call.
 
-**Verification:** How the human checks this TB works end-to-end, by running its entry point.
+**Verification:** The automated check that this TB works end-to-end, by running its entry point.
 
 ---
 
@@ -206,7 +206,7 @@ Every TB ends with a verification task. This is a first-class task, not an after
 ### What Verification Tasks Do
 
 - Confirm the TB's goal is achieved: it runs the slice's entry point on the real path (the command, page, job or API call) and checks the slice's demo
-- May include e2e tests, integration tests, or manual verification, as long as they run the real entry point
+- Are automated: e2e tests, integration tests, browser checks (Playwright) or a scripted run, as long as they run the real entry point
 - Run the full test suite to check for regressions; the suite alone never verifies a slice
 - Document what was verified and how
 
@@ -225,4 +225,4 @@ Every TB ends with a verification task. This is a first-class task, not an after
   - No regressions in existing functionality
 ```
 
-The type of verification (automated vs manual, e2e vs integration) is determined during execution based on what makes sense for the specific TB.
+The kind of automated check is chosen during execution. What truly needs a person goes into the plan's one final `[HUMAN]` task, never into a TB.
