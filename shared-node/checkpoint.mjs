@@ -11,6 +11,7 @@ import { parseKey } from "./keys.mjs";
 import { isTestPath } from "./related-tests.mjs";
 import { REFACTOR_TASK_TYPES } from "./labels.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
+import { stagePaths } from "./stage-paths.mjs";
 
 // config and fix exist to change something, so their return must account for any change that is not there
 // (provesChange). tests says what must run before the commit: the whole suite on its fast tier (full: config, which
@@ -156,15 +157,7 @@ export const untrackedFiles = (root) => statusEntries(root).filter(({ index }) =
 // The status is one git process: a caller that needs it twice with nothing written in between reads it once and passes it.
 const stagedIn = (entries) => entries.filter(({ index }) => index !== " " && index !== "?").map(({ path }) => path);
 
-// A path whose deletion is already staged (git rm, or git rm --cached that keeps an ignored file on disk) is left as it is:
-// adding it again would track the file anew, or fail on a path that is ignored or gone.
-const stagedDeletions = (root, paths) => statusEntries(root, paths).filter(({ index }) => index === "D").map(({ path }) => path);
-
-function stage(root, paths) {
-  const deleted = stagedDeletions(root, paths);
-  const rest = paths.filter((path) => !deleted.includes(path));
-  if (rest.length > 0) literalGit(root, "add", "--", ...rest);
-}
+const stage = (root, paths) => stagePaths((args) => git(root, ...args), paths);
 
 // The branch checked out at the run root, or null for a detached HEAD.
 export function branchOf(root) {
@@ -417,6 +410,7 @@ function renamedFrom(root, paths, whole) {
       if (result.status !== 0) throw new CheckpointRefused(`git ${args[0]} failed while pairing renames: ${(result.stderr || "").trim()}`);
       return result.stdout;
     };
+    // Not stagePaths: nothing here is committed, and every path is untracked or an unstaged deletion, which git add takes.
     inScratch("add", "--", ...added, ...deleted);
     const fields = inScratch("diff", "--cached", "-M", "--name-status", "-z", "HEAD", "--", ...added, ...deleted).split("\0");
     const olds = [];
