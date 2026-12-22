@@ -9,7 +9,7 @@
 //   waits on the human with one queue.
 // - HARD: only the human moves the run on: their own stop, a guard that is off, a run pb cannot read, their own changes.
 import {
-  ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, GATE_OFF, PB_CHANGED, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CRASH,
+  ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, GATE_OFF, PB_CHANGED, HUMAN_STOPPED, MISSING_ARTIFACT, CONFIG_CANNOT_RUN, PB_CRASH,
   TESTS_NOT_BUILT,
 } from "./stop-codes.mjs";
 import { STALL_AFTER, stallAfter, stalled, stalledTries, withTry } from "./limits.mjs";
@@ -60,8 +60,8 @@ export const STOP_ROUTES = {
   // A cap of attempts reached (pb publish's): another attempt is past it, so the stop is set aside for the human.
   [ATTEMPT_CAP]: PARK,
   "step-failed": RETRY,
-  // pb cannot run one test with this config, and a rerun changes nothing: a decision on the config.
-  [NO_SELECTOR_TEMPLATE]: PARK,
+  // The test config cannot run the task's tests, and a rerun changes nothing: a decision on the config.
+  [CONFIG_CANNOT_RUN]: PARK,
   // A red full suite at a stage's end is run again first: one flaky run must not set a unit aside for the night.
   "tests-red": RETRY,
   [TESTS_NOT_BUILT]: PARK,

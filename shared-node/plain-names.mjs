@@ -57,7 +57,7 @@ const PLAIN_NAMES = {
   // stop codes
   "missing-artifact": "a step didn't write its file",
   "commit-failed": "the commit failed",
-  "no-selector-template": "can't run one test on its own",
+  "config-cannot-run": "the test config can't run these tests",
   "human-stopped": "you asked it to stop",
   "attempt-cap": "it ran out of fix attempts",
   "agent-budget": "the agent budget ran out",

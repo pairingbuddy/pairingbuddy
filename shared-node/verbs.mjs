@@ -18,7 +18,7 @@ export const VERB_CLASSES = {
   human: ["human approve", "human watch", "human pause", "human resume", "human parked", "human abandon", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human task", "human allow-folder", "human take-base", "human base"],
 };
 
-export { STAGE_STOP_REASONS, MISSING_ARTIFACT, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, ATTEMPT_CAP, GATE_OFF, PB_CHANGED, PB_CRASH, CHECK_FAILED, TESTS_NOT_BUILT, BLOCKED, STOP_CODES } from "./stop-codes.mjs";
+export { STAGE_STOP_REASONS, MISSING_ARTIFACT, COMMIT_FAILED, CONFIG_CANNOT_RUN, HUMAN_STOPPED, ATTEMPT_CAP, GATE_OFF, PB_CHANGED, PB_CRASH, CHECK_FAILED, TESTS_NOT_BUILT, BLOCKED, STOP_CODES } from "./stop-codes.mjs";
 
 const ALL_VERBS = Object.values(VERB_CLASSES).flat();
 

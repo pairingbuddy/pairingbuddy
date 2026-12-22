@@ -87,7 +87,7 @@ import { droppedCaseRowIds, familyRows, finalCheckRows, fixesToSetAside, scenari
 import { failingBlock, failingIdsInTask, failingTestIds, outsideFailures, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
-import { ConfigHashChanged, TestRunRefused, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, NoRunnerTakes, TestRunRefused, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
 import { pendingFinalChecks, unitFinalChecks, withFinalChecks } from "../shared-node/final-check-results.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
@@ -95,7 +95,7 @@ import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from 
 import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
 import { HOME_REPO_FILE, authorEmails, crossRepo, homeRepoOf, identityOf } from "../shared-node/repo-boundary.mjs";
 import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../shared-node/runner-names.mjs";
-import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
+import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, MISSING_ARTIFACT, CONFIG_CANNOT_RUN, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
 import { failingCount, refusalSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
 import { baseMoveOf, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedEntries, parkedLedgerPath, parkedRootOf, blockedUnitNames, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
@@ -105,7 +105,7 @@ import { pbBuild } from "../shared-node/pb-build.mjs";
 import { parkedPaths } from "../shared-node/parked-paths.mjs";
 import { parkingAction, parkingFacts, unfinishedCap } from "../shared-node/park-route.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
-import { readyProblem } from "../shared-node/ready.mjs";
+import { readyProblem, runnerFor } from "../shared-node/ready.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, valueAt, withValue } from "../shared-node/config-propose.mjs";
 import { stallAfter, stalled, stalledTries, withTry } from "../shared-node/limits.mjs";
 import { progressLine, refusalRoute } from "../shared-node/step-recovery.mjs";
@@ -2244,11 +2244,22 @@ async function suiteCheckpoint(context) {
 
 const selectorOf = (row) => Object.fromEntries(SELECTOR_FIELDS.map((field) => [field, row[field]]));
 
-// Costs nothing yet, and a test written for a runner that cannot select it could never pass RED. Only a human can fix
-// that file, so it stops here and not at the first RED.
-function assertSelectable(config, rows) {
+// pb never starts work it already knows will fail. The test list is where pb first learns the task's test paths, and a
+// test no runner takes, or one its runner cannot select, could never pass RED. Only a human can fix test-config.json, so
+// the build stops here, before any RED, for every task alike; for a test file no runner takes, pb proposes the runner.
+function configRuns(root, config, readRows) {
+  let rows;
+  try {
+    rows = readRows();
+  } catch (e) {
+    if (!(e instanceof NoRunnerTakes)) throw e;
+    const proposed = runnerFor(root, config, e.file);
+    const proposal = proposed === null ? null : addProposal(root, "test-config.json", `runners.${proposed.id}`, proposed.runner, `no runner takes the test file ${e.file}, so its tests could never run`, JSON.parse(readFileSync(configFileOf(root, "test-config.json"), "utf8")));
+    throw new CheckpointStopped(`${e.message}. ${proposal === null ? "Tell the human, who owns test-config.json, to add a runner for it" : `pb proposed runner ${proposed.id} (config proposal ${proposal.n}) for the human to apply`}. pb stage fail clears this`);
+  }
   const row = rows.find((candidate) => !hasSelector(config, candidate));
   if (row !== undefined) throw new CheckpointStopped(`runner ${row.runner_id} has no selector_template in test-config.json, so RED cannot speak for one test. Tell the human, who owns that file. pb stage fail clears this`);
+  return rows;
 }
 
 // Every runner's test folder: a test step may change any of them. A repo's list of test files (tests/js_suite.py names the
@@ -2262,8 +2273,7 @@ function allTestDirectories(config, rows = []) {
 
 function checkedRows({ step, key, root, path, ledger }) {
   const config = readTestConfig(root, ledger.configHash);
-  const rows = taskTestRows(config, artifactsDirOf(root), ledger, ledger.stage);
-  orStop(path, { step, key }, NO_SELECTOR_TEMPLATE, () => assertSelectable(config, rows));
+  const rows = orStop(path, { step, key }, CONFIG_CANNOT_RUN, () => configRuns(root, config, () => taskTestRows(config, artifactsDirOf(root), ledger, ledger.stage)));
   return { rows, testDirectories: allTestDirectories(config, rows) };
 }
 

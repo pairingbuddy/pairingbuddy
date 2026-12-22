@@ -122,13 +122,13 @@ describe("or-stop-failure-writes-code", () => {
     assert.equal(stop.code, "commit-failed", "stop.code names the failed commit");
   });
 
-  test("a runner with no selector template writes no-selector-template", () => {
+  test("a runner with no selector template writes config-cannot-run", () => {
     const { repo, result } = stopOn("runner with no selector template");
 
     assert.equal(result.code, 1, `pb checkpoint with a runner that has no selector_template, stderr: ${result.stderr}`);
     const { stop } = repo.ledger();
     assert.notEqual(stop, null, `the unselectable runner stops the run: ${result.stderr}`);
-    assert.equal(stop.code, "no-selector-template", "stop.code names the missing selector template");
+    assert.equal(stop.code, "config-cannot-run", "stop.code names the missing selector template");
   });
 });
 
