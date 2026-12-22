@@ -479,19 +479,6 @@ function assertUnitTakes(openUnit, next, planPath) {
   }
 }
 
-// The task type each branch type of pb unit open guesses. Intake decides the run's type later, but the guess is the only
-// one there is before any agent runs.
-const GUESSED_TYPES = { feat: "new_feature", fix: "bug_fix", chore: "config_change", refactor: "refactoring", spike: "spike" };
-
-// A feature or a fix is built one test at a time, so a runner that cannot run one test would stop it at its first RED,
-// after every stage before has spent its agents. It refuses here, before any of them, and says what to add.
-function assertSelectorsFor(root, branchType) {
-  const taskType = GUESSED_TYPES[branchType];
-  if (taskType === undefined || !needsTestSelection(loadStages(PLUGIN_ROOT), taskType)) return;
-  const advice = selectorAdvice(readTestConfig(root, validatedConfigHash(root)));
-  if (advice !== null) throw new Refusal(`${advice}. No run was opened`);
-}
-
 function runOpen(args) {
   const kind = parseKind(args);
   const planPath = flagValue(args, "--plan");
@@ -505,7 +492,6 @@ function runOpen(args) {
   assertBranchNotProtected(gitConfig, root, branch, "open a run", "; start the work on a unit branch with pb unit open");
 
   const configHash = validatedConfigHash(root);
-  if (kind === "code") assertSelectorsFor(root, readOpenUnit(root)?.type);
   // A Mend names the merge whose conflicts are open now before its text becomes the run's task.
   if (kind === "code" && !existsSync(taskDirOf(root))) freshenMendTasks(root);
   const planned = hasPlan ? planTask(planPath) : null;
@@ -5424,8 +5410,9 @@ async function publish(args) {
     updateLedger(path, (current) => (current.stop === null ? { ...current, stop: { reason: publishCapReason(used), seq: current.seq + 1, code: ATTEMPT_CAP } } : current));
     throw new Refusal(`not published: pb publish failed ${used} times in a row with no progress, so it tried nothing more and the run stopped. Nothing was pushed or opened: run ${pbCommand("status --action")}, which sets the unit aside for the human`);
   }
-  const marked = conflictFilesLeft(root, unit);
-  if (marked.length > 0) throw new Refusal(`not published: conflict markers are left in ${marked.join(", ")} from a base merge, and a branch never goes out with them. Nothing was pushed or opened: run ${pbCommand("status --action")}, which names the task that resolves them`);
+  // The one reading of conflict markers left (unit-end.mjs conflictHold), as the publish run's open reads it.
+  const hold = conflictHold(root, unit);
+  if (hold !== null) throw new Refusal(`not published: ${hold.reason}. Nothing was pushed or opened: run ${pbCommand("status --action")}, which names the task that resolves them`);
   if (unit.stackedOn?.local === true) throw new Refusal(`not published: ${unit.branch} stacks on ${unit.stackedOn.unit}'s branch ${unit.stackedOn.branch}, and ${unit.stackedOn.unit} is not published yet: pb publishes it first, so a unit never goes out before the one it stacks on. Nothing was pushed or opened: run ${pbCommand("status --action")}`);
   // Its PR: line is written once the PR is open, so a plan pb cannot write is refused before anything is pushed.
   if (typeof unit.plan === "string" && unit.plan !== "") planFile(root, unit.plan);

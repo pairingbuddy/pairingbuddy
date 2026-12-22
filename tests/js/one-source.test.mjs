@@ -152,6 +152,14 @@ test("behaviour with no test: one list, tests.edgeGaps, read through edgeGapStat
   assert.equal(withUntestedGaps(tests, [{ scenario_id: "S2", description: "keeps the sign" }], {}).edgeGaps.length, 2, "a gap joins once");
 });
 
+// ---------- the smaller facts ----------
+
+test("a parent PR closed, conflict markers left, the task type: each read in one place", () => {
+  assert.deepEqual(readersOf(/closed without merging/), ["shared-node/stack.mjs"], "the closed parent PR");
+  assert.doesNotMatch(textOf("cli/pb.mjs"), /conflict markers are left in \$\{/, "publish reads conflictHold, as the publish run's open does");
+  assert.deepEqual(readersOf(/GUESSED_TYPES|assertSelectorsFor/), [], "no task type guessed from a branch name: G:type's typed task");
+});
+
 // ---------- is a try stalled ----------
 
 test("is pb's publish stalled: the stall rule reads its count; no gate keeps a copy of the cap", () => {

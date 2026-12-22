@@ -828,7 +828,7 @@ test("open-plan-only-with-kind-code", async (t) => {
   }
 });
 
-// run-open: runner selectors, checked before any agent runs
+// run-open: the unit record a run opens on
 
 // The unit pb unit open recorded, with the branch type it was opened with.
 function openUnit(root, type) {
@@ -836,36 +836,16 @@ function openUnit(root, type) {
   writeFileSync(unitPath(root), JSON.stringify({ unit: null, plan: null, tracer: null, branch: "feature/x", base: "main", baseSha: git(root, "rev-parse", "HEAD"), configHash: "", gitConfigHash: null, tasks: [], commits: [], type }));
 }
 
-test("open-refuses-a-feature-whose-runner-cannot-run-one-test-and-says-what-to-add", (t) => {
-  const root = makeRepo(t);
-  openUnit(root, "feat");
+// The task type is G:type's, once intake typed the task (gates.mjs selectorReason names the selector to add there, in
+// gate-type.test.mjs): run open guesses none from the branch's name, so a feature branch opens like any other.
+for (const type of ["feat", "fix", "chore"]) {
+  test(`open of a ${type} unit opens, whatever its runners can select`, (t) => {
+    const root = makeRepo(t);
+    openUnit(root, type);
 
-  const r = open(root);
-
-  assertCleanRefusal(r, /runner pytest has no selector_template/);
-  assert.ok(r.stderr.includes('"selector_template": ["{test_file}::{test_function}"]'), `it says what to add for pytest: ${r.stderr}`);
-  assert.ok(r.stderr.includes(".pairingbuddy/test-config.json"), "it names the file");
-  assert.equal(existsSync(runDir(root)), false, "no run was opened");
-});
-
-test("open-names-the-selector-to-add-for-node-and-for-a-mod", (t) => {
-  const runners = { js: { command: "node --test", test_directory: "tests", run_args: [] }, mod: { command: "node /p/cli/mod-test-one.mjs", test_directory: "mod", run_args: [] } };
-  const root = makeRepo(t, { config: `${JSON.stringify({ runners, default_runner: "js" })}\n` });
-  openUnit(root, "fix");
-
-  const r = open(root);
-
-  assertCleanRefusal(r, /runners js, mod have no selector_template/);
-  assert.ok(r.stderr.includes('runner js: "selector_template": ["--test-name-pattern=^{test_function}$", "{test_file}"]'), r.stderr);
-  assert.ok(r.stderr.includes('runner mod: "selector_template": ["{test_file}", "{test_function}"]'), r.stderr);
-});
-
-test("open-lets-a-chore-run-without-selectors", (t) => {
-  const root = makeRepo(t);
-  openUnit(root, "chore");
-
-  assert.equal(open(root).status, 0);
-});
+    assert.equal(open(root).status, 0);
+  });
+}
 
 // The curating-guidance skill records what it did with pb guidance record, onto the open unit, since no run is open yet
 // when it runs. The run takes it over, so the task's report can say what happened to the guidance.

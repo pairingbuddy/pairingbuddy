@@ -1,4 +1,6 @@
 // Pure D18 base-status rule behind `pb unit status`. No I/O: the caller fetches and passes everything in.
+import { closedParentReason } from "./stack.mjs";
+
 // The way on for a base to take in, by the way it comes in (auto-route.mjs takeInWay): a branch pushed, holding a base
 // merge or with a commit of its own is never rebased, so its recipe is a merge.
 function takeInRecipe({ remote, base, from, branch, way }) {
@@ -28,7 +30,8 @@ export function unitStatus({ unit, remote, baseTip, dependencyState, unstackedBa
   // base at fixBase: when that base moves (the PR below it in a stack changed), the whole branch is rebased onto it.
   if (unit.fixOf) return fixStatus({ unit, remote, baseTip, headContains, way });
   if (unit.stackedOn) {
-    if (dependencyState === "CLOSED") refuse(`${unit.stackedOn.unit}'s PR was closed without merging`);
+    const closed = closedParentReason(unit.stackedOn.unit, dependencyState);
+    if (closed !== null) refuse(closed);
     // A state gh did not give is read again at the next status: the unit stays where it is for now.
     if (dependencyState !== "OPEN" && dependencyState !== "MERGED") return { status: "current" };
   }
