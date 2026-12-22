@@ -1047,6 +1047,20 @@ describe("the task's stated done conditions", IN_PARALLEL, () => {
     assert.ok(unit().questions.some(({ gate, ambiguity }) => gate === "G:publish" && /No `\.py` file remains in the repo\..*left\.py/.test(ambiguity)));
   });
 
+  // Only the human says a task meant to remove tests: a smaller suite ends the task as a doubt G:publish lists, never a red.
+  test("a full suite that runs fewer tests lets the task end, with the shrink a doubt at publish", () => {
+    const shrank = [{ kind: "count", before: 12, after: 10, text: "the suite runs 2 fewer tests: 12 before the task, 10 now (fake 12 → 10)" }];
+    const seeded = makeRepo();
+    const full = { ...seeded.ledger().tests.full, shrank };
+    writeLedger(seeded.ledgerPath, { ...seeded.ledger(), task: "Tidy the reader. Remove the stale tests.", tests: { ...seeded.ledger().tests, full } });
+    const unit = withUnit(seeded);
+
+    const printed = ok(seeded);
+
+    assert.match(printed.suiteShrank, /^the suite runs 2 fewer tests: /);
+    assert.ok(unit().questions.some(({ gate, ambiguity }) => gate === "G:publish" && /^the suite runs 2 fewer tests: .*Did the task mean to remove these tests\?$/.test(ambiguity)), JSON.stringify(unit().questions));
+  });
+
   test("met ones let the task end, and the end lists every condition with its evidence", () => {
     const repo = makeRepo({ ledger: { ...FINISHED, task: TASK } });
 

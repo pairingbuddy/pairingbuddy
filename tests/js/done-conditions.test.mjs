@@ -47,7 +47,7 @@ test("the conditions a file list or a search settles are told apart from the one
   assert.deepEqual(checkOf("`scripts/capture.mjs` exists."), { kind: "present", globs: ["scripts/capture.mjs", "scripts/capture.mjs/**"] });
   assert.deepEqual(checkOf("Nothing imports `shared-node/old.mjs`."), { kind: "no-text", what: "imports", needle: "shared-node/old.mjs", scope: null });
   assert.deepEqual(checkOf("No doc links to `docs/plans/`."), { kind: "no-text", what: "links to", needle: "docs/plans/", scope: "docs" });
-  assert.deepEqual(checkOf("The test count does not fall."), { kind: "suite" });
+  assert.equal(checkOf("The test count does not fall."), null, "the suite's count is no done condition: a lower one is a doubt G:publish lists");
   assert.equal(checkOf("No conflict marker (<<<<<<<, =======, >>>>>>>) is left in those files."), null);
   assert.equal(checkOf("Each pattern fails when its target is put back."), null);
   assert.equal(checkOf("No `identify-*` call remains on new paths."), null, "a glob with no extension or folder names files only when the line says so");
@@ -56,7 +56,7 @@ test("the conditions a file list or a search settles are told apart from the one
 
 const FILES = ["cli/pb.mjs", "tests/conftest.py", "tests/test_a.py", "pyproject.toml", "docs/guide.md", "README.md", "src/x.mjs"];
 const TEXTS = { "docs/guide.md": "see docs/plans/x.md\n", "README.md": "no link\n", "src/x.mjs": 'import { y } from "../shared-node/old.mjs";\n', "cli/pb.mjs": "// mentions shared-node/old.mjs in a comment\n" };
-const facts = { files: FILES, readText: (file) => TEXTS[file] ?? "", suite: null };
+const facts = { files: FILES, readText: (file) => TEXTS[file] ?? "" };
 
 test("each condition is judged with its evidence: the files left, the lines that still import or link, and what pb cannot judge", () => {
   const rows = judgedConditions("**Acceptance criteria:**\n- No `.py` file remains.\n- `pyproject.toml` is removed.\n- Nothing imports `shared-node/old.mjs`.\n- No doc links to `docs/plans/`.\n- `cli/pb.mjs` exists.\n- The docs read well.", facts);
@@ -68,14 +68,6 @@ test("each condition is judged with its evidence: the files left, the lines that
   assert.match(rows[3].evidence, /docs\/guide\.md:1/);
   assert.match(rows[4].evidence, /cli\/pb\.mjs/);
   assert.match(rows[5].evidence, /the review judges it/);
-});
-
-test("the count condition reads the suite's own shrink judgment, and is left to the review when no full run is on record", () => {
-  const condition = "**Acceptance criteria:**\n- The test count does not fall.";
-  assert.equal(judgedConditions(condition, { ...facts, suite: { shrink: [{ kind: "count", text: "8 tests before the task, 5 now" }] } })[0].met, false);
-  assert.match(judgedConditions(condition, { ...facts, suite: { shrink: [{ kind: "count", text: "8 tests before the task, 5 now" }] } })[0].evidence, /8 tests before the task, 5 now/);
-  assert.equal(judgedConditions(condition, { ...facts, suite: {} })[0].met, true);
-  assert.equal(judgedConditions(condition, facts)[0].met, null);
 });
 
 test("the unmet ones, in one text that names each condition and its evidence", () => {

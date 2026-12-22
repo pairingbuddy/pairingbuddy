@@ -17,7 +17,7 @@ import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { backToRedRecord, cycleRefusal, rebuildStop, reopenedRecord } from "../shared-node/cycle-route.mjs";
 import { baselineFailures, excusedByBaseline, failed, greenBefore, judgedRecord, runKey, suiteGreen, suiteRed, testsOnly } from "../shared-node/baseline.mjs";
-import { judgedShrink, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
+import { judgedShrink, shrankDoubt, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, proofDoubtText, proveByMutation, sendBackText } from "../shared-node/mutation-proof.mjs";
 import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
@@ -1963,8 +1963,9 @@ function withGreenBefore(record, root, config) {
 }
 
 // A full run judged against the task's baseline: its failures the baseline had are excused (baseline.mjs), and a suite
-// that runs fewer tests than the baseline did, or leaves a test file no runner reaches, does not pass (suite-shrink.mjs).
-const judgedFull = (run, baseline, { root, config, ledger }) => judgedShrink(judgedRecord(run, testsOnly(baseline), baselineFacts(root, baseline)), { baseline, reach: suiteReach(config, repoFiles(root)), task: ledger.task, approvals: { cuts: ledger.tests?.cut ?? [] }, config });
+// that leaves a test file no runner reaches does not pass; one that runs fewer tests keeps that as a doubt for G:publish
+// (suite-shrink.mjs).
+const judgedFull = (run, baseline, { root, config, ledger }) => judgedShrink(judgedRecord(run, testsOnly(baseline), baselineFacts(root, baseline)), { baseline, reach: suiteReach(config, repoFiles(root)), cuts: ledger.tests?.cut ?? [], config });
 
 // What git says of a baseline for the excuse rule (baseline.mjs): whether a merge came since it was taken. Its head is
 // HEAD (or both are unborn): none. A merge between them, a head git cannot read, or one HEAD does not hold: one did.
@@ -2033,7 +2034,7 @@ async function runTests(args) {
 // the safety net's end after a review that changed nothing, or a refactoring's scope right after the baseline, costs no
 // second suite.
 function reusedFull(path, { from, record: kept }, { root, config, stage, ledger, baseline, head, ranOn }) {
-  const { reach: _reach, reused: _earlier, preexisting: _excused, shrink: _shrink, greenBefore: _green, greenReach: _greenReach, ...run } = kept;
+  const { reach: _reach, reused: _earlier, preexisting: _excused, shrink: _shrink, shrank: _shrank, greenBefore: _green, greenReach: _greenReach, ...run } = kept;
   const judged = judgedFull({ ...run, key: "full", passed: !run.runs.some(failed) }, baseline, { root, config, ledger });
   const record = { ...judged, stage: stage.name, attempt: stage.attempt, head, ...ranOn, reused: { from, stage: kept.stage, attempt: kept.attempt } };
   updateLedger(path, (ledger) => withGreenAt({ ...ledger, tests: { ...ledger.tests, full: record } }, record.runs, head, true));
@@ -4263,12 +4264,8 @@ function textOrNull(file) {
   }
 }
 
-// Each done condition the task states, judged against the tree as it stands, with the full suite on record when the task
-// has a baseline to judge it by.
-function doneConditionRows(root, ledger) {
-  const suite = ledger.tests?.baseline === undefined ? null : (ledger.tests?.full ?? null);
-  return judgedConditions(ledger.task, { files: repoFiles(root), readText: (file) => textOrNull(join(root, file)), suite });
-}
+// Each done condition the task states, judged against the tree as it stands.
+const doneConditionRows = (root, ledger) => judgedConditions(ledger.task, { files: repoFiles(root), readText: (file) => textOrNull(join(root, file)) });
 
 const shownRow = ({ condition, met, evidence }) => ({ condition, met, evidence });
 
@@ -4280,11 +4277,11 @@ function acceptanceRowsOf(ledger) {
 }
 
 // A build whose task states done conditions pb can check in code, and some unmet, is not done: its finish hands them to a
-// mend, as a red suite is handed (the suite's own count is the shrink's, judged with the full run), while those mends make
+// mend, as a red suite is handed, while those mends make
 // progress (limits.mjs); once they stall the finish goes on, and pb task end lists the unmet ones for the human.
 function doneConditionsToMend(root, path) {
   const ledger = readLedger(path);
-  const unmet = unmetConditions(doneConditionRows(root, ledger)).filter(({ check }) => check?.kind !== "suite");
+  const unmet = unmetConditions(doneConditionRows(root, ledger));
   if (unmet.length === 0) return null;
   const doneMends = withTry(ledger.tests?.doneMends, unmet.length);
   if (stalled(doneMends)) return null;
@@ -5272,6 +5269,9 @@ function taskEnd(args) {
   queueGapDoubts(root, ledger, edgeGaps);
   for (const { step, ambiguity } of reviewDoubts(root, ledger, loadStages(PLUGIN_ROOT))) doubtAtPublish(root, ledger.task, step, ambiguity);
   for (const { doubt } of doneConditions.filter(({ doubt }) => doubt !== undefined)) doubtAtPublish(root, ledger.task, "done conditions", doubt);
+  // A smaller suite is no red one: the human's G:publish answer says whether the task meant to remove those tests.
+  const shrank = Array.isArray(ledger.tests?.full?.shrank) && ledger.tests.full.shrank.length > 0 ? shrankDoubt(ledger.tests.full.shrank) : null;
+  if (shrank !== null) doubtAtPublish(root, ledger.task, "the suite", shrank);
   const dir = taskDirOf(root);
   keepRun(join(root, ".pairingbuddy", "run"));
   rmSync(dir, { recursive: true });
@@ -5280,7 +5280,7 @@ function taskEnd(args) {
     // In a plan the close is expected: the loop goes on, and the next unit opens from its own base, never from the spike's.
     return { ok: true, removed: dir, plan, closed: "kept-local", reason: `a spike publishes nothing: the unit is closed and its commits stay on ${branch}`, ...(plan ? { continue: true } : {}) };
   }
-  return { ok: true, removed: dir, plan, ...(doneConditions.length > 0 ? { doneConditions } : {}), ...(cut.length > 0 ? { cut } : {}), ...(guards.length > 0 ? { guards } : {}) };
+  return { ok: true, removed: dir, plan, ...(doneConditions.length > 0 ? { doneConditions } : {}), ...(cut.length > 0 ? { cut } : {}), ...(guards.length > 0 ? { guards } : {}), ...(shrank === null ? {} : { suiteShrank: shrank }) };
 }
 
 const DONE_SENDER = "task end: done conditions";
