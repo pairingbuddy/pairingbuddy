@@ -150,6 +150,13 @@ test("one-exploration-unchanged", async () => {
   );
 });
 
+// The design session as the designing skill records it: the one place pb reads the explorations from.
+function writeSession(root, names) {
+  mkdirSync(join(root, ".pairingbuddy", "design-ux"), { recursive: true });
+  const explorations = Object.fromEntries(names.map((name) => [name, { output_path: "designs", type: "experience", status: "exploring" }]));
+  writeFileSync(join(root, ".pairingbuddy", "design-ux", "session.json"), JSON.stringify({ explorations }));
+}
+
 // G:iterate asks the human under every policy that is not a pass for a decide gate.
 test("iterate-asks-under-auto", () => {
   const root = mkdtempSync(join(tmpdir(), "many-explorations-"));
@@ -356,11 +363,13 @@ test("typed-iterate-answer-routes-back", async () => {
   const agent = async (prompt, opts) =>
     opts.agentType === "pairingbuddy:lens" ? { pb_key: keyInPrompt(prompt), findings: [], limits: [] } : inner(prompt, opts);
 
+  writeSession(root, ["calm", "bold"]);
+
   const handed = stageArgs(restarted, root, PLUGIN_ROOT);
 
   assert.deepEqual(handed.routeBack, { exploration: "calm", stage: "design-build" }, "pb hands the stage the route the typed answer named");
 
-  const { calls } = await runScript(designPath(), { args: {}, pbArgs: { ...handed, explorations: [{ name: "calm" }, { name: "bold" }] }, agent });
+  const { calls } = await runScript(designPath(), { args: {}, pbArgs: handed, agent });
 
   const designCalls = calls.filter(({ opts }) => DESIGN_AGENTS.includes(opts.agentType));
   assert.deepEqual(
@@ -390,11 +399,13 @@ test("redo-with-notes-routes-back", async () => {
   assert.equal(answered.needsHuman, null, "the tap recorded the redo answer at G:iterate");
   const restarted = { ...answered, stage: { name: "design-gallery", status: "active", runId: null, attempt: 2 } };
 
+  writeSession(root, ["calm", "bold"]);
+
   const handed = stageArgs(restarted, root, PLUGIN_ROOT);
 
   assert.deepEqual(handed.routeBack, { exploration: "bold", stage: "design-gallery" }, "pb hands the stage the route the redo notes named");
 
-  const { calls } = await runScript(designPath(), { args: {}, pbArgs: { ...handed, explorations: [{ name: "calm" }, { name: "bold" }] }, agent: designStandIn() });
+  const { calls } = await runScript(designPath(), { args: {}, pbArgs: handed, agent: designStandIn() });
 
   const designCalls = calls.filter(({ opts }) => DESIGN_AGENTS.includes(opts.agentType));
   assert.deepEqual(
@@ -426,11 +437,13 @@ test("later-redo-drops-earlier-route", async () => {
   const agent = async (prompt, opts) =>
     opts.agentType === "pairingbuddy:lens" ? { pb_key: keyInPrompt(prompt), findings: [], limits: [] } : inner(prompt, opts);
 
+  writeSession(root, ["calm", "bold"]);
+
   const handed = stageArgs(restarted, root, PLUGIN_ROOT);
 
   assert.equal(handed.routeBack, undefined, "pb hands the stage no route after a redo that names none");
 
-  const { calls } = await runScript(designPath(), { args: {}, pbArgs: { ...handed, explorations: [{ name: "calm" }, { name: "bold" }] }, agent });
+  const { calls } = await runScript(designPath(), { args: {}, pbArgs: handed, agent });
 
   const designCalls = calls.filter(({ opts }) => DESIGN_AGENTS.includes(opts.agentType));
   for (const name of ["calm", "bold"]) {

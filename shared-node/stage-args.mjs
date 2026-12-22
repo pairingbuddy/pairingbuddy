@@ -2,6 +2,8 @@
 // the ledger's task with the answers written into it (task-decision.mjs), and, for a stage that reads them before its
 // first agent, the task type and the failing tests as pb works them out now. The runner-return hook hands these to a stage's
 // first call (workflows-src/shared/stage-steps.mjs pbStart), so whatever the session relayed is never what a stage reads. Node built-ins only.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { handedFailing } from "./existing-tests.mjs";
 import { withoutFailing } from "./handoffs.mjs";
 import { homesOf } from "./plan-store.mjs";
@@ -14,10 +16,18 @@ const DRAFT_STAGE = "pr-draft";
 // for its family at once, and covers each failing test.
 const TYPED_STAGES = new Set(["code-scenarios"]);
 
+// The design stages build one pipeline for each exploration the design session records, by name.
+function sessionExplorations(root) {
+  const path = join(root, ".pairingbuddy", "design-ux", "session.json");
+  if (!existsSync(path)) return [];
+  return Object.keys(JSON.parse(readFileSync(path, "utf8")).explorations ?? {}).map((name) => ({ name }));
+}
+
 export function stageArgs(ledger, root, pluginRoot) {
   const { name: stage, attempt } = ledger.stage;
   const typed = TYPED_STAGES.has(stage);
   const failing = typed ? handedFailing(root, ledger) : [];
+  const explorations = stage.startsWith("design-") ? sessionExplorations(root) : [];
   const homes = homesOf(root); // a linked worktree with no config of its own: the main checkout's files, for the agents
   return {
     attempt,
@@ -26,6 +36,7 @@ export function stageArgs(ledger, root, pluginRoot) {
     ...(Object.keys(homes).length === 0 ? {} : { homes }),
     ...(typed && typeof ledger.taskType === "string" && ledger.taskType !== "" ? { taskType: ledger.taskType } : {}),
     ...(failing.length === 0 ? {} : { failing }),
+    ...(explorations.length === 0 ? {} : { explorations }),
     ...(ledger.routeBack === undefined ? {} : { routeBack: ledger.routeBack }),
   };
 }
