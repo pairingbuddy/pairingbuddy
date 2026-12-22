@@ -5584,7 +5584,7 @@ function openPrOnBranch(root, branch, target) {
 // The ledger with one more failed publish counted against the attempts.
 function recordPublishFailure(ledger) {
   const used = (ledger.retries?.publish?.used ?? 0) + 1;
-  const recorded = { ...ledger, retries: { ...ledger.retries, publish: { used, max: STALL_AFTER } } };
+  const recorded = { ...ledger, retries: { ...ledger.retries, publish: { used } } };
   if (!stalled(used)) return recorded;
   return { ...recorded, stop: { reason: publishCapReason(used), seq: ledger.seq + 1, code: ATTEMPT_CAP } };
 }

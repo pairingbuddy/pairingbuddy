@@ -653,7 +653,9 @@ const ACCEPTED_REPEAT = "repeats a finding a kept fix answered";
 const titleWords = (finding) => new Set(String(finding?.title ?? finding?.claim ?? "").toLowerCase().match(/[a-z0-9_]+/g) ?? []);
 const whereFile = (finding) => String(finding?.where ?? "").trim().split(/[:\s]/)[0];
 
-// Two findings tell the same problem when they point at the same file and share most of their title's words.
+// A finding a kept fix already answered: the same file and most of the title's words, at any lines (the fix may have moved
+// them). Not lens-merge.mjs's sameFindingGroups, which asks another question: whether two lenses said one finding at one
+// place.
 function sameProblem(a, b) {
   if (whereFile(a) !== whereFile(b)) return false;
   const one = titleWords(a);
@@ -805,11 +807,6 @@ export function untestedScenarios(root, ledger, contract) {
   return [...(Array.isArray(coverage) ? coverage : []), ...(Array.isArray(reviewed) ? reviewed : [])];
 }
 
-function retriesStop({ retries }) {
-  const exhausted = Object.keys(retries).find((stage) => !(retries[stage]?.used < retries[stage]?.max));
-  return exhausted === undefined ? null : `retries are exhausted for ${exhausted}`;
-}
-
 // The config files whose hash is not the one recorded, nor reached from it by a change pb knows of (config-known.mjs, the
 // one record): test-config.json and git-config.json, in that order. A missing test-config.json counts as changed.
 // git-config.json is tracked only when the unit recorded a hash; then a missing file counts as changed too.
@@ -841,7 +838,7 @@ function stopReason(contract, ledger, root, { skipDoubts = false } = {}) {
   const artifacts = artifactsDir(root);
   const settled = settledStages(contract, ledger);
   const doubts = skipDoubts ? null : ambiguityStop(artifacts, ledger, doubtSettledStages(contract, ledger));
-  return retriesStop(ledger) ?? configStop(ledger, root) ?? doubts ?? reportStop(taskReportPath(root), ledger);
+  return configStop(ledger, root) ?? doubts ?? reportStop(taskReportPath(root), ledger);
 }
 
 // ---------- the decision ----------
@@ -998,7 +995,6 @@ function hardStop(contract, ledger, root) {
   const { unreadable } = openReturns(artifacts, ledger, doubtSettledStages(contract, ledger));
   const report = standingReport(taskReportPath(root), ledger);
   return (
-    retriesStop(ledger) ??
     configStop(ledger, root) ??
     (unreadable === undefined ? null : `the return ${unreadable} cannot be read`) ??
     (report === UNREADABLE ? `${taskReportPath(root)} cannot be read` : null)

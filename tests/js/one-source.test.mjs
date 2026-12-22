@@ -152,6 +152,12 @@ test("behaviour with no test: one list, tests.edgeGaps, read through edgeGapStat
   assert.equal(withUntestedGaps(tests, [{ scenario_id: "S2", description: "keeps the sign" }], {}).edgeGaps.length, 2, "a gap joins once");
 });
 
+// ---------- is a try stalled ----------
+
+test("is pb's publish stalled: the stall rule reads its count; no gate keeps a copy of the cap", () => {
+  assert.deepEqual(readersOf(/retriesStop|max: STALL_AFTER|retries are exhausted/), []);
+});
+
 // ---------- whose dirty file ----------
 
 test("whose dirty file: pb puts away what its own test runs wrote, and the human's files hold only a branch change", () => {

@@ -238,16 +238,6 @@ describe("what still stops at G:task-end", () => {
     assert.match(asked.question.question, /Accepted without asking: Usage test depends on CLI usage text/, "the question still shows the accepted one");
     assert.doesNotMatch(asked.question.question, /- Usage test depends/, "it is not listed as not fixed");
   });
-
-  test("exhausted retries are pb unable to go on, not a decision to queue", () => {
-    const repo = makeRepo({ ledger: { retries: { [SAFETY_NET]: { used: 3, max: 3 } } } });
-    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK] });
-
-    const asked = gateEval(repo);
-    assert.equal(asked.result, "needs-human");
-    assert.match(asked.reason, /retries are exhausted/);
-    assert.equal(repo.unit().questions, undefined, "nothing queued");
-  });
 });
 
 describe("the unit record keeps what was set aside in its schema", () => {
