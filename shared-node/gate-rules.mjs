@@ -18,6 +18,7 @@ import { pbBuild } from "./pb-build.mjs";
 import { noteBuildDrift } from "./session-build.mjs";
 import { commonDirectory, findRepo } from "./git-files.mjs";
 import { checkboxes } from "./plan-boxes.mjs";
+import { runsUnreadCode, writtenPaths } from "./shell-writes.mjs";
 import { configFileOf, planFileOf } from "./plan-store.mjs";
 import { bindSession, sessionsDirectory } from "./run-root.mjs";
 import { PLUGIN_ROOT, PREFIX, bundleHash, bundlePath, calledStage, matchesBundle, suppliedScripts, workflowName } from "./stage-calls.mjs";
@@ -89,47 +90,50 @@ const isWithin = (path, dir) => path === dir || path.startsWith(`${dir}${sep}`);
 // not exist yet keeps the letter case it was asked for, which a case-insensitive filesystem ignores.
 const isClaudeSettings = (path) => basename(dirname(path)).toLowerCase() === ".claude" && SETTINGS_FILES.includes(basename(path).toLowerCase());
 
-// The repo's git directories (a linked worktree's own and the common one), where HEAD, refs, config and hooks live. Any
-// path with a .git segment counts too, which covers a nested repo and the `.git` file of a linked worktree.
-function gitDirectories(root, canonicalPath) {
-  const repo = findRepo(root);
-  const dirs = repo?.gitDir == null ? [] : [repo.gitDir, commonDirectory(repo.gitDir)];
-  return dirs.map((dir) => canonicalPath(dir));
+// What a call writes, for the one protected-path rule: the Write tools' resolved targets, the paths a Bash command's text
+// writes (shared-node/shell-writes.mjs), or "unknown" when the command runs code whose writes pb cannot read.
+function writesOf(payload, targets, canonicalPath) {
+  const command = payload.tool_input?.command;
+  if (payload.tool_name !== "Bash" || typeof command !== "string") return targets;
+  return runsUnreadCode(command) ? "unknown" : writtenPaths(command, payload.cwd).map(({ path, link }) => (link ? join(canonicalPath(dirname(path)), basename(path)) : canonicalPath(path)));
 }
 
-const hasGitSegment = (path) => path.split(sep).includes(".git");
+const asText = (name) => new RegExp(`(?<![\\w.-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
 
-// Where the run stands, in the pane's words: a stage running, the run open between stages, or only the unit open.
-function runMoment(runDir) {
-  try {
-    const ledger = JSON.parse(readFileSync(join(runDir, "task", "ledger.json"), "utf8"));
-    return ledger.stage?.status === "active" ? "a stage of the run is going" : "the run is open between stages";
-  } catch {
-    return "the unit is open between runs";
-  }
-}
-
-const isInputFile = (root, target) => {
-  const inputDir = join(root, INPUT_DIR);
-  return target !== inputDir && isWithin(target, inputDir);
-};
-
-function assertNotProtected(root, targets, canonicalPath) {
+// pb's records and git's: where each is, how a command's text names it, and the reason with the route to use, or null.
+function protectedPlaces(root, canonicalPath, payload) {
   const stateDir = join(root, ".pairingbuddy");
-  const runDir = join(stateDir, "run");
-  const gitDirs = gitDirectories(root, canonicalPath);
-  for (const target of targets) {
-    if (hasGitSegment(target) || gitDirs.some((dir) => isWithin(target, dir))) {
-      throw new Denied(`${target} is inside a git directory, which is denied during a run: HEAD, refs, config and hooks decide what a push or a branch switch does.`);
-    }
-    // A file inside the input folder holds a value a verb's file form reads (shared-node/file-forms.mjs): pb reads it only
-    // when a call names it, so the Write tools may reach it. The paths are resolved, so a link out of the folder stays denied.
-    if (isWithin(target, runDir) && !isInputFile(root, target)) throw new Denied(`${target} is inside .pairingbuddy/run, which is denied during a run.`);
-    if (isWithin(target, join(root, SHIM_DIR))) throw new Denied(`${target} holds the pb a human's typed line runs, so it cannot change during a run.`);
-    const config = PROTECTED_CONFIGS.find((name) => target === join(stateDir, name) || target === canonicalPath(configFileOf(root, name)));
-    if (config !== undefined) throw new Denied(`${config} is pinned while ${runMoment(runDir)}, so it cannot be edited: ${target}. Propose the change instead, and do not ask the human to edit the file: pb config propose ${config} <key> <value> --reason <why>, or for a structured value (a JSON list or object) write it with the Write tool under ${INPUT_DIR}/ and pass --value-file <path> in place of <value>. pb checks it and prints the one line the human types to apply it.`);
-    if (isClaudeSettings(target)) throw new Denied(`.claude/settings files can set the gate policy, so they cannot change during a run: ${target}.`);
-    if (isWithin(target, canonicalPath(sessionsDirectory()))) throw new Denied(`${target} binds a session to its run, which is denied during a run.`);
+  const [runDir, inputDir] = [join(stateDir, "run"), join(root, INPUT_DIR)];
+  // A worktree's own git directory and the common one, and any .git segment: a nested repo, a linked worktree's `.git` file.
+  const repo = findRepo(root);
+  const gitDirs = (repo?.gitDir == null ? [] : [repo.gitDir, commonDirectory(repo.gitDir)]).map((dir) => canonicalPath(dir));
+  const ledger = readableLedger(join(runDir, "task", "ledger.json"));
+  const plan = ledger === null || ledger.plan.path === "" ? null : canonicalPath(planFileOf(root, ledger.plan.path));
+  const moment = ledger === null ? "the unit is open between runs" : ledger.stage?.status === "active" ? "a stage of the run is going" : "the run is open between stages";
+  return [
+    { holds: (target) => target.split(sep).includes(".git") || gitDirs.some((dir) => isWithin(target, dir)), reason: (target) => `${target} is inside a git directory, which is denied during a run: HEAD, refs, config and hooks decide what a push or a branch switch does.` },
+    // A file in the input folder holds a value a verb's file form reads (shared-node/file-forms.mjs), read only when named.
+    { name: /\.pairingbuddy\/run(?!\/input\/)/, holds: (target) => isWithin(target, runDir) && (target === inputDir || !isWithin(target, inputDir)), reason: (target) => `${target} is inside .pairingbuddy/run, which only pb writes during a run: make the change with its pb verb (pb status --action names the next step), or write a verb's value file under ${INPUT_DIR}/.` },
+    { name: /\.pairingbuddy\/bin/, holds: (target) => isWithin(target, join(root, SHIM_DIR)), reason: (target) => `${target} holds the pb a human's typed line runs, so it cannot change during a run.` },
+    ...PROTECTED_CONFIGS.map((config) => ({
+      name: asText(config),
+      holds: (target) => target === join(stateDir, config) || target === canonicalPath(configFileOf(root, config)),
+      reason: (target) => `${config} is pinned while ${moment}, so it cannot be edited: ${target}. Propose the change instead, and do not ask the human to edit the file: pb config propose ${config} <key> <value> --reason <why>, or for a structured value (a JSON list or object) write it with the Write tool under ${INPUT_DIR}/ and pass --value-file <path> in place of <value>. pb checks it and prints the one line the human types to apply it.`,
+    })),
+    { name: /\.claude\/settings/, holds: isClaudeSettings, reason: (target) => `.claude/settings files can set the gate policy, so they cannot change during a run: ${target}.` },
+    { holds: (target) => isWithin(target, canonicalPath(sessionsDirectory())), reason: (target) => `${target} binds a session to its run, which is denied during a run.` },
+    ...(plan === null ? [] : [{ name: asText(basename(plan)), holds: (target) => target === plan, reason: () => planChangeDenial(plan, ledger.plan.path, payload) }]),
+  ];
+}
+
+// The one protected-path rule: a clear write there is denied, and a command pb cannot read only when its text names one.
+function assertNotProtected(root, { payload, targets, canonicalPath }) {
+  const writes = writesOf(payload, targets, canonicalPath);
+  const text = writes === "unknown" ? payload.tool_input.command.replace(SHELL_QUOTING, "") : "";
+  for (const place of protectedPlaces(root, canonicalPath, payload)) {
+    const named = writes === "unknown" ? place.name?.exec(text)?.[0] : writes.find(place.holds);
+    const reason = named === undefined ? null : place.reason(named);
+    if (reason !== null) throw new Denied(writes === "unknown" ? `pb cannot tell what this command writes, and it names ${named}: ${reason}` : reason);
   }
 }
 
@@ -167,36 +171,25 @@ function changesCheckbox(oldText, newText) {
   return removed.some(({ ticked }, i) => added[i]?.ticked !== ticked) || added.slice(removed.length).some((box) => box.ticked);
 }
 
-function readPlanOrEmpty(path) {
-  if (!existsSync(path)) return "";
-  return readFileSync(path, "utf8");
+// The plan after a Write or Edit, or null when the call cannot show it: a Bash command, a missing field, an absent old_string.
+function planAfter({ tool_name: tool, tool_input: input }, oldText) {
+  if (tool === "Write") return typeof input.content === "string" ? input.content : null;
+  const { old_string: from, new_string: to, replace_all: all } = input;
+  if (tool !== "Edit" || typeof from !== "string" || typeof to !== "string" || !oldText.includes(from)) return null;
+  return all ? oldText.split(from).join(to) : oldText.replace(from, () => to);
 }
 
-function editedPlan({ file_path: path, old_string: oldString, new_string: newString, replace_all: replaceAll }, oldText) {
-  if (typeof oldString !== "string" || typeof newString !== "string") throw new Denied(`Edit of the plan ${path} has no old_string and new_string to compare.`);
-  if (!oldText.includes(oldString)) throw new Denied(`Edit of the plan ${path}: old_string is not in the file, so its checkbox changes cannot be compared.`);
-  return replaceAll ? oldText.split(oldString).join(newString) : oldText.replace(oldString, () => newString);
-}
-
-function writtenPlan({ file_path: path, content }) {
-  if (typeof content !== "string") throw new Denied(`Write of the plan ${path} has no content to compare.`);
-  return content;
-}
-
-function checkPlanChange({ root, ledger, targets, canonicalPath, payload }, planAfter) {
-  if (ledger.plan.path === "") return;
-  const plan = canonicalPath(planFileOf(root, ledger.plan.path));
-  if (!targets.includes(plan)) return;
-  const oldText = readPlanOrEmpty(plan);
-  if (changesCheckbox(oldText, planAfter(payload.tool_input, oldText))) {
-    throw new Denied(`Plan checkbox changes are denied during a run: ${ledger.plan.path}. Only pb task end sets a checkbox.`);
-  }
+function planChangeDenial(plan, shown, payload) {
+  const oldText = existsSync(plan) ? readFileSync(plan, "utf8") : "";
+  const newText = planAfter(payload, oldText);
+  if (newText === null) return `pb cannot see what this call does to the checkboxes of the plan ${shown}, so it is denied during a run: change its text with the Edit tool. Only pb task end sets a checkbox.`;
+  return changesCheckbox(oldText, newText) ? `Plan checkbox changes are denied during a run: ${shown}. Only pb task end sets a checkbox.` : null;
 }
 
 // ---------- gate policy ----------
 
 // The env var is read here and never by the CLI, because a Bash call's environment does not reach a hook. Claude's
-// settings files do set it, so the Write tools cannot touch them during a run. Section 8 accepts a Bash edit of one.
+// settings files do set it, so no call may change them during a run (assertNotProtected).
 function observedPolicy({ permission_mode: mode }) {
   return process.env[POLICY_ENV] === "auto" ? { mode: "auto", source: POLICY_ENV } : { mode, source: "permission_mode" };
 }
@@ -615,16 +608,11 @@ export function noRunAllowReason(payload) {
 
 // ---------- entry ----------
 
-const LEDGER_CHECKS = {
-  Workflow: checkWorkflow,
-  Agent: checkAgent,
-  Write: (context) => checkPlanChange(context, writtenPlan),
-  Edit: (context) => checkPlanChange(context, editedPlan),
-};
+const LEDGER_CHECKS = { Workflow: checkWorkflow, Agent: checkAgent };
 
 const NO_LEDGER_CHECKS = { Bash: checkBash, AskUserQuestion: checkQuestion };
 
-function checkLedgerRun(root, { payload, targets, canonicalPath }) {
+function checkLedgerRun(root, { payload }) {
   const ledgerPath = join(root, ".pairingbuddy", "run", "task", "ledger.json");
   // Before the ledger: a unit run has none, and a ledger problem must not take these from the recovery route.
   if (Object.hasOwn(NO_LEDGER_CHECKS, payload.tool_name)) {
@@ -639,14 +627,14 @@ function checkLedgerRun(root, { payload, targets, canonicalPath }) {
   const contract = loadStages(PLUGIN_ROOT);
   const graph = { ...graphFor(contract, ledger.taskType), gates: gatesFor(contract, ledger.taskType), root };
   if (Object.hasOwn(LEDGER_CHECKS, payload.tool_name)) {
-    LEDGER_CHECKS[payload.tool_name]({ root, ledgerPath, ledger, graph, payload, targets, canonicalPath });
+    LEDGER_CHECKS[payload.tool_name]({ root, ledgerPath, ledger, graph, payload });
   }
   // A Workflow records with its stage start, and any other workflow leaves the run untouched.
   if (payload.tool_name !== "Workflow") recordSession(ledgerPath, ledger, payload);
 }
 
 function checkRun(root, context) {
-  assertNotProtected(root, context.targets, context.canonicalPath);
+  assertNotProtected(root, context);
   assertReadConfined(root, context, context.canonicalPath);
   try {
     checkLedgerRun(root, context);
