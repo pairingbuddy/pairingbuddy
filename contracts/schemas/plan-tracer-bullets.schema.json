@@ -35,7 +35,7 @@
           },
           "verification": {
             "type": "string",
-            "description": "How the human checks the slice works end-to-end, by running its entry point on the real path"
+            "description": "The automated check that the slice works end-to-end (a test, browser check or scripted run of its entry point on the real path)"
           },
           "depends_on": {
             "type": "array",
