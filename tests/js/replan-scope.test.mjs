@@ -94,4 +94,8 @@ test("replan-skill-opens-plan-run-before-plan-agents", async () => {
     /re-plan[^\n]*before any plan agent runs/.test(planRun),
     "the Plan Run section says a re-plan opens the run before any plan agent runs",
   );
+  assert.ok(
+    /Every start of the plan stage[^\n]*new plan[^\n]*re-plan[^\n]*`planId`/.test(planRun),
+    "the Plan Run section says every start of the plan stage, new plan or re-plan, passes planId",
+  );
 });

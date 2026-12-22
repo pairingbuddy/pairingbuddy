@@ -1,10 +1,6 @@
 // Scenario: the real plan flow (re-plan, G:plan-done, S7) is wired through the production helpers, not only the pure rules.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { keyInPrompt, runScript } from "./harness.mjs";
@@ -15,20 +11,20 @@ const OLD_PLAN = "## Tasks\n\n- [x] **Task 1: Done work**\n  - Files: a.mjs\n\n-
 const NEW_PLAN = "## Tasks\n\n- [ ] **Task 1: Done work, reworded**\n  - Files: z.mjs\n\n- [ ] **Task 2: Open work, replanned**\n  - Files: c.mjs\n";
 
 // Runs the built plan stage with stand-in agents: the node agents answer quietly, the plan-file read returns `replanned`.
-async function runPlan(args, replanned = NEW_PLAN, path = stagePath) {
+async function runPlan(args, replanned = NEW_PLAN) {
   const agent = async (prompt, opts) => (opts.agentType === undefined && opts.schema
     ? { plan_text: replanned }
     : { pb_key: keyInPrompt(prompt), cli_exit_code: 0, cli_output: "" });
   // As live: the session relays the plan's choices, maybe with a stale attempt and root; pb hands only its own args.
   const relayed = { attempt: 7, planId: "p1", pluginRoot: "/elsewhere", ...args };
   const pbArgs = { attempt: 1, pluginRoot: "/pl", task: { description: "plan it" } };
-  const run = await runScript(path, { args: relayed, pbArgs, agent });
+  const run = await runScript(stagePath, { args: relayed, pbArgs, agent });
   const nodeCalls = run.calls.filter(({ opts }) => opts.agentType !== undefined && opts.agentType !== "pairingbuddy:runner");
   const finishes = run.calls.filter(({ prompt }) => /stage finish/.test(prompt));
   return { ...run, nodeCalls, finishes };
 }
 
-test("a plan stage started with no planId stops before any plan agent runs", async () => {
+test("edge-1-no-plan-id-stop-names-plan-id-before-any-agent", async () => {
   for (const args of [{ planId: undefined }, { planId: "", replan: true, planText: OLD_PLAN }]) {
     const run = await runPlan(args);
 
@@ -37,7 +33,7 @@ test("a plan stage started with no planId stops before any plan agent runs", asy
     assert.equal(run.finishes.length, 0, "the stage does not finish");
     assert.ok(run.calls.some(({ prompt }) => /stage stop step-failed/.test(prompt)), "pb holds the stop");
     assert.equal(run.result.stopReason, "step-failed");
-    assert.match(run.result.reason, /planId/, "the return says what to pass");
+    assert.match(run.result.reason, /planId: <the plan id>/, "the return says what to pass");
   }
 });
 
@@ -48,32 +44,6 @@ test("a re-plan started with no planText stops before any plan agent runs", asyn
   assert.equal(run.result.stopReason, "step-failed");
   assert.equal(run.result.plan, undefined, "no plan text is returned to be written");
   assert.match(run.result.reason, /planText: <the old plan text>/, "the return says what to pass");
-});
-
-// Builds the plan stage alone from workflows-src into a throwaway folder, so the run below checks the source as it
-// stands. The throwaway root has no contracts/stages.json, so the build writes nothing into the repo.
-function buildPlanStage(dir) {
-  const repo = fileURLToPath(new URL("../..", import.meta.url));
-  mkdirSync(join(dir, "contracts"));
-  mkdirSync(join(dir, "src", "stages"), { recursive: true });
-  symlinkSync(join(repo, "shared-node"), join(dir, "shared-node"));
-  symlinkSync(join(repo, "contracts", "schemas"), join(dir, "contracts", "schemas"));
-  symlinkSync(join(repo, "workflows-src", "shared"), join(dir, "src", "shared"));
-  symlinkSync(join(repo, "workflows-src", "stages", "plan.mjs"), join(dir, "src", "stages", "plan.mjs"));
-  execFileSync(process.execPath, [join(repo, "scripts", "build-workflows.mjs"), "--root", dir, "--src", join(dir, "src"), "--out", join(dir, "workflows")]);
-  return join(dir, "workflows", "plan.js");
-}
-
-test("edge-1-no-plan-id-stop-names-plan-id-before-any-agent", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "plan-no-id-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const built = buildPlanStage(dir);
-
-  const run = await runPlan({ planId: undefined }, NEW_PLAN, built);
-
-  assert.equal(run.nodeCalls.length, 0, "no plan agent runs");
-  assert.equal(run.result.stopReason, "step-failed");
-  assert.match(run.result.reason, /planId: <the plan id>/, "the return says what to pass");
 });
 
 test("edge-1-replan-path-calls-merge-helpers", async () => {
