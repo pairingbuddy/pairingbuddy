@@ -107,3 +107,7 @@ test("s7-runner-builds-the-asserted-ledger-from-run-snapshots", async () => {
   assert.doesNotThrow(() => s7.assertOrder(ledger), "the built ledger is what assertOrder accepts");
   assert.doesNotThrow(() => s7.assertCheckedBytes(s7.SAMPLE_PLAN, s7.SAMPLE_PLAN), "the sample plan has a checked task for the byte check to hold");
 });
+
+test("s7-builds-its-repo-as-new-feature", async () => {
+  assert.fail("not implemented: tests/smoke/s7.mjs exports makeS7Repo(record), which builds the sample repo with the new_feature type, with cart.py and docs/plans/discounts.md equal to SAMPLE_PLAN");
+});
