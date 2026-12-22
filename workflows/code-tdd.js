@@ -1622,7 +1622,6 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 //     fix.beforeKey (required in artifact mode): the name under which the fix agent is given the latest kept artifact's path among its inputs; without it the key becomes the string 'undefined'
 //     fix.lint (optional, true for a lint loop): each kept-or-not decision starts with a lone 'pr lint' run after the fix
 //     fix.taskType (optional): the run's task type, which the keep check reads (only a bug fix's scenarios name a family)
-//     fix.failing (optional): the failing test ids the task was handed, which the keep check reads (the scenarios cover each)
 //   fix.requiredPaths (optional): input names fix.paths must hold; a fix without one is refused before any agent is spawned
 
 // The lens whose findings are lint failures. pr-draft names its lint findings `${LINT_LENS}-<n>` and lensOfFinding strips the number, so the stage and this loop meet on this name.
@@ -1692,7 +1691,7 @@ async function fixGroup(config, attempt, spent) {
   const normalized = normalizeApproach(approach);
   if (normalized !== '' && rejectedApproaches.some((rejected) => normalizeApproach(rejected) === normalized)) return { blocker, outcome: 'repeated', key, approach };
   // A fix whose return the stage's finish would refuse is never kept, whatever a checker would say of it.
-  const unkeepable = artifactMode ? fixKeepProblem(config.stage, fixed, fix.taskType, fix.failing ?? []) : null;
+  const unkeepable = artifactMode ? fixKeepProblem(config.stage, fixed, fix.taskType) : null;
   if (unkeepable !== null) return { blocker, outcome: 'finish-refused', key, approach, why: unkeepable };
   let handedToBuild = 0;
   if (!artifactMode) {
@@ -2060,7 +2059,7 @@ const SETTLED_ANSWERS_RULE = 'The human\'s answers are settled: a task line endi
 const pbAgent = (prompt, options) => agent(`${toolRuleFor(options?.agentType)}\n${PATH_RULE}\n\n${prompt}`, options);
 
 // The corpus is what pb snapshot found: the last document of the call that names paths, since the step may run another
-// pb command first. A snapshot that failed, or a call with no such document, is no corpus: null. Returns { paths, taskType, rolledBack, cutPresent, pieces, olderTests }: the paths to attack, the task type pb snapshot printed beside them
+// pb command first. A snapshot that failed, or a call with no such document, is no corpus: null. Returns { paths, taskType, rolledBack, cutPresent, pieces }: the paths to attack, the task type pb snapshot printed beside them
 // (for choosing the lens row), and rolledBack, the stage's rollbacks already made as printed (0 unless a non-negative integer).
 function snapshotResult(relay) {
   const isCorpus = (doc) => doc?.ok === true && Array.isArray(doc.paths) && doc.paths.every((p) => typeof p === 'string');
@@ -2077,9 +2076,7 @@ function snapshotResult(relay) {
   const suiteRun = typeof printed.suiteRun === 'boolean' ? printed.suiteRun : null;
   // The subject's pieces, each a reviewer reads whole; none when pb did not list them.
   const pieces = Array.isArray(printed.pieces) && printed.pieces.every((p) => typeof p === 'string') ? printed.pieces : [];
-  // Why the scenarios' existing_test names no older test (a table row's label, say), or null: the scenarios stage asks again.
-  const olderTests = typeof printed.olderTests === 'string' && printed.olderTests !== '' ? printed.olderTests : null;
-  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun, pieces, olderTests };
+  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun, pieces };
 }
 
 // Runs a stage's snapshot step and reads its corpus, or stops the stage: pb's refusal records a step-failed stop, and a
@@ -3272,10 +3269,11 @@ function scenarioCaseCount(scenarios) {
 
 // Why the tests stage cannot write tests from this scenarios return, in plain words, or null when it can. A bug fix is
 // fixed twice: for the reported case and for its family, so its return must also name the family (familyProblem).
-// failing: the ids of the failing tests a send-back handed the task (failingIdsInTask), each of which a case must name.
-function scenariosProblem(result, taskType, failing = []) {
+// Which older or handed failing tests the cases name, and a final check listed as a case, are pb's bookkeeping, never a
+// refusal: pb cuts final checks itself (cutFinalCheckTests), and the full suite judges the rest.
+function scenariosProblem(result, taskType) {
   if (scenarioCaseCount(result?.scenarios) === 0) return 'the scenarios step returned no test cases, so the tests step would have nothing to write tests from';
-  return finalCheckCasesProblem(result) ?? failingCoverageProblem(result, failing) ?? (taskType === 'bug_fix' ? familyProblem(result) : null);
+  return taskType === 'bug_fix' ? familyProblem(result) : null;
 }
 
 // ---------- the failing tests a send-back hands on ----------
@@ -3367,17 +3365,6 @@ function namesHanded(id, test) {
   return typeof test?.test_function === 'string' && (at === -1 ? id === test.test_function : id.slice(0, at) === test.test_file && id.slice(at + 2) === test.test_function);
 }
 
-// Why the scenarios leave a handed failing test uncovered, or null: each must be a test case's existing_test, so its RED is
-// that test failing and its GREEN makes it pass. A new test, or a case that only names it in words, may already pass at
-// RED and proves nothing about the failure.
-function failingCoverageProblem(result, failing) {
-  if (!Array.isArray(failing) || failing.length === 0) return null;
-  const named = (Array.isArray(result?.scenarios) ? result.scenarios : []).flatMap((scenario) => (Array.isArray(scenario?.test_cases) ? scenario.test_cases.map((testCase) => testCase?.existing_test) : []));
-  const missing = failing.filter((id) => !named.some((test) => namesHanded(id, test)));
-  if (missing.length === 0) return null;
-  return `the full suite fails on tests the scenarios do not cover: ${missing.join('; ')}. Give each a test case whose existing_test names it (test_file is the part before the first ::, test_function the rest; a bare name is the test_function, in the file that declares it), so its RED is that test failing and its GREEN makes it pass. A new test, or a case that already passes at RED, is no cover for a failing test`;
-}
-
 // The failing test ids that are none of the task's own tests (rows: the build's test list, a row's whole file too): a
 // break the task made outside itself, which the full suite after its first GREEN hands to the next GREEN.
 const outsideFailures = (ids, rows) => ids.filter((id) => !rows.some((row) => id === row.test_file || namesHanded(id, row)));
@@ -3389,16 +3376,6 @@ const isHandedRow = (row, failing) => row?.existing === true && Array.isArray(fa
 function handedFirst(rows, failing) {
   const list = Array.isArray(rows) ? rows : [];
   return [...list.filter((row) => isHandedRow(row, failing)), ...list.filter((row) => !isHandedRow(row, failing))].map((row) => row.test_id);
-}
-
-// Why the build must not write tests from the scenarios that stand now, or null: the scenarios stage recorded at its finish
-// which return it handed on and that return's hash, and G:scenarios passed on that. Another return standing now, or the
-// same one changed, is not what the gate passed. A ledger from before the record (record undefined) says nothing.
-function handedOnProblem(record, key, sha256) {
-  if (record === null || record === undefined) return null;
-  if (record.key !== key) return `the scenarios the build would write tests from (${key}) are not the ones G:scenarios passed (${record.key}), so pb writes no test from them`;
-  if (record.sha256 !== sha256) return `the scenarios at ${key} changed after G:scenarios passed them, so pb writes no test from them`;
-  return null;
 }
 
 // ---------- final checks are pb's, never test cases ----------
@@ -3423,20 +3400,6 @@ function finalCheckKind(testCase) {
   const texts = [testCase?.test_case_id, testCase?.description, testCase?.test_case_description, testCase?.test_id].map(finalCheckText).filter((text) => text !== '');
   for (const [kind, pattern] of FINAL_CHECK_PATTERNS) if (texts.some((text) => pattern.test(text))) return kind;
   return null;
-}
-
-// Why a scenarios return lists a final check as a test case, as feedback for the next try, or null when it lists none.
-function finalCheckCasesProblem(result) {
-  const cases = (Array.isArray(result?.scenarios) ? result.scenarios : []).flatMap((scenario) => (Array.isArray(scenario?.test_cases) ? scenario.test_cases : []));
-  const named = (kinds) => cases.filter((testCase) => kinds.includes(finalCheckKind(testCase))).map((testCase) => String(testCase?.test_case_id ?? testCase?.description));
-  const ours = named(['suite', 'lint']);
-  const smoke = named(['smoke']);
-  if (ours.length === 0 && smoke.length === 0) return null;
-  const parts = [
-    ...(ours.length === 0 ? [] : [`${ours.join(', ')} ${ours.length === 1 ? 'is a final check' : 'are final checks'} pb runs itself: the full suite and the lint and format checks run at every task's end, so drop ${ours.length === 1 ? 'it' : 'them'} from the scenarios and from final_checks`]),
-    ...(smoke.length === 0 ? [] : [`${smoke.join(', ')} ${smoke.length === 1 ? 'is a live run' : 'are live runs'}, which no test can pass: move ${smoke.length === 1 ? 'it' : 'them'} to final_checks`]),
-  ];
-  return `the scenarios list final checks as test cases. ${parts.join('; ')}. A test of the code those runs use is still a test case`;
 }
 
 const isBlank = (value) => typeof value !== 'string' || value.trim() === '';
@@ -3473,18 +3436,17 @@ function spikeDocumentProblem(result) {
 
 const FIX_KEEP_CHECKS = {
   intake: (result) => missingTextProblem(result, 'task_type', 'the run is typed from it'),
-  'code-scenarios': (result, taskType, failing) => scenariosProblem(result, taskType, failing),
+  'code-scenarios': (result, taskType) => scenariosProblem(result, taskType),
   'code-spike-document': (result) => spikeDocumentProblem(result),
   'pr-draft': (result) => missingTextProblem(result, 'title', 'the pull request is opened with it') ?? missingTextProblem(result, 'body', 'the pull request\'s description is its body'),
 };
 
 // Why the stage could not finish with this fix's return standing, as feedback for the next try, or null when it could (or
-// the stage has no keep check). taskType is the run's: only a bug fix must name its family. failing: the failing test ids
-// the task was handed, which the scenarios must still cover.
-function fixKeepProblem(stage, result, taskType, failing = []) {
+// the stage has no keep check). taskType is the run's: only a bug fix must name its family.
+function fixKeepProblem(stage, result, taskType) {
   if (!Object.hasOwn(FIX_KEEP_CHECKS, stage)) return null;
   if (result === null || typeof result !== 'object') return 'the fix returned nothing pb can read';
-  return FIX_KEEP_CHECKS[stage](result, taskType, failing);
+  return FIX_KEEP_CHECKS[stage](result, taskType);
 }
 
 // The one rule for where the build routes a test next, read by the build's workflow (workflows-src/stages/code-tdd.mjs,

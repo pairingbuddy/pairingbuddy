@@ -8,10 +8,9 @@ import { appendFileSync, chmodSync, existsSync, linkSync, mkdirSync, readFileSyn
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isDeepStrictEqual } from "node:util";
 
 import { caseMismatchText, caseOnlySpelling, declaresTest, isDefinedIn, testBlockOf } from "../shared-node/test-names.mjs";
-import { existingTestsOfCases, handedFailing, namesOfCases, placeholdersBase, resolveTestName } from "../shared-node/existing-tests.mjs";
+import { handedFailing, placeholdersBase, resolveTestName } from "../shared-node/existing-tests.mjs";
 import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, statusEntries, stepCommitType, stepRoles, stepRunsFor, stepTests, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
@@ -84,7 +83,7 @@ import { needsTestSelection, returnFileKey } from "../shared-node/stage-graph.mj
 import { LENS_MAP, lensRoundAt, buildReport, deferredOfBuild, rolledBackCount, closeStage, finishProblems, handoffProblem, unkeepableFixProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, suiteRedProblem, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
 import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-node/cycle-rules.mjs";
 import { droppedCaseRowIds, familyRows, fixesToSetAside, isStandingScenarios, standingKeysAmong } from "../shared-node/standing-scenarios.mjs";
-import { failingBlock, failingIdsInTask, failingTestIds, handedOnProblem, outsideFailures, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
+import { failingBlock, failingIdsInTask, failingTestIds, outsideFailures, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
 import { ConfigHashChanged, TestRunRefused, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
@@ -2331,23 +2330,6 @@ async function suiteCheckpoint(context) {
 
 const selectorOf = (row) => Object.fromEntries(SELECTOR_FIELDS.map((field) => [field, row[field]]));
 
-// A row a step finished on is how a re-run knows what is done, so it cannot move, or a finished test would start again.
-// A row with only failed runs may: a wrong name is the likeliest reason it failed.
-// Only the human may take a test with evidence off the list: the refusal names their pb human cut-test line, with every
-// dropped id, so the session can show it.
-function assertRowsKept(rows, { tests: { perTest = {} } }, root) {
-  const finished = Object.entries(perTest).filter(([, { red, green }]) => red?.done || green?.done);
-  const dropped = finished.map(([id]) => id).filter((id) => !rows.some(({ test_id: rowId }) => rowId === id));
-  if (dropped.length > 0) {
-    const line = humanCommand(root, `cut-test ${dropped.join(" ")} --reason '<why>'`);
-    throw new Refusal(`${dropped.length === 1 ? `test ${dropped[0]} has` : `tests ${dropped.join(", ")} have`} evidence, and the tests artifact dropped ${dropped.length === 1 ? "it" : "them"}. Only the human can cut a test with evidence: they type ${line}`);
-  }
-  for (const [id, { selector }] of finished) {
-    const row = rows.find(({ test_id: rowId }) => rowId === id);
-    if (!isDeepStrictEqual(selectorOf(row), selector)) throw new Refusal(`test ${id} has evidence for ${JSON.stringify(selector)}, and the tests artifact changed it`);
-  }
-}
-
 // Costs nothing yet, and a test written for a runner that cannot select it could never pass RED. Only a human can fix
 // that file, so it stops here and not at the first RED.
 function assertSelectable(config, rows) {
@@ -2367,7 +2349,6 @@ function allTestDirectories(config, rows = []) {
 function checkedRows({ step, key, root, path, ledger }) {
   const config = readTestConfig(root, ledger.configHash);
   const rows = testRows(config, artifactsDirOf(root), ledger.stage, ledger.tests?.renamed);
-  assertRowsKept(rows, ledger, root);
   orStop(path, { step, key }, NO_SELECTOR_TEMPLATE, () => assertSelectable(config, rows));
   return { rows, testDirectories: allTestDirectories(config, rows) };
 }
@@ -2403,29 +2384,11 @@ function scenarioCases(root, ledger, dir = artifactsDirOf(root), key = standingS
   }
 }
 
-// The older tests the scenarios' test cases change: named by the case (existing_test), or read from its id or words
-// ("the older test X") against the test files as they were at base. A scenarios return written before existing_test
-// existed maps the same way, so a run already past its scenarios needs no new ones.
-function existingTestsOfTask(root, ledger, config, base, dir = artifactsDirOf(root)) {
-  const cases = scenarioCases(root, ledger, dir);
-  if (cases.length === 0 || base === null) return [];
-  const names = namesOfCases(cases);
-  const folders = [...new Set(Object.keys(config.runners).map((id) => testDirectoryOf(config, { runner_id: id })))];
-  const grep = tryGit(root, ["grep", "-l", "-F", ...names.flatMap((name) => ["-e", name]), base, "--", ...folders]);
-  const isTestFile = isTestFileOf(config);
-  const testFiles = (grep ?? "").split("\n").filter(Boolean).map((line) => line.slice(base.length + 1)).filter(isTestFile);
-  return existingTestsOfCases(cases, { testFiles, readAtBase: (file) => fileAtCommit(root, base, file) });
-}
-
-// Why the standing scenarios name an older test that is none, or null: each existing_test must name a test its file
-// declared before the task, by the one resolver. A table row's label or a describe block is none, and the build would meet
-// it only mid-way (live, T12c2 Task 131, 2026-12-16: "a direct old-path Agent call" blocked the test list). pb snapshot
-// says it to the scenarios stage, which asks again, and its stage finish refuses it.
 const SCENARIOS_STAGE = "code-scenarios";
 const SAFETY_NET_STAGE = "code-safety-net";
 
 // The scenarios the scenarios stage hands on as it finishes: the return that stands after its fix loop, and its file's
-// hash. G:scenarios passes on these, and the build writes tests from no other (handedOnProblem). Null when none stands.
+// hash. G:scenarios passes on these, and the build writes tests from them (tddState). Null when none stands.
 function scenariosHandedOn(artifactsDir, ledger) {
   const key = standingScenariosKey(artifactsDir, ledger);
   if (key === null) return null;
@@ -2436,52 +2399,8 @@ function scenariosHandedOn(artifactsDir, ledger) {
   }
 }
 
-// What the stop says when the build would write tests from scenarios G:scenarios never passed.
-const handedOnWhy = (problem) => ({
-  why: `${plainName(TDD_STAGE)}: ${problem}`,
-  detail: "The scenarios stage recorded, as it finished, which scenarios it handed on and their hash, and G:scenarios passed on those. The build found others standing, so it stopped before writing a test from them.",
-  options: ["This is a pb bug: report it with /pb-report and wait. Do not try to fix pb from this session. pb stage fail clears the stop."],
-});
-
 // The record of what the scenarios stage handed on, from its entry, or undefined for a ledger from before the record.
 const handedOnRecord = (ledger) => ledger.stages.find(({ name }) => name === SCENARIOS_STAGE)?.handedOn;
-// The ledger as a stage's checks read it, with the failing tests worked out now (stage-run handedIds).
-const handedLedger = (root, ledger) => ({ ...ledger, failing: handedFailing(root, ledger) });
-
-// The older-tests problem of the scenarios that stand, or of the return under key.
-function olderTestsProblem(root, ledger, key = undefined) {
-  const base = placeholdersBase({ root, ledger });
-  const named = scenarioCases(root, ledger, artifactsDirOf(root), key).filter(({ existing_test: said }) => typeof said?.test_file === "string" && typeof said?.test_function === "string");
-  const none = named.map(({ test_case_id: id, existing_test: said }) => ({ id, ...resolveTestName(said, { textAtBase: fileAtCommit(root, base, said.test_file) }) })).filter(({ older }) => older === null);
-  if (none.length === 0) return null;
-  return `the scenarios name older tests that are no tests: ${none.map(({ id, why }) => `test case ${id}: ${why}`).join("; ")}. An existing_test names a test exactly as its file declared it before the task (a test made per row of a table by the name the test reads, never the row's label); for a behaviour that has no test yet, leave existing_test out, and the test is a new one`;
-}
-
-// Every row that says existing names a test its file declared before the task; every test case that changes an older
-// test has such a row, naming it. pb's own build, Rework 1 in T11w (2026-12-08): the placeholders step could list only
-// tests it created, so the two older tests the human's answer changed were no test of the task, and every RED that
-// changed them was refused for breaking tests that were not the task's.
-function assertExistingRows(context, config, base, rows) {
-  const { root, ledger } = context;
-  if (base === null) return;
-  const olderOf = new Map();
-  for (const row of rows.filter(isExistingRow)) {
-    const { older, why } = resolveTestName(row, { ...taskNamesOf(context, row), textAtBase: fileAtCommit(root, base, row.test_file) });
-    olderOf.set(row.test_id, older ?? row.test_function);
-    // A row whose cycle closed stands on its own RED and GREEN: what its file held before the task no longer decides it.
-    if (older === null && !isClosedCycle(perTestOf(ledger, row.test_id))) return advise(context, `test ${row.test_id} says existing, but ${why} at ${base.slice(0, 12)}, the commit before the placeholders, so it is no older test. Name the older test exactly as its file declared it (a test made per row of a table by the name the test reads, never the row's label), or make it a new test with a placeholder and no existing`);
-  }
-  const same = (file, name) => (selector) => selector?.test_file === file && lastNameOf(selector?.test_function) === lastNameOf(name);
-  // A row stands for an older test by its name before the task, which the one resolver reads (a rename the task made
-  // keeps the row on it).
-  const standsFor = (file, name) => (row) => isExistingRow(row) && (same(file, name)(row) || same(file, name)({ test_file: row.test_file, test_function: olderOf.get(row.test_id) }));
-  // An older test the human cut is off the task: it needs no row.
-  const cut = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).flatMap(({ id, selector }) => [selector, ...taskNamesOf(context, { test_id: id }).earlierNames.map((name) => ({ test_file: selector?.test_file, test_function: name }))]);
-  const missing = existingTestsOfTask(root, ledger, config, base, dirOf(context)).filter(({ test_file: file, test_function: name }) => !rows.some(standsFor(file, name)) && !cut.some(same(file, name)));
-  if (missing.length === 0) return;
-  const lines = missing.map(({ test_case_id: caseId, test_file: file, test_function: name, said }) => `test case ${caseId} changes the older test ${name} in ${file} (${said ? "its existing_test names it" : "the scenarios name it"}): add the row {"test_id": "<id>", "test_case_id": "${caseId}", "scenario_id": "<its scenario>", "runner_id": "<runner of ${file}>", "test_file": "${file}", "test_function": "${name}", "existing": true}`);
-  advise(context, `${missing.length === 1 ? "a test case changes an older test" : "test cases change older tests"} with no row for ${missing.length === 1 ? "it" : "them"}, so nothing was committed. ${lines.join("; ")}. Write no placeholder for such a test and no new test beside it: its RED changes the older test, and the task owns it from now on`);
-}
 
 // Where a check reads the task's artifacts: the run's own, or a parked unit's.
 const dirOf = (context) => context.artifactsDir ?? artifactsDirOf(context.root);
@@ -2496,7 +2415,6 @@ function taskNamesOf(context, row) {
   return { earlierNames: [...new Set(earlierNames)], caseTest };
 }
 
-const lastNameOf = (name) => String(name).split("::").at(-1);
 
 // The tests the human cut whose code is still in the working tree: a placeholder left behind fails the full suite later,
 // where the fix that meets it is refused for a failure it did not cause. pb finds each by name in its file, as it does a
@@ -2552,7 +2470,6 @@ function assertListStands(context) {
   const scope = checkedRows(context);
   const base = placeholdersBase(context);
   assertNamesAsDeclared(context, scope.rows);
-  assertExistingRows(context, readTestConfig(context.root, context.ledger.configHash), base, scope.rows);
   // Every edge gap handed at this attempt gets a test case of its own, whose RED writes a test or names existing ones.
   const noCase = gapsWithNoTestCase({ ...edgeGapFacts(context.root, context.ledger), rows: scope.rows, stage: context.ledger.stage });
   if (noCase.length > 0) advise(context, noTestCaseText(noCase));
@@ -3769,7 +3686,7 @@ async function stageFinish(args) {
   const artifactsDir = artifactsDirOf(root);
   if (isStageActive(active) && active.stop === null && active.stage.name === SCENARIOS_STAGE) setAsideUnfinishableFixes(root, path);
   // Only a stage that would finish settles what it leaves uncommitted: missing evidence or a red suite says more first.
-  if (isStageActive(active) && active.stop === null && finishProblems(contract, handedLedger(root, readLedger(path)), artifactsDir, headOf(root), () => readTestConfig(root, active.configHash), (ledger) => olderTestsProblem(root, ledger)).length === 0) await settleUncommitted(root, path);
+  if (isStageActive(active) && active.stop === null && finishProblems(contract, readLedger(path), artifactsDir, headOf(root)).length === 0) await settleUncommitted(root, path);
   const head = headOf(root);
   let missing = null;
   let suiteRed = null;
@@ -3778,7 +3695,7 @@ async function stageFinish(args) {
     assertStageActive(ledger, "finish");
     if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
     const { name, attempt } = ledger.stage;
-    const problems = finishProblems(contract, handedLedger(root, ledger), artifactsDir, head, () => readTestConfig(root, ledger.configHash), (current) => olderTestsProblem(root, current));
+    const problems = finishProblems(contract, ledger, artifactsDir, head);
     // A full suite that failed is no missing evidence: the stage before may have left it red, so the stage's workflow sends
     // the run back (pb stage back) or stops as tests-red. No stop is set here, or the send-back would be refused.
     if (problems.length > 0 && problems.every((problem) => problem.startsWith("tests:full failed"))) {
@@ -3808,13 +3725,13 @@ async function stageFinish(args) {
 }
 
 // A scenarios fix the stage could not finish with is never what the stage ends on: the fix loop keeps none its own check
-// refuses, and this catches what only pb can read (the older tests) or a loop that kept one anyway. Each fix of this attempt
+// refuses, and this catches a loop that kept one anyway. Each fix of this attempt
 // above the newest version that can finish is set aside as pb rollback --artifact would, with a note, and that version is
 // what the finish hands on. When no version can finish, nothing moves and the finish refuses as it would have.
 function setAsideUnfinishableFixes(root, path) {
   const ledger = readLedger(path);
   const dir = artifactsDirOf(root);
-  const problemOf = (key) => scenariosProblem(readReturn(dir, key), ledger.taskType, handedFailing(root, ledger)) ?? olderTestsProblem(root, ledger, key);
+  const problemOf = (key) => scenariosProblem(readReturn(dir, key), ledger.taskType);
   const versions = standingKeysAmong(existsSync(dir) ? readdirSync(dir) : [], isStandingScenarios(ledger));
   for (const key of fixesToSetAside(versions, ledger.stage.attempt, problemOf)) {
     const account = `pb set this fix aside as the stage finished, because the stage could not finish with it: ${problemOf(key)}. The version before it stands.`;
@@ -3949,7 +3866,7 @@ function stageBack(args) {
       return { ...closed, task, taskType: null, sentBack: [...(ledger.sentBack ?? []), { from, to: "intake", seq: ledger.seq + 1 }] };
     }
     const edgeFacts = edgeGapFacts(root, ledger);
-    const problem = upstream === undefined ? null : handoffProblem(upstream, artifactsDir, handedLedger(root, ledger), edgeFacts);
+    const problem = upstream === undefined ? null : handoffProblem(upstream, artifactsDir, ledger, edgeFacts);
     if (problem === null) throw new Refusal(`what ${ledger.stage.name} was handed is usable, so there is nothing to send back`);
     const from = ledger.stage.name;
     // Behaviour handed back to the build, with the suite green: gaps go to it while its send-backs make progress; once they
@@ -4156,20 +4073,15 @@ function tddState(args) {
   let ledger = readLedger(path);
   assertStageActive(ledger, "report on");
   const artifactsDir = artifactsDirOf(root);
-  const scenarios = standingScenariosKey(artifactsDir, ledger);
+  // The scenarios the build writes tests from are the ones the scenarios stage handed on, which G:scenarios passed: pb reads
+  // that record and recomputes nothing. A ledger from before the record reads the standing return.
+  const scenarios = handedOnRecord(ledger)?.key ?? standingScenariosKey(artifactsDir, ledger);
   if (scenarios === null) throw new Refusal("no scenarios return stands, so there is nothing to write tests from");
   const healed = ledger.stop === null ? healBuildRecords(root, path) : [];
   if (healed.length > 0) ledger = readLedger(path);
-  // The scenarios the build writes tests from are the ones the scenarios stage handed on, which G:scenarios passed: any
-  // other is pb reading the wrong return, and no test is built from it.
-  const handedOn = handedOnProblem(handedOnRecord(ledger), scenarios, sha256(readFileSync(join(artifactsDir, `${scenarios}.json`))));
-  if (handedOn !== null) {
-    if (ledger.stop === null) updateLedger(path, (current) => ({ ...current, stop: { reason: `step-failed: ${handedOn}`, seq: current.seq + 1, code: "step-failed", ...handedOnWhy(handedOn) } }));
-    throw new Refusal(handedOn);
-  }
   ledger = cutOffTaskTests(root, path, ledger);
   // Scenarios the tests step cannot start from send the run back to the scenarios stage (pb stage back), once.
-  const problem = handoffProblem("code-scenarios", artifactsDir, handedLedger(root, ledger));
+  const problem = handoffProblem("code-scenarios", artifactsDir, ledger);
   // A cut test whose code is still in its file needs the placeholders step to take it out, so no list is carried past it.
   const cutPresent = cutTestRows(root, ledger);
   const carry = cutPresent.length > 0 ? null : carriedList(root, ledger);
@@ -7368,7 +7280,6 @@ function snapshot(args) {
   const atStage = ledger === null ? {} : { suiteRun: suiteRunAtStage(ledger), suiteRed: suiteRedAtStage(ledger) };
   // What the stage decides on comes before the path list, the longest part, which a runner is likeliest to cut short.
   const scenarios = ledger !== null && ledger.stage.name === SCENARIOS_STAGE;
-  const older = scenarios ? olderTestsProblem(root, ledger) : null;
   // The failing tests the task hands on, worked out now; one pb's own check drops waits as a doubt at publish.
   const failing = scenarios ? handedFailing(root, ledger) : [];
   const dropped = scenarios ? failingIdsInTask(ledger.task).filter((id) => !failing.includes(id)) : [];
@@ -7376,7 +7287,7 @@ function snapshot(args) {
   // The safety net removes cut tests before its review, so pb takes its own cuts first: a build that read stale scenarios
   // left tests for cases they no longer hold.
   const current = ledger !== null && isStageActive(ledger) && ledger.stage.name === SAFETY_NET_STAGE ? cutOffTaskTests(root, ledgerPath, ledger) : ledger;
-  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name, { sinceKept: true, artifactsDir: artifactsDirOf(root) }), cutPresent: current === null ? [] : cutTestRows(root, current), ...suite, ...atStage, ...(older === null ? {} : { olderTests: older }), ...(failing.length === 0 ? {} : { failing }), pieces, paths };
+  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name, { sinceKept: true, artifactsDir: artifactsDirOf(root) }), cutPresent: current === null ? [] : cutTestRows(root, current), ...suite, ...atStage, ...(failing.length === 0 ? {} : { failing }), pieces, paths };
 }
 
 // The unit record told short (unitSummary, under a fixed size), which the pull request's lenses read in place of the whole
@@ -7663,7 +7574,7 @@ function artifactAccount(root, parts, key, ledger) {
 }
 
 function unkeptAccount(root, ledger, key) {
-  const problem = unkeepableFixProblem(artifactsDirOf(root), handedLedger(root, ledger), key);
+  const problem = unkeepableFixProblem(artifactsDirOf(root), ledger, key);
   return problem === null ? null : `pb did not keep this fix, because the stage could not finish with it: ${problem}. Keep what the finish needs while you fix the findings.`;
 }
 

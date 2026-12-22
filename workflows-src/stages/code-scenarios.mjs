@@ -78,7 +78,7 @@ async function enumerate({ from = 1, refusal: given = null, taskType } = {}) {
     const result = await pbAgent(promptFor(pbKey, refusal, taskType), { agentType: `pairingbuddy:${role}`, label, schema: RESULT_SCHEMA });
     last = { pbKey, label, result, tries: round };
     if (!Array.isArray(result?.scenarios)) return last;
-    refusal = scenariosProblem(result, taskType, failing);
+    refusal = scenariosProblem(result, taskType);
     if (refusal === null) return last;
   }
   return { ...last, refusal };
@@ -94,15 +94,13 @@ if (refusal !== null && refusal !== undefined) {
 
 const read = await snapshotOrStop(stage, ['snapshot'], { round: 1 });
 if (read.stopped) return read.stopped;
-const { run: snapshot, paths: corpus, taskType, rolledBack, olderTests } = read;
+const { run: snapshot, paths: corpus, taskType, rolledBack } = read;
 failing = read.failing ?? [];
 
 // A bug fix is fixed twice: its return names the family of the bug, or says why there is none. The ledger's task type decides,
-// for a run started with none in its args; asked again in the tries left. An existing_test that names no test its file
-// declared before the task (a table row's label) is asked again the same way, in pb snapshot's words: the build would
-// meet it only mid-way.
-const familyShort = () => (Array.isArray(result?.scenarios) ? scenariosProblem(result, taskType, failing) : null);
-const firstShort = familyShort() ?? olderTests;
+// for a run started with none in its args; asked again in the tries left.
+const familyShort = () => (Array.isArray(result?.scenarios) ? scenariosProblem(result, taskType) : null);
+const firstShort = familyShort();
 if (firstShort !== null && tries < STALL_AFTER) ({ pbKey, label, result, tries } = await enumerate({ from: tries + 1, refusal: firstShort, taskType }));
 // Still no family after every try: no lens reviews it. Stage finish refuses it and names why.
 const stillShort = familyShort();
@@ -128,7 +126,6 @@ const lensResult = await lensAttack({
     instruction: ['Revise the scenarios at the scenarios path to resolve the findings below. Change only what the findings name.', ...(taskType === 'bug_fix' ? [FAMILY_KEEP_RULE] : []), ...(failing.length === 0 ? [] : [`Keep a test case whose existing_test names each of these failing tests: ${failing.join('; ')}.`])].join(' '),
     paths,
     taskType,
-    failing,
     before: `.pairingbuddy/run/task/artifacts/${pbKey}.json`,
   },
 });

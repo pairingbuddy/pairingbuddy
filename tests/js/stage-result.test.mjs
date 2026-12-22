@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 
-import { handedOnProblem } from "../../shared-node/handoffs.mjs";
 import { newestDraftKey } from "../../shared-node/pr-lint-run.mjs";
 import { keptIntakeReturn, standingScenariosKey } from "../../shared-node/stage-run.mjs";
 import { currentVersionKey, droppedCaseRowIds, isStandingScenarios, newestKeyAmong } from "../../shared-node/standing-scenarios.mjs";
@@ -89,30 +88,6 @@ describe("every stage with an artifact fix loop hands the next stage its fixed r
       .sort();
 
     assert.deepEqual(artifactFixStages, FAMILY.map(({ stage }) => stage).sort());
-  });
-});
-
-describe("handedOnProblem", () => {
-  const record = { key: "code-scenarios.fix.g1.r2.a1", sha256: "abc" };
-
-  test("a ledger from before the record says nothing", () => {
-    assert.equal(handedOnProblem(undefined, "code-scenarios.fix.g1.r2.a1", "abc"), null);
-  });
-
-  test("the scenarios the stage handed on say nothing", () => {
-    assert.equal(handedOnProblem(record, "code-scenarios.fix.g1.r2.a1", "abc"), null);
-  });
-
-  test("another return than the one handed on is named, with both keys", () => {
-    const problem = handedOnProblem(record, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a1", "def");
-
-    assert.match(problem, /code-scenarios\.enumerate-scenarios-and-test-cases\.-\.r2\.a1/);
-    assert.match(problem, /code-scenarios\.fix\.g1\.r2\.a1/);
-    assert.match(problem, /G:scenarios passed/);
-  });
-
-  test("the same return changed since it was handed on is named", () => {
-    assert.match(handedOnProblem(record, "code-scenarios.fix.g1.r2.a1", "def"), /changed after G:scenarios passed/);
   });
 });
 

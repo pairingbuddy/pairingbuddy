@@ -101,16 +101,17 @@ test("real CLI: the agents read the test list as pb resolves it, every declared 
   assert.deepEqual(view.tests.map(({ test_id: id, test_function: name }) => [id, name]), [["flip", "subagent is denied"], ["old-path", "no run state denies a direct call"]]);
 });
 
-test("real CLI: an older test that is no test, still to build, is refused with why: the name is only a table row's label", () => {
+// An existing row that names no older test is pb's bookkeeping, never a refusal: RED's "ran no test" check catches a
+// wrong name when the test is built.
+test("real CLI: an older test that is no test, still to build, is taken: the name is only a table row's label", () => {
   const repo = liveState();
   updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, tests: { ...ledger.tests, perTest: { flip: ledger.tests.perTest.flip } } }));
   repo.artifact(listKey(2), { commit_subject: "list", files_changed: [], tests: [RAW_ROWS[0], rowOf("old-path", "a direct call", { existing: true })] });
   updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, tests: { ...ledger.tests, renamed: { flip: RENAMED.flip } } }));
 
-  const refused = pbCall(repo, "checkpoint", "--step", "placeholders", "--from", listKey(2));
+  const taken = pbCall(repo, "checkpoint", "--step", "placeholders", "--from", listKey(2));
 
-  assert.equal(refused.ok, false);
-  assert.match(refused.out, /test old-path says existing, but tests\/b\.mjs holds a direct call only as other text \(a table row's label/);
+  assert.equal(taken.ok, true, String(taken.out));
 });
 
 test("real CLI: a blocked test list pb still refuses keeps its stop", () => {
@@ -136,25 +137,15 @@ function scenariosStage(existingTest) {
   return repo;
 }
 
-test("real CLI: pb snapshot in the scenarios stage says which existing_test names no test, and stage finish refuses it", () => {
+test("real CLI: an existing_test that names no test is no stop where the scenarios are made", () => {
   const repo = scenariosStage("a direct call");
 
   const snap = pbCall(repo, "snapshot");
   const finish = pbCall(repo, "stage", "finish");
 
   assert.equal(snap.ok, true, String(snap.out));
-  assert.match(snap.out.olderTests, /test case old-path: tests\/b\.mjs holds a direct call only as other text \(a table row's label/);
-  assert.equal(finish.ok, false);
-  assert.match(String(finish.out), /older tests that are no tests/);
-});
-
-test("real CLI: an existing_test that names a test is no problem where the scenarios are made", () => {
-  const repo = scenariosStage("subagent is allowed");
-
-  const snap = pbCall(repo, "snapshot");
-
-  assert.equal(snap.ok, true, String(snap.out));
   assert.equal(snap.out.olderTests, undefined);
+  assert.doesNotMatch(String(finish.out), /older tests/);
 });
 
 // Live, T11w Mend 9 (2026-12-21): a run sent back before #269 carried its failing list in its task, frozen, with a

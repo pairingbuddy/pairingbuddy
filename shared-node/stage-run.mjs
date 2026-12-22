@@ -7,9 +7,8 @@ import { basename, dirname, join } from "node:path";
 import { suiteGreen, suiteRed } from "./baseline.mjs";
 import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE } from "./checkpoint.mjs";
 import { pendingEdgeGaps } from "./edge-behaviour.mjs";
-import { isClosedCycle } from "./cycle-route.mjs";
 import { parseFixNotes } from "./fix-notes.mjs";
-import { failingIdsInTask, fixKeepProblem, scenariosProblem } from "./handoffs.mjs";
+import { fixKeepProblem, scenariosProblem } from "./handoffs.mjs";
 import { cycleFixSides } from "./light-review.mjs";
 import { plainName } from "./plain-names.mjs";
 import { currentVersionKey, isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
@@ -20,7 +19,6 @@ import { evidenceFor, isVoidedAttempt, maxAgentsOf, returnFileKey } from "./stag
 import { reviewSkipOf, skippedStepOf, skippedSteps } from "./skipped-steps.mjs";
 import { statedOf } from "./stated-type.mjs";
 import { shrinkText } from "./suite-shrink.mjs";
-import { TestRunRefused, testRows } from "./test-run.mjs";
 
 const REPORT_LISTS = ["survivors", "refuted", "gaps", "uncovered", "unrefuted"];
 
@@ -98,7 +96,7 @@ export function refactorSteps(artifactsDir, ledger) {
 
 // ---------- evidence ----------
 
-function artifactProblem(role, { artifactsDir, ledger, olderTests }) {
+function artifactProblem(role, { artifactsDir, ledger }) {
   const { stage } = ledger;
   const returns = stageReturns(artifactsDir, stage.name).filter((key) => key.role === role);
   const current = returns.filter(({ attempt }) => attempt === stage.attempt);
@@ -108,19 +106,14 @@ function artifactProblem(role, { artifactsDir, ledger, olderTests }) {
   }
   const unreadable = current.find(({ pbKey }) => readReturn(artifactsDir, pbKey) === null);
   if (unreadable !== undefined) return `artifact:${role} return ${unreadable.pbKey} cannot be read`;
-  return Object.hasOwn(HANDOFFS, role) ? HANDOFFS[role]({ artifactsDir, ledger, olderTests }) : null;
+  return Object.hasOwn(HANDOFFS, role) ? HANDOFFS[role]({ artifactsDir, ledger }) : null;
 }
 
-// The failing tests the task hands on: as pb worked them out against the repo (ledger.failing, pb's handedLedger), else as
-// the task's text gives them.
-const handedIds = (ledger) => ledger.failing ?? failingIdsInTask(ledger.task);
-
-// The scenarios that stand, judged as the tests stage would take them, or null while none stands. olderTests, when the
-// caller can read the repo: why an existing_test names no test its file declared before the task (pb's stage finish).
-function standingScenariosProblem({ artifactsDir, ledger, olderTests }) {
+// The scenarios that stand, judged as the tests stage would take them, or null while none stands.
+function standingScenariosProblem({ artifactsDir, ledger }) {
   const key = standingScenariosKey(artifactsDir, ledger);
   if (key === null) return null;
-  return scenariosProblem(readReturn(artifactsDir, key), ledger.taskType, handedIds(ledger)) ?? (typeof olderTests === "function" ? olderTests(ledger) : null);
+  return scenariosProblem(readReturn(artifactsDir, key), ledger.taskType);
 }
 
 // Why the stage could not finish with this fix's return standing, in the words of the check the fix loop runs before it
@@ -128,7 +121,7 @@ function standingScenariosProblem({ artifactsDir, ledger, olderTests }) {
 export function unkeepableFixProblem(artifactsDir, ledger, key) {
   const { stage, role } = parseKey(key);
   if (role !== "fix") return null;
-  return fixKeepProblem(stage, readReturn(artifactsDir, key), ledger.taskType, handedIds(ledger));
+  return fixKeepProblem(stage, readReturn(artifactsDir, key), ledger.taskType);
 }
 
 // What the next stage needs from a return, checked where the return was made: a return the next stage cannot start
@@ -178,22 +171,9 @@ function testsProblem(name, { ledger: { tests, stage }, head }) {
 
 export const perTestOf = ({ tests: { perTest = {} } }, id) => (Object.hasOwn(perTest, id) ? perTest[id] : {});
 
-// Every row of this attempt must stand through both steps, at whichever attempt each got there.
-function cycleProblem({ ledger, artifactsDir, config }) {
-  let rows;
-  try {
-    rows = testRows(config(), artifactsDir, ledger.stage);
-  } catch (e) {
-    if (e instanceof TestRunRefused) return `tests:cycle cannot read the tests: ${e.message}`;
-    throw e;
-  }
-  // A test the human cut is off the list, whatever the test list still says.
-  const cut = new Set(Array.isArray(ledger.tests?.cut) ? ledger.tests.cut.map(({ id }) => id) : []);
-  const open = rows.map(({ test_id: id }) => id).filter((id) => !cut.has(id) && !isClosedCycle(perTestOf(ledger, id)));
-  return open.length === 0 ? null : `tests:cycle has no RED and GREEN, and no covered pass, for ${open.join(", ")}`;
-}
-
-const testsEvidence = (name, context) => (name === "cycle" ? cycleProblem(context) : testsProblem(name, context));
+// tests:cycle is the build end's own fact: pb's testsToRebuild rebuilds every open test, or stops, before the finish reads
+// this, over the one test list (renames applied). The finish reads no list of its own for it.
+const testsEvidence = (name, context) => (name === "cycle" ? null : testsProblem(name, context));
 
 const PROBLEMS = { artifact: artifactProblem, checkpoint: checkpointProblem, tests: testsEvidence };
 
@@ -216,8 +196,8 @@ export function skippedStepsAt(ledger, artifactsDir, types = STATED_TYPES) {
 
 // Everything standing between this attempt and done, so one refusal names it all. A step the stage left out on purpose
 // has its reason as its evidence.
-export function finishProblems(contract, ledger, artifactsDir, head, config, olderTests = null) {
-  const context = { ledger, artifactsDir, head, config, olderTests };
+export function finishProblems(contract, ledger, artifactsDir, head) {
+  const context = { ledger, artifactsDir, head };
   const skips = skippedStepsAt(ledger, artifactsDir, contract.migratedTypes ?? STATED_TYPES);
   const evidence = evidenceFor(contract, ledger.taskType, ledger.stage.name).filter((entry) => skippedStepOf(skips, entry) === null).map((entry) => evidenceProblem(entry, context));
   return [ledger.stage.runId === null ? "the stage has no recorded run" : null, ...evidence].filter((problem) => problem !== null);
