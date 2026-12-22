@@ -58,7 +58,8 @@ test("the Stop hook and the gate decide 'work can move' by the pattern's rule, n
 
 test("the run's hold is classified by the pattern's holdFrom, and routed by its autoDecide, in one place", () => {
   const users = (name) => sources().filter((file) => file !== PATTERN && new RegExp(`\\b${name}\\(`).test(read(file)));
-  // movable.mjs reads a parked unit's hold through the same pattern, so the chooser and the run agree on it.
-  assert.deepEqual(users("holdFrom"), ["shared-node/movable.mjs", "shared-node/next-action.mjs"]);
+  // movable.mjs reads a parked unit's hold through the same pattern, so the chooser and the run agree on it, and an auto
+  // gate asks it whether pb is stuck (gates.mjs askingHold).
+  assert.deepEqual(users("holdFrom"), ["shared-node/gates.mjs", "shared-node/movable.mjs", "shared-node/next-action.mjs"]);
   assert.deepEqual(users("autoDecide"), ["shared-node/next-action.mjs"]);
 });

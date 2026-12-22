@@ -47,7 +47,9 @@ export const FOLLOW_UPS = 1;
 export const reworkMayOpen = (place) => place <= 1 + FOLLOW_UPS;
 export const reworkIsLast = (place) => place >= 1 + FOLLOW_UPS;
 
-// Every stop code pb writes (shared-node/stop-codes.mjs STOP_CODES), once.
+// What pb does first with each stop code pb writes (shared-node/stop-codes.mjs STOP_CODES), once. Whose call the stop is,
+// the human's or pb unable to go on, is another question, stop-codes.mjs DECISION_STOPS: tests-red is the human's call, and
+// still runs again first, since one flaky run must not set a unit aside.
 export const STOP_ROUTES = {
   [PB_CRASH]: RETRY,
   [MISSING_ARTIFACT]: RETRY,

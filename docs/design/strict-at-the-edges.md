@@ -263,7 +263,7 @@ left three findings no fix answered, all test style or a repeat of a fixed one, 
 the human and waited. Guarantee 4 says a real finding is fixed or accepted by the human; it does not say when, and the
 moment that matters is before the pull request goes out. So under auto with a unit open a continue gate (G:scenarios,
 G:task-end) and G:scope never ask: `deferredAtGate` in `shared-node/gates.mjs` sets each decision aside on the unit's
-questions and the gate passes. Only pb itself being stuck still stops (`hardStop`: a stop, retries spent, a changed
+questions and the gate passes. Only pb itself being stuck still stops (`askingHold`: a stop as `holdFrom` classifies it, or a changed
 config, a record it cannot read). G:publish refuses while any question is open or any answer is unsettled, and its
 approval with open questions shown is the human accepting them as they are.
 
@@ -278,7 +278,7 @@ approval with open questions shown is the human accepting them as they are.
   answer, or a task the session opened with no plan while the last task's review left findings and the human said nothing
   since) is born of a review, and a rework opened from a review of a rework is a follow-up. A unit has `FOLLOW_UPS` (1)
   follow-up in a row (`shared-node/auto-route.mjs` owns the cap, `shared-node/rework-cap.mjs` counts the row). G:task-end
-  of the follow-up sets what its review left down as open notes on the unit (`openNotes`, one line each: what and where),
+  of the follow-up sets what its review left down as open notes on the unit (queue entries of kind `note`, one line each: what and where),
   never as questions a rework could settle; `pb run open` refuses a task born of its review, and `pb question settle
   --rework` of pb's own answer past the cap settles it as a note. G:publish never passes on its own over open notes: it
   lists them, and the unit waits there for the human (a gate, so set aside), who can still ask for another rework. Live

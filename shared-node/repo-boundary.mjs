@@ -359,7 +359,8 @@ function httpWritesToGitHub({ name, rest }) {
 }
 
 // The reason to deny a session's call that posts on GitHub, or null. pb posts only after a human answered a gate
-// question that showed the exact text; a session's own call has shown it to no one.
+// question that showed the exact text; a session's own call has shown it to no one. Which D17 row a git or gh call falls
+// under (push, revert, branch change) is another question, d17.mjs tableKinds.
 export function commentDenial({ command, inRun = false }) {
   for (const call of toolCalls(command, ["gh"], recognizes)) {
     const what = ghPostUnseen(call, inRun);

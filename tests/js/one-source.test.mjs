@@ -11,7 +11,8 @@ import { join } from "node:path";
 
 import { changeMoveReason } from "../../shared-node/approval-carry.mjs";
 import { recordConfigChange } from "../../shared-node/config-known.mjs";
-import { changedConfigs, fileHash } from "../../shared-node/gates.mjs";
+import { changedConfigs, deferredAtGate, fileHash } from "../../shared-node/gates.mjs";
+import { loadStages } from "../../shared-node/stages.mjs";
 import { edgeGapStates, withUntestedGaps } from "../../shared-node/edge-behaviour.mjs";
 import { fullRunStanding, suiteAtHead } from "../../shared-node/full-suite.mjs";
 import { humanQueue, pendingProposals } from "../../shared-node/human-queue.mjs";
@@ -403,4 +404,38 @@ test("test-count shrink: a lower count or a lost test file is a doubt for G:publ
   const unreached = judgedShrink({ passed: true, runs: [counted(5)] }, { ...facts, reach: suiteReach(SHRINK_CONFIG, ["tests/a.test.mjs", "tests/old.test.mjs", "elsewhere/b.test.mjs"]) });
   assert.equal(unreached.passed, false);
   assert.deepEqual(unreached.shrink.map(({ kind }) => kind), ["unreached"]);
+});
+
+// ---------- is pb stuck (the hold class) ----------
+
+test("is pb stuck: the one failure pattern, holdFrom, classifies it; no gate keeps a class of its own", () => {
+  assert.deepEqual(readersOf(/function hardStop\b|\bhardStop\(/), [], "no second classifier beside holdFrom");
+  assert.match(textOf("shared-node/gates.mjs"), /\bholdFrom\(/, "an auto gate asks holdFrom whether pb is stuck");
+});
+
+// A record pb cannot read is its own bookkeeping, never a reason to stop (the second principle): an auto gate sets its
+// decisions aside on the unit's questions all the same, and only a hold holdFrom names keeps it asking.
+test("is pb stuck: an auto gate defers past a report it cannot read, and not past a stop", () => {
+  const root = mkdtempSync(join(tmpdir(), "one-source-hold-"));
+  mkdirSync(join(root, ".pairingbuddy", "run", "task"), { recursive: true });
+  writeFileSync(join(root, ".pairingbuddy", "run", "task", "report.json"), "{not json");
+  writeFileSync(join(root, ".pairingbuddy", "test-config.json"), '{"runners":{}}\n');
+  const contract = loadStages(ROOT);
+  const gate = { name: "G:scenarios", class: "continue" };
+  const ledger = { ...makeLedger(), policy: { mode: "auto", source: "test" }, configHash: fileHash(join(root, ".pairingbuddy", "test-config.json")) };
+
+  assert.notEqual(deferredAtGate(contract, ledger, gate, root, { questions: [] }), null, "an unreadable report is no stop");
+  assert.equal(deferredAtGate(contract, { ...ledger, stop: { code: "step-failed", reason: "step-failed" } }, gate, root, { questions: [] }), null, "a stop holds the gate");
+});
+
+// ---------- three pairs that look alike and answer different questions ----------
+
+test("look-alikes: each name says which question it answers, and each names the other", () => {
+  assert.deepEqual(readersOf(/function sameProblem\b|export function classify\(/), [], "no name that could be either");
+  assert.match(textOf("shared-node/gates.mjs"), /function answeredByFix\([\s\S]*?\n\}/, "a finding a kept fix answered, at any lines");
+  assert.match(textOf("shared-node/lens-merge.mjs"), /export function sameFindingGroups/, "two lenses said one finding at one place");
+  assert.match(textOf("shared-node/auto-route.mjs"), /DECISION_STOPS/, "what pb does first with a stop names whose call the stop is");
+  assert.match(textOf("shared-node/stop-codes.mjs"), /STOP_ROUTES/, "whose call a stop is names what pb does first");
+  assert.match(textOf("shared-node/d17.mjs"), /export function tableKinds\([\s\S]*commentDenial|commentDenial[\s\S]*export function tableKinds\(/, "the D17 table's kinds name the post check");
+  assert.match(textOf("shared-node/repo-boundary.mjs"), /tableKinds/, "the post check names the D17 table's kinds");
 });

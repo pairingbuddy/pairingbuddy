@@ -1,5 +1,6 @@
 // Gates: which gate is due, why it must ask, and what counts as passing it. The policy itself is
 // recorded by the gate hook and read here from the ledger, so no caller can supply it. Node built-ins only.
+import { holdFrom } from "./auto-route.mjs";
 import { handDoneTitles } from "./plan.mjs";
 import { unitPlanTasks } from "./next-unit.mjs";
 import { configFileOf, planFileOf } from "./plan-store.mjs";
@@ -652,10 +653,10 @@ const ACCEPTED_REPEAT = "repeats a finding a kept fix answered";
 const titleWords = (finding) => new Set(String(finding?.title ?? finding?.claim ?? "").toLowerCase().match(/[a-z0-9_]+/g) ?? []);
 const whereFile = (finding) => String(finding?.where ?? "").trim().split(/[:\s]/)[0];
 
-// A finding a kept fix already answered: the same file and most of the title's words, at any lines (the fix may have moved
-// them). Not lens-merge.mjs's sameFindingGroups, which asks another question: whether two lenses said one finding at one
-// place.
-function sameProblem(a, b) {
+// Whether a kept fix already answered the finding: the same file and most of the title's words, at any lines (the fix may
+// have moved them). Not lens-merge.mjs's sameFindingGroups, which asks another question: whether two lenses said one
+// finding at one place.
+function answeredByFix(a, b) {
   if (whereFile(a) !== whereFile(b)) return false;
   const one = titleWords(a);
   const two = titleWords(b);
@@ -671,7 +672,7 @@ export function triageUnfixed(dir, ledger, contract) {
   const queued = [];
   const accepted = [];
   for (const finding of stages.flatMap((stage) => unfixedRealFindings(dir, stage, ledger))) {
-    if (fixed.some((other) => sameProblem(other, finding))) accepted.push({ finding, note: ACCEPTED_REPEAT });
+    if (fixed.some((fix) => answeredByFix(fix, finding))) accepted.push({ finding, note: ACCEPTED_REPEAT });
     else if (isDecisionFinding(finding)) queued.push(finding);
     else accepted.push({ finding, note: ACCEPTED_STYLE });
   }
@@ -979,20 +980,11 @@ const NEVER_DEFERS = [PUBLISH_GATE, TYPE_GATE];
 
 // ---------- what an auto gate sets aside instead of stopping ----------
 
-// What only pb can be stuck on: a stop, retries spent, a changed config, or a record it cannot read. No answer the human
-// gives later can stand in for these, so they still stop. Everything else a continue gate weighs is a decision for the
-// human, and under auto with a unit open it waits on the unit's questions while the run goes on (strict-at-the-edges.md).
-function hardStop(contract, ledger, root) {
-  if (ledger.stop !== null) return `the run stopped: ${ledger.stop.reason}`;
-  const artifacts = artifactsDir(root);
-  const { unreadable } = openReturns(artifacts, ledger, doubtSettledStages(contract, ledger));
-  const report = standingReport(taskReportPath(root), ledger);
-  return (
-    configStop(ledger, root) ??
-    (unreadable === undefined ? null : `the return ${unreadable} cannot be read`) ??
-    (report === UNREADABLE ? `${taskReportPath(root)} cannot be read` : null)
-  );
-}
+// Why an auto gate still asks instead of setting its decisions aside: pb is stuck, as the one failure pattern classifies it
+// (auto-route.mjs holdFrom, read here on the run's stop), or the config changed, a decision only the human makes. A record
+// pb cannot read is its own bookkeeping, and no reason to ask. Everything else a continue gate weighs waits on the unit's
+// questions while the run goes on (strict-at-the-edges.md).
+const askingHold = (ledger, root) => holdFrom({ held: ledger.stop === null ? null : { code: ledger.stop.code, text: ledger.stop.reason } }) ?? configStop(ledger, root);
 
 export const AUTO_REWORK_ANSWER = REWORK_THEM.act.answer;
 
@@ -1062,14 +1054,14 @@ function taskEndItems(root, ledger, contract, unit) {
 }
 
 // Under auto with a unit open, a continue gate (or G:scope) that would ask sets every decision aside on the unit's
-// questions and passes, unless pb itself is stuck (hardStop). Returns { items, accepted, autoReworked, notes } (items
+// questions and passes, unless pb itself is stuck (askingHold). Returns { items, accepted, autoReworked, notes } (items
 // beyond the reviewers' own doubts and the scope lens's, which the caller adds), or null when the gate asks as before.
 // G:task-end of a unit's follow-up (shared-node/rework-cap.mjs) sets what its review left down as open notes instead:
 // a question could be settled as yet another rework, a note only goes to the human at G:publish.
 export function deferredAtGate(contract, ledger, gate, root, unit) {
   if (ledger.policy?.mode !== "auto" || NEVER_DEFERS.includes(gate.name)) return null;
   if (gate.class !== "continue" && gate.name !== SCOPE_GATE) return null;
-  if (hardStop(contract, ledger, root) !== null) return null;
+  if (askingHold(ledger, root) !== null) return null;
   const review = reviewItems(root, ledger);
   const own = gate.name === TASK_END_GATE ? taskEndItems(root, ledger, contract, unit) : { items: [], accepted: [], autoReworked: [] };
   const items = [...review, ...own.items];
