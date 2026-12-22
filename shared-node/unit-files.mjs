@@ -89,19 +89,27 @@ function keptTasks(runsDir) {
   return [...tasks.values()].sort((a, b) => b.endedAt - a.endedAt);
 }
 
-// The doubts an auto pass deferred, added to the open unit's questions so G:publish asks them before anything goes out.
-// With no unit open there is nowhere to keep them: the gate asks them then and there (unitIsOpen).
-export function deferQuestionsInUnit(root, { gate, task, doubts }) {
-  const path = join(root, ".pairingbuddy", "run", "unit.json");
-  writeJson(path, addQuestions(JSON.parse(readFileSync(path, "utf8")), { gate, task, doubts }));
+// The unit with the doubts added as pb decided them (questions.mjs addQuestions), each decision also written into its task
+// (task-decision.mjs), so every step after it reads the decision. G:publish lists them for the human's end review.
+export function decideInUnit(root, unit, { gate, task, doubts }) {
+  const next = addQuestions(unit, { gate, task, doubts });
+  for (const question of next.questions.slice(next.questions.length - doubts.length)) writeDecision(root, question);
+  return next;
 }
 
-// What an auto gate set aside on the unit in one write: its questions (one pb answers itself carries autoAnswer), the
-// findings it accepted with a note, the loss-of-work findings pb sent to rework once, so it never does so twice, and the
-// open notes a follow-up's review left (shared-node/rework-cap.mjs), each { task, note }, in the human's queue.
+// The doubts a run raised, decided by pb on the open unit's questions. With no unit open there is nowhere to keep them:
+// the gate asks them then and there (unitIsOpen).
+export function deferQuestionsInUnit(root, { gate, task, doubts }) {
+  const path = join(root, ".pairingbuddy", "run", "unit.json");
+  writeJson(path, decideInUnit(root, JSON.parse(readFileSync(path, "utf8")), { gate, task, doubts }));
+}
+
+// What an auto gate set aside on the unit in one write: its questions, decided by pb (one carries autoAnswer when pb was
+// handed its answer), the findings it accepted with a note, the loss-of-work findings pb sent to rework once, so it never
+// does so twice, and the open notes a follow-up's review left (shared-node/rework-cap.mjs), each { task, note }.
 export function queueAtGate(root, { gate, task, doubts, accepted = [], autoReworked = [], notes = [] }) {
   const path = join(root, ".pairingbuddy", "run", "unit.json");
-  const unit = addQuestions(JSON.parse(readFileSync(path, "utf8")), { gate, task, doubts });
+  const unit = decideInUnit(root, JSON.parse(readFileSync(path, "utf8")), { gate, task, doubts });
   const acceptedNotes = accepted.map(({ finding, note }) => ({ gate, task: taskTitle(task), finding, note }));
   const next = withNotes({
     ...unit,

@@ -30,12 +30,12 @@ import { readTestConfig, selectorAdvice } from "./test-run.mjs";
 import { targetBranch, unitHasLensRecords, handResolved, rewrittenBranch } from "./publish.mjs";
 import { headOf } from "./checkpoint.mjs";
 import { baseRefOf, changeIdOf, changeMoveReason } from "./approval-carry.mjs";
-import { publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
+import { pbDecisions, publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
 import { failedFinalChecks } from "./final-check-results.mjs";
 import { settledLine } from "./needs-you.mjs";
 import { findingNotes, followUpAtCap } from "./rework-cap.mjs";
 import { parsePlan } from "./plan.mjs";
-import { notesOf, pendingProposals } from "./human-queue.mjs";
+import { notesOf, pbConfigChanges } from "./human-queue.mjs";
 import { readQueue } from "./unit-files.mjs";
 import { isKnownConfig, recordConfigChange } from "./config-known.mjs";
 import { PrLintConfigRefused } from "./pr-lint.mjs";
@@ -1118,17 +1118,19 @@ const handDoneReason = (root) => {
 
 export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && draftUnfixedReason(root, ledger) === null && unitHasLensRecords(readUnit(root)) && queueReason(ledger, root) === null && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && rewrittenBranch(readUnit(root)) === null;
 
-// What waits on the human in the queue (human-queue.mjs), under any policy: the doubts auto passes deferred, the open notes
-// a follow-up's review left, and the config changes the session proposed, since the run built on the config as it stood.
-// A refresh run has no unit, so its queue is the plan-level list (unit-files.mjs queuePathOf), and it asks over proposals.
+// What the human reviews before the pull request goes out, under any policy (ARCHITECTURE.md, "Plan to PRs unattended"):
+// what pb decided for them while the run went on (its answers to the unit's questions, the config changes it applied in
+// the unit), the open notes a follow-up's review left, and any question an older pb left open. Nothing is posted the human
+// did not see: the unit waits at G:publish, set aside, while the plan goes on. A refresh run has no unit, so its queue is
+// the plan-level list (unit-files.mjs queuePathOf), and every config change pb applied counts.
 function queueReason(ledger, root) {
   const refresh = isRefreshRun(ledger);
   const queue = readQueue(root);
-  const [questions, notes, waiting] = [refresh ? 0 : publishQuestionCount(queue), refresh ? 0 : notesOf(queue).length, pendingProposals(queue)];
+  const [questions, notes] = [refresh ? 0 : publishQuestionCount(queue), refresh ? 0 : notesOf(queue).length];
   if (questions > 0) return `questions for you are open: ${questions}`;
   if (notes > 0) return `the unit's follow-up rework left open notes: ${notes}`;
-  if (waiting.length === 0) return null;
-  return `a config change waits for your answer in /pb-questions: ${waiting.map(({ summary }) => summary).join("; ")}`;
+  const decided = (refresh ? 0 : pbDecisions(queue).length) + pbConfigChanges(queue, refresh ? null : (queue?.unit ?? null)).length;
+  return decided === 0 ? null : `pb decided ${decided === 1 ? "1 thing" : `${decided} things`} for you while the run went on: review ${decided === 1 ? "it" : "them"} before the pull request goes out`;
 }
 
 // The unit's questions as the doubts G:publish shows and its record keeps, each with the task that raised it.

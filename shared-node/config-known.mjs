@@ -37,7 +37,7 @@ const written = (object) => `${JSON.stringify(object, null, 2)}\n`;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // The object with the dotted key put back to old: removed when it held nothing (a proposal records a missing key as null).
-function putBack(object, key, old) {
+export function putBack(object, key, old) {
   if (old !== null) return withValue(object, key, old);
   const parts = key.split(".");
   const copy = structuredClone(object);

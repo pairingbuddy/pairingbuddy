@@ -19,7 +19,7 @@ import { permissionLine, withPermissionAsk } from "./permission-wait.mjs";
 import { familyRows, finalCheckRows, scenariosKeyOf } from "./standing-scenarios.mjs";
 import { PAGE_CSS, pill, progressBar, slider } from "./page-design.mjs";
 import { needsYou } from "./needs-you.mjs";
-import { pendingProposals } from "./human-queue.mjs";
+import { pbConfigChanges } from "./human-queue.mjs";
 import { countSentence } from "./test-words.mjs";
 import { TASK_TESTS_CSS, taskTests, testGroupsHtml } from "./task-tests.mjs";
 
@@ -802,11 +802,9 @@ function deferredEntries({ task }) {
   ).map((doubt) => entry("deferred", doubt.ambiguity, doubt.ambiguity, `<li>Decide before the pull request: ${escape(doubt.ambiguity)} <small>(set aside for you so the run went on; asked again before the pull request opens)</small></li>`, { ambiguity: doubt.ambiguity }));
 }
 
-// The config changes the session proposed that wait on the human's line: the run went on with the config as it stood, and
-// the pull request waits for the answer. The mod's ledger carries them as it read them; else the unit's queue says.
-function configItems({ ledger, unit }) {
-  const waits = Array.isArray(ledger?.configWaits) ? ledger.configWaits : pendingProposals(unit);
-  return waits.map(({ summary, apply, refuse }) => `<li>Apply or refuse this config change: ${escape(summary)}. Type <code>${escape(apply)}</code> to apply it, or <code>${escape(refuse)}</code> to refuse it. <small>(the run goes on with the config as it stands; the pull request waits for your answer)</small></li>`);
+// The config changes pb applied for the end review: the run went on with each, and the human keeps or reverses it.
+function configItems({ unit }) {
+  return pbConfigChanges(unit).map(({ summary, reverse }) => `<li>pb changed the config: ${escape(summary)}. Keep it, or reverse it in /pb-questions${reverse ? ` (or type <code>${escape(reverse)}</code>)` : ""}.</li>`);
 }
 
 // A comment pb publish held back after an auto pass: nobody saw it, so pb did not post it as the human. The exact text and the

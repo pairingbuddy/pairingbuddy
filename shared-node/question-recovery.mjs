@@ -75,7 +75,7 @@ export function recoverCountedQuestions(root, unit, contract) {
   for (const { gate, task, doubt } of rebuildable(root, unit, contract)) {
     const questions = Array.isArray(next.questions) ? next.questions : [];
     if (questions.some((question) => holdsDoubt(question, doubt.ambiguity))) continue;
-    next = addQuestions(next, { gate, task, doubts: [doubt] }, { joinRepeats: false });
+    next = addQuestions(next, { gate, task, doubts: [doubt] });
     rebuilt++;
   }
   const lost = Math.max(0, counted - rebuilt);
