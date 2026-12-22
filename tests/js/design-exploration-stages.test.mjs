@@ -143,3 +143,15 @@ test("a stage return that does not match the schema is asked again and is not pa
   const matching = { pb_key: pbKeyOf(explorerCalls[1].opts), ...matchingBody };
   assert.deepEqual(result.result, matching, "the stage result is the matching return of the second ask");
 });
+
+test("a design-domain second invalid return stops the stage with step-failed and no stage finish", () => {
+  assert.fail("not implemented yet: design-domain second invalid return stops with step-failed");
+});
+
+test("design-build and design-gallery second invalid return stop with step-failed and no stage finish", () => {
+  assert.fail("not implemented yet: design-build and design-gallery second invalid return stop with step-failed");
+});
+
+test("a design agent that returns null on both asks stops the stage with step-failed and no stage finish", () => {
+  assert.fail("not implemented yet: a null return on both asks stops with step-failed");
+});
