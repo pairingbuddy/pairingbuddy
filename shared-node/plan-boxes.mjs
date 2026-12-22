@@ -1,11 +1,12 @@
 // Plan checkboxes: how the gate reads them, and the one writer, which only pb task end calls. Tasks are identified by
 // title (D12), and the text around a box is the human's, so only its mark changes. Node built-ins only.
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { isOutside } from "./checkpoint.mjs";
-import { mainCheckoutOf, planHomeOf } from "./plan-store.mjs";
+import { mainCheckoutOf, planHomeOf, planMdRef, planSlug } from "./plan-store.mjs";
 import { boxesTitled, boxesUnder, boxLabel, checkboxes, HEADING, headingName, isPrHeading, PR_LINE, unitHeadingIndex } from "./plan-text.mjs";
 
 export { boxesTitled, boxesUnder, boxLabel, checkboxes, HEADING, headingName, isPrHeading, PR_LINE };
@@ -63,7 +64,25 @@ export function planLocation(root, path) {
     throw new PlanRefused(`the plan ${path} cannot be read: ${e.code}`);
   }
   if (isOutside(relative(home, real))) throw new PlanRefused(`the plan ${path} is a symlink that lands outside the repo`);
-  return { home, file: real };
+  return { home, file: untrackedCopy(home, real, path) };
+}
+
+// pb writes into the plan as the work goes (a task's tick, a unit's PR: line), and a write into a file git tracks could
+// never be carried by the pull request. So a plan git tracks is copied once into the git-ignored plan store
+// (.pairingbuddy/plans/<its path>/plan.md), pb says so, and every reader and writer uses the copy.
+function untrackedCopy(home, file, path) {
+  try {
+    execFileSync("git", ["ls-files", "--error-unmatch", "--", relative(home, file)], { cwd: home, stdio: "ignore" });
+  } catch {
+    return file;
+  }
+  const copy = join(home, planMdRef(planSlug(relative(home, file).replace(/\.md$/, ""))));
+  if (!existsSync(copy)) {
+    mkdirSync(dirname(copy), { recursive: true });
+    writeFileSync(copy, readFileSync(file, "utf8"));
+    process.stderr.write(`pb: the plan ${path} is tracked by git, so pb copied it to ${relative(home, copy)}, which git ignores, and writes its ticks and PR lines there\n`);
+  }
+  return copy;
 }
 
 // The real path of the plan, as planLocation finds it.

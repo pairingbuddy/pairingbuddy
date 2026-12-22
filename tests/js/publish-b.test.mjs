@@ -97,21 +97,6 @@ describe("publish-records-and-closes-unit", () => {
     assert.equal(git(unit.repo, "status", "--porcelain", "--untracked-files=all"), "", "nothing is left uncommitted");
   });
 
-  test("a plan git tracks is refused before the push, naming why, and nothing is pushed or written", () => {
-    const unit = publishableUnit();
-    mkdirSync(join(unit.repo.dir, "docs"), { recursive: true });
-    writeFileSync(join(unit.repo.dir, "docs", "plan.md"), PLAN);
-    git(unit.repo, "add", "docs/plan.md");
-    changeUnit(unit.repo, { plan: "docs/plan.md", unit: "Export" });
-
-    const { gh, result } = publishUnit(unit);
-
-    assert.equal(result.code, 1, result.stdout);
-    assert.match(result.stderr, /the plan docs\/plan\.md is tracked by git/);
-    assert.deepEqual(gh.prCreates(), [], "no PR was opened");
-    assert.equal(readFileSync(join(unit.repo.dir, "docs", "plan.md"), "utf8"), PLAN, "the plan is not written");
-  });
-
   test("no-plan-path-writes-nothing-to-plan", () => {
     const unit = publishableUnit();
     writeFileSync(planFile(unit.repo), PLAN);

@@ -910,7 +910,7 @@ describe("after the green run, two of the session's moves never hand the human a
 // Where the plan lives decides whether pb's writes into it (a task's tick here, a unit's PR: line at publish) can be left
 // uncommitted. An ignored plan never is. A tracked one would be: the tick dirties the tree that publish and the next unit
 // need clean, and the PR: line is written after the PR's head is pushed, so no commit of the PR can carry it. pb works
-// only from an untracked plan, and says so before it writes anything.
+// only from an untracked plan: a tracked one is copied once into the git-ignored plan store, and pb works from the copy.
 describe("where the plan lives", IN_PARALLEL, () => {
   test("an ignored plan is ticked and the tree stays clean", () => {
     const repo = untouchedPlanRepo();
@@ -921,17 +921,14 @@ describe("where the plan lives", IN_PARALLEL, () => {
     assert.equal(status(repo), "", "nothing is left uncommitted");
   });
 
-  test("a plan git tracks is refused before anything is written, saying why and how to untrack it", () => {
+  test("a plan git tracks is copied once into the plan store, which is ticked: the tracked file and the tree stay as they were", () => {
     const repo = makeRepo({ ledger: planLedger(), tracked: { [PLAN_PATH]: PLAN_TEXT } });
 
-    const result = taskEnd(repo);
+    ok(repo);
 
-    assertRefused(result, /the plan plan\.md is tracked by git/);
-    assert.match(result.stderr, /\.gitignore/);
-    assert.match(result.stderr, /git rm --cached plan\.md/);
-    assert.equal(planOf(repo), PLAN_TEXT, "the plan is not ticked");
+    assert.equal(planOf(repo), PLAN_TEXT, "the tracked plan is untouched");
+    assert.match(readFileSync(join(repo.dir, ".pairingbuddy", "plans", "plan", "plan.md"), "utf8"), /- \[x\] \*\*Task 2: The second task\*\*/);
     assert.equal(status(repo), "");
-    assertRunKept(repo);
   });
 
   // Planned at the repo root, run in a worktree: a plan git does not track has no copy in a linked worktree, so pb reads
@@ -947,13 +944,13 @@ describe("where the plan lives", IN_PARALLEL, () => {
     assert.match(JSON.parse(result.stdout).problems.join("; "), new RegExp(TITLE), "the main checkout's plan was read");
   });
 
-  test("pb plan next refuses a tracked plan, writing nothing", () => {
+  test("pb plan next works from the copy of a tracked plan", () => {
     const repo = makeRepo({ tracked: { [PLAN_PATH]: PLAN_TEXT } });
 
-    const result = pb(repo, "plan", "next", PLAN_PATH);
+    const result = pb(repo, "plan", "next", PLAN_PATH, "--dry-run");
 
-    assert.equal(result.status, 1, result.stdout);
-    assert.match(result.stderr, /tracked by git/);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(join(repo.dir, ".pairingbuddy", "plans", "plan", "plan.md"), "utf8"), PLAN_TEXT);
   });
 });
 

@@ -1369,21 +1369,6 @@ function acceptedConfig(root, path) {
   return accepted;
 }
 
-// The plan's real path, for a plan pb may read and write. The plan is the human's working document: pb writes
-// into it as the work goes (a task's tick at pb task end, a unit's PR: line at pb publish). Tracked by git, those writes
-// would be left uncommitted, and a dirty tree stops publish and the next unit, or would need commits the pull request
-// cannot carry (the PR: line is written after its head is pushed, and the base never gets it). So pb works only from a
-// plan git does not track, as .pairingbuddy/plans/ and docs/plans/ are, and refuses one it tracks before it writes
-// anything. A plan git does not track has no copy in a linked worktree: pb reads the main checkout's (planLocation).
-function checkedPlanLocation(root, plan) {
-  const { home, file } = planLocation(root, plan);
-  if (tryGit(home, ["ls-files", "--error-unmatch", "--", relative(home, file)]) !== null) {
-    throw new PlanRefused(`the plan ${plan} is tracked by git, and pb writes into it as the work goes (a task's tick, a unit's PR: line) where no commit of the pull request can carry it, so nothing was written. Keep the plan out of git, as docs/plans/ is: add ${plan} to .gitignore and run git rm --cached ${plan} (the file stays), commit that, then run the command again`);
-  }
-  return { home, file };
-}
-
-const checkedPlanFile = (root, plan) => checkedPlanLocation(root, plan).file;
 
 // The plan a verb runs when its plan argument may be left out (plan-store.mjs choosePlan): the one named, else the open
 // unit's, else the only plan in the store. Several, with nothing naming one, is a refusal that lists them: pb never
@@ -1483,7 +1468,7 @@ function boxCounts(root, plan) {
 function readPlan(plan) {
   const root = toplevel();
   const plans = listPlans(root);
-  const { home, file: realPlan } = checkedPlanLocation(root, choosePlan({ arg: plan, plans, verb: "plan next" }).plan);
+  const { home, file: realPlan } = planLocation(root, choosePlan({ arg: plan, plans, verb: "plan next" }).plan);
   const ref = relative(home, realPlan);
   return { root, realPlan, ref, planId: choosePlan({ arg: ref, plans, verb: "plan next" }).id, text: readFileSync(realPlan, "utf8") };
 }
@@ -5323,7 +5308,7 @@ function taskEnd(args) {
   if (isPublishRun(ledger)) throw new Refusal(`this is a publish run, which has no task to end. Nothing was touched: run ${pbCommand("publish")} once G:publish is approved`);
   if (isRefreshRun(ledger)) throw new Refusal(`a refresh run has no task to end. Nothing was touched: run ${pbCommand("pr refresh")} once G:publish is approved`);
   if (ledger.plan?.title && isHumanTitle(ledger.plan.title)) throw new Refusal(`the task "${ledger.plan.title}" is a human task: only a person does it, then types ${taskDoneCommand(root, ledger.plan.path, ledger.plan.title)}, so the task cannot end. Nothing was touched`);
-  if (typeof ledger.plan?.path === "string" && ledger.plan.path !== "") checkedPlanFile(root, ledger.plan.path);
+  if (typeof ledger.plan?.path === "string" && ledger.plan.path !== "") planFile(root, ledger.plan.path);
   assertTaskFinished(ledger);
   assertCommitsOnHead(root, ledger);
   assertGreenRunStands(root, path, ledger);
@@ -5473,7 +5458,7 @@ function publish(args) {
   if (marked.length > 0) throw new Refusal(`not published: conflict markers are left in ${marked.join(", ")} from a base merge, and a branch never goes out with them. Nothing was pushed or opened: run ${pbCommand("status --action")}, which names the task that resolves them`);
   if (unit.stackedOn?.local === true) throw new Refusal(`not published: ${unit.branch} stacks on ${unit.stackedOn.unit}'s branch ${unit.stackedOn.branch}, and ${unit.stackedOn.unit} is not published yet: pb publishes it first, so a unit never goes out before the one it stacks on. Nothing was pushed or opened: run ${pbCommand("status --action")}`);
   // Its PR: line is written once the PR is open, so a plan pb cannot write is refused before anything is pushed.
-  if (typeof unit.plan === "string" && unit.plan !== "") checkedPlanFile(root, unit.plan);
+  if (typeof unit.plan === "string" && unit.plan !== "") planFile(root, unit.plan);
   const gitConfig = loadGitConfigOrRefuse(root);
   const commits = unitCommits(root, unit);
   const mode = gitConfig.pr?.publish;
