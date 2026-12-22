@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // pb: deterministic workflow CLI. Verbs live in the VERBS table; later tasks add more.
 import { postableComment, postedLine } from "../shared-node/pr-comment.mjs";
+import { changeMoveReason } from "../shared-node/approval-carry.mjs";
 import { fullRunStanding, fullSuiteStage, lastTaskGreen, reusableFull, suiteSummary, unitSuites } from "../shared-node/full-suite.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -958,11 +959,12 @@ function rebaseOnlyUnit(root) {
   return unitCommits(root, unit).length === 0 && isPureRebase(unit) ? unit : null;
 }
 
-// What a human approves for a pure rebase is the rewritten HEAD the question showed: a commit since then is not approved.
+// What a human approves for a pure rebase is the rewritten branch the question showed: its change (approval-carry.mjs).
 function rebaseBinding(root, shown) {
-  const head = headOf(root);
-  if (shown?.headSha !== undefined && shown.headSha !== head) throw new Refusal(`HEAD moved since the question: G:publish was shown ${shown.headSha.slice(0, 7)} and HEAD is ${head.slice(0, 7)}, so nothing was approved`);
-  return { headSha: head };
+  const { headSha, changeId } = refusing(() => publishFacts(root));
+  const why = shown === null ? null : changeMoveReason(shown, { headSha, changeId });
+  if (why !== null) throw new Refusal(`HEAD moved since the question: G:publish was shown ${String(shown.headSha).slice(0, 7)} and HEAD is ${headSha.slice(0, 7)}, so nothing was approved (${why.split(": ").at(-1)})`);
+  return { headSha, changeId };
 }
 
 // A fix unit only rebased onto its moved base has no draft and no task commits: what G:publish decides is the force push
@@ -973,7 +975,7 @@ function pureRebaseAsk(contract, path, ledger, root) {
   const unit = rebaseOnlyUnit(root);
   if (unit === null) return null;
   const reason = `${rewrittenBranch(unit)} of ${unit.fixOf}, and it has no other change: the new head is ${headOf(root).slice(0, 7)}, and the push is leased on the old one`;
-  updateLedger(path, (open) => ({ ...open, needsHuman: { gate: PUBLISH_GATE, reason, seq: open.seq + 1, askedAt: new Date().toISOString(), shown: { headSha: headOf(root), base: unit.base, target: unit.base }, question: { question: `${reason}. To push it, type: ${approveCommand(root, PUBLISH_GATE)}`, header: "Publish", options: [], multiSelect: false } } }));
+  updateLedger(path, (open) => ({ ...open, needsHuman: { gate: PUBLISH_GATE, reason, seq: open.seq + 1, askedAt: new Date().toISOString(), shown: { headSha: headOf(root), changeId: refusing(() => publishFacts(root)).changeId, base: unit.base, target: unit.base }, question: { question: `${reason}. To push it, type: ${approveCommand(root, PUBLISH_GATE)}`, header: "Publish", options: [], multiSelect: false } } }));
   return { ok: true, result: "needs-human-command", gate: PUBLISH_GATE, reason, humanCommand: approveCommand(root, PUBLISH_GATE) };
 }
 
@@ -5463,7 +5465,7 @@ async function publish(args) {
   const facts = {
     unit, runStop: ledger.stop, publishMode: mode, coordination: bound?.draft.coordination ?? null, commits, changedConfigs: changedConfigs({ ...unit, acceptedConfigHash: keptAcceptedConfigHash(root, unit) }, root), approval: publishApproval(ledger), voidReason, lint: bound === null ? null : publishLint(root, bound.current.bodyHash),
     taskRunOpen: !isPublishRun(ledger), runSuite: suiteSummary(ledger.tests?.full),
-    ...(rebaseOnly ? { approvedHead: ledger.gates[PUBLISH_GATE]?.headSha ?? null } : {}),
+    ...(rebaseOnly ? { approvalMoved: changeMoveReason(ledger.gates[PUBLISH_GATE] ?? {}, refusing(() => publishFacts(root))) } : {}),
     ...(mode === "none" ? { head: headOf(root) } : bound !== null ? publishingFacts(root, unit, gitConfig, bound.current.headSha) : rebaseOnly ? publishingFacts(root, unit, gitConfig, headOf(root)) : {}),
   };
   Object.assign(facts, suiteTreeFacts(root, facts.head));

@@ -6,7 +6,7 @@ import { startArgs } from "./start-args.mjs";
 import "./isolated-tmpdir.mjs";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { updateLedger, validateLedger } from "../../shared-node/ledger.mjs";
@@ -531,21 +531,22 @@ describe("next-action-auto-pass", () => {
 });
 
 describe("new-sha-voids-publish-approval", () => {
-  test("rebased-sha-voids-publish-approval", () => {
+  // An approval binds the unit's own change (approval-carry.mjs): a rewrite of it lapses the approval, a take-in does not.
+  test("rewritten-change-voids-publish-approval", () => {
     const unit = publishRun();
     const { repo, branch } = unit;
     const approvedHead = git(repo, "rev-parse", "HEAD");
-    pushFromSecondClone(repo, "moved-upstream");
-    git(repo, "fetch", "-q", "origin");
-    git(repo, "rebase", "-q", "origin/main");
+    const changed = git(repo, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD").split("\n")[0];
+    appendFileSync(join(repo.dir, changed), "rewritten\n");
+    git(repo, "commit", "-q", "-a", "--amend", "--no-edit", "--no-verify");
     const rebasedHead = git(repo, "rev-parse", "HEAD");
-    assert.notEqual(rebasedHead, approvedHead, "the rebase moved HEAD");
+    assert.notEqual(rebasedHead, approvedHead, "the rewrite moved HEAD");
 
     const { gh, result } = publishUnit(unit);
 
     assert.notEqual(result.code, 0, `the old approval must not publish: ${result.stdout}`);
     assert.doesNotMatch(result.stdout, /"result":\s*"published"/, "not published");
-    assert.match(result.stderr, new RegExp(`approval no longer holds: HEAD moved from ${approvedHead.slice(0, 7)} to ${rebasedHead.slice(0, 7)}`), `the refusal names the HEAD change: ${result.stderr}`);
+    assert.match(result.stderr, new RegExp(`approval no longer holds: HEAD moved from ${approvedHead.slice(0, 7)} to ${rebasedHead.slice(0, 7)}: the unit's own change is not the one approved`), `the refusal names the change: ${result.stderr}`);
     assert.equal(remoteRef(repo, `refs/heads/${branch}`), null, "the unit branch was not pushed to origin");
     assert.equal(gh.calls().some((call) => JSON.stringify(call).includes("create")), false, `no pr create: ${JSON.stringify(gh.calls())}`);
   });

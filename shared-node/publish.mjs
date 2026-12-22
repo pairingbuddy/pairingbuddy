@@ -237,7 +237,7 @@ function pureRebaseSteps(facts) {
   const reasons = [
     ...(facts.taskRunOpen ? ["a task run is open, so the unit is not finished"] : []),
     ...(facts.approval === "human" ? [] : ["a rewritten published branch is pushed only with a human's approval at G:publish"]),
-    ...(facts.approval !== "human" || facts.approvedHead === head ? [] : [`HEAD moved since the approval: G:publish approved ${String(facts.approvedHead).slice(0, 7)} and HEAD is ${String(head).slice(0, 7)}`]),
+    ...(facts.approval !== "human" || (facts.approvalMoved ?? null) === null ? [] : [`the G:publish approval no longer holds: ${facts.approvalMoved}`]),
     ...(fullRunStanding(unit.rebaseSuite, head, facts.headTree) === "green" ? [] : [`no full suite passed at HEAD ${String(head).slice(0, 7)} after the rebase: run pb unit status`]),
     ...(remoteSha === before ? [] : [`the remote ${unit.branch} is at ${String(remoteSha).slice(0, 7)}, not the PR head ${before.slice(0, 7)} it was rebased from, so someone pushed since and nothing was pushed`]),
     ...(facts.dirty?.length > 0 ? [`the tree is dirty: ${facts.dirty.join(", ")}`] : []),

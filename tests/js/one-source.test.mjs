@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
+import { changeMoveReason } from "../../shared-node/approval-carry.mjs";
 import { fullRunStanding, suiteAtHead } from "../../shared-node/full-suite.mjs";
 import { readLedger } from "../../shared-node/ledger.mjs";
 import { ROOT, runGate } from "./gate-harness.mjs";
@@ -93,6 +94,20 @@ test("suite green on HEAD: only full-suite.mjs holds a recorded suite against HE
     assert.match(textOf(reader), /fullRunStanding|suiteAtHead/, `${reader} reads the suite through full-suite.mjs`);
   }
   assert.doesNotMatch(textOf("workflows-src/stages/code-refactor-scope.mjs"), /\.passed\b/, "the refactor scope reads pb's standing, never a raw passed field");
+});
+
+// ---------- the approval ----------
+
+test("approval: only approval-carry.mjs holds an approval against the unit's change, and nothing against HEAD", () => {
+  assert.deepEqual(readersOf(/\.changeId\s*(?:===|!==)|(?:===|!==)\s*\w+\??\.changeId\b/), ["shared-node/approval-carry.mjs"]);
+  assert.deepEqual(readersOf(/headMoveReason|headMoveOf|rebuildCommitReason|approvedHead|shown\??\.headSha\s*!==/), [], "no approval is bound to the HEAD commit");
+});
+
+test("approval: it stands while the unit's own change is the one approved, whatever HEAD did", () => {
+  const was = { headSha: "a".repeat(40), changeId: "c1" };
+  assert.equal(changeMoveReason(was, { headSha: "b".repeat(40), changeId: "c1" }), null, "a take-in or pb's rebuild of generated files moves HEAD, not the change");
+  assert.match(changeMoveReason(was, { headSha: "b".repeat(40), changeId: "c2" }), /^HEAD moved from aaaaaaa to bbbbbbb: the unit's own change is not the one approved$/);
+  assert.match(changeMoveReason({ headSha: "a".repeat(40) }, { headSha: "a".repeat(40), changeId: "c1" }), /binds no change/, "an approval that bound no change binds nothing");
 });
 
 test("suite green on HEAD: a suite that ran on HEAD's tree stands, at any commit holding that tree", () => {

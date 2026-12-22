@@ -26,7 +26,7 @@ import { cycleDoubtSettled } from "./build-pass.mjs";
 import { readTestConfig, selectorAdvice } from "./test-run.mjs";
 import { targetBranch, unitHasLensRecords, handResolved, rewrittenBranch } from "./publish.mjs";
 import { headOf } from "./checkpoint.mjs";
-import { baseRefOf, changeIdOf, headMoveOf, headMoveReason } from "./approval-carry.mjs";
+import { baseRefOf, changeIdOf, changeMoveReason } from "./approval-carry.mjs";
 import { publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
 import { settledLine } from "./needs-you.mjs";
 import { followUpAtCap, openNotes } from "./rework-cap.mjs";
@@ -1207,7 +1207,7 @@ export const draftBinding = (draft) => ({
 export const currentBinding = (root, draft, body) => ({ ...publishFacts(root), bodyHash: body === null ? null : sha256(body), ...draftBinding(draft) });
 
 // Whether a G:publish record carries a binding to HEAD or run/pr-body.md.
-const isBound = (record) => record.headSha !== undefined || record.bodyHash !== undefined;
+const isBound = (record) => "changeId" in record || "bodyHash" in record;
 
 // A human approval, or an auto pass that carries a binding to HEAD or the PR body (a bare auto record is no approval).
 export const isPublishApproved = (ledger) => {
@@ -1215,12 +1215,12 @@ export const isPublishApproved = (ledger) => {
   return approval === "human" || (approval === "auto" && isBound(publishRecord(ledger)));
 };
 
-// Why a G:publish approval no longer matches the current binding, or null when it still does. A HEAD that moved by a
-// clean take-in of the base only (move, from headMoveOf; approval-carry.mjs) keeps it.
-export function staleBindingReason(record, current, move = null) {
-  if (!isBound(record)) return "the G:publish approval no longer holds: it carries no binding to HEAD or run/pr-body.md";
+// Why a G:publish approval no longer matches the current binding, or null when it still does. It binds the unit's own
+// change (approval-carry.mjs changeMoveReason), never the HEAD commit.
+export function staleBindingReason(record, current) {
+  if (!isBound(record)) return "the G:publish approval no longer holds: it carries no binding to the unit's change or run/pr-body.md";
   const moved = (name, was, now) => (was === now ? [] : [`${name} changed from ${was ?? "none"} to ${now}`]);
-  const head = headMoveReason({ was: record.headSha, now: current.headSha, changeWas: record.changeId, changeNow: current.changeId, move });
+  const head = changeMoveReason(record, current);
   const changes = [
     ...(head === null ? [] : [head]),
     ...(record.bodyHash === current.bodyHash ? [] : ["run/pr-body.md changed"]),
@@ -1240,15 +1240,7 @@ export function publishVoidReason(ledger, root, current = null) {
   const draft = current === null ? readDraftArtifact(root, ledger.stage) : null;
   const bound = current ?? currentBinding(root, draft, existsSync(prBodyPath(root)) ? readFileSync(prBodyPath(root)) : null);
   const record = publishRecord(ledger);
-  return staleBindingReason(record, bound, headMoveSince(root, record, bound, ledger.tests?.full));
-}
-
-// What git holds between the commit an approval (or a question) bound and HEAD now, read only when HEAD moved and the
-// approval bound the unit's change; else null, and a moved HEAD lapses it.
-function headMoveSince(root, was, now, runSuite = null) {
-  if (typeof was?.headSha !== "string" || was.headSha === now.headSha || typeof was.changeId !== "string") return null;
-  const subject = readPrSubject(root);
-  return headMoveOf(root, { was: was.headSha, now: now.headSha, unit: subject, runSuite, baseRef: baseRefOf(root, subject, readGitConfig(root).remote) });
+  return staleBindingReason(record, bound);
 }
 
 // The stale approval leaves the gates and is kept in voidedGates with the reason, so the audit trail shows it was given and then voided.
@@ -1310,21 +1302,18 @@ export function publishFacts(root) {
   const subject = readPrSubject(root);
   const headSha = currentHead(root);
   const config = readGitConfig(root);
-  return { headSha, changeId: changeIdOf(root, baseRefOf(root, subject, config.remote)), base: subject.base, target: isRefreshSubject(root) ? subject.base : targetBranch(config, subject) };
+  return { headSha, changeId: changeIdOf(root, baseRefOf(root, subject, config.remote), subject.baseSha ?? null), base: subject.base, target: isRefreshSubject(root) ? subject.base : targetBranch(config, subject) };
 }
 
 // What an approval at G:publish binds to, from a human or from the auto policy: the commit, the body, the title and the labels, and where
 // they go. It re-runs the lint, so a human approval also records when it was given over a failed one. `shown` is what gate eval showed
-// (needsHuman.shown): whenever it is passed, by a human answer or by the auto pass, HEAD must still be that commit, or only
-// a clean take-in of the base may have moved it since (the rule an approval carries by, approval-carry.mjs), or what is
-// approved is not what was shown. The body hash is not compared: the human may edit the body at the gate (D20), so it
+// (needsHuman.shown): whenever it is passed, by a human answer or by the auto pass, the unit's own change must still be the
+// one shown (approval-carry.mjs changeMoveReason), or what is approved is not what was shown. The body hash is not compared: the human may edit the body at the gate (D20), so it
 // binds at answer time, after the lint re-run.
 export function publishBinding(root, ledger, shown = null) {
   const facts = publishFacts(root);
-  if (shown?.headSha !== undefined && shown.headSha !== facts.headSha) {
-    const why = headMoveReason({ was: shown.headSha, now: facts.headSha, changeWas: shown.changeId, changeNow: facts.changeId, move: headMoveSince(root, shown, facts, ledger?.tests?.full) });
-    if (why !== null) throw new PublishRefused(`HEAD moved since the question: G:publish was shown ${short(shown.headSha)} and HEAD is ${short(facts.headSha)}, so nothing was approved${why.includes(": ") ? ` (${why.slice(why.indexOf(": ") + 2)})` : ""}`);
-  }
+  const why = shown === null ? null : changeMoveReason(shown, facts);
+  if (why !== null) throw new PublishRefused(`HEAD moved since the question: G:publish was shown ${short(shown.headSha)} and HEAD is ${short(facts.headSha)}, so nothing was approved (${why.split(": ").at(-1)})`);
   const draft = readDraftArtifact(root, ledger.stage);
   const lint = runPrLint(root, draft.title, draft.labels ?? []);
   const failed = lint.ok ? {} : { lintOk: false, lintFailures: lint.failures };

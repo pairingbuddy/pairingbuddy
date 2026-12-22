@@ -327,7 +327,7 @@ describe("publish-spike-and-full-suite", () => {
 describe("publishSteps: a pure rebase of a published branch", () => {
   const BEFORE = "c".repeat(40);
   const rebasedUnit = { branch: "feat/x", tasks: [], commits: [], fixOf: "https://github.com/o/r/pull/3", pr: { url: "https://github.com/o/r/pull/3" }, rebased: { onto: "main", parentFrom: "d".repeat(40), parentTo: "e".repeat(40), headBefore: BEFORE }, rebaseSuite: { passed: true, head: HEAD } };
-  const rebaseFacts = (over = {}) => facts({ unit: rebasedUnit, commits: [], coordination: null, lint: null, remoteSha: BEFORE, approvedHead: HEAD, ...over });
+  const rebaseFacts = (over = {}) => facts({ unit: rebasedUnit, commits: [], coordination: null, lint: null, remoteSha: BEFORE, approvalMoved: null, ...over });
 
   test("pushes HEAD with a lease on the PR head it was rebased from, then closes as published", () => {
     const plan = publishSteps(rebaseFacts());
@@ -353,8 +353,8 @@ describe("publishSteps: a pure rebase of a published branch", () => {
     assert.match(publishSteps(rebaseFacts({ unit: { ...rebasedUnit, rebaseSuite: { passed: true, head: OLD } } })).refusals.join("; "), /no full suite passed at HEAD/);
   });
 
-  test("an approval of another HEAD does not send this one", () => {
-    assert.match(publishSteps(rebaseFacts({ approvedHead: OLD })).refusals.join("; "), /HEAD moved since the approval/);
+  test("an approval of another change does not send this one", () => {
+    assert.match(publishSteps(rebaseFacts({ approvalMoved: "the unit's own change is not the one approved" })).refusals.join("; "), /the unit's own change is not the one approved/);
   });
 
   test("a rebased fix unit with task commits of its own pushes with the same lease", () => {
