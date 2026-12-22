@@ -18,6 +18,21 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 CACHES = ["__pycache__", ".pytest_cache", ".ruff_cache", "node_modules", ".venv"]
 
 
+def drop_repo_local_git_vars(environ):
+    """Remove the variables that point git at a repo (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE and
+    the rest git itself lists). Inherited from a git hook or a rebase --exec, they would send every
+    temp-repo `git config` in the suite to the real repo, whose config all worktrees share."""
+    names = subprocess.run(
+        ["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True, check=True
+    )
+    for name in names.stdout.split():
+        environ.pop(name, None)
+
+
+# Before any test or worker starts: every git call of the suite, the JS pool's too, inherits this.
+drop_repo_local_git_vars(os.environ)
+
+
 def js_pool_first(items):
     pool = [item for item in items if item.nodeid == JS_POOL_TEST]
     rest = [item for item in items if item.nodeid != JS_POOL_TEST]
@@ -86,6 +101,24 @@ def leaked_files(before, after):
     return sorted(after - before)
 
 
+def repo_git_config(root):
+    """The entries of the config git writes for the repo at root (`git config --local`)."""
+    out = subprocess.run(
+        ["git", "config", "--local", "--list"],
+        capture_output=True,
+        text=True,
+        cwd=root,
+        check=True,
+    ).stdout
+    return set(out.splitlines())
+
+
+def changed_git_config(before, after):
+    """Entries added, changed or removed between two reads. Branch tracking is left out: other
+    sessions sharing the repo push and track branches while the suite runs."""
+    return sorted(entry for entry in before ^ after if not entry.startswith("branch."))
+
+
 def is_controller(config):
     return not hasattr(config, "workerinput")
 
@@ -93,6 +126,17 @@ def is_controller(config):
 def pytest_sessionstart(session):
     if is_controller(session.config):
         session.config._files_before_run = untracked_files(REPO_ROOT)
+        session.config._git_config_before_run = repo_git_config(REPO_ROOT)
+
+
+def _fail_session(session, message, items):
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    if reporter:
+        reporter.ensure_newline()
+        reporter.write_line(message, red=True)
+        for item in items:
+            reporter.write_line(f"  {item}", red=True)
+    session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
 def pytest_sessionfinish(session):
@@ -101,14 +145,17 @@ def pytest_sessionfinish(session):
         return
     leaks = leaked_files(before, untracked_files(REPO_ROOT))
     if leaks:
-        reporter = session.config.pluginmanager.get_plugin("terminalreporter")
-        if reporter:
-            reporter.ensure_newline()
-            reporter.write_line(
-                "The run left new files in the repo checkout; give the test that wrote them "
-                "a temp working folder:",
-                red=True,
-            )
-            for path in leaks:
-                reporter.write_line(f"  {path}", red=True)
-        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+        _fail_session(
+            session,
+            "The run left new files in the repo checkout; give the test that wrote them "
+            "a temp working folder:",
+            leaks,
+        )
+    changes = changed_git_config(session.config._git_config_before_run, repo_git_config(REPO_ROOT))
+    if changes:
+        _fail_session(
+            session,
+            "The run changed the repo's own git config, which every worktree shares; "
+            "point the test that wrote it at its temp repo:",
+            changes,
+        )
