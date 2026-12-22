@@ -32,7 +32,7 @@ function callFor({ stage = REVIEW_STAGE, role = "lens", item, round = 1, attempt
   return { agentId, input: { pb_key: buildKey({ stage, role, item, round, attempt }), ...fields } };
 }
 
-// scenario lens-round-visibility: lensRound returns a round only while a review round runs, or when it stopped at the attempt cap
+// scenario lens-round-visibility: lensRound returns a round only while a review round runs
 test("no-round-without-ledger-or-during-tdd", () => {
   const lensSpawn = spawnFor({ item: "code" });
   const lensCall = callFor({ item: "code", findings: [] });
@@ -56,16 +56,6 @@ test("round-shown-with-plain-stage-name", () => {
   assert.notEqual(round, undefined, "an active review stage with a lens spawn shows a round");
   assert.equal(round.stage, plainName(REVIEW_STAGE), "the stage is shown by its plain name");
   assert.equal(round.cap, STALL_AFTER, "the cap comes from STALL_AFTER");
-  assert.equal(round.stopped, false, "a round with no stop is not stopped");
-});
-test("round-shown-when-stopped-at-attempt-cap", () => {
-  const ledger = ledgerFor({ stop: attemptCapStop() });
-
-  const round = lensRound({ ledger, calls: [], spawns: [], contract });
-
-  assert.notEqual(round, undefined, "a run stopped at the attempt cap still shows its round with no spawns");
-  assert.equal(round.stopped, true, "the round says it stopped");
-  assert.equal(round.stage, plainName(REVIEW_STAGE), "the stage is shown by its plain name");
 });
 test("malformed-or-other-attempt-calls-ignored", () => {
   const ledger = ledgerFor({ attempt: 2 });
@@ -624,14 +614,12 @@ test("lens-fold-ignores-odd-input-and-other-stop-codes", () => {
   });
   const nullStart = lensRound({ ledger: ledgerFor({ startedAt: null }), calls: [], spawns: [spawnFor({ item: "code", startedAt })], contract });
   const nullStage = lensRound({ ledger: { stage: null }, calls: [], spawns: [spawnFor({ item: "code" })], contract });
-  const otherStop = lensRound({ ledger: ledgerFor({ stop: stepFailed }), calls: [], spawns: [spawnFor({ item: "code" })], contract });
   const otherStopOnly = lensRound({ ledger: ledgerFor({ stop: stepFailed }), calls: [], spawns: [], contract });
 
   assert.deepEqual(nonArray.lenses, [{ id: "code", name: plainName("code"), state: "uncovered" }], "a lens whose findings are not an array is uncovered, and does not throw");
   assert.equal(unknownVerdict.findings[0].verdict, "challenging", "an unknown refuter verdict leaves the finding being challenged while a refuter is spawned");
   assert.deepEqual(nullStart.lenses.map(({ name }) => name), [plainName("code")], "a ledger stage with no start time still counts a spawn that has one");
   assert.equal(nullStage, undefined, "a ledger whose stage is null shows no round and does not throw");
-  assert.equal(otherStop.stopped, false, "a stop with another code is not the attempt cap");
   assert.equal(otherStopOnly, undefined, "a stop with another code does not show a round with nothing else seen");
 });
 

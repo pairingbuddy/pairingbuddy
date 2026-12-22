@@ -290,9 +290,9 @@ test("after a publish that opened no pull request (kept local), the session that
     writeFileSync(join(runs, id, "kept.json"), JSON.stringify({ unit: "Release one", endedAt: at }));
     writeFileSync(join(runs, id, "ledger.json"), JSON.stringify({ kind, owner: { sessionId: SESSION }, plan: { path: "plan.md" } }));
   }
-  const { nextUnitAction } = await import("../../shared-node/next-unit.mjs");
+  const { nextUnitStep } = await import("../../shared-node/next-unit.mjs");
 
-  assert.match(nextUnitAction(repo.dir, SESSION) ?? "", /plan next plan\.md/);
+  assert.match(nextUnitStep(repo.dir, SESSION)?.action ?? "", /plan next plan\.md/);
 });
 
 test("after a publish, with the plan's next unit to open, AskUserQuestion is denied under auto exactly where the Stop hook blocks", () => {

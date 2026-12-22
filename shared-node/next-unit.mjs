@@ -99,12 +99,9 @@ export function unitReadyToPublish(root, unitFile) {
   return step === null || step.stop?.reason === "unpublished";
 }
 
-// What the session that published does next: open the plan's next task, as pb plan next names it. Null when no run or unit
-// should open: a run or unit is open, this session did not publish, the plan reads with problems, or it stops (a [HUMAN]
-// task, a unit to publish or accept, or the plan is done), since those are the human's or already told elsewhere.
-export const nextUnitAction = (root, sessionId) => nextUnitStep(root, sessionId)?.action ?? null;
-
-// The same step with whether only the human moves it on: { action, holds }, or null. A plan that reads with problems holds.
+// What the session that published does next, open the plan's next task as pb plan next names it, with whether only the
+// human moves it on: { action, holds }, or null when no run or unit should open (a run or unit is open, or this session did
+// not publish). A plan that reads with problems holds.
 export function nextUnitStep(root, sessionId) {
   const runDir = join(root, ".pairingbuddy", "run");
   if (existsSync(join(runDir, "task", "ledger.json")) || existsSync(join(runDir, "unit.json"))) return null;

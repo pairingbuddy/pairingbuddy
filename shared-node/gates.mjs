@@ -36,7 +36,7 @@ import { settledLine } from "./needs-you.mjs";
 import { findingNotes, followUpAtCap } from "./rework-cap.mjs";
 import { parsePlan } from "./plan.mjs";
 import { notesOf, pendingProposals } from "./human-queue.mjs";
-import { isKnownConfig } from "./config-known.mjs";
+import { isKnownConfig, recordConfigChange } from "./config-known.mjs";
 import { PrLintConfigRefused } from "./pr-lint.mjs";
 import { PrLintRunRefused, isRefreshSubject, prBodyPath, prLintPath, readDraftArtifact, readPrSubject, readUnit, runPrLint, sha256 } from "./pr-lint-run.mjs";
 
@@ -810,21 +810,25 @@ export function untestedScenarios(root, ledger, contract) {
 // The config files whose hash is not the one recorded, nor reached from it by a change pb knows of (config-known.mjs, the
 // one record): test-config.json and git-config.json, in that order. A missing test-config.json counts as changed.
 // git-config.json is tracked only when the unit recorded a hash; then a missing file counts as changed too.
+// The human's own edit of either file that loads is theirs, recorded at this read (test-run.mjs readTestConfig does the same
+// for every test run): only a file pb cannot load counts as changed.
 export function changedConfigs({ configHash, gitConfigHash }, root) {
   const differs = (path, file, pinned) => !existsSync(path) || !isKnownConfig(root, file, pinned, fileHash(path));
-  // The human's own edit of test-config.json that every test run can use is theirs, recorded at this read as at any
-  // other (test-run.mjs readTestConfig): only a file no run can use counts as changed.
-  const testConfigChanged = () => {
+  const loads = (read) => {
     try {
-      readTestConfig(root, configHash);
-      return false;
+      read();
+      return true;
     } catch {
-      return differs(configFileOf(root, "test-config.json"), "test-config.json", configHash);
+      return false;
     }
   };
+  const ownGitEdit = () => {
+    readGitConfig(root);
+    recordConfigChange(root, { file: "git-config.json", oldHash: gitConfigHash, newHash: fileHash(gitConfigPath(root)), how: "the human's own edit" });
+  };
   return [
-    ...(testConfigChanged() ? ["test-config.json"] : []),
-    ...(gitConfigHash !== undefined && differs(gitConfigPath(root), "git-config.json", gitConfigHash) ? ["git-config.json"] : []),
+    ...(!loads(() => readTestConfig(root, configHash)) && differs(configFileOf(root, "test-config.json"), "test-config.json", configHash) ? ["test-config.json"] : []),
+    ...(gitConfigHash !== undefined && differs(gitConfigPath(root), "git-config.json", gitConfigHash) && !loads(ownGitEdit) ? ["git-config.json"] : []),
   ];
 }
 

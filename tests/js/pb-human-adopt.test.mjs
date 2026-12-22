@@ -8,7 +8,7 @@ import { describe, test } from "node:test";
 
 import { ATTEMPT, makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { INTAKE_DONE, workStages } from "./ledger-fixture.mjs";
-import { ATTEMPT_CAP, HUMAN_STOPPED, STAGE_STOP_REASONS } from "../../shared-node/stop-codes.mjs";
+import { HUMAN_STOPPED, STAGE_STOP_REASONS } from "../../shared-node/stop-codes.mjs";
 import { pbJson } from "./pb-json.mjs";
 import { processStart } from "../../shared-node/owner-process.mjs";
 import { withoutPaths } from "./path-words.mjs";
@@ -150,7 +150,7 @@ describe("human-adopt", () => {
   test("adopt-keeps-a-stop", () => {
     const owner = "first-session";
     const lastSeen = new Date(Date.now() - 20 * 60_000).toISOString();
-    const stop = { code: ATTEMPT_CAP, reason: STAGE_STOP_REASONS[ATTEMPT_CAP], seq: 0 };
+    const stop = { code: "step-failed", reason: STAGE_STOP_REASONS["step-failed"], seq: 0 };
     const repo = makeRepo({ ledger: { owner: { sessionId: owner, lastSeen }, stop } });
     const activeName = repo.ledger().stage.name;
 

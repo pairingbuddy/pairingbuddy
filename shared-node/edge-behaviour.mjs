@@ -273,7 +273,7 @@ export function gapsWithNoTestCase({ stage, ...facts }) {
   return unbuiltEdgeGaps(facts).filter(({ id, handed }) => handed?.stage === stage.name && handed.attempt === stage.attempt && !named.has(id));
 }
 
-export const noTestCaseText = (gaps) => `the build was handed ${gaps.length === 1 ? "this behaviour" : "these behaviours"} with no test written for ${gaps.length === 1 ? "it" : "them"}, and the test list has no test case for ${gaps.map(({ id, text }) => `${id} (${text})`).join("; ")}. Each needs a test case of its own: add a row whose test_case_id and scenario_id are the gap's id, and a placeholder for it. If existing tests already check it, its RED names them in already_covered; either way pb takes the branch's code away and checks that the test fails. Nothing was committed`;
+export const noTestCaseText = (gaps) => `the build was handed ${gaps.length === 1 ? "this behaviour" : "these behaviours"} with no test written for ${gaps.length === 1 ? "it" : "them"}, and the test list has no test case for ${gaps.map(({ id, text }) => `${id} (${text})`).join("; ")}. Each needs a test case of its own: add a row whose test_case_id and scenario_id are the gap's id, and a placeholder for it. If existing tests already check it, its RED names them in already_covered; either way the test must fail under its RED's mutation. Nothing was committed`;
 
 // The tests record with these gaps marked handed at this stage attempt, each counting how many times it was handed.
 export const withGapsHanded = (tests, ids, { name, attempt }) => ({
@@ -349,7 +349,7 @@ export function testBodyOf(text, name) {
 export function edgeGapsReport(gaps) {
   return {
     status: "incomplete",
-    notes: "Behaviour the task needs that no test covers, found after the build (an acceptance check, a done condition, the review). Add a test case and a placeholder for each gap: its RED fails first, then its GREEN writes it. Give each new row the gap's own id as its test_case_id and scenario_id, so pb knows which gap it builds. Each test must call the code the behaviour runs in and check what it does: pb refuses a test that only reads source text and matches words in it. If existing tests already check a gap, its row's RED names them in already_covered instead. A test that passes at once, new or existing, is fine: pb takes the branch's code away and checks that it fails; one that still passes without it is kept as behaviour that predates the branch.",
+    notes: "Behaviour the task needs that no test covers, found after the build (an acceptance check, a done condition, the review). Add a test case and a placeholder for each gap: its RED fails first, then its GREEN writes it. Give each new row the gap's own id as its test_case_id and scenario_id, so pb knows which gap it builds. Each test must call the code the behaviour runs in and check what it does: pb refuses a test that only reads source text and matches words in it. If existing tests already check a gap, its row's RED names them in already_covered instead. A test that passes at once, new or existing, is fine: it must fail under its RED's mutation, a tiny change to the code it tests that pb applies and puts back.",
     gaps: gaps.map(({ id, text }) => ({ scenario_id: id, test_case_id: id, description: `${text}. No test covers it yet: write a failing test for it first.` })),
   };
 }

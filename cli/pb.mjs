@@ -21,7 +21,7 @@ import { judgedShrink, shrankDoubt, shrinkText, suiteReach } from "../shared-nod
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, proofDoubtText, proveByMutation, sendBackText } from "../shared-node/mutation-proof.mjs";
 import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
-import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
+import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
 import { writeDecision } from "../shared-node/task-decision.mjs";
@@ -1563,7 +1563,8 @@ function questionAdd(args) {
     ? { gate: "session", task: ledger !== null ? taskTitleOf(ledger) : "between tasks", step: "the session", ambiguity: text }
     : { gate: "plan", task: "the plan", step: "the session", ambiguity: text };
   if (sameAs !== null) return joinedAsSame(file, record, sameAs, question);
-  if (!asNew) refuseLikelyRepeat(repeatCandidates(record, question));
+  // A likely repeat is pb's guess, never a refusal: the doubt is added, marked with the open questions it may repeat.
+  const mayRepeat = asNew ? [] : repeatCandidates(record, question).map(({ n }) => n);
   const takes = recommend !== null && ledger !== null && takesRecommended(ledger, record);
   const answer = `${TAKE_RECOMMENDED}: ${recommend}`;
   const doubt = { step: question.step, ambiguity: text, ...(recommend === null ? {} : acting(TAKE_RECOMMENDED, "Leave it for me", { does: "rework" })), ...(takes ? { autoAnswer: answer } : {}) };
@@ -1571,11 +1572,12 @@ function questionAdd(args) {
   // Its number, as /pb-questions shows it: added always means stored in full.
   const n = linked.questions.findLastIndex((q) => q.ambiguity === text && q.gate === question.gate) + 1;
   if (n === 0) throw new Error("the question was not stored");
-  const marked = recommend === null ? linked : { ...linked, questions: linked.questions.map((q, i) => (i === n - 1 ? { ...q, recommended: recommend, ...(takes ? { settled: "rework", rework: taskTitle(question.task), takenAt: ledger.stage.name } : {}) } : q)) };
+  const marks = { ...(mayRepeat.length > 0 ? { mayRepeat } : {}), ...(recommend === null ? {} : { recommended: recommend }), ...(takes ? { settled: "rework", rework: taskTitle(question.task), takenAt: ledger.stage.name } : {}) };
+  const marked = { ...linked, questions: linked.questions.map((q, i) => (i === n - 1 ? { ...q, ...marks } : q)) };
   const added = takes ? addQuestions(marked, { gate: PUBLISH_GATE, task: question.task, doubts: [{ step: "auto", ambiguity: `Under auto, pb took the rework the session recommended when ${plainName(ledger.stage.name) ?? ledger.stage.name} ${ledger.stop === null ? "failed its tries" : `stopped (${ledger.stop.why ?? ledger.stop.reason})`}: ${recommend}. Its reason: ${said} Keep it, or reverse it?`, ...acting("Reverse it in this unit", "Keep it", { does: "rework" }), distinct: true }] }, { joinRepeats: false }) : marked;
   writeJsonAtomic(file, added);
   if (takes) takeRecommended(root, path, { task: question.task, ambiguity: text, answer, answeredBy: "pb" });
-  return { ok: true, added: true, n, open: openQuestions(added).count, ...(takes ? { took: recommend, action: `Under auto pb took the recommended rework once, in place of a wait: the stop is cleared and the stage runs again with it as guidance, and G:publish asks the human whether to keep it. Run ${pbCommand("status --action")} and go on.` } : recommend !== null && ledger !== null && isAutoRun(ledger) ? { action: `pb did not take it: it takes a recommended rework only while the run is held, once per task and stage. The question waits for the human. Run ${pbCommand("status --action")} and do what it says.` } : {}) };
+  return { ok: true, added: true, n, open: openQuestions(added).count, ...(mayRepeat.length > 0 ? { mayRepeat } : {}), ...(takes ? { took: recommend, action: `Under auto pb took the recommended rework once, in place of a wait: the stop is cleared and the stage runs again with it as guidance, and G:publish asks the human whether to keep it. Run ${pbCommand("status --action")} and go on.` } : recommend !== null && ledger !== null && isAutoRun(ledger) ? { action: `pb did not take it: it takes a recommended rework only while the run is held, once per task and stage. The question waits for the human. Run ${pbCommand("status --action")} and do what it says.` } : {}) };
 }
 
 // The option a question offers for the rework the session recommends (--recommend): picking it asks for that rework.
@@ -1617,17 +1619,6 @@ function joinedAsSame(file, record, n, question) {
   const joined = { ...record, questions: questions.map((q, i) => (i === n - 1 ? askedAgain(q, question) : q)) };
   writeJsonAtomic(file, joined);
   return { ok: true, merged: true, n, open: openQuestions(joined).count };
-}
-
-// A doubt that may repeat an open question waits for the session to say which it is: pb never merges or adds on a guess.
-const QUOTE_MAX = 100;
-function refuseLikelyRepeat(candidates) {
-  if (candidates.length === 0) return;
-  const quoted = candidates.map(({ n, ambiguity }) => {
-    const line = String(ambiguity).replace(/\s+/g, " ").trim();
-    return `${n}: "${line.length > QUOTE_MAX ? `${line.slice(0, QUOTE_MAX - 1).trimEnd()}…` : line}"`;
-  });
-  throw new Refusal(`this doubt may repeat an open question, so nothing was added. It may be: ${quoted.join("; ")}. If it is one of them, rerun with --same-as <n> before --text; if it is a different doubt, rerun with --new before --text`);
 }
 
 // The config file's own object with the change made, checked as pb checks the file when it loads it. Throws a Refusal.
@@ -3931,10 +3922,10 @@ function revertOwnCommit(root, path, { cause, start, text }) {
 function sentBackWords(stage, problem, redWords = null) {
   const why = `${plainName(stage)}: ${problem}`;
   if (Object.hasOwn(SUITE_SENT_BACK_OPTIONS, stage)) {
-    const detail = `The ${plainName(stage)} step was sent back once, ran again and ended on a green full suite, and ${problem} again: something after it broke the suite, or a test passes only some of the time.${redWords === null ? "" : ` ${redWords}`}`;
+    const detail = `The ${plainName(stage)} step was sent back until that stopped making progress, ran again and ended on a green full suite, and ${problem} again: something after it broke the suite, or a test passes only some of the time.${redWords === null ? "" : ` ${redWords}`}`;
     return { why, detail, options: SUITE_SENT_BACK_OPTIONS[stage] };
   }
-  const detail = `The ${plainName(stage)} step was sent back once and ran again, and ${problem.replace(/^the /, "its ")} again.`;
+  const detail = `The ${plainName(stage)} step was sent back until that stopped making progress, and ${problem.replace(/^the /, "its ")} again.`;
   const options = ["Tell the session what the task needs (a case to test, or that it needs no new test), and it reruns the stage. pb stage fail clears the stop."];
   return { why, detail, options };
 }
@@ -5411,7 +5402,7 @@ async function publish(args) {
   const rebaseOnly = commits.length === 0 && isPureRebase(unit);
   const voidReason = bound === null ? null : refusing(() => publishVoidReason(ledger, root, bound.current));
   const facts = {
-    unit, runStop: ledger.stop, publishMode: mode, coordination: bound?.draft.coordination ?? null, commits, changedConfigs: changedConfigs(unit, root), approval: publishApproval(ledger), voidReason, lint: bound === null ? null : publishLint(root, bound.current.bodyHash),
+    unit, runStop: ledger.stop, publishMode: mode, coordination: bound?.draft.coordination ?? null, commits, approval: publishApproval(ledger), voidReason, lint: bound === null ? null : publishLint(root, bound.current.bodyHash),
     taskRunOpen: !isPublishRun(ledger), runSuite: suiteSummary(ledger.tests?.full),
     ...(rebaseOnly ? { approvalMoved: changeMoveReason(ledger.gates[PUBLISH_GATE] ?? {}, refusing(() => publishFacts(root))) } : {}),
     ...(mode === "none" ? { head: headOf(root) } : bound !== null ? publishingFacts(root, unit, gitConfig, bound.current.headSha) : rebaseOnly ? publishingFacts(root, unit, gitConfig, headOf(root)) : {}),

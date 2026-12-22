@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { ALERT_WHAT_MAX, alertBar, alertKind, alertLine, FAILED, WAITING } from "../../shared-node/glance.mjs";
+import { ALERT_WHAT_MAX, alertKind, alertLine, FAILED, WAITING } from "../../shared-node/glance.mjs";
 import { plainName } from "../../shared-node/plain-names.mjs";
 
 test("a-gate-question-waits-on-the-human", () => {
@@ -36,24 +36,20 @@ test("the-alert-line-says-what-it-waits-for-or-why-it-stopped-in-plain-words", (
   assert.equal(alertLine({ stop: null, needsHuman: null }), null);
 });
 
-test("the-bar-leads-with-its-state-and-says-what-about", () => {
-  assert.deepEqual(alertBar({ needsHuman: { gate: "G:task-end", seq: 3 } }), { kind: WAITING, text: `⏸ WAITING FOR YOU · ${plainName("G:task-end")}` });
-  assert.deepEqual(alertBar({ stop: { code: "attempt-cap", seq: 3 } }), { kind: FAILED, text: `✗ STOPPED · ${plainName("attempt-cap")}` });
-  assert.equal(alertBar({}), null);
+test("the-status-line-leads-with-its-state-and-says-what-about", () => {
+  assert.equal(alertLine({ needsHuman: { gate: "G:task-end", seq: 3 } }), `waiting for you: ${plainName("G:task-end")}`);
+  assert.equal(alertLine({ stop: { code: "attempt-cap", seq: 3 } }), `stopped: ${plainName("attempt-cap")}`);
 });
 
 test("a-long-what-is-cut-at-a-fixed-limit-with-an-ellipsis", () => {
   const gate = "x".repeat(200);
-  const { text } = alertBar({ needsHuman: { gate, seq: 3 } });
-  const what = text.slice("⏸ WAITING FOR YOU · ".length);
+  const what = alertLine({ needsHuman: { gate, seq: 3 } }).slice("waiting for you: ".length);
   assert.equal(what.length, ALERT_WHAT_MAX);
   assert.ok(what.endsWith("…"), what);
-  assert.ok(alertLine({ needsHuman: { gate, seq: 3 } }).endsWith("…"), "the status line is bounded too");
 });
 
-test("a-stop-that-recorded-why-says-why-on-the-bar-and-the-status-line", () => {
+test("a-stop-that-recorded-why-says-why-on-the-status-line", () => {
   const stop = { code: "step-failed", seq: 3, why: "GREEN for t1 was refused 3 times" };
-  assert.deepEqual(alertBar({ stop }), { kind: FAILED, text: "✗ STOPPED · GREEN for t1 was refused 3 times" });
   assert.equal(alertLine({ stop }), "stopped: GREEN for t1 was refused 3 times");
 });
 

@@ -1573,10 +1573,9 @@ async function lensAttack(config) {
   const accepted = verdicts.map((verdict, i) => acceptVerdict(attacked[i].id, verdict)).filter((verdict) => verdict !== null);
   const settled = settleLensRound(plan, accepted);
   settled.unrefuted.forEach(({ id }) => log(`finding ${id} left unrefuted ${skipped.has(id) ? 'for the agent budget' : plan.pastCut.some((cut) => cut.id === id) ? 'past maxRefuters' : 'with no refuter verdict'}`));
-  // The stage report cannot see this stop: it shows its effect, findings unrefuted, and the gate asks when one is high.
-  const roundStop = skipped.size > 0 ? STEP_STOPS.agentBudget : null;
+  // A refuter the budget cut leaves its finding unrefuted, which the review lists: no stop.
   const fixed = config.fix !== undefined ? await fixLoop(config, settled.survivors, budget - results.length - attacked.length) : null;
-  const stopReason = fixed?.stopReason ?? roundStop;
+  const stopReason = fixed?.stopReason ?? null;
   // review is what the session reports from: each finding's end, by the rule the gate reads too. survivors and the other lists are the round before any fix.
   // What a lens or refuter said it could not read or check is a gap in the review, never a doubt for the human.
   // What a part said about pieces it skipped is answered by the coverage record: its retry read them, or the record's line

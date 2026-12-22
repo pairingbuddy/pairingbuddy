@@ -212,22 +212,6 @@ describe("publish-evidence-refusals", () => {
     assert.equal(existsSync(join(unit.repo.dir, "uncommitted.txt")), true, "the human's file stays");
   });
 
-  test("refuses-changed-config-hashes", () => {
-    const changes = {
-      // A test-config no run can use; one every run can use is the human's own edit, recorded, never refused.
-      "test-config.json": (repo) => writeFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), '{"runners":{"x":{}}}\n'),
-      "git-config.json": (repo) => writeFileSync(gitConfigPath(repo), JSON.stringify({ pr: { base_branch: "main" }, changed: true })),
-    };
-    for (const [file, change] of Object.entries(changes)) {
-      const unit = publishableUnit();
-      change(unit.repo);
-
-      const stderr = refused(unit);
-
-      assert.match(stderr, new RegExp(file.replace(".", "\\.")), `the refusal names ${file}`);
-    }
-  });
-
   // The live T4d publish: the human accepted a changed test-config.json in the unit's code run, which then ended. The
   // change is known from the one record (config-known.mjs), whatever run made it, and no pin moves to copy it.
   test("pb human accept with a unit open leaves the unit's pin where it opened, and publish does not refuse", () => {

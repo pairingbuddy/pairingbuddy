@@ -12,7 +12,7 @@ const task = (over = {}) => ({ title: "Task A", stages: ["code-safety-net"], gat
 // Facts under which a publish goes through; over replaces fields.
 const facts = (over = {}) => ({
   unit: { branch: "feat/x", tasks: [task()], commits: [HEAD] },
-  runStop: null, publishMode: undefined, coordination: "Merge after #2.", commits: [HEAD], taskRunOpen: false, changedConfigs: [], approval: "human", voidReason: null, lint: { status: "ok", ok: true, failures: [] },
+  runStop: null, publishMode: undefined, coordination: "Merge after #2.", commits: [HEAD], taskRunOpen: false, approval: "human", voidReason: null, lint: { status: "ok", ok: true, failures: [] },
   safetyNets: ["code-safety-net"], planBoxes: null, planProblem: null, head: HEAD,
   branchProblem: null, branchIsProtected: false, currentBranch: "feat/x", branchTip: HEAD, remoteSha: null,
   ...over,
@@ -56,10 +56,10 @@ describe("publishSteps: a publish", () => {
   });
 
   test("reports every refusal, the evidence and the branch together", () => {
-    const plan = publishSteps(facts({ currentBranch: "other", branchTip: OLD, changedConfigs: ["git-config.json"] }));
+    const plan = publishSteps(facts({ currentBranch: "other", branchTip: OLD, approval: "none" }));
 
     assert.equal(plan.refusals.length, 3);
-    assert.match(plan.refusals.join("|"), /git-config\.json/);
+    assert.match(plan.refusals.join("|"), /no approval/);
     assert.match(plan.refusals.join("|"), /checked-out branch is other, not the unit branch feat\/x/);
     assert.match(plan.refusals.join("|"), /feat\/x is at bbbbbbb but HEAD is aaaaaaa/);
     assert.deepEqual(plan.steps, []);
@@ -78,19 +78,17 @@ describe("publishSteps: closing in place", () => {
     assert.deepEqual(plan.steps, [{ do: "close", result: "skip", reason: NO_COMMITS_REASON }]);
   });
 
-  test("no commits refuses with a task run open or a config changed", () => {
+  test("no commits refuses with a task run open", () => {
     assert.match(publishSteps(facts({ commits: [], taskRunOpen: true })).refusals.join(), /task run is open/);
-    assert.match(publishSteps(facts({ commits: [], changedConfigs: ["git-config.json"] })).refusals.join(), /git-config\.json/);
   });
 
-  test("publish none closes as local only with a fresh human approval and unchanged configs", () => {
+  test("publish none closes as local only with a fresh human approval", () => {
     const ok = publishSteps(facts({ publishMode: "none" }));
     assert.deepEqual(stepNames(ok), ["close"]);
     assert.equal(ok.steps[0].result, "local");
 
     assert.match(publishSteps(facts({ publishMode: "none", approval: "none" })).refusals.join(), /no approval/);
     assert.match(publishSteps(facts({ publishMode: "none", voidReason: "the G:publish approval no longer holds: HEAD moved" })).refusals.join(), /HEAD moved/);
-    assert.match(publishSteps(facts({ publishMode: "none", changedConfigs: ["test-config.json"] })).refusals.join(), /test-config\.json/);
   });
 });
 
@@ -312,14 +310,6 @@ describe("publish-spike-and-full-suite", () => {
     assert.match(evidenceRefusals(facts({ unit: rewritten("e".repeat(40)), headTree: TREE })).join(), /HEAD is aaaaaaa/);
     assert.match(evidenceRefusals(facts({ unit: rewritten(undefined), headTree: TREE })).join(), /HEAD is aaaaaaa/);
   });
-
-  test("changed-config-names-the-way-through: the refusal for a config changed since the unit opened says how pb records a wanted change", () => {
-    const reason = evidenceRefusals(facts({ changedConfigs: ["git-config.json"] })).join();
-
-    assert.match(reason, /git-config\.json/);
-    assert.match(reason, /pb config propose/);
-    assert.match(reason, /pb human config apply/);
-  });
 });
 
 // A fix unit whose branch was only rebased onto its moved base (pb unit fix, then pb unit status): no task commits, yet
@@ -385,14 +375,6 @@ describe("publish-evidence-refusals (the rules, with no repo)", () => {
     const reasons = evidenceRefusals(facts({ unit }));
 
     assert.deepEqual(reasons, ["code-safety-net did not finish for Task B"]);
-  });
-
-  test("refuses-task-with-invalid-gate-source", () => {
-    const unit = { ...facts().unit, tasks: [task({ gateSources: { "G:task-end": "auto", "G:tests": "whatever" } })] };
-
-    const reasons = evidenceRefusals(facts({ unit }));
-
-    assert.deepEqual(reasons, ['invalid gate sources: G:tests from Task A has source "whatever"']);
   });
 
   test("refuses-last-task-full-suite-missing-or-red: missing is sent back to the draft, every time; red is a new task's to fix", () => {
