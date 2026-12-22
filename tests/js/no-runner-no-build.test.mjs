@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { runScript } from "./harness.mjs";
 import { ROOT, STAGE_SCRIPT, agents, git, makeRepo, removeTempDirs, row } from "./real-cli-repo.mjs";
 import { parkingFacts } from "../../shared-node/park-route.mjs";
+import { readProposals } from "../../shared-node/unit-files.mjs";
 
 after(removeTempDirs);
 
@@ -53,7 +54,7 @@ for (const [name, given] of Object.entries(CASES)) {
     await runScript(STAGE_SCRIPT, { args: { attempt: 1, pluginRoot: ROOT, task: { description: "the change" } }, agent: agents(repo, act) });
 
     assert.deepEqual(roles.filter((role) => role !== "create-test-placeholders"), [], "no step past the test list ran");
-    const proposals = (unitFile(repo).questions ?? []).filter(({ kind }) => kind === "proposal");
+    const proposals = readProposals(repo.dir);
     assert.equal(proposals.length, 1, JSON.stringify(proposals));
     assert.equal(proposals[0].key, "runners.web");
     assert.equal(proposals[0].new.test_directory, "web");
