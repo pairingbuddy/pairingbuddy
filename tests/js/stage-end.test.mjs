@@ -97,6 +97,15 @@ for (const name of STAGES) {
     });
   }
 
+  // pb hands a stage its args at its start (stage-steps.mjs pbStart), so a start with none is a start with {}.
+  test(`${name}: a start with no args at all runs as a start with empty args`, async () => {
+    const { agent, ended } = standInPb((_n, stage) => finishedDoc(stage));
+    const { result } = await runScript(fileURLToPath(new URL(`${name}.js`, `file://${WORKFLOWS}`)), { agent, pbFinish: false, pbArgs: ARGS });
+
+    assert.equal(result.started, true, JSON.stringify(result).slice(0, 300));
+    assert.equal(ended.finished, true);
+  });
+
   test(`${name}: a finish pb never answers stops as step-failed; a refusal pb did not plan for, as step-failed`, async () => {
     for (const [finish, stop] of [[() => ({ cli_exit_code: 0, cli_output: "Done." }), "step-failed"], [() => refusal("unexpected: the ledger moved under the stage"), "step-failed"]]) {
       const { agent } = standInPb(finish);

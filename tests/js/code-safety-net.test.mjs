@@ -125,13 +125,6 @@ test("code-safety-net-docs-prompt-has-no-commit-instruction", async () => {
   assert.doesNotMatch(calls[1].prompt.split("<task>")[0], /commit(?!_subject)/i, "instructions never tell the agent to commit");
 });
 
-test("code-safety-net-bare-invocation-returns-not-started-without-agent", async () => {
-  const { calls, result } = await runScript(STAGE, { agent: async () => { throw new Error("agent called"); } });
-
-  assert.deepEqual(result, { started: false });
-  assert.equal(calls.length, 0);
-});
-
 test("code-safety-net-quotes-a-plugin-path-that-needs-it", async () => {
   const { calls } = await runStage({ ...ARGS, pluginRoot: "/plug in" });
 

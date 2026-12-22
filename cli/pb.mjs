@@ -207,7 +207,7 @@ export const EFFECTS = {
   "unit rebase": "Takes the moved base into the unit's branch now: by a merge once the branch was pushed, holds a merge or has commits of its own, so no pushed or recorded commit is rewritten; else by a rebase. Conflicts stay marked for the Mend. Refused on a dirty tree, off the unit's branch, or while the take-in is held.",
   "stage fail": "Clears the run's stop, crash or dead stage and closes the active stage as failed, so it runs again at its next attempt, keeping every test already done. Commits stay; the tree is left as it is, and the next attempt's start puts away what the run left uncommitted. Refused on the human's own stop.",
   "stage release": "Frees a stage start the gate marked but no workflow took up: the stage stays active at its attempt and restarts there. Nothing else changes.",
-  "stage back": "Sends the run back to rerun the stage upstream once: this stage's attempt is void, the upstream stage runs again past its last attempt, and its gate comes due again (a Mend route's red suite goes back to intake as a bug fix). Commits stay. A second time is a stop.",
+  "stage back": "Sends the run back to rerun the stage upstream once: this stage's attempt is void, the upstream stage runs again past its last attempt, and its gate comes due again (a Mend route's red suite goes back to intake as a bug fix). Commits stay; what the attempt left uncommitted is put away under a rollback ref. A second time is a stop.",
   rollback: "Undoes the fix with that key: a committed fix is taken off the branch, an uncommitted one's changes are put away; either way they are kept under a rollback ref, a note on what went wrong goes to the next fixer, and it counts against the stage's cap of fix attempts.",
   "tdd skip": "Leaves a test whose RED or GREEN ran out of tries for the build's end: its tries' changes are put away under a rollback ref, its last refusal is kept as advice, and the build goes on to its next test.",
   "task end": "Ends the open run as done: appends the task's record to the unit, ticks the task's box in the plan and removes the run's task folder; commits stay on the branch. Every refusal comes first, so a refused call changes nothing.",
@@ -1878,8 +1878,7 @@ function refuseSuiteOnMarkedConflicts(root) {
 // suite) comes through here, so none fails on a generator's sync check (live, 2026-12-18: T8c's safety net, mid-task,
 // failed it three times and parked). Called before HEAD and the tree are read, so the run records the rebuilt ones.
 function fullSuiteFresh(config, root) {
-  const unit = unitForSuite(root);
-  if (unit !== null) recordRebuild(root, rebuildAfterTakeIn(root, unit, { beforeSuite: true }));
+  rebuildStale(root);
   recordRebuild(root, fixChecks(root, config));
   return fullSuitePlans(config, root);
 }
@@ -3594,8 +3593,6 @@ async function stageFinish(args) {
   const contract = loadStages(PLUGIN_ROOT);
   const artifactsDir = artifactsDirOf(root);
   if (isStageActive(active) && active.stop === null && active.stage.name === SCENARIOS_STAGE) setAsideUnfinishableFixes(root, path);
-  // Only a stage that would finish settles what it leaves uncommitted: missing evidence or a red suite says more first.
-  if (isStageActive(active) && active.stop === null && finishProblems(contract, readLedger(path), artifactsDir, headOf(root), treeOfCommit(root, headOf(root))).length === 0) await settleUncommitted(root, path);
   const head = headOf(root);
   const headTree = treeOfCommit(root, head);
   let missing = null;
@@ -3651,19 +3648,21 @@ function setAsideUnfinishableFixes(root, path) {
   }
 }
 
-// A stage never finishes with a change made during the run still uncommitted: pb task end would refuse the dirty tree, and
-// the session would commit it by hand (Task 115d, 2026-12-01). One a step of this attempt listed is that step's work, which
-// its own commit missed (a retry that dropped it from its list): pb commits it here. One no step listed never lands in a
-// commit: pb puts it away, kept under a rollback ref, and the stage finishes. The human's changes from before the run are
-// never touched (tree.at). The full suite at the safety net's start judges what was committed.
-async function settleUncommitted(root, path) {
+// A stage never ends with a change made during the run still uncommitted: pb task end would refuse the dirty tree, and
+// the session would commit it by hand (Task 115d, 2026-12-01; a safety net's review fix, live). At a finish, one a step of
+// this attempt listed is that step's work, which its own commit missed (a retry that dropped it from its list): pb commits
+// it here. One no step listed, or any left by a stage that did not finish (a stop, a send-back), never lands in a commit:
+// pb puts it away, kept under a rollback ref. The human's changes from before the run are never touched (tree.at). The
+// full suite at the safety net's start judges what was committed.
+async function settleUncommitted(root, path, { finished = true } = {}) {
   const { stage } = readLedger(path);
   const branch = currentBranch(root);
-  const key = `${stage.name} attempt ${stage.attempt} finish`;
+  const key = `${stage.name} attempt ${stage.attempt} ${finished ? "finish" : "end"}`;
   putAwayUnlisted({ root, path, key, branch });
   const claimed = [...uncommittedChanges(root, path, stage).claimed, ...currentOutputsLeft({ root, path, key, branch })];
   if (claimed.length === 0) return;
   try {
+    if (!finished) throw new Refusal(`${plainName(stage.name) ?? stage.name} ended without finishing`);
     assertBranchNotProtected(loadGitConfigOrRefuse(root), root, branch, "commit");
     const head = headOf(root);
     const shown = claimed.length > 3 ? `${claimed.slice(0, 3).join(", ")} and ${claimed.length - 3} more` : claimed.join(", ");
@@ -3678,6 +3677,29 @@ async function settleUncommitted(root, path) {
     updateLedger(path, (current) => ({ ...current, leftovers: [...(current.leftovers ?? []), { stage: current.stage.name, attempt: current.stage.attempt, ref, paths: claimed, seq: current.seq + 1 }], advice: [...(current.advice ?? []), { stage: current.stage.name, attempt: current.stage.attempt, step: "finish", item: null, text: `pb could not commit ${claimed.join(", ")} as the stage ended, so it put ${claimed.length === 1 ? "it" : "them"} away at ${ref}: ${e.message}`.slice(0, REFUSAL_TEXT), seq: current.seq + 1 }] }));
   }
 }
+
+// One rule for every step's end, whatever ended it (a commit, a rollback, a skip, a finish, a stop, a send-back): the tree is
+// left committed or restored, and the generated files rebuilt. Once the verb answered, a stage that no longer runs settles what
+// its attempt left (settleUncommitted), and the generators rebuild what their checks find stale (rebuildStale), so the next
+// step never trips on what this one left. pb's runner-return hook judges a build step through these same verbs. Never fails
+// the verb: at worst the next attempt's start puts the tree away.
+const STEP_END_VERBS = new Set(["checkpoint", "rollback", "tdd skip", "stage finish", "stage stop", "stage back"]);
+async function endStep() {
+  try {
+    const root = findRunRoot(process.cwd());
+    if (root === null || !inCodeRun(root)) return;
+    const path = ledgerPathOf(root);
+    const ledger = readLedger(path);
+    if (!isStageActive(ledger) || ledger.stop !== null) await settleUncommitted(root, path, { finished: ledger.stage.status === "done" });
+    rebuildStale(root);
+  } catch {
+    // The verb's own answer stands.
+  }
+}
+
+// The generated files rebuilt from what is committed when their checks find them stale, and the rebuild recorded: before
+// every full suite (fullSuiteFresh) and at every step's end (endStep).
+const rebuildStale = (root) => recordRebuild(root, rebuildAfterTakeIn(root, unitForSuite(root), { settling: true }));
 
 // A generator's outputs left alone in the tree at a stage's finish (putAwayUnlisted never puts them away on their own):
 // they go into the stage's commit when every generator that writes them says, through its check, that they are current
@@ -6011,12 +6033,12 @@ const failedLine = ({ command, excerpt }) => `${command}: ${excerpt.split("\n").
 // at HEAD); it rewrites no sha pb or a remote may hold; and the merge stays git's own, so its remerge-diff shows no file
 // written by hand. A generator that fails, or a commit the repo's hooks refuse, puts the outputs back as HEAD has them and
 // records a failed suite at HEAD that names it (generatorFailedSuite): the unit's next step is the Mend, never a silent red.
-// tookIn: a take-in came in now; beforeSuite: a full suite runs next.
+// tookIn: a take-in came in now; settling: a full suite runs next, or a step ended (rebuildStale).
 // { notes, sha, suite }: notes for the caller's output; the commit made, or the failed suite to record, if any.
-function rebuildAfterTakeIn(root, unit, { tookIn = false, beforeSuite = false }) {
+function rebuildAfterTakeIn(root, unit, { tookIn = false, settling = false }) {
   const generators = declaredGenerators(root);
   if (generators.length === 0) return { notes: {} };
-  const due = rebuildDue({ generators, marked: conflictFilesLeft(root, unit).length, clean: remainingFiles(root).length === 0, onBranch: currentBranch(root) === unit.branch, tookIn, beforeSuite });
+  const due = rebuildDue({ generators, marked: unit === null ? 0 : conflictFilesLeft(root, unit).length, clean: remainingFiles(root).length === 0, onBranch: unit === null || currentBranch(root) === unit.branch, tookIn, settling });
   if (!due) return { notes: {} };
   const { staged, failed } = rebuildGenerated(root, generators);
   if (staged.length === 0 && failed.length === 0) return { notes: {} };
@@ -6035,7 +6057,7 @@ function rebuildAfterTakeIn(root, unit, { tookIn = false, beforeSuite = false })
 function recordRebuild(root, { sha, suite }) {
   const inRun = sha !== undefined && inCodeRun(root);
   if (inRun) updateLedger(ledgerPathOf(root), (ledger) => ({ ...ledger, commits: [...ledger.commits, sha] }));
-  if (suite !== undefined || (sha !== undefined && !inRun)) writeJsonAtomic(unitPathOf(root), withRebuild(readUnitOrRefuse(root), { sha: inRun ? undefined : sha, suite }));
+  if ((suite !== undefined || (sha !== undefined && !inRun)) && existsSync(unitPathOf(root))) writeJsonAtomic(unitPathOf(root), withRebuild(readUnitOrRefuse(root), { sha: inRun ? undefined : sha, suite }));
 }
 
 const withRebuild = (unit, { sha, suite }) => ({ ...unit, ...(sha !== undefined && { commits: [...unit.commits, sha] }), ...(suite !== undefined && { rebaseSuite: suite }) });
@@ -7929,6 +7951,7 @@ async function runVerb(name, args) {
   try {
     const words = fileFormsRead(name, args);
     const result = await (TREE_ACCOUNTED_VERBS.has(name) ? accountingRunFiles(() => VERBS[name](words)) : VERBS[name](words));
+    if (STEP_END_VERBS.has(name)) await endStep();
     clearHumanWait(name);
     clearCrash(name);
     // A status that names a human action (an adopt, an answered gate) keeps it as the wait too, so /pb-questions offers it.
