@@ -28,12 +28,13 @@ export function holdLiterals(text) {
 }
 
 // A cap of the pattern compared anywhere but the pattern decides a retry or a loop on its own.
-const CAPS = ["STAGE_TRIES", "PUBLISH_TRIES", "SUITE_MENDS", "SEND_BACKS", "MEND_ASKS", "PERMISSION_RETRIES", "FAILED_BLOCKS", "CONFLICT_TASKS", "AUTO_RETRIES", "LOOP_LIMIT", "STATUS_LOOP_LIMIT", "CYCLE_LIMIT", "CHAIN_CAP", "STAGE_SILENT_MS"];
+// Retry and loop caps are the one stall rule (shared-node/limits.mjs, tests/js/retry-caps.test.mjs); liveness is the pattern's.
+const CAPS = ["STAGE_SILENT_MS"];
 export const capComparisons = (text) => [...text.matchAll(new RegExp(`(?:[<>]=?\\s*(?:\\d+\\s*\\*\\s*)?(?:${CAPS.join("|")})\\b)|(?:\\b(?:${CAPS.join("|")})\\s*[<>]=?)`, "g"))].map((m) => m[0]);
 
 test("the scans find a hold and a cap comparison written outside the pattern", () => {
   assert.deepEqual(holdLiterals('return { kind: "crash", why: "x" }; { kind: "stop", code: c, why: w }; [{ kind: "unreadable" }]'), ["crash", "stop"]);
-  assert.deepEqual(capComparisons("if (count > 2 * LOOP_LIMIT) x; if (n < AUTO_RETRIES) y; const m = STAGE_SILENT_MS / 60;"), ["> 2 * LOOP_LIMIT", "< AUTO_RETRIES"]);
+  assert.deepEqual(capComparisons("if (now - t > STAGE_SILENT_MS) x; const m = STAGE_SILENT_MS / 60;"), ["> STAGE_SILENT_MS"]);
 });
 
 test("no stage, hook, verb or view builds a hold outside the one failure pattern", () => {

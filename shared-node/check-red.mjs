@@ -1,7 +1,7 @@
 // A check red at a stage's start (the test suite, a type check, a lint, a format or a build check, each a run of pb's full
-// run). pb's own commit that turned a check red is never the human's problem first: pb names the commit, mends it (a revert
-// or a fixer handed the error), and asks only when that fails too, in words that name the check, its error, the commit and
-// whether it was pb's own. Live: a review fix broke a test fixture's types; the next start stopped on it, ran three times
+// run). pb's own commit that turned a check red is never the human's problem first: pb names the commit and mends it (a
+// revert or a fixer handed the error); what that leaves red goes to the build, in words that name the check, its error,
+// the commit and whether it was pb's own. Live: a review fix broke a test fixture's types; the next start stopped on it, ran three times
 // the same way, and asked "the build left a test failing". Pure, so the CLI, the mod and the tests share one rule.
 import { runKey } from "./baseline.mjs";
 import { failureSignature } from "./failure-signature.mjs";
@@ -55,9 +55,9 @@ export function redCause({ since, pbCommits = [], checkpoints = [] }) {
 //   fix: any other commit of pb's own (a build step, a refactoring, several commits, a fix with commits on top): a revert
 //     would undo the task's work, or the commits after it. A fixer is handed the check's error first, and its fix is kept
 //     only when every check passes.
-//   park: a commit that is not pb's own, a cause pb cannot name, or a mend this attempt already tried: the human's.
-export function mendChoice({ cause, head, mended }) {
-  if (mended || !cause?.known || !cause.own) return "park";
+//   build: a commit that is not pb's own, or a cause pb cannot name: the build is sent back to mend it.
+export function mendChoice({ cause, head }) {
+  if (!cause?.known || !cause.own) return "build";
   return cause.commit !== null && cause.commit.step === "fix" && cause.commit.sha === head ? "revert" : "fix";
 }
 

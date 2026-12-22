@@ -1064,36 +1064,10 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
     return repo;
   };
 
-  // Coverage gaps are a decision for the human, not pb being stuck: under auto with a unit open they wait on the unit's
-  // questions beside the doubt, and the run goes on (task-end-queues.test.mjs, auto-never-waits.test.mjs).
-  test("a doubt beside coverage gaps both wait on the unit's questions under auto with a unit open", () => {
-    const repo = withUnit(atTaskEnd({ gates: { [G_SCENARIOS]: { source: "auto" } } }));
-    writeCoverage(repo, 1, [gap]);
-
-    const passed = gateEval(repo, "auto");
-
-    assert.equal(passed.result, "auto-pass", JSON.stringify(passed));
-    assert.equal(passed.deferred, 2);
-    const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
-    assert.match(unit.questions.map(({ ambiguity }) => ambiguity).join(" | "), /coverage gaps remain/);
-  });
-
   test("outside auto a doubt asks at its gate as before, with a unit open", () => {
     const repo = withUnit(atTaskEnd({ gates: { [G_SCENARIOS]: { source: "auto" } } }));
 
     assertAsks(gateEval(repo, "default"), TASK_END);
-  });
-
-  test("gaps the coverage loop left make G:task-end ask under auto", () => {
-    const repo = coverageAtTaskEnd();
-    writeCoverage(repo, 1, [gap]);
-    writeCoverage(repo, 2, [gap]);
-
-    const asked = gateEval(repo, "auto");
-
-    assertAsks(asked, TASK_END);
-    assert.match(asked.reason, /coverage gaps remain: 1/);
-    assert.match(asked.reason, new RegExp(coverageKey(2).replaceAll(".", "\\.")));
   });
 
   test("gaps an earlier round left and a later round closed do not ask", () => {
@@ -1113,13 +1087,6 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
     assertAutoPassed(repo, gateEval(repo, "auto"), TASK_END);
   });
 
-  test("a coverage return with no gaps list asks, since it may hide gaps", () => {
-    const repo = coverageAtTaskEnd();
-    writeFileSync(join(repo.taskDir, "artifacts", `${coverageKey(1)}.json`), JSON.stringify({ pb_key: coverageKey(1), ambiguity: "" }));
-
-    assert.match(gateEval(repo, "auto").reason, /cannot be read/);
-  });
-
   test("an ambiguity on another agent's return for a covered test still asks", () => {
     const repo = coveredAtTaskEnd({ t1: covered });
     writeRed(repo, PASS_AT_RED, { agent: "implement-code" });
@@ -1131,17 +1098,6 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
   });
 });
 
-// Scenario: uncovered-stops-under-auto. Gate eval treats a non-empty uncovered as an always-stop.
-test("Under auto policy, a report from the scenarios stage with uncovered [necessity] makes gate eval ask, with a reason naming the lens", () => {
-  const repo = makeRepo();
-  writeReport(repo, { stage: "scenarios", attempt: 1, uncovered: ["necessity"] });
-
-  const output = gateEval(repo, "auto");
-
-  assertAsks(output);
-  assert.match(output.reason, /necessity/, "the reason names the uncovered lens");
-});
-
 test("Same stage with uncovered [] and no other stop lets the gate pass under auto", () => {
   const repo = makeRepo();
   writeReport(repo, { stage: "scenarios", attempt: 1, uncovered: [] });
@@ -1149,17 +1105,6 @@ test("Same stage with uncovered [] and no other stop lets the gate pass under au
   const output = gateEval(repo, "auto");
 
   assertAutoPassed(repo, output);
-});
-
-test("high-finding-past-cap-stops-gate-under-auto", () => {
-  const repo = makeRepo();
-  const finding = { id: "necessity-3", rule: "r1", severity: "high", claim: "a high finding past the cap", where: "a.mjs:1", blocking: false };
-  writeReport(repo, { stage: "scenarios", attempt: 1, unrefuted: [finding] });
-
-  const output = gateEval(repo, "auto");
-
-  assertAsks(output);
-  assert.match(output.reason, /unrefuted high-severity/, "the reason names the unrefuted high-severity finding");
 });
 
 test("unrefuted-low-or-medium-does-not-stop-gate", () => {

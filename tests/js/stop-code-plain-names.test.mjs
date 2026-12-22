@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { plainName } from "../../shared-node/plain-names.mjs";
 import * as verbs from "../../shared-node/verbs.mjs";
-import { STOP_CODES, ATTEMPT_CAP, CHECK_FAILED, MISSING_ARTIFACT, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, GATE_OFF, PB_CHANGED, PB_CRASH, PR_LABEL_MISSING, TESTS_NOT_BUILT, BLOCKED, CHECK_RED } from "../../shared-node/verbs.mjs";
+import { STOP_CODES, ATTEMPT_CAP, CHECK_FAILED, MISSING_ARTIFACT, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, GATE_OFF, PB_CHANGED, PB_CRASH, TESTS_NOT_BUILT, BLOCKED } from "../../shared-node/verbs.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -108,14 +108,14 @@ test("unmapped-code-detected: the source writes exactly the known codes", () => 
   // step-failed: pb tdd state stops a build whose scenarios are not the ones G:scenarios passed, with that reason.
   // check-red: pb stage back stops on a check red at the safety net's start that pb could not mend.
   // pb-changed: the views read it from the marker a drift leaves (shared-node/build-drift.mjs withBuildDrift).
-  assert.deepEqual(codes, [ATTEMPT_CAP, BLOCKED, CHECK_FAILED, CHECK_RED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, GATE_OFF, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CHANGED, PB_CRASH, PR_LABEL_MISSING, TESTS_NOT_BUILT, "step-failed", "tests-red"].sort());
+  assert.deepEqual(codes, [ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, GATE_OFF, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CHANGED, PB_CRASH, TESTS_NOT_BUILT, "step-failed", "tests-red"].sort());
 });
 
 test("unmapped-code-detected: the stage codes come through the shorthand stop in cli/pb.mjs", () => {
   const { passedCode } = scanStopWrites();
 
-  // The two shorthand stops, and pb stage back's second send-back (tests-red or blocked, by the stage it names).
-  assert.deepEqual(passedCode, [{ file: "cli/pb.mjs" }, { file: "cli/pb.mjs" }, { file: "cli/pb.mjs" }], "stop objects fed by a code variable");
+  // The two shorthand stops.
+  assert.deepEqual(passedCode, [{ file: "cli/pb.mjs" }, { file: "cli/pb.mjs" }], "stop objects fed by a code variable");
 });
 
 test("unmapped-code-detected: every code written by the source is in STOP_CODES", () => {

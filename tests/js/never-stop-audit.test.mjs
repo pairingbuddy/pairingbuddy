@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readLedger, updateLedger, writeLedger } from "../../shared-node/ledger.mjs";
-import { FAILED_BLOCKS, HOLD_ROUTES, PERMISSION_RETRIES, RETRY, routeOf } from "../../shared-node/auto-route.mjs";
+import { HOLD_ROUTES, RETRY, STALL_AFTER, routeOf } from "../../shared-node/auto-route.mjs";
 import { STAGE_SILENT_MS } from "../../shared-node/auto-route.mjs";
 import { stateFingerprint } from "../../shared-node/auto-loop.mjs";
 import { sha256 } from "./tap-fixture.mjs";
@@ -229,9 +229,9 @@ test("a Stop hook that keeps failing blocks at most its cap of times in a row, n
   const repo = makeRepo({ stop: { reason: "step-failed: x", seq: 1, code: "step-failed" } });
   const failing = () => hook("stop.mjs", repo, { hook_event_name: "Stop", stop_hook_active: true, session_id: "failing-hook-session" }, { PAIRINGBUDDY_TEST_STOP_HOOK_THROW: "1" });
 
-  const told = Array.from({ length: FAILED_BLOCKS + 1 }, failing);
+  const told = Array.from({ length: STALL_AFTER + 1 }, failing);
 
-  assert.deepEqual(told.map((said) => said?.decision ?? null), [...Array(FAILED_BLOCKS).fill("block"), null]);
+  assert.deepEqual(told.map((said) => said?.decision ?? null), [...Array(STALL_AFTER).fill("block"), null]);
 });
 
 test("hooks.json gives the Stop hook an explicit timeout", () => {
@@ -340,9 +340,9 @@ test("a pb call the classifier keeps denying is retried at most its cap of times
   const repo = makeRepo({ stage: UNSTARTED, stages: [...STAGES, UNSTARTED] });
   const denied = () => hook("workflow-failed.mjs", repo, { hook_event_name: "PermissionDenied", tool_name: "Workflow", tool_input: WORKFLOW_INPUT, reason: "[Destructive or Unwanted Actions]", session_id: "denied-session" });
 
-  const said = Array.from({ length: PERMISSION_RETRIES + 1 }, denied);
+  const said = Array.from({ length: STALL_AFTER + 1 }, denied);
 
-  assert.deepEqual(said.map((out) => out?.hookSpecificOutput?.retry ?? null), [...Array(PERMISSION_RETRIES).fill(true), null]);
+  assert.deepEqual(said.map((out) => out?.hookSpecificOutput?.retry ?? null), [...Array(STALL_AFTER).fill(true), null]);
 });
 
 test("hooks.json runs the Workflow failure hook on a failed and on a denied call", () => {
@@ -390,14 +390,13 @@ test("a unit pb set aside for its own failure is tried again on its own, but onl
   assert.deepEqual(parkingStep({ active: null, entries, planNext: null }), { do: "switch", id: "p1" });
 });
 
-test("pb's own failure is tried again a set number of times, then it is the human's decision", async () => {
+test("pb's own failure is tried again once for that failure, then it is the human's decision", async () => {
   const { entryFacts } = await import("../../shared-node/parked.mjs");
-  const { AUTO_RETRIES } = await import("../../shared-node/auto-route.mjs");
   const repo = makeRepo();
-  const entry = (autoRetries) => ({ id: "x", unit: "Export", kind: "decision", held: true, selfFault: true, autoRetries });
+  const entry = (offered) => ({ id: "x", unit: "Export", kind: "decision", held: true, selfFault: true, failureKey: "crash", offered });
 
-  const fresh = entryFacts(repo.dir, entry(0), null);
-  const spent = entryFacts(repo.dir, entry(AUTO_RETRIES), null);
+  const fresh = entryFacts(repo.dir, entry([]), null);
+  const spent = entryFacts(repo.dir, entry(["failure:crash"]), null);
 
   assert.equal(fresh.waiting, false);
   assert.equal(fresh.retryLater, true);
@@ -429,7 +428,6 @@ test("pb unit park marks a unit set aside for pb's own failure, and taking it up
   const ledger = readLedger(repo.ledgerPath);
   assert.equal(ledger.stop, null);
   assert.deepEqual(ledger.stopsCleared, {});
-  assert.equal(ledger.autoRetries, 1);
   assert.match(ledger.task, /earlier attempt/i);
 });
 

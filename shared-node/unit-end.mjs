@@ -7,7 +7,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { CONFLICT_TASKS, PARK, SUITE_MENDS, baselineBehind, conflictRoute, conflictTaskMayOpen, mendStep, mendsInRun, suiteMendMayOpen, takesBaseFirst } from "./auto-route.mjs";
+import { PARK, baselineBehind, conflictRoute, conflictTaskMayOpen, mendStep, mendsInRun, takesBaseFirst } from "./auto-route.mjs";
+import { STALL_AFTER, stalled } from "./limits.mjs";
 import { suiteGreen, suiteRed } from "./baseline.mjs";
 import { suiteAtHead } from "./full-suite.mjs";
 import { remainingFiles } from "./checkpoint.mjs";
@@ -135,7 +136,6 @@ export const mendCount = (titles) => titles.filter((title) => MEND_TITLE.test(ti
 // { sha, target, files }. The unit's next task resolves them, and pb publish refuses while any marker is left.
 
 const CONFLICT_MARKER = /^(?:<<<<<<< |>>>>>>> )/m;
-export { CONFLICT_TASKS };
 
 // In the tree, or with ref in that commit (a parked unit's branch, which is not checked out).
 function stillMarked(root, file, ref = null) {
@@ -295,16 +295,16 @@ export function freshSuiteMendTask(title, failed) {
 // The red-suite Mend tasks the unit has done, one after another (tasks: { title, checked }).
 export const suiteMendsDone = (tasks) => (tasks ?? []).filter(({ title, checked }) => checked && SUITE_MEND_TITLE.test(String(title ?? ""))).length;
 
-// Whether the full suite still fails at HEAD after the unit's cap of red-suite Mend tasks: then no Mend is added, and the
-// unit is the human's decision.
+// Whether the full suite still fails at HEAD after the unit's red-suite Mend tasks stalled (limits.mjs: each one that left
+// it red made no progress): then no Mend is added, and the unit is the human's decision.
 export function suiteMendsSpent(root, unit, runSuite) {
   const head = gitOr(root, ["rev-parse", "HEAD"]);
   if (head === null || failedSuiteNeedingTask(unit, runSuite, head) === null) return false;
-  return !suiteMendMayOpen(suiteMendsDone(tasksForConflicts(root, unit)));
+  return stalled(suiteMendsDone(tasksForConflicts(root, unit)));
 }
 
-// The merge whose conflicts need a task now: the first still marked with no open task for it and fewer than
-// CONFLICT_TASKS tasks tried, or null. `titles` are the unit's task titles; `ticked` says whether one is done.
+// The merge whose conflicts need a task now: the first still marked with no open task for it and its tasks not stalled,
+// or null. `titles` are the unit's task titles; `ticked` says whether one is done.
 export const conflictNeedingTask = (root, unit, tasks) => mergeNeedingTask(conflictsLeft(root, unit), tasks);
 
 // The same rule over the merges still marked: pure.
@@ -317,7 +317,7 @@ export function mergeNeedingTask(merges, tasks) {
   return null;
 }
 
-// Conflicts still marked after CONFLICT_TASKS tasks tried them: the human's to resolve.
+// Conflicts still marked after the tasks that tried them stalled: the human's to resolve.
 export function conflictsPastTasks(root, unit, tasks, { ref = null } = {}) {
   return conflictsLeft(root, unit, { ref }).filter((merge) => !conflictTaskMayOpen(tasks.filter(({ title, checked }) => checked && title.endsWith(conflictSuffix(merge))).length));
 }
@@ -338,7 +338,7 @@ function conflictRouteOf(root, unit, inPublishRun) {
   const hold = conflictHold(root, unit);
   if (hold === null) return null;
   const tasks = tasksForConflicts(root, unit);
-  return { hold, tasks, route: conflictRoute({ inPublishRun, hasPlan: planNextOf(unit) !== null, tried: conflictsPastTasks(root, unit, tasks).length > 0 ? CONFLICT_TASKS : 0 }) };
+  return { hold, tasks, route: conflictRoute({ inPublishRun, hasPlan: planNextOf(unit) !== null, tried: conflictsPastTasks(root, unit, tasks).length > 0 ? STALL_AFTER : 0 }) };
 }
 
 // The unit's own step before it publishes: the conflicts' route, else with no plan its pending rework's code run.
@@ -351,7 +351,7 @@ export function conflictMendAction(root, unit, { inPublishRun = false } = {}) {
   const files = hold.files.join(", ");
   const planNext = planNextOf(unit);
   const lead = `The unit's merge of its base left conflicts marked in ${files}`;
-  if (route.do === PARK) return `${lead}, after ${CONFLICT_TASKS} tasks tried to resolve them, so the unit is not ready to publish and the human decides. Tell the human in plain words and end the turn; once the markers are gone, run ${pbCommand("status --action")} again.`;
+  if (route.do === PARK) return `${lead}, after the tasks that tried to resolve them made no progress, so the unit is not ready to publish and the human decides. Tell the human in plain words and end the turn; once the markers are gone, run ${pbCommand("status --action")} again.`;
   if (route.do === "plan-next") return `${lead}, so the unit is not ready to publish. Run ${planNext}: it adds a task to the unit that resolves them${inPublishRun ? ", ends this publish run" : ""} and names that task; open its run as it says.`;
   if (route.do === "unit-status") return `${lead}, so the unit is not ready to publish. Run ${pbCommand("unit status")}: it ends this publish run (pb's own: nothing was pushed) and names the task that resolves them; open its run as it says.`;
   // The merge the unit's record names (conflictMendStep: the pending one), else the newest still marked: an older one whose
@@ -529,7 +529,7 @@ export function unitEndRoute(root, ledger) {
   const suite = head === null ? null : suiteAtHead(unit, ledger.tests?.full, head);
   if (suiteRed(suite)) {
     const failing = failingOf(suite);
-    if (planNext !== null && suiteMendsSpent(root, unit, ledger.tests?.full)) return `The full suite still fails at HEAD ${short(head)} after ${SUITE_MENDS} Mend tasks, pb's cap, so pb adds no further Mend: ${failingText(failing)}. Run ${pbCommand("unit park")}: it sets the unit aside with nothing pushed, and the human answers it from /pb-questions. Then run ${pbCommand("status --action")} and go on.`;
+    if (planNext !== null && suiteMendsSpent(root, unit, ledger.tests?.full)) return `The full suite still fails at HEAD ${short(head)} after its Mend tasks made no progress, so pb adds no further Mend: ${failingText(failing)}. Run ${pbCommand("unit park")}: it sets the unit aside with nothing pushed, and the human answers it from /pb-questions. Then run ${pbCommand("status --action")} and go on.`;
     if (planNext !== null) return `The full suite failed at HEAD ${short(head)}: ${failingText(failing)}. Run ${planNext}: it adds a task to the unit that makes the suite pass, ends this publish run and names that task; open its run as it says.`;
     if (onlyTimedOut(failing)) {
       return `The full suite at HEAD ${short(head)} did not finish: ${failingText(failing)}. A test that hangs on the code is the usual cause: find and mend it, then run ${pbCommand("test --full")}. Only if the suite passes when given longer, propose a higher limit with ${higherLimitCommand(failing[0])}, show the human the line it gives them to apply, and once they have, run ${pbCommand("test --full")}, then ${pbCommand("status --action")} again.`;

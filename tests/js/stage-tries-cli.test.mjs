@@ -1,6 +1,6 @@
 // Scenario: a stage's tries are enforced, not only shown (live, 2026-12-17, a Mend's config stage: its third attempt's stop
 // said "rerun 3 of 3", and after pb stage fail pb status --action offered attempt 4). Every failed run pb stage fail closes
-// counts against the stage's STAGE_TRIES (shared-node/auto-route.mjs); once they are spent pb status offers no attempt, the
+// counts against the stage's STALL_AFTER (shared-node/auto-route.mjs); once they are spent pb status offers no attempt, the
 // unit is set aside as a decision with the cleared stop as its evidence, and the gate refuses a start past the cap. Real CLI
 // and the real gate hook.
 import "./isolated-tmpdir.mjs";
@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { parkedEntries } from "../../shared-node/parked.mjs";
-import { STAGE_TRIES } from "../../shared-node/auto-route.mjs";
+import { STALL_AFTER } from "../../shared-node/auto-route.mjs";
 import { sha256 } from "./tap-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
 import { runGate } from "./gate-harness.mjs";
@@ -62,7 +62,7 @@ function makeRepo({ mode = "auto", ...over } = {}) {
 }
 
 // The run as the live one stood: the stage failed on its last try, its stop cleared, and the next attempt named.
-const spentRun = (options = {}) => makeRepo({ stage: failed(STAGE_TRIES), stages: [...STAGES, failedRecord(STAGE_TRIES)], stopsCleared: { "code-tdd": STAGE_TRIES }, ...options });
+const spentRun = (options = {}) => makeRepo({ stage: failed(STALL_AFTER), stages: [...STAGES, failedRecord(STALL_AFTER)], stopsCleared: { "code-tdd": STALL_AFTER }, ...options });
 
 const cleanEnv = () => {
   const { PAIRINGBUDDY_GATE_POLICY: _p, CLAUDE_CODE_ENTRYPOINT: _e, ...env } = process.env;
@@ -88,7 +88,7 @@ test("a run already past its cap (attempt 4 named) is offered no attempt under a
   const said = status(repo);
   assert.doesNotMatch(said.action, /Start the workflow/, said.action);
   assert.doesNotMatch(said.action, /stage fail/, said.action);
-  assert.match(said.action, new RegExp(`each of its ${STAGE_TRIES} tries`));
+  assert.match(said.action, new RegExp(`each of its ${STALL_AFTER} tries`));
   assert.match(said.action, /unit park/);
   assert.equal(said.nothingCanGoOn, false);
 
@@ -110,18 +110,18 @@ test("with a human, a stage whose tries are spent is offered no attempt either",
 });
 
 test("a stop on the last try is never cleared for a rerun under auto; one with a try left is, and names which try comes next", () => {
-  const last = makeRepo({ stage: active(STAGE_TRIES), stages: [...STAGES, active(STAGE_TRIES)], stop: STEP_FAILED, stopsCleared: { "code-tdd": STAGE_TRIES - 1 } });
+  const last = makeRepo({ stage: active(STALL_AFTER), stages: [...STAGES, active(STALL_AFTER)], stop: STEP_FAILED, stopsCleared: { "code-tdd": STALL_AFTER - 1 } });
   const lastSaid = status(last);
   assert.doesNotMatch(lastSaid.action, /stage fail/, lastSaid.action);
   assert.match(lastSaid.action, /unit park/);
 
   const earlier = makeRepo({ stage: active(1), stages: [...STAGES, active(1)], stop: STEP_FAILED });
-  assert.match(status(earlier).action, new RegExp(`stage fail.*runs again \\(1 of its ${STAGE_TRIES} runs with no progress spent\\)`));
+  assert.match(status(earlier).action, new RegExp(`stage fail.*runs again \\(1 of its ${STALL_AFTER} runs with no progress spent\\)`));
 });
 
 test("pb stage fail counts a failed run with no stop too, so a stage failed by hand over and over still meets the cap", () => {
   const repo = makeRepo();
-  for (let attempt = 1; attempt <= STAGE_TRIES; attempt += 1) {
+  for (let attempt = 1; attempt <= STALL_AFTER; attempt += 1) {
     if (attempt > 1) {
       const ledger = readLedger(repo.ledgerPath);
       writeLedger(repo.ledgerPath, { ...ledger, stage: active(attempt), stages: [...ledger.stages, active(attempt)] });
@@ -129,7 +129,7 @@ test("pb stage fail counts a failed run with no stop too, so a stage failed by h
     assert.equal(pb(repo, "stage", "fail").code, 0);
   }
 
-  assert.deepEqual(readLedger(repo.ledgerPath).stopsCleared, { "code-tdd": STAGE_TRIES });
+  assert.deepEqual(readLedger(repo.ledgerPath).stopsCleared, { "code-tdd": STALL_AFTER });
   assert.doesNotMatch(status(repo).action, /Start the workflow/);
 });
 
@@ -146,16 +146,16 @@ test("pb stage fail counts only failed runs that made no progress: failures goin
     });
     return readLedger(repo.ledgerPath).stopsCleared["code-tdd"];
   };
-  assert.ok(failRuns([4, 3, 2, 1]) < STAGE_TRIES);
-  assert.equal(failRuns([2, 2, 2]), STAGE_TRIES);
+  assert.ok(failRuns([4, 3, 2, 1]) < STALL_AFTER);
+  assert.equal(failRuns([2, 2, 2]), STALL_AFTER);
 });
 
 test("the gate refuses to start a stage past its tries", () =>
-  withRepo({ ledger: { ...makeLedger({ stage: { name: CONFIG, status: "failed", runId: "wf_3", attempt: STAGE_TRIES, startedAt: null }, stages: [{ name: CONFIG, status: "failed", runId: "wf_3", attempt: STAGE_TRIES }] }), stopsCleared: { [CONFIG]: STAGE_TRIES } } }, async (repo) => {
-    const result = await runGate(stageCall(repo.dir, CONFIG, { pluginRoot: ROOT, attempt: STAGE_TRIES + 1, task: { description: "set x" } }));
+  withRepo({ ledger: { ...makeLedger({ stage: { name: CONFIG, status: "failed", runId: "wf_3", attempt: STALL_AFTER, startedAt: null }, stages: [{ name: CONFIG, status: "failed", runId: "wf_3", attempt: STALL_AFTER }] }), stopsCleared: { [CONFIG]: STALL_AFTER } } }, async (repo) => {
+    const result = await runGate(stageCall(repo.dir, CONFIG, { pluginRoot: ROOT, attempt: STALL_AFTER + 1, task: { description: "set x" } }));
 
     assert.equal(result.code, 0, result.stderr);
     const out = JSON.parse(result.stdout).hookSpecificOutput;
     assert.equal(out.permissionDecision, "deny");
-    assert.match(out.permissionDecisionReason, new RegExp(`^Stage tries: pairingbuddy:${CONFIG} cannot start attempt ${STAGE_TRIES + 1}`));
+    assert.match(out.permissionDecisionReason, new RegExp(`^Stage tries: pairingbuddy:${CONFIG} cannot start attempt ${STALL_AFTER + 1}`));
   }));

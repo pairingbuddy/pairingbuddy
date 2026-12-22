@@ -87,7 +87,7 @@ const HOLDS = [
   { name: "a step blocked", entry: STOPPED, ledger: ledgerStopped({ code: "blocked", why: "review: blocked", detail: "the step said twice it is blocked on a missing secret" }) },
   { name: "a runner that did not start", entry: STOPPED, ledger: ledgerStopped({ code: "check-failed", why: "pb's check failed", detail: "the runner node could not start: ENOENT" }) },
   { name: "a stop with only a reason", entry: STOPPED, ledger: ledgerStopped({ code: "step-failed", reason: "step-failed: x" }) },
-  { name: "pb's own loop, retries spent", entry: { ...STOPPED, held: true, selfFault: true, autoRetries: 2, failure: "pb named the same step 3 times and the run did not move" }, ledger: { stop: null, needsHuman: null } },
+  { name: "pb's own loop, retries spent", entry: { ...STOPPED, held: true, selfFault: true, failureKey: "loop", offered: ["failure:loop"], failure: "pb named the same step 3 times and the run did not move" }, ledger: { stop: null, needsHuman: null } },
   { name: "a hold with no run left", entry: { ...STOPPED, held: true, why: "pb refused a step" }, ledger: null },
 ];
 

@@ -283,7 +283,7 @@ test("rollback-artifact-in-refresh", () => {
   const ledger = JSON.parse(readFileSync(join(runDir, "task", "ledger.json"), "utf8"));
   assert.deepEqual(ledger.fixes.rollbacks, [{ key: fixKey, kind: "lint", ref: null, sha: null, base: null }], "the rollback is recorded in the ledger");
   const out = JSON.parse(result.stdout);
-  assert.deepEqual({ failedAttempts: out.failedAttempts, maxAttempts: out.maxAttempts }, { failedAttempts: 0, maxAttempts: 5 }, "a lint-refused draft uses no fix attempt");
+  assert.deepEqual({ failedAttempts: out.failedAttempts, maxAttempts: out.maxAttempts }, { failedAttempts: 0, maxAttempts: 3 }, "a lint-refused draft uses no fix attempt");
   assert.equal(existsSync(join(runDir, "unit.json")), false, "no unit.json is created");
 });
 

@@ -28,7 +28,7 @@ const RUNNER_VERBS = ["test", "checkpoint", "stage finish", "stage stop", "stage
 const MAIN_VERBS = ["unit open", "unit fix", "unit status", "unit rebase", "unit park", "unit switch", "run open", "run retask", "run end", "stage report", "stage fail", "stage release", "gate eval", "task end", "spike setup", "plan next", "plan new", "plan list", "plan slices", "question settle", "question add", "config propose", "checks", "final-check", "guidance record", "publish", "pr refresh", "status", "git doctor"];
 // A planning agent asks the human itself, so it refreshes the draft page before it asks.
 const SUBAGENT_VERBS = ["plan draft"];
-const HUMAN_VERBS = ["human approve", "human watch", "human pause", "human resume", "human parked", "human abandon", "human approve-config", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human task", "human allow-folder", "human take-base", "human base"];
+const HUMAN_VERBS = ["human approve", "human watch", "human pause", "human resume", "human parked", "human abandon", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human task", "human allow-folder", "human take-base", "human base"];
 
 // Rows of the class matrix. A human row carries an argument because the real calls have one, and so does each runner verb
 // a stage never runs bare: the gate allows it only in the form a stage emits (runner-command-forms.test.mjs).

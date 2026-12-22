@@ -4,6 +4,7 @@
 // any more (docs/design/strict-at-the-edges.md): tests/js/step-scenarios.test.mjs routes those. Recovery paths added one at a time once
 // combined badly live (Task 115d2, 2026-12-05); one rule now covers them (shared-node/attempt-start.mjs). Against the
 // built stages and the real pb CLI.
+import { STALL_AFTER } from "../../shared-node/limits.mjs";
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -231,7 +232,7 @@ const NET_STOPS = [
     kind: "a red suite with the send-back already spent",
     code: "tests-red",
     first: async (repo, act) => {
-      updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, sentBack: [...(ledger.sentBack ?? []), { from: "code-safety-net", to: "code-tdd", seq: ledger.seq }] }));
+      updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, sentBack: [...(ledger.sentBack ?? []), ...Array.from({ length: STALL_AFTER - 1 }, () => ({ from: "code-safety-net", to: "code-tdd", seq: ledger.seq }))] }));
       repo.write("tests/fixture.mjs", "export const fixture = 'rewritten';\n");
       git(repo.dir, "commit", "-q", "-am", "a later commit broke the fixture");
       return runScript(SAFETY_NET_SCRIPT, { ...stageArgs(1), agent: agents(repo, docsWith(repo, act)) });

@@ -162,7 +162,6 @@ export function acting(yes, no, act) {
   return { options: [yes, no], act: { answer: yes, ...act } };
 }
 const REWORK_ACT = { does: "rework" };
-export const WRITE_TESTS = acting("Write them in this unit", "Leave them as they are", REWORK_ACT);
 const REWORK_THEM = acting("Rework them in this unit", "Leave them as they are", REWORK_ACT);
 
 function testLines(scenarios, fullAt) {
@@ -508,18 +507,13 @@ function openUncovered(report, ledger, contract) {
   return reviewSkipOf(skippedSteps(report.stage, { stated })) === null ? uncovered : [];
 }
 
-// A report that cannot be read stops too: it may be hiding any of these.
-function reportStop(path, ledger, contract) {
+// A report that cannot be read stops too: it may be hiding a decide finding. What the review left that is pb's own limit
+// (coverage gaps, a part it did not read, a finding past the refuter cap) is no stop: G:publish lists it (reviewDoubts).
+function reportStop(path, ledger) {
   const report = standingReport(path, ledger);
   if (report === null) return null;
   if (report === UNREADABLE) return `${path} cannot be read`;
-  const { survivors = [], gaps = [], unrefuted = [] } = report;
-  const uncovered = openUncovered(report, ledger, contract);
-  if (survivors.some((finding) => finding?.class === "decide")) return "a decide finding survived";
-  if (gaps.length > 0) return `coverage gaps remain: ${gaps.length}`;
-  if (uncovered.length > 0) return `a lens is uncovered: ${uncovered.join(", ")}`;
-  if (unrefuted.some((finding) => finding?.severity === "high")) return "an unrefuted high-severity finding is past the cap";
-  return null;
+  return (report.survivors ?? []).some((finding) => finding?.class === "decide") ? "a decide finding survived" : null;
 }
 
 function isVoidedReturn(file, ledger) {
@@ -804,14 +798,14 @@ function newestCoverage(dir, ledger) {
   return standing[0]?.file ?? null;
 }
 
-// Gaps the bounded coverage loop left. They outlive the stage's report, which the next stage's report replaces.
-function coverageStop(dir, ledger, settled) {
+// Gaps the coverage loop left once its rounds stalled, or null. They outlive the stage's report, which the next stage's
+// report replaces. A return that cannot be read names none: the safety net reviews the tests anyway.
+function coverageGaps(dir, ledger, settled) {
   if (!existsSync(dir)) return null;
   const file = newestCoverage(dir, ledger);
   if (file === null || isSettled(file, settled, ledger)) return null;
   const gaps = parsedOrNull(join(dir, file))?.gaps;
-  if (!Array.isArray(gaps)) return `the coverage return ${file} cannot be read`;
-  return gaps.length === 0 ? null : `coverage gaps remain: ${gaps.length}, in ${file}`;
+  return !Array.isArray(gaps) || gaps.length === 0 ? null : `coverage gaps remain: ${gaps.length}, in ${file}`;
 }
 
 function retriesStop({ retries }) {
@@ -824,8 +818,18 @@ function retriesStop({ retries }) {
 // git-config.json is tracked only when the unit recorded a hash; then a missing file counts as changed too.
 export function changedConfigs({ configHash, gitConfigHash, acceptedConfigHash = null }, root) {
   const differs = (path, file, ...recorded) => !existsSync(path) || !recorded.some((pinned) => isKnownConfig(root, file, pinned, fileHash(path)));
+  // The human's own edit of test-config.json that every test run can use is theirs, recorded at this read as at any
+  // other (test-run.mjs readTestConfig): only a file no run can use counts as changed.
+  const testConfigChanged = () => {
+    try {
+      readTestConfig(root, configHash);
+      return false;
+    } catch {
+      return differs(configFileOf(root, "test-config.json"), "test-config.json", configHash, ...(acceptedConfigHash === null ? [] : [acceptedConfigHash]));
+    }
+  };
   return [
-    ...(differs(configFileOf(root, "test-config.json"), "test-config.json", configHash, ...(acceptedConfigHash === null ? [] : [acceptedConfigHash])) ? ["test-config.json"] : []),
+    ...(testConfigChanged() ? ["test-config.json"] : []),
     ...(gitConfigHash !== undefined && differs(gitConfigPath(root), "git-config.json", gitConfigHash) ? ["git-config.json"] : []),
   ];
 }
@@ -840,7 +844,7 @@ function stopReason(contract, ledger, root, { skipDoubts = false } = {}) {
   const artifacts = artifactsDir(root);
   const settled = settledStages(contract, ledger);
   const doubts = skipDoubts ? null : ambiguityStop(artifacts, ledger, doubtSettledStages(contract, ledger));
-  return retriesStop(ledger) ?? configStop(ledger, root) ?? doubts ?? coverageStop(artifacts, ledger, settled) ?? reportStop(taskReportPath(root), ledger, contract);
+  return retriesStop(ledger) ?? configStop(ledger, root) ?? doubts ?? reportStop(taskReportPath(root), ledger);
 }
 
 // ---------- the decision ----------
@@ -995,37 +999,42 @@ function hardStop(contract, ledger, root) {
   if (ledger.stop !== null) return `the run stopped: ${ledger.stop.reason}`;
   const artifacts = artifactsDir(root);
   const { unreadable } = openReturns(artifacts, ledger, doubtSettledStages(contract, ledger));
-  const coverage = coverageStop(artifacts, ledger, settledStages(contract, ledger));
   const report = standingReport(taskReportPath(root), ledger);
   return (
     retriesStop(ledger) ??
     configStop(ledger, root) ??
     (unreadable === undefined ? null : `the return ${unreadable} cannot be read`) ??
-    (typeof coverage === "string" && coverage.includes("cannot be read") ? coverage : null) ??
     (report === UNREADABLE ? `${taskReportPath(root)} cannot be read` : null)
   );
 }
 
 export const AUTO_REWORK_ANSWER = REWORK_THEM.act.answer;
 
-// The task's review and coverage decisions as questions, beyond the reviewers' own doubts (those come from gateFacts).
-function reviewItems(root, ledger, contract) {
-  const items = [];
-  const artifacts = artifactsDir(root);
-  const coverage = coverageStop(artifacts, ledger, settledStages(contract, ledger));
-  if (typeof coverage === "string") items.push({ step: "the coverage check", ambiguity: `${taskTitle(ledger.task) || "A task"} ended with ${coverage}. Should the missing tests be written?`, ...WRITE_TESTS });
+// The task's review decisions as questions, beyond the reviewers' own doubts (those come from gateFacts): only a finding
+// the human decides (class decide).
+function reviewItems(root, ledger) {
   const report = standingReport(taskReportPath(root), ledger);
-  if (report !== null && report !== UNREADABLE) {
-    const { survivors = [], gaps = [], unrefuted = [] } = report;
-    const uncovered = openUncovered(report, ledger, contract);
-    const decide = survivors.filter((finding) => finding?.class === "decide");
-    if (decide.length > 0) items.push({ step: "a reviewer", ambiguity: `A finding only you can decide survived the review: ${decide.map(findingGist).join("; ")}. Should it be reworked?`, ...REWORK_THEM, findings: decide.map(findingGist) });
-    if (gaps.length > 0) items.push({ step: "a reviewer", ambiguity: `The review found ${counted(gaps.length, "coverage gap")}. Should the missing tests be written?`, ...WRITE_TESTS });
-    if (uncovered.length > 0) items.push({ step: "a reviewer", ambiguity: `The review did not cover: ${uncovered.join(", ")}. Check that part by hand, or have it reviewed again?`, ...acting("Review it again in this unit", "I checked it myself", REWORK_ACT) });
-    const high = unrefuted.filter((finding) => finding?.severity === "high");
-    if (high.length > 0) items.push({ step: "a reviewer", ambiguity: `A high-severity finding was past the refuter cap, so no one checked it: ${high.map(findingGist).join("; ")}. Should it be reworked?`, ...REWORK_THEM, findings: high.map(findingGist) });
-  }
-  return items;
+  if (report === null || report === UNREADABLE) return [];
+  const decide = (report.survivors ?? []).filter((finding) => finding?.class === "decide");
+  return decide.length === 0 ? [] : [{ step: "a reviewer", ambiguity: `A finding only you can decide survived the review: ${decide.map(findingGist).join("; ")}. Should it be reworked?`, ...REWORK_THEM, findings: decide.map(findingGist) }];
+}
+
+// What the task's review and coverage left on pb's own limits, each a doubt G:publish lists, never a question at a gate
+// or a stop (docs/design/strict-at-the-edges.md): gaps the coverage loop left once it stalled, the review's coverage
+// gaps, parts no reader read even when asked again, and a high finding past the refuter cap. Each { step, ambiguity }.
+export function reviewDoubts(root, ledger, contract) {
+  const title = taskTitle(ledger.task) || "A task";
+  const coverage = coverageGaps(artifactsDir(root), ledger, settledStages(contract, ledger));
+  const doubts = coverage === null ? [] : [{ step: "the coverage check", ambiguity: `${title} ended with ${coverage}, after the build's rounds to close them stopped making progress. Ship without those tests?` }];
+  const report = standingReport(taskReportPath(root), ledger);
+  if (report === null || report === UNREADABLE) return doubts;
+  const { gaps = [], unrefuted = [] } = report;
+  const uncovered = openUncovered(report, ledger, contract);
+  const high = unrefuted.filter((finding) => finding?.severity === "high");
+  if (gaps.length > 0) doubts.push({ step: "a reviewer", ambiguity: `${title}: the review found ${counted(gaps.length, "coverage gap")} the build did not close. Ship without those tests?` });
+  if (uncovered.length > 0) doubts.push({ step: "a reviewer", ambiguity: `${title}: the review did not read ${uncovered.join(", ")}, even when asked again. Ship it unreviewed there?` });
+  if (high.length > 0) doubts.push({ step: "a reviewer", ambiguity: `${title}: a high-severity finding was past the refuter cap, so no one checked it: ${high.map(findingGist).join("; ")}. Ship it as it is?` });
+  return doubts;
 }
 
 // The questions the review's loss-of-work problems become: pb answers rework the first time it sees one (its gist not in
@@ -1077,7 +1086,7 @@ export function deferredAtGate(contract, ledger, gate, root, unit) {
   if (ledger.policy?.mode !== "auto" || NEVER_DEFERS.includes(gate.name)) return null;
   if (gate.class !== "continue" && gate.name !== SCOPE_GATE) return null;
   if (hardStop(contract, ledger, root) !== null) return null;
-  const review = reviewItems(root, ledger, contract);
+  const review = reviewItems(root, ledger);
   const own = gate.name === TASK_END_GATE ? taskEndItems(root, ledger, contract, unit) : { items: [], accepted: [], autoReworked: [] };
   const items = [...review, ...own.items];
   if (gate.name === TASK_END_GATE && followUpAtCap(unit)) return { items: [], accepted: own.accepted, autoReworked: [], notes: openNotes(items, ledger.task) };

@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { MAX_TRIES } from "../../shared-node/limits.mjs";
+import { STALL_AFTER } from "../../shared-node/limits.mjs";
 import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 
 // Control-flow tests for the built code-spike-unit stage. The agents are recording stand-ins, and a runner stand-in
@@ -99,8 +99,8 @@ test("stage-refused-checkpoint-retries-then-stops", async () => {
   const spawns = explorerSpawns(calls);
   assert.deepEqual(
     spawns.map(({ prompt }) => pbKeyOf(prompt)),
-    Array.from({ length: MAX_TRIES }, (_, i) => `code-spike-unit.explore-spike-unit.u1.r${i + 1}.a1`),
-    "the explorer is spawned MAX_TRIES times at rounds r1..rN",
+    Array.from({ length: STALL_AFTER }, (_, i) => `code-spike-unit.explore-spike-unit.u1.r${i + 1}.a1`),
+    "the explorer is spawned STALL_AFTER times at rounds r1..rN",
   );
   assert.doesNotMatch(spawns[0].prompt, /previous_refusal/, "the first spawn carries no refusal");
   spawns.slice(1).forEach(({ prompt }, i) => {
@@ -190,7 +190,7 @@ test("stage-explore-safeguards", async (t) => {
   await t.test("a refusal with exit code 2 counts as refused", async () => {
     const { calls, result } = await runStage({ runner: (command) => (isCheckpoint(command) ? { cli_exit_code: 2, cli_output: "pb: it broke" } : undefined) });
 
-    assert.equal(explorerSpawns(calls).length, MAX_TRIES, "the explorer is tried MAX_TRIES times");
+    assert.equal(explorerSpawns(calls).length, STALL_AFTER, "the explorer is tried STALL_AFTER times");
     assert.equal(result.stopReason, "step-failed");
   });
 
@@ -209,7 +209,7 @@ test("stage-explore-safeguards", async (t) => {
 
     const { calls, result } = await runStage({ runner: (command) => (isCheckpoint(command) ? refusedCheckpoint(refusal) : undefined) });
 
-    assert.equal(explorerSpawns(calls).length, MAX_TRIES, "the unit is retried");
+    assert.equal(explorerSpawns(calls).length, STALL_AFTER, "the unit is retried");
     assert.equal(result.stopReason, "step-failed");
     assert.ok(runnerCommands(calls).includes("stage stop step-failed"), "the stop is recorded");
   });

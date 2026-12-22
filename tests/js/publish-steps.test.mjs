@@ -370,7 +370,6 @@ describe("publishSteps: a pure rebase of a published branch", () => {
   });
 });
 
-
 // The rule cases publish.test.mjs used to run through the CLI over a real repo, one per refusal. The CLI keeps one wiring
 // test per refusal family (publish.test.mjs: the dirty tree, the stale suite sent back, the approval bound to HEAD, a stop).
 describe("publish-evidence-refusals (the rules, with no repo)", () => {
@@ -396,18 +395,16 @@ describe("publish-evidence-refusals (the rules, with no repo)", () => {
     assert.deepEqual(reasons, ['invalid gate sources: G:tests from Task A has source "whatever"']);
   });
 
-  test("refuses-last-task-full-suite-missing-or-red: missing is sent back to the draft once, then the human's; red is the code's", () => {
+  test("refuses-last-task-full-suite-missing-or-red: missing is sent back to the draft, every time; red is a new task's to fix", () => {
     const missing = { ...facts().unit, tasks: [task({ fullSuite: undefined })] };
     const red = { ...facts().unit, tasks: [task({ fullSuite: { passed: false, head: HEAD } })] };
 
-    const [sentBack] = evidenceRefusals(facts({ unit: missing, suiteSendBack: true }));
-    const [human] = evidenceRefusals(facts({ unit: missing }));
+    const [sentBack] = evidenceRefusals(facts({ unit: missing }));
     const [failed] = evidenceRefusals(facts({ unit: red }));
 
     assert.match(sentBack, /no full-suite result at HEAD.*sent back to the "write the pull request" step/);
-    assert.doesNotMatch(sentBack, /pb test --full/, "the session needs no human for the first rerun");
-    assert.match(human, /no full-suite result at HEAD.*pb test --full/);
-    assert.match(failed, /full suite failed at HEAD aaaaaaa; a new task of the unit fixes the code.*pb test --full/);
+    assert.doesNotMatch(`${sentBack} ${failed}`, /pb test --full|the human/, "pb runs its own suite");
+    assert.match(failed, /full suite failed at HEAD aaaaaaa; a new task of the unit fixes it/);
   });
 
   test("refuses-full-suite-head-not-current: the refusal names the recorded SHA and the current HEAD", () => {
@@ -416,12 +413,6 @@ describe("publish-evidence-refusals (the rules, with no repo)", () => {
     const [reason] = evidenceRefusals(facts({ unit }));
 
     assert.match(reason, /passed at bbbbbbb but HEAD is aaaaaaa/);
-  });
-
-  test("refuses-open-blocking-finding", () => {
-    const unit = { ...facts().unit, tasks: [task({ blocking: ["unescaped-sql-in-export"] })] };
-
-    assert.deepEqual(evidenceRefusals(facts({ unit })), ["blocking findings are open: unescaped-sql-in-export"]);
   });
 
   test("refuses-after-stop: the stop reason is quoted, alone", () => {

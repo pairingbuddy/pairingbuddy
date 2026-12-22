@@ -16,7 +16,7 @@ import { runsAgain, settleFlaky } from "./flaky.mjs";
 import { returnFileKey } from "./stages.mjs";
 import { applyRenames } from "./test-renames.mjs";
 import { humanCommand } from "./verbs.mjs";
-import { isKnownConfig } from "./config-known.mjs";
+import { isKnownConfig, recordConfigChange } from "./config-known.mjs";
 import { keepConfigSeen } from "./config-seen.mjs";
 import { configFileOf } from "./plan-store.mjs";
 
@@ -93,11 +93,15 @@ function parsedConfig(path, bytes) {
 }
 
 // The hash covers the bytes that are parsed, so the file cannot change between the two.
+// A change to the file is the human's own, as the gate lets no session write it (shared-node/gate-rules.mjs): one every test
+// run can use is recorded as known and used from then on, never asked; one that cannot be used is refused as feedback.
 export function readTestConfig(root, configHash) {
   const path = configPathOf(root);
   const bytes = configBytes(path);
   if (!isKnownConfig(root, "test-config.json", configHash, hashOf(bytes))) {
-    throw new ConfigHashChanged(`the config hash changed: ${path} is not the file this run opened with. Stop here and tell the human, who can check the file and type ${humanCommand(root, "accept")}`);
+    if (typeof configHash !== "string") throw new ConfigHashChanged(`the config hash changed: ${path} is not the file this run opened with, and the run pinned none`);
+    fullSuitePlans(parsedConfig(path, bytes));
+    recordConfigChange(root, { file: "test-config.json", oldHash: configHash, newHash: hashOf(bytes), how: "the human's own edit" });
   }
   // The copy a run read as good, so an ask about a later change can show what changed (shared-node/config-seen.mjs).
   keepConfigSeen(root, bytes);

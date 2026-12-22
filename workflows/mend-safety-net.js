@@ -124,7 +124,7 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 //   fixKeepProblem: the pb-inline-module line for shared-node/handoffs.mjs (artifact mode only)
 //   mistakeKey, normalizeApproach: the pb-inline-module line for shared-node/mistake-check.mjs
 //   asPromptData, taskBlock: the other shared sources
-//   lintReportOf, fixCheckpointOutcome, handedToBuildOf, rollbackRoute, fixRetryRoute, MAX_LINT_MISSES, STEP_STOPS: shared-node/step-recovery.mjs
+//   lintReportOf, fixCheckpointOutcome, handedToBuildOf, rollbackRoute, fixRetryRoute, STEP_STOPS: shared-node/step-recovery.mjs
 //   courseCheck: course-check.mjs
 //   runCommands: the stage runtime; agent: the workflow runtime
 // Config fields read:
@@ -651,11 +651,14 @@ async function runCommands(stage, commands, { tddPhase = null, item = null, roun
   let run = hooked ? { result: ranByHook } : await runOnce(stage, commands, { tddPhase, item, round, spawn });
   let whole = run.result;
   let left = commands;
-  for (let n = 1, at = resumeAt(run.result, left.length); n <= MAX_CUT_OFFS && at !== -1; n += 1, at = resumeAt(run.result, left.length)) {
+  // Run again while the reruns make progress (limits.mjs): fewer commands left, or pb's long job still running, which has
+  // its own timeout.
+  for (let n = 1, tries = [], at = resumeAt(run.result, left.length); at !== -1 && !stalled(tries); n += 1, at = resumeAt(run.result, left.length)) {
     const standing = commands.length - left.length + at;
     left = left.slice(at);
     run = await runOnce(stage, left, { tddPhase, item: cutOffItem(item, n), round, spawn });
     whole = resumedRecord(whole, standing, run.result);
+    tries = stillRunning(run.result) ? [] : withTry(tries, left.length);
   }
   return { ...run, whole };
 }
@@ -817,8 +820,8 @@ const refusedWith = (relay, words) => pbRefused(relay) && words.test(relay.cli_o
 // command pb refused ends the call, as the runner stops there.
 const STILL_RUNNING_EXIT = 75;
 const STILL_RUNNING_LINE = /^pb: still running: /m;
-// How often one runner call is run again: with pb's 9-minute wait, well over an hour of one suite.
-const MAX_CUT_OFFS = 8;
+// pb's long job outlived the call: still running, which is progress, never a try that made none.
+const stillRunning = (relay) => relay?.cli_exit_code === STILL_RUNNING_EXIT && STILL_RUNNING_LINE.test(relay.cli_output ?? '');
 
 // The index of the command to run again, or -1 when pb answered the call to its end or refused it. A still-running answer
 // that counts more commands than the call held resumes at its last command, never past its end: an empty call runs
@@ -858,19 +861,16 @@ function runStepHalt(relay) {
   return null;
 }
 
-// A GREEN that failed the same way twice: pb opened the test's RED again, so the test writer gets the evidence.
-const SENT_BACK_TO_RED = /^pb: send the test back to RED/m;
 // pb's word that a GREEN has nothing left to do: the test passed at RED on code an earlier GREEN wrote.
 const ALREADY_COVERED = /^pb: test \S+ is covered: /m;
 
-// What pb's checkpoint of one try says: { route: 'accepted' }, { route: 'halt', reason }, { route: 'sent-back', refusal }
-// and { route: 'covered' } (a GREEN only), or { route: 'retry', refusal }, a new agent at the next round with pb's words.
+// What pb's checkpoint of one try says: { route: 'accepted' }, { route: 'halt', reason }, { route: 'covered' } (a GREEN
+// only), or { route: 'retry', refusal }, a new agent at the next round with pb's words.
 function checkpointRoute(relay, step) {
   if (pbOk(relay) && pbAnswered(relay)) return { route: 'accepted' };
   const halt = runStepHalt(relay);
   if (halt !== null) return { route: 'halt', reason: halt };
   const refusal = refusalOf(relay);
-  if (step === 'green' && SENT_BACK_TO_RED.test(relay.cli_output ?? '')) return { route: 'sent-back', refusal };
   if (step === 'green' && ALREADY_COVERED.test(relay.cli_output ?? '')) return { route: 'covered' };
   return { route: 'retry', refusal };
 }
@@ -989,9 +989,6 @@ function rollbackRoute(relay) {
   return { ok: true, printed: pbDoc(relay) };
 }
 
-// How often a text may miss the lint's format in one group before the loop gives up on it.
-const MAX_LINT_MISSES = 3;
-
 // After a fix was rolled back and counted: { next, failedAttempts, capped, blockedBefore }. next is 'retry', 'leave' (the
 // group's findings stay as they are, for the human at G:task-end) or 'stop-lint-unfixed' (the lint group's text keeps
 // missing the format). pb's count covers the stage attempt and can be ahead of the loop's, so the larger wins; the cap
@@ -1003,7 +1000,8 @@ function fixRetryRoute({ printed, failedAttempts, maxAttempts, oneTry, blocker, 
   if (capped || oneTry) return { next: 'leave', ...at, blockedBefore };
   if (blocker !== '' && blockedBefore) return { next: 'leave', ...at, blockedBefore };
   const blockedNow = blocker !== '';
-  if (groupLintMisses >= MAX_LINT_MISSES) return { next: lintGroup ? 'stop-lint-unfixed' : 'leave', ...at, blockedBefore: blockedNow };
+  // A text that misses the lint's format is a try with no progress, under the same cap.
+  if (groupLintMisses >= maxAttempts) return { next: lintGroup ? 'stop-lint-unfixed' : 'leave', ...at, blockedBefore: blockedNow };
   return { next: 'retry', ...at, blockedBefore: blockedNow };
 }
 
@@ -1014,14 +1012,12 @@ function fixRetryRoute({ printed, failedAttempts, maxAttempts, oneTry, blocker, 
 const LEFT_AS_IS_STEPS = ['refactor', 'refactor-step'];
 
 // What pb checkpoint does once it has noted a refused try: 'refuse' (the stage's next try gets pb's words),
-// 'leave-blocked' (a cycle's refactor whose fixer twice named what blocks it: undone, left as is), 'leave-refused' (a
-// tidy refused on every try: left as is), or 'stop-blocked' (any other step that twice named its blocker: no third try
-// clears what only another step or the human can). `blocked` is whether two tries in a row named a blocker, `refused` the
-// count of refused tries of this step in the stage attempt.
+// 'leave-blocked' (a cycle's refactor whose fixer twice named what blocks it: undone, left as is), or 'leave-refused' (a
+// tidy refused on every try: left as is). Any other step that names a blocker takes its normal tries: a blocker is never a
+// stop. `blocked` is whether two tries in a row named a blocker, `refused` the count of refused tries of this step.
 function refusalRoute({ step, blocked, refused, maxTries }) {
   if (blocked && step === 'refactor') return 'leave-blocked';
   if (LEFT_AS_IS_STEPS.includes(step) && refused >= maxTries) return 'leave-refused';
-  if (blocked) return 'stop-blocked';
   return 'refuse';
 }
 
@@ -1115,6 +1111,30 @@ function parseKey(text) {
   requireKeyRoleRules(parts);
   return parts;
 }
+
+// The one stall rule, shared by the CLI, the workflow stages, the hooks and the views.
+// No imports, no Node APIs. The export sits alone at the start of a line so a bundler can inline this file by stripping `export `.
+
+// pb stops only when tries make no progress: STALL_AFTER tries in a row that made none. This is the one cap pb counts (a
+// step's tries, a stage's runs, send-backs, mends, fix undos, publish tries, conflict tasks, the loop guard); the only
+// other rule is futile-rerun: identical inputs are never run again (shared-node/futile-rerun.mjs).
+const STALL_AFTER = 3;
+
+// A try makes progress when it leaves strictly fewer failing (tests, checks, findings or gaps) than the best try before it;
+// against the best, so a count that swings up and down still runs out. A try with no count made none.
+// state: { stalled, best } after the tries before (undefined before the first); failing: what this try left, or null.
+function stallAfter(state, failing) {
+  const best = Number.isInteger(state?.best) ? state.best : null;
+  const known = Number.isInteger(failing) && failing >= 0;
+  const progressed = known && best !== null && failing < best;
+  return { stalled: progressed ? 0 : (state?.stalled ?? 0) + 1, best: known && (best === null || failing < best) ? failing : best, progressed };
+}
+const stalledTries = (counts) => (Array.isArray(counts) ? counts : []).reduce(stallAfter, undefined)?.stalled ?? 0;
+// Whether tries have stalled, so pb tries no more: a series (what each try left failing, null when not known), or a number
+// of tries that carry no count, none of which made progress.
+const stalled = (tries) => (Number.isInteger(tries) ? tries : stalledTries(tries)) >= STALL_AFTER;
+// The series with one more try that left failing (null: not known).
+const withTry = (counts, failing = null) => [...(Array.isArray(counts) ? counts : []), Number.isInteger(failing) ? failing : null];
 
 // Stage labels: pb1 <stage> <phase> <role> <item> r<round>
 // No imports, no Node APIs. Each export sits alone at the start of a line

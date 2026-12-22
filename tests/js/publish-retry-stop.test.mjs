@@ -6,12 +6,14 @@ import { join } from "node:path";
 
 import { FAKE_PR_URL } from "./gh-shim-fixture.mjs";
 import { pbCommand } from "../../shared-node/verbs.mjs";
+import { STALL_AFTER } from "../../shared-node/limits.mjs";
 import { REFUSED, git, unitFile } from "./publish-fixture.mjs";
 import { pb } from "./cli-repo-fixture.mjs";
 import { installPrePushHook, ledgerFile, PLAN, planFile, publishRun, publishUnit, remoteRef, statusAction, withPlan } from "./publishable-unit-fixture.mjs";
 
-// Task 111: a failed publish retries once, then stops. A stop pushes nothing,
-// and units published before the stop keep their PRs and recorded state.
+// A failed publish is retried until its tries stall (shared-node/limits.mjs: each failure is a try with no progress), then
+// stops. A stop pushes nothing, and units published before the stop keep their PRs and recorded state.
+const failTimes = (unit, n) => Array.from({ length: n }, () => publishUnit(unit, { GH_SHIM_FAIL: "pr create" }).result).at(-1);
 
 const readLedger = (repo) => JSON.parse(readFileSync(ledgerFile(repo), "utf8"));
 
@@ -29,18 +31,19 @@ test("first-publish-failure-retries-once", () => {
   assert.match(action, /once more as the retry/, `the action says this is the retry: ${action}`);
 });
 
-test("second-publish-failure-stops", () => {
+test("publish-failures-stop-once-they-stall", () => {
   const unit = publishRun();
-  publishUnit(unit, { GH_SHIM_FAIL: "pr create" });
+  failTimes(unit, STALL_AFTER - 1);
+  assert.equal(readLedger(unit.repo).stop, null, "tries left: no stop yet");
 
-  const { result: second } = publishUnit(unit, { GH_SHIM_FAIL: "pr create" });
+  const second = failTimes(unit, 1);
   const ledger = readLedger(unit.repo);
   const action = statusAction(unit.repo);
   const { gh, result: third } = publishUnit(unit);
 
   assert.equal(second.code, REFUSED, `the retry fails too, stdout ${second.stdout}`);
-  assert.equal(ledger.retries.publish.used, 2, "both attempts are recorded as used");
-  assert.notEqual(ledger.stop, null, "the second failed publish stops the run");
+  assert.equal(ledger.retries.publish.used, STALL_AFTER, "every attempt is recorded as used");
+  assert.notEqual(ledger.stop, null, "the stalled tries stop the run");
   assert.match(action, /The run has stopped/, `the action reports the stop: ${action}`);
   assert.equal(third.code, REFUSED, `a third pb publish is refused, stdout ${third.stdout}`);
   assert.deepEqual(gh.prCreates(), [], "no third attempt reaches gh pr create");
@@ -48,8 +51,7 @@ test("second-publish-failure-stops", () => {
 
 test("a publish past its cap tries nothing even once its stop is cleared: the run stops again for the human", () => {
   const unit = publishRun();
-  publishUnit(unit, { GH_SHIM_FAIL: "pr create" });
-  publishUnit(unit, { GH_SHIM_FAIL: "pr create" });
+  failTimes(unit, STALL_AFTER);
   const cleared = pb(unit.repo, "stage", "fail");
   assert.equal(cleared.code, 0, cleared.stderr);
   assert.equal(readLedger(unit.repo).stop, null);
@@ -75,8 +77,7 @@ test("retry-success-continues", () => {
 
 test("stop-makes-no-push", () => {
   const unit = publishRun();
-  publishUnit(unit, { GH_SHIM_FAIL: "pr create" });
-  publishUnit(unit, { GH_SHIM_FAIL: "pr create" });
+  failTimes(unit, STALL_AFTER);
   const pushLog = join(unit.repo.dir, "pushes.log");
   installPrePushHook(unit.repo, `echo pushed >> "${pushLog}"`);
   const remoteBefore = remoteRef(unit.repo, `refs/heads/${unit.branch}`);
@@ -95,12 +96,10 @@ test("published-units-stand-after-stop", () => {
   withPlan(unit.repo, `${PLAN}\n#### PR: Earlier\n\n${earlierLine}\n\n- [x] Task Z\n`);
   git(unit.repo, "push", "-q", "origin", `main:refs/heads/${earlierBranch}`);
   const earlierRemote = remoteRef(unit.repo, `refs/heads/${earlierBranch}`);
-  publishUnit(unit, { GH_SHIM_FAIL: "pr create" });
-
-  publishUnit(unit, { GH_SHIM_FAIL: "pr create" });
+  failTimes(unit, STALL_AFTER);
   const action = statusAction(unit.repo);
 
-  assert.match(action, /The run has stopped/, `the second failure stops the run: ${action}`);
+  assert.match(action, /The run has stopped/, `the stalled failures stop the run: ${action}`);
   assert.match(readFileSync(planFile(unit.repo), "utf8"), new RegExp(`^${earlierLine.replace(/[.]/g, "\\.")}$`, "m"), "the earlier unit keeps its PR: line in the plan");
   assert.equal(remoteRef(unit.repo, `refs/heads/${earlierBranch}`), earlierRemote, "the earlier unit's branch is untouched on the remote");
 });

@@ -54,7 +54,7 @@ const prompt = [
 // A drafter that came back with nothing wrote no draft for the lint to read: it is asked again, under the same key, since
 // no draft stands there to overwrite. Only a drafter that returns nothing on every try leaves the lint with nothing.
 let result = null;
-for (let tries = 0; tries < MAX_TRIES && result === null; tries += 1) {
+for (let tries = 0; tries < STALL_AFTER && result === null; tries += 1) {
   result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: RESULT_SCHEMA });
 }
 

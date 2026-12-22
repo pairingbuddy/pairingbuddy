@@ -19,8 +19,7 @@ import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
 import { dependencyChainOf } from "./stack.mjs";
 import { isStageActive } from "./stages.mjs";
 import { unitPlanTasks } from "./next-unit.mjs";
-import { CONFLICT_TASKS, baseTakeInMoves, conflictsPastTasks, suiteMendsSpent, tasksForConflicts } from "./unit-end.mjs";
-import { SUITE_MENDS } from "./auto-route.mjs";
+import { baseTakeInMoves, conflictsPastTasks, suiteMendsSpent, tasksForConflicts } from "./unit-end.mjs";
 import { pbCommand } from "./verbs.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 
@@ -100,7 +99,7 @@ export function parkingFacts(root, ledger, forced = null) {
   const unresolved = waited !== null && waited.busy !== true && unitFile !== null && conflictsPastTasks(root, unitFile, tasksForConflicts(root, unitFile)).length > 0;
   // So is a full suite still red at HEAD after the cap of Mend tasks.
   const redPastMends = !unresolved && waited !== null && waited.busy !== true && unitFile !== null && suiteMendsSpent(root, unitFile, ledger?.tests?.full);
-  const wait = unresolved ? { kind: "decision", why: `its base merge left conflicts marked that ${CONFLICT_TASKS} tasks could not resolve` } : redPastMends ? { kind: "decision", why: `its full suite still fails at HEAD after ${SUITE_MENDS} Mend tasks` } : waited;
+  const wait = unresolved ? { kind: "decision", why: "its base merge left conflicts marked that the tasks which tried could not resolve" } : redPastMends ? { kind: "decision", why: "its full suite still fails at HEAD after its Mend tasks made no progress" } : waited;
   // A decision on a unit whose last task ended green, with nothing after it, holds up none of its dependants.
   const green = wait?.kind === "decision" && unitFile !== null && greenAtLastTask(root, unitFile, ledger);
   const active = wait === null ? null : { unit: unitFile?.unit ?? null, kind: wait.kind, busy: wait.busy === true, waiting: wait.why !== undefined, why: wait.why, approved: wait.approved === true, green };

@@ -73,7 +73,7 @@ const escapedText = (text) => String(text).replace(/</g, '\\u003c');
 async function explore(unit, spikePath) {
   const item = unit.id;
   let refusal = null;
-  for (let round = 1, tries = 0; tries < MAX_TRIES; round += 1) {
+  for (let round = 1, tries = 0; tries < STALL_AFTER; round += 1) {
     const pbKey = buildKey({ stage, role, item, round, attempt: args.attempt });
     const label = buildLabel({ stage, phase: null, role, item, round });
     const prompt = [

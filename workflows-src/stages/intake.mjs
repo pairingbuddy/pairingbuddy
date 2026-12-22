@@ -3,6 +3,7 @@ export const meta = { name: 'intake', description: 'Internal stage, started by t
 // pb-inline-module shared-node/step-recovery.mjs
 // pb-inline-module shared-node/handoffs.mjs
 // pb-inline-module shared-node/keys.mjs
+// pb-inline-module shared-node/limits.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/lens-merge.mjs
 // pb-inline-module shared-node/mistake-check.mjs

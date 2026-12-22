@@ -13,7 +13,7 @@ aside is taken up again (`retryLater`), and tells the hooks whether work can mov
 and verbs never route a failure themselves: they name a stop code, which the table must know. Every hold a run can be in
 has an automatic route:
 
-- **Rerun.** pb stage fail clears the stop or the crash and the stage runs again. A stage runs again until `STAGE_TRIES`
+- **Rerun.** pb stage fail clears the stop or the crash and the stage runs again. A stage runs again until `STALL_AFTER`
   (3) failed runs in a row made no progress; a failed run counts (`stopsCleared` in the ledger) unless its red suite
   fails fewer tests than any run before it. A cap stops loops, not work: every retry cap counts only tries with no
   progress (`stallAfter` in `shared-node/limits.mjs`). The stop of

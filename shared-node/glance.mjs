@@ -3,7 +3,7 @@
 // shows them so), the pane leaves unknown parts out with leaveOutUnknown, and the band leaves unknown segments out.
 import { plainName } from "./plain-names.mjs";
 import { readLabel } from "./labels.mjs";
-import { MAX_TRIES } from "./limits.mjs";
+import { STALL_AFTER } from "./limits.mjs";
 import { clock } from "./duration.mjs";
 import { TOKENS_UNIT } from "./spent-line.mjs";
 import { permissionLine } from "./permission-wait.mjs";
@@ -47,7 +47,7 @@ export function currentStep(spawns, stage) {
 }
 
 // The one rule for "looping", from a count of tries at the same step: the report's "Why it looped" note reads it.
-export const isLooping = (tries) => tries >= MAX_TRIES;
+export const isLooping = (tries) => tries >= STALL_AFTER;
 
 const testPosition = (step, tests) => tests.indexOf(step?.item) + 1;
 const agentCount = (spawns) => spawns.filter((spawn) => spawn && AGENT_KINDS.includes(spawn.kind)).length;
@@ -154,7 +154,7 @@ function spentRow({ ledger, spawns, agents: recorded, earlierAgents, now, ranFor
 function retryPart(tries, refusal) {
   if (tries < 2) return "";
   if (refusal?.progressed === true) return ` · try ${tries} (progress)`;
-  return ` · try ${tries}${refusal?.count >= 2 ? ` · no progress ${refusal.count} of ${MAX_TRIES}` : ""}`;
+  return ` · try ${tries}${refusal?.count >= 2 ? ` · no progress ${refusal.count} of ${STALL_AFTER}` : ""}`;
 }
 
 function nowRow(step, tests, ledger, complete) {

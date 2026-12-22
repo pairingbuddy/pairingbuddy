@@ -30,7 +30,7 @@ function promptOf(pbKey, refusal) {
 // agent tries again with the refusal, and only a change refused on every try stops the run.
 let refusal = null;
 let last = null;
-for (let round = 1; round <= MAX_TRIES; round += 1) {
+for (let round = 1; round <= STALL_AFTER; round += 1) {
   phase('apply-config-change');
   const pbKey = buildKey({ stage, role, item: null, round, attempt: args.attempt });
   const label = buildLabel({ stage, phase: null, role, item: null, round });
@@ -47,5 +47,5 @@ for (let round = 1; round <= MAX_TRIES; round += 1) {
   refusal = refusalOf(relay);
 }
 const out = triesOutRoute('config');
-const stop = await runCommands(stage, [`stage stop ${out.reason}`], { round: MAX_TRIES + 1 });
+const stop = await runCommands(stage, [`stage stop ${out.reason}`], { round: STALL_AFTER + 1 });
 return { ...last, stopReason: out.reason, stop };

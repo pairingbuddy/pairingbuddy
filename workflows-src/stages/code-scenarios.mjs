@@ -72,7 +72,7 @@ const promptFor = (pbKey, refusal, taskType) => [
 async function enumerate({ from = 1, refusal: given = null, taskType } = {}) {
   let refusal = given;
   let last;
-  for (let round = from; round <= MAX_TRIES; round += 1) {
+  for (let round = from; round <= STALL_AFTER; round += 1) {
     const pbKey = buildKey({ stage, role, item: null, round, attempt: args.attempt });
     const label = buildLabel({ stage, phase: null, role, item: null, round });
     const result = await pbAgent(promptFor(pbKey, refusal, taskType), { agentType: `pairingbuddy:${role}`, label, schema: RESULT_SCHEMA });
@@ -103,7 +103,7 @@ failing = read.failing ?? [];
 // meet it only mid-way.
 const familyShort = () => (Array.isArray(result?.scenarios) ? scenariosProblem(result, taskType, failing) : null);
 const firstShort = familyShort() ?? olderTests;
-if (firstShort !== null && tries < MAX_TRIES) ({ pbKey, label, result, tries } = await enumerate({ from: tries + 1, refusal: firstShort, taskType }));
+if (firstShort !== null && tries < STALL_AFTER) ({ pbKey, label, result, tries } = await enumerate({ from: tries + 1, refusal: firstShort, taskType }));
 // Still no family after every try: no lens reviews it. Stage finish refuses it and names why.
 const stillShort = familyShort();
 if (stillShort !== null) {

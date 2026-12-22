@@ -471,16 +471,6 @@ describe("pb-publish-accepts-auto-pass", () => {
     assert.ok(stderr.includes(title), "the refusal names the task that lacks the record");
   });
 
-  test("publish-refuses-auto-pass-when-lint-on-disk-fails", () => {
-    const unit = autoPassedUnit();
-    const runDir = join(unit.repo.dir, ".pairingbuddy", "run");
-    const bodyHash = sha256(readFileSync(join(runDir, "pr-body.md"), "utf8"));
-    writeFileSync(join(runDir, "pr-lint.json"), JSON.stringify({ ok: false, failures: [{ rule: "title-form", text: "the title is not in the required form" }], bodyHash }));
-
-    const stderr = refused(unit);
-
-    assert.match(stderr, /passed by the auto policy, but the PR lint does not pass at the current body: title-form/, "the refusal is the auto-policy lint refusal and names the failing rule");
-  });
 });
 
 // The PR draft's review checks the text that goes out. A real problem it found that no fix answered (a claim the diff does
@@ -661,7 +651,7 @@ describe("rebase-publish-end-to-end", () => {
     const { repo, branch, oldHead, newHead } = unit;
     assert.notEqual(newHead, oldHead, "the rebase moved HEAD");
     approvedThroughTap(repo);
-    assert.match(refused(unit), /needs reconciling.*unit status first/, "without pb unit status, pb publish names it, and the approval stands");
+    assert.match(refused(unit), /needs reconciling.*unit status/, "without pb unit status, pb publish names it, and the approval stands");
 
     const status = pb(repo, "unit", "status");
     const { gh, result } = publishUnit(unit);

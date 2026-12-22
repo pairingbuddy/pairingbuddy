@@ -3,6 +3,7 @@
 //
 // Output contract: a task that ends prints one JSON object with ok: true and exits 0. A refusal exits 1, prints nothing
 // to stdout and changes nothing. Bad arguments exit 2.
+import { STALL_AFTER } from "../../shared-node/limits.mjs";
 import "./isolated-tmpdir.mjs";
 import { withIntake } from "./ledger-fixture.mjs";
 import { after, describe, test } from "node:test";
@@ -114,6 +115,14 @@ function assertRunKept(repo) {
   assert.ok(existsSync(repo.ledgerPath), "the ledger stays");
   assert.ok(existsSync(join(repo.taskDir, "artifacts")), "the returns stay");
 }
+
+
+// An open unit, so what a task leaves for the human lands on its questions for G:publish.
+const withUnit = (repo) => {
+  const path = join(repo.dir, ".pairingbuddy", "run", "unit.json");
+  writeFileSync(path, JSON.stringify({ unit: "T1a", branch: "feature", base: "main", baseSha: git(repo.dir, "rev-parse", "HEAD"), tasks: [], commits: [] }));
+  return () => JSON.parse(readFileSync(path, "utf8"));
+};
 
 describe("a finished task ends", IN_PARALLEL, () => {
   test("run/task goes, and everything around it stays", () => {
@@ -318,30 +327,20 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
   // The stage already went again once for a moved HEAD, so a second move is the human's.
   const SENT_BACK_ONCE = [{ from: "task end", to: NET, seq: 0 }];
 
-  test("a commit after the green run of a stage already sent back is refused, naming both, what a human can type, and nothing moves", () => {
+  // pb runs its own suite: a stage sent back before is sent back again, every time, and the human is never asked to type it.
+  test("a commit after the green run of a stage already sent back sends it back again, naming both, and asks the human nothing", () => {
     const repo = makeRepo();
     const tested = headOf(repo);
     withLedger(repo, { tests: { full: greenRun(tested) }, sentBack: SENT_BACK_ONCE });
     const moved = committed(repo);
-    const before = readFileSync(repo.ledgerPath, "utf8");
 
     const result = taskEnd(repo);
 
     assertRefused(result, new RegExp(`${tested}.*${moved}`));
-    assert.match(result.stderr, /test --full/);
-    assert.equal(readFileSync(repo.ledgerPath, "utf8"), before, "the ledger is not touched");
+    assert.match(result.stderr, /sent back/);
+    assert.doesNotMatch(result.stderr, /human/);
+    assert.equal(readLedger(repo.ledgerPath).sentBack.length, SENT_BACK_ONCE.length + 1);
     assertRunKept(repo);
-  });
-
-  test("the suite a human re-runs on the new HEAD lets the task end", () => {
-    const repo = makeRepo({ ledger: FINISHED });
-    withLedger(repo, { tests: { full: greenRun(headOf(repo)) }, sentBack: SENT_BACK_ONCE });
-    committed(repo);
-    assertRefused(taskEnd(repo), /test --full/);
-
-    assert.equal(pb(repo, "test", "--full").status, 0);
-
-    ok(repo);
   });
 
   // The suite ran on changes not yet committed, and the commit after it holds exactly those: the run proved HEAD's tree.
@@ -408,15 +407,14 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
     assertRunKept(repo);
   });
 
-  test("no full suite on record after one send-back is refused, naming what a human can type, and nothing moves", () => {
+  test("no full suite on record after one send-back sends the stage back again, and asks the human nothing", () => {
     const repo = makeRepo({ fullRun: false });
     withLedger(repo, { sentBack: SENT_BACK_ONCE });
-    const before = readFileSync(repo.ledgerPath, "utf8");
 
     const result = taskEnd(repo);
 
-    assertRefused(result, /no full suite.*test --full/);
-    assert.equal(readFileSync(repo.ledgerPath, "utf8"), before, "the ledger is not touched");
+    assertRefused(result, /no full suite.*sent back/);
+    assert.doesNotMatch(result.stderr, /human/);
   });
 
   test("the step tier's record never stands in for the full suite", () => {
@@ -1050,13 +1048,7 @@ describe("behaviour handed back to the build and never built", IN_PARALLEL, () =
   const nextStageOf = (ledger) => ["intake", "code-scenarios", BUILD, NET].find((name) => ledger.stages.find((stage) => stage.name === name)?.status !== "done");
   const GAP = { id: "edge-1", text: "the totals row", from: { stage: NET, attempt: 1, step: "fix" }, refused: true, handed: { stage: BUILD, attempt: 1, times: 1 } };
   // An open unit, which keeps the task's record and its questions for G:publish. Returns its reader.
-  const withUnit = (repo) => {
-    const path = join(repo.dir, ".pairingbuddy", "run", "unit.json");
-    writeFileSync(path, JSON.stringify({ unit: "T1a", branch: "feature", base: "main", baseSha: git(repo.dir, "rev-parse", "HEAD"), tasks: [], commits: [] }));
-    return () => JSON.parse(readFileSync(path, "utf8"));
-  };
-
-  test("sends the run back to the build once, then ends with the gap as a doubt at publish; a route with no build ends so at once", () => {
+  test("sends the run back to the build until that stalls, then ends with the gap as a doubt at publish; a route with no build ends so at once", () => {
     const repo = makeRepo({ ledger: { ...BUILT_ROUTE, tests: { edgeGaps: [GAP] } } });
 
     assertRefused(taskEnd(repo), /the totals row.*sent back to the build/s);
@@ -1067,8 +1059,16 @@ describe("behaviour handed back to the build and never built", IN_PARALLEL, () =
     assert.notEqual(sent.stages.find(({ name }) => name === NET).status, "done");
     assert.equal(sent.stop, null);
 
-    // The build ran again and still wrote no test for it: the send-back is spent, so the human decides at publish.
-    writeLedger(repo.ledgerPath, { ...sent, stage: FINISHED.stage, gates: { ...sent.gates, ...BUILT_ROUTE.gates }, stages: sent.stages.map((stage) => ({ ...stage, status: "done" })) });
+    // The build ran again and still wrote no test for it, each time: once the send-backs stall, the human decides at publish.
+    const finishAgain = () => {
+      const now = repo.ledger();
+      writeLedger(repo.ledgerPath, { ...now, stage: FINISHED.stage, gates: { ...now.gates, ...BUILT_ROUTE.gates }, stages: now.stages.map((stage) => ({ ...stage, status: "done" })) });
+    };
+    for (let n = 2; n < STALL_AFTER; n += 1) {
+      finishAgain();
+      assertRefused(taskEnd(repo), /sent back to the build/);
+    }
+    finishAgain();
     const unit = withUnit(repo);
     assert.equal(ok(repo).ok, true);
     const [record] = unit().tasks;
@@ -1101,7 +1101,7 @@ describe("behaviour handed back to the build and never built", IN_PARALLEL, () =
 describe("the task's stated done conditions", IN_PARALLEL, () => {
   const TASK = "Move the suite to node\n\n**Acceptance criteria:**\n- No `.py` file remains in the repo.\n- The docs read well.";
 
-  test("an unmet one sends the run back to the safety net once, naming the condition and the files left, then refuses", () => {
+  test("an unmet one sends the run back to the safety net until that stalls, naming the condition and the files left, then is a doubt at publish", () => {
     const repo = makeRepo({ tracked: { "left.py": "x = 1\n" }, ledger: { ...FINISHED, task: TASK } });
 
     assertRefused(taskEnd(repo), /"No `\.py` file remains in the repo\." \(1 file still matches: left\.py\).*sent back to the safety-net review/s);
@@ -1109,14 +1109,20 @@ describe("the task's stated done conditions", IN_PARALLEL, () => {
     assert.deepEqual(repo.ledger().sentBack.map(({ from, to }) => [from, to]), [["task end: done conditions", NET]]);
     assert.notEqual(repo.ledger().stages.find(({ name }) => name === NET).status, "done", "the safety net runs again");
 
-    // The safety net ran again and left the file: the run stops, sending back no more, so the unit is set aside with the
-    // condition named, never a bare refusal the session stops on.
-    const sentBack = repo.ledger();
-    writeLedger(repo.ledgerPath, { ...sentBack, stage: FINISHED.stage, gates: { ...sentBack.gates, ...FINISHED.gates }, stages: sentBack.stages.map((stage) => ({ ...stage, status: "done" })) });
-    assertRefused(taskEnd(repo), /the run stopped.*left\.py.*its box stays unticked/s);
-    assert.equal(repo.ledger().sentBack.length, 1);
-    assert.equal(repo.ledger().stop.code, "blocked");
-    assert.match(repo.ledger().stop.failing[0], /No `\.py` file remains in the repo\..*left\.py/);
+    // The safety net ran again and left the file, each time: once the send-backs stall, the task ends with the condition a
+    // doubt G:publish lists, never a stop.
+    const finishAgain = () => {
+      const now = repo.ledger();
+      writeLedger(repo.ledgerPath, { ...now, stage: FINISHED.stage, gates: { ...now.gates, ...FINISHED.gates }, stages: now.stages.map((stage) => ({ ...stage, status: "done" })) });
+    };
+    for (let n = 2; n < STALL_AFTER; n += 1) {
+      finishAgain();
+      assertRefused(taskEnd(repo), /sent back to the safety-net review/);
+    }
+    finishAgain();
+    const unit = withUnit(repo);
+    assert.equal(ok(repo).ok, true);
+    assert.ok(unit().questions.some(({ gate, ambiguity }) => gate === "G:publish" && /No `\.py` file remains in the repo\..*left\.py/.test(ambiguity)));
   });
 
   test("met ones let the task end, and the end lists every condition with its evidence", () => {

@@ -2,6 +2,7 @@ export const meta = { name: 'mend-safety-net', description: 'Internal stage, sta
 
 // pb-inline-module shared-node/step-recovery.mjs
 // pb-inline-module shared-node/keys.mjs
+// pb-inline-module shared-node/limits.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/shell-word.mjs
 // pb-inline-module shared-node/spent-line.mjs

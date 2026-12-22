@@ -221,7 +221,7 @@
       }
     },
     "stopsCleared": {
-      "description": "How many failed runs in a row with no progress pb stage fail cleared, per stage name: a run that left fewer failing tests than stageBest starts it over. Under auto a stage runs again until STAGE_TRIES of them (shared-node/auto-route.mjs), then its unit is set aside. May be absent.",
+      "description": "How many failed runs in a row with no progress pb stage fail cleared, per stage name: a run that left fewer failing tests than stageBest starts it over. Under auto a stage runs again until STALL_AFTER of them (shared-node/auto-route.mjs), then its unit is set aside. May be absent.",
       "type": "object",
       "additionalProperties": {
         "type": "integer",
@@ -1258,11 +1258,6 @@
           }
         }
       }
-    },
-    "autoRetries": {
-      "description": "How many times pb took this unit up again on its own after its own failure set it aside (a stop past its reruns, a crash, a dead stage, a loop, a refusal). Past AUTO_RETRIES (shared-node/parked.mjs) the unit waits on the human. May be absent.",
-      "type": "integer",
-      "minimum": 0
     }
   }
 }

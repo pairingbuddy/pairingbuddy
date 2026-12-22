@@ -81,7 +81,7 @@ test("stage-runs-state-agent-lens-write-finish", async () => {
 const keyOf = (prompt) => /Return pb_key exactly as: (\S+)/.exec(prompt)[1];
 const sentIdOf = (prompt) => /^Finding id: (.+)$/m.exec(prompt)[1];
 
-test("stage-fix-loop-capped-at-five-attempts", async () => {
+test("stage-fix-loop-capped-at-stall-after-attempts", async () => {
   const agent = async (prompt, opts) => {
     if (opts.agentType === LENS) return { pb_key: pbKeyOf(prompt), ambiguity: null, findings: [{ rule: "a rule", severity: "high", claim: "a claim", where: "section u1" }] };
     if (opts.agentType === "pairingbuddy:refuter") return { pb_key: pbKeyOf(prompt), finding_id: sentIdOf(prompt), verdict: "survives", ambiguity: null };
@@ -96,12 +96,12 @@ test("stage-fix-loop-capped-at-five-attempts", async () => {
   const fixCalls = calls.filter(({ prompt, opts }) => opts.agentType === WRITER && pbKeyOf(prompt).startsWith("code-spike-document.fix."));
   assert.deepEqual(
     fixCalls.map(({ prompt }) => pbKeyOf(prompt)),
-    [2, 3, 4, 5, 6].map((n) => `code-spike-document.fix.g1.r${n}.a1`),
-    "exactly five fix attempts by the document-spike agent",
+    [2, 3, 4].map((n) => `code-spike-document.fix.g1.r${n}.a1`),
+    "exactly STALL_AFTER fix attempts by the document-spike agent",
   );
   assert.deepEqual(
     fixCalls.map(({ prompt }) => JSON.parse(blockOf(prompt, "paths")).document),
-    Array.from({ length: 5 }, () => DRAFT_PATH),
+    Array.from({ length: 3 }, () => DRAFT_PATH),
     "every fix gets the standing document: the course checker rolls each fix back, so that stays the first draft",
   );
   assert.equal(result.stopReason ?? null, null, "the cap stops no run: the first draft stands and its finding is left as is");
@@ -110,7 +110,8 @@ test("stage-fix-loop-capped-at-five-attempts", async () => {
 });
 // A call pb has no record of: the runner ran nothing, or came back before pb answered. It runs again, up to its reruns.
 const NEVER_ANSWERED = { cli_exit_code: 0, cli_output: "" };
-const RERUNS = 8;
+// Reruns until they stall: STALL_AFTER tries in a row that leave the same commands unanswered (shared-node/limits.mjs).
+const RERUNS = 3;
 
 test("stage-state-pb-never-answered-runs-again-then-relay-unread", async () => {
   const agent = async (prompt, opts) => {

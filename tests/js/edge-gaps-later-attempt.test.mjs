@@ -6,18 +6,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { STAGE_TRIES, edgeSendBackMayGo } from "../../shared-node/auto-route.mjs";
 import { GAPS_SPENT, edgeGapStates, edgeGapsToHand, gapDoubtText, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded, withGapsLeft } from "../../shared-node/edge-behaviour.mjs";
 import { evidenceRefusals } from "../../shared-node/publish.mjs";
 import { handoffProblem } from "../../shared-node/stage-run.mjs";
 
-const toBuild = (n) => Array.from({ length: n }, () => ({ from: "code-safety-net", to: "code-tdd" }));
-
-test("gaps no build was handed yet go to the build on a later send-back, until the build's attempts are spent", () => {
-  assert.equal(edgeSendBackMayGo({ sentBack: toBuild(1), fresh: true }), true, "the safety net's second attempt found new gaps: the build gets them");
-  assert.equal(edgeSendBackMayGo({ sentBack: toBuild(STAGE_TRIES - 1), fresh: true }), false, "every attempt of the build is spent");
-  assert.equal(edgeSendBackMayGo({ sentBack: toBuild(1), fresh: false }), false, "gaps already handed and still unbuilt keep the one send-back");
-});
 
 const fix = (attempt, files) => ({ stage: "code-safety-net", attempt, key: `code-safety-net.fix.g1.r2.a${attempt}`, step: "fix", files });
 const REPLAN = ["shared-node/replan.mjs", "workflows/plan.js"];

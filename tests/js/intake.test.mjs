@@ -152,12 +152,12 @@ test("rejected-fix-rolled-back-and-retried-with-note", async () => {
   assert.ok(fixers[1].prompt.includes("the fixer kept the wrong type"), "the second fixer's prompt carries the what-went-wrong note");
 });
 test("attempt-cap-leaves-the-findings-and-goes-on", async () => {
-  const MAX_ATTEMPTS = 5;
+  const MAX_ATTEMPTS = 3;
 
   const { calls, result } = await runScript(stagePath(), { args: ARGS, agent: fixLoopAgent({ verdict: "wrong-direction" }) });
 
   assert.equal(result.stopReason ?? null, null, "the cap stops no run");
-  assert.equal(rollbacksOf(calls).length, MAX_ATTEMPTS, "five rollbacks run");
+  assert.equal(rollbacksOf(calls).length, MAX_ATTEMPTS, "maxAttempts rollbacks run");
   assert.equal(fixersOf(calls).length, MAX_ATTEMPTS, "no sixth fixer runs");
   const runners = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner");
   assert.ok(!runners.some(({ prompt }) => blockOf(prompt, "commands").includes("stage stop")), "no runner stops the stage");

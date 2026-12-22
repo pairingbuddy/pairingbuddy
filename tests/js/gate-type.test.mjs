@@ -410,12 +410,3 @@ test("gate-type-passes-a-stated-type-whose-classification-review-never-ran-with-
   }
 });
 
-test("gate-type-still-asks-when-the-classification-pb-made-itself-went-unreviewed", () => {
-  const repo = repoAtTypeGate({ confidence: "certain", task: "Move the build cache." });
-  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "report.json"), JSON.stringify({ stage: "intake", attempt: 1, survivors: [], refuted: [], unrefuted: [], uncovered: ["classification"], gaps: [] }));
-
-  const out = evalNeedsHuman(repo);
-
-  assert.equal(out.result, "needs-human");
-  assert.match(out.reason, /a lens is uncovered: classification/);
-});

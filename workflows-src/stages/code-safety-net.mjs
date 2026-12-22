@@ -40,7 +40,7 @@ const START_COMMANDS = ['test --full', 'snapshot'];
 async function removeCutTests(cutPresent) {
   const role = 'refactor-tests';
   let refusal = null;
-  for (let round = 1; round <= MAX_TRIES; round += 1) {
+  for (let round = 1; round <= STALL_AFTER; round += 1) {
     const pbKey = buildKey({ stage, role, item: null, round, attempt: args.attempt });
     const label = buildLabel({ stage, phase: null, role, item: null, round });
     const prompt = [

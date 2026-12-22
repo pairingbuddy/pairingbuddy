@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  STAGE_TRIES, AUTO_RETRIES, CHAIN_CAP, CYCLE_LIMIT, LOOP_LIMIT, STAGE_SILENT_MS, STATUS_LOOP_LIMIT,
+  STALL_AFTER, STAGE_SILENT_MS,
   afterLoop, autoDecide, autoTurnEnd, forcedPark, forSession, holdFrom, isSelfFault, isWeighed, loopWhy, retryLater, stageSilentAt, workCanMove,
 } from "../../shared-node/auto-route.mjs";
 
@@ -62,25 +62,19 @@ test("isSelfFault: pb's own failures are tried again later; the human's decision
   for (const hold of [{ kind: "gate" }, { kind: "stop", code: "blocked" }, { kind: "answered-stop" }]) assert.equal(isSelfFault(hold), false, JSON.stringify(hold));
 });
 
-test("retryLater: pb's own failure is taken up again AUTO_RETRIES times, then it is the human's", () => {
+test("retryLater: pb's own failure is taken up again once per kind of failure, then it is the human's", () => {
   assert.equal(retryLater({ selfFault: true }), true);
-  assert.equal(retryLater({ selfFault: true, autoRetries: AUTO_RETRIES - 1 }), true);
-  assert.equal(retryLater({ selfFault: true, autoRetries: AUTO_RETRIES }), false);
+  assert.equal(retryLater({ selfFault: true, failureKey: "k", offered: ["failure:k"] }), false, "a rerun on the same failure is futile");
   assert.equal(retryLater({ selfFault: true, goOn: true }), false);
   assert.equal(retryLater({ selfFault: false }), false);
 });
 
-test("loopWhy: the same state told LOOP_LIMIT times by the Stop hook is a loop", () => {
-  assert.equal(loopWhy({ fingerprint: "a", count: LOOP_LIMIT - 1 }, "a"), null);
-  assert.match(loopWhy({ fingerprint: "a", count: LOOP_LIMIT }, "a"), /named the same step/);
-  assert.equal(loopWhy({ fingerprint: "a", count: LOOP_LIMIT }, "b"), null, "a moved state is no loop");
+test("loopWhy: the same state told STALL_AFTER times by one source is a loop, in a row or in a cycle", () => {
+  assert.equal(loopWhy({ history: Array(STALL_AFTER - 1).fill("stop:a") }, "a"), null);
+  assert.match(loopWhy({ history: Array(STALL_AFTER).fill("stop:a") }, "a"), /named the same step/);
+  assert.match(loopWhy({ history: Array(STALL_AFTER).fill("status:a") }, "a"), /named the same step/);
+  assert.equal(loopWhy({ history: Array(STALL_AFTER).fill("stop:a") }, "b"), null, "a moved state is no loop");
   assert.equal(loopWhy(null, "a"), null);
-});
-
-test("loopWhy: status readings, cycles and a long chain with no commit are loops too", () => {
-  assert.match(loopWhy({ fingerprint: "a", statusCount: STATUS_LOOP_LIMIT }, "a"), /pb status named/);
-  assert.match(loopWhy({ fingerprint: "a", history: Array(CYCLE_LIMIT).fill("a") }, "a"), /cycle/);
-  assert.match(loopWhy({ fingerprint: "a", sinceHead: CHAIN_CAP }, "a"), /none of them made a commit/);
 });
 
 test("stageSilentAt: an active stage whose transcript is silent past the limit is dead; anything else is alive", () => {
@@ -105,13 +99,13 @@ test("forSession and workCanMove: the step is this session's when nothing runs, 
   assert.equal(workCanMove({ ...run, humanHolds: true }, "s"), false);
 });
 
-test("autoTurnEnd: under auto the turn end is blocked while work can move, read again at the loop limit, and kept as a stall past twice it", () => {
+test("autoTurnEnd: under auto the turn end is blocked while work can move, read again once it stalls, and kept as a stall past that", () => {
   const run = { running: false, action: "do it", owner: null, humanHolds: false };
   assert.equal(autoTurnEnd({ run, sessionId: "s", count: 1 }), "block");
   assert.equal(autoTurnEnd({ run: { ...run, humanHolds: true }, sessionId: "s", count: 1 }), "end");
   assert.equal(autoTurnEnd({ run: { ...run, owner: "other" }, sessionId: "s", count: 1 }), "end");
-  assert.equal(autoTurnEnd({ run, sessionId: "s", count: LOOP_LIMIT }), "reread");
-  assert.equal(autoTurnEnd({ run, sessionId: "s", count: 2 * LOOP_LIMIT + 1 }), "stall");
+  assert.equal(autoTurnEnd({ run, sessionId: "s", count: STALL_AFTER }), "reread");
+  assert.equal(autoTurnEnd({ run, sessionId: "s", count: STALL_AFTER + 1 }), "stall");
 });
 
 test("afterLoop: read again at the loop limit, a run that now waits on the human keeps the stall; one that moves on is told", () => {
@@ -121,21 +115,14 @@ test("afterLoop: read again at the loop limit, a run that now waits on the human
   assert.equal(afterLoop({ ...run, running: true }, "s"), "end");
 });
 
-test("the pattern's caps are the table's: a stage runs STAGE_TRIES times, then the unit is set aside", () => {
+test("the pattern's caps are the table's: a stage runs STALL_AFTER times, then the unit is set aside", () => {
   const hold = { kind: "stop", code: "check-failed" };
-  assert.equal(autoDecide({ hold, clears: STAGE_TRIES - 2, park: "park" }).do, "retry");
-  assert.equal(autoDecide({ hold, clears: STAGE_TRIES - 1, park: "park" }).do, "park");
-});
-
-test("loopWhy: a cycle is judged on the history whatever state was noted last, and a chain on the HEAD", () => {
-  assert.match(loopWhy({ fingerprint: "b", history: Array(CYCLE_LIMIT).fill("a") }, "a"), /cycle/, "a cycle never repeats one state in a row");
-  assert.match(loopWhy({ fingerprint: "b", head: "h", sinceHead: CHAIN_CAP }, "a", "h"), /none of them made a commit/);
-  assert.equal(loopWhy({ fingerprint: "b", head: "h", sinceHead: CHAIN_CAP }, "a", "other"), null, "a commit since starts the chain again");
-  assert.equal(loopWhy({ fingerprint: "b", count: LOOP_LIMIT, statusCount: STATUS_LOOP_LIMIT }, "a"), null, "the same state in a row is judged on the noted state only");
+  assert.equal(autoDecide({ hold, clears: STALL_AFTER - 2, park: "park" }).do, "retry");
+  assert.equal(autoDecide({ hold, clears: STALL_AFTER - 1, park: "park" }).do, "park");
 });
 
 test("loopHoldFrom: a loop is a hold that names the step told", async () => {
   const { loopHoldFrom } = await import("../../shared-node/auto-route.mjs");
-  assert.deepEqual(loopHoldFrom({ fingerprint: "a", count: LOOP_LIMIT, action: "run  pb\nstage" }, "a"), { kind: "loop", why: `pb named the same step ${LOOP_LIMIT} times and the run did not move (run pb stage)` });
-  assert.equal(loopHoldFrom({ fingerprint: "a", count: 1 }, "a"), null);
+  assert.deepEqual(loopHoldFrom({ history: Array(STALL_AFTER).fill("stop:a"), action: "run  pb\nstage" }, "a"), { kind: "loop", why: `pb named the same step on the same state ${STALL_AFTER} times and the run did not move (run pb stage)` });
+  assert.equal(loopHoldFrom({ history: ["stop:a"] }, "a"), null);
 });

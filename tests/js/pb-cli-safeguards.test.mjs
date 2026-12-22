@@ -129,34 +129,6 @@ describe("pb human abandon", () => {
   });
 });
 
-describe("pb human approve-config", () => {
-  test("an argument is a usage error", () => {
-    const repo = makeRepo({ configGlobs: [] });
-    assert.equal(refused(pb(repo, "human", "approve-config", "yes"), 2), "pb: usage: pb human approve-config\n");
-  });
-
-  test("a task that is not a config_change is refused by its type, and the ledger is untouched", () => {
-    const repo = makeRepo({ ledger: { taskType: "new_feature" }, configGlobs: [] });
-    const before = ledgerBytes(repo);
-
-    assert.equal(refused(pb(repo, "human", "approve-config")), "pb: no approval needed: this task is new_feature, not a config_change\n");
-    assert.equal(ledgerBytes(repo), before);
-  });
-
-  test("an untyped task is refused as not typed", () => {
-    const repo = makeRepo({ ledger: { taskType: null }, configGlobs: [] });
-
-    assert.equal(refused(pb(repo, "human", "approve-config")), "pb: no approval needed: this task is not typed, not a config_change\n");
-  });
-
-  test("a config_change with no config_globs records the human's approval", () => {
-    const repo = makeRepo({ configGlobs: [] });
-
-    assert.deepEqual(succeeded(pb(repo, "human", "approve-config")), { ok: true, source: "human-cli" });
-    assert.deepEqual(repo.ledger().configApproval, { source: "human-cli" });
-  });
-});
-
 describe("pb human accept", () => {
   const changeConfig = (repo, command) => {
     const config = JSON.parse(readFileSync(configPath(repo), "utf8"));

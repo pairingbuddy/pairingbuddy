@@ -40,7 +40,8 @@ const GREEN_RELAY = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, k
 // What pb's record of the suite run can say that the stage cannot start from. pb refused it: step-failed. pb answered
 // without a usable verdict: relay-unread. pb never answered (a lost runner, or one that ran nothing): the call runs again,
 // up to its reruns, then relay-unread.
-const RERUNS = 8;
+// Reruns until they stall: STALL_AFTER tries in a row that leave the same commands unanswered (shared-node/limits.mjs).
+const RERUNS = 3;
 const UNUSABLE_RELAYS = {
   "pb refused": [(key) => ({ pb_key: key, cli_exit_code: 1, cli_output: "pb: no run here" }), 1, "step-failed"],
   "ok not true": [(key) => ({ pb_key: key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, key: "full", passed: true }) }), 1, "relay-unread"],

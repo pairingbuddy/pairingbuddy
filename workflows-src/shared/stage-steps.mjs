@@ -37,11 +37,14 @@ async function runCommands(stage, commands, { tddPhase = null, item = null, roun
   let run = hooked ? { result: ranByHook } : await runOnce(stage, commands, { tddPhase, item, round, spawn });
   let whole = run.result;
   let left = commands;
-  for (let n = 1, at = resumeAt(run.result, left.length); n <= MAX_CUT_OFFS && at !== -1; n += 1, at = resumeAt(run.result, left.length)) {
+  // Run again while the reruns make progress (limits.mjs): fewer commands left, or pb's long job still running, which has
+  // its own timeout.
+  for (let n = 1, tries = [], at = resumeAt(run.result, left.length); at !== -1 && !stalled(tries); n += 1, at = resumeAt(run.result, left.length)) {
     const standing = commands.length - left.length + at;
     left = left.slice(at);
     run = await runOnce(stage, left, { tddPhase, item: cutOffItem(item, n), round, spawn });
     whole = resumedRecord(whole, standing, run.result);
+    tries = stillRunning(run.result) ? [] : withTry(tries, left.length);
   }
   return { ...run, whole };
 }

@@ -652,16 +652,6 @@ describe("the tests must pass", IN_PARALLEL, () => {
     assert.match(stderr, /expected 3, got 4/, "its output follows");
   });
 
-  test("a changed test-config commits nothing and sets the run waiting on the human", () => {
-    const repo = changedRepo();
-    const seed = repo.head();
-    writeFileSync(repo.configPath, JSON.stringify({ ...CONFIG, source_directory: "src" }));
-
-    assertNoCommit(repo, seed, pb(repo, configArgs()), /config hash changed/);
-    assert.equal(repo.testRuns(), 0, "no tests run");
-    assert.equal(repo.ledger().stop, null, "no stop");
-    assert.equal(repo.ledger().needsHuman?.gate, "config-changed", "the run waits on the human");
-  });
 });
 
 describe("refused paths", IN_PARALLEL, () => {

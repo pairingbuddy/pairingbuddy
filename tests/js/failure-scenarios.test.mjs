@@ -6,8 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  STAGE_TRIES, AUTO_RETRIES, LOOP_LIMIT, STAGE_SILENT_MS,
-  autoDecide, autoTurnEnd, forcedPark, holdFrom, isSelfFault, isWeighed, loopHoldFrom, retryLater, stageSilentAt, workCanMove,
+  STALL_AFTER, STAGE_SILENT_MS,
+  autoDecide, autoTurnEnd, forcedPark, holdFrom, isSelfFault, isWeighed, loopHoldFrom, retryLater, failureCause, stageSilentAt, workCanMove,
 } from "../../shared-node/auto-route.mjs";
 import { parkingStep } from "../../shared-node/parking.mjs";
 import { parsePlan, planStep, stepPastHumans } from "../../shared-node/plan.mjs";
@@ -19,7 +19,7 @@ const noFacts = { crashed: undefined, crashDetail: null, silentStage: null, goOn
 // until the hold leaves the stage (park or wait).
 function playOut(hold, park) {
   const steps = [];
-  for (let clears = 0; clears <= STAGE_TRIES; clears += 1) {
+  for (let clears = 0; clears <= STALL_AFTER; clears += 1) {
     const decided = autoDecide({ hold, clears, park });
     steps.push(decided.do);
     if (decided.do !== "retry") break;
@@ -27,15 +27,15 @@ function playOut(hold, park) {
   return steps;
 }
 
-// A unit set aside for pb's own failure is taken up again AUTO_RETRIES times, then waits on the human.
+// A unit set aside for pb's own failure is taken up again once for that failure, then waits on the human.
 function laterTries(entry) {
   let tries = 0;
-  for (let e = { ...entry }; retryLater(e); e = { ...e, autoRetries: (e.autoRetries ?? 0) + 1 }) tries += 1;
+  for (let e = { ...entry }; retryLater(e); e = { ...e, offered: [...(e.offered ?? []), failureCause(e)] }) tries += 1;
   return tries;
 }
 
-// A stage runs STAGE_TRIES times: the first run and STAGE_TRIES - 1 reruns, then its unit is set aside.
-const AFTER_RERUNS = [...Array(STAGE_TRIES - 1).fill("retry"), "park"];
+// A stage runs STALL_AFTER times: the first run and STALL_AFTER - 1 reruns, then its unit is set aside.
+const AFTER_RERUNS = [...Array(STALL_AFTER - 1).fill("retry"), "park"];
 
 for (const [fault, facts] of [
   ["a stage that crashes (pb-crash)", { crashed: "stage finish", crashDetail: "boom", held: { code: "pb-crash", text: "boom" } }],
@@ -44,17 +44,17 @@ for (const [fault, facts] of [
   ["a stage out of agents (agent-budget)", { held: { code: "agent-budget", text: "out of agents" } }],
   ["a check pb could not run (check-failed)", { held: { code: "check-failed", text: "the check failed" } }],
 ]) {
-  test(`chaos: ${fault} is rerun ${STAGE_TRIES - 1} times, then its unit is set aside as pb's own failure and taken up again later`, () => {
+  test(`chaos: ${fault} is rerun ${STALL_AFTER - 1} times, then its unit is set aside as pb's own failure and taken up again later`, () => {
     const hold = holdFrom({ ...noFacts, ...facts });
     assert.deepEqual(playOut(hold, "park"), AFTER_RERUNS);
     assert.equal(isSelfFault(hold), true);
-    assert.equal(laterTries({ selfFault: true }), AUTO_RETRIES);
+    assert.equal(laterTries({ selfFault: true }), 1);
   });
 }
 
 test("chaos: a stage stopped on its last try with no other work to go on is set aside for the human's decision, never rerun", () => {
   const hold = holdFrom({ ...noFacts, held: { code: "step-failed", text: "a step failed" } });
-  assert.deepEqual(autoDecide({ hold, clears: STAGE_TRIES - 1, park: null }), { do: "park", spent: true });
+  assert.deepEqual(autoDecide({ hold, clears: STALL_AFTER - 1, park: null }), { do: "park", spent: true });
 });
 
 test("audit: a workflow that ends without finishing or stopping is a dead stage after the silence limit, and is rerun like a crash", () => {
@@ -99,11 +99,11 @@ test("chaos: a running stage is a wait, not a step: the turn may end and its com
 });
 
 test("chaos: a session told the same step on the same state again and again is in a loop: the unit is set aside, never told for ever", () => {
-  const marker = { fingerprint: "f", count: LOOP_LIMIT, action: "run pb publish" };
+  const marker = { history: Array(STALL_AFTER).fill("stop:f"), action: "run pb publish" };
   const hold = loopHoldFrom(marker, "f");
   assert.equal(hold.kind, "loop");
   assert.equal(autoDecide({ hold, clears: 0, park: "park" }).do, "park");
-  assert.equal(autoTurnEnd({ run: { running: false, action: "x", owner: null, humanHolds: false }, sessionId: "s", count: 2 * LOOP_LIMIT + 1 }), "stall");
+  assert.equal(autoTurnEnd({ run: { running: false, action: "x", owner: null, humanHolds: false }, sessionId: "s", count: STALL_AFTER + 1 }), "stall");
 });
 
 // The chaos plan: Export (finished, at its publish), Import (depends on Export), Report (independent).
@@ -186,13 +186,13 @@ test("chaos: a loss-of-work problem the review left is reworked by pb once, then
 });
 
 test("chaos: a base merge that conflicts gets a task that resolves it, up to its tries, then it is the human's", async () => {
-  const { CONFLICT_TASKS, conflictMendTask, mergeNeedingTask } = await import("../../shared-node/unit-end.mjs");
+  const { conflictMendTask, mergeNeedingTask } = await import("../../shared-node/unit-end.mjs");
   const merge = { sha: "abcdef1234567", target: "origin/main", files: ["same.txt"] };
   const task = conflictMendTask("Export", 1, merge);
   assert.match(task.title, /^Mend 1 in Export: resolve the conflicts the merge of origin\/main left at abcdef1/);
   assert.match(task.text, /same\.txt/);
   assert.equal(mergeNeedingTask([merge], []), merge, "no task yet: one is added");
   assert.equal(mergeNeedingTask([merge], [{ title: task.title, checked: false }]), null, "one is open: nothing more");
-  const tried = Array.from({ length: CONFLICT_TASKS }, (_, i) => ({ title: conflictMendTask("Export", i + 1, merge).title, checked: true }));
+  const tried = Array.from({ length: STALL_AFTER }, (_, i) => ({ title: conflictMendTask("Export", i + 1, merge).title, checked: true }));
   assert.equal(mergeNeedingTask([merge], tried), null, "past its tries: the human's");
 });

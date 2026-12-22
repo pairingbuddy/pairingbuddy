@@ -265,7 +265,7 @@ export function entryFacts(root, entry, units) {
   }
   if (entry.kind === "decision") {
     // pb's own failure (a stop past its reruns, a crash, a dead stage, a loop, a refusal) is tried again on its own, once per
-    // kind of failure and up to AUTO_RETRIES times (shared-node/auto-route.mjs retryLater), before it counts as the human's
+    // kind of failure (shared-node/auto-route.mjs retryLater), before it counts as the human's
     // decision; only then does it wait on them.
     const later = retryLater(entry);
     // pb changed since the unit stopped, or its base moved over the unit's own files: it is taken up once more, once per

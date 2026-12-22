@@ -322,18 +322,6 @@ describe("publish-gate-refusals", () => {
     assert.match(asked.reason, /the run stopped: the human answered stop earlier/);
   });
 
-  test("a changed config hash stops the evaluation itself", () => {
-    const { repo } = publishRepo();
-    const configPath = join(repo.dir, ".pairingbuddy", "test-config.json");
-    writeFileSync(configPath, `${readFileSync(configPath, "utf8")}\n`);
-
-    const refused = pb(repo, "gate", "eval");
-
-    assert.equal(refused.code, REFUSED);
-    assert.match(refused.stderr, /config hash changed/);
-    assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false);
-  });
-
   test("a missing pr-body.md at gate eval is a refusal that leaves needsHuman unset", () => {
     const { repo, runDir } = publishRepo();
     rmSync(join(runDir, "pr-body.md"));
