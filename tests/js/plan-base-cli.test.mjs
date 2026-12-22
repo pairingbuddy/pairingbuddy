@@ -63,21 +63,13 @@ test("pb human base create pushes the base from main, and the plan's unit opens 
   assert.equal(unit.planBase, "feature/widgets");
 });
 
-test("when main moves on, the plan waits for the human to approve pb merging main into the base, and goes on after", () => {
+test("when main moves on, the plan goes on on the base as it is, asking the human nothing", () => {
   const repo = repoWith(planText());
   assert.equal(pb(repo, "human", "base", "create", "--plan", PLAN_PATH).code, 0);
-  const newMain = pushFromSecondClone(repo, "newer.txt");
+  pushFromSecondClone(repo, "newer.txt");
 
-  const waits = pb(repo, "plan", "next", PLAN_PATH);
-  const updated = pb(repo, "human", "base", "update", "--plan", PLAN_PATH);
   const next = pb(repo, "plan", "next", PLAN_PATH);
 
-  assert.notEqual(waits.code, 0);
-  assert.match(outputOf(waits), /pb merges main into feature\/widgets and pushes it to origin/);
-  assert.match(outputOf(waits), /human base update --plan/);
-  assert.equal(updated.code, 0, outputOf(updated));
-  const tip = remoteTip(repo, "feature/widgets");
-  assert.equal(git(repo.remoteDir, "merge-base", "--is-ancestor", newMain, tip), "", "main's new tip is in the base");
   assert.equal(next.code, 0, outputOf(next));
   assert.equal(JSON.parse(next.stdout).next.title, "Task 2: Add widget");
 });

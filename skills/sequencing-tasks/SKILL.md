@@ -88,8 +88,8 @@ Base branch: feature/widgets
 ```
 
 Write no task for the branch: every unit of the plan opens on it and opens its pull request into it, and the trunk stays the PR base of everything else.
-pb creates the branch from the trunk before the first unit, merges the trunk into it when the trunk moves, and opens its pull request into the trunk once every code task is done, writing `Base PR: <url>` under the line.
-Each of these pushes waits for the human, who approves it by typing the one line pb names (`pb human base create|update|land`).
+pb creates the branch from the trunk before the first unit, and opens its pull request into the trunk once every code task is done, writing `Base PR: <url>` under the line.
+Each of these pushes waits for the human, who approves it by typing the one line pb names (`pb human base create|land`).
 A `[HUMAN]` check that comes after the feature lands (data in staging) is the plan's last task.
 
 ### Task Sizing

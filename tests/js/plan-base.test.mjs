@@ -15,11 +15,13 @@ test("a plan names its base branch with a Base branch line, and its landing PR w
   assert.deepEqual(planBaseOf("# Plan\n\nBase branch: feature/widgets\n"), { branch: "feature/widgets", pr: null });
 });
 
-test("while code is left, the base is created first, then kept holding the trunk; once the code is done it lands once", () => {
+// A trunk that moved on is no line for the human to type each time: units open on the base as it is, and the trunk comes
+// in when the base lands.
+test("while code is left, the base is created first and then left as it is; once the code is done it lands once", () => {
   const at = (facts) => baseStep({ codeLeft: 1, onRemote: true, behind: false, ahead: false, landed: false, ...facts });
 
   assert.equal(at({ onRemote: false }), "create");
-  assert.equal(at({ behind: true }), "update");
+  assert.equal(at({ behind: true }), null, "a moved trunk asks nothing");
   assert.equal(at({}), null);
   assert.equal(at({ codeLeft: 0, ahead: true }), "land");
   assert.equal(at({ codeLeft: 0, ahead: true, landed: true }), null, "a landing PR already opened is not opened again");
@@ -30,7 +32,6 @@ test("each step says plainly what pb pushes", () => {
   const words = (step) => baseStepWords(step, { branch: "feature/widgets", trunk: "main", remote: "origin" });
 
   assert.match(words("create"), /creates feature\/widgets from main and pushes it to origin/);
-  assert.match(words("update"), /merges main into feature\/widgets and pushes it/);
   assert.match(words("land"), /pull request from feature\/widgets into main/);
 });
 
