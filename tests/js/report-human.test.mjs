@@ -122,11 +122,11 @@ describe("report-leads-with-what-you-need", () => {
   test("NEEDS YOU names a config change waiting on the human's line, with the lines that apply and refuse it", () => {
     const apply = "!.pairingbuddy/bin/pb human config apply 4";
     const refuse = "!.pairingbuddy/bin/pb human config refuse 4";
-    const going = { ...CODE_RUN, configWaits: [{ n: 4, change: "the lint_commands change in test-config.json", apply, refuse }] };
+    const going = { ...CODE_RUN, configWaits: [{ n: 4, summary: "test-config.json › lint_commands: none → npm run lint. Why: run the checks", apply, refuse }] };
 
     const section = sectionOf(renderReport({ ledger: going, spawns: [] }), "NEEDS YOU");
 
-    assert.ok(section.includes("the lint_commands change in test-config.json"), `the change, got ${section}`);
+    assert.ok(section.includes("test-config.json › lint_commands: none → npm run lint. Why: run the checks"), `the change, got ${section}`);
     assert.ok(section.includes(apply) && section.includes(refuse), "both lines");
   });
 

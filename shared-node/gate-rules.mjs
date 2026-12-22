@@ -464,6 +464,7 @@ function checkBash(payload, _ledgerPath, root) {
   const { tool_input: toolInput, agent_type: agentType } = payload;
   const command = toolInput?.command;
   if (!isFilledString(command)) throw new Denied("Bash call has no usable command.");
+  if (isReadOnlyHuman(command)) return;
   if (pbMentions(command).some(([word]) => word === "human")) {
     throw new Denied("pb human commands are for the human alone. Ask the human to type the command, with its leading !, at the prompt: a pasted ! line reaches the model.");
   }
@@ -544,12 +545,18 @@ const PLAIN_WORD = /^[A-Za-z0-9_][A-Za-z0-9_.\/:=@+,-]*$|^--?[A-Za-z0-9][A-Za-z0
 function isMainCommand({ tool_name: tool, tool_input: toolInput, ...payload }, verbs = MAIN_AUTO_VERBS, fromSubagent = false) {
   if (tool !== "Bash" || isSubagentCall(payload) !== fromSubagent || typeof toolInput?.command !== "string" || !toolInput.command.startsWith(PB_START)) return false;
   const rest = toolInput.command.slice(PB_START.length);
+  if (READ_ONLY_HUMAN.test(rest)) return !fromSubagent;
   if (QUOTED_QUESTION.test(rest)) return verbs.includes("question add");
   if (QUOTED_PROPOSAL.test(rest)) return verbs.includes("config propose");
   const words = rest.split(" ");
   const plain = (word, i) => PLAIN_WORD.test(word) || (FILE_FLAGS.has(words[i - 1]) && FILE_PATH_WORD.test(word));
   return words.every(plain) && (verbs.includes(matchVerb(words)) || isHelpLine(words));
 }
+
+// pb human config show only reads the pending config changes, so the main context runs it, in this exact form alone, to
+// show the human what they approve before they type a line.
+const READ_ONLY_HUMAN = /^human config show(?: \d+)?$/;
+const isReadOnlyHuman = (command) => command.startsWith(PB_START) && READ_ONLY_HUMAN.test(command.slice(PB_START.length));
 
 // A file form's path (shared-node/file-forms.mjs): a plain word that may start with a dot, as .pairingbuddy/run/input/ does.
 const PLAIN_PATH = String.raw`\.?[A-Za-z0-9_][A-Za-z0-9_.\/:=@+,-]*`;

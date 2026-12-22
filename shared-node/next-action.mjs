@@ -242,8 +242,8 @@ function unlessRefused(action, root) {
 function withProposals(action, root) {
   const waiting = pendingProposals(readJsonOr(queuePathOf(root), {}));
   if (action == null || waiting.length === 0) return action;
-  const each = waiting.map(({ change, apply, refuse }) => `${change} (apply: ${apply}; refuse: ${refuse})`).join("; ");
-  return `${action} Meanwhile a config change waits on the human: ${each}. Show them those lines if you have not, and go on with the config as it stands; publishing waits for their answer.`;
+  const each = waiting.map(({ summary, apply, refuse }) => `${summary} (apply: ${apply}; refuse: ${refuse})`).join("; ");
+  return `${action} Meanwhile a config change waits on the human: ${each}. Show them what it changes and why with those lines if you have not, and go on with the config as it stands; publishing waits for their answer.`;
 }
 
 // status is null when there is nothing to report but the action. action is null for run state with no open task.

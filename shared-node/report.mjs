@@ -806,7 +806,7 @@ function deferredEntries({ task }) {
 // the pull request waits for the answer. The mod's ledger carries them as it read them; else the unit's queue says.
 function configItems({ ledger, unit }) {
   const waits = Array.isArray(ledger?.configWaits) ? ledger.configWaits : pendingProposals(unit);
-  return waits.map(({ change, apply, refuse }) => `<li>Apply or refuse ${escape(change)}: type <code>${escape(apply)}</code> to apply it, or <code>${escape(refuse)}</code> to refuse it. <small>(the run goes on with the config as it stands; the pull request waits for your answer)</small></li>`);
+  return waits.map(({ summary, apply, refuse }) => `<li>Apply or refuse this config change: ${escape(summary)}. Type <code>${escape(apply)}</code> to apply it, or <code>${escape(refuse)}</code> to refuse it. <small>(the run goes on with the config as it stands; the pull request waits for your answer)</small></li>`);
 }
 
 // A comment pb publish held back after an auto pass: nobody saw it, so pb did not post it as the human. The exact text and the

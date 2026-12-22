@@ -93,7 +93,7 @@ export type View = {
 }
 
 // capped: set while the cap on unfinished units holds and every unfinished unit waits on the human.
-export type ForYou = { need: number; settled: number; names: string[]; capped?: number }
+export type ForYou = { need: number; settled: number; names: string[]; approvals?: string[]; capped?: number }
 
 type PlannedUnits = NonNullable<Inputs['plan']>['units']
 
@@ -384,14 +384,6 @@ function buildingTask(ledger: Ledger): Pick<View, 'planBuilding' | 'planPublishi
   return title ? { planBuilding: title } : {}
 }
 
-// The config changes the session proposed that wait on the human's apply or refuse, said after what STATUS says, as the
-// questions are: the run goes on with the config as it stands, so this is a line to type when they have time, not a wait.
-function withConfigWaits<V extends Omit<View, 'forYou'>>(view: V, waits: NonNullable<Ledger>['configWaits']): View {
-  if (!waits || waits.length === 0) return view
-  const line = waits.map(({ change, apply }) => `config change for you: ${change}${apply ? `${STATUS_PART}to apply it type ${apply}` : ''}`).join(STATUS_PART)
-  return { ...view, status: { ...view.status, questions: [view.status.questions, line].filter(Boolean).join(STATUS_PART) } }
-}
-
 // Once every step is done, the band's quiet line, its place and the NOW row say what STATUS says comes next, never a
 // different "all steps done".
 function saying<V extends Omit<View, 'forYou'>>(view: V, status: Status): V {
@@ -421,7 +413,7 @@ function buildRunView(inputs: Inputs): Omit<View, 'forYou'> {
   if (!ledger) return view
   const { doneStatus: _done, ...end } = endState(inputs, view.running, true)
   const status = liveStatus(view, ledger, publishesAfter(inputs), inputs.unit)
-  return withConfigWaits({ ...saying(view, status), goal: goalText(inputs), status, ...buildTestRows(inputs, false), steps: unitSteps(inputs, false), lensRound: lensRound({ ledger, calls: inputs.calls, spawns: inputs.spawns }), ...end }, ledger.configWaits)
+  return { ...saying(view, status), goal: goalText(inputs), status, ...buildTestRows(inputs, false), steps: unitSteps(inputs, false), lensRound: lensRound({ ledger, calls: inputs.calls, spawns: inputs.spawns }), ...end }
 }
 
 // agents: the count the task's kept runs recorded, once it has ended; else the live ledger's, its running attempt's spawns and,

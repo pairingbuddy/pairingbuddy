@@ -245,7 +245,7 @@ test("the human's queue: an older pb's open note and config proposal come back t
   const unit = JSON.parse(readFileSync(join(run, "unit.json"), "utf8"));
   assert.deepEqual(humanQueue(unit).map(({ kind, number }) => ({ kind, number })), [{ kind: "question", number: 1 }, { kind: "note", number: 2 }, { kind: "proposal", number: 3 }]);
   assert.equal(humanQueue(unit)[1].note, "a stale comment (a.mjs:3)");
-  assert.deepEqual(pendingProposals(unit), [{ n: 1, change: "the lint_commands change in test-config.json", ...lines }]);
+  assert.deepEqual(pendingProposals(unit), [{ n: 1, summary: "test-config.json › lint_commands: none → npm run lint. Why: run the checks", ...lines }]);
   assert.deepEqual(questionCounts(unit), { open: 1, settled: 0 }, "the pane, the band and /pb-questions count the question alone");
   assert.equal(Object.hasOwn(unit, "openNotes"), false);
   assert.equal(existsSync(join(run, "config-proposals.json")), false, "the old store is gone, so nothing reads it again");

@@ -144,6 +144,6 @@ test("an older plan's [HUMAN] task to create and push a branch does not block: t
   const next = pb(repo, "plan", "next", PLAN_PATH);
 
   assert.match(outputOf(next), /Base branch: <name>/);
-  assert.match(outputOf(next), /human base create --plan/);
+  assert.match(outputOf(next), /the line pb names then, with what it pushes and why/);
   assert.match(outputOf(next), /human task skip 1/);
 });

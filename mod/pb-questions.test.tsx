@@ -277,3 +277,38 @@ test('pb-questions says the stop is answered once the last question it raised is
 
   expect(result?.text).toBe('Pairing Buddy: answered 1 · 0 still open · /pb-questions to come back · tests of the task could not be built: answered · the session goes on')
 })
+
+// A config change waiting on the human's apply or refuse is asked here too, with what it changes and why, so the human
+// answers it in the dialog instead of typing a line they cannot read (live, 2026-12-22).
+const configChange = { kind: 'proposal', n: 1, file: 'test-config.json', key: 'runners.frontend', old: null, new: { name: 'web', command: 'npm run test:web', test_directory: 'web/tests', file_pattern: '*.test.ts' }, reason: 'the frontend tests need their own runner', status: 'pending', lines: { apply: '!.pairingbuddy/bin/pb human config apply 1', refuse: '!.pairingbuddy/bin/pb human config refuse 1' } }
+
+test('pb-questions asks a pending config change with its summary, and Apply runs pb human config apply', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(UNIT, unitWith([configChange]))
+  recordWrites(on)
+  const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
+  const asked = playDialogs(rig, ['Apply'])
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(asked[0].question).toContain('test-config.json › runners.frontend: nothing → npm run test:web, in web/tests, files *.test.ts. Why: the frontend tests need their own runner')
+  expect(asked[0].options).toEqual(['Apply', 'Refuse', 'Skip this one', 'Stop answering'])
+  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'config', 'apply', '1']])
+  expect(result?.text).toBe('Pairing Buddy: 1 config change answered')
+})
+
+test('pb-questions asks the config change before the questions, and Refuse runs pb human config refuse', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(UNIT, unitWith([question(1), configChange]))
+  recordWrites(on)
+  const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
+  const asked = playDialogs(rig, ['Refuse', 'Stop answering'])
+  await start($)
+
+  await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(asked.map(a => a.header)).toEqual(['Config 1/1', 'Q 1 of 1'])
+  expect(asked[0].question, 'opens with the count FOR YOU shows').toMatch(/^2 need your answer\.\n\n/)
+  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'config', 'refuse', '1']])
+})

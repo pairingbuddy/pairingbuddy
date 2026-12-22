@@ -33,7 +33,7 @@ test("pending-proposals-name-each-change-and-both-lines", () => {
 
   const listed = pendingProposals({ questions: [{ gate: "G:task-end", ambiguity: "a question" }, applied, proposal] });
 
-  assert.deepEqual(listed, [{ n: 2, change: "the pr.title_template change in git-config.json", apply: proposal.lines.apply, refuse: proposal.lines.refuse }]);
+  assert.deepEqual(listed, [{ n: 2, summary: "git-config.json › pr.title_template: {type}: {summary} → KEY-1 {summary}. Why: the team puts the ticket key first", apply: proposal.lines.apply, refuse: proposal.lines.refuse }]);
 });
 
 test("a-refusal-only-the-humans-line-clears-waits-on-them-with-that-line", () => {
