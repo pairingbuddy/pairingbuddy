@@ -120,7 +120,7 @@ for (const [was, now, proof] of OWN_LIMITS) {
 }
 
 test("every stop pb still writes is a real decision or a failure pb reruns itself", () => {
-  for (const code of STOP_CODES) assert.ok(DECISION_STOPS.includes(code) || STOP_ROUTES[code] === RETRY || ["gate-off", "pb-changed", "human-stopped", "no-selector-template", "attempt-cap"].includes(code), code);
+  for (const code of STOP_CODES) assert.ok(DECISION_STOPS.includes(code) || STOP_ROUTES[code] === RETRY || ["gate-off", "pb-changed", "human-stopped", "config-cannot-run", "attempt-cap"].includes(code), code);
   assert.deepEqual([...DECISION_STOPS].sort(), ["blocked", "human-stopped", "tests-not-built", "tests-red"], "the decisions left: a rejected push, the human's stop, and a build or suite whose tries stalled");
 });
 

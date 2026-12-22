@@ -6,7 +6,7 @@ import { projectEnv } from "./child-env.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { constants } from "node:os";
-import { basename, isAbsolute, join, relative } from "node:path";
+import { basename, isAbsolute, join, posix, relative } from "node:path";
 
 import { isOutside } from "./checkpoint.mjs";
 import { RUN_TOKEN_ENV, runTokenEnv, stopTree } from "./process-tree.mjs";
@@ -51,6 +51,13 @@ const SELECTOR_FIELD = /\{([^{}]*)\}/g;
 export class TestRunRefused extends Error {}
 // The human changed test-config.json after the run pinned it: a wait on the human, not a broken step.
 export class ConfigHashChanged extends TestRunRefused {}
+// A test file no runner of test-config.json takes: no try of the step mends that, only a runner the config lacks.
+export class NoRunnerTakes extends TestRunRefused {
+  constructor(file) {
+    super(`no runner in test-config.json takes the test file ${file} (no runner's test_directory and file_pattern hold it), so its tests could never run`);
+    this.file = file;
+  }
+}
 
 // ---------- test-config ----------
 
@@ -477,6 +484,12 @@ function assertUnderTestDirectory({ test_id: id, test_file: file }, { id: runner
   if (inside === "" || isOutside(inside)) throw new TestRunRefused(`test ${id} has test_file ${file}, which is outside the test_directory ${testDirectory} of runner ${runner}`);
 }
 
+// A file in the repo no runner takes; one outside the repo is the row's own mistake, refused as outside its test_directory.
+function noRunnerTakes(config, file) {
+  const path = posix.normalize(file);
+  return !isAbsolute(path) && !isOutside(path) && path !== "." && runnerIdOfTestFile(config, path) === null;
+}
+
 // Every row of one attempt's tests artifact, each one checked, since a model wrote them. A finished test the list left out
 // stands on its records, so pb puts its row back as perTest records it (as the placeholders step puts its body back); a cut
 // one is off the task. Every rename the ledger keeps (tests.renamed, by test id) is applied.
@@ -488,6 +501,7 @@ function testRows(config, artifactsDir, stage, tests = {}) {
   const seen = new Set();
   for (const row of rows) {
     checkRow(row);
+    if (noRunnerTakes(config, row.test_file)) throw new NoRunnerTakes(row.test_file);
     assertUnderTestDirectory(row, checkedRunner(config, row.runner_id));
     if (seen.has(row.test_id)) throw new TestRunRefused(`test ${row.test_id} is in the tests artifact twice`);
     seen.add(row.test_id);
@@ -507,7 +521,7 @@ export function taskTestRows(config, artifactsDir, ledger, at = null) {
     try {
       return read({ name, attempt: tried });
     } catch (e) {
-      if (!(e instanceof TestRunRefused)) throw e;
+      if (!(e instanceof TestRunRefused) || e instanceof NoRunnerTakes) throw e;
     }
   }
   return read(ledger.stage);

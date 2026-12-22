@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { plainName } from "../../shared-node/plain-names.mjs";
 import * as verbs from "../../shared-node/verbs.mjs";
-import { STOP_CODES, ATTEMPT_CAP, CHECK_FAILED, MISSING_ARTIFACT, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, GATE_OFF, PB_CHANGED, PB_CRASH, TESTS_NOT_BUILT, BLOCKED } from "../../shared-node/verbs.mjs";
+import { STOP_CODES, ATTEMPT_CAP, CHECK_FAILED, MISSING_ARTIFACT, COMMIT_FAILED, CONFIG_CANNOT_RUN, HUMAN_STOPPED, GATE_OFF, PB_CHANGED, PB_CRASH, TESTS_NOT_BUILT, BLOCKED } from "../../shared-node/verbs.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -107,7 +107,7 @@ test("unmapped-code-detected: the source writes exactly the known codes", () => 
   // tests-red: the build's end stops on a suite still red after every way to mend it, or rechecked tests still failing.
   // check-red: pb stage back stops on a check red at the safety net's start that pb could not mend.
   // pb-changed: the views read it from the marker a drift leaves (shared-node/build-drift.mjs withBuildDrift).
-  assert.deepEqual(codes, [ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, GATE_OFF, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CHANGED, PB_CRASH, TESTS_NOT_BUILT, "tests-red"].sort());
+  assert.deepEqual(codes, [ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, GATE_OFF, HUMAN_STOPPED, MISSING_ARTIFACT, CONFIG_CANNOT_RUN, PB_CHANGED, PB_CRASH, TESTS_NOT_BUILT, "tests-red"].sort());
 });
 
 test("unmapped-code-detected: the stage codes come through the shorthand stop in cli/pb.mjs", () => {

@@ -33,7 +33,7 @@ has an automatic route:
 | Hold | Route |
 |---|---|
 | `step-failed`, `agent-budget`, `attempt-cap`, `check-failed`, `missing-artifact`, `commit-plan-unusable`, `commit-failed`, `tests-red`, a pb crash, a dead workflow | rerun, then set aside, then tried again later |
-| `tests-not-built`, `blocked`, `pr-label-missing`, `no-selector-template` | set aside |
+| `tests-not-built`, `blocked`, `pr-label-missing`, `config-cannot-run` | set aside |
 | a gate waiting on the human (G:publish, its open notes from a unit's follow-up rework included, the config gate, any other), an answered gate waiting for the human's line | set aside |
 | a refusal pb handed the human a line for, a finishing verb refused on this same state | set aside |
 | the same step told on the same state `LOOP_LIMIT` (3) times by the Stop hook or `STATUS_LOOP_LIMIT` (6) by status, a state that keeps coming back in a cycle, or `CHAIN_CAP` (60) steps with no commit | set aside, then tried again later |
@@ -166,7 +166,7 @@ own build each check caused, by the PR that fixed them.
 | `tree.at`, whose dirty file | H5 | H | — | one rule: pb's own leftovers put away, the human's never touched nor refused on |
 | protected branch, commit signing (`commit-failed`) | S | S | — | kept, cannot go on |
 | `gate-off`, `pb-crash`, ledger hand edit, changed config (waits on the human) | S | S | — | kept |
-| `no-selector-template` | S (pb cannot run one test) | S | — | kept, cannot go on |
+| `config-cannot-run` | S (the test config cannot run the tests) | S | — | kept, cannot go on |
 | `missing-artifact`, `commit-plan-unusable` | S | S | — | kept, cannot go on |
 | `relay-unread` | S (pb never got an answer) | S | #136, #138 | folded into `step-failed`, rerun |
 | `agent-budget`, `attempt-cap` | S (cost) | S | — | `agent-budget` rerun with no try counted; `attempt-cap` kept for `pb publish` only (no stage writes it) |

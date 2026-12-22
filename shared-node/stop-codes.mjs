@@ -9,7 +9,8 @@ export const STAGE_STOP_REASONS = {
 // Stop codes the CLI writes itself; STOP_CODES adds the stage stops.
 export const MISSING_ARTIFACT = "missing-artifact";
 export const COMMIT_FAILED = "commit-failed";
-export const NO_SELECTOR_TEMPLATE = "no-selector-template";
+// test-config.json cannot run the task's tests: no runner takes a test file, or its runner cannot select one test.
+export const CONFIG_CANNOT_RUN = "config-cannot-run";
 export const HUMAN_STOPPED = "human-stopped";
 // pb publish failed with no progress (limits.mjs): another attempt is past it.
 export const ATTEMPT_CAP = "attempt-cap";
@@ -29,11 +30,11 @@ export const PB_CHANGED = "pb-changed";
 export const TESTS_NOT_BUILT = "tests-not-built";
 // The remote refused the push: someone else pushed commits the unit does not have. Whose commits stand is the human's.
 export const BLOCKED = "blocked";
-export const STOP_CODES = [PB_CRASH, MISSING_ARTIFACT, CHECK_FAILED, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, ATTEMPT_CAP, GATE_OFF, PB_CHANGED, TESTS_NOT_BUILT, BLOCKED, ...Object.keys(STAGE_STOP_REASONS)];
+export const STOP_CODES = [PB_CRASH, MISSING_ARTIFACT, CHECK_FAILED, COMMIT_FAILED, CONFIG_CANNOT_RUN, HUMAN_STOPPED, ATTEMPT_CAP, GATE_OFF, PB_CHANGED, TESTS_NOT_BUILT, BLOCKED, ...Object.keys(STAGE_STOP_REASONS)];
 
 // pb is strict only at the edges (docs/design/strict-at-the-edges.md): a stop is either a decision that is the human's
 // to make, at the build's end, the task's end or publish, or pb unable to go on at all. A check inside a step is feedback
 // to the step's next try, never a stop. Every code is in exactly one list (tests/js/failure-scenarios.test.mjs). What pb
 // does first with a stop (retry, park, or hold) is another question: auto-route.mjs STOP_ROUTES.
 export const DECISION_STOPS = [HUMAN_STOPPED, "tests-red", TESTS_NOT_BUILT, BLOCKED];
-export const CANNOT_GO_ON_STOPS = [PB_CRASH, GATE_OFF, PB_CHANGED, MISSING_ARTIFACT, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, CHECK_FAILED, "agent-budget", ATTEMPT_CAP, "step-failed"];
+export const CANNOT_GO_ON_STOPS = [PB_CRASH, GATE_OFF, PB_CHANGED, MISSING_ARTIFACT, COMMIT_FAILED, CONFIG_CANNOT_RUN, CHECK_FAILED, "agent-budget", ATTEMPT_CAP, "step-failed"];
