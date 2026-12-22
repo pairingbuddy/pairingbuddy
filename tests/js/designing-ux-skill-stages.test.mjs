@@ -19,7 +19,23 @@ test("designing-ux skill starts the design-domain workflow with the args the run
 });
 
 test("designing-ux skill starts design-build and design-gallery the same way and calls no design agent directly", () => {
-  assert.fail("not implemented yet: skill starts design-build and design-gallery, with no direct agent call");
+  const skill = readFileSync(new URL("../../skills/designing-ux/SKILL.md", import.meta.url), "utf8");
+  const argNames = ["task", "pluginRoot", "attempt", "name", "outputPath", "stateDir"];
+  const sections = skill.split(/^(?=#{2,3} )/m);
+  const namesArg = (section, arg) => new RegExp(`\`${arg}\`|"${arg}"|\\b${arg}\\s*[:=]`).test(section);
+
+  const missing = ["design-build", "design-gallery"].flatMap((stage) => {
+    const starts = sections.filter((section) => /Workflow tool/.test(section) && new RegExp(`\\b${stage}\\b`).test(section));
+    if (starts.length === 0) return [`${stage}: no section starts it with the Workflow tool`];
+    return argNames.filter((arg) => !starts.some((section) => namesArg(section, arg))).map((arg) => `${stage}: arg ${arg}`);
+  });
+  const directCalls = [
+    ...skill.matchAll(/\bdesign_ux_(?:explorer|visual_builder|gallery_generator)\s*\(/g),
+    ...skill.matchAll(/(?:\bTask\b|subagent_type)[^\n]*design-ux-(?:explorer|visual-builder|gallery-generator)\b/g),
+  ].map((match) => match[0]);
+
+  assert.deepEqual(missing, [], "design-build and design-gallery are not started the way design-domain is");
+  assert.deepEqual(directCalls, [], "the skill still calls a design stage's agent directly");
 });
 
 test("designing-ux skill stops the exploration when a stage returns a stopReason", () => {
