@@ -3341,7 +3341,7 @@ function assertEdgeGapsBuilt(root, path, ledger) {
   const contract = loadStages(PLUGIN_ROOT);
   const hasBuild = graphFor(contract, ledger.taskType).stages.includes(TDD_STAGE);
   const named = unbuilt.map(({ id, text }) => `${id}: ${text}`).join("; ");
-  if (unbuilt.length > 0 && hasBuild && sendBackMayGo(ledger.sentBack, TDD_STAGE, unbuilt.length)) {
+  if (unbuilt.length > 0 && hasBuild && sendBackMayGo(ledger.sentBack, unbuilt.length)) {
     const gates = gatesFor(contract, ledger.taskType);
     const net = gates.find(({ stage }) => stage === SAFETY_NET_STAGE);
     updateLedger(path, (current) => {
@@ -3782,7 +3782,7 @@ function stageBack(args) {
     const gaps = upstream === TDD_STAGE && suiteRedProblem({ ledger }) === null ? pendingEdgeGaps(edgeFacts) : [];
     // What the send-back leaves open, so a stage that made progress since its last send-back gets another (limits.mjs).
     const open = gaps.length > 0 ? gaps.length : failingOf(ledger, from);
-    if (!sendBackMayGo(ledger.sentBack, upstream, open)) {
+    if (!sendBackMayGo(ledger.sentBack, open)) {
       if (gaps.length > 0) throw new Refusal(`${GAPS_SPENT}, so nothing goes back to it: pb task end leaves ${gaps.map(({ id }) => id).join(", ")} to the human, a doubt G:publish asks. Go on with the stage`);
       // A suite the build left red with its send-backs stalled is the human's to judge at the edge (tests-red). Anything
       // else pb cannot use is pb's own limit: the stage goes on, and the human sees the problem at G:publish.
@@ -5050,8 +5050,9 @@ function assertCommitsOnHead(root, { commits }) {
 const TASK_END_SENDER = "task end";
 
 // A later commit undoes what the green run proved, unless it holds exactly the tree the run tested. The stage that ran
-// the suite is sent back, every time, so the workflow proves HEAD again with no human (and reviews the change it never
-// saw). A red run goes back the same way, to be mended.
+// the suite is sent back while the task's send-backs make progress (sendBackMayGo), so the workflow proves HEAD again with
+// no human (and reviews the change it never saw). A red run goes back the same way, to be mended. Once they stall, the
+// task ends with the suite a doubt G:publish lists: never one more round.
 // No full suite on record is no proof (H3): the stage of the task type that runs it is sent back the same way. A type
 // whose graph runs no full suite (a spike) has none to read (shared-node/full-suite.mjs).
 function assertGreenRunStands(root, path, ledger) {
@@ -5069,6 +5070,7 @@ function assertGreenRunStands(root, path, ledger) {
   // pb runs its own suite, every time: the stage that runs it goes again (and on a red one, its mend). A route with no such
   // stage runs it here, by the session's pb test --full.
   if (gate === undefined) throw new Refusal(`${why}, so the task cannot end yet. Nothing was touched: run ${pbCommand("test --full")}, then ${pbCommand("task end")} again`);
+  if (!sendBackMayGo(ledger.sentBack)) return doubtAtPublish(root, ledger.task, "the suite", `${why}, after the task's send-backs stopped making progress. Ship it as it is?`);
   updateLedger(path, (current) => ({ ...reopenStage(current, gate.name, gates), sentBack: [...(current.sentBack ?? []), { from: TASK_END_SENDER, to: stage, seq: current.seq + 1 }] }));
   throw new Refusal(`${why}, so the task cannot end yet. The run was sent back to the ${plainName(stage)}, which runs the full suite again on HEAD: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
 }
@@ -5284,8 +5286,7 @@ function assertDoneConditionsMet(root, path, ledger) {
   if (unmet.length === 0) return rows.map(shownRow);
   const gates = gatesFor(loadStages(PLUGIN_ROOT), ledger.taskType);
   const gate = gates.find((g) => g.stage === SAFETY_NET_STAGE);
-  const sent = (ledger.sentBack ?? []).filter(({ from }) => from === DONE_SENDER).map(({ open }) => open ?? null);
-  if (gate === undefined || stalled(withTry(sent, unmet.length))) {
+  if (gate === undefined || !sendBackMayGo(ledger.sentBack, unmet.length)) {
     const after = gate === undefined ? "a route with no safety-net review" : "the safety-net review's fixes stopped making progress";
     return rows.map((row) => (row.met === false ? { ...shownRow(row), doubt: `The task's done condition "${row.condition}" is not met (${row.evidence}), after ${after}. Ship it as it is?` } : shownRow(row)));
   }

@@ -12,7 +12,7 @@ import {
   ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, GATE_OFF, PB_CHANGED, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CRASH,
   TESTS_NOT_BUILT,
 } from "./stop-codes.mjs";
-import { STALL_AFTER, stallAfter, stalled, stalledTries } from "./limits.mjs";
+import { STALL_AFTER, stallAfter, stalled, stalledTries, withTry } from "./limits.mjs";
 
 export { STALL_AFTER };
 export const RETRY = "retry";
@@ -34,9 +34,10 @@ export const stageTriesLeft = ({ failed = 0, standing = false } = {}) => Math.ma
 // human sent back (redo) or another stage is not judged.
 export const triesSpentAt = (ledger, stage) => ledger?.stage?.name === stage && ledger.stage.status === "failed" && stageTriesLeft({ failed: ledger.stopsCleared?.[stage] ?? 0 }) === 0;
 
-// A send-back from a later stage (pb stage back) goes while its series makes progress: each send-back keeps what it left
-// open (open: failing tests, gaps or unmet conditions), and the one asked now is the series' next try.
-export const sendBackMayGo = (sentBack, to, open = null) => !stalled([...(sentBack ?? []).filter((back) => back.to === to).map((back) => back.open ?? null), open ?? null]);
+// A send-back goes while the task's send-backs make progress: every one is a try of one series, whatever sent it (a stage,
+// the task end's checks) and wherever it went. Each keeps what it left open (open: failing tests, gaps or unmet
+// conditions; none known is no progress), and the one asked now is the series' next try.
+export const sendBackMayGo = (sentBack, open = null) => !stalled(withTry((sentBack ?? []).map((back) => back.open ?? null), open));
 
 // How many follow-ups (a rework opened from a review of a rework) a unit has in a row. A task opened from a review is the
 // first of a row; past it none opens on its own: the last one's findings are open notes, and the unit waits for the human

@@ -326,6 +326,20 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
     assertRunKept(repo);
   });
 
+  // Live: the review and the task end's suite check sent one task back round after round, with nothing the build could
+  // change. Every send-back is a try of the one stall rule, whatever sent it: STALL_AFTER rounds with no progress end the
+  // task with the suite a doubt G:publish lists, never one more round.
+  test("send-backs from the review and the task end that made no progress stall: the task ends with a doubt, nothing sent back", () => {
+    const repo = makeRepo();
+    const rounds = Array.from({ length: STALL_AFTER - 1 }, (_, seq) => (seq % 2 === 0 ? { from: NET, to: "code-tdd", seq } : { from: "task end", to: NET, seq }));
+    withLedger(repo, { tests: { full: greenRun(headOf(repo)) }, sentBack: rounds });
+    committed(repo);
+    const unit = withUnit(repo);
+
+    assert.equal(ok(repo).ok, true);
+    assert.ok(unit().questions.some(({ gate, ambiguity }) => gate === "G:publish" && /full suite ran at/.test(ambiguity)));
+  });
+
   // The suite ran on changes not yet committed, and the commit after it holds exactly those: the run proved HEAD's tree.
   test("a commit of exactly the tree the green run tested keeps that run", () => {
     const repo = makeRepo({ ledger: FINISHED });
