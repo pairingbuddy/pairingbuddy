@@ -18,6 +18,7 @@ const readJson = (path) => JSON.parse(readFileSync(join(REPO, path), "utf8"));
 const WRAPPER_STAGE = [
   "export const meta = { name: 'lens-fix-wrapper', description: 'test wrapper' };",
   "// pb-inline-module shared-node/step-recovery.mjs",
+  "// pb-inline-module shared-node/limits.mjs",
   "// pb-inline-module shared-node/handoffs.mjs",
   "// pb-inline-module shared-node/keys.mjs",
   "// pb-inline-module shared-node/labels.mjs",
@@ -27,6 +28,7 @@ const WRAPPER_STAGE = [
   "// pb-inline-module shared-node/spent-line.mjs",
   "// pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json",
   "",
+  "pbArgs = args;",
   "return await lensAttack(args.config);",
   "",
 ].join("\n");
@@ -374,6 +376,20 @@ test("With a relay that never says stopped, the loop still ends with attempt-cap
   const omitting = await runUntilStopped(() => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "k", note: "a note" }) }));
 
   assertEndsAtMaxAttempts("relay omitting stopped and failedAttempts", omitting);
+});
+// Test case: kept-fix-starts-the-cap-over (shared-node/limits.mjs: a cap stops loops, not work)
+test("A kept fix starts the undo cap over: groups that each need undos before they land are all tried in full", async () => {
+  const config = baseConfig();
+  const lenses = { code: [finding("R1", "one")], tests: [finding("R3", "three")] };
+  const undos = Array(MAX_ATTEMPTS - 1).fill("wrong-direction");
+  // pb counts the undos since the last kept fix too (stage-run.mjs rolledBackCount).
+  const rollbacks = (n) => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "k", note: `note ${n}`, failedAttempts: ((n - 1) % undos.length) + 1, maxAttempts: MAX_ATTEMPTS, stopped: false }) });
+  const { respond } = scriptedAgents({ lenses, verdicts: [...undos, "better", ...undos, "better"], rollbacks });
+
+  const { result } = await runFixLoop(config, respond);
+
+  assert.equal(result.capped, false, "every undo was followed by a fix that made progress");
+  assert.equal(result.attempts, 2 * MAX_ATTEMPTS, "both groups got every try they needed");
 });
 // Test case: relayed-count-ahead-stops-early
 test("A relayed stage-wide count ahead of the loop's own ends the loop when it reaches maxAttempts", async () => {
@@ -876,7 +892,8 @@ test("A checkpoint pb never answered is run again, with no fix attempt spent and
 
 // Live S4 run: the fix ran red, and both checkpoint runners came back with nothing. pb knew the fix was red. A checkpoint
 // pb never answered, after every rerun, asks pb to roll the fix back, and pb decides from its ledger.
-const NEVER_ANSWERED = Array(9).fill("");
+// The first call and its reruns until they stall (shared-node/limits.mjs).
+const NEVER_ANSWERED = Array(4).fill("");
 test("A checkpoint pb never answered, after every rerun, asks pb to roll the fix back, and a fresh fix is tried", async () => {
   const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, checkpoints: [...NEVER_ANSWERED, undefined] });
 
@@ -951,14 +968,14 @@ test("A missed-finding verdict on a group of one finding is rolled back as befor
 });
 
 // Test case: partial-fixes-count-toward-the-cap
-test("Partial fixes count toward the cap, so a fixer that keeps missing ends the loop capped", async () => {
+test("Partial fixes that close nothing count toward the cap, so a fixer that keeps missing ends the loop capped", async () => {
   const missedEach = Array(30).fill({ verdict: "wrong-direction", mistake: "missed-finding", finding_index: 0 });
   const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one"), finding("R2", "two")] }, verdicts: missedEach });
 
   const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
 
   assert.equal(result.capped, true, "the loop ends capped");
-  assert.equal(fixCallsOf(calls).length, MAX_ATTEMPTS, "no more fix agents than the cap");
+  assert.equal(fixCallsOf(calls).length, 1 + MAX_ATTEMPTS, "the first partial closed one of two findings, progress; then no more fix agents than the cap");
 });
 
 // Test case: capped-loop-still-tries-every-group

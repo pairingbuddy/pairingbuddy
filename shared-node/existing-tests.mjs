@@ -7,47 +7,6 @@ import { declaresTest, isDefinedIn } from "./test-names.mjs";
 import { fileAtCommit, headOf } from "./checkpoint.mjs";
 import { failingIdsInTask } from "./handoffs.mjs";
 
-// The words that name an older test in a test case's description: "the older test first-use-writes-d21-defaults".
-const NAMED = /\b(?:older|existing|earlier|current|old)\s+tests?\s+[`"']?([A-Za-z_][\w.-]*\w)/gi;
-
-// The names a test case may mean by an older test: its id, and each name its words give one ("the older test X").
-const namesOf = (testCase) => [...new Set([testCase.test_case_id, ...[...String(testCase.description ?? "").matchAll(NAMED)].map(([, name]) => name.replace(/[.:]+$/, ""))].filter((name) => typeof name === "string" && name !== ""))];
-
-// Every name any test case may mean, so a caller can narrow the files to read to those that hold one.
-export const namesOfCases = (cases) => [...new Set(cases.flatMap((testCase) => [...namesOf(testCase), ...(typeof testCase.existing_test?.test_function === "string" ? [testCase.existing_test.test_function] : [])]))];
-
-// cases: the scenarios' test cases. testFiles: the repo's test files. readAtBase(file): the file's text before the task,
-// or null. Returns [{ test_case_id, test_file, test_function, said }], said true when the case named the test itself. A
-// name no test file declares, or one more than one file declares, maps to nothing: the placeholders step decides.
-export function existingTestsOfCases(cases, { testFiles, readAtBase }) {
-  const texts = new Map();
-  const textOf = (file) => {
-    if (!texts.has(file)) texts.set(file, readAtBase(file) ?? null);
-    return texts.get(file);
-  };
-  const declaring = (name) => testFiles.filter((file) => {
-    const text = textOf(file);
-    return text !== null && declaresTest(text, name);
-  });
-  const out = [];
-  for (const testCase of cases) {
-    const said = testCase.existing_test;
-    if (typeof said?.test_file === "string" && typeof said?.test_function === "string") {
-      // A name the file held before the task only as other text (a table row's label) is no older test: G:scenarios refuses it.
-      const text = textOf(said.test_file);
-      if (text !== null && declaresTest(text, said.test_function)) out.push({ test_case_id: testCase.test_case_id, test_file: said.test_file, test_function: said.test_function, said: true });
-      continue;
-    }
-    for (const name of namesOf(testCase)) {
-      const files = declaring(name);
-      if (files.length !== 1) continue;
-      out.push({ test_case_id: testCase.test_case_id, test_file: files[0], test_function: name, said: false });
-      break;
-    }
-  }
-  return out;
-}
-
 // Why a name is no test its file declared before the task, in plain words: the file was not there, the name is in it only
 // as other text (a table row's label, a describe block, a comment), or it is not in it at all.
 export function notATestWhy(text, file, name) {

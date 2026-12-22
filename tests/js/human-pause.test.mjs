@@ -32,7 +32,7 @@ test("a paused run with nothing running waits on the human and says how to go on
   assert.equal(run.humanHolds, true);
   assert.equal(run.nothingCanGoOn, true);
   assert.match(run.action, /paused by you/i);
-  assert.match(run.action, /pb human resume/);
+  assert.match(run.action, /goes on when they say go on/);
   assert.doesNotMatch(run.action, /pairingbuddy:code-tdd/, "no next stage is named while paused");
 });
 
@@ -75,6 +75,12 @@ test("the watcher ends on a pause before it starts a session, and on nothing to 
   assert.equal(watchGate({ action: "x", nothingCanGoOn: false }), "run");
 });
 
+// pb changed under the session: only a restart mends it, and the watcher's headless resume is that restart (SessionStart
+// records the new build), so it runs the session again instead of ending on a wait for the human.
+test("the watcher resumes a session that runs an older pb: the resume loads the new build", () => {
+  assert.equal(watchGate({ action: "x", pbChanged: true, humanHolds: true, nothingCanGoOn: true }), "run");
+});
+
 test("only a bare go-on from the human lifts the pause", () => {
   for (const said of ["go on", "Go on.", "  continue ", "resume", "keep going!", "carry on"]) assert.equal(isGoOn(said), true, said);
   for (const said of ["don't go on", "go on with the review later", "pause", "", undefined]) assert.equal(isGoOn(said), false, String(said));
@@ -100,7 +106,7 @@ test("a limit's hold ends on its own at the reset, or with the human when no tim
 
   const open = { at: null, ...limitHold({ resetAt: null }) };
   assert.equal(pauseStands(open, Date.parse("2030-01-01T00:00:00.000Z")), true);
-  assert.match(pausedOver({ running: false, action: "x" }, open).action, /usage limit reached; type ! pb human resume/);
+  assert.match(pausedOver({ running: false, action: "x" }, open).action, /usage limit reached; say go on to go on/);
 });
 
 // ---------- wiring ----------

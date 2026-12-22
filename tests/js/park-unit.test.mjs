@@ -217,6 +217,23 @@ test("an approved child waits while its parent waits, and the run waits on the h
   assert.equal(idOf(repo, "Report") !== undefined, true);
 });
 
+// The final approval comes once, at the end, and covers the whole stack: one answer approves every unit ready to publish,
+// and pb takes them up parents first.
+test("one final approval publishes the whole stack, parents first", () => {
+  const { repo } = waitingAtPublish();
+  const exportId = park(repo);
+  const draft = draftOf(repo, exportId);
+  buildNextUnit(repo, "import", "Task B");
+  toPublish(repo, draft);
+  park(repo);
+
+  const answered = pb(repo, "human", "parked", "all", "publish");
+
+  assert.equal(answered.code, 0, answered.stderr);
+  assert.deepEqual(json(answered).approved.sort(), ["Export", "Import"]);
+  assert.match(statusAction(repo), new RegExp(`Run node \\S+ unit switch ${exportId}\\b`), "the parent goes out first");
+});
+
 test("keep local is refused for a parked unit that another unit stacks on", () => {
   const { repo } = waitingAtPublish();
   const exportId = park(repo);
@@ -252,14 +269,14 @@ test("a unit waiting on a [HUMAN] task is parked when the next unit does not dep
 
 // Conflicts a base merge left marked, still there after two tasks tried them, are the human's: the unit is parked like any
 // other decision, and the build goes on with the next unit.
-test("a unit whose merge conflicts two tasks could not resolve is parked when the next unit does not depend on it", () => {
+test("a unit whose merge conflicts the tasks that tried could not resolve is parked when the next unit does not depend on it", () => {
   const { repo } = waitingAtPublish(unitPlan({ importDepends: false }));
   writeFileSync(join(repo.dir, "same.txt"), "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> origin/main\n");
   git(repo, "add", "same.txt");
   git(repo, "commit", "-q", "-m", "merge with conflicts marked");
   const sha = headOf(repo.dir);
   changeUnit(repo, { mergeConflicts: [{ sha, target: "origin/main", files: ["same.txt"] }] });
-  const mends = [1, 2].map((k) => `- [x] **Mend ${k} in Export: resolve the conflicts the merge of origin/main left at ${sha.slice(0, 7)}**`).join("\n\n");
+  const mends = [1, 2, 3].map((k) => `- [x] **Mend ${k} in Export: resolve the conflicts the merge of origin/main left at ${sha.slice(0, 7)}**`).join("\n\n");
   writeFileSync(planFile(repo), readFileSync(planFile(repo), "utf8").replace("  Add the export.\n", `  Add the export.\n\n${mends}\n`));
 
   assert.match(statusAction(repo), /Run node \S+ unit park\b/);

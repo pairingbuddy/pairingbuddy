@@ -7,6 +7,8 @@ description: Orchestrates planning workflow using tracer bullet methodology. Bra
 
 Orchestrates the planning workflow by invoking specialized agents via the Task tool. Each agent reads input JSON, performs one operation, writes output JSON. The final output is a markdown plan document with rich, self-contained task descriptions ready for `/pairingbuddy:code`.
 
+**The plan runs without the human.** A plan is written so pb can run it start to end with no human: the human talks it through now, then comes back only at the end. Everything an agent can do is pb's, as a task or its own work: branches, config, setup commands, local services (a container, a dev server), and a test runner for every folder a task tests. Each slice is verified by automated checks: tests, browser checks (Playwright), scripted runs of its entry point. Only what truly needs a person goes into one final `[HUMAN]` task, the plan's last task, with exact steps. The plan is a starting point: when a task shows it wrong, pb re-plans and goes on.
+
 ## CRITICAL: Follow the Workflow Exactly
 
 **You MUST follow the workflow pseudocode exactly as specified.** Do not skip steps, reorder agents, or deviate from the sequence. The workflow exists because each agent depends on the output of prior agents.
@@ -173,7 +175,7 @@ A tracer bullet is a thin slice through every layer the finished feature needs, 
 
 ### Plan Check
 
-After `sequence_tasks` writes the plan and before the final `_stop`, check it with pb. `<root>` is the plugin root, two levels above this skill's base directory. Run `node <root>/cli/pb.mjs plan next <plan_id> --dry-run` as its own Bash command from the project root, with nothing around it, and read its `problems` list. When that list is not empty, show the problems to the human and invoke `sequence_tasks` again with them as feedback, then check again. A missing `Depends on:` line is one such problem: a unit whose tasks name a file, stage or module an earlier unit adds (its `Adds:` line) with no `Depends on:` line leading to that unit, which pb would build on the base without that work.
+After `sequence_tasks` writes the plan and before the final `_stop`, check it with pb. `<root>` is the plugin root, two levels above this skill's base directory. Run `node <root>/cli/pb.mjs plan next <plan_id> --dry-run` as its own Bash command from the project root, with nothing around it, and read its `problems` list. When that list is not empty, show the problems to the human and invoke `sequence_tasks` again with them as feedback, then check again. Then read `.pairingbuddy/test-config.json`: every folder a task of the plan tests needs a runner there, so add each missing one now, while the human is at hand, the way the coding skill's Bootstrap test-config.json does.
 
 ### Plan Done Gate
 

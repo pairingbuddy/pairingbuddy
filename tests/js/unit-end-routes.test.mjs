@@ -11,11 +11,13 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { headOf } from "../../shared-node/checkpoint.mjs";
-import { updateLedger } from "../../shared-node/ledger.mjs";
+import { readLedger, updateLedger } from "../../shared-node/ledger.mjs";
 import { pb, pushFromSecondClone } from "./cli-repo-fixture.mjs";
 import { GATE, git, readUnitRecord } from "./publish-fixture.mjs";
 import { changeUnit, ledgerFile, planFile, publishRun, runDirOf, statusAction, taskDirOf, withPlan } from "./publishable-unit-fixture.mjs";
 import { withoutPaths } from "./path-words.mjs";
+import { acting, gateQuestion } from "../../shared-node/gates.mjs";
+import { stageArgs } from "../../shared-node/stage-args.mjs";
 
 const PLAN_PATH = ".pairingbuddy/plan.md";
 const PUBLISH_NAMED = /Run node \S+ publish\b/;
@@ -89,6 +91,57 @@ test("a Rework answer in a publish run whose unit has no name or plan: status ne
   assert.match(JSON.parse(readFileSync(ledgerFile(repo), "utf8")).task, new RegExp(`^${settled.task.replace(/[?]/g, "\\?")}\\n\\n[\\s\\S]*write JSON too`));
 });
 
+// A human's answer that asks pb to act always runs (T8c Task 121, 2026-12-18: "Run them before the PR" for the live smoke
+// was settled as keep and pr-draft came next; #274 the same for Rework). One rule for the family: the option a question
+// offers carries its act in data, and settling queues that act whatever verb the session gives.
+const FAMILY = [
+  ["reworking a finding", { step: "a reviewer", ambiguity: "Task A left a finding only you decide. Should it be reworked?", ...acting("Rework them in this unit", "Leave them as they are", { does: "rework" }) }, "rework", /Rework 1 in Export/],
+];
+for (const [what, doubt, verb, queued] of FAMILY) {
+  test(`an answer that picks the option for ${what}: pb never offers only --keep for it, and settling with --keep still queues it`, () => {
+    const { repo } = idlePublishRun();
+    const { act, ...asked } = doubt;
+    changeUnit(repo, { questions: [{ gate: "G:task-end", task: "Task A", ...asked, act, answer: doubt.options[0], answeredAt: ANSWERED.answeredAt }] });
+    const listed = json(pb(repo, "plan", "next", PLAN_PATH));
+    assert.match(listed.answered[0].settle, new RegExp(`question settle 1 --${verb}$`), JSON.stringify(listed));
+    const settled = json(pb(repo, "question", "settle", "1", "--keep"));
+    assert.equal(settled.settled, verb, "the answer decides the verb, never the session");
+    const next = JSON.stringify(json(pb(repo, "plan", "next", PLAN_PATH)).next);
+    assert.match(next, queued, "the act is the unit's next step");
+  });
+}
+
+// pb runs every final check it can and asks the human only for what needs a person ("Can I just spin it up locally and
+// test?"). The family: a check with a command runs before pr-draft with no question and its result reaches the draft; a
+// failed one is a G:publish question; one that needs a person, or one pb could not run, lands in the draft's How to test
+// locally and is a line at G:publish, and nothing asks before the pull request.
+test("final checks before pr-draft: pb runs each with a command and asks nothing; one that needs a person goes to the draft's How to test locally", () => {
+  const finalChecks = [
+    { id: "boots", description: "Docker stack boots", command: "true" },
+    { id: "cap", description: "Cost cap holds", command: "exit 3" },
+    { id: "live", description: "S1 passes against the paid model", command: "node smoke.mjs S1", why: "about $2", person: true },
+    { id: "gone", description: "The CLI prints its help", command: "pb-no-such-tool --help" },
+  ];
+  const { repo } = idlePublishRun();
+  changeUnit(repo, { tasks: readUnitRecord(repo).tasks.map((record) => ({ ...record, finalChecks })) });
+  assert.match(statusAction(repo), /final-check run/, "pb runs them with no question");
+  assert.deepEqual(readUnitRecord(repo).questions ?? [], [], "nothing asks before the checks run");
+
+  const ran = json(pb(repo, "final-check", "run"));
+
+  assert.deepEqual(ran.ran.map(({ result }) => result), ["pass", "fail", "not run", "not run"]);
+  const unit = readUnitRecord(repo);
+  assert.deepEqual(unit.questions.map(({ gate, ambiguity }) => [gate, /Cost cap holds/.test(ambiguity)]), [["G:publish", true]], "only the failed check asks, at G:publish");
+  assert.equal(unit.questions.some(({ kind }) => kind === "note"), false, "a check for a person holds nothing");
+  assert.doesNotMatch(statusAction(repo), /final-check run/, "the checks ran once");
+  const ledger = readLedger(ledgerFile(repo));
+  const draft = stageArgs({ ...ledger, stage: { name: "pr-draft", status: "active", attempt: 1 } }, repo.dir, repo.dir).task.description;
+  assert.match(draft, /Docker stack boots: pass/, "the draft is told what ran");
+  assert.match(draft, /How to test locally[^\n]*\n- S1 passes against the paid model: `node smoke\.mjs S1` \(needs a person: about \$2\)\n- The CLI prints its help: `pb-no-such-tool --help`/);
+  const { question } = gateQuestion(GATE, { reason: "the publish policy asks", facts: { title: "feat: export", finalChecks: ledger.finalChecks } });
+  assert.match(question, /S1 passes against the paid model/, "G:publish notes the check a person runs");
+});
+
 test("a fourth Rework answer still adds its task: each one is the human's own request", () => {
   const { repo } = idlePublishRun();
   const reworked = [1, 2, 3].map((k) => ({ ...ANSWERED, ambiguity: `Earlier question ${k}?`, settled: "rework", rework: `Rework ${k} in Export: Earlier question ${k}?` }));
@@ -160,8 +213,8 @@ test("a suite Mend still to do that names an earlier HEAD is written for the HEA
   assert.match(plan, /tests\/x\.mjs::breaks/, "the task names what fails now");
 });
 
-test("a full suite still red after the cap of Mend tasks gets no further Mend: the unit is set aside for the human", async () => {
-  const { SUITE_MENDS } = await import("../../shared-node/auto-route.mjs");
+test("a full suite still red after its Mend tasks stalled gets no further Mend: the unit is set aside for the human", async () => {
+  const { STALL_AFTER: SUITE_MENDS } = await import("../../shared-node/limits.mjs");
   const { repo } = idlePublishRun();
   for (let k = 1; k <= SUITE_MENDS; k += 1) addTask(repo, `- [x] **Mend ${k} in Export: the full suite fails at HEAD ${String(k).repeat(7)}**`);
   changeUnit(repo, { rebaseSuite: failedAt(headOf(repo.dir)) });
@@ -222,13 +275,15 @@ test("a base merged in by hand: status names pb unit status, which records the m
 
 // ---------- a stale approval ----------
 
-test("an approval HEAD has moved past is asked again: status names gate eval, which asks the human, and its doubts come back", () => {
+test("an approval the unit's change has moved past is asked again: status names gate eval, which asks the human, and its doubts come back", () => {
   const { repo } = idlePublishRun();
   const doubt = { step: "the session", ambiguity: "Is the CSV header right?", task: "Task A" };
   const path = ledgerFile(repo);
   const ledger = JSON.parse(readFileSync(path, "utf8"));
   assert.equal(ledger.gates[GATE].source, "human");
-  git(repo, "commit", "-q", "--allow-empty", "-m", "a later commit");
+  writeFileSync(join(repo.dir, "later.txt"), "a later change\n");
+  git(repo, "add", "later.txt");
+  git(repo, "commit", "-q", "-m", "a later commit");
   changeUnit(repo, { tasks: readUnitRecord(repo).tasks.map((task) => ({ ...task, fullSuite: { passed: true, head: headOf(repo.dir) } })) });
   // The approval carried the doubt the human saw: once it no longer stands, the doubt is open again.
   updateLedger(path, (current) => ({ ...current, gates: { ...current.gates, [GATE]: { ...current.gates[GATE], doubts: [doubt] } } }));
@@ -307,14 +362,14 @@ test("a newer conflict merge under an open Mend run renames its task to that mer
   assert.ok(readFileSync(planFile(repo), "utf8").includes(`- [ ] **${fresh}**`));
 });
 
-test("conflicts still marked after two tasks tried them are the human's to decide, and no third task is added", () => {
+test("conflicts still marked after the tasks that tried them stalled are the human's to decide, and no further task is added", () => {
   const { repo } = markedUnit();
   const sha = readUnitRecord(repo).mergeConflicts[0].sha.slice(0, 7);
-  addTask(repo, `- [x] **Mend 1 in Export: resolve the conflicts the merge of origin/main left at ${sha}**\n\n- [x] **Mend 2 in Export: resolve the conflicts the merge of origin/main left at ${sha}**`);
+  addTask(repo, `- [x] **Mend 1 in Export: resolve the conflicts the merge of origin/main left at ${sha}**\n\n- [x] **Mend 2 in Export: resolve the conflicts the merge of origin/main left at ${sha}**\n\n- [x] **Mend 3 in Export: resolve the conflicts the merge of origin/main left at ${sha}**`);
   const before = readFileSync(planFile(repo), "utf8");
-  assert.match(statusAction(repo), /after 2 tasks tried to resolve them[\s\S]*the human decides/);
+  assert.match(statusAction(repo), /after the tasks that tried to resolve them made no progress[\s\S]*the human decides/);
   pb(repo, "plan", "next", PLAN_PATH);
-  assert.equal(readFileSync(planFile(repo), "utf8"), before, "no third task");
+  assert.equal(readFileSync(planFile(repo), "utf8"), before, "no further task");
 });
 
 test("resolved conflicts need nothing more: no task, and status goes back to the unit end", () => {

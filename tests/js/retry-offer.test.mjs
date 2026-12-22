@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { AUTO_RETRIES, baseCause, buildCause, failureCause, offeredFor, retryLater, retryOnNewBase, retryOnNewBuild } from "../../shared-node/auto-route.mjs";
+import { baseCause, buildCause, failureCause, offeredFor, retryLater, retryOnNewBase, retryOnNewBuild } from "../../shared-node/auto-route.mjs";
 import { parkingStep } from "../../shared-node/parking.mjs";
 
 const own = { kind: "decision", held: true, selfFault: true, autoRetries: 0, failureKey: "stop:code-config:check-failed", failure: "its run stopped: the config change changed nothing: the words differ each try", pbBuild: "b1", baseTip: "t1" };
@@ -14,11 +14,10 @@ const stopped = { stop: { code: "check-failed" }, needsHuman: null };
 
 test("pb's own failure is offered again once per kind of failure, whatever words its agent gave", () => {
   assert.equal(retryLater(own), true);
-  const back = { ...own, autoRetries: 1, failure: "its run stopped: the config change changed nothing: other words", offered: [failureCause(own)] };
+  const back = { ...own, failure: "its run stopped: the config change changed nothing: other words", offered: [failureCause(own)] };
   assert.equal(failureCause(back), failureCause(own), "the cause is the failure's kind, not its words");
   assert.equal(retryLater(back), false, "parked again for the same failure: no offer");
   assert.equal(retryLater({ ...back, failureKey: "crash:pb task end" }), true, "a new failure is a new cause");
-  assert.equal(retryLater({ ...own, autoRetries: AUTO_RETRIES }), false, "the cap still bounds them all");
 });
 
 test("a new pb build is a cause once: the same build already offered is none", () => {

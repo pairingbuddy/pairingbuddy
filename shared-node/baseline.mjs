@@ -41,6 +41,10 @@ function excused(run, baseRun) {
   return now.every((line) => then.includes(line));
 }
 
+// The baseline as a task's full suite judges by it: its tests only. A task ends only when every check pb knows is green: a
+// lint, format or type check is pb's to fix (the project's fix_commands, then the build), so no baseline excuses one there.
+export const testsOnly = (baseline) => (Array.isArray(baseline?.runs) ? { ...baseline, runs: baseline.runs.filter(({ runner }) => runner !== LINT_RUNNER) } : baseline);
+
 // Whether the task's baseline excuses a failing run: the same check failed the same way before the task.
 export const excusedByBaseline = (run, baseline, facts) => excusing(baseline, facts) && excused(run, baseline.runs.find((each) => runKey(each) === runKey(run)));
 

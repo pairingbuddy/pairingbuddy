@@ -1,6 +1,9 @@
 // Gates: which gate is due, why it must ask, and what counts as passing it. The policy itself is
 // recorded by the gate hook and read here from the ledger, so no caller can supply it. Node built-ins only.
-import { planFileOf } from "./plan-store.mjs";
+import { holdFrom } from "./auto-route.mjs";
+import { handDoneTitles } from "./plan.mjs";
+import { unitPlanTasks } from "./next-unit.mjs";
+import { configFileOf, planFileOf } from "./plan-store.mjs";
 import { notPostedLine, postableComment, toPostLine } from "./pr-comment.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
@@ -26,13 +29,15 @@ import { cycleDoubtSettled } from "./build-pass.mjs";
 import { readTestConfig, selectorAdvice } from "./test-run.mjs";
 import { targetBranch, unitHasLensRecords, handResolved, rewrittenBranch } from "./publish.mjs";
 import { headOf } from "./checkpoint.mjs";
-import { baseRefOf, changeIdOf, headMoveOf, headMoveReason } from "./approval-carry.mjs";
-import { publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
+import { baseRefOf, changeIdOf, changeMoveReason } from "./approval-carry.mjs";
+import { handledQuestions, likelySettledQuestions, pbDecisions, publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
+import { failedFinalChecks } from "./final-check-results.mjs";
 import { settledLine } from "./needs-you.mjs";
-import { followUpAtCap, openNotes } from "./rework-cap.mjs";
+import { findingNotes, followUpAtCap } from "./rework-cap.mjs";
 import { parsePlan } from "./plan.mjs";
-import { pendingProposals } from "./human-wait.mjs";
-import { isKnownConfig } from "./config-known.mjs";
+import { notesOf, pbConfigChanges } from "./human-queue.mjs";
+import { readQueue } from "./unit-files.mjs";
+import { isKnownConfig, recordConfigChange } from "./config-known.mjs";
 import { PrLintConfigRefused } from "./pr-lint.mjs";
 import { PrLintRunRefused, isRefreshSubject, prBodyPath, prLintPath, readDraftArtifact, readPrSubject, readUnit, runPrLint, sha256 } from "./pr-lint-run.mjs";
 
@@ -138,23 +143,30 @@ function familyLines(family, fullAt) {
 }
 
 // One final check per row: what it shows, then its command and why it is no test, when given.
-export const finalCheckRow = ({ description, command, why }) => `- ${description}${command ? `: ${command}` : ""}${why ? ` (${why})` : ""}`;
+const finalCheckRow = ({ description, command, why, person }) => `- ${description}${command ? `: ${command}` : ""}${person ? ` (needs a person${why ? `: ${why}` : ""})` : why ? ` (${why})` : ""}`;
 
-// The checks only a live, paid or manual run can show, after the tests: they run at the end and are never built as tests.
+// The checks no test can show, after the tests: pb runs each before the pull request, and lists one that needs a person in
+// its How to test locally.
 function finalCheckLines(finalChecks, fullAt) {
   if (!Array.isArray(finalChecks) || finalChecks.length === 0) return [];
-  return [`Final checks, run live at the end, not built as tests (${finalChecks.length}):`, ...folded(finalChecks.map(finalCheckRow), MAX_FINAL_CHECKS, fullAt, (n) => ` ${n === 1 ? "final check" : "final checks"}`)];
+  return [`Final checks, not built as tests (${finalChecks.length}): pb runs each before the pull request, and one that needs a person goes in its How to test locally:`, ...folded(finalChecks.map(finalCheckRow), MAX_FINAL_CHECKS, fullAt, (n) => ` ${n === 1 ? "final check" : "final checks"}`)];
 }
 
 const MAX_FINAL_CHECKS = 5;
 
-// The question auto mode leaves on the unit for the final checks: it never runs them (a live run costs money and time) and
-// never stops for them, so the human decides when they have time.
-export const finalChecksDoubt = (finalChecks) => ({
-  step: "final checks",
-  ambiguity: ["These checks need a live, paid or manual run, so no test covers them. Run them before the pull request?", ...finalChecks.slice(0, MAX_FINAL_CHECKS).map(finalCheckRow)].join("\n"),
-  options: ["Run them before the PR", "Skip them this time"],
-});
+// The checks pb did not run before the draft, at G:publish: a note each, never a reason to ask. The human can still have
+// them run first by saying so.
+function localCheckLines(finalChecks, fullAt) {
+  const local = (Array.isArray(finalChecks) ? finalChecks : []).filter(({ result }) => result === "not run");
+  return folded(local.map(({ description, id }) => `Not run by pb, steps in the body's How to test locally: ${doubtText(description ?? id)}. Publish as it is, or tell the session to run it first.`), MAX_FINAL_CHECKS, fullAt);
+}
+
+// A question's two options when the first asks pb to act: the act goes with it in data, so picking it always runs (answerAct).
+export function acting(yes, no, act) {
+  return { options: [yes, no], act: { answer: yes, ...act } };
+}
+const REWORK_ACT = { does: "rework" };
+const REWORK_THEM = acting("Rework them in this unit", "Leave them as they are", REWORK_ACT);
 
 function testLines(scenarios, fullAt) {
   const tests = scenarios.reduce((sum, { tests: cases }) => sum + cases.length, 0);
@@ -216,9 +228,8 @@ const trimmed = (value) => (typeof value === "string" && value.trim() !== "" ? v
 const FINAL_CHECK_NOTE_MAX = 200;
 function ranFinalCheckLines(finalChecks) {
   if (!Array.isArray(finalChecks)) return [];
-  const latest = new Map(finalChecks.map((check) => [check.id, check]));
   const note = (text) => { const flat = String(text).trim().replace(/\s+/g, " "); return flat.length > FINAL_CHECK_NOTE_MAX ? `${flat.slice(0, FINAL_CHECK_NOTE_MAX - 1)}…` : flat; };
-  return [...latest.values()].map(({ id, result, note: text }) => `Final check ${id} ${result === "fail" ? "failed" : "passed"}: ${note(text)}`);
+  return finalChecks.map(({ id, result, note: text }) => `Final check ${id} ${result === "fail" ? "failed" : "passed"}: ${note(text)}`);
 }
 
 function taskEndLines({ facts, fullAt }) {
@@ -268,7 +279,7 @@ const commentRows = (coordination, drafterNotes, commented) => {
   return [...row, ...noteRow(drafterNotes)];
 };
 
-const publishLines = ({ facts: { title, body, bodyAt, coordination, drafterNotes, commented }, fullAt }) => [...(typeof title === "string" ? [`Pull request: ${title}`] : []), ...bodyRows(body, fullAt, bodyAt), ...commentRows(coordination, drafterNotes, commented === true)];
+const publishLines = ({ facts: { title, body, bodyAt, coordination, drafterNotes, commented, finalChecks }, fullAt }) => [...(typeof title === "string" ? [`Pull request: ${title}`] : []), ...bodyRows(body, fullAt, bodyAt), ...commentRows(coordination, drafterNotes, commented === true), ...localCheckLines(finalChecks, fullAt)];
 
 // "it" needs the title line before it to name the pull request.
 function publishAsk(refresh, titled) {
@@ -301,10 +312,8 @@ const PLAIN_WHYS = [
   [/no selector_template/, (reason) => selectorWhy(reason)],
   [/^the scope lens found/, "A reviewer doubts the tidy-up fits the goal."],
   [/^the run stopped/, "The run stopped and needs you."],
-  [/^retries are exhausted/, "A step ran out of retries."],
   [/config hash changed during the run$/, "A config file changed during the run."],
   [/open ambiguity/, "A step was unsure about something."],
-  [/^coverage gaps remain/, "Some scenarios have no test yet."],
   [/^a decide finding survived/, "A review found something only you can decide."],
   [/^a lens is uncovered/, "One review did not get done."],
   [/^an unrefuted high-severity finding/, "A serious review finding is still open."],
@@ -341,7 +350,7 @@ const plainWhy = (reason) => {
 };
 
 const AMBIGUITY_REASON = /open ambiguity/;
-// G:publish asking the doubts the unit collected (questionsReason).
+// G:publish asking the doubts the unit collected (queueReason).
 const QUESTIONS_REASON = /^questions for you are open: \d+$/;
 
 // The open doubts a question shows: the facts' doubts when the gate asks over them, else none.
@@ -386,8 +395,11 @@ const handledLine = ({ task, ambiguity, answer, answeredBy }) => `Answered by ${
 const acceptedLine = ({ task, finding, note }) => `Accepted without asking${task ? ` (${task})` : ""}: ${doubtText(finding)}: ${doubtText(note)}`;
 // The open notes a follow-up's review left (shared-node/rework-cap.mjs): never reworked on their own, listed for the human.
 const noteLine = ({ task, note }) => `Open note${task ? ` (${task})` : ""}: ${doubtText(note)}`;
-const handledLines = ({ handled, settled, accepted, notes } = {}, fullAt) => [
+// A config change pb applied in the unit (approval-summary.mjs): the run went on with it, and the human keeps or reverses it.
+const changeLine = (summary) => `Changed by pb: ${doubtText(summary)}`;
+const handledLines = ({ handled, changes, settled, accepted, notes } = {}, fullAt) => [
   ...(Array.isArray(handled) && handled.length > 0 ? folded(handled.map(handledLine), MAX_DOUBTS, fullAt) : []),
+  ...(Array.isArray(changes) && changes.length > 0 ? folded(changes.map(changeLine), MAX_DOUBTS, fullAt) : []),
   ...(Array.isArray(accepted) && accepted.length > 0 ? folded(accepted.map(acceptedLine), MAX_DOUBTS, fullAt) : []),
   ...(Array.isArray(notes) && notes.length > 0 ? folded(notes.map(noteLine), MAX_DOUBTS, fullAt) : []),
   ...(Number.isInteger(settled) && settled > 0 ? [settledLine(settled)] : []),
@@ -500,18 +512,13 @@ function openUncovered(report, ledger, contract) {
   return reviewSkipOf(skippedSteps(report.stage, { stated })) === null ? uncovered : [];
 }
 
-// A report that cannot be read stops too: it may be hiding any of these.
-function reportStop(path, ledger, contract) {
+// A report that cannot be read stops too: it may be hiding a decide finding. What the review left that is pb's own limit
+// (coverage gaps, a part it did not read, a finding past the refuter cap) is no stop: G:publish lists it (reviewDoubts).
+function reportStop(path, ledger) {
   const report = standingReport(path, ledger);
   if (report === null) return null;
   if (report === UNREADABLE) return `${path} cannot be read`;
-  const { survivors = [], gaps = [], unrefuted = [] } = report;
-  const uncovered = openUncovered(report, ledger, contract);
-  if (survivors.some((finding) => finding?.class === "decide")) return "a decide finding survived";
-  if (gaps.length > 0) return `coverage gaps remain: ${gaps.length}`;
-  if (uncovered.length > 0) return `a lens is uncovered: ${uncovered.join(", ")}`;
-  if (unrefuted.some((finding) => finding?.severity === "high")) return "an unrefuted high-severity finding is past the cap";
-  return null;
+  return (report.survivors ?? []).some((finding) => finding?.class === "decide") ? "a decide finding survived" : null;
 }
 
 function isVoidedReturn(file, ledger) {
@@ -628,12 +635,6 @@ function reviewFixes(stageName, taskType) {
 // G:type weighs intake's own review (lensReason); a stated type settles it. G:publish weighs the PR draft's.
 const OWN_GATE_REVIEWS = ["intake", "pr-draft"];
 
-// The real problems the run's reviews left unfixed, over every stage attempt that stands: the safety net, and earlier
-// reviews an auto pass let through (the scenarios review). A stage a human approved at its gate is settled: they saw it.
-export function runUnfixedFindings(dir, ledger, contract) {
-  return reviewedStages(ledger, contract).flatMap((stage) => unfixedRealFindings(dir, stage, ledger));
-}
-
 // The stage attempts that stand whose review has a fix loop and no human settled at its gate.
 function reviewedStages(ledger, contract) {
   const settled = contract === undefined ? new Set() : settledStages(contract, ledger);
@@ -656,8 +657,10 @@ const ACCEPTED_REPEAT = "repeats a finding a kept fix answered";
 const titleWords = (finding) => new Set(String(finding?.title ?? finding?.claim ?? "").toLowerCase().match(/[a-z0-9_]+/g) ?? []);
 const whereFile = (finding) => String(finding?.where ?? "").trim().split(/[:\s]/)[0];
 
-// Two findings tell the same problem when they point at the same file and share most of their title's words.
-function sameProblem(a, b) {
+// Whether a kept fix already answered the finding: the same file and most of the title's words, at any lines (the fix may
+// have moved them). Not lens-merge.mjs's sameFindingGroups, which asks another question: whether two lenses said one
+// finding at one place.
+function answeredByFix(a, b) {
   if (whereFile(a) !== whereFile(b)) return false;
   const one = titleWords(a);
   const two = titleWords(b);
@@ -673,7 +676,7 @@ export function triageUnfixed(dir, ledger, contract) {
   const queued = [];
   const accepted = [];
   for (const finding of stages.flatMap((stage) => unfixedRealFindings(dir, stage, ledger))) {
-    if (fixed.some((other) => sameProblem(other, finding))) accepted.push({ finding, note: ACCEPTED_REPEAT });
+    if (fixed.some((fix) => answeredByFix(fix, finding))) accepted.push({ finding, note: ACCEPTED_REPEAT });
     else if (isDecisionFinding(finding)) queued.push(finding);
     else accepted.push({ finding, note: ACCEPTED_STYLE });
   }
@@ -692,7 +695,7 @@ export const reviewQueuedAtTaskEnd = (ledger) => {
 export const carriedReviewDoubt = (ledger, left) => ({
   step: "the final review",
   ambiguity: `${taskTitle(ledger.task) || "A task"} was ticked done while its review had found ${left.length === 1 ? "a real problem" : `${left.length} real problems`} that no fix answered: ${left.map(findingGist).join("; ")}. Should they be reworked?`,
-  options: ["Rework them in this unit", "Leave them as they are"],
+  ...REWORK_THEM,
 });
 
 const UNFIXED_PREFIX = "the review left";
@@ -796,29 +799,40 @@ function newestCoverage(dir, ledger) {
   return standing[0]?.file ?? null;
 }
 
-// Gaps the bounded coverage loop left. They outlive the stage's report, which the next stage's report replaces.
-function coverageStop(dir, ledger, settled) {
-  if (!existsSync(dir)) return null;
-  const file = newestCoverage(dir, ledger);
-  if (file === null || isSettled(file, settled, ledger)) return null;
-  const gaps = parsedOrNull(join(dir, file))?.gaps;
-  if (!Array.isArray(gaps)) return `the coverage return ${file} cannot be read`;
-  return gaps.length === 0 ? null : `coverage gaps remain: ${gaps.length}, in ${file}`;
+// The scenarios no test covers: what the build's coverage loop left once its rounds stalled (they outlive the stage's
+// report, which the next stage's report replaces), and what the review found. Task end joins them to the one list of
+// behaviour with no test (edge-behaviour.mjs withUntestedGaps). A return that cannot be read names none.
+export function untestedScenarios(root, ledger, contract) {
+  const dir = artifactsDir(root);
+  const file = existsSync(dir) ? newestCoverage(dir, ledger) : null;
+  const coverage = file === null || isSettled(file, settledStages(contract, ledger), ledger) ? [] : parsedOrNull(join(dir, file))?.gaps;
+  const report = standingReport(taskReportPath(root), ledger);
+  const reviewed = report === null || report === UNREADABLE ? [] : report.gaps;
+  return [...(Array.isArray(coverage) ? coverage : []), ...(Array.isArray(reviewed) ? reviewed : [])];
 }
 
-function retriesStop({ retries }) {
-  const exhausted = Object.keys(retries).find((stage) => !(retries[stage]?.used < retries[stage]?.max));
-  return exhausted === undefined ? null : `retries are exhausted for ${exhausted}`;
-}
-
-// The config files whose hash is not the one recorded: test-config.json and git-config.json, in that order. A missing
-// test-config.json counts as changed; acceptedConfigHash, a test-config hash the human accepted since, counts as unchanged.
+// The config files whose hash is not the one recorded, nor reached from it by a change pb knows of (config-known.mjs, the
+// one record): test-config.json and git-config.json, in that order. A missing test-config.json counts as changed.
 // git-config.json is tracked only when the unit recorded a hash; then a missing file counts as changed too.
-export function changedConfigs({ configHash, gitConfigHash, acceptedConfigHash = null }, root) {
-  const differs = (path, file, ...recorded) => !existsSync(path) || !recorded.some((pinned) => isKnownConfig(root, file, pinned, fileHash(path)));
+// The human's own edit of either file that loads is theirs, recorded at this read (test-run.mjs readTestConfig does the same
+// for every test run): only a file pb cannot load counts as changed.
+export function changedConfigs({ configHash, gitConfigHash }, root) {
+  const differs = (path, file, pinned) => !existsSync(path) || !isKnownConfig(root, file, pinned, fileHash(path));
+  const loads = (read) => {
+    try {
+      read();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const ownGitEdit = () => {
+    readGitConfig(root);
+    recordConfigChange(root, { file: "git-config.json", oldHash: gitConfigHash, newHash: fileHash(gitConfigPath(root)), how: "the human's own edit" });
+  };
   return [
-    ...(differs(join(root, ".pairingbuddy", "test-config.json"), "test-config.json", configHash, ...(acceptedConfigHash === null ? [] : [acceptedConfigHash])) ? ["test-config.json"] : []),
-    ...(gitConfigHash !== undefined && differs(gitConfigPath(root), "git-config.json", gitConfigHash) ? ["git-config.json"] : []),
+    ...(!loads(() => readTestConfig(root, configHash)) && differs(configFileOf(root, "test-config.json"), "test-config.json", configHash) ? ["test-config.json"] : []),
+    ...(gitConfigHash !== undefined && differs(gitConfigPath(root), "git-config.json", gitConfigHash) && !loads(ownGitEdit) ? ["git-config.json"] : []),
   ];
 }
 
@@ -832,7 +846,7 @@ function stopReason(contract, ledger, root, { skipDoubts = false } = {}) {
   const artifacts = artifactsDir(root);
   const settled = settledStages(contract, ledger);
   const doubts = skipDoubts ? null : ambiguityStop(artifacts, ledger, doubtSettledStages(contract, ledger));
-  return retriesStop(ledger) ?? configStop(ledger, root) ?? doubts ?? coverageStop(artifacts, ledger, settled) ?? reportStop(taskReportPath(root), ledger, contract);
+  return configStop(ledger, root) ?? doubts ?? reportStop(taskReportPath(root), ledger);
 }
 
 // ---------- the decision ----------
@@ -924,13 +938,6 @@ const typeReason = (root, ledger, contract) => selectorReason(root, ledger, cont
 const TASK_END_GATE = "G:task-end";
 const PLAN_DONE_GATE = "G:plan-done";
 
-// The final checks the session recorded failed, newest record per id (pb final-check). A failed one is no doubt to set aside:
-// G:task-end asks the human under any policy, auto included.
-export function failedFinalChecks(ledger) {
-  const latest = new Map((Array.isArray(ledger.finalChecks) ? ledger.finalChecks : []).map((check) => [check.id, check]));
-  return [...latest.values()].filter(({ result }) => result === "fail");
-}
-
 // A refactoring step refused on every try is left as is, and the run goes on (a check inside a step never stops it): the
 // task's end is where the human decides whether the task stands without it (docs/design/strict-at-the-edges.md).
 function undoneRefactorReason(ledger) {
@@ -942,6 +949,7 @@ function undoneRefactorReason(ledger) {
   return `the refactoring left ${counted(items.length, "refactoring step")} undone: ${items.join(", ")}`;
 }
 
+// A failed final check (final-check-results.mjs) is no doubt to set aside: G:task-end asks the human under any policy.
 function finalCheckReason(ledger) {
   const failed = failedFinalChecks(ledger).map(({ id }) => id);
   return failed.length === 0 ? null : `a final check failed: ${failed.join(", ")}`;
@@ -987,45 +995,37 @@ const NEVER_DEFERS = [PUBLISH_GATE, TYPE_GATE];
 
 // ---------- what an auto gate sets aside instead of stopping ----------
 
-// What only pb can be stuck on: a stop, retries spent, a changed config, or a record it cannot read. No answer the human
-// gives later can stand in for these, so they still stop. Everything else a continue gate weighs is a decision for the
-// human, and under auto with a unit open it waits on the unit's questions while the run goes on (strict-at-the-edges.md).
-function hardStop(contract, ledger, root) {
-  if (ledger.stop !== null) return `the run stopped: ${ledger.stop.reason}`;
-  const artifacts = artifactsDir(root);
-  const { unreadable } = openReturns(artifacts, ledger, doubtSettledStages(contract, ledger));
-  const coverage = coverageStop(artifacts, ledger, settledStages(contract, ledger));
+// Why an auto gate still asks instead of setting its decisions aside: pb is stuck, as the one failure pattern classifies it
+// (auto-route.mjs holdFrom, read here on the run's stop), or the config changed, a decision only the human makes. A record
+// pb cannot read is its own bookkeeping, and no reason to ask. Everything else a continue gate weighs waits on the unit's
+// questions while the run goes on (strict-at-the-edges.md).
+const askingHold = (ledger, root) => holdFrom({ held: ledger.stop === null ? null : { code: ledger.stop.code, text: ledger.stop.reason } }) ?? configStop(ledger, root);
+
+export const AUTO_REWORK_ANSWER = REWORK_THEM.act.answer;
+
+// The task's review decisions as questions, beyond the reviewers' own doubts (those come from gateFacts): only a finding
+// the human decides (class decide).
+function reviewItems(root, ledger) {
   const report = standingReport(taskReportPath(root), ledger);
-  return (
-    retriesStop(ledger) ??
-    configStop(ledger, root) ??
-    (unreadable === undefined ? null : `the return ${unreadable} cannot be read`) ??
-    (typeof coverage === "string" && coverage.includes("cannot be read") ? coverage : null) ??
-    (report === UNREADABLE ? `${taskReportPath(root)} cannot be read` : null)
-  );
+  if (report === null || report === UNREADABLE) return [];
+  const decide = (report.survivors ?? []).filter((finding) => finding?.class === "decide");
+  return decide.length === 0 ? [] : [{ step: "a reviewer", ambiguity: `A finding only you can decide survived the review: ${decide.map(findingGist).join("; ")}. Should it be reworked?`, ...REWORK_THEM, findings: decide.map(findingGist) }];
 }
 
-const REWORK_OPTIONS = ["Rework them in this unit", "Leave them as they are"];
-export const AUTO_REWORK_ANSWER = REWORK_OPTIONS[0];
-
-// The task's review and coverage decisions as questions, beyond the reviewers' own doubts (those come from gateFacts).
-function reviewItems(root, ledger, contract) {
-  const items = [];
-  const artifacts = artifactsDir(root);
-  const coverage = coverageStop(artifacts, ledger, settledStages(contract, ledger));
-  if (typeof coverage === "string") items.push({ step: "the coverage check", ambiguity: `${taskTitle(ledger.task) || "A task"} ended with ${coverage}. Should the missing tests be written?`, options: ["Write them in this unit", "Leave them as they are"] });
+// What the task's review and coverage left on pb's own limits, each a doubt G:publish lists, never a question at a gate
+// or a stop (docs/design/strict-at-the-edges.md): gaps the coverage loop left once it stalled, the review's coverage
+// gaps, parts no reader read even when asked again, and a high finding past the refuter cap. Each { step, ambiguity }.
+export function reviewDoubts(root, ledger, contract) {
+  const title = taskTitle(ledger.task) || "A task";
+  const doubts = [];
   const report = standingReport(taskReportPath(root), ledger);
-  if (report !== null && report !== UNREADABLE) {
-    const { survivors = [], gaps = [], unrefuted = [] } = report;
-    const uncovered = openUncovered(report, ledger, contract);
-    const decide = survivors.filter((finding) => finding?.class === "decide");
-    if (decide.length > 0) items.push({ step: "a reviewer", ambiguity: `A finding only you can decide survived the review: ${decide.map(findingGist).join("; ")}. Should it be reworked?`, options: REWORK_OPTIONS, findings: decide.map(findingGist) });
-    if (gaps.length > 0) items.push({ step: "a reviewer", ambiguity: `The review found ${counted(gaps.length, "coverage gap")}. Should the missing tests be written?`, options: ["Write them in this unit", "Leave them as they are"] });
-    if (uncovered.length > 0) items.push({ step: "a reviewer", ambiguity: `The review did not cover: ${uncovered.join(", ")}. Check that part by hand, or have it reviewed again?`, options: ["Review it again in this unit", "I checked it myself"] });
-    const high = unrefuted.filter((finding) => finding?.severity === "high");
-    if (high.length > 0) items.push({ step: "a reviewer", ambiguity: `A high-severity finding was past the refuter cap, so no one checked it: ${high.map(findingGist).join("; ")}. Should it be reworked?`, options: REWORK_OPTIONS, findings: high.map(findingGist) });
-  }
-  return items;
+  if (report === null || report === UNREADABLE) return doubts;
+  const { unrefuted = [] } = report;
+  const uncovered = openUncovered(report, ledger, contract);
+  const high = unrefuted.filter((finding) => finding?.severity === "high");
+  if (uncovered.length > 0) doubts.push({ step: "a reviewer", ambiguity: `${title}: the review did not read ${uncovered.join(", ")}, even when asked again. Ship it unreviewed there?` });
+  if (high.length > 0) doubts.push({ step: "a reviewer", ambiguity: `${title}: a high-severity finding was past the refuter cap, so no one checked it: ${high.map(findingGist).join("; ")}. Ship it as it is?` });
+  return doubts;
 }
 
 // The questions the review's loss-of-work problems become: pb answers rework the first time it sees one (its gist not in
@@ -1040,7 +1040,7 @@ export function losingDoubts(losing, reworkedOnce, title) {
     items.push({
       step: "the final review",
       ambiguity: `${title} left a problem that can lose your work: ${gist}. ${first ? "pb reworks it once on its own." : "pb's own rework did not fix it."} Should it be reworked?`,
-      options: REWORK_OPTIONS,
+      ...REWORK_THEM,
       distinct: true,
       findings: [gist],
       ...(first ? { autoAnswer: AUTO_REWORK_ANSWER } : {}),
@@ -1062,25 +1062,25 @@ function taskEndItems(root, ledger, contract, unit) {
   items.push(...losing.items);
   const autoReworked = losing.autoReworked;
   const failed = failedFinalChecks(ledger);
-  if (failed.length > 0) items.push({ step: "final checks", ambiguity: `${title}: ${failed.length === 1 ? "a final check failed" : `${failed.length} final checks failed`}: ${failed.map(({ id, note }) => `${id} (${String(note ?? "").trim() || "no note"})`).join("; ")}. Should the task be reworked so they pass?`, options: REWORK_OPTIONS });
+  if (failed.length > 0) items.push({ step: "final checks", ambiguity: `${title}: ${failed.length === 1 ? "a final check failed" : `${failed.length} final checks failed`}: ${failed.map(({ id, note }) => `${id} (${String(note ?? "").trim() || "no note"})`).join("; ")}. Should the task be reworked so they pass?`, ...REWORK_THEM });
   const undone = undoneRefactorReason(ledger);
-  if (undone !== null) items.push({ step: "the refactoring", ambiguity: `${title}: ${undone}. Should they be done in this unit?`, options: REWORK_OPTIONS });
+  if (undone !== null) items.push({ step: "the refactoring", ambiguity: `${title}: ${undone}. Should they be done in this unit?`, ...REWORK_THEM });
   return { items, accepted: accepted.map(({ finding, note }) => ({ finding: findingGist(finding), note })), autoReworked };
 }
 
 // Under auto with a unit open, a continue gate (or G:scope) that would ask sets every decision aside on the unit's
-// questions and passes, unless pb itself is stuck (hardStop). Returns { items, accepted, autoReworked, notes } (items
+// questions and passes, unless pb itself is stuck (askingHold). Returns { items, accepted, autoReworked, notes } (items
 // beyond the reviewers' own doubts and the scope lens's, which the caller adds), or null when the gate asks as before.
 // G:task-end of a unit's follow-up (shared-node/rework-cap.mjs) sets what its review left down as open notes instead:
 // a question could be settled as yet another rework, a note only goes to the human at G:publish.
 export function deferredAtGate(contract, ledger, gate, root, unit) {
   if (ledger.policy?.mode !== "auto" || NEVER_DEFERS.includes(gate.name)) return null;
   if (gate.class !== "continue" && gate.name !== SCOPE_GATE) return null;
-  if (hardStop(contract, ledger, root) !== null) return null;
-  const review = reviewItems(root, ledger, contract);
+  if (askingHold(ledger, root) !== null) return null;
+  const review = reviewItems(root, ledger);
   const own = gate.name === TASK_END_GATE ? taskEndItems(root, ledger, contract, unit) : { items: [], accepted: [], autoReworked: [] };
   const items = [...review, ...own.items];
-  if (gate.name === TASK_END_GATE && followUpAtCap(unit)) return { items: [], accepted: own.accepted, autoReworked: [], notes: openNotes(items, ledger.task) };
+  if (gate.name === TASK_END_GATE && followUpAtCap(unit)) return { items: [], accepted: own.accepted, autoReworked: [], notes: findingNotes(items, ledger.task) };
   return { items, accepted: own.accepted, autoReworked: own.autoReworked, notes: [] };
 }
 
@@ -1110,31 +1110,16 @@ export function publishLint(root, bodyHash = diskBodyHash(root)) {
 
 const diskBodyHash = (root) => existsSync(prBodyPath(root)) ? sha256(readFileSync(prBodyPath(root))) : null;
 
-function lintReason(root) {
-  const { status, failures } = publishLint(root);
-  if (status === "missing") return "the PR lint has not run";
-  if (status === "stale") return "the PR lint is stale: it was run for another body than run/pr-body.md";
-  if (status === "failed") return `the PR lint failed: ${failures.map(({ rule }) => rule).join(", ")}`;
-  return null;
-}
 
-// Whether the auto policy passes G:publish by itself: auto mode, an ok lint for the body on disk and the safety-net lens record of every code task.
+// Whether the auto policy passes G:publish by itself: auto mode and the safety-net lens record of every code task. A PR lint
+// that misses is pb's own limit: G:publish shows its misses (publishShown), and they never hold a finished unit.
 // The unit's plan tasks the human recorded with pb human task done: pb never reviewed them. Empty with no plan to read.
 export function handDoneTasks(root) {
-  let unit;
   try {
-    unit = readUnit(root);
+    return handDoneTitles(unitPlanTasks(root, readUnit(root)));
   } catch {
     return [];
   }
-  if (typeof unit?.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string") return [];
-  let text;
-  try {
-    text = readFileSync(planFileOf(root, unit.plan), "utf8");
-  } catch {
-    return [];
-  }
-  return parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks.filter((task) => task.handDone).map((task) => task.title) ?? [];
 }
 
 const handDoneReason = (root) => {
@@ -1142,47 +1127,47 @@ const handDoneReason = (root) => {
   return titles.length === 0 ? null : `these tasks were done by hand and pb never reviewed them: ${titles.join(", ")}`;
 };
 
-// The config changes the session proposed that still wait on the human's apply or refuse: the run built on the config as
-// it stood, so G:publish asks before anything goes out, under any policy.
-function proposalsReason(root) {
-  let file;
-  try {
-    file = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "config-proposals.json"), "utf8"));
-  } catch {
-    return null;
-  }
-  const waiting = pendingProposals(file?.proposals);
-  if (waiting.length === 0) return null;
-  const each = waiting.map(({ change, apply, refuse }) => `${change} (apply: ${apply}; refuse: ${refuse})`).join("; ");
-  return `a config change waits for your answer: ${each}`;
-}
+export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && draftUnfixedReason(root, ledger) === null && unitHasLensRecords(readUnit(root)) && queueReason(ledger, root) === null && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && rewrittenBranch(readUnit(root)) === null;
 
-export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && publishLint(root).status === "ok" && draftUnfixedReason(root, ledger) === null && unitHasLensRecords(readUnit(root)) && publishQuestionCount(readUnit(root)) === 0 && openNotesReason(ledger, root) === null && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && rewrittenBranch(readUnit(root)) === null && proposalsReason(root) === null;
-
-
-// The doubts auto passes deferred to the unit (questions.mjs): G:publish asks them all, under any policy, before anything goes out.
-function questionsReason(ledger, root) {
-  if (isRefreshRun(ledger)) return null;
-  const count = publishQuestionCount(readUnit(root));
-  return count === 0 ? null : `questions for you are open: ${count}`;
-}
-
-// The open notes a follow-up's review left on the unit (shared-node/rework-cap.mjs): G:publish never passes on its own over
-// them, so the human sees each before the pull request goes out, and can still ask for another rework.
-function openNotesReason(ledger, root) {
-  if (isRefreshRun(ledger)) return null;
-  const notes = readUnit(root)?.openNotes;
-  return Array.isArray(notes) && notes.length > 0 ? `the unit's follow-up rework left open notes: ${notes.length}` : null;
+// What the human reviews before the pull request goes out, under any policy (ARCHITECTURE.md, "Plan to PRs unattended"):
+// what pb decided for them while the run went on (its answers to the unit's questions, the config changes it applied in
+// the unit), the open notes a follow-up's review left, and any question an older pb left open. Nothing is posted the human
+// did not see: the unit waits at G:publish, set aside, while the plan goes on. A refresh run has no unit, so its queue is
+// the plan-level list (unit-files.mjs queuePathOf), and every config change pb applied counts.
+function queueReason(ledger, root) {
+  const refresh = isRefreshRun(ledger);
+  const queue = readQueue(root);
+  const [questions, notes] = [refresh ? 0 : publishQuestionCount(queue), refresh ? 0 : notesOf(queue).length];
+  if (questions > 0) return `questions for you are open: ${questions}`;
+  if (notes > 0) return `the unit's follow-up rework left open notes: ${notes}`;
+  const decided = (refresh ? 0 : pbDecisions(queue).length) + pbConfigChanges(queue, refresh ? null : (queue?.unit ?? null)).length;
+  return decided === 0 ? null : `pb decided ${decided === 1 ? "1 thing" : `${decided} things`} for you while the run went on: review ${decided === 1 ? "it" : "them"} before the pull request goes out`;
 }
 
 // The unit's questions as the doubts G:publish shows and its record keeps, each with the task that raised it.
 // A probably settled one is not asked one by one: G:publish counts them in one line (settledLine).
 export const unitQuestionDoubts = (root) => publishQuestions(readUnit(root)).filter((question) => question.likelySettled !== true).map(({ step, ambiguity, task }) => ({ step, ambiguity, ...(typeof task === "string" && task !== "" ? { task } : {}) }));
 
+// The unit's end review, as G:publish shows it before the pull request goes out: any question an older pb left open, each
+// question with its answer (what pb decided, or the human's word), the config changes pb applied in the unit, the findings
+// accepted with a note, the open notes, and how many are probably settled. {} with no unit open.
+export function endReviewFacts(root) {
+  if (!existsSync(join(root, ".pairingbuddy", "run", "unit.json"))) return {};
+  const unit = readUnit(root);
+  const doubts = unitQuestionDoubts(root);
+  const handled = handledQuestions(unit);
+  const changes = pbConfigChanges(readQueue(root), unit.unit ?? null).map(({ summary }) => summary);
+  const settled = likelySettledQuestions(unit).filter(({ gate }) => gate !== "plan").length;
+  const accepted = Array.isArray(unit.acceptedFindings) ? unit.acceptedFindings.map(({ task, finding, note }) => ({ task, finding, note })) : [];
+  const notes = notesOf(unit).map(({ task, note }) => ({ task, note }));
+  const kept = { doubts, handled, changes, accepted, notes };
+  return { ...Object.fromEntries(Object.entries(kept).filter(([, list]) => list.length > 0)), ...(settled === 0 ? {} : { settled }) };
+}
+
 // Why the publish gate asks whatever the policy says, or null. Under auto it passes once autoPublishPasses holds; any other policy is left to policyReason.
 function publishReason(ledger, root, voided) {
   if (voided === null && autoPublishPasses(ledger, root)) return null;
-  return voided ?? lintReason(root) ?? draftUnfixedReason(root, ledger) ?? questionsReason(ledger, root) ?? openNotesReason(ledger, root) ?? proposalsReason(root) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? null : handResolved(readUnit(root)) ?? rewrittenBranch(readUnit(root))) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (ledger.policy.mode === "auto" ? "no lens record yet for the safety net" : null);
+  return voided ?? draftUnfixedReason(root, ledger) ?? queueReason(ledger, root) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? null : handResolved(readUnit(root)) ?? rewrittenBranch(readUnit(root))) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (ledger.policy.mode === "auto" ? "no lens record yet for the safety net" : null);
 }
 
 const publishRecord = (ledger) => (Object.hasOwn(ledger.gates, PUBLISH_GATE) ? ledger.gates[PUBLISH_GATE] : undefined);
@@ -1210,7 +1195,7 @@ export const draftBinding = (draft) => ({
 export const currentBinding = (root, draft, body) => ({ ...publishFacts(root), bodyHash: body === null ? null : sha256(body), ...draftBinding(draft) });
 
 // Whether a G:publish record carries a binding to HEAD or run/pr-body.md.
-const isBound = (record) => record.headSha !== undefined || record.bodyHash !== undefined;
+const isBound = (record) => "changeId" in record || "bodyHash" in record;
 
 // A human approval, or an auto pass that carries a binding to HEAD or the PR body (a bare auto record is no approval).
 export const isPublishApproved = (ledger) => {
@@ -1218,12 +1203,12 @@ export const isPublishApproved = (ledger) => {
   return approval === "human" || (approval === "auto" && isBound(publishRecord(ledger)));
 };
 
-// Why a G:publish approval no longer matches the current binding, or null when it still does. A HEAD that moved by a
-// clean take-in of the base only (move, from headMoveOf; approval-carry.mjs) keeps it.
-export function staleBindingReason(record, current, move = null) {
-  if (!isBound(record)) return "the G:publish approval no longer holds: it carries no binding to HEAD or run/pr-body.md";
+// Why a G:publish approval no longer matches the current binding, or null when it still does. It binds the unit's own
+// change (approval-carry.mjs changeMoveReason), never the HEAD commit.
+export function staleBindingReason(record, current) {
+  if (!isBound(record)) return "the G:publish approval no longer holds: it carries no binding to the unit's change or run/pr-body.md";
   const moved = (name, was, now) => (was === now ? [] : [`${name} changed from ${was ?? "none"} to ${now}`]);
-  const head = headMoveReason({ was: record.headSha, now: current.headSha, changeWas: record.changeId, changeNow: current.changeId, move });
+  const head = changeMoveReason(record, current);
   const changes = [
     ...(head === null ? [] : [head]),
     ...(record.bodyHash === current.bodyHash ? [] : ["run/pr-body.md changed"]),
@@ -1243,15 +1228,7 @@ export function publishVoidReason(ledger, root, current = null) {
   const draft = current === null ? readDraftArtifact(root, ledger.stage) : null;
   const bound = current ?? currentBinding(root, draft, existsSync(prBodyPath(root)) ? readFileSync(prBodyPath(root)) : null);
   const record = publishRecord(ledger);
-  return staleBindingReason(record, bound, headMoveSince(root, record, bound, ledger.tests?.full));
-}
-
-// What git holds between the commit an approval (or a question) bound and HEAD now, read only when HEAD moved and the
-// approval bound the unit's change; else null, and a moved HEAD lapses it.
-function headMoveSince(root, was, now, runSuite = null) {
-  if (typeof was?.headSha !== "string" || was.headSha === now.headSha || typeof was.changeId !== "string") return null;
-  const subject = readPrSubject(root);
-  return headMoveOf(root, { was: was.headSha, now: now.headSha, unit: subject, runSuite, baseRef: baseRefOf(root, subject, readGitConfig(root).remote) });
+  return staleBindingReason(record, bound);
 }
 
 // The stale approval leaves the gates and is kept in voidedGates with the reason, so the audit trail shows it was given and then voided.
@@ -1313,21 +1290,18 @@ export function publishFacts(root) {
   const subject = readPrSubject(root);
   const headSha = currentHead(root);
   const config = readGitConfig(root);
-  return { headSha, changeId: changeIdOf(root, baseRefOf(root, subject, config.remote)), base: subject.base, target: isRefreshSubject(root) ? subject.base : targetBranch(config, subject) };
+  return { headSha, changeId: changeIdOf(root, baseRefOf(root, subject, config.remote), subject.baseSha ?? null), base: subject.base, target: isRefreshSubject(root) ? subject.base : targetBranch(config, subject) };
 }
 
 // What an approval at G:publish binds to, from a human or from the auto policy: the commit, the body, the title and the labels, and where
 // they go. It re-runs the lint, so a human approval also records when it was given over a failed one. `shown` is what gate eval showed
-// (needsHuman.shown): whenever it is passed, by a human answer or by the auto pass, HEAD must still be that commit, or only
-// a clean take-in of the base may have moved it since (the rule an approval carries by, approval-carry.mjs), or what is
-// approved is not what was shown. The body hash is not compared: the human may edit the body at the gate (D20), so it
+// (needsHuman.shown): whenever it is passed, by a human answer or by the auto pass, the unit's own change must still be the
+// one shown (approval-carry.mjs changeMoveReason), or what is approved is not what was shown. The body hash is not compared: the human may edit the body at the gate (D20), so it
 // binds at answer time, after the lint re-run.
 export function publishBinding(root, ledger, shown = null) {
   const facts = publishFacts(root);
-  if (shown?.headSha !== undefined && shown.headSha !== facts.headSha) {
-    const why = headMoveReason({ was: shown.headSha, now: facts.headSha, changeWas: shown.changeId, changeNow: facts.changeId, move: headMoveSince(root, shown, facts, ledger?.tests?.full) });
-    if (why !== null) throw new PublishRefused(`HEAD moved since the question: G:publish was shown ${short(shown.headSha)} and HEAD is ${short(facts.headSha)}, so nothing was approved${why.includes(": ") ? ` (${why.slice(why.indexOf(": ") + 2)})` : ""}`);
-  }
+  const why = shown === null ? null : changeMoveReason(shown, facts);
+  if (why !== null) throw new PublishRefused(`HEAD moved since the question: G:publish was shown ${short(shown.headSha)} and HEAD is ${short(facts.headSha)}, so nothing was approved (${why.split(": ").at(-1)})`);
   const draft = readDraftArtifact(root, ledger.stage);
   const lint = runPrLint(root, draft.title, draft.labels ?? []);
   const failed = lint.ok ? {} : { lintOk: false, lintFailures: lint.failures };
@@ -1377,14 +1351,12 @@ function writtenWith(toolResponse, asked) {
   return written.length > 0 ? written.join("\n") : null;
 }
 
-const guidancePath = (root) => join(root, ".pairingbuddy", "human-guidance.json");
-
 // The guidance entries root holds, [] with no file. Throws on a file that holds no guidance list: it is someone's.
-export const guidanceIn = (root) => guidanceFile(guidancePath(root)).guidance;
+export const guidanceIn = (root) => guidanceFile(configFileOf(root, "human-guidance.json")).guidance;
 
 // root's guidance as change makes it from the list there, keeping the rest of the file.
 function changeGuidance(root, change) {
-  const path = guidancePath(root);
+  const path = configFileOf(root, "human-guidance.json");
   const file = guidanceFile(path);
   mkdirSync(dirname(path), { recursive: true });
   const temp = `${path}.${process.pid}.tmp`;

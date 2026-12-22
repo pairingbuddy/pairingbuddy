@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { tickPlanBox } from "../../shared-node/plan-boxes.mjs";
 import { mainCheckoutFrom, pickPlanHome, sessionCheckout } from "../../shared-node/plan-home.mjs";
-import { choosePlan, createPlan, LEGACY_PLAN_DIR, listPlans, planFileOf, planMdRef, planSlug, uniquePlanId } from "../../shared-node/plan-store.mjs";
+import { choosePlan, createPlan, homesOf, LEGACY_PLAN_DIR, listPlans, planFileOf, planMdRef, planSlug, uniquePlanId } from "../../shared-node/plan-store.mjs";
 
 const tempDir = () => realpathSync(mkdtempSync(join(tmpdir(), "plan-store-")));
 
@@ -129,6 +129,20 @@ describe("the plan store", () => {
     assert.equal(planFileOf(linked, made.plan), join(main, made.plan));
     assert.deepEqual(listPlans(linked).map(({ id }) => id), ["search"]);
     assert.equal(createPlan(linked, "Search").dir, join(main, ".pairingbuddy", "plans", "search-2"), "a plan made in a worktree lands in the main checkout's store");
+  });
+});
+
+describe("where a persistent .pairingbuddy file is read", () => {
+  test("a linked worktree with none of its own has the main checkout's as its home; one with its own keeps it", () => {
+    const main = tempDir();
+    mkdirSync(join(main, ".pairingbuddy"));
+    for (const file of ["test-config.json", "git-config.json"]) writeFileSync(join(main, ".pairingbuddy", file), "{}\n");
+    const linked = linkedWorktree(main, "a");
+    mkdirSync(join(linked, ".pairingbuddy"));
+    writeFileSync(join(linked, ".pairingbuddy", "git-config.json"), "{}\n");
+
+    assert.deepEqual(homesOf(linked), { "test-config.json": join(main, ".pairingbuddy", "test-config.json") });
+    assert.deepEqual(homesOf(main), {});
   });
 });
 

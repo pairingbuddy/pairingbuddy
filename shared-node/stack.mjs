@@ -6,14 +6,17 @@ const KNOWN_PR_STATES = new Set(["OPEN", "MERGED", "CLOSED"]);
 
 export class StackRefused extends Error {}
 
+// A dependency whose PR was closed without merging: its code is in no base and no open branch, so a human decides. The one
+// reading of it, at unit open and at the unit's status (unit-status.mjs). Null for any other state.
+export const closedParentReason = (name, state) => (state === "CLOSED" ? `${name}: its PR was closed without merging, so its code is in no base and no open branch` : null);
+
 function refuseClosed(dependency) {
-  throw new StackRefused(
-    `${dependency.unit}: its PR was closed without merging, so its code is in no base and no open branch; a human decides`,
-  );
+  throw new StackRefused(`${closedParentReason(dependency.unit, "CLOSED")}; a human decides`);
 }
 
+// A PR state gh did not give is pb's own read to make again, never the human's decision.
 function refuseUnknownState(dependency) {
-  throw new StackRefused(`${dependency.unit}: its PR state is unknown, so where to stack is unclear; a human decides`);
+  throw new StackRefused(`${dependency.unit}: its PR state is unknown, so where to stack is unclear: pb reads it again on the next try`);
 }
 
 function findUnit(units, name) {

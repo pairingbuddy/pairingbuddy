@@ -6,10 +6,10 @@
 // at a Mend's commit (the outputs the resolution changed go in with it). The rules are pure; the reader is the one
 // function that touches the disk.
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 
 import { matchesGlob } from "./glob-match.mjs";
 import { tokenize } from "./test-run.mjs";
+import { configFileOf } from "./plan-store.mjs";
 
 export class GeneratedRefused extends Error {}
 
@@ -70,12 +70,13 @@ export function mendSweep({ entries, isGenerated, resolving, exclude = [] }) {
 
 // Whether pb rebuilds the generated outputs now (cli/pb.mjs rebuildAfterTakeIn, the one rebuild step): after a take-in
 // made now (git merges generated files as text and runs no generator; live, 2026-12-18: T8b, T9a and T9b each started
-// their next task on a red suite), and before any full suite pb runs or judges, so none fails on outputs a take-in or a
-// commit left stale (live, 2026-12-18: T8c's safety net failed the sync check three times mid-task, then parked). Never
+// their next task on a red suite), before any full suite pb runs or judges, and at every step's end (a rollback put the
+// sources back: live, a rolled-back fix left a package's build stale and the next baseline red), so none fails on outputs
+// a take-in, a commit or a rollback left stale (live, 2026-12-18: T8c's safety net failed the sync check three times). Never
 // while a conflict marker is left (the Mend's commit rebuilds once the sources are resolved), on a dirty tree (the outputs
 // may follow sources not committed yet) or off the unit's branch.
-export function rebuildDue({ generators, marked, clean, onBranch, tookIn, beforeSuite }) {
-  return generators.length > 0 && marked === 0 && clean && onBranch && (tookIn || beforeSuite);
+export function rebuildDue({ generators, marked, clean, onBranch, tookIn, settling }) {
+  return generators.length > 0 && marked === 0 && clean && onBranch && (tookIn || settling);
 }
 
 // A generator that failed after a take-in, as the failed full suite at HEAD the unit records (rebaseSuite): its next step is
@@ -93,7 +94,7 @@ export function generatorFailedSuite({ failed, head }) {
 // or its declaration unusable (pb refuses that where it loads the config).
 export function declaredGenerators(root) {
   try {
-    return generatorsOf(JSON.parse(readFileSync(join(root, ".pairingbuddy", "git-config.json"), "utf8")));
+    return generatorsOf(JSON.parse(readFileSync(configFileOf(root, "git-config.json"), "utf8")));
   } catch {
     return [];
   }

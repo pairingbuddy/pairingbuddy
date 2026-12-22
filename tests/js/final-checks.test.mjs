@@ -41,19 +41,24 @@ describe("a final check listed as a test case", () => {
     });
   }
 
-  test("the scenarios are refused with feedback naming each one and what to do with it", () => {
+  // A final check listed as a case is pb's to cut (cutFinalCheckTests), never a refusal of the scenarios.
+  test("scenarios that list final checks as cases stand: pb cuts them itself", () => {
     const result = scenarios(caseOf("keeps-both-sides", "the merge keeps both sides"), caseOf("full-suite-passes"), caseOf("lint-and-format-clean"), caseOf("smoke-s1", "S1 passes live"));
 
-    const problem = scenariosProblem(result, "new_feature");
-
-    assert.match(problem, /full-suite-passes, lint-and-format-clean/);
-    assert.match(problem, /pb runs.*itself/);
-    assert.match(problem, /drop/);
-    assert.match(problem, /smoke-s1.*final_checks/);
+    assert.equal(scenariosProblem(result, "new_feature"), null);
   });
 
   test("scenarios with no final check among their cases pass", () => {
     assert.equal(scenariosProblem(scenarios(caseOf("keeps-both-sides", "the merge keeps both sides")), "new_feature"), null);
+  });
+
+  // pb runs every final check it can itself, so a check that needs no person must give the command pb runs.
+  test("a final check that needs no person and gives no command is refused: the agent writes its command", () => {
+    const withChecks = (final_checks) => ({ ...scenarios(caseOf("keeps-both-sides")), final_checks });
+
+    assert.match(scenariosProblem(withChecks([{ check_id: "docker-up", description: "the stack starts in Docker" }]), "new_feature"), /docker-up[\s\S]*command[\s\S]*needs_person/);
+    assert.equal(scenariosProblem(withChecks([{ check_id: "docker-up", description: "the stack starts in Docker", command: "docker compose up --wait" }]), "new_feature"), null);
+    assert.equal(scenariosProblem(withChecks([{ check_id: "live-model", description: "S1 passes against the paid model", needs_person: true }]), "new_feature"), null);
   });
 
   test("the rows of tests already built for one are named, by their case or their own id", () => {

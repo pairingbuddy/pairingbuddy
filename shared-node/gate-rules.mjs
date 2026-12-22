@@ -1,23 +1,25 @@
 // Gate rules: what hooks/gate.mjs enforces once it has found run state. Every problem is thrown:
 // a Denied carries the reason meant for the caller, and any other error also denies.
 // Node built-ins only.
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { basename, dirname, join, sep } from "node:path";
 
-import { STAGE_TRIES, triesSpentAt } from "./auto-route.mjs";
+import { STALL_AFTER } from "./auto-route.mjs";
 import { withoutCall } from "./call-results.mjs";
 import { isCheckpointCall, isKey, keyFitsStep, parseRollbackArgs } from "./checkpoint.mjs";
 import { KEY_TOKEN, parseKey } from "./keys.mjs";
-import { answeredGate, blockingGate, gatesFor, isGateQuestionCall, pendingQuestion } from "./gates.mjs";
+import { answeredGate, gatesFor, isGateQuestionCall, pendingQuestion } from "./gates.mjs";
 import { LedgerShaMismatch, ownerAgeMs, readLedger, updateLedger } from "./ledger.mjs";
 import { d17Denial } from "./d17.mjs";
 import { sessionProcess } from "./owner-process.mjs";
 import { readPause } from "./pause.mjs";
-import { driftLine } from "./build-drift.mjs";
+import { driftAsk } from "./build-drift.mjs";
 import { pbBuild } from "./pb-build.mjs";
 import { noteBuildDrift } from "./session-build.mjs";
 import { commonDirectory, findRepo } from "./git-files.mjs";
 import { checkboxes } from "./plan-boxes.mjs";
+import { runsUnreadCode, writtenPaths } from "./shell-writes.mjs";
+import { configFileOf, planFileOf } from "./plan-store.mjs";
 import { bindSession, sessionsDirectory } from "./run-root.mjs";
 import { PLUGIN_ROOT, PREFIX, bundleHash, bundlePath, calledStage, matchesBundle, suppliedScripts, workflowName } from "./stage-calls.mjs";
 import { graphFor, isStageActive, isStageUnstarted, loadStages, nextAttempt, nextStage, pipelineAgents, startLeaseSecondsLeft } from "./stages.mjs";
@@ -27,12 +29,14 @@ import { shellWord } from "./shell-word.mjs";
 import { STAGE_STOP_REASONS } from "./stop-codes.mjs";
 import { cleanAttemptLedger } from "./attempt-start.mjs";
 import { readStageInputs } from "./stage-inputs.mjs";
-import { baseFirstRoute } from "./unit-end.mjs";
+import { taskText } from "./run-task.mjs";
+import { nextStart } from "./next-start.mjs";
 import { SHIM_DIR, VERB_CLASSES, classOf, humanCommand, isHelpLine, matchVerb, shaMismatchRemedy } from "./verbs.mjs";
 
 // Strips the quoting a shell removes before it reads words.
 const SHELL_QUOTING = /\\\n|\$(?=['"])|['"\\]/g;
-const EXPECTED_FIELDS = ["session_id", "cwd", "tool_name", "permission_mode"];
+// A payload with no permission_mode reads as a human present (observedPolicy); unknown keys are ignored.
+const EXPECTED_FIELDS = ["session_id", "cwd", "tool_name"];
 const AGENT_PAIR = ["agent_id", "agent_type"];
 const PROTECTED_CONFIGS = ["test-config.json", "git-config.json"];
 const SETTINGS_FILES = ["settings.json", "settings.local.json"];
@@ -53,6 +57,7 @@ const AUTO_ALLOW_REASON = "Runner CLI command, auto-allowed by the Pairing Buddy
 const MAIN_AUTO_ALLOW_REASON = "Main-context CLI command, auto-allowed by the Pairing Buddy gate during a run.";
 const noHumanAnswers = (payload) => payload?.permission_mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
 const STAGE_START_ALLOW_REASON = "Pairing Buddy stage start that passed the stage-order checks, auto-allowed by the Pairing Buddy gate.";
+const STAGE_START_ASK_REASON = "Pairing Buddy stage start that passed the stage-order checks: the stage reads its args from the run's records.";
 const SUBAGENT_AUTO_ALLOW_REASON = "Planning agent CLI command, auto-allowed by the Pairing Buddy gate.";
 const NO_RUN_AUTO_ALLOW_REASON ="Main-context CLI command, auto-allowed by the Pairing Buddy gate with no run open.";
 const PB_CALL = /(?<![\w.-])pb(?:\.mjs)?(?=\s+([\w.-]+)(?:\s+([\w.-]+))?)/g;
@@ -72,10 +77,7 @@ function assertNoDrift(payload) {
   if (payload === null) throw new Denied("The hook payload is not a JSON object.");
   const missing = EXPECTED_FIELDS.filter((field) => !isFilledString(payload[field]));
   if (missing.length > 0) throw new Denied(`Platform drift: the hook payload has no ${missing.join(", ")}.`);
-  const keys = Object.keys(payload).filter((key) => key.toLowerCase().includes("agent"));
-  const unknown = keys.filter((key) => !AGENT_PAIR.includes(key));
-  if (unknown.length > 0) throw new Denied(`Platform drift: unrecognised hook payload key ${unknown.join(", ")}.`);
-  if (keys.length > 0 && !AGENT_PAIR.every((key) => isFilledString(payload[key]))) {
+  if (AGENT_PAIR.some((key) => key in payload) && !AGENT_PAIR.every((key) => isFilledString(payload[key]))) {
     throw new Denied(`Platform drift: ${AGENT_PAIR.join(" and ")} must appear together.`);
   }
 }
@@ -88,47 +90,50 @@ const isWithin = (path, dir) => path === dir || path.startsWith(`${dir}${sep}`);
 // not exist yet keeps the letter case it was asked for, which a case-insensitive filesystem ignores.
 const isClaudeSettings = (path) => basename(dirname(path)).toLowerCase() === ".claude" && SETTINGS_FILES.includes(basename(path).toLowerCase());
 
-// The repo's git directories (a linked worktree's own and the common one), where HEAD, refs, config and hooks live. Any
-// path with a .git segment counts too, which covers a nested repo and the `.git` file of a linked worktree.
-function gitDirectories(root, canonicalPath) {
-  const repo = findRepo(root);
-  const dirs = repo?.gitDir == null ? [] : [repo.gitDir, commonDirectory(repo.gitDir)];
-  return dirs.map((dir) => canonicalPath(dir));
+// What a call writes, for the one protected-path rule: the Write tools' resolved targets, the paths a Bash command's text
+// writes (shared-node/shell-writes.mjs), or "unknown" when the command runs code whose writes pb cannot read.
+function writesOf(payload, targets, canonicalPath) {
+  const command = payload.tool_input?.command;
+  if (payload.tool_name !== "Bash" || typeof command !== "string") return targets;
+  return runsUnreadCode(command) ? "unknown" : writtenPaths(command, payload.cwd).map(({ path, link }) => (link ? join(canonicalPath(dirname(path)), basename(path)) : canonicalPath(path)));
 }
 
-const hasGitSegment = (path) => path.split(sep).includes(".git");
+const asText = (name) => new RegExp(`(?<![\\w.-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
 
-// Where the run stands, in the pane's words: a stage running, the run open between stages, or only the unit open.
-function runMoment(runDir) {
-  try {
-    const ledger = JSON.parse(readFileSync(join(runDir, "task", "ledger.json"), "utf8"));
-    return ledger.stage?.status === "active" ? "a stage of the run is going" : "the run is open between stages";
-  } catch {
-    return "the unit is open between runs";
-  }
-}
-
-const isInputFile = (root, target) => {
-  const inputDir = join(root, INPUT_DIR);
-  return target !== inputDir && isWithin(target, inputDir);
-};
-
-function assertNotProtected(root, targets, canonicalPath) {
+// pb's records and git's: where each is, how a command's text names it, and the reason with the route to use, or null.
+function protectedPlaces(root, canonicalPath, payload) {
   const stateDir = join(root, ".pairingbuddy");
-  const runDir = join(stateDir, "run");
-  const gitDirs = gitDirectories(root, canonicalPath);
-  for (const target of targets) {
-    if (hasGitSegment(target) || gitDirs.some((dir) => isWithin(target, dir))) {
-      throw new Denied(`${target} is inside a git directory, which is denied during a run: HEAD, refs, config and hooks decide what a push or a branch switch does.`);
-    }
-    // A file inside the input folder holds a value a verb's file form reads (shared-node/file-forms.mjs): pb reads it only
-    // when a call names it, so the Write tools may reach it. The paths are resolved, so a link out of the folder stays denied.
-    if (isWithin(target, runDir) && !isInputFile(root, target)) throw new Denied(`${target} is inside .pairingbuddy/run, which is denied during a run.`);
-    if (isWithin(target, join(root, SHIM_DIR))) throw new Denied(`${target} holds the pb a human's typed line runs, so it cannot change during a run.`);
-    const config = PROTECTED_CONFIGS.find((name) => target === join(stateDir, name));
-    if (config !== undefined) throw new Denied(`${config} is pinned while ${runMoment(runDir)}, so it cannot be edited: ${target}. Propose the change instead, and do not ask the human to edit the file: pb config propose ${config} <key> <value> --reason <why>, or for a structured value (a JSON list or object) write it with the Write tool under ${INPUT_DIR}/ and pass --value-file <path> in place of <value>. pb checks it and prints the one line the human types to apply it.`);
-    if (isClaudeSettings(target)) throw new Denied(`.claude/settings files can set the gate policy, so they cannot change during a run: ${target}.`);
-    if (isWithin(target, canonicalPath(sessionsDirectory()))) throw new Denied(`${target} binds a session to its run, which is denied during a run.`);
+  const [runDir, inputDir] = [join(stateDir, "run"), join(root, INPUT_DIR)];
+  // A worktree's own git directory and the common one, and any .git segment: a nested repo, a linked worktree's `.git` file.
+  const repo = findRepo(root);
+  const gitDirs = (repo?.gitDir == null ? [] : [repo.gitDir, commonDirectory(repo.gitDir)]).map((dir) => canonicalPath(dir));
+  const ledger = readableLedger(join(runDir, "task", "ledger.json"));
+  const plan = ledger === null || ledger.plan.path === "" ? null : canonicalPath(planFileOf(root, ledger.plan.path));
+  const moment = ledger === null ? "the unit is open between runs" : ledger.stage?.status === "active" ? "a stage of the run is going" : "the run is open between stages";
+  return [
+    { holds: (target) => target.split(sep).includes(".git") || gitDirs.some((dir) => isWithin(target, dir)), reason: (target) => `${target} is inside a git directory, which is denied during a run: HEAD, refs, config and hooks decide what a push or a branch switch does.` },
+    // A file in the input folder holds a value a verb's file form reads (shared-node/file-forms.mjs), read only when named.
+    { name: /\.pairingbuddy\/run(?!\/input\/)/, holds: (target) => isWithin(target, runDir) && (target === inputDir || !isWithin(target, inputDir)), reason: (target) => `${target} is inside .pairingbuddy/run, which only pb writes during a run: make the change with its pb verb (pb status --action names the next step), or write a verb's value file under ${INPUT_DIR}/.` },
+    { name: /\.pairingbuddy\/bin/, holds: (target) => isWithin(target, join(root, SHIM_DIR)), reason: (target) => `${target} holds the pb a human's typed line runs, so it cannot change during a run.` },
+    ...PROTECTED_CONFIGS.map((config) => ({
+      name: asText(config),
+      holds: (target) => target === join(stateDir, config) || target === canonicalPath(configFileOf(root, config)),
+      reason: (target) => `${config} is pinned while ${moment}, so it cannot be edited: ${target}. Propose the change instead, and do not ask the human to edit the file: pb config propose ${config} <key> <value> --reason <why>, or for a structured value (a JSON list or object) write it with the Write tool under ${INPUT_DIR}/ and pass --value-file <path> in place of <value>. pb checks it and prints the one line the human types to apply it.`,
+    })),
+    { name: /\.claude\/settings/, holds: isClaudeSettings, reason: (target) => `.claude/settings files can set the gate policy, so they cannot change during a run: ${target}.` },
+    { holds: (target) => isWithin(target, canonicalPath(sessionsDirectory())), reason: (target) => `${target} binds a session to its run, which is denied during a run.` },
+    ...(plan === null ? [] : [{ name: asText(basename(plan)), holds: (target) => target === plan, reason: () => planChangeDenial(plan, ledger.plan.path, payload) }]),
+  ];
+}
+
+// The one protected-path rule: a clear write there is denied, and a command pb cannot read only when its text names one.
+function assertNotProtected(root, { payload, targets, canonicalPath }) {
+  const writes = writesOf(payload, targets, canonicalPath);
+  const text = writes === "unknown" ? payload.tool_input.command.replace(SHELL_QUOTING, "") : "";
+  for (const place of protectedPlaces(root, canonicalPath, payload)) {
+    const named = writes === "unknown" ? place.name?.exec(text)?.[0] : writes.find(place.holds);
+    const reason = named === undefined ? null : place.reason(named);
+    if (reason !== null) throw new Denied(writes === "unknown" ? `pb cannot tell what this command writes, and it names ${named}: ${reason}` : reason);
   }
 }
 
@@ -166,11 +171,15 @@ function changesCheckbox(oldText, newText) {
   return removed.some(({ ticked }, i) => added[i]?.ticked !== ticked) || added.slice(removed.length).some((box) => box.ticked);
 }
 
-function readPlanOrEmpty(path) {
-  if (!existsSync(path)) return "";
-  return readFileSync(path, "utf8");
+// The plan after a Write or Edit, or null when the call cannot show it: a Bash command, a missing field, an absent old_string.
+function planAfter({ tool_name: tool, tool_input: input }, oldText) {
+  if (tool === "Write") return typeof input.content === "string" ? input.content : null;
+  const { old_string: from, new_string: to, replace_all: all } = input;
+  if (tool !== "Edit" || typeof from !== "string" || typeof to !== "string" || !oldText.includes(from)) return null;
+  return all ? oldText.split(from).join(to) : oldText.replace(from, () => to);
 }
 
+<<<<<<< HEAD
 function editedPlan({ file_path: path, old_string: oldString, new_string: newString, replace_all: replaceAll }, oldText) {
   if (typeof oldString !== "string" || typeof newString !== "string") throw new Denied(`Edit of the plan ${path} has no old_string and new_string to compare.`);
   if (!oldText.includes(oldString)) throw new Denied(`Edit of the plan ${path}: old_string is not in the file, so its checkbox changes cannot be compared.`);
@@ -196,14 +205,21 @@ function checkPlanChange({ root, ledger, targets, canonicalPath, payload }, plan
     throw new Denied(`Plan checkbox changes are denied during a run: ${ledger.plan.path}. Only pb task end sets a checkbox.`);
   }
   if (isSubagentCall(payload) && !isSequenceTasksInPlanSequence(payload, ledger)) throw new Denied(`Plan writes by a subagent are denied during a run: ${ledger.plan.path}. Only sequence-tasks may write it, and only during plan-sequence.`);
+=======
+function planChangeDenial(plan, shown, payload) {
+  const oldText = existsSync(plan) ? readFileSync(plan, "utf8") : "";
+  const newText = planAfter(payload, oldText);
+  if (newText === null) return `pb cannot see what this call does to the checkboxes of the plan ${shown}, so it is denied during a run: change its text with the Edit tool. Only pb task end sets a checkbox.`;
+  return changesCheckbox(oldText, newText) ? `Plan checkbox changes are denied during a run: ${shown}. Only pb task end sets a checkbox.` : null;
+>>>>>>> origin/feature/deterministic-workflows
 }
 
 // ---------- gate policy ----------
 
 // The env var is read here and never by the CLI, because a Bash call's environment does not reach a hook. Claude's
-// settings files do set it, so the Write tools cannot touch them during a run. Section 8 accepts a Bash edit of one.
+// settings files do set it, so no call may change them during a run (assertNotProtected).
 function observedPolicy({ permission_mode: mode }) {
-  return process.env[POLICY_ENV] === "auto" ? { mode: "auto", source: POLICY_ENV } : { mode, source: "permission_mode" };
+  return process.env[POLICY_ENV] === "auto" ? { mode: "auto", source: POLICY_ENV } : { mode: mode ?? "default", source: "permission_mode" };
 }
 
 const speaksForRun = ({ owner }, { agent_id: agentId, session_id: sessionId }) =>
@@ -276,35 +292,19 @@ function misnamedStage(toolInput, scripts, graph) {
   return graph.stages.find((stage) => matchesBundle(stage, scripts));
 }
 
-// What the stage's own script refuses. It would refuse after this gate marked it active, stranding it, so it stops here.
+// pb hands every stage its args from the ledger (stage-args.mjs). Only a run that stored no task takes one from the session,
+// once: the start keeps it in the ledger, which every later start reads. A task the stage would refuse stops here, since
+// it would refuse after this gate marked it active, stranding it.
 const isMissing = (value) => value === undefined || value === null || value === "";
-
 const PLACEHOLDER = /^\s*<[^<>]*>\s*$/;
 const isPlaceholder = (task) => PLACEHOLDER.test(typeof task === "object" ? task.description : task);
-const taskForm = (task) => (task === "" ? "an object with a description" : JSON.stringify({ description: task }));
-
-// A symlinked spelling of the plugin root is the same root; a path that cannot be resolved compares as written.
-const realOrSelf = (path) => {
-  try {
-    return realpathSync(path);
-  } catch {
-    return path;
-  }
-};
-const isPluginRoot = (given) => given === PLUGIN_ROOT || (typeof given === "string" && realOrSelf(given) === realOrSelf(PLUGIN_ROOT));
-
-const pluginRootDenial = (called, given) => `Wrong pluginRoot for ${called}: got ${JSON.stringify(given)}. Use pluginRoot ${PLUGIN_ROOT}.`;
-
-const attemptDenial = (called, given, advice) => `Wrong attempt for ${called}: got ${JSON.stringify(given)}. ${advice}`;
+const sessionTask = (args) => (isMissing(args?.task) || isPlaceholder(args.task) ? null : typeof args.task === "string" ? args.task : taskText(args.task));
 
 const redoRemedy = (called) => `Redo instead: pb stage fail, then start ${called} by name at the next attempt.`;
 
-function argsDenial(called, attempt, { args }, task) {
-  if (args?.attempt !== attempt) return attemptDenial(called, args?.attempt, `Use attempt ${attempt}.`);
-  if (!isPluginRoot(args?.pluginRoot)) return pluginRootDenial(called, args?.pluginRoot);
-  if (isMissing(args?.task)) return `Missing task for ${called}: got ${JSON.stringify(args?.task)}. Pass the task as args.task, as ${taskForm(task)}.`;
-  if (isPlaceholder(args.task)) return `Placeholder task for ${called}: got ${JSON.stringify(args.task)}. Pass the task as args.task, as ${taskForm(task)}.`;
-  return null;
+function taskDenial(called, { args }, task) {
+  if (task !== "" || sessionTask(args) !== null) return null;
+  return `This run stored no task, so ${called} needs the human's task: pass it as args.task, an object with a description (got ${JSON.stringify(args?.task)}).`;
 }
 
 function activeDenial(stage, ledger) {
@@ -319,13 +319,12 @@ function activeDenial(stage, ledger) {
 }
 
 // The real next step when a human's answer has halted the run, or null.
-function answeredStep(ledger, { gates, root }) {
-  const gate = answeredGate(gates, ledger);
+function answeredStep(ledger, { gates, root }, gate = answeredGate(gates, ledger)) {
   if (gate === undefined) return null;
   const stopped = ledger.stop === null ? "" : ` The run stopped: ${ledger.stop.reason}.`;
-  const typed = `${humanCommand(root, `approve ${gate.name}`)} at the prompt`;
-  if (gate.answer === "stop") return `Gate ${gate.name} was answered stop.${stopped} Only the human can go on from here: if they say they want to, run pb gate eval, which asks them in the session; if it cannot be asked, they type ${typed}.`;
-  return `Gate ${gate.name} was answered ${gate.answer}.${stopped} Only the human can go on from here: ask them to type ${typed}.`;
+  const typed = humanCommand(root, `approve ${gate.name}`);
+  if (gate.answer === "stop") return `Gate ${gate.name} was answered stop.${stopped} Only the human can go on from here: if they say they want to, run pb gate eval, which asks them in the session; if it cannot be asked, they pick ${typed}.`;
+  return `Gate ${gate.name} was answered ${gate.answer}.${stopped} Only the human can go on from here: ask them to pick ${typed}.`;
 }
 
 function stageDenial(stage, ledger, graph, toolInput, scripts) {
@@ -334,21 +333,18 @@ function stageDenial(stage, ledger, graph, toolInput, scripts) {
     const activeProblem = activeDenial(stage, ledger);
     if (activeProblem) return activeProblem;
   }
-  const halted = answeredStep(ledger, graph);
-  if (halted) return `Stage order: ${called} cannot start now. ${halted}`;
-  const next = nextStage(graph, ledger);
-  if (next === undefined) return `Stage order: ${called} cannot start now. All stages for ${graph.taskType} are done.`;
-  if (stage !== next) return `Stage order: ${called} cannot start now. The next stage is ${workflowName(next)}.`;
-  const gate = blockingGate(graph.gates, ledger);
-  if (gate !== undefined) return `Stage order: ${called} cannot start now. Gate ${gate.name} has not passed: run pb gate eval, and a human must approve it if it asks.`;
-  // Base first: a moved base comes in before the task's first commit, so no stage builds on old code.
-  const takeIn = baseFirstRoute(graph.root, ledger);
-  if (takeIn !== null) return `Stage order: ${called} cannot start now. ${takeIn}`;
-  // A stage that failed on each of its tries starts no attempt past them (shared-node/auto-route.mjs STAGE_TRIES).
-  if (triesSpentAt(ledger, stage)) return `Stage tries: ${called} cannot start attempt ${nextAttempt(ledger, stage)}. It failed on each of its ${STAGE_TRIES} tries, pb's cap, so pb starts no further attempt: run pb status --action, which sets the unit aside for the human.`;
+  // The start pb status names, and only it (next-start.mjs).
+  const start = nextStart(ledger, graph);
+  const order = `Stage order: ${called} cannot start now.`;
+  if (start.held === "answered") return `${order} ${answeredStep(ledger, graph, start.gate)}`;
+  if (start.next === undefined) return `${order} All stages for ${graph.taskType} are done.`;
+  if (stage !== start.next) return `${order} The next stage is ${workflowName(start.next)}.`;
+  if (start.held === "gate") return `${order} Gate ${start.gate.name} has not passed: run pb gate eval, and a human must approve it if it asks.`;
+  if (start.held === "take-in") return `${order} ${start.route}`;
+  if (start.held === "spent") return `Stage tries: ${called} cannot start attempt ${start.attempt}. It failed on each of its ${STALL_AFTER} tries, pb's cap, so pb starts no further attempt: run pb status --action, which sets the unit aside for the human.`;
   if (!existsSync(bundlePath(stage))) return `Cannot start ${called}: its built bundle ${bundlePath(stage)} is missing.`;
-  const argsProblem = argsDenial(called, nextAttempt(ledger, stage), toolInput, ledger.task);
-  if (argsProblem) return argsProblem;
+  const taskProblem = taskDenial(called, toolInput, ledger.task);
+  if (taskProblem) return taskProblem;
   return scriptDenial(stage, called, scripts);
 }
 
@@ -367,10 +363,11 @@ function startStage(ledgerPath, stage, graph, payload, scripts) {
   updateLedger(ledgerPath, (ledger) => {
     const reason = stageDenial(stage, ledger, graph, toolInput, scripts);
     if (reason) throw new Denied(reason);
-    const attempt = toolInput.args.attempt;
+    const attempt = nextAttempt(ledger, stage);
+    const task = ledger.task === "" ? sessionTask(toolInput.args) : ledger.task;
     let clean;
     try {
-      clean = cleanAttemptLedger(graph.root, ledger, { stage, attempt });
+      clean = { ...cleanAttemptLedger(graph.root, ledger, { stage, attempt }), task };
     } catch (e) {
       throw new Denied(`Cannot start ${workflowName(stage)} from the last commit: pb could not put away what the run left uncommitted (${e.message}). Run git status, then pb status, and report it to the human.`);
     }
@@ -380,10 +377,9 @@ function startStage(ledgerPath, stage, graph, payload, scripts) {
   });
 }
 
-// The reason a resume is refused, or null. The checks run in order, so a stop wins over every run, attempt and bundle check.
+// The reason a resume is refused, or null. The checks run in order, so a stop wins over every run and bundle check.
 function resumeDenial(stage, ledger, toolInput, scripts) {
   const called = workflowName(stage);
-  const { args } = toolInput;
   if (!isStageActive(ledger)) {
     return `${called} is not active, so there is no run to resume. Run pb status for the next step.`;
   }
@@ -399,8 +395,6 @@ function resumeDenial(stage, ledger, toolInput, scripts) {
   if (toolInput.resumeFromRunId !== ledger.stage.runId) {
     return `Resume of ${called} does not match the recorded run. ${redoRemedy(called)}`;
   }
-  if (args?.attempt !== ledger.stage.attempt) return attemptDenial(called, args?.attempt, `Resume at attempt ${ledger.stage.attempt}.`);
-  if (!isPluginRoot(args?.pluginRoot)) return pluginRootDenial(called, args?.pluginRoot);
   const scriptReason = scriptDenial(stage, called, scripts);
   if (scriptReason) return scriptReason;
   if (ledger.stage.scriptHash == null) return `${called}'s start recorded no script hash, so its run cannot be resumed. ${redoRemedy(called)}`;
@@ -432,13 +426,13 @@ function checkWorkflow({ ledgerPath, ledger, graph, payload }) {
     // The session runs another pb build than this one (the plugin checkout moved under it): no stage starts or resumes on
     // a mix of the two. Nothing changes, so a restart on this build goes on where the run held.
     const drift = noteBuildDrift(dirname(dirname(dirname(dirname(ledgerPath)))), payload.session_id, () => pbBuild());
-    if (drift !== null) throw new Denied(`${driftLine(drift)}. The session runs an older pb than the one it calls, so stage ${stage} does not start. Nothing was lost: tell the human in plain words, then end the turn.`);
+    if (drift !== null) throw new Denied(driftAsk(drift, `no stage ${stage}`));
     if (toolInput.resumeFromRunId !== undefined) {
       resumeStage(ledgerPath, stage, payload, scripts);
       return;
     }
     // The human paused the run (pb human pause): a stage already running finishes, but no new one starts.
-    if (readPause(dirname(dirname(dirname(dirname(ledgerPath))))) !== null) throw new Denied(`The human paused the run (pb human pause), so stage ${stage} does not start. Tell them it is paused and goes on when they say go on or type ! pb human resume, then end the turn.`);
+    if (readPause(dirname(dirname(dirname(dirname(ledgerPath))))) !== null) throw new Denied(`The human paused the run, so stage ${stage} does not start. Tell them it is paused and goes on when they say go on, then end the turn.`);
     startStage(ledgerPath, stage, graph, payload, scripts);
     return;
   }
@@ -498,6 +492,7 @@ function checkBash(payload, _ledgerPath, root) {
   const { tool_input: toolInput, agent_type: agentType } = payload;
   const command = toolInput?.command;
   if (!isFilledString(command)) throw new Denied("Bash call has no usable command.");
+  if (isReadOnlyHuman(command)) return;
   if (pbMentions(command).some(([word]) => word === "human")) {
     throw new Denied("pb human commands are for the human alone. Ask the human to type the command, with its leading !, at the prompt: a pasted ! line reaches the model.");
   }
@@ -520,11 +515,6 @@ function checkBash(payload, _ledgerPath, root) {
 // A question with the pending gate's text or header is that gate's question, so it must be the one asked, exactly.
 const asksGate = (asked, question) => question?.question === asked.question || question?.header === asked.header;
 
-const SESSION_ASKS = `Under auto mode nobody is asked while a run or unit is open: only the question pb gate eval gives reaches the human. Set a doubt aside with pb question add --text '<your question, with no single quote>' (or write it with the Write tool under ${INPUT_DIR}/ and pass --text-file <path>) and go on; a skill with a no-human path takes it.`;
-
-// Under auto, or claude -p, the human chose not to be stopped mid-run.
-const noHumanAsked = (payload) => observedPolicy(payload).mode === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
-
 function checkQuestion(payload, ledgerPath) {
   const { tool_input: toolInput } = payload;
   if (toolInput?.answers !== undefined) throw new Denied("AskUserQuestion cannot carry its own answers: only a human answers a question.");
@@ -532,13 +522,8 @@ function checkQuestion(payload, ledgerPath) {
   const asked = pendingQuestion(ledger);
   const questions = toolInput?.questions;
   const asksTheGate = asked !== null && Array.isArray(questions) && questions.some((question) => asksGate(asked, question));
-  if (!asksTheGate) {
-    // The main context's own question, with a run or unit open and nothing waiting on the human: under auto it goes to the
-    // unit's questions, not the human. A ledger that cannot be read keeps to its recovery route, so nothing is denied then.
-    const waiting = ledger === null ? existsSync(ledgerPath) : ledger.needsHuman !== null;
-    if (!waiting && !isSubagentCall(payload) && noHumanAsked(payload)) throw new Denied(SESSION_ASKS);
-    return;
-  }
+  // The session's own question is the one rule's (hooks/gate.mjs questionDenial, over auto-route.mjs workCanMove).
+  if (!asksTheGate) return;
   if (!isGateQuestionCall(asked, questions)) {
     throw new Denied(`The waiting gate takes one question, exactly as pb gate eval gave it, with nothing else in the call: ${JSON.stringify(asked)}`);
   }
@@ -588,6 +573,7 @@ const PLAIN_WORD = /^[A-Za-z0-9_][A-Za-z0-9_.\/:=@+,-]*$|^--?[A-Za-z0-9][A-Za-z0
 function isMainCommand({ tool_name: tool, tool_input: toolInput, ...payload }, verbs = MAIN_AUTO_VERBS, fromSubagent = false) {
   if (tool !== "Bash" || isSubagentCall(payload) !== fromSubagent || typeof toolInput?.command !== "string" || !toolInput.command.startsWith(PB_START)) return false;
   const rest = toolInput.command.slice(PB_START.length);
+  if (READ_ONLY_HUMAN.test(rest)) return !fromSubagent;
   if (QUOTED_QUESTION.test(rest)) return verbs.includes("question add");
   if (QUOTED_PROPOSAL.test(rest)) return verbs.includes("config propose");
   const words = rest.split(" ");
@@ -595,14 +581,19 @@ function isMainCommand({ tool_name: tool, tool_input: toolInput, ...payload }, v
   return words.every(plain) && (verbs.includes(matchVerb(words)) || isHelpLine(words));
 }
 
+// pb human config show only reads the pending config changes, so the main context runs it, in this exact form alone, to
+// show the human what they approve before they type a line.
+const READ_ONLY_HUMAN = /^human config show(?: \d+)?$/;
+const isReadOnlyHuman = (command) => command.startsWith(PB_START) && READ_ONLY_HUMAN.test(command.slice(PB_START.length));
+
 // A file form's path (shared-node/file-forms.mjs): a plain word that may start with a dot, as .pairingbuddy/run/input/ does.
 const PLAIN_PATH = String.raw`\.?[A-Za-z0-9_][A-Za-z0-9_.\/:=@+,-]*`;
 const FILE_PATH_WORD = new RegExp(`^${PLAIN_PATH}$`);
 const FILE_FLAGS = new Set(Object.values(FILE_FORMS).flatMap(Object.keys));
 
 // pb question add's doubt is free words, so it alone may end in one single-quoted argument with no quote inside, which the
-// shell takes literally: nothing in it runs. --same-as <n> or --new may come first, once pb named a likely repeat.
-const QUOTED_QUESTION = /^question add (?:--same-as \d+ |--new )?--text '[^'\n]+'$/;
+// shell takes literally: nothing in it runs. A --recommend with its own single-quoted words may come before the text.
+const QUOTED_QUESTION = /^question add (?:--recommend '[^'\n]+' )?--text '[^'\n]+'$/;
 
 // pb config propose's value and reason are free text too, a template's braces included: plain file and key words, then one
 // single-quoted value and one single-quoted reason, each with no quote inside, or either one's file form.
@@ -619,17 +610,12 @@ export function noRunAllowReason(payload) {
 
 // ---------- entry ----------
 
-const LEDGER_CHECKS = {
-  Workflow: checkWorkflow,
-  Agent: checkAgent,
-  Write: (context) => checkPlanChange(context, writtenPlan),
-  Edit: (context) => checkPlanChange(context, editedPlan),
-};
+const LEDGER_CHECKS = { Workflow: checkWorkflow, Agent: checkAgent };
 
 const NO_LEDGER_CHECKS = { Bash: checkBash, AskUserQuestion: checkQuestion };
 
-function checkLedgerRun(root, { payload, targets, canonicalPath }) {
-  const ledgerPath = join(root, ".pairingbuddy", "run", "task", "ledger.json");
+function checkLedgerRun(root, { payload }) {
+  const ledgerPath = ledgerPathOf(root);
   // Before the ledger: a unit run has none, and a ledger problem must not take these from the recovery route.
   if (Object.hasOwn(NO_LEDGER_CHECKS, payload.tool_name)) {
     NO_LEDGER_CHECKS[payload.tool_name](payload, ledgerPath, root);
@@ -643,14 +629,14 @@ function checkLedgerRun(root, { payload, targets, canonicalPath }) {
   const contract = loadStages(PLUGIN_ROOT);
   const graph = { ...graphFor(contract, ledger.taskType), gates: gatesFor(contract, ledger.taskType), root };
   if (Object.hasOwn(LEDGER_CHECKS, payload.tool_name)) {
-    LEDGER_CHECKS[payload.tool_name]({ root, ledgerPath, ledger, graph, payload, targets, canonicalPath });
+    LEDGER_CHECKS[payload.tool_name]({ root, ledgerPath, ledger, graph, payload });
   }
   // A Workflow records with its stage start, and any other workflow leaves the run untouched.
   if (payload.tool_name !== "Workflow") recordSession(ledgerPath, ledger, payload);
 }
 
 function checkRun(root, context) {
-  assertNotProtected(root, context.targets, context.canonicalPath);
+  assertNotProtected(root, context);
   assertReadConfined(root, context, context.canonicalPath);
   try {
     checkLedgerRun(root, context);
@@ -660,17 +646,29 @@ function checkRun(root, context) {
   }
 }
 
-// Returns the reason for an explicit allow, or null to add no decision. sessionRoot is the run the session's own
+// A stage start (or resume) that got this far passed every stage-order check. The stage reads its args from pb at its start
+// (stage-args.mjs, through the runner-return hook), so whatever the session relayed is never what it runs on. Under auto it
+// is allowed outright, so auto mode's classifier never denies the one step that moves the run, and never falls back to a
+// prompt nobody answers. In a session with a human the start's prompt is their consent to spend tokens on the stage, so pb
+// asks it and never answers it for them. Null for any other call.
+function stageStart(runRoots, payload) {
+  if (payload.tool_name !== "Workflow" || payload.agent_id !== undefined || calledStage(payload.tool_input ?? {}) === undefined) return null;
+  const root = runRoots.find((dir) => existsSync(ledgerPathOf(dir)));
+  if (root === undefined) return null;
+  return noHumanAnswers(payload) ? { decision: "allow", reason: STAGE_START_ALLOW_REASON } : { decision: "ask", reason: STAGE_START_ASK_REASON };
+}
+
+const ledgerPathOf = (root) => join(root, ".pairingbuddy", "run", "task", "ledger.json");
+
+// Returns the reason for an explicit allow, a stage start's { decision, reason }, or null to add no decision. sessionRoot is the run the session's own
 // position gave, cwd or pointer; a run reached only through a target path does not bind it.
 export function checkCall({ runRoots, sessionRoot, payload, targets, reads = [], canonicalPath }) {
   assertNoDrift(payload);
   if (sessionRoot !== null && payload.agent_id === undefined) bindSession(payload.session_id, sessionRoot);
   for (const root of runRoots) checkRun(root, { payload, targets, reads, canonicalPath });
   if (isRunnerCommand(payload)) return AUTO_ALLOW_REASON;
-  // Under auto, a stage start (or resume) that got this far passed every stage-order check: allowed outright, so auto mode's
-  // classifier never denies the one step that moves the run, and never falls back to a prompt nobody answers. In a session
-  // with a human the start's prompt is their consent to spend tokens on the stage, so pb never answers it for them.
-  if (payload.tool_name === "Workflow" && payload.agent_id === undefined && noHumanAnswers(payload) && calledStage(payload.tool_input ?? {}) !== undefined) return STAGE_START_ALLOW_REASON;
+  const start = stageStart(runRoots, payload);
+  if (start !== null) return start;
   if (isSubagentCommand(payload)) return SUBAGENT_AUTO_ALLOW_REASON;
   return isMainCommand(payload) ? MAIN_AUTO_ALLOW_REASON : null;
 }

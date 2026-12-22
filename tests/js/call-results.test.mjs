@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { appendCallResult, printedDoc, readCallResults, runnerReturn, splitCall, withoutCall } from "../../shared-node/call-results.mjs";
+import { appendCallResult, judgingCommands, printedDoc, readCallResults, runnerReturn, splitCall, withoutCall } from "../../shared-node/call-results.mjs";
 
 const KEY = "code-tdd.runner.t1.r1.a1";
 
@@ -107,4 +107,27 @@ test("a kept run leaves the call records behind", async () => {
   const kept = join(root, ".pairingbuddy", "reports", "runs", "run-1");
   assert.ok(existsSync(join(kept, "ledger.json")), "the run is kept");
   assert.equal(existsSync(join(kept, "results")), false, "its call records are not");
+});
+
+// The step that judges an agent's return runs as the agent returns it, in pb's hook, so no runner agent is spawned for it:
+// the commands are the ones the stage would hand a runner, read from the return's key alone.
+test("a build agent's return names the checkpoint that judges it", () => {
+  assert.deepEqual(judgingCommands("code-tdd.create-test-placeholders.-.r1.a1"), ["checkpoint --step placeholders --from code-tdd.create-test-placeholders.-.r1.a1"]);
+  assert.deepEqual(judgingCommands("code-tdd.implement-tests.t1.r2.a1"), ["checkpoint --step red --from code-tdd.implement-tests.t1.r2.a1"]);
+  assert.deepEqual(judgingCommands("code-tdd.implement-code.t1.r1.a3"), ["checkpoint --step green --from code-tdd.implement-code.t1.r1.a3"]);
+  assert.deepEqual(judgingCommands("code-tdd.implement-tests.-.r1.a1"), ["checkpoint --step mend --from code-tdd.implement-tests.-.r1.a1"]);
+  assert.deepEqual(judgingCommands("code-tdd.implement-code.-.r1.a1"), ["checkpoint --step mend --from code-tdd.implement-code.-.r1.a1"]);
+  assert.deepEqual(judgingCommands("code-tdd.refactor-code.t1.r1.a1"), ["checkpoint --step refactor --from code-tdd.refactor-code.t1.r1.a1"]);
+  assert.deepEqual(judgingCommands("code-refactor-apply.refactor-tests.s2.r1.a1"), ["checkpoint --step refactor-step --from code-refactor-apply.refactor-tests.s2.r1.a1"]);
+});
+
+test("a new feature's GREEN takes the cycle's snapshot in the same call, for its refactor", () => {
+  assert.deepEqual(judgingCommands("code-tdd.implement-code.t1.r1.a1", "new_feature"), ["checkpoint --step green --from code-tdd.implement-code.t1.r1.a1", "snapshot --cycle t1"]);
+  assert.deepEqual(judgingCommands("code-tdd.implement-tests.t1.r1.a1", "new_feature"), ["checkpoint --step red --from code-tdd.implement-tests.t1.r1.a1"]);
+});
+
+test("a return no checkpoint judges, or a key that is no key, names no command", () => {
+  for (const key of ["code-tdd.verify-test-coverage.-.r1.a1", "code-tdd.runner.t1.r1.a1", "code-safety-net.fix.g1.r2.a1", "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1", "not a key", undefined]) {
+    assert.deepEqual(judgingCommands(key), [], String(key));
+  }
 });

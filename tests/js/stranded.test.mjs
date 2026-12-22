@@ -44,7 +44,7 @@ test("stranded: the span is pb human adopt's own, so a plain adopt takes a stran
 test("stranded: the take-over line names the shim pb writes, and only when it is there", async () => {
   const { SHIM } = await import("../../shared-node/verbs.mjs");
 
-  assert.equal(TAKE_OVER_LINE, `type: !${SHIM} human adopt`);
+  assert.equal(TAKE_OVER_LINE, "type: /pb-questions adopt");
   assert.equal(withStranded(LEDGER, { self: "s-self", now: LATER, shim: true }).needsHuman.fix, TAKE_OVER_LINE);
   assert.equal(withStranded(LEDGER, { self: "s-self", now: LATER, shim: false }).needsHuman.fix, undefined);
 });

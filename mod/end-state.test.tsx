@@ -94,7 +94,7 @@ test('end-state-from-the-code-runs-end-through-the-publish', HEAVY, async ($, on
     'GOAL     Add order_total to cart.py.',
     'STATUS   ● working',
     'PR       —',
-    'BUILT    cart.py, tests/test_cart.py · 1 test passing',
+    'BUILT    cart.py, tests/test_cart.py',
   ])
   const review = signedOff.slice(signedOff.findIndex(line => line.startsWith('REVIEW')))
   expect(review.slice(0, 2), `the review is one summary line, then the titles: ${JSON.stringify(signedOff)}`).toEqual(['REVIEW   review: 1 issue, all left as is', '           left as is · Name says total, sums subtotals · cart.py:3'])
@@ -110,7 +110,7 @@ test('end-state-from-the-code-runs-end-through-the-publish', HEAVY, async ($, on
     'GOAL     Add order_total to cart.py.',
     'STATUS   ● working',
     'PR       drafted · feat: add order_total',
-    'BUILT    cart.py, tests/test_cart.py · 1 test passing',
+    'BUILT    cart.py, tests/test_cart.py',
   ])
 
   // pb publish opens the pull request and closes the unit: the ledger and unit.json go.
@@ -123,7 +123,7 @@ test('end-state-from-the-code-runs-end-through-the-publish', HEAVY, async ($, on
     'GOAL     Add order_total to cart.py.',
     'STATUS   ✓ DONE · goal met · PR #7 opened · ready for your next task',
     'PR       opened · #7 feat: add order_total',
-    'BUILT    cart.py, tests/test_cart.py · 1 test passing',
+    'BUILT    cart.py, tests/test_cart.py',
   ])
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const head = (await pane.findAll({ type: 'Text' })).find((node: any) => node.text === '✓ DONE')
@@ -218,7 +218,7 @@ test('between runs, a person-only task left in the unit is next, not the pull re
   serve(rig, { [UNIT]: planUnit, [PLAN]: planText(' ') })
   await rig.clock.advance(POLL_MS * 2)
 
-  expect(rowOf(await paneLines($), 'STATUS')).toBe('STATUS   ○ between runs · next: you do Task 2 and tick its box')
+  expect(rowOf(await paneLines($), 'STATUS')).toBe('STATUS   ○ between runs · next: you do Task 2, then /pb-questions done 2')
 })
 
 test('once every step is done, a person-only task left in the unit is next, not the pull request', HEAVY, async ($, on) => {
@@ -229,7 +229,7 @@ test('once every step is done, a person-only task left in the unit is next, not 
   await lensReturn($, 'corpus-misalignment', [])
   await rig.clock.advance(POLL_MS * 2)
 
-  expect(rowOf(await paneLines($), 'STATUS')).toBe('STATUS   ● working · next: you do Task 2 and tick its box')
+  expect(rowOf(await paneLines($), 'STATUS')).toBe('STATUS   ● working · next: you do Task 2, then /pb-questions done 2')
 })
 
 test('a plan the unit record names outside the repo is never read', HEAVY, async ($, on) => {

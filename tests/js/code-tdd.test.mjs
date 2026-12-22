@@ -250,8 +250,8 @@ test("code-tdd-a-runner-that-comes-back-with-nothing-is-run-again-and-the-agent-
 test("code-tdd-a-runner-lost-every-time-stops-within-its-bound", async () => {
   const { calls, result } = await runStage({ runner: ([command]) => (command.startsWith("checkpoint --step red") ? null : undefined) });
 
-  assert.equal(calls.filter(({ prompt }) => prompt.includes("checkpoint --step red")).length, 9, "the call and its eight reruns");
-  assert.equal(result.stopReason, "relay-unread", "pb's reply never came, so the stop says so");
+  assert.equal(calls.filter(({ prompt }) => prompt.includes("checkpoint --step red")).length, 4, "the call and its reruns until they stall");
+  assert.equal(result.stopReason, "step-failed", "pb's reply never came, so the stop says so");
 });
 
 // pb reads the return file, not the relay: an agent that came back with nothing may still have written it, and a try pb
@@ -337,8 +337,8 @@ test("code-tdd-a-relay-that-shows-pb-never-ran-runs-the-runner-again-not-the-age
   assert.equal(result.stopReason, null);
 });
 
-test("code-tdd-a-placeholders-refusal-for-an-existing-test-goes-to-a-new-placeholders-agent", async () => {
-  const refusal = "test test_zero_price_stays_zero is already in tests/test_a.py at the commit before the placeholders";
+test("code-tdd-a-placeholders-refusal-goes-to-a-new-placeholders-agent", async () => {
+  const refusal = "test test_zero_price_stays_zero says existing, but tests/test_a.py declared no test test_zero_price_stays_zero";
   let tries = 0;
   const { calls, result } = await runStage({
     runner: ([command]) => {
@@ -351,7 +351,7 @@ test("code-tdd-a-placeholders-refusal-for-an-existing-test-goes-to-a-new-placeho
   const [first, retry] = calls.filter(({ opts }) => opts.agentType === PLACEHOLDERS);
   assert.doesNotMatch(first.prompt, /previous_refusal/);
   assert.equal(pbKeyOf(retry), "code-tdd.create-test-placeholders.-.r2.a1");
-  assert.match(blockOf(retry.prompt, "previous_refusal"), /test_zero_price_stays_zero is already in tests\/test_a\.py/);
+  assert.match(blockOf(retry.prompt, "previous_refusal"), /test_zero_price_stays_zero says existing, but tests\/test_a\.py declared no test/);
   assert.equal(result.stopReason, null);
 });
 
@@ -364,13 +364,13 @@ test("code-tdd-refused-placeholders-retry-then-stop", async () => {
 });
 
 // pb never answering the state runs it again; an answer pb gave that the stage cannot use is not asked for again.
-for (const [name, output, runs] of [["never answered", "I ran it", 9], ["not ok", "{\"ok\":false}", 1], ["no list", "{\"ok\":true,\"scenarios\":\"x\"}", 1], ["no covered list", "{\"ok\":true,\"scenarios\":\"x\",\"red\":[],\"green\":[]}", 1]]) {
+for (const [name, output, runs] of [["never answered", "I ran it", 4], ["not ok", "{\"ok\":false}", 1], ["no list", "{\"ok\":true,\"scenarios\":\"x\"}", 1], ["no covered list", "{\"ok\":true,\"scenarios\":\"x\",\"red\":[],\"green\":[]}", 1]]) {
   test(`code-tdd-a-state-that-is-${name.replaceAll(" ", "-")}-stops-with-no-agent-spawned`, async () => {
     const { calls, result } = await runStage({ runner: ([command]) => (command === "tdd state" ? { cli_exit_code: 0, cli_output: output } : undefined) });
 
     assert.equal(calls.every(isRunner), true);
     assert.equal(calls.filter(({ prompt }) => prompt.includes("tdd state")).length, runs);
-    assert.equal(result.stopReason, "relay-unread");
+    assert.equal(result.stopReason, "step-failed");
   });
 }
 
@@ -489,25 +489,6 @@ test("code-tdd-a-re-run-skips-a-covered-test-entirely", async () => {
 
 // ---------- a stage's arguments ----------
 
-test("code-tdd-bare-invocation-returns-not-started-without-agent", async () => {
-  const { calls, result } = await runScript(STAGE, { agent: async () => { throw new Error("agent called"); } });
-
-  assert.deepEqual(result, { started: false });
-  assert.equal(calls.length, 0);
-});
-
-for (const [name, args, reason] of [
-  ["task", { attempt: 1, pluginRoot: PLUGIN_ROOT }, "args.task is required"],
-  ["pluginRoot", { attempt: 1, task: "t" }, "args.pluginRoot is required"],
-]) {
-  test(`code-tdd-missing-${name}-spawns-nothing`, async () => {
-    const { calls, result } = await runStage({}, args);
-
-    assert.deepEqual(result, { started: false, reason });
-    assert.equal(calls.length, 0);
-  });
-}
-
 test("code-tdd-a-restart-skips-every-test-the-human-cut-even-when-the-placeholders-keep-it", async () => {
   const { calls, result } = await runStage({ tests: [row("t1"), row("t2"), row("t3")], state: { red: ["t1"], green: ["t1"], cut: ["t2"] } }, { ...ARGS, attempt: 4 });
 
@@ -545,58 +526,6 @@ test("code-tdd sends the run back to the scenarios stage when pb says the scenar
   assert.deepEqual(stepsOf(calls), ["tdd state", "stage back"], "no placeholders agent is spawned");
   assert.equal(result.stopReason, null, "the stage spends no stop of its own");
   assert.equal(result.sentBack, problem);
-});
-
-test("code-tdd a GREEN that pb sends back to RED reruns RED with the evidence, then GREEN, and goes on", async () => {
-  let sendBacks = 1;
-  const { calls, result } = await runStage({
-    runner: ([command]) => {
-      if (!command.startsWith("checkpoint --step green") || sendBacks === 0) return undefined;
-      sendBacks -= 1;
-      return refused("send the test back to RED: test t1 fails the same way whatever the code does");
-    },
-  });
-
-  assert.deepEqual(stepsOf(calls).slice(3, 11), [
-    "implement-tests code-tdd.implement-tests.t1.r1.a1",
-    "checkpoint --step red --from code-tdd.implement-tests.t1.r1.a1",
-    "implement-code code-tdd.implement-code.t1.r1.a1",
-    "checkpoint --step green --from code-tdd.implement-code.t1.r1.a1",
-    "implement-tests code-tdd.implement-tests.t1.r2.a1",
-    "checkpoint --step red --from code-tdd.implement-tests.t1.r2.a1",
-    "implement-code code-tdd.implement-code.t1.r2.a1",
-    "checkpoint --step green --from code-tdd.implement-code.t1.r2.a1",
-  ]);
-  assert.match(blockOf(calls[7].prompt, "previous_refusal"), /fails the same way whatever the code does/);
-  assert.doesNotMatch(calls[9].prompt, /previous_refusal/, "the new GREEN starts fresh");
-  assert.equal(result.stopReason, null);
-});
-
-// The live stop on 2026-12-01: GREEN was blocked by its own test file, pb sent the test back, and the rewritten test
-// passed at RED, so pb kept it as covered. Its GREEN has nothing left to do, so the cycle ends there.
-test("code-tdd a test the send-back RED leaves covered runs no GREEN and the next test goes on", async () => {
-  const { calls, result } = await runStage({
-    tests: [row("t1"), row("t2")],
-    runner: ([command]) => {
-      if (command === "checkpoint --step green --from code-tdd.implement-code.t1.r1.a1") return refused("send the test back to RED: GREEN said each time what in the test blocks it");
-      if (command === "checkpoint --step red --from code-tdd.implement-tests.t1.r2.a1") return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, step: "red", committed: true, outcome: "covered" }) };
-      if (command.startsWith("checkpoint --step green --from code-tdd.implement-code.t1.")) return refused("test t1 is covered: it passed at RED after an earlier GREEN, so its GREEN is skipped");
-      return undefined;
-    },
-  });
-
-  assert.deepEqual(stepsOf(calls).slice(3, 11), [
-    "implement-tests code-tdd.implement-tests.t1.r1.a1",
-    "checkpoint --step red --from code-tdd.implement-tests.t1.r1.a1",
-    "implement-code code-tdd.implement-code.t1.r1.a1",
-    "checkpoint --step green --from code-tdd.implement-code.t1.r1.a1",
-    "implement-tests code-tdd.implement-tests.t1.r2.a1",
-    "checkpoint --step red --from code-tdd.implement-tests.t1.r2.a1",
-    "implement-tests code-tdd.implement-tests.t2.r1.a1",
-    "checkpoint --step red --from code-tdd.implement-tests.t2.r1.a1",
-  ]);
-  assert.equal(result.stopReason, null);
-  assert.deepEqual(result.covered, ["t1"]);
 });
 
 // pb's word that the test is already covered is the step done, not a failed try: whatever got the stage there, GREEN is
@@ -779,5 +708,97 @@ test("code-tdd-a-carry-pb-refuses-falls-back-to-the-placeholders-step", async ()
     "create-test-placeholders code-tdd.create-test-placeholders.-.r2.a2",
     "checkpoint --step placeholders --from code-tdd.create-test-placeholders.-.r2.a2",
   ]);
+  assert.equal(result.stopReason, null);
+});
+
+// ---------- a step pb ran as the agent returned ----------
+
+// pb's hook runs the checkpoint that judges a build agent's return as the agent returns it (hooks/runner-return.mjs) and
+// puts its record in the return as pb_call, so no runner agent is spawned per step: a runner took 16-28 s to wrap a pb
+// step of 1-5 s (live, 3.5-hour task, 180 runners of about 350 agents).
+const judged = (commands, docs = commands.map(() => ({ ok: true }))) => ({ commands, cli_exit_code: 0, cli_output: "", pb_ran: docs.length, pb_docs: docs });
+const STEP_OF = { [PLACEHOLDERS]: "placeholders", [TESTS]: "red", [CODE]: "green" };
+const judgedByHook = (agentType, pb_key) => {
+  if (STEP_OF[agentType] === undefined) return undefined;
+  return { pb_key, ambiguity: "", commit_subject: "x", files_changed: [], ...(agentType === PLACEHOLDERS ? { tests: [row("t1"), row("t2"), row("t3")] } : {}), pb_call: judged([`checkpoint --step ${STEP_OF[agentType]} --from ${pb_key}`]) };
+};
+const runnerWords = (calls) => calls.filter(isRunner).map((call) => commandsOf(call).join(" && "));
+
+test("code-tdd-a-run-whose-steps-pb-ran-as-each-agent-returned-spawns-no-runner-per-step", async () => {
+  const { calls, result } = await runStage({ worker: judgedByHook });
+
+  assert.deepEqual(runnerWords(calls), ["tdd state", "stage finish"], "the stage's own read and its finish, and no runner per test");
+  assert.deepEqual(result.tests, ["t1", "t2", "t3"]);
+  assert.equal(result.spawned, 10);
+  assert.equal(result.stopReason, null);
+});
+
+test("code-tdd-a-refusal-pb-ran-as-the-agent-returned-goes-back-to-a-new-agent", async () => {
+  let refusals = 1;
+  const { calls, result } = await runStage({
+    worker: (agentType, pb_key) => {
+      const relay = judgedByHook(agentType, pb_key);
+      if (agentType !== TESTS || refusals === 0) return relay;
+      refusals -= 1;
+      return { ...relay, pb_call: { ...relay.pb_call, cli_exit_code: 1, cli_output: "pb: t1 is not RED: exit 0", pb_docs: [null] } };
+    },
+  });
+
+  const reds = calls.filter(({ opts, prompt }) => opts.agentType === TESTS && blockOf(prompt, "test_id") === "t1");
+  assert.equal(reds.length, 2);
+  assert.match(blockOf(reds[1].prompt, "previous_refusal"), /t1 is not RED/);
+  assert.deepEqual(runnerWords(calls), ["tdd state", "stage finish"], "no runner for the refused try either");
+  assert.equal(result.stopReason, null);
+});
+
+// A record of other commands than the step's (a hook of an older pb, say) is no answer to the step: a runner runs it.
+test("code-tdd-a-hook-record-of-another-command-is-not-read-as-the-step", async () => {
+  const { calls } = await runStage({ worker: (agentType, pb_key) => ({ ...judgedByHook(agentType, pb_key), ...(agentType === TESTS ? { pb_call: judged(["tdd state"]) } : {}) }) });
+
+  assert.deepEqual(runnerWords(calls).map((words) => words.split(" --from")[0]), ["tdd state", "checkpoint --step red", "checkpoint --step red", "checkpoint --step red", "stage finish"]);
+});
+
+// A refactoring cycle's GREEN wants its snapshot too, which pb's hook takes in the same call for a new feature. A record
+// that holds only the checkpoint has the snapshot run by a runner, from where pb stopped, and the checkpoint not again.
+test("code-tdd-a-snapshot-the-hook-did-not-take-is-run-from-where-pb-stopped", async () => {
+  const { calls } = await runStage({ state: { taskType: "new_feature" }, worker: judgedByHook });
+
+  const runners = runnerWords(calls);
+  assert.ok(runners.includes("snapshot --cycle t1"), runners.join("\n"));
+  assert.ok(!runners.some((words) => words.startsWith("checkpoint --step green")), runners.join("\n"));
+});
+
+// ---------- a restart on the same branch ----------
+
+// A build restarted with tests already built (pb tdd state carries its earlier list, built tests and all, and asks for
+// the recheck) proves them in one batched run and builds only the rest: no placeholders again, and no second coverage
+// check when pb carries the earlier one, which found no gap.
+test("code-tdd-a-restart-with-three-built-tests-carries-them-with-one-batched-proof-and-no-placeholders", async () => {
+  let states = 0;
+  const built = ["t1", "t2", "t3"];
+  const { calls, result } = await runStage({
+    runner: (commands) => {
+      if (commands[0] === "tdd state") {
+        states += 1;
+        return { cli_exit_code: 0, cli_output: stateOutput({ carry: [...built, "t4"], red: built, green: built, ...(states === 1 ? { recheckFirst: true } : {}) }) };
+      }
+      if (commands[0] === "tdd recheck") return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, reopened: [] }) };
+      if (commands[0].startsWith("tdd carry")) return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, carried: [...built, "t4"], coverageCarried: true }) };
+      return undefined;
+    },
+  }, { ...ARGS, attempt: 2 });
+
+  assert.deepEqual(stepsOf(calls), [
+    "tdd state",
+    "tdd recheck",
+    "tdd state",
+    `tdd carry ${CARRIED}`,
+    "implement-tests code-tdd.implement-tests.t4.r1.a2",
+    "checkpoint --step red --from code-tdd.implement-tests.t4.r1.a2",
+    "implement-code code-tdd.implement-code.t4.r1.a2",
+    "checkpoint --step green --from code-tdd.implement-code.t4.r1.a2",
+    "stage finish",
+  ]);
+  assert.deepEqual(result.tests, ["t1", "t2", "t3", "t4"]);
   assert.equal(result.stopReason, null);
 });

@@ -23,8 +23,10 @@ test('a session moved into a worktree with no run of its own sees nothing of the
 
   const answers = await Promise.all(['pb-plan', 'pb-task', 'pb-report', 'pb-questions'].map(command => $.command.run({ command, args: '' }) as Promise<any>))
 
-  const mainReads = [...rig.reads.keys()].filter(path => !path.startsWith(`${WORKTREE}/`))
-  expect(mainReads, 'nothing outside the worktree is read').toEqual([])
+  // Only the way to the main checkout and the config files a worktree with none of its own shares with it (configFileOf).
+  const shared = (path: string) => path.startsWith(`${ROOT}/.git/`) || (path.startsWith(`${ROOT}/.pairingbuddy/`) && path.endsWith('-config.json'))
+  const mainReads = [...rig.reads.keys()].filter(path => !path.startsWith(`${WORKTREE}/`) && !shared(path))
+  expect(mainReads, 'nothing else outside the worktree is read').toEqual([])
   expect(writes.filter(write => !write.path.startsWith(`${WORKTREE}/`)), 'nothing outside the worktree is written').toEqual([])
   expect(answers.map(answer => String(answer?.text ?? '')).some(text => text.includes('.html')), 'no page of the main checkout\'s run').toBe(false)
 })

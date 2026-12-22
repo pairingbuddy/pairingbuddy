@@ -28,7 +28,7 @@ const RUNNER_VERBS = ["test", "checkpoint", "stage finish", "stage stop", "stage
 const MAIN_VERBS = ["unit open", "unit fix", "unit status", "unit rebase", "unit park", "unit switch", "run open", "run retask", "run end", "stage report", "stage fail", "stage release", "gate eval", "task end", "spike setup", "plan next", "plan new", "plan list", "plan slices", "question settle", "question add", "config propose", "checks", "final-check", "guidance record", "publish", "pr refresh", "status", "git doctor"];
 // A planning agent asks the human itself, so it refreshes the draft page before it asks.
 const SUBAGENT_VERBS = ["plan draft"];
-const HUMAN_VERBS = ["human approve", "human watch", "human pause", "human resume", "human parked", "human abandon", "human approve-config", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human task", "human allow-folder", "human take-base"];
+const HUMAN_VERBS = ["human approve", "human watch", "human pause", "human resume", "human parked", "human abandon", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human task", "human allow-folder", "human take-base", "human base"];
 
 // Rows of the class matrix. A human row carries an argument because the real calls have one, and so does each runner verb
 // a stage never runs bare: the gate allows it only in the form a stage emits (runner-command-forms.test.mjs).
@@ -295,6 +295,21 @@ describe("pb human in any shape, during a run", IN_PARALLEL, () => {
         assertHumanDenied(result);
       });
     }
+  }
+});
+
+// pb human config show only reads the pending config changes, so the session runs it to show the human what they approve.
+describe("pb human config show is the session's too", IN_PARALLEL, () => {
+  for (const args of ["human config show", "human config show 2"]) {
+    test(`the main context's pb ${args} is auto-allowed`, async () => {
+      assertMainAutoAllowed(await runGate(bashCall(`${PB} ${args}`)));
+    });
+  }
+
+  for (const command of [`${PB} human config show; ${PB} human config apply 1`, `${PB} human config show && ${PB} human config apply 1`, `${PB} human config apply 1`]) {
+    test(`${command} is still the human's`, async () => {
+      assertHumanDenied(await runGate(bashCall(command)));
+    });
   }
 });
 
@@ -929,7 +944,7 @@ describe("what counts as a run", IN_PARALLEL, () => {
   test("during a run the main context's pb question add with its single-quoted text is auto-allowed", async () => {
     assertMainAutoAllowed(await runGate(bashCall(QUESTION_ADD)));
   });
-  for (const flag of ["--same-as 3", "--new"]) {
+  for (const flag of ["--recommend 'Keep widgets beside orders_v2'"]) {
     test(`during a run pb question add ${flag} with its single-quoted text is auto-allowed`, async () => {
       assertMainAutoAllowed(await runGate(bashCall(`${PB} question add ${flag} --text 'Should the report count re-runs?'`)));
     });
@@ -938,7 +953,7 @@ describe("what counts as a run", IN_PARALLEL, () => {
     ["a quote ending the text early", `${PB} question add --text 'a' && rm -rf src '`],
     ["a quoted argument on another verb", `${PB} plan next 'docs/my plan.md'`],
     ["text that is not quoted", `${PB} question add --text Should it? $(rm -rf src)`],
-    ["a --same-as that is not a number", `${PB} question add --same-as $(rm) --text 'a'`],
+    ["a --recommend that is not quoted", `${PB} question add --recommend $(rm) --text 'a'`],
   ]) {
     test(`pb question add's quoted text is allowed only whole and only for that verb: ${what} gets no decision`, async () => {
       assertSilent(await runGate(bashCall(command, { cwd: makeRepo(), session: NEVER_IN_A_RUN })));

@@ -11,10 +11,14 @@ export function scenarioCaseCount(scenarios) {
 
 // Why the tests stage cannot write tests from this scenarios return, in plain words, or null when it can. A bug fix is
 // fixed twice: for the reported case and for its family, so its return must also name the family (familyProblem).
-// failing: the ids of the failing tests a send-back handed the task (failingIdsInTask), each of which a case must name.
-export function scenariosProblem(result, taskType, failing = []) {
+// Which older or handed failing tests the cases name, and a final check listed as a case, are pb's bookkeeping, never a
+// refusal: pb cuts final checks itself (cutFinalCheckTests), and the full suite judges the rest.
+// pb runs every final check that needs no person itself, so each such check gives the command pb runs.
+export function scenariosProblem(result, taskType) {
   if (scenarioCaseCount(result?.scenarios) === 0) return 'the scenarios step returned no test cases, so the tests step would have nothing to write tests from';
-  return finalCheckCasesProblem(result) ?? failingCoverageProblem(result, failing) ?? (taskType === 'bug_fix' ? familyProblem(result) : null);
+  const bare = (Array.isArray(result?.final_checks) ? result.final_checks : []).filter((check) => check?.needs_person !== true && !(typeof check?.command === 'string' && check.command.trim() !== ''));
+  if (bare.length > 0) return `final check ${bare.map((check) => check?.check_id).join(', ')} gives no command: pb runs every final check that needs no person itself, so write its command from its description, or set needs_person when it needs a person, a paid service or an external account`;
+  return taskType === 'bug_fix' ? familyProblem(result) : null;
 }
 
 // ---------- the failing tests a send-back hands on ----------
@@ -106,16 +110,9 @@ export function namesHanded(id, test) {
   return typeof test?.test_function === 'string' && (at === -1 ? id === test.test_function : id.slice(0, at) === test.test_file && id.slice(at + 2) === test.test_function);
 }
 
-// Why the scenarios leave a handed failing test uncovered, or null: each must be a test case's existing_test, so its RED is
-// that test failing and its GREEN makes it pass. A new test, or a case that only names it in words, may already pass at
-// RED and proves nothing about the failure.
-export function failingCoverageProblem(result, failing) {
-  if (!Array.isArray(failing) || failing.length === 0) return null;
-  const named = (Array.isArray(result?.scenarios) ? result.scenarios : []).flatMap((scenario) => (Array.isArray(scenario?.test_cases) ? scenario.test_cases.map((testCase) => testCase?.existing_test) : []));
-  const missing = failing.filter((id) => !named.some((test) => namesHanded(id, test)));
-  if (missing.length === 0) return null;
-  return `the full suite fails on tests the scenarios do not cover: ${missing.join('; ')}. Give each a test case whose existing_test names it (test_file is the part before the first ::, test_function the rest; a bare name is the test_function, in the file that declares it), so its RED is that test failing and its GREEN makes it pass. A new test, or a case that already passes at RED, is no cover for a failing test`;
-}
+// The failing test ids that are none of the task's own tests (rows: the build's test list, a row's whole file too): a
+// break the task made outside itself, which the full suite after its first GREEN hands to the next GREEN.
+export const outsideFailures = (ids, rows) => ids.filter((id) => !rows.some((row) => id === row.test_file || namesHanded(id, row)));
 
 // Whether a build row is a handed failing test: an older test (existing) the task did not write, named by its id (namesHanded).
 export const isHandedRow = (row, failing) => row?.existing === true && Array.isArray(failing) && failing.some((id) => namesHanded(id, row));
@@ -124,16 +121,6 @@ export const isHandedRow = (row, failing) => row?.existing === true && Array.isA
 export function handedFirst(rows, failing) {
   const list = Array.isArray(rows) ? rows : [];
   return [...list.filter((row) => isHandedRow(row, failing)), ...list.filter((row) => !isHandedRow(row, failing))].map((row) => row.test_id);
-}
-
-// Why the build must not write tests from the scenarios that stand now, or null: the scenarios stage recorded at its finish
-// which return it handed on and that return's hash, and G:scenarios passed on that. Another return standing now, or the
-// same one changed, is not what the gate passed. A ledger from before the record (record undefined) says nothing.
-export function handedOnProblem(record, key, sha256) {
-  if (record === null || record === undefined) return null;
-  if (record.key !== key) return `the scenarios the build would write tests from (${key}) are not the ones G:scenarios passed (${record.key}), so pb writes no test from them`;
-  if (record.sha256 !== sha256) return `the scenarios at ${key} changed after G:scenarios passed them, so pb writes no test from them`;
-  return null;
 }
 
 // ---------- final checks are pb's, never test cases ----------
@@ -158,20 +145,6 @@ export function finalCheckKind(testCase) {
   const texts = [testCase?.test_case_id, testCase?.description, testCase?.test_case_description, testCase?.test_id].map(finalCheckText).filter((text) => text !== '');
   for (const [kind, pattern] of FINAL_CHECK_PATTERNS) if (texts.some((text) => pattern.test(text))) return kind;
   return null;
-}
-
-// Why a scenarios return lists a final check as a test case, as feedback for the next try, or null when it lists none.
-export function finalCheckCasesProblem(result) {
-  const cases = (Array.isArray(result?.scenarios) ? result.scenarios : []).flatMap((scenario) => (Array.isArray(scenario?.test_cases) ? scenario.test_cases : []));
-  const named = (kinds) => cases.filter((testCase) => kinds.includes(finalCheckKind(testCase))).map((testCase) => String(testCase?.test_case_id ?? testCase?.description));
-  const ours = named(['suite', 'lint']);
-  const smoke = named(['smoke']);
-  if (ours.length === 0 && smoke.length === 0) return null;
-  const parts = [
-    ...(ours.length === 0 ? [] : [`${ours.join(', ')} ${ours.length === 1 ? 'is a final check' : 'are final checks'} pb runs itself: the full suite and the lint and format checks run at every task's end, so drop ${ours.length === 1 ? 'it' : 'them'} from the scenarios and from final_checks`]),
-    ...(smoke.length === 0 ? [] : [`${smoke.join(', ')} ${smoke.length === 1 ? 'is a live run' : 'are live runs'}, which no test can pass: move ${smoke.length === 1 ? 'it' : 'them'} to final_checks`]),
-  ];
-  return `the scenarios list final checks as test cases. ${parts.join('; ')}. A test of the code those runs use is still a test case`;
 }
 
 const isBlank = (value) => typeof value !== 'string' || value.trim() === '';
@@ -208,16 +181,15 @@ export function spikeDocumentProblem(result) {
 
 export const FIX_KEEP_CHECKS = {
   intake: (result) => missingTextProblem(result, 'task_type', 'the run is typed from it'),
-  'code-scenarios': (result, taskType, failing) => scenariosProblem(result, taskType, failing),
+  'code-scenarios': (result, taskType) => scenariosProblem(result, taskType),
   'code-spike-document': (result) => spikeDocumentProblem(result),
   'pr-draft': (result) => missingTextProblem(result, 'title', 'the pull request is opened with it') ?? missingTextProblem(result, 'body', 'the pull request\'s description is its body'),
 };
 
 // Why the stage could not finish with this fix's return standing, as feedback for the next try, or null when it could (or
-// the stage has no keep check). taskType is the run's: only a bug fix must name its family. failing: the failing test ids
-// the task was handed, which the scenarios must still cover.
-export function fixKeepProblem(stage, result, taskType, failing = []) {
+// the stage has no keep check). taskType is the run's: only a bug fix must name its family.
+export function fixKeepProblem(stage, result, taskType) {
   if (!Object.hasOwn(FIX_KEEP_CHECKS, stage)) return null;
   if (result === null || typeof result !== 'object') return 'the fix returned nothing pb can read';
-  return FIX_KEEP_CHECKS[stage](result, taskType, failing);
+  return FIX_KEEP_CHECKS[stage](result, taskType);
 }

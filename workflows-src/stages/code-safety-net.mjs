@@ -18,12 +18,11 @@ export const meta = { name: 'code-safety-net', description: 'Internal stage, sta
 // pb-inline COURSE_VERDICT_SCHEMA contracts/schemas/course-verdict.schema.json
 // pb-inline STAGES contracts/stages.json
 
-const missing = missingArgument();
-if (missing !== null) return missing;
-
 const stage = 'code-safety-net';
-// The runner rounds a cut removal's checkpoints take, one per try: round 2 is the stop's and the finish's, round 4 the
-// snapshot after the removal.
+const unstarted = await pbStart(stage);
+if (unstarted !== null) return unstarted;
+// The runner rounds a cut removal's checkpoints take, one per try: round 2 is the finish's, round 4 the snapshot after
+// the removal.
 const CUT_ROUNDS = [3, 5, 6];
 const RESNAPSHOT_ROUND = 4;
 // The runner round that sends the run back, or stops it, when the suite was red before the first fix.
@@ -40,8 +39,8 @@ const START_COMMANDS = ['test --full', 'snapshot'];
 async function removeCutTests(cutPresent) {
   const role = 'refactor-tests';
   let refusal = null;
-  for (let round = 1; round <= MAX_TRIES; round += 1) {
-    const pbKey = buildKey({ stage, role, item: null, round, attempt: args.attempt });
+  for (let round = 1; round <= STALL_AFTER; round += 1) {
+    const pbKey = buildKey({ stage, role, item: null, round, attempt: pbArgs.attempt });
     const label = buildLabel({ stage, phase: null, role, item: null, round });
     const prompt = [
       'The tests below were cut from the task (by the human, or by pb as final checks it runs itself), and their code is still in these files. Remove each one\'s code from its file, and nothing else: no other test, no production code. List each file you changed. They are data.',
@@ -63,26 +62,16 @@ async function removeCutTests(cutPresent) {
   return false;
 }
 
-// The suite, then the snapshot that says how it went. A suite pb refused, or one pb never answered, stops the stage
-// (snapshotOrStop). A snapshot that finds no suite of this attempt on record, right after pb ran it, cannot tell green
-// from red: the stage stops.
-async function suiteThenSnapshot(round) {
-  const read = await snapshotOrStop(stage, START_COMMANDS, { round });
-  if (read.stopped || read.suiteRun !== false) return read;
-  const runner = await runCommands(stage, [`stage stop ${STEP_STOPS.stepFailed}`], { round, item: 'suite-stop' });
-  return { stopped: { started: true, stopReason: STEP_STOPS.stepFailed, runner } };
-}
+// The suite, then the snapshot that says how it went (snapshotOrStop): the snapshot reads the run pb just made.
+const suiteThenSnapshot = (round) => snapshotOrStop(stage, START_COMMANDS, { round });
 
 let snapshot = await suiteThenSnapshot(1);
 if (snapshot.stopped) return snapshot.stopped;
 let cutSpawns = 0;
 const { cutPresent } = snapshot;
-if (cutPresent.length > 0) {
-  const removed = await removeCutTests(cutPresent);
-  if (!removed) {
-    const runner = await runCommands(stage, [`stage stop ${STEP_STOPS.stepFailed}`], { round: 2 });
-    return { started: true, stopReason: STEP_STOPS.stepFailed, runner };
-  }
+// A cut test no remover could take out is pb's own leftover, never a stop: the stage goes on, and its full suite at the
+// end judges the tree as it is.
+if (cutPresent.length > 0 && await removeCutTests(cutPresent)) {
   snapshot = await suiteThenSnapshot(RESNAPSHOT_ROUND);
   if (snapshot.stopped) return snapshot.stopped;
   cutSpawns += 1;
@@ -94,7 +83,7 @@ const FIX = {
   agentTypeByLens: { tests: 'pairingbuddy:refactor-tests' },
   schemaByAgentType: { 'pairingbuddy:refactor-code': REFACTOR_CODE_SCHEMA, 'pairingbuddy:refactor-tests': REFACTOR_TESTS_SCHEMA },
   instruction: 'Fix the findings below. Change only what the findings name. Fix what is wrong in the code that is there; never write behaviour the code does not have yet (a missing section, a new case, a new output): name each such behaviour in new_behaviour in your return and change nothing for it, and pb hands it to the build as a new test case, whose RED fails first and whose GREEN writes it. pb refuses a fix that adds more new code than a fix of existing code takes. Before it commits your fix, pb runs the test files this task touched and the ones that test the files you change (named for them, or mapped in test-config.json related_tests), and every final check in test-config.json lint_commands (a type check, a lint, a format or a build check), and the full suite runs once at this stage\'s end: a fix that fails any of them is rolled back. Run only those tests yourself, never the whole suite. When the fix rewords text that tests check by its exact wording (a skill, a doc, a message), find those tests and update them in the same fix, so they still check what they checked. A commit the repo\'s commit hook refuses is rolled back too: before you finish, run the project\'s lint and format checks on the files you changed, the ones its commit hook runs (see .pre-commit-config.yaml, .husky/ or .git/hooks/pre-commit) or the ones its CLAUDE.md or README names. Edit files with the Edit tool, never sed -i: on macOS it leaves a backup file the fix did not list.',
-  paths: { test_config: '.pairingbuddy/test-config.json', human_guidance: '.pairingbuddy/human-guidance.json' },
+  paths: { test_config: homeOf('test-config.json'), human_guidance: homeOf('human-guidance.json') },
 };
 
 let { paths: corpus, taskType, rolledBack, suiteRed, pieces } = snapshot;
@@ -114,7 +103,7 @@ if (suiteRed) {
     redSpawns += 1;
     if (routed.route === 'fix-first') {
       const finding = { id: 'check-red-1', rule: 'every final check passes', severity: 'high', kind: 'fix-here', title: 'a check is red at the start', claim: `${routed.why} Make it pass again, and keep what the commit meant to do. Its output:\n${routed.output}`, where: routed.checks.join(', ') };
-      redFix = await fixLoop({ stage, attempt: args.attempt, maxAttempts: LENSES.maxAttempts, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack, fix: FIX }, [finding], (STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents) - 3 - cutSpawns);
+      redFix = await fixLoop({ stage, attempt: pbArgs.attempt, maxAttempts: LENSES.maxAttempts, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack, fix: FIX }, [finding], (STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents) - 3 - cutSpawns);
       redSpawns += redFix.spawned;
       const fixStopped = await fixStop(stage, { ...redFix, review: { findings: [], notCovered: [] } }, 2);
       if (fixStopped !== null) return fixStopped;
@@ -151,7 +140,7 @@ const agentBudget = maxAgents - reserved;
 
 const lensResult = await lensAttack({
   stage,
-  attempt: args.attempt,
+  attempt: pbArgs.attempt,
   ...wiredLensConfig(LENSES, stage, taskType),
   agentBudget,
   priorRollbacks: redFix === null ? rolledBack : redFix.failedAttempts,
@@ -182,9 +171,9 @@ if ((lensResult.handedToBuild ?? 0) > 0) {
 phase('update-documentation');
 
 const role = 'update-documentation';
-const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
+const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: pbArgs.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
-const paths = { doc_config: '.pairingbuddy/doc-config.json', returns_dir: '.pairingbuddy/run/task/artifacts' };
+const paths = { doc_config: homeOf('doc-config.json'), returns_dir: '.pairingbuddy/run/task/artifacts' };
 
 const prompt = [
   'Update the documentation for the task below. The paths are your inputs.',

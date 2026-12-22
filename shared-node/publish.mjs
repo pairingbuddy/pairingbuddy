@@ -1,11 +1,10 @@
 // Pure planning for pb publish: which evidence refuses, which steps run in which order, and the argv of the commands.
 // No I/O here; the CLI gathers the facts and executes what this plans.
-import { suiteGreen } from "./baseline.mjs";
+import { fullRunStanding, suiteAtHead, unitSuites } from "./full-suite.mjs";
 import { postableComment } from "./pr-comment.mjs";
 import { isHumanTitle } from "./plan.mjs";
 import { answeredQuestions } from "./questions.mjs";
 
-const GATE_SOURCES = ["auto", "human", "human-cli"];
 const short = (sha) => String(sha).slice(0, 7);
 const list = (items) => items.join(", ");
 
@@ -53,7 +52,7 @@ const autoWithoutLensRecord = ({ unit, approval }) => {
 // pb never reviewed a task the human recorded with pb human task done, so the auto policy cannot publish it.
 const autoWithHandDone = ({ approval, planHandDone }) => {
   if (approval !== "auto" || !planHandDone || planHandDone.length === 0) return null;
-  return `G:publish was passed by the auto policy, but these tasks were done by hand and pb never reviewed them: ${list(planHandDone)}. The human approves with pb human approve G:publish`;
+  return `G:publish was passed by the auto policy, but these tasks were done by hand and pb never reviewed them: ${list(planHandDone)}. The human approves it in /pb-questions`;
 };
 
 const LISTED_FILES = 8;
@@ -77,70 +76,33 @@ export function rewrittenBranch(unit) {
 
 const autoWithHandResolved = ({ unit, approval }) => {
   const reason = approval === "auto" ? handResolved(unit) : null;
-  return reason === null ? null : `G:publish was passed by the auto policy, but there are ${reason}. The human approves with pb human approve G:publish`;
+  return reason === null ? null : `G:publish was passed by the auto policy, but there are ${reason}. The human approves it in /pb-questions`;
 };
 
-// Defence in depth: an auto approval stands only if the PR lint passes at the body as it is now.
-const autoWithFailingLint = ({ approval, lint }) => {
-  if (approval !== "auto" || lint?.ok === true) return null;
-  const detail = lint?.status === "failed" && lint.failures.length > 0 ? lint.failures.map(({ rule }) => rule).join(", ") : (lint?.status ?? "missing");
-  return `G:publish was passed by the auto policy, but the PR lint does not pass at the current body: ${detail}`;
-};
-
-const invalidGateSources = ({ unit }) => {
-  const bad = unit.tasks.flatMap((task) => Object.entries(task.gateSources).filter(([, source]) => !GATE_SOURCES.includes(source)).map(([gate, source]) => `${gate} from ${task.title} has source ${JSON.stringify(source)}`));
-  return bad.length === 0 ? null : `invalid gate sources: ${list(bad)}`;
-};
-
-const RUN_FULL = "the human runs pb test --full in this publish run, then pb publish again";
-// The stage the publish run sends back to when no suite ran on HEAD: it runs the full suite itself (pr-draft).
+// The stage the publish run sends back to when no suite ran on HEAD: it runs the full suite itself (pr-draft). pb runs its
+// own suite: the human never types it.
 export const SUITE_STAGE = "pr-draft";
 const SENT_BACK_FOR_SUITE = `the run was sent back to the "write the pull request" step, which runs the full suite on HEAD: run pb status --action and start the stage it names, then pb publish again`;
 
-// The full-suite results pb recorded for the unit, oldest first: each task's at its end, the suite after a rebase, then
-// one run in the publish run itself (a human's pb test --full included).
-export const recordedSuites = ({ unit, runSuite }) => [
-  ...unit.tasks.map((task) => task.fullSuite), unit.rebaseSuite && { ...unit.rebaseSuite, after: " after the rebase" }, runSuite,
-].filter((suite) => suite?.head);
-
-// A suite ran on HEAD's content when it ran at HEAD, or at a commit with HEAD's tree: a rewrite of the unit's commit
-// messages moves HEAD and changes no file. suiteTrees maps a recorded head to its tree, null when git no longer has it.
-const ranOnHead = ({ head, headTree, suiteTrees }) => (suite) => suite.head === head || (headTree != null && suiteTrees?.[suite.head] === headTree);
+// The newest full suite the unit or this run recorded on HEAD's content (shared-node/full-suite.mjs), or null. A rewrite of
+// the unit's commit messages moves HEAD and changes no file, so a suite on the same tree still counts.
+const suiteOnHead = ({ unit, runSuite, head, headTree }) => suiteAtHead(unitSuites(unit, runSuite), head, headTree);
 
 // True when the unit has tasks and no full suite ran on HEAD's content: a run of the suite, not a code change, is what
 // is missing, so the draft stage can run it (facts.suiteSendBack says pb sent the run back for that).
-export const suiteMissingOnHead = (facts) => facts.unit.tasks.length > 0 && !recordedSuites(facts).some(ranOnHead(facts));
+export const suiteMissingOnHead = (facts) => facts.unit.tasks.length > 0 && suiteOnHead(facts) === null;
 
 // The newest result recorded on HEAD's content decides; with none there, the newest result says which head it was at.
 const staleFullSuite = (facts) => {
-  const { unit, head } = facts;
+  const { unit, head, headTree } = facts;
   if (unit.tasks.length === 0) return null;
-  const suites = recordedSuites(facts);
-  const atHead = suites.filter(ranOnHead(facts)).at(-1);
-  if (atHead) return atHead.passed === true ? null : `the full suite failed at HEAD ${short(head)}${atHead.after ?? ""}; a new task of the unit fixes the code, or for a failure that was not the code, ${RUN_FULL}`;
-  const remedy = facts.suiteSendBack === true ? SENT_BACK_FOR_SUITE : RUN_FULL;
-  const newest = suites.at(-1);
-  if (!newest) return `no full-suite result at HEAD is recorded for the unit; ${remedy}`;
-  return `the full suite ${newest.passed === true ? "passed" : "failed"} at ${short(newest.head)} but HEAD is ${short(head)}; ${remedy}`;
+  const atHead = suiteOnHead(facts);
+  if (atHead) return fullRunStanding(atHead, head, headTree) === "green" ? null : `the full suite failed at HEAD ${short(head)}${atHead === unit.rebaseSuite ? " after the rebase" : ""}; a new task of the unit fixes it: run pb status --action, which names it`;
+  const newest = unitSuites(unit, facts.runSuite).filter((suite) => typeof suite.head === "string").at(-1);
+  if (!newest) return `no full-suite result at HEAD is recorded for the unit; ${SENT_BACK_FOR_SUITE}`;
+  return `the full suite ${fullRunStanding(newest, newest.head, null) === "green" ? "passed" : "failed"} at ${short(newest.head)} but HEAD is ${short(head)}; ${SENT_BACK_FOR_SUITE}`;
 };
 
-const dirtyTree = ({ dirty }) => (dirty.length === 0 ? null : `the tree has uncommitted files: ${list(dirty)}. Commit them in a task, or remove them, then run pb publish again`);
-
-const openBlocking = ({ unit }) => {
-  const open = unit.tasks.flatMap((task) => task.blocking);
-  return open.length === 0 ? null : `blocking findings are open: ${list(open)}`;
-};
-
-// Behaviour a task's end found still unbuilt (shared-node/edge-behaviour.mjs): pb handed it back to the build and no test
-// written for it was finished (edgeGapStates, the rule pb status shows). pb task end refuses such a task, so a record holding one is a task ended past that
-// check; it never goes out. A task recorded before pb kept its gaps holds none. A gap left to the human (doubt) is asked
-// at G:publish instead.
-const unbuiltEdgeGaps = ({ unit }) => {
-  const open = unit.tasks.flatMap((task) => (Array.isArray(task.edgeGaps) ? task.edgeGaps : []).filter(({ built, doubt }) => built !== true && doubt === undefined));
-  return open.length === 0 ? null : `behaviour the task needs has no test written for it (handed back to the build, never RED then GREEN): ${list(open.map(({ id, text }) => `${id} ${text}`))}. A new task of the unit writes a failing test for each first`;
-};
-
-const changedConfig = ({ changedConfigs }) => (changedConfigs.length === 0 ? null : `these files changed since the unit opened: ${list(changedConfigs)}. A wanted change is recorded by pb config propose <file> <key> '<value>', then the human's pb human config apply <n> (a pending proposal only needs the apply); an unwanted one is put back`);
 
 // An answer the human gave that the session has not settled may ask for a change to the work: pb never publishes past it.
 const unsettledAnswers = ({ unit }) => {
@@ -156,7 +118,7 @@ const stopped = ({ runStop }) => (runStop === null ? null : `the run stopped: ${
 const staleApproval = ({ voidReason }) => voidReason ?? null;
 
 const UNAPPROVED = {
-  none: "G:publish has no approval; run pb gate eval, and the human approves it with pb human approve G:publish",
+  none: "G:publish has no approval; run pb gate eval, and the human approves it in /pb-questions",
   "keep-local": "the human answered keep local at G:publish, so the unit is kept local and is not published",
 };
 
@@ -177,13 +139,12 @@ export const BRANCH_CHECKS = [branchUnusable, branchProtected, notOnUnitBranch, 
 
 // The evidence checks, in the order they are reported.
 export const EVIDENCE_CHECKS = [
-  recordedTasks, untickedTasks, unsettledAnswers, withoutSafetyNet, invalidGateSources, staleFullSuite, dirtyTree, openBlocking, unbuiltEdgeGaps, changedConfig,
-  staleApproval, unapproved, autoWithoutLensRecord, autoWithHandDone, autoWithHandResolved, autoWithFailingLint,
+  recordedTasks, untickedTasks, unsettledAnswers, withoutSafetyNet, staleFullSuite, staleApproval, unapproved, autoWithoutLensRecord, autoWithHandDone, autoWithHandResolved,
 ];
 
-// What closing in place of a push needs: the same fresh approval, unchanged config files and green full suite on HEAD as a
-// publish (H3: closing the unit as done ends its work as surely as a push).
-const LOCAL_CHECKS = [unsettledAnswers, staleFullSuite, unbuiltEdgeGaps, changedConfig, staleApproval, unapproved];
+// What closing in place of a push needs: the same fresh approval and green full suite on HEAD as a publish (H3: closing the
+// unit as done ends its work as surely as a push). A config file pb cannot load holds G:publish itself (gates.mjs).
+const LOCAL_CHECKS = [unsettledAnswers, staleFullSuite, staleApproval, unapproved];
 
 const reasonsOf = (checks, facts) => checks.map((check) => check(facts)).filter((reason) => reason !== null);
 
@@ -191,8 +152,8 @@ const reasonsOf = (checks, facts) => checks.map((check) => check(facts)).filter(
 export const evidenceRefusals = (facts) => reasonsOf(EVIDENCE_CHECKS, facts);
 
 // The target branch: a stacked unit targets its own base (the branch it is stacked on), since pr.base_branch
-// would skip the PR below it; otherwise the configured pr.base_branch, else where the unit started.
-export const targetBranch = (gitConfig, unit) => (unit.stackedOn || unit.fixOf ? unit.base : (gitConfig.pr?.base_branch ?? unit.base));
+// would skip the PR below it; otherwise its plan's base branch, else the configured pr.base_branch, else where the unit started.
+export const targetBranch = (gitConfig, unit) => (unit.stackedOn || unit.fixOf ? unit.base : (unit.planBase ?? gitConfig.pr?.base_branch ?? unit.base));
 
 // A unit branch the argv can carry: not a flag, and neither a forced (+) nor a split (:) refspec. git's own
 // check-ref-format is the CLI's second half of this.
@@ -266,10 +227,9 @@ function pureRebaseSteps(facts) {
   const reasons = [
     ...(facts.taskRunOpen ? ["a task run is open, so the unit is not finished"] : []),
     ...(facts.approval === "human" ? [] : ["a rewritten published branch is pushed only with a human's approval at G:publish"]),
-    ...(facts.approval !== "human" || facts.approvedHead === head ? [] : [`HEAD moved since the approval: G:publish approved ${String(facts.approvedHead).slice(0, 7)} and HEAD is ${String(head).slice(0, 7)}`]),
-    ...(suiteGreen(unit.rebaseSuite) && unit.rebaseSuite.head === head ? [] : [`no full suite passed at HEAD ${String(head).slice(0, 7)} after the rebase: run pb unit status`]),
+    ...(facts.approval !== "human" || (facts.approvalMoved ?? null) === null ? [] : [`the G:publish approval no longer holds: ${facts.approvalMoved}`]),
+    ...(fullRunStanding(unit.rebaseSuite, head, facts.headTree) === "green" ? [] : [`no full suite passed at HEAD ${String(head).slice(0, 7)} after the rebase: run pb unit status`]),
     ...(remoteSha === before ? [] : [`the remote ${unit.branch} is at ${String(remoteSha).slice(0, 7)}, not the PR head ${before.slice(0, 7)} it was rebased from, so someone pushed since and nothing was pushed`]),
-    ...(facts.dirty?.length > 0 ? [`the tree is dirty: ${facts.dirty.join(", ")}`] : []),
   ];
   if (reasons.length > 0) return refused(reasons);
   return {
@@ -285,16 +245,14 @@ function pureRebaseSteps(facts) {
 // The whole sequence of pb publish, decided from the gathered facts. Returns { refusals, steps }: either reasons and no
 // steps, or the steps in the order to run them. Facts:
 //   runStop, publishMode, commits (SHAs past the base), taskRunOpen (a run other than the publish run is open),
-//   changedConfigs, approval ("human" | "keep-local" | "auto" | "none"), voidReason, head (the approved SHA),
+//   approval ("human" | "keep-local" | "auto" | "none"), voidReason, head (the approved SHA),
 //   remoteSha (null when absent or unreadable), remoteRebased (the remote branch is the unit's own pre-rebase copy), unit,
 //   plus what the checks above read.
 export function publishSteps(facts) {
   if (facts.runStop !== null && facts.runStop !== undefined) return refused([stopped(facts)]);
   if (facts.commits.length === 0 && isPureRebase(facts.unit)) return pureRebaseSteps(facts);
   if (facts.commits.length === 0) {
-    const open = facts.taskRunOpen ? ["a task run is open, so the unit is not finished"] : [];
-    const reasons = [...open, ...reasonsOf([changedConfig], facts)];
-    return reasons.length > 0 ? refused(reasons) : { refusals: [], steps: [{ do: "close", result: "skip", reason: NO_COMMITS_REASON }] };
+    return facts.taskRunOpen ? refused(["a task run is open, so the unit is not finished"]) : { refusals: [], steps: [{ do: "close", result: "skip", reason: NO_COMMITS_REASON }] };
   }
   if (facts.publishMode === "none") {
     const reasons = reasonsOf(LOCAL_CHECKS, facts);

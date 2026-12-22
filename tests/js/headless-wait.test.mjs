@@ -113,7 +113,7 @@ test("pb human watch keeps the human's own env for the session and replaces a wa
 });
 
 test("pb human watch stops after its cap of stalled runs even when outages come between them", async () => {
-  const { MAX_STALLED_RUNS } = await import("../../shared-node/watch.mjs");
+  const { STALL_AFTER: MAX_STALLED_RUNS } = await import("../../shared-node/limits.mjs");
   const repo = makeRepo();
   const bin = stallingClaude(repo);
 

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { declaresTest, testBlockOf } from "../../shared-node/test-names.mjs";
-import { existingTestsOfCases, resolveTestName } from "../../shared-node/existing-tests.mjs";
+import { resolveTestName } from "../../shared-node/existing-tests.mjs";
 import { applyRenames } from "../../shared-node/test-renames.mjs";
 
 const BOOTSTRAP = [
@@ -41,36 +41,6 @@ test("a test's own lines run from its header to the next test", () => {
   assert.equal(testBlockOf(BOOTSTRAP, "first-use-writes-d21-defaults"), 'test("first-use-writes-d21-defaults", () => {\n  assert.deepEqual(read(), DEFAULTS);\n});\n');
   assert.equal(testBlockOf(PY, "test_old_rule"), "def test_old_rule():\n    assert rule() == 1\n");
   assert.equal(testBlockOf(BOOTSTRAP, "gone"), null);
-});
-
-// Before the task: no placeholder yet.
-const BOOTSTRAP_AT_BASE = BOOTSTRAP.replace(/test\("no-second-defaults-table"[\s\S]*$/, "");
-const files = { "tests/js/git-config-bootstrap.test.mjs": BOOTSTRAP_AT_BASE, "tests/test_rules.py": PY };
-const readAtBase = (file) => files[file] ?? null;
-const testFiles = Object.keys(files);
-
-test("a test case that names an older test, or whose id is one, maps to it; one that names none maps to nothing", () => {
-  const cases = [
-    { test_case_id: "first-use-writes-d21-defaults-with-worktree-root", description: "The older test first-use-writes-d21-defaults expects the written file to hold worktree_root" },
-    { test_case_id: "test_old_rule", description: "the rule changes" },
-    { test_case_id: "no-second-defaults-table", description: "gitconf.mjs no longer defines a second table" },
-    { test_case_id: "named", description: "x", existing_test: { test_file: "tests/test_rules.py", test_function: "test_other" } },
-    { test_case_id: "unknown-older", description: "The existing test nowhere-to-be-found keeps its name" },
-  ];
-
-  const found = existingTestsOfCases(cases, { testFiles, readAtBase });
-
-  assert.deepEqual(found, [
-    { test_case_id: "first-use-writes-d21-defaults-with-worktree-root", test_file: "tests/js/git-config-bootstrap.test.mjs", test_function: "first-use-writes-d21-defaults", said: false },
-    { test_case_id: "test_old_rule", test_file: "tests/test_rules.py", test_function: "test_old_rule", said: false },
-    { test_case_id: "named", test_file: "tests/test_rules.py", test_function: "test_other", said: true },
-  ]);
-});
-
-test("an older test two files declare maps to nothing: pb cannot tell which, so the placeholders step decides", () => {
-  const twice = { "tests/a.test.mjs": BOOTSTRAP, "tests/b.test.mjs": BOOTSTRAP };
-  const found = existingTestsOfCases([{ test_case_id: "c", description: "the older test first-use-writes-d21-defaults changes" }], { testFiles: Object.keys(twice), readAtBase: (file) => twice[file] });
-  assert.deepEqual(found, []);
 });
 
 // A test made per row of a table is declared by its template header; the row's label is no test of its own.
@@ -119,12 +89,6 @@ for (const { name, row, earlier = [], caseTest = null, base, now, want } of RESO
     assert.deepEqual(resolveTestName({ test_file: file, test_function: row }, { earlierNames: earlier, caseTest, textAtBase: base, textNow: now }), want);
   });
 }
-
-test("a test case whose existing_test names no test the file declared before the task maps to nothing", () => {
-  const atBase = { [file]: TABLE };
-  const found = existingTestsOfCases([{ test_case_id: "old-path", description: "x", existing_test: { test_file: file, test_function: "a direct old-path Agent call" } }], { testFiles: [file], readAtBase: (f) => atBase[f] ?? null });
-  assert.deepEqual(found, []);
-});
 
 // The agents read the list with every rename applied (pb's tests-now.json), so a list they write back can carry a split's
 // second row itself: it is the split's row, not a second test of that id.

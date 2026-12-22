@@ -2,10 +2,9 @@
 // acceptance line "No `.py` file remains in the repo." was unmet, with 16 .py files still there, and pb ticked the task
 // anyway. Every acceptance line of the task text (its Acceptance criteria, its Done when, an inline "Done when:") is a
 // done condition. Each is judged met, unmet or left to the review, with its evidence; the ones a file list or a search
-// settles are checked here, in code: a file or a glob that must be gone or there, a name nothing may import or link to,
-// and a test count that must not fall (the suite's own shrink judgment, suite-shrink.mjs). Pure: pb reads the files.
+// settles are checked here, in code: a file or a glob that must be gone or there, and a name nothing may import or link
+// to. Pure: pb reads the files.
 import { matchesGlob } from "./glob-match.mjs";
-import { BLOCKED } from "./stop-codes.mjs";
 
 // How many files or lines a piece of evidence names before it says how many more.
 const SHOWN = 10;
@@ -87,8 +86,6 @@ const NEEDLE_VERBS = [
 ];
 const NO_TEXT = /\b(nothing|no\s+(\w+))\s+(imports?|requires?|links?\s+to|references?|mentions?|calls?)\s+(.+)$/i;
 const DOC_NOUN = /^(?:docs?|documents?|documentation|readmes?|pages?)$/i;
-const SUITE = /\btest count\b/i;
-const NOT_FALLING = /\b(?:not|never|no)\b.*\b(?:fall|falls|drop|drops|decrease|decreases|shrink|shrinks|go down|goes down)\b/i;
 const REMAINS = /\b(?:remains?|left|exists?|is there|are there)\b/i;
 const REMOVED = /\b(?:is|are|gets?|been|be)\s+(?:removed|deleted|gone|dropped|retired)\b|\bno longer exists?\b|\bdo(?:es)? not exist\b/i;
 const PRESENT = /\b(?:exists?|is added|are added|is created|are created)\b/i;
@@ -96,10 +93,9 @@ const NEGATION = /\b(?:no|not|never|nothing|none)\b/i;
 const WITHIN = /\b(?:under|in|inside|within)\s+`?([^\s`]+)`?/gi;
 
 // The check a condition takes in code, or null when only a review can judge it:
-// { kind: "absent" | "present", globs, within? }, { kind: "no-text", what, needle, scope }, or { kind: "suite" }.
+// { kind: "absent" | "present", globs, within? }, or { kind: "no-text", what, needle, scope }.
 export function checkOf(condition) {
   const text = String(condition ?? "");
-  if (SUITE.test(text) && NOT_FALLING.test(text)) return { kind: "suite" };
   const noText = NO_TEXT.exec(text);
   if (noText !== null) {
     const needle = fileTokens(noText[4])[0] ?? /`([^`]+)`/.exec(noText[4])?.[1];
@@ -156,7 +152,7 @@ function textHits({ what, needle, scope }, files, readText) {
 
 const REVIEW_JUDGES = "pb cannot check it by itself: the review judges it against the diff and the tree";
 
-function judged(check, { files, readText, suite }) {
+function judged(check, { files, readText }) {
   if (check === null) return { met: null, evidence: REVIEW_JUDGES };
   if (check.kind === "absent") {
     const left = matching(check, files);
@@ -166,18 +162,12 @@ function judged(check, { files, readText, suite }) {
     const found = matching(check, files);
     return found.length > 0 ? { met: true, evidence: `found: ${listed(found)}` } : { met: false, evidence: `no file matches ${check.globs.join(" or ")}` };
   }
-  if (check.kind === "no-text") {
-    const hits = textHits(check, files, readText);
-    return hits.length === 0 ? { met: true, evidence: `no ${check.scope === "docs" ? "doc" : "file"} ${check.what} ${check.needle}` } : { met: false, evidence: `${hits.length} ${hits.length === 1 ? "line still" : "lines still"} ${check.what === "imports" ? "import" : check.what === "links to" ? "link to" : "mention"} ${check.needle}: ${listed(hits)}` };
-  }
-  // The suite's own judgment of the full run on record against the task's baseline; none yet is the review's to judge.
-  if (suite === null || suite === undefined) return { met: null, evidence: `no full suite run is on record to count; ${REVIEW_JUDGES}` };
-  const shrink = Array.isArray(suite.shrink) ? suite.shrink : [];
-  return shrink.length === 0 ? { met: true, evidence: "the full suite on record runs every test the baseline ran" } : { met: false, evidence: shrink.map(({ text }) => text).join("; ") };
+  const hits = textHits(check, files, readText);
+  return hits.length === 0 ? { met: true, evidence: `no ${check.scope === "docs" ? "doc" : "file"} ${check.what} ${check.needle}` } : { met: false, evidence: `${hits.length} ${hits.length === 1 ? "line still" : "lines still"} ${check.what === "imports" ? "import" : check.what === "links to" ? "link to" : "mention"} ${check.needle}: ${listed(hits)}` };
 }
 
 // Each done condition of the task, judged: { condition, check, met (true, false, or null for the review), evidence }.
-// facts: files (the repo's files as they stand), readText(file) (its text, or null), suite (the full record on record, or null).
+// facts: files (the repo's files as they stand), readText(file) (its text, or null).
 export function judgedConditions(task, facts) {
   return doneConditionsOf(task).map((condition) => {
     const check = checkOf(condition);
@@ -190,22 +180,3 @@ export const unmetConditions = (rows) => rows.filter(({ met }) => met === false)
 // The unmet conditions in one text, each with its evidence, for a refusal or the build's mend.
 export const unmetText = (rows) => `The task's done conditions are not met: ${rows.map(({ condition, evidence }) => `"${condition}" (${evidence})`).join("; ")}.`;
 
-const timesWord = (n) => (n === 1 ? "once" : `${n} times`);
-
-// The stop that sets the unit aside once the safety net's rerun left conditions unmet, or the route has none to send the
-// run back to: each condition with its evidence, what was tried, and the choices. Never a bare refusal the session stops
-// on with no record (the family of the T8c edge-gap stop, Task 121). sentBack: the end's send-backs to the safety net.
-export function doneConditionsStop(rows, { sentBack = 0, hasNet = true } = {}) {
-  const failing = rows.map(({ condition, evidence }) => `"${condition}" (${evidence})`);
-  const tried = hasNet
-    ? `the run was sent back to the safety-net review ${timesWord(sentBack)}, which checked them again and fixed what it could, and they are still unmet`
-    : "this task's route has no safety-net review to send the run back to";
-  return {
-    code: BLOCKED,
-    why: `the task's done conditions are not met: ${rows.map(({ condition }) => condition).join("; ")}`,
-    detail: `The task cannot end, and its box stays unticked: its done conditions are not met. ${tried}.`,
-    failing,
-    tried,
-    options: ["Tell the session what each condition needs (a change, a new test case, or that the task text is wrong). pb stage fail clears the stop, and pb task end sends the run back to the safety-net review once more. Do not try to fix pb from this session: report and wait."],
-  };
-}
