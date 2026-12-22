@@ -60,17 +60,6 @@ export const writtenDuring = (before, after, claimed) => Object.keys(after).filt
 // human's.
 const writtenOf = (ledger) => new Set(Array.isArray(ledger?.tree?.written) ? ledger.tree.written : []);
 
-// The dirty paths that are the human's own: those tree.at holds (the tree as the run found it), less the files pb's own
-// test runs wrote. With no run, or a run that kept no tree record, every dirty path is taken for the human's, since pb
-// cannot tell. pb never moves these (H5), and they hold nothing up: setting a unit aside never touches them.
-export function ownChanges(root, ledger) {
-  const now = dirtyOids(root);
-  const at = ledger?.tree?.at;
-  if (at === undefined || at === null) return Object.keys(now).sort();
-  const written = writtenOf(ledger);
-  return Object.keys(now).filter((path) => Object.hasOwn(at, path) && !written.has(path)).sort();
-}
-
 // The dirty paths the run itself left uncommitted: everything dirty that tree.at does not hold, and the files pb's own test
 // runs wrote. Empty with no tree record.
 export function runLeftovers(root, ledger) {

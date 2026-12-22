@@ -111,7 +111,7 @@ import { isLongVerb, recordJobExit, runAsJob, takeJobEnv } from "../shared-node/
 import { stageDead, stageLimit } from "../shared-node/stage-liveness.mjs";
 import { nextStalledRuns, watchDecision, watchGate } from "../shared-node/watch.mjs";
 import { headlessEnv } from "../shared-node/headless-env.mjs";
-import { changedSince, dirtyOids, ownChanges, runLeftovers, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
+import { changedSince, dirtyOids, runLeftovers, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
 import { attemptPutAway, putAwayAtStart } from "../shared-node/attempt-start.mjs";
 import { releasedBySwitch } from "../shared-node/movable.mjs";
 import { pbTypeLine, statedOf, statedType } from "../shared-node/stated-type.mjs";
@@ -728,7 +728,6 @@ function prRefresh() {
   const branch = currentBranch(root);
   const gitConfig = loadGitConfigOrRefuse(root); // bootstraps git-config.json when missing; hashed by claimRun
   assertBranchNotProtected(gitConfig, root, branch, "refresh a pull request", "; refresh from the unit branch that opened it");
-  assertCleanTree(root, "no refresh run was opened");
   const view = viewPr(root, branch, "", prRefreshViewArgv(branch));
   const foreign = refreshPrReason(view, { branch, head: runGit(root, ["rev-parse", "HEAD"]) });
   if (foreign !== null) throw new Refusal(`${foreign}, so no refresh run was opened and nothing was touched`);
@@ -4689,13 +4688,8 @@ function noRunAnswerAsIs() {
   const conflicts = unitConflictAction(root);
   if (conflicts !== null) return { ok: true, run: null, action: conflicts };
   if (unitHasFinishedTask(root)) return { ok: true, run: null, action: `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` };
-  const dirty = existsSync(unitPathOf(root)) ? [] : remainingFiles(root);
-  if (dirty.length === 0) return { ok: true, run: null, action: NO_RUN_ACTION };
-  // Under auto nobody answers a question: these are changes pb never moves (H5), so nothing can go on until the human
-  // commits or removes them, and the session says so and ends its turn instead of asking.
-  if (process.env.PAIRINGBUDDY_GATE_POLICY === "auto") return { ok: true, run: null, dirty, humanHolds: true, nothingCanGoOn: true, action: `Nothing can go on without the human: the tree has uncommitted changes that are not pb's (${dirty.join(", ")}), and pb never moves them, so pb unit open would refuse. Nothing was pushed. Tell the human in plain words to commit or remove these files, then end the turn.` };
-  const action = `No run is open (no run here), but the tree is dirty, so pb unit open would refuse: ${dirty.join(", ")}. Show the human these files and ask them to commit or remove them before you ask the human anything else, then go no further.`;
-  return { ok: true, run: null, dirty, action };
+  // A dirty file with no run open is the human's: pb never touches it, and it holds nothing up.
+  return { ok: true, run: null, action: NO_RUN_ACTION };
 }
 
 // The open unit's questions for the human, as { questions: { open, likelySettled } } while any is open, else nothing.
@@ -5187,32 +5181,14 @@ function assertGreenRunStands(root, path, ledger) {
   throw new Refusal(`${why}, so the task cannot end yet. The run was sent back to the ${plainName(stage)}, which runs the full suite again on HEAD: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
 }
 
-// With the green run passed in, a dirty tree that is exactly what the run tested says so: committing it keeps the run
-// (assertGreenRunStands), so the session can commit it without asking anyone.
-// The tree is clean but for the human's own changes, which pb leaves exactly as they are.
-function assertCleanBut(root, own, outcome) {
-  const keep = new Set(own);
-  const remaining = remainingFiles(root).filter((path) => !keep.has(path));
-  if (remaining.length > 0) throw new Refusal(`the tree is dirty, so ${outcome}. Commit or remove these, nothing was touched: ${remaining.join(", ")}.`);
-}
 
-const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-
-// The files pb's own test runs wrote (tree.written) that are still dirty: pb's, so put away under a rollback ref rather than
-// keep a verb from finishing on a tree they dirty (chaos soak, 2026-12-13: coverage.xml refused pb task end).
+// Whose dirty file, one rule for every verb: what pb's own test runs wrote (tree.written) is pb's, put away under a rollback
+// ref (chaos soak, 2026-12-13: coverage.xml refused pb task end); every other dirty file is the human's, never touched and
+// never a reason to refuse. Only git itself refuses a branch change their files would be lost in.
 function putAwayWritten(root, ledger, key) {
   const written = new Set(ledger.tree?.written ?? []);
   const dirty = remainingFiles(root).filter((file) => written.has(file));
   if (dirty.length > 0) rollbackUncommitted(root, { key, prefix: rollbackPrefix(currentBranch(root), "written"), paths: dirty });
-}
-
-function assertCleanTree(root, outcome = "the task cannot end", full = undefined, keep = []) {
-  const kept = new Set(keep);
-  const remaining = remainingFiles(root).filter((file) => !kept.has(file));
-  if (remaining.length === 0) return;
-  const tested = suiteGreen(full) && full.tree !== undefined && full.tree === workingTreeOf(root);
-  const keeps = tested ? " The full suite ran on these changes, so committing them keeps its green run." : "";
-  throw new Refusal(`the tree is dirty, so ${outcome}. Commit or remove these, nothing was touched: ${remaining.join(", ")}.${keeps}`);
 }
 
 function tickedPlan(root, { path, title }) {
@@ -5368,9 +5344,6 @@ function taskEnd(args) {
   assertCommitsOnHead(root, ledger);
   assertGreenRunStands(root, path, ledger);
   putAwayWritten(root, ledger, "task end");
-  // The human's own changes from before the run (what tree.at holds) stay where they are and never keep the task from ending
-  // (H5). With no tree record pb cannot tell them from a step's, so every dirty path refuses, as before.
-  assertCleanTree(root, undefined, ledger.tests.full, isObject(ledger.tree?.at) ? ownChanges(root, ledger) : []);
   const opened = readUnitForRecord(root, ledger);
   assertConfigChangeInGlobs(root, path, ledger, opened);
   assertNoSkipMarkersAdded(root, ledger, opened);
@@ -6691,8 +6664,6 @@ function unitOpen(args) {
   if (existsSync(unitPathOf(root))) throw new Refusal("a unit is already open (run/unit.json exists); nothing was touched");
   // A plan's next unit waits while the cap on unfinished units holds; a unit the human opens by hand, with no plan, does not.
   if (plan !== null) assertUnderCap(root);
-  const dirty = remainingFiles(root);
-  if (dirty.length > 0) throw new Refusal(`the tree is dirty, so the unit cannot open. Commit or remove these, nothing was touched: ${dirty.join(", ")}`);
   const planned = plan === null ? null : steppedPlan(plan);
   if (planned && !planned.next) throw new Refusal(`the plan ${plan} has no task left, nothing was touched`);
   if (planned) assertPlanBase(root, plan);
@@ -6758,7 +6729,6 @@ function unitFix(args) {
   const root = toplevel();
   if (existsSync(unitPathOf(root))) throw new Refusal("a unit is already open (run/unit.json exists); nothing was touched");
   if (existsSync(taskDirOf(root))) throw new Refusal("a task is in flight (run/task exists), so no unit can open; nothing was touched");
-  assertCleanTree(root, "no unit was opened");
   const branch = currentBranch(root);
   const gitConfig = loadGitConfigOrRefuse(root);
   assertBranchNotProtected(gitConfig, root, branch, "fix a pull request", "; check out the pull request's own branch");
@@ -6811,7 +6781,6 @@ function parkOpenUnit(root) {
   const { left: leftovers } = withCurrentOutputsCommitted(root, runLeftovers(root, ledger));
   const putAway = leftovers.length === 0 ? null : rollbackUncommitted(root, { key: "unit park", prefix: rollbackPrefix(unit.branch ?? currentBranch(root), "park"), paths: leftovers });
   // The human's own uncommitted changes stay where they are: parking moves the run folder only, never the tree.
-  assertCleanBut(root, ownChanges(root, ledger), "nothing was parked");
   const kind = active?.waiting ? active.kind : "aside";
   const record = { unit: unit.unit ?? null, plan: unit.plan ?? null, branch: unit.branch, base: unit.base, baseSha: unit.baseSha, head: headOf(root), ...(unit.stackedOn ? { stackedOn: unit.stackedOn } : {}), kind, why: active?.why ?? null };
   if (kind === "publish") {
@@ -6869,7 +6838,6 @@ async function unitSwitch(args) {
   const entry = readEntry(root, id);
   if (entry === null) throw new Refusal(`no parked unit is ${id}; ${pbCommand("status --action")} names the one to take up. Nothing was touched`);
   if (existsSync(taskDirOf(root)) && !existsSync(unitPathOf(root))) throw new Refusal("a run is open with no unit, so no parked unit was taken up: finish that run first. Nothing was touched");
-  assertCleanTree(root, "no parked unit was taken up");
   // A unit queued before it opened has no run and no branch: taking it up only takes it out of the queue, and pb plan next
   // then names its next task.
   if (entry.branch === null || entry.branch === undefined) {
