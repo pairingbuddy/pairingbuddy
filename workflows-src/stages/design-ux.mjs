@@ -71,6 +71,13 @@ async function runStep(step, exploration, round, findings = []) {
   return pbAgent(designPrompt(step, exploration, pbKey, findings), { agentType: step.agentType, label, schema: DESIGN_RESULT_SCHEMA });
 }
 
+// The longest id a critique of this exploration can make: its longest lens, the last round, a two-digit finding.
+function fitsCritiqueIds(name) {
+  const { lenses } = LENSES.rows.find((row) => row.stage === BUILD_STAGE);
+  const longest = lenses.map((lens) => lens.name).sort((a, b) => b.length - a.length)[0];
+  return isFindingId(`${name}-${longest}-r${LENSES.maxAttempts}-99`);
+}
+
 // The build stage runs again, handed the blocking findings of the last critique, while any remain, up to the iteration bound the lenses config sets.
 async function buildAndCritique(step, exploration) {
   let result;
@@ -90,6 +97,7 @@ async function runPipeline(exploration) {
   let critiqued;
   // The name is the item of every key of this pipeline, so a name no key can carry is refused here and the others go on.
   if (typeof exploration.name !== 'string' || !KEY_TOKEN.test(exploration.name)) return { exploration: exploration.name, results, reason: `The exploration name is refused: it must match ${KEY_TOKEN.source}` };
+  if (!fitsCritiqueIds(exploration.name)) return { exploration: exploration.name, results, reason: 'The exploration name is refused: it is too long, or has "_" or "--", for the ids of its critique findings' };
   // An answer at G:iterate routes this exploration back to the stage it names; earlier stages keep their results.
   const routed = pbArgs.routeBack?.exploration === exploration.name;
   // The other explorations are untouched: a route-back starts none of their stages.
