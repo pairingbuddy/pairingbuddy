@@ -180,10 +180,10 @@ async function recordParked($: EngineInterface, wait: ParkedWait, reply: string)
 // (a base step, a [HUMAN] task, an accept), each asked with what it does and why. A choice runs its pb human verb; typed
 // words go after the item's typed verb (a gate's redo). Returns the line to end on when the walk stopped there.
 type DoorItem = { kind: string; summary: string; choices: { label: string; argv: string[] }[]; typed?: string[] }
-const LEADS: Record<string, string> = { config: 'A config change waits for your answer', gate: 'A gate waits for your approval' }
-const HOWS: Record<string, string> = { config: `"Apply" writes the change; "Refuse" drops it. ${WALK_HOW}`, gate: `Choose "Type something" to send it back with your words. ${WALK_HOW}` }
+const LEADS: Record<string, string> = { config: 'For your review', gate: 'A gate waits for your approval' }
+const HOWS: Record<string, string> = { config: `"Keep it" leaves the change as pb made it; "Reverse it" puts the old value back. ${WALK_HOW}`, gate: `Choose "Type something" to send it back with your words. ${WALK_HOW}` }
 const headerOf = (kind: string) => kind.charAt(0).toUpperCase() + kind.slice(1)
-const doneWord = (items: DoorItem[], count: number) => (items.every(({ kind }) => kind === 'config') ? `${count} config ${count === 1 ? 'change' : 'changes'} answered` : `${count} of ${items.length} waiting ${items.length === 1 ? 'step' : 'steps'} answered`)
+const doneWord = (items: DoorItem[], count: number) => (items.every(({ kind }) => kind === 'config') ? `${count} config ${count === 1 ? 'change' : 'changes'} reviewed` : `${count} of ${items.length} waiting ${items.length === 1 ? 'step' : 'steps'} answered`)
 async function walkItems($: EngineInterface, items: DoorItem[], opening: string | null): Promise<{ answered: number; stopped: string | null }> {
   let answered = 0
   for (const [i, item] of items.entries()) {
@@ -218,9 +218,27 @@ async function runDirect($: EngineInterface, argv: string[]): Promise<string> {
 // The parked units first: each waited while the work went on, so each is asked on its own, oldest first. Returns the line
 // to end on when the walk stopped there, else null to go on to the unit's questions.
 // opening: the count the first dialog opens with, as the pane's FOR YOU row says it.
-async function walkParked($: EngineInterface, parked: ParkedWait[], opening: string): Promise<{ answered: number; stopped: string | null }> {
-  let answered = 0
-  let first = true
+// The final approval: two or more units ready to publish are approved with one choice that covers the whole stack (pb
+// human parked all publish; pb takes them up parents first). "One by one" asks each as before.
+const ONE_BY_ONE = 'One by one'
+async function publishAll($: EngineInterface, ready: ParkedWait[], opening: string): Promise<{ answered: number; stopped: string | null } | null> {
+  const all = `Publish all ${ready.length}`
+  const asked = await ask($, `${opening}.\n\n${ready.length} units are ready to publish: ${ready.map(({ unit }) => unit).join(', ')}. pb posts them parents first.`, [all, ONE_BY_ONE, STOP], dialogHeader('Publish', 1, 1), `\n\n${WALK_HOW}`)
+  if (!asked.ok && !asked.dismissed) return { answered: 0, stopped: await dialogFailed($, (await unitRecord($)) ?? {}, asked.why) }
+  const reply = asked.ok ? asked.reply : STOP
+  if (reply === STOP) return { answered: 0, stopped: 'Pairing Buddy: nothing approved · /pb-questions to come back' }
+  if (reply !== all) return null
+  const recorded = await runHuman($, ['parked', 'all', 'publish'])
+  return recorded.ok ? { answered: ready.length, stopped: null } : { answered: 0, stopped: `Pairing Buddy: the units were not approved: ${recorded.why}` }
+}
+
+async function walkParked($: EngineInterface, waits: ParkedWait[], opening: string): Promise<{ answered: number; stopped: string | null }> {
+  const ready = waits.filter(wait => wait.kind === 'publish' && wait.options.includes('Publish'))
+  const once = ready.length >= 2 ? await publishAll($, ready, opening) : null
+  if (once?.stopped) return once
+  const parked = once === null ? waits : waits.filter(wait => !ready.includes(wait))
+  let answered = once?.answered ?? 0
+  let first = once === null
   for (const [i, wait] of parked.entries()) {
     // A unit that waits on a [HUMAN] task is the person's to do, not to answer here.
     if (wait.options.length === 0 && wait.typed === undefined) continue

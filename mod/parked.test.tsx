@@ -79,6 +79,25 @@ test('/pb-questions asks about a parked unit first, and Publish records the appr
   expect(result?.text).toMatch(/1 parked unit answered/)
 })
 
+// The final approval comes once, at the end, for the whole stack: two units ready to publish are approved with one choice.
+const SECOND = '.pairingbuddy/parked/002-import'
+const secondFiles = { [`${SECOND}/parked.json`]: { ...entry, unit: 'Import', branch: 'feat/import', id: '002-import' }, [`${SECOND}/.pairingbuddy/run/task/ledger.json`]: parkedLedger }
+
+test('/pb-questions approves every unit ready to publish with one choice, through pb human parked all publish', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  serve(rig, { ...parkedFiles, ...secondFiles })
+  const runs = recordRuns(on)
+  const seen = playDialogs(rig, ['Publish all 2'])
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(seen[0]?.options).toEqual(['Publish all 2', 'One by one', 'Stop answering'])
+  expect(seen[0]?.question).toMatch(/Export, Import/)
+  expect(runs.filter(argv => argv[0] === 'node').map(argv => argv.slice(2))).toEqual([['human', 'parked', 'all', 'publish']])
+  expect(result?.text).toMatch(/2 parked units answered/)
+})
+
 test('/pb-questions takes typed words for a parked unit as what to rework', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   serve(rig, parkedFiles)

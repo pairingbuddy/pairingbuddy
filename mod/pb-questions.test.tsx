@@ -278,44 +278,44 @@ test('pb-questions says the stop is answered once the last question it raised is
   expect(result?.text).toBe('Pairing Buddy: answered 1 · 0 still open · /pb-questions to come back · tests of the task could not be built: answered · the session goes on')
 })
 
-// A config change waiting on the human's apply or refuse is asked here too, with what it changes and why, so the human
-// answers it in the dialog instead of typing a line they cannot read (live, 2026-12-22).
-const configChange = { kind: 'proposal', n: 1, file: 'test-config.json', key: 'runners.frontend', old: null, new: { name: 'web', command: 'npm run test:web', test_directory: 'web/tests', file_pattern: '*.test.ts' }, reason: 'the frontend tests need their own runner', status: 'pending', lines: { apply: '!.pairingbuddy/bin/pb human config apply 1', refuse: '!.pairingbuddy/bin/pb human config refuse 1' } }
+// A config change pb applied while the run went on is offered here for the end review, with what it changed and why, so the
+// human keeps or reverses it in the dialog instead of typing a line.
+const configChange = { kind: 'proposal', n: 1, file: 'test-config.json', key: 'runners.frontend', old: null, new: { name: 'web', command: 'npm run test:web', test_directory: 'web/tests', file_pattern: '*.test.ts' }, reason: 'the frontend tests need their own runner', status: 'applied', by: 'pb', lines: { reverse: '!.pairingbuddy/bin/pb human config reverse 1' } }
 
-// The proposals are the project's (shared-node/unit-files.mjs proposalsPathOf): asked with no unit or run record at all.
+// The changes are the project's (shared-node/unit-files.mjs proposalsPathOf): offered with no unit or run record at all.
 const PROPOSALS = `${ROOT}/.pairingbuddy/run/proposals.json`
 const stored = JSON.stringify({ proposals: [configChange] })
 
-test('pb-questions asks a pending config change with its summary, and Apply runs pb human config apply', HEAVY, async ($, on) => {
+test('pb-questions offers a config change pb made with its summary, and Keep it runs pb human config keep', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   rig.served.set(PROPOSALS, stored)
   recordWrites(on)
   const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
-  const asked = playDialogs(rig, ['Apply'])
+  const asked = playDialogs(rig, ['Keep it'])
   await start($)
 
   const result: any = await $.command.run({ command: 'pb-questions', args: '' })
 
-  expect(asked[0].question).toContain('test-config.json › runners.frontend: nothing → npm run test:web, in web/tests, files *.test.ts. Why: the frontend tests need their own runner')
-  expect(asked[0].options).toEqual(['Apply', 'Refuse', 'Skip this one', 'Stop answering'])
-  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'config', 'apply', '1']])
-  expect(result?.text).toBe('Pairing Buddy: 1 config change answered')
+  expect(asked[0].question).toContain('pb changed the config: test-config.json › runners.frontend: nothing → npm run test:web, in web/tests, files *.test.ts. Why: the frontend tests need their own runner')
+  expect(asked[0].options).toEqual(['Keep it', 'Reverse it', 'Skip this one', 'Stop answering'])
+  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'config', 'keep', '1']])
+  expect(result?.text).toBe('Pairing Buddy: 1 config change reviewed')
 })
 
-test('pb-questions asks the config change before the questions, and Refuse runs pb human config refuse', HEAVY, async ($, on) => {
+test('pb-questions offers the config change before the questions, and Reverse it runs pb human config reverse', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   rig.served.set(UNIT, unitWith([question(1)]))
   rig.served.set(PROPOSALS, stored)
   recordWrites(on)
   const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
-  const asked = playDialogs(rig, ['Refuse', 'Stop answering'])
+  const asked = playDialogs(rig, ['Reverse it', 'Stop answering'])
   await start($)
 
   await $.command.run({ command: 'pb-questions', args: '' })
 
   expect(asked.map(a => a.header)).toEqual(['Config 1/1', 'Q 1 of 1'])
-  expect(asked[0].question, 'opens with the count FOR YOU shows').toMatch(/^2 need your answer\.\n\n/)
-  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'config', 'refuse', '1']])
+  expect(asked[0].question, 'opens with the count FOR YOU shows: a change pb made needs no answer').toMatch(/^1 needs your answer\.\n\n/)
+  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'config', 'reverse', '1']])
 })
 
 // The one door: everything pb waits on the human for is asked here as plain choices with what it does and why, and picking

@@ -181,7 +181,7 @@ describe("reason-text-unchanged", () => {
   });
 
   test("runner with no selector template", () => {
-    assert.equal(reasonOf("runner with no selector template"), `runner ${RUNNER_WITHOUT_SELECTOR} has no selector_template in test-config.json, so RED cannot speak for one test. Tell the human, who owns that file. pb stage fail clears this`);
+    assert.equal(reasonOf("runner with no selector template"), `runner ${RUNNER_WITHOUT_SELECTOR} has no selector_template in test-config.json, so RED cannot speak for one test, and the unit is set aside. pb stage fail clears this`);
   });
 
   test("human answering stop", () => {

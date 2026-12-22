@@ -13,7 +13,7 @@ export const DEFAULTS = {
   config_globs: [],
   // Finish before starting: at this many unfinished units (open + parked) no new plan unit opens; 0 turns the cap off
   // (shared-node/unfinished-cap.mjs, whose UNFINISHED_UNITS_DEFAULT this matches).
-  unfinished_units: 3,
+  unfinished_units: 100,
   commit: {
     red_commits: true,
     subject_template: "{type}: {subject}",
@@ -24,7 +24,7 @@ export const DEFAULTS = {
     title_template: "{type}: {summary}",
     base_branch: null,
     publish: "pr",
-    stack_depth: 3,
+    stack_depth: 100,
     lint: {},
     conventions: [],
   },

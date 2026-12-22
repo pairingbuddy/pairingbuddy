@@ -206,6 +206,7 @@ JS_TEST_FILES = [
     "tests/js/pb-human-task-skip.test.mjs",
     "tests/js/plan-skipped-words.test.mjs",
     "tests/js/plan-questions.test.mjs",
+    "tests/js/plan-to-prs-unattended.test.mjs",
     "tests/js/pb-unit-fix.test.mjs",
     "tests/js/check-detect.test.mjs",
     "tests/js/pb-human.test.mjs",

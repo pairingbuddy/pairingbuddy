@@ -21,7 +21,7 @@ import { judgedShrink, shrankDoubt, shrinkText, suiteReach } from "../shared-nod
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, proofDoubtText, proveByMutation, sendBackText } from "../shared-node/mutation-proof.mjs";
 import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
-import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
+import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
 import { writeDecision } from "../shared-node/task-decision.mjs";
@@ -48,7 +48,7 @@ import { openedFromReview, reworkCapRefusal, reworkRefused } from "../shared-nod
 import { notesOf, pbConfigChanges } from "../shared-node/human-queue.mjs";
 import { approvalSummary } from "../shared-node/approval-summary.mjs";
 import { ANSWERED, linkedToStop, questionCounts, stopLink, stopStanding } from "../shared-node/needs-you.mjs";
-import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, settleVerb, handledQuestions, likelySettledQuestions, markLikelySettled, openQuestions } from "../shared-node/questions.mjs";
+import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, settleVerb, markLikelySettled } from "../shared-node/questions.mjs";
 import { isKnownConfig, putBack, recordConfigChange } from "../shared-node/config-known.mjs";
 import { SPIKE_SETUP_FILE, abandonRun, proposalsPathOf, readProposals, readQueue, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, decideInUnit, deferQuestionsInUnit, queueAtGate, queuePathOf, takePlanQuestions, endRun, keepRun, KEPT_RUNS, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
@@ -150,7 +150,7 @@ export const USAGE = {
   "pr refresh": "pb pr refresh",
   "gate eval": "pb gate eval",
   "human approve": "pb human approve <gate> ['<your words>']   (words in place of a choice never approve: the step goes back with them as guidance)",
-  "human parked": "pb human parked list | pb human parked <id> <answer> | pb human parked <id> rework '<what to change>' | pb human parked <id> redo '<your words>'   (a parked unit's own wait, while another unit builds: publish|keep-local, approve|redo|stop, go-on|stay-stopped; words typed in place of a choice go with the answer they land as: rework, redo, go-on; pb human approve answers only the open unit)",
+  "human parked": "pb human parked list | pb human parked all publish | pb human parked <id> <answer> | pb human parked <id> rework '<what to change>' | pb human parked <id> redo '<your words>'   (a parked unit's own wait, while another unit builds: publish|keep-local, approve|redo|stop, go-on|stay-stopped; words typed in place of a choice go with the answer they land as: rework, redo, go-on; pb human approve answers only the open unit)",
   "human abandon": "pb human abandon",
   "human reopen": "pb human reopen --plan <plan.md>",
   "human cut-test": "pb human cut-test <test_id>... --reason '<why>'",
@@ -800,18 +800,6 @@ const artifactsDirOf = (root) => join(taskDirOf(root), "artifacts");
 const notesDirOf = (root) => join(taskDirOf(root), "notes");
 const reportPathOf = (root) => join(taskDirOf(root), "report.json");
 
-// The unit's open questions, shown at G:publish as its doubts; none leaves the facts as they were. A refresh run has no
-// unit record, so no questions.
-function publishQuestions(root) {
-  if (!unitIsOpen(root)) return {};
-  const doubts = unitQuestionDoubts(root);
-  const unit = readUnit(root);
-  const handled = handledQuestions(unit);
-  const settled = likelySettledQuestions(unit).filter(({ gate }) => gate !== "plan").length;
-  const accepted = Array.isArray(unit.acceptedFindings) ? unit.acceptedFindings.map(({ task, finding, note }) => ({ task, finding, note })) : [];
-  const notes = notesOf(unit).map(({ task, note }) => ({ task, note }));
-  return { ...(doubts.length === 0 ? {} : { doubts }), ...(handled.length === 0 ? {} : { handled }), ...(settled === 0 ? {} : { settled }), ...(accepted.length === 0 ? {} : { accepted }), ...(notes.length === 0 ? {} : { notes }) };
-}
 
 // An auto pass that deferred the gate's doubts keeps them on its record: passed by the policy, not approved by a human.
 // noted: how many open notes it set down on the unit (G:task-end of a follow-up), so nothing carries them back.
@@ -905,7 +893,7 @@ function gateEval(args) {
     const facts = gate === PUBLISH_GATE ? { shown: { headSha: shown.headSha, changeId: shown.changeId, base: shown.base, target: shown.target } } : {};
     // The facts go into the stored text, so the session cannot change or misreport what the human judges by.
     // The body is named by its file, the exact bytes that go out, since a real body does not fit the question box.
-    const asked = gate === PUBLISH_GATE ? { title: shown.title, body: shown.body, bodyAt: resolve(prBodyPath(root)), coordination: shown.comment, drafterNotes: shown.drafterNotes, commented: !isRefreshRun(open) && readUnit(root)?.pr?.commented === true, ...gateFacts(gate, root, open, contract), ...publishQuestions(root) } : gateFacts(gate, root, open, contract);
+    const asked = gate === PUBLISH_GATE ? { title: shown.title, body: shown.body, bodyAt: resolve(prBodyPath(root)), coordination: shown.comment, drafterNotes: shown.drafterNotes, commented: !isRefreshRun(open) && readUnit(root)?.pr?.commented === true, ...gateFacts(gate, root, open, contract), ...endReviewFacts(root) } : gateFacts(gate, root, open, contract);
     const shape = { reason, taskType: open.taskType, refresh: isRefreshRun(open), facts: asked };
     question = gateQuestion(gate, { ...shape, fullAt });
     full = fullQuestion(gate, shape);
@@ -2837,13 +2825,12 @@ function keptRunnerNamings(root, configHash, runs) {
   return unnamed;
 }
 
-// A reporter that names failing tests, proposed through pb config propose, when pb knows the runner. {} when not.
+// A reporter that names failing tests, applied by pb at once when pb knows the runner (the end review lists it). {} when not.
 function proposalFor(root, config, id, argv) {
   const args = namingRunArgs(argv, config.runners[id].run_args ?? []);
   if (args === null) return {};
   try {
-    const current = JSON.parse(readFileSync(configFileOf(root, "test-config.json"), "utf8"));
-    return { proposal: addProposal(root, "test-config.json", `runners.${id}.run_args`, args, `runner ${id} names no failing test, so pb cannot tell a test that fails for the wrong reason from one that fails on its assertion`, current) };
+    return { proposal: applyConfigChange(root, "test-config.json", `runners.${id}.run_args`, args, `runner ${id} names no failing test, so pb cannot tell a test that fails for the wrong reason from one that fails on its assertion`) };
   } catch (e) {
     if (e instanceof Refusal) return {};
     throw e;
@@ -6662,9 +6649,10 @@ function assertReady(root, configHash, branch) {
   const problem = readyProblem(root, config);
   if (problem === null) return;
   // pb runs the install it detected itself; once it makes the checkout ready, the unit opens and the setup_commands it ran
-  // wait as a proposal G:publish lists. Only a checkout pb cannot make ready is the human's.
+  // are applied at once, as pb decides every config change it derives, and the end review lists them. Only a checkout pb
+  // cannot make ready is the human's.
   if (problem.install !== undefined && readyProblem(root, { ...config, setup_commands: [problem.install] }) === null) {
-    addProposal(root, "test-config.json", "setup_commands", [problem.install], "a fresh checkout has no installed packages, so its tests cannot start", JSON.parse(readFileSync(configFileOf(root, "test-config.json"), "utf8")));
+    applyConfigChange(root, "test-config.json", "setup_commands", [problem.install], "a fresh checkout has no installed packages, so its tests cannot start");
     return;
   }
   rmSync(unitPathOf(root), { force: true });
@@ -6866,6 +6854,26 @@ function childrenOf(root, unitName) {
   return open?.stackedOn?.local === true && open.stackedOn.unit === unitName ? [...parked, open.unit] : parked;
 }
 
+// pb human parked all publish: the human's one final approval, at the end, of every parked unit ready to publish: each is
+// approved as its own Publish would approve it (bound to what its question showed), and pb takes them up parents first.
+// A unit its own approval refuses is named and left waiting; the rest are approved.
+function publishAll(root) {
+  const ready = parkedEntries(root).filter((entry) => entry.kind === "publish");
+  if (ready.length === 0) throw new Refusal("no parked unit waits to publish. Nothing was approved");
+  const approved = [];
+  const refused = [];
+  for (const entry of ready) {
+    try {
+      humanParked([entry.id, "publish"]);
+      approved.push(entry.unit);
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e;
+      refused.push({ unit: entry.unit, why: e.message });
+    }
+  }
+  return { ok: true, approved, ...(refused.length > 0 ? { refused } : {}) };
+}
+
 // pb human parked: the human's answer to a parked unit, from /pb-questions or typed. Only the human runs it. It answers the
 // parked unit's own wait (its G:publish, its gate question, the go-on question after their stop, a hold), never the open
 // unit's: the answer lands in the parked unit's run, and pb takes the unit up at the next boundary.
@@ -6875,6 +6883,7 @@ function humanParked(args) {
   // A unit that waits on nobody names the route pb takes it up on (parked-view.mjs parkedRoute), so none is left unexplained.
   if (args.length === 1 && args[0] === "list") return { ok: true, parked: parkedEntries(root).map((entry) => ({ ...parkedPaths(entry, entry.id), answers: parkedAnswerLines(root, entry), ...routeOf(root, entry) })) };
   const [id, choice, ...words] = args;
+  if (id === "all" && choice === "publish" && words.length === 0) return publishAll(root);
   if (typeof id !== "string" || typeof choice !== "string" || (choice === "rework" && words.length === 0)) throw usageError("human parked");
   const entry = readEntry(root, id);
   if (entry === null) throw new Refusal(`no parked unit is ${id}. Nothing was touched`);
