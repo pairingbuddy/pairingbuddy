@@ -74,7 +74,7 @@ test("with no setup_commands and a lock file but no installed packages, pb runs 
   const opened = pbWithEnv(repo, { PATH: `${bin}:${process.env.PATH}` }, "unit", "open", "--type", "feat", "--slug", "ready");
 
   assert.equal(opened.code, 0, `${opened.stderr}${opened.stdout}`);
-  const proposals = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8")).questions.filter(({ kind }) => kind === "proposal");
+  const { proposals } = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "proposals.json"), "utf8"));
   assert.deepEqual(proposals.map(({ key, new: value, status }) => ({ key, value, status })), [{ key: "setup_commands", value: ["npm ci"], status: "pending" }]);
 });
 

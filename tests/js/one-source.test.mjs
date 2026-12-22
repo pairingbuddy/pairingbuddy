@@ -20,6 +20,7 @@ import { readLedger } from "../../shared-node/ledger.mjs";
 import { questionCounts } from "../../shared-node/needs-you.mjs";
 import { taskDone } from "../../shared-node/plan.mjs";
 import { healHumanQueue } from "../../shared-node/question-recovery.mjs";
+import { abandonRun, closeUnit, endRun, readQueue } from "../../shared-node/unit-files.mjs";
 import { QuestionRefused, answerQuestion, settleQuestion } from "../../shared-node/questions.mjs";
 import { scenariosKeyOf } from "../../shared-node/standing-scenarios.mjs";
 import { failedFinalChecks, finalCheckResults, pendingFinalChecks, unitFinalChecks, withFinalChecks } from "../../shared-node/final-check-results.mjs";
@@ -231,40 +232,46 @@ test("the human's queue: one store, the unit's questions, read through human-que
   }
 });
 
-test("the human's queue: an older pb's open note and config proposal come back through the one reader after the heal, and a note cannot be settled", () => {
+test("the human's queue: an older pb's open note and config proposals come back through the one reader after the heal, and a note cannot be settled", () => {
   const root = mkdtempSync(join(tmpdir(), "one-source-queue-"));
   const run = join(root, ".pairingbuddy", "run");
   mkdirSync(run, { recursive: true });
   const question = { gate: "G:task-end", task: "Task 2", step: "review", ambiguity: "Keep the old name?" };
-  writeFileSync(join(run, "unit.json"), JSON.stringify({ branch: "feat/x", baseSha: "b", tasks: [], questions: [question], openNotes: [{ gate: "G:task-end", task: "Rework 2", note: "a stale comment (a.mjs:3)" }] }));
   const lines = { apply: "!pb human config apply 1", refuse: "!pb human config refuse 1" };
+  const queued = { kind: "proposal", n: 2, file: "git-config.json", key: "pr.title_template", old: null, new: "x", reason: "r", status: "refused" };
+  writeFileSync(join(run, "unit.json"), JSON.stringify({ branch: "feat/x", baseSha: "b", tasks: [], questions: [question, queued], openNotes: [{ gate: "G:task-end", task: "Rework 2", note: "a stale comment (a.mjs:3)" }] }));
   writeFileSync(join(run, "config-proposals.json"), JSON.stringify({ proposals: [{ n: 1, file: "test-config.json", key: "lint_commands", old: [], new: ["npm run lint"], reason: "run the checks", status: "pending", lines }] }));
 
   healHumanQueue(root);
 
-  const unit = JSON.parse(readFileSync(join(run, "unit.json"), "utf8"));
-  assert.deepEqual(humanQueue(unit).map(({ kind, number }) => ({ kind, number })), [{ kind: "question", number: 1 }, { kind: "note", number: 2 }, { kind: "proposal", number: 3 }]);
+  const unit = readQueue(root);
+  assert.deepEqual(humanQueue(unit).map(({ kind, number, n }) => ({ kind, number, n })), [{ kind: "question", number: 1, n: undefined }, { kind: "note", number: 2, n: undefined }, { kind: "proposal", number: 3, n: 1 }, { kind: "proposal", number: 4, n: 2 }]);
   assert.equal(humanQueue(unit)[1].note, "a stale comment (a.mjs:3)");
   assert.deepEqual(pendingProposals(unit), [{ n: 1, summary: "test-config.json › lint_commands: none → npm run lint. Why: run the checks", ...lines }]);
   assert.deepEqual(questionCounts(unit), { open: 1, settled: 0 }, "the pane, the band and /pb-questions count the question alone");
-  assert.equal(Object.hasOwn(unit, "openNotes"), false);
+  const kept = JSON.parse(readFileSync(join(run, "unit.json"), "utf8"));
+  assert.equal(Object.hasOwn(kept, "openNotes"), false);
+  assert.deepEqual(kept.questions.map(({ kind }) => kind), [undefined, "note"], "the proposals live in the project's store alone");
   assert.equal(existsSync(join(run, "config-proposals.json")), false, "the old store is gone, so nothing reads it again");
-  assert.throws(() => answerQuestion(unit, 2, "fix it", "2026-12-22T00:00:00Z"), QuestionRefused);
-  assert.throws(() => settleQuestion({ ...unit, questions: unit.questions.map((entry, i) => (i === 1 ? { ...entry, answer: "x" } : entry)) }, 2, "keep"), /note/);
+  assert.throws(() => answerQuestion(kept, 2, "fix it", "2026-12-22T00:00:00Z"), QuestionRefused);
+  assert.throws(() => settleQuestion({ ...kept, questions: kept.questions.map((entry, i) => (i === 1 ? { ...entry, answer: "x" } : entry)) }, 2, "keep"), /note/);
   assert.equal(healHumanQueue(root), null, "a healed queue heals nothing twice");
 });
 
-test("the human's queue: with no unit open, an older pb's proposals wait on the plan-level list", () => {
+test("the human's queue: config proposals live in one store that every reader reads, and no run's or unit's end removes", () => {
+  assert.deepEqual(readersOf(/["'](?:\.pairingbuddy\/run\/)?proposals\.json["']/), ["mod/inputs.ts", "shared-node/unit-files.mjs"]);
   const root = mkdtempSync(join(tmpdir(), "one-source-queue-"));
   const run = join(root, ".pairingbuddy", "run");
-  mkdirSync(run, { recursive: true });
-  writeFileSync(join(run, "config-proposals.json"), JSON.stringify({ proposals: [{ n: 1, file: "git-config.json", key: "pr.title_template", old: null, new: "x", reason: "r", status: "refused" }] }));
+  mkdirSync(join(run, "task"), { recursive: true });
+  writeFileSync(join(run, "proposals.json"), JSON.stringify({ proposals: [{ kind: "proposal", n: 1, file: "git-config.json", key: "pr.title_template", old: null, new: "x", reason: "r", status: "refused" }] }));
+  writeFileSync(join(run, "unit.json"), JSON.stringify({ branch: "feat/x", baseSha: "b", tasks: [] }));
 
-  healHumanQueue(root);
+  closeUnit(run);
+  endRun(run);
+  abandonRun(run);
 
-  const plan = JSON.parse(readFileSync(join(run, "plan-questions.json"), "utf8"));
-  assert.deepEqual(humanQueue(plan).map(({ kind, status }) => ({ kind, status })), [{ kind: "proposal", status: "refused" }]);
-  assert.deepEqual(pendingProposals(plan), [], "a refused proposal waits on nobody");
+  assert.deepEqual(humanQueue(readQueue(root)).map(({ kind, n, status }) => ({ kind, n, status })), [{ kind: "proposal", n: 1, status: "refused" }]);
+  assert.deepEqual(pendingProposals(readQueue(root)), [], "a settled proposal stays settled");
 });
 
 // ---------- the approval ----------

@@ -5,7 +5,7 @@ import { addQuestions, taskTitle, answerQuestion, answerAct, closeLikelySettled,
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { writeDecision } from "./task-decision.mjs";
 import { findingNotes, settlesAsNote } from "./rework-cap.mjs";
-import { kindOf, withNotes } from "./human-queue.mjs";
+import { kindOf, withNotes, withProposals } from "./human-queue.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -17,15 +17,19 @@ export const UNIT_FILES = ["unit.json", "pr-body.md", "pr-lint.json", "home-repo
 // The spike setup a spike run records in run/task once G:type has passed.
 export const SPIKE_SETUP_FILE = "spike.json";
 
+// The config proposals (human-queue.mjs withProposals): the project's, so no run's or unit's end removes them.
+export const PROPOSALS_FILE = "proposals.json";
+export const proposalsPathOf = (root) => join(root, ".pairingbuddy", "run", PROPOSALS_FILE);
+
 function removeNamed(runDir, wanted) {
-  const present = existsSync(runDir) ? readdirSync(runDir).filter((name) => name !== ".gitignore") : [];
+  const present = existsSync(runDir) ? readdirSync(runDir).filter((name) => name !== ".gitignore" && name !== PROPOSALS_FILE) : [];
   const names = wanted === null ? present : present.filter((name) => wanted.includes(name));
   for (const name of names) rmSync(join(runDir, name), { recursive: true, force: true });
   return names;
 }
 
-// Abandon: everything under run/ goes, the task included, except run/.gitignore. Commits, branch and refs are not touched.
-// Returns the names removed.
+// Abandon: everything under run/ goes, the task included, except run/.gitignore and the config proposals. Commits, branch
+// and refs are not touched. Returns the names removed.
 export const abandonRun = (runDir) => removeNamed(runDir, null);
 
 // Keep local: only the unit's own files go, so a later unit cannot pick up this one's body or lint result. The task stays.
@@ -34,12 +38,11 @@ export function closeUnit(runDir) {
   return removeNamed(runDir, UNIT_FILES);
 }
 
-// The plan's own questions outlive the unit that carried them: the unanswered ones go back to the plan-level list, with
-// the config proposals still pending, which wait on the human whatever unit is open.
+// The plan's own questions outlive the unit that carried them: the unanswered ones go back to the plan-level list.
 function keepPlanQuestions(runDir) {
   const unitPath = join(runDir, "unit.json");
   if (!existsSync(unitPath)) return;
-  const waits = (entry) => (kindOf(entry) === "proposal" ? entry.status === "pending" : kindOf(entry) === "question" && entry.gate === "plan" && entry.answer === undefined);
+  const waits = (entry) => kindOf(entry) === "question" && entry.gate === "plan" && entry.answer === undefined;
   const kept = (JSON.parse(readFileSync(unitPath, "utf8")).questions ?? []).filter(waits);
   if (kept.length > 0) writeFileSync(join(runDir, PLAN_QUESTIONS_FILE), `${JSON.stringify({ questions: kept }, null, 2)}\n`);
 }
@@ -125,8 +128,12 @@ export function takePlanQuestions(root) {
   rmSync(path);
 }
 
-// The human's queue as it stands where it is kept (or at path), an empty record when there is none.
-export const readQueue = (root, path = queuePathOf(root)) => (existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {});
+const recordAt = (path) => (existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {});
+
+// The human's queue as every reader sees it: the record where it is kept (an empty one when there is none), with the
+// project's config proposals, each as it was proposed and settled (readProposals).
+export const readQueue = (root) => withProposals(recordAt(queuePathOf(root)), recordAt(proposalsPathOf(root)));
+export const readProposals = (root) => recordAt(proposalsPathOf(root)).proposals ?? [];
 
 // The human approved G:publish over the unit's open questions: they are answered, so they leave the unit. The gate record
 // keeps them (its doubts), and they come back if the approval stops standing (reopenApprovedDoubts). No unit open, or none
@@ -137,7 +144,7 @@ export function clearQuestionsInUnit(root) {
   const { questions, ...unit } = JSON.parse(readFileSync(path, "utf8"));
   if (questions === undefined) return;
   // Plan questions belong to the plan, and an answer the session has not settled may still ask for a change: both stay, as
-  // do the queue's notes and proposals, which no answer to a question closes.
+  // do the queue's notes, which no answer to a question closes.
   const kept = (questions ?? []).filter((question) => kindOf(question) !== "question" || question.gate === "plan" || (typeof question.answer === "string" && question.settled === undefined));
   if (kept.length > 0) unit.questions = kept;
   writeJson(path, unit);

@@ -36,6 +36,7 @@ import { settledLine } from "./needs-you.mjs";
 import { findingNotes, followUpAtCap } from "./rework-cap.mjs";
 import { parsePlan } from "./plan.mjs";
 import { notesOf, pendingProposals } from "./human-queue.mjs";
+import { readQueue } from "./unit-files.mjs";
 import { isKnownConfig, recordConfigChange } from "./config-known.mjs";
 import { PrLintConfigRefused } from "./pr-lint.mjs";
 import { PrLintRunRefused, isRefreshSubject, prBodyPath, prLintPath, readDraftArtifact, readPrSubject, readUnit, runPrLint, sha256 } from "./pr-lint-run.mjs";
@@ -1122,7 +1123,7 @@ export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledg
 // A refresh run has no unit, so its queue is the plan-level list (unit-files.mjs queuePathOf), and it asks over proposals.
 function queueReason(ledger, root) {
   const refresh = isRefreshRun(ledger);
-  const queue = refresh ? parsedOrNull(join(root, ".pairingbuddy", "run", "plan-questions.json")) : readUnit(root);
+  const queue = readQueue(root);
   const [questions, notes, waiting] = [refresh ? 0 : publishQuestionCount(queue), refresh ? 0 : notesOf(queue).length, pendingProposals(queue)];
   if (questions > 0) return `questions for you are open: ${questions}`;
   if (notes > 0) return `the unit's follow-up rework left open notes: ${notes}`;

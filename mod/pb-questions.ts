@@ -5,7 +5,7 @@ import { humanQueue } from '../shared-node/human-queue.mjs'
 import { DOOR_KINDS, directArgv, doorItems } from '../shared-node/human-door.mjs'
 import { stampOf } from './plan-page'
 import { REPORTS_DIR } from './report'
-import { readParked, sessionHome, type ParkedWait } from './inputs'
+import { readParked, readQueue, sessionHome, type ParkedWait } from './inputs'
 import { dialogHeader, parkedLine, replyWord } from '../shared-node/parked-view.mjs'
 import { forYou, forYouSummary } from '../shared-node/needs-you.mjs'
 import { answeredLine } from '../shared-node/glance.mjs'
@@ -15,8 +15,6 @@ import { ask, askFailed } from './ask'
 // needs an answer; "/pb-questions see all" opens them all on a page instead. The mod only reads: each answer is recorded by
 // the pb human verb its choice runs (human-door.mjs), as a process, never written here.
 const UNIT = '.pairingbuddy/run/unit.json'
-// With no unit open, the questions about the plan.
-const PLAN_QUESTIONS = '.pairingbuddy/run/plan-questions.json'
 
 type Question = { task?: unknown; step?: unknown; ambiguity?: unknown; answer?: unknown; options?: unknown }
 type UnitRecord = { unit?: unknown; questions?: Question[] }
@@ -35,7 +33,8 @@ async function recordAt($: EngineInterface, file: string): Promise<UnitRecord | 
   }
 }
 async function unitRecord($: EngineInterface): Promise<UnitRecord | null> {
-  return (await recordAt($, UNIT)) ?? recordAt($, PLAN_QUESTIONS)
+  const queue = await readQueue($)
+  return queue && typeof queue === 'object' ? (queue as UnitRecord) : null
 }
 
 // The open run's stop, read after the answers: once every question it raised is answered (shared-node/needs-you.mjs

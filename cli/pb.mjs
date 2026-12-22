@@ -45,12 +45,12 @@ import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/un
 import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
 import { openedFromReview, reworkCapRefusal, reworkRefused } from "../shared-node/rework-cap.mjs";
-import { notesOf, pendingProposals, proposalsOf } from "../shared-node/human-queue.mjs";
+import { notesOf, pendingProposals } from "../shared-node/human-queue.mjs";
 import { approvalSummary } from "../shared-node/approval-summary.mjs";
 import { ANSWERED, linkedToStop, questionCounts, stopLink, stopStanding } from "../shared-node/needs-you.mjs";
 import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, settleVerb, handledQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
 import { isKnownConfig, recordConfigChange } from "../shared-node/config-known.mjs";
-import { SPIKE_SETUP_FILE, abandonRun, planQuestionsPathOf, readQueue, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, queueAtGate, queuePathOf, takePlanQuestions, endRun, keepRun, KEPT_RUNS, unitIsOpen } from "../shared-node/unit-files.mjs";
+import { SPIKE_SETUP_FILE, abandonRun, proposalsPathOf, readProposals, readQueue, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, queueAtGate, queuePathOf, takePlanQuestions, endRun, keepRun, KEPT_RUNS, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, cycleBaseOf, earlierRoundOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
@@ -1545,7 +1545,7 @@ function questionAdd(args) {
   const inUnit = existsSync(unitPathOf(root));
   if (!inUnit) ensureRunRoot(root);
   const file = queuePathOf(root);
-  const record = readQueue(root);
+  const record = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   const ledger = inUnit && existsSync(path) ? readLedger(path) : null;
   const question = inUnit
     ? { gate: "session", task: ledger !== null ? taskTitleOf(ledger) : "between tasks", step: "the session", ambiguity: text }
@@ -1653,18 +1653,18 @@ function configPropose(args) {
   return { ok: true, proposal, summary, next: `Show the human what it changes and why, in these words: ${summary}. Then tell them to apply or refuse it in /pb-questions. Then go on with the run on the config as it stands: nothing waits for their answer but the publish gate, and an applied change takes effect at the next check run` };
 }
 
-// A proposal on file's key, for the human to apply or refuse, in the human's queue. One already pending with the same key
-// and value stands. Its number skips the plan-level list's too, which a unit opening takes in.
+// A proposal on file's key, for the human to apply or refuse, in the project's store (unit-files.mjs proposalsPathOf). One
+// already pending with the same key and value stands. Its number is one past every number the store ever gave.
 function addProposal(root, file, key, proposed, reason, current) {
   proposedFile(root, file, key, proposed); // refuses a change the file would not accept
-  const record = readQueue(root);
-  const same = proposalsOf(record).find((one) => one.status === "pending" && one.file === file && one.key === key && JSON.stringify(one.new) === JSON.stringify(proposed));
-  if (same !== undefined) return record.questions[same.number - 1];
-  const n = Math.max(0, ...[...proposalsOf(record), ...proposalsOf(readQueue(root, planQuestionsPathOf(root)))].map((one) => one.n)) + 1;
+  const proposals = readProposals(root);
+  const same = proposals.find((one) => one.status === "pending" && one.file === file && one.key === key && JSON.stringify(one.new) === JSON.stringify(proposed));
+  if (same !== undefined) return same;
+  const n = Math.max(0, ...proposals.map((one) => one.n)) + 1;
   const typed = (action) => humanLine(root, `config ${action} ${n}`);
   // The lines and the time ride on the record, so the views show the wait and what to type while it stands.
   const proposal = { kind: "proposal", n, file, key, old: valueAt(current, key) ?? null, new: proposed, reason, status: "pending", at: new Date().toISOString(), lines: { apply: typed("apply"), refuse: typed("refuse") } };
-  writeJsonAtomic(queuePathOf(root), { ...record, questions: [...(record.questions ?? []), proposal] });
+  writeJsonAtomic(proposalsPathOf(root), { proposals: [...proposals, proposal] });
   return proposal;
 }
 
@@ -1678,25 +1678,24 @@ function humanConfig(args) {
   if (action === "show" && args.length <= 2 && (number === undefined || Number.isInteger(n))) return { ok: true, pending: pendingProposals(readQueue(toplevel())).filter((one) => number === undefined || one.n === n) };
   if (!["apply", "refuse"].includes(action) || !Number.isInteger(n) || args.length !== 2) throw usageError("human config");
   const root = toplevel();
-  const record = readQueue(root);
-  const proposal = proposalsOf(record).find((one) => one.n === n);
+  const proposal = readProposals(root).find((one) => one.n === n);
   if (proposal === undefined) throw new Refusal(`there is no config proposal ${n}. Nothing was touched`);
   if (proposal.status !== "pending") throw new Refusal(`config proposal ${n} is already ${proposal.status}. Nothing was touched`);
   const at = new Date().toISOString();
-  if (action === "refuse") return finishProposal(root, record, proposal.number, { status: "refused", at });
+  if (action === "refuse") return finishProposal(root, n, { status: "refused", at });
   const changed = proposedFile(root, proposal.file, proposal.key, proposal.new);
   const path = configFileOf(root, proposal.file);
   const oldHash = existsSync(path) ? fileHash(path) : null;
   writeFileSync(path, `${JSON.stringify(changed, null, 2)}\n`);
   // Recorded for every unit's runs, parked ones too, so none holds on the change the human made through pb.
   if (oldHash !== null) recordConfigChange(root, { file: proposal.file, oldHash, newHash: fileHash(path), how: "applied" });
-  return { ...finishProposal(root, record, proposal.number, { status: "applied", at }), ...(proposal.file === "git-config.json" ? { gitConfigHash: fileHash(path) } : { config: { oldHash, newHash: fileHash(path) } }) };
+  return { ...finishProposal(root, n, { status: "applied", at }), ...(proposal.file === "git-config.json" ? { gitConfigHash: fileHash(path) } : { config: { oldHash, newHash: fileHash(path) } }) };
 }
 
-function finishProposal(root, record, number, outcome) {
-  const proposal = { ...record.questions[number - 1], ...outcome };
-  writeJsonAtomic(queuePathOf(root), { ...record, questions: record.questions.map((entry, i) => (i === number - 1 ? proposal : entry)) });
-  return { ok: true, proposal };
+function finishProposal(root, n, outcome) {
+  const proposals = readProposals(root).map((one) => (one.n === n ? { ...one, ...outcome } : one));
+  writeJsonAtomic(proposalsPathOf(root), { proposals });
+  return { ok: true, proposal: proposals.find((one) => one.n === n) };
 }
 
 // The repo boundary's home (shared-node/repo-boundary.mjs), fixed for the unit: origin can change later, this cannot,

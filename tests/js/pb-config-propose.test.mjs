@@ -36,7 +36,7 @@ test("records a pending change with its old and new value, and writes nothing", 
   assert.deepEqual(rest, { kind: "proposal", n: 1, file: "git-config.json", key: "pr.title_template", old: "{type}: {summary}", new: "KEY-1 {summary}", reason: "the team puts the ticket key first", status: "pending" });
   assert.match(lines.apply, /^!.* human config apply 1$/, "the raw line stays on the record, for the report");
   assert.ok(Number.isFinite(Date.parse(at)), `when it was proposed: ${at}`);
-  assert.deepEqual(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "plan-questions.json"), "utf8")).questions, [proposal], "with no unit open it waits in the plan-level queue");
+  assert.deepEqual(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "proposals.json"), "utf8")).proposals, [proposal], "it waits in the project's store, whatever run or unit is open");
   assert.equal(gitConfigText(repo), before);
 });
 
@@ -47,7 +47,7 @@ test("refuses a value the file would not accept, and records nothing", () => {
 
   assert.equal(code, 1);
   assert.match(stderr, /pr\.stack_depth" must be a non-negative integer/);
-  assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "plan-questions.json")), false);
+  assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "proposals.json")), false);
 });
 
 test("the human's apply writes the change and records it as known, so neither the unit nor the run reads it as changed", () => {
@@ -171,4 +171,22 @@ test("a linked worktree with no config of its own reads the main checkout's, and
   assert.equal(code, 0, stderr);
   assert.equal(JSON.parse(gitConfigText(repo)).pr.title_template, "KEY-1 {summary}");
   assert.deepEqual(readdirSync(join(worktree, ".pairingbuddy")), ["run"], "the worktree keeps no copy of its own");
+});
+
+// A proposal is a fact about the project, not about a run (live: a runner proposal was 1, then 3 after a task ended, so an
+// apply given earlier named another change). Its number outlives the run and is never given to another change.
+test("proposals outlive the run: their numbers stand, a new one gets a new number, and applying one applies that one", () => {
+  const repo = makeRepo({ configGlobs: [] });
+  const propose = (key, value) => JSON.parse(pb(repo, "config", "propose", "git-config.json", key, value, "--reason", "r").stdout).proposal.n;
+  const [a, b] = [propose("pr.title_template", "A {summary}"), propose("branch_template", "b/{slug}")];
+  assert.equal(pb(repo, "human", "abandon").code, 0);
+  mkdirSync(join(repo.dir, ".pairingbuddy", "run", "task"), { recursive: true });
+
+  const c = propose("pr.body_template", "C");
+
+  assert.deepEqual(JSON.parse(pb(repo, "human", "config", "show").stdout).pending.map(({ n }) => n), [a, b, c]);
+  assert.equal(new Set([a, b, c]).size, 3, "C takes a number no other change had");
+  assert.equal(pb(repo, "human", "config", "apply", String(a)).code, 0);
+  assert.equal(JSON.parse(gitConfigText(repo)).pr.title_template, "A {summary}");
+  assert.equal(JSON.parse(gitConfigText(repo)).branch_template, undefined, "B stays pending");
 });

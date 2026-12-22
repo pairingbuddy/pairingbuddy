@@ -282,9 +282,13 @@ test('pb-questions says the stop is answered once the last question it raised is
 // answers it in the dialog instead of typing a line they cannot read (live, 2026-12-22).
 const configChange = { kind: 'proposal', n: 1, file: 'test-config.json', key: 'runners.frontend', old: null, new: { name: 'web', command: 'npm run test:web', test_directory: 'web/tests', file_pattern: '*.test.ts' }, reason: 'the frontend tests need their own runner', status: 'pending', lines: { apply: '!.pairingbuddy/bin/pb human config apply 1', refuse: '!.pairingbuddy/bin/pb human config refuse 1' } }
 
+// The proposals are the project's (shared-node/unit-files.mjs proposalsPathOf): asked with no unit or run record at all.
+const PROPOSALS = `${ROOT}/.pairingbuddy/run/proposals.json`
+const stored = JSON.stringify({ proposals: [configChange] })
+
 test('pb-questions asks a pending config change with its summary, and Apply runs pb human config apply', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
-  rig.served.set(UNIT, unitWith([configChange]))
+  rig.served.set(PROPOSALS, stored)
   recordWrites(on)
   const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
   const asked = playDialogs(rig, ['Apply'])
@@ -300,7 +304,8 @@ test('pb-questions asks a pending config change with its summary, and Apply runs
 
 test('pb-questions asks the config change before the questions, and Refuse runs pb human config refuse', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
-  rig.served.set(UNIT, unitWith([question(1), configChange]))
+  rig.served.set(UNIT, unitWith([question(1)]))
+  rig.served.set(PROPOSALS, stored)
   recordWrites(on)
   const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
   const asked = playDialogs(rig, ['Refuse', 'Stop answering'])
