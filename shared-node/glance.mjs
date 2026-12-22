@@ -172,7 +172,6 @@ function leftRow(step, tests, complete) {
 }
 
 export const SEPARATOR = " │ ";
-export const SEPARATOR_WIDTH = SEPARATOR.length;
 const PERCENT_PART = / · ≈.*$/;
 
 function bandWhere(step, tests, ledger, complete) {
@@ -236,9 +235,6 @@ export const gateLine = (gate, question, cap = QUESTION_CAP) => {
   if (typeof text !== "string" || !text) return line;
   return `${line}: ${text.length > cap ? `${text.slice(0, cap - 1)}…` : text}`;
 };
-
-// The one wording for a gate waiting on the human, shared by the band and the status line.
-export const needsYouLine = (gate, question) => `needs you: ${gateLine(gate, question)}`;
 
 // A gate reads by its plain name; a stop reads by the plain name of its code, never the code itself.
 function bandNeedsYou(ledger) {

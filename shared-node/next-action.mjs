@@ -353,8 +353,6 @@ export function autoParkInfo(pluginRoot, root) {
   }
 }
 
-export const autoParkWait = (pluginRoot, root) => autoParkInfo(pluginRoot, root)?.forced ?? null;
-
 // The run under auto: the hold's route in place of a wait on the human, or the one queue when nothing can go on.
 function autoRun(base, contract, ledger, root, pluginRoot) {
   const verdict = autoVerdict(base.humanHolds, contract, ledger, root, pluginRoot);

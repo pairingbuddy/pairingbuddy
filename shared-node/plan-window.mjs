@@ -16,7 +16,6 @@ export function problemRows(problems) {
 }
 
 // A tree's words, shared by the pane's PLAN block and the page /pb-plan writes, so both tell each state alike.
-export const TASK_MARKS = { ticked: "✓", unticked: "○", inProgress: "▸" };
 export const STATE_SEPARATOR = " · ";
 export const WAITING_ON_PERSON = "waiting on a person";
 export const NEEDS_PERSON = "needs a person";
@@ -44,9 +43,6 @@ export function unitWords(state, isOpen, publishing) {
 
 // Whether a unit holds the task the live run builds: such a unit reads as the open unit does, record or not.
 export const holdsBuilding = (unit, building) => Boolean(building) && unit.tasks.some((task) => !task.checked && task.title === building);
-
-// A task's mark: ▸ for the one being built, as STEPS marks its running step.
-export const taskMark = (task, inProgress) => (task.checked ? TASK_MARKS.ticked : inProgress ? TASK_MARKS.inProgress : TASK_MARKS.unticked);
 
 // The open unit's most commit rows: a unit of many commits shows its latest, the earlier ones counted on one row.
 export const OPEN_COMMIT_ROWS = 4;

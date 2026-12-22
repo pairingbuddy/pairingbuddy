@@ -15,9 +15,6 @@ const TICKED_MARK = "x";
 
 export class PlanRefused extends Error {}
 
-// The labels of the boxes under the heading of a unit. Null when the plan has no such heading.
-export const boxLabelsUnder = (text, unit) => boxesUnder(text, unit)?.map(({ label }) => label) ?? null;
-
 // The text with "line" directly under the unit's heading, replacing a PR: line already there. Null with no such heading.
 export function withPrLine(text, unit, line) {
   const lines = text.split("\n");
