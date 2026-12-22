@@ -112,6 +112,19 @@ Start the `pairingbuddy:design-domain` workflow by name with the Workflow tool, 
 | `stateDir` | `.pairingbuddy/design-ux` |
 | `openingAnswers` | The user's answers to the opening questions above |
 
+## Starting the design-build and design-gallery stages
+
+Start the `pairingbuddy:design-build` and `pairingbuddy:design-gallery` workflows by name with the Workflow tool, the same way as design-domain, with these args:
+
+| Arg | Value |
+|-----|-------|
+| `task` | The task passed to design-domain |
+| `pluginRoot` | The plugin root, two levels above this skill's base directory |
+| `attempt` | 1 for the first start of the stage |
+| `name` | The exploration name |
+| `outputPath` | The output path stored in session.json |
+| `stateDir` | `.pairingbuddy/design-ux` |
+
 ## Overview
 
 Creates, iterates, and manages production-ready design systems. Generates three-tiered token architecture (brand, alias, mapped), interactive HTML visualization, and Tailwind CSS configuration.
@@ -148,11 +161,12 @@ The Workflow section below contains Python pseudocode - a specification, not exe
 - **Function calls** map to agent invocations
 - **Variable names** map to JSON file paths (see State File Mappings)
 - **Underscores** in function names become **hyphens** in agent names
-  - `design_ux_explorer()` → agent `design-ux-explorer`
+  - `design_ux_architect()` → agent `design-ux-architect`
+- `_start_stage("<stage>", ...)` starts that workflow with the Workflow tool (see the stage sections above)
 
 ### Agent Invocation
 
-Each function call translates to a Task tool invocation:
+Each agent function call translates to a Task tool invocation:
 
 ```
 Task tool:
@@ -177,6 +191,7 @@ Functions prefixed with `_` are **orchestrator logic**, not agent calls. The orc
 | Function | Behavior |
 |----------|----------|
 | `_setup_exploration(name, output_path, brief)` | Create state folder, session.json entry, direction.json, output folder |
+| `_start_stage(stage, name, output_path)` | Start the `pairingbuddy:<stage>` workflow with the Workflow tool |
 | `_has_domain_issues(critique)` | Check if any priority_issues have `change_level: "domain"` |
 | `_has_strategic_issues(critique)` | Check if any priority_issues have `change_level: "strategic"` |
 | `_ask_human(question)` | Present question to human, return response |
@@ -190,21 +205,21 @@ output_path = _ask_output_path()
 _setup_exploration(name, output_path, brief)  # Creates folders, session.json, direction.json
 
 # Domain exploration (runs first)
-domain_spec = design_ux_explorer(name, output_path)
+domain_spec = _start_stage("design-domain", name, output_path)
 
 # Generation loop
 while iteration < max_iterations:
-    # Domain issues: re-run explorer to refine domain understanding
+    # Domain issues: re-run design-domain to refine domain understanding
     if _has_domain_issues(critique):
-        domain_spec = design_ux_explorer(name, output_path)
+        domain_spec = _start_stage("design-domain", name, output_path)
 
     # First iteration, domain issues, or strategic issues: run architect + tokens
     if first_iteration or _has_domain_issues(critique) or _has_strategic_issues(critique):
         design_decisions = design_ux_architect(name, output_path)
         tokens_generated = design_ux_token_generator(name, output_path)
 
-    # Always run visual builder
-    config = design_ux_visual_builder(name, output_path)
+    # Always run design-build
+    config = _start_stage("design-build", name, output_path)
 
     # Validation
     validation = design_ux_validator(name, output_path)
@@ -220,7 +235,7 @@ while iteration < max_iterations:
         break
 
 # After all explorations complete
-gallery_output = design_ux_gallery_generator(output_path)
+gallery_output = _start_stage("design-gallery", name, output_path)
 ```
 
 ## Orchestrator Behavior
