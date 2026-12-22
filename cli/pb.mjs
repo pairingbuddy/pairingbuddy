@@ -212,7 +212,7 @@ export const EFFECTS = {
   "human abandon": "Leaves the unit: everything under .pairingbuddy/run/ goes (the unit's record and its open run). Commits, the branch and the working tree are not touched.",
   "human cut-test": "Takes the named tests off the code run's list, evidence and all; each cut keeps its reason and evidence and becomes a final check a person still runs, listed in the report.",
   "human take-base": "Merges the open unit's moved base in now; a merge rewrites no recorded commit. Conflicts stay marked and recorded for the Mend. Refused while a stage runs or on a dirty tree.",
-  "human base": "Your approval for the plan's base branch (its Base branch: line): create pushes it from the trunk; update merges the trunk into it in a temporary worktree and pushes the merge, refused with nothing pushed on a conflict; land opens its pull request into the trunk and writes the plan's Base PR: line. Never a force push; your tree and branch are not touched.",
+  "human base": "Your approval for the plan's base branch (its Base branch: line): create pushes it from the trunk; update merges the trunk into it in a temporary worktree and pushes the merge, and on a conflict pushes nothing and opens a unit on a branch of its own whose Mend resolves it, as a unit's base merge does; land opens its pull request into the trunk and writes the plan's Base PR: line. Never a force push; the base is not touched until the human approves.",
   "human adopt": "Makes this session the open run's owner; nothing else changes. --force takes it from an owner seen recently.",
   "human pause": "The running stage finishes, then no new stage starts until pb human resume. Nothing is cleared or undone: the run stays as it is.",
 };
@@ -6181,27 +6181,52 @@ function humanBase(args) {
   const problem = branchProblemOf(root, state.branch);
   if (problem !== null) throw new Refusal(`${problem}. Nothing was touched`);
   if (step === "create") runGit(root, ["push", "-q", state.remote, `${state.trunkRef}:refs/heads/${state.branch}`], { context: "nothing was pushed" });
-  if (step === "update") pushTrunkMerge(root, state);
+  const mend = step === "update" ? pushTrunkMerge(root, state) : null;
+  if (mend !== null) return { ok: true, step, branch: state.branch, mend, next: `Merging ${state.trunk} into ${state.branch} conflicts in ${mend.files.join(", ")}, so nothing was pushed to ${state.branch}. pb opened unit ${mend.branch} on it with the merge's conflicts marked, as a unit's base merge leaves them: run ${pbCommand("status --action")}, which names the Mend that resolves them; its pull request into ${state.branch} carries the merge.` };
   const pr = step === "land" ? openLandingPr(root, state, plan) : undefined;
   return { ok: true, step, branch: state.branch, ...(pr && { pr }), next: `Done: ${baseStepWords(step, state)}. Run ${pbCommand("status --action")} to go on.` };
 }
 
-// Merges the trunk into the base in a worktree of its own and pushes the merge, a fast-forward. A conflict pushes nothing.
-function pushTrunkMerge(root, { branch, remote, trunk, trunkRef, tip }) {
+// Merges the trunk into the base in a worktree of its own and pushes the merge, a fast-forward. A conflict pushes nothing
+// to the base and takes the mend route (baseMendUnit): { branch, files } then, else null.
+function pushTrunkMerge(root, state) {
+  const { branch, remote, trunk, trunkRef, tip } = state;
   ensureRunRoot(root);
   const dir = join(root, ".pairingbuddy", "run", `base-merge.${process.pid}`);
+  let files = null;
   try {
     runGit(root, ["worktree", "add", "-q", "--detach", dir, tip], { context: "nothing was pushed" });
     if (tryGit(dir, ["merge", "-q", "--no-edit", "-m", `Merge ${trunk} into ${branch}`, trunkRef]) === null) {
-      const files = (tryGit(dir, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n").filter(Boolean);
-      throw new Refusal(`merging ${trunk} into ${branch} conflicts in ${files.join(", ") || "some files"}, so nothing was pushed. Merge ${trunk} into ${branch} by hand, resolving those files, and push it; the plan then goes on`);
+      files = (tryGit(dir, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n").filter(Boolean);
+    } else {
+      rebuildBaseMerge(root, dir);
+      runGit(dir, ["push", "-q", remote, `HEAD:refs/heads/${branch}`], { context: "nothing was pushed" });
     }
-    rebuildBaseMerge(root, dir);
-    runGit(dir, ["push", "-q", remote, `HEAD:refs/heads/${branch}`], { context: "nothing was pushed" });
   } finally {
     tryGit(root, ["worktree", "remove", "--force", dir]);
     rmSync(dir, { recursive: true, force: true });
   }
+  return files === null ? null : { branch: baseMendUnit(root, state), files };
+}
+
+// A trunk merge git cannot settle goes the way a unit's base merge does (mergeLeavingConflicts): pb opens a unit on a
+// branch of its own from the base, merges the trunk in with the conflicts marked and recorded, and the unit's next task
+// is the Mend that resolves them (unit-end.mjs conflictMendStep). Its pull request into the base, approved at G:publish,
+// carries the resolved merge, so the human answers only that approval. The unit's branch name.
+function baseMendUnit(root, { branch: base, trunk, trunkRef, tip }) {
+  if (existsSync(unitPathOf(root))) throw new Refusal(`merging ${trunk} into ${base} conflicts, and a unit is open, so pb opened no Mend for it and pushed nothing: finish or park the open unit, then run the human's line again`);
+  const held = dirtyHold(remainingFiles(root), "merged", "then run the human's line again");
+  if (held !== null) throw new Refusal(held);
+  const gitConfig = loadGitConfigOrRefuse(root);
+  const slug = `merge-${trunk}-into-${base}`.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const branch = renderBranchOrRefuse(gitConfig.branch_template, { type: "chore", slug });
+  assertUsableBranch(root, gitConfig, branch);
+  if (branchExists(root, branch)) throw new Refusal(`branch ${branch}, where pb mends the merge of ${trunk} into ${base}, already exists, so nothing was touched: take it up with ${pbCommand("unit switch")}, or remove it`);
+  const unit = { ...newUnit({ branch, base, baseSha: tip, configHash: validatedConfigHash(root), gitConfigHash: fileHash(gitConfigPath(root)) }), type: "chore" };
+  writeJsonAtomic(unitPathOf(root), unit, { exclusive: true });
+  runGit(root, ["switch", "-q", "-c", branch, tip], { context: "no unit was opened" });
+  mergeLeavingConflicts(root, unit, trunkRef, `git merge ${trunkRef} failed`);
+  return branch;
 }
 
 // The plan base's own take-in rebuilds what git merged as text, as a unit's does (rebuildAfterTakeIn): the generated files

@@ -93,7 +93,10 @@ test("when main moves on, the plan waits for the human to approve pb merging mai
   assert.equal(JSON.parse(next.stdout).next.title, "Task 2: Add widget");
 });
 
-test("a merge of main into the base that conflicts pushes nothing and names the conflicting files", () => {
+// Branch work is pb's (#279): a trunk merge git cannot settle takes the mend route a unit's base merge takes. pb opens a
+// unit on a branch of its own from the base, with the merge's conflicts marked and recorded, whose next task is the Mend;
+// its pull request into the base, approved at G:publish, carries the resolved merge. Nothing is pushed to the base.
+test("a merge of main into the base that conflicts opens a Mend on a branch of its own, and pushes nothing", () => {
   const repo = repoWith(planText());
   assert.equal(pb(repo, "human", "base", "create", "--plan", PLAN_PATH).code, 0);
   pushToBranch(repo, "feature/widgets", "clash.txt", "base\n");
@@ -102,10 +105,15 @@ test("a merge of main into the base that conflicts pushes nothing and names the 
 
   const updated = pb(repo, "human", "base", "update", "--plan", PLAN_PATH);
 
-  assert.notEqual(updated.code, 0);
+  assert.equal(updated.code, 0, outputOf(updated));
   assert.match(outputOf(updated), /conflicts in clash\.txt/);
-  assert.equal(remoteTip(repo, "feature/widgets"), before, "nothing was pushed");
-  assert.equal(git(repo.dir, "status", "--porcelain"), "", "the human's tree is not touched");
+  assert.equal(remoteTip(repo, "feature/widgets"), before, "nothing was pushed to the base");
+  const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
+  assert.equal(unit.base, "feature/widgets", "the Mend's pull request goes into the base");
+  assert.deepEqual(unit.mergeConflicts.map(({ files }) => files), [["clash.txt"]], "the conflicts are recorded, as a unit's base merge records them");
+  assert.equal(git(repo.dir, "branch", "--show-current"), unit.branch);
+  const status = JSON.parse(pb(repo, "status", "--action").stdout);
+  assert.match(status.action, /Mend|conflict/i, status.action);
 });
 
 test("once the plan's code is done, pb human base land opens the base's pull request into main and records it", () => {
