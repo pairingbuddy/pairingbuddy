@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { runScript } from "./harness.mjs";
+import { keyInPrompt, runScript } from "./harness.mjs";
 
 const rootPath = (relative) => fileURLToPath(new URL(`../../${relative}`, import.meta.url));
 const STAGE_ORDER = ["design-domain", "design-build", "design-gallery"];
@@ -27,7 +27,7 @@ test("the stage contract and workflows-src stages hold no design publish stage a
 
   for (const stage of STAGE_ORDER) {
     const agent = async (prompt, opts) => {
-      const pb_key = opts.schema.properties.pb_key.enum[0];
+      const pb_key = keyInPrompt(prompt);
       if (opts.agentType === RUNNER) {
         return { pb_key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, finished: true, committed: true }) };
       }

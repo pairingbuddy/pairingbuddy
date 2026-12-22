@@ -98,6 +98,20 @@ Ask these in the main context with AskUserQuestion, before any exploration start
 
 Ask them before the design-domain stage starts. Pass the answers to the design-domain stage as the exploration direction.
 
+## Starting the design-domain stage
+
+Start the `pairingbuddy:design-domain` workflow by name with the Workflow tool, with these args:
+
+| Arg | Value |
+|-----|-------|
+| `task` | `{"description": "..."}`: what the user asked to have designed |
+| `pluginRoot` | The plugin root, two levels above this skill's base directory |
+| `attempt` | 1 for the first start of the stage |
+| `name` | The exploration name |
+| `outputPath` | The output path stored in session.json |
+| `stateDir` | `.pairingbuddy/design-ux` |
+| `openingAnswers` | The user's answers to the opening questions above |
+
 ## Overview
 
 Creates, iterates, and manages production-ready design systems. Generates three-tiered token architecture (brand, alias, mapped), interactive HTML visualization, and Tailwind CSS configuration.

@@ -172,7 +172,8 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 // from the stage's own pb-inline line; the rest from stage-steps and the pb-inline-module lines.
 // verb names the job in the opening sentence, and boundary is what the task must not be followed beyond.
 
-// Whether a return holds every required field, no other, each of its type, and the pinned key.
+// Whether a return holds every required field, and each field the schema names is of its type. A field it does not name
+// (such as the record a hook adds as a return lands) does not make the return unusable.
 function fieldFits(field, spec) {
   if (spec.type === 'array') return Array.isArray(field) && field.every((item) => typeof item === 'string');
   if (spec.enum !== undefined && !spec.enum.includes(field)) return false;
@@ -184,7 +185,7 @@ function fitsSchema(value, schema) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
   return (
     schema.required.every((name) => name in value) &&
-    Object.entries(value).every(([name, field]) => schema.properties[name] !== undefined && fieldFits(field, schema.properties[name]))
+    Object.entries(value).every(([name, field]) => schema.properties[name] === undefined || fieldFits(field, schema.properties[name]))
   );
 }
 
