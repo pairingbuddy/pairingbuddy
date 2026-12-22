@@ -688,21 +688,17 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
     assert.deepEqual(unitOf(repo).questions, [{ gate: G_SCENARIOS, task: "Task 26", step: "listing scenarios", ambiguity: "Does the fix cover the retry path?" }]);
   });
 
-  test("with a unit open, final checks under auto pass the gate and ask the human, on the unit's questions, whether to run them live", () => {
-    const finalChecks = [{ check_id: "smokes", description: "S1 to S6 pass live within their caps", command: "node tests/smoke/run.mjs S1-S6", why: "about $21" }];
+  // pb runs the checks it can before pr-draft and lists the rest in the draft: nothing about them is asked here.
+  test("with a unit open, final checks under auto pass the gate and ask nothing", () => {
+    const finalChecks = [{ check_id: "smokes", description: "S1 to S6 pass live within their caps", command: "node tests/smoke/run.mjs S1-S6", why: "about $21", needs_person: true }];
     const repo = scenariosRepo({ finalChecks });
     openUnit(repo);
 
     const passed = gateEval(repo, "auto");
 
-    assert.deepEqual(passed, { ok: true, result: "auto-pass", gate: G_SCENARIOS, source: "auto", finalChecks: 1 });
+    assert.deepEqual(passed, { ok: true, result: "auto-pass", gate: G_SCENARIOS, source: "auto" });
     assert.equal(repo.ledger().needsHuman, null, "final checks never stop the run");
-    assert.deepEqual(unitOf(repo).questions, [{
-      gate: G_SCENARIOS, task: "Task 26", step: "final checks",
-      ambiguity: "These checks need a live, paid or manual run, so no test covers them. Run them before the pull request?\n- S1 to S6 pass live within their caps: node tests/smoke/run.mjs S1-S6 (about $21)",
-      options: ["Run them before the PR", "Skip them this time"],
-      act: { answer: "Run them before the PR", does: "run", checks: [{ description: "S1 to S6 pass live within their caps", command: "node tests/smoke/run.mjs S1-S6" }] },
-    }]);
+    assert.deepEqual(unitOf(repo).questions ?? [], []);
   });
 
   test("a doubt deferred at one gate is not deferred again at a later gate of the run", () => {

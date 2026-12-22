@@ -411,9 +411,8 @@ function standingScenariosInput(task) {
 function finalChecksSection({ task }) {
   const ledger = codeRunIn(task)?.ledger ?? {};
   const standing = standingScenariosInput(task);
-  const planned = standing?.final_checks;
-  // Each row keeps its check_id (the raw list's, by position), so the result the session recorded can sit beside it.
-  const rows = (standing === undefined ? undefined : finalCheckRows(planned))?.map((row, i) => ({ ...row, id: planned[i]?.check_id })) ?? [];
+  // Each row keeps its check_id, so the result the session recorded can sit beside it.
+  const rows = (standing === undefined ? undefined : finalCheckRows(standing?.final_checks)) ?? [];
   // A test the human took off the list with pb human cut-test is left to a person too, with their reason. One pb took off
   // as a final check it runs itself (by: "pb") says so.
   const cuts = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id, reason, by }) => ({ id, description: id, why: by === "pb" ? `cut by pb: ${reason}` : `cut by you: ${reason}` }));

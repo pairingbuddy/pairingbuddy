@@ -12,10 +12,10 @@ import { STALL_AFTER, stalled } from "./limits.mjs";
 import { fullRunStanding, suiteAtHead, unitSuites } from "./full-suite.mjs";
 import { remainingFiles } from "./checkpoint.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
-import { ranQuestion } from "./final-check-results.mjs";
+import { pendingFinalChecks, unitFinalChecks } from "./final-check-results.mjs";
 import { declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
 import { unitPlanStep, unitPlanTasks } from "./next-unit.mjs";
-import { FINAL_CHECK_CRITERION, answeredQuestions, pendingChecks, pendingRework, settleVerb } from "./questions.mjs";
+import { FINAL_CHECK_CRITERION, answeredQuestions, pendingRework, settleVerb } from "./questions.mjs";
 import { pbTypeLine } from "./stated-type.mjs";
 import { publishTakeIn } from "./publish-take-in.mjs";
 import { limitOf, nestedOf, timedOutText } from "./test-run.mjs";
@@ -537,8 +537,8 @@ export function unitEndRoute(root, ledger) {
       return `The full suite at HEAD ${short(head)} did not finish: ${failingText(failing)}. A test that hangs on the code is the usual cause: find and mend it, then run ${pbCommand("test --full")}. Only if the suite passes when given longer, propose a higher limit with ${higherLimitCommand(failing[0])}, show the human the line it gives them to apply, and once they have, run ${pbCommand("test --full")}, then ${pbCommand("status --action")} again.`;
     }
   }
-  const checks = pendingChecks(unit, (n) => ranQuestion(ledger, n)).length;
-  if (checks > 0) return `The human asked for ${checks === 1 ? "a final check" : `${checks} final checks`} to run before the pull request, so the unit is not ready to publish. Run ${pbCommand("final-check run")}: pb runs each and records its result for the draft and ${PUBLISH_GATE_NAME}. Then run ${pbCommand("status --action")} again.`;
+  const checks = pendingFinalChecks(unitFinalChecks(unit), ledger).length;
+  if (checks > 0) return `The unit's tasks named ${checks === 1 ? "a final check" : `${checks} final checks`} no test covers, which go before the draft. Run ${pbCommand("final-check run")}: pb runs each it can and records its result for the draft; one that needs a person goes in the draft's How to test locally. Ask the human nothing about them. Then run ${pbCommand("status --action")} again.`;
   let stale = null;
   try {
     stale = publishVoidReason(ledger, root);

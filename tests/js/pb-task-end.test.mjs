@@ -833,6 +833,21 @@ describe("the task record carries the task ledger", IN_PARALLEL, () => {
     assert.deepEqual(record.family, { members: [{ site: "the rename verb", why: "it trims the name the same way" }] });
   });
 
+  // The task record keeps the final checks its scenarios named, so the publish run runs them (or lists them for a person).
+  test("task-end-record-carries-the-task's-final-checks", () => {
+    const { repo } = finishedTaskInUnit();
+    const artifacts = join(repo.dir, ".pairingbuddy", "run", "task", "artifacts");
+    mkdirSync(artifacts, { recursive: true });
+    const key = "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1";
+    const final_checks = [{ check_id: "boots", description: "the app boots", command: "make up" }];
+    writeFileSync(join(artifacts, `${key}.json`), JSON.stringify({ pb_key: key, ambiguity: "", notes: "", scenarios: [], final_checks }));
+
+    ok(repo);
+
+    const [record] = readUnitRecord(repo).tasks;
+    assert.deepEqual(record.finalChecks, [{ id: "boots", description: "the app boots", command: "make up" }]);
+  });
+
   test("task-end-record-title-is-task-text-without-plan", () => {
     const { repo } = finishedTaskInUnit({ task: "Task A" });
 

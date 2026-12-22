@@ -106,11 +106,11 @@ export function scenarioTree(scenarios) {
 }
 
 // The final checks beside the tests: criteria only a live, paid or manual run can show (a smoke run against a real model, a
-// cost cap, a deploy, a human verdict), so no test can pass them. Each keeps its command, when given, and why it is not a
-// test. A malformed list drops the whole list, as scenarioRows does.
+// cost cap, a deploy, a human verdict), so no test can pass them. Each keeps its id, its command, why it is not a test, and
+// person when it needs a person (pb runs the others). A malformed list drops the whole list, as scenarioRows does.
 export function finalCheckRows(checks) {
   if (!Array.isArray(checks) || checks.length === 0) return undefined;
-  const rows = checks.map((c) => ({ description: oneLine(c?.description), ...(oneLine(c?.command) ? { command: oneLine(c.command) } : {}), ...(oneLine(c?.why) ? { why: oneLine(c.why) } : {}) }));
+  const rows = checks.map((c) => ({ ...(oneLine(c?.check_id) ? { id: oneLine(c.check_id) } : {}), description: oneLine(c?.description), ...(oneLine(c?.command) ? { command: oneLine(c.command) } : {}), ...(oneLine(c?.why) ? { why: oneLine(c.why) } : {}), ...(c?.needs_person === true ? { person: true } : {}) }));
   return rows.every(({ description }) => description !== undefined) ? rows : undefined;
 }
 

@@ -2096,8 +2096,11 @@ function scenarioCaseCount(scenarios) {
 // fixed twice: for the reported case and for its family, so its return must also name the family (familyProblem).
 // Which older or handed failing tests the cases name, and a final check listed as a case, are pb's bookkeeping, never a
 // refusal: pb cuts final checks itself (cutFinalCheckTests), and the full suite judges the rest.
+// pb runs every final check that needs no person itself, so each such check gives the command pb runs.
 function scenariosProblem(result, taskType) {
   if (scenarioCaseCount(result?.scenarios) === 0) return 'the scenarios step returned no test cases, so the tests step would have nothing to write tests from';
+  const bare = (Array.isArray(result?.final_checks) ? result.final_checks : []).filter((check) => check?.needs_person !== true && !(typeof check?.command === 'string' && check.command.trim() !== ''));
+  if (bare.length > 0) return `final check ${bare.map((check) => check?.check_id).join(', ')} gives no command: pb runs every final check that needs no person itself, so write its command from its description, or set needs_person when it needs a person, a paid service or an external account`;
   return taskType === 'bug_fix' ? familyProblem(result) : null;
 }
 

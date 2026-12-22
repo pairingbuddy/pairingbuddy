@@ -142,24 +142,23 @@ function familyLines(family, fullAt) {
 }
 
 // One final check per row: what it shows, then its command and why it is no test, when given.
-export const finalCheckRow = ({ description, command, why }) => `- ${description}${command ? `: ${command}` : ""}${why ? ` (${why})` : ""}`;
+const finalCheckRow = ({ description, command, why, person }) => `- ${description}${command ? `: ${command}` : ""}${person ? ` (needs a person${why ? `: ${why}` : ""})` : why ? ` (${why})` : ""}`;
 
-// The checks only a live, paid or manual run can show, after the tests: they run at the end and are never built as tests.
+// The checks no test can show, after the tests: pb runs each before the pull request, and lists one that needs a person in
+// its How to test locally.
 function finalCheckLines(finalChecks, fullAt) {
   if (!Array.isArray(finalChecks) || finalChecks.length === 0) return [];
-  return [`Final checks, run live at the end, not built as tests (${finalChecks.length}):`, ...folded(finalChecks.map(finalCheckRow), MAX_FINAL_CHECKS, fullAt, (n) => ` ${n === 1 ? "final check" : "final checks"}`)];
+  return [`Final checks, not built as tests (${finalChecks.length}): pb runs each before the pull request, and one that needs a person goes in its How to test locally:`, ...folded(finalChecks.map(finalCheckRow), MAX_FINAL_CHECKS, fullAt, (n) => ` ${n === 1 ? "final check" : "final checks"}`)];
 }
 
 const MAX_FINAL_CHECKS = 5;
 
-// The question auto mode leaves on the unit for the final checks: it never runs them (a live run costs money and time) and
-// never stops for them, so the human decides when they have time.
-// Picking yes runs them: pb runs each command before pr-draft (pb final-check run).
-export const finalChecksDoubt = (finalChecks) => ({
-  step: "final checks",
-  ambiguity: ["These checks need a live, paid or manual run, so no test covers them. Run them before the pull request?", ...finalChecks.slice(0, MAX_FINAL_CHECKS).map(finalCheckRow)].join("\n"),
-  ...acting("Run them before the PR", "Skip them this time", { does: "run", checks: finalChecks.map(({ description, command }) => ({ description, ...(command ? { command } : {}) })) }),
-});
+// The checks pb did not run before the draft, at G:publish: a note each, never a reason to ask. The human can still have
+// them run first by saying so.
+function localCheckLines(finalChecks, fullAt) {
+  const local = (Array.isArray(finalChecks) ? finalChecks : []).filter(({ result }) => result === "not run");
+  return folded(local.map(({ description, id }) => `Not run by pb, steps in the body's How to test locally: ${doubtText(description ?? id)}. Publish as it is, or tell the session to run it first.`), MAX_FINAL_CHECKS, fullAt);
+}
 
 // A question's two options when the first asks pb to act: the act goes with it in data, so picking it always runs (answerAct).
 export function acting(yes, no, act) {
@@ -279,7 +278,7 @@ const commentRows = (coordination, drafterNotes, commented) => {
   return [...row, ...noteRow(drafterNotes)];
 };
 
-const publishLines = ({ facts: { title, body, bodyAt, coordination, drafterNotes, commented }, fullAt }) => [...(typeof title === "string" ? [`Pull request: ${title}`] : []), ...bodyRows(body, fullAt, bodyAt), ...commentRows(coordination, drafterNotes, commented === true)];
+const publishLines = ({ facts: { title, body, bodyAt, coordination, drafterNotes, commented, finalChecks }, fullAt }) => [...(typeof title === "string" ? [`Pull request: ${title}`] : []), ...bodyRows(body, fullAt, bodyAt), ...commentRows(coordination, drafterNotes, commented === true), ...localCheckLines(finalChecks, fullAt)];
 
 // "it" needs the title line before it to name the pull request.
 function publishAsk(refresh, titled) {

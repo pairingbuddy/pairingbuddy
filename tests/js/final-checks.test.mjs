@@ -52,6 +52,15 @@ describe("a final check listed as a test case", () => {
     assert.equal(scenariosProblem(scenarios(caseOf("keeps-both-sides", "the merge keeps both sides")), "new_feature"), null);
   });
 
+  // pb runs every final check it can itself, so a check that needs no person must give the command pb runs.
+  test("a final check that needs no person and gives no command is refused: the agent writes its command", () => {
+    const withChecks = (final_checks) => ({ ...scenarios(caseOf("keeps-both-sides")), final_checks });
+
+    assert.match(scenariosProblem(withChecks([{ check_id: "docker-up", description: "the stack starts in Docker" }]), "new_feature"), /docker-up[\s\S]*command[\s\S]*needs_person/);
+    assert.equal(scenariosProblem(withChecks([{ check_id: "docker-up", description: "the stack starts in Docker", command: "docker compose up --wait" }]), "new_feature"), null);
+    assert.equal(scenariosProblem(withChecks([{ check_id: "live-model", description: "S1 passes against the paid model", needs_person: true }]), "new_feature"), null);
+  });
+
   test("the rows of tests already built for one are named, by their case or their own id", () => {
     const rows = [
       { test_id: "full-suite-passes", test_case_id: "full-suite-passes", test_case_description: "the full suite and lint pass" },

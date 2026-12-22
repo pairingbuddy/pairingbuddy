@@ -36,15 +36,15 @@ describe("each gate asks in plain words", () => {
     ].join("\n"));
   });
 
-  test("G:scenarios lists the final checks after the tests: run live at the end, never built as a test", () => {
+  test("G:scenarios lists the final checks after the tests: pb runs them before the pull request, or a person does, never built as a test", () => {
     const scenarios = [{ description: "order total sums the lines", tests: ["two lines add up"] }];
-    const finalChecks = [{ description: "S1 to S6 pass live within their caps", command: "node tests/smoke/run.mjs S1-S6", why: "about $21" }, { description: "the human's verdict" }];
+    const finalChecks = [{ description: "the app boots", command: "make up" }, { description: "S1 to S6 pass live within their caps", command: "node tests/smoke/run.mjs S1-S6", why: "about $21", person: true }];
     const { question } = gateQuestion("G:scenarios", { reason: POLICY, facts: { scenarios, finalChecks } });
 
     assert.deepEqual(question.split("\n").slice(3), [
-      "Final checks, run live at the end, not built as tests (2):",
-      "- S1 to S6 pass live within their caps: node tests/smoke/run.mjs S1-S6 (about $21)",
-      "- the human's verdict",
+      "Final checks, not built as tests (2): pb runs each before the pull request, and one that needs a person goes in its How to test locally:",
+      "- the app boots: make up",
+      "- S1 to S6 pass live within their caps: node tests/smoke/run.mjs S1-S6 (needs a person: about $21)",
       "Start building these?",
     ]);
   });

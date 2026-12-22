@@ -18,8 +18,9 @@ export function newUnit({ branch, base, baseSha, configHash, gitConfigHash }) {
 // The D19 record of one finished task; spend is not measured yet, so it starts empty.
 // The title is the plan box label when the task came from a plan, so publish evidence and
 // `pb plan next` can match it; otherwise it is the run's task text. fromReview and endedAt keep the task's place in a row
-// of reworks born of a review (shared-node/rework-cap.mjs).
-export function newTaskRecord({ ledger, headSha, lessons, family = null, fromReview = false, endedAt = new Date().toISOString() }) {
+// of reworks born of a review (shared-node/rework-cap.mjs). finalChecks: the checks its scenarios named, which the publish
+// run runs before the draft or lists for a person (pb final-check run); left out when there are none.
+export function newTaskRecord({ ledger, headSha, lessons, family = null, finalChecks = [], fromReview = false, endedAt = new Date().toISOString() }) {
   const gateSources = Object.fromEntries(Object.entries(ledger.gates).map(([gate, entry]) => [gate, entry.source]));
   return {
     title: ledger.plan?.title || ledger.task,
@@ -35,6 +36,7 @@ export function newTaskRecord({ ledger, headSha, lessons, family = null, fromRev
     spend: null,
     fullSuite: suiteSummary(ledger.tests?.full),
     family,
+    ...(finalChecks.length > 0 ? { finalChecks } : {}),
     fromReview,
     endedAt,
   };
