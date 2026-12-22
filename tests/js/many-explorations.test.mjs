@@ -517,6 +517,29 @@ test("name-too-long-for-critique-fails-alone", async () => {
   assert.equal(result.stopReason, undefined, "the stage finishes with no stop");
 });
 
-test("duplicate-name-fails-alone", () => {
-  assert.fail("not implemented: a repeated exploration name fails its second pipeline with a reason and shares no keys");
+test("duplicate-name-fails-alone", async () => {
+  const args = { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "two looks for the dashboard" }, explorations: [{ name: "calm" }, { name: "calm" }, { name: "bold" }] };
+  const inner = designStandIn();
+  const agent = async (prompt, opts) =>
+    opts.agentType === "pairingbuddy:lens" ? { pb_key: keyInPrompt(prompt), findings: [], limits: [] } : inner(prompt, opts);
+
+  const { calls, result } = await runScript(designPath(), { args, agent });
+
+  const designCalls = calls.filter(({ opts }) => DESIGN_AGENTS.includes(opts.agentType));
+  for (const name of ["calm", "bold"]) {
+    assert.deepEqual(
+      designCalls.filter(({ prompt }) => JSON.parse(blockOf(prompt, "paths")).exploration_name === name).map(({ opts }) => opts.agentType),
+      DESIGN_AGENTS,
+      `${name} runs its pipeline exactly once`,
+    );
+  }
+  const keys = calls.filter(({ opts }) => opts.agentType !== RUNNER).map(({ prompt }) => keyInPrompt(prompt));
+  assert.equal(new Set(keys).size, keys.length, "no two agent calls share a key");
+  const [first, repeat, bold] = result.explorations;
+  assert.equal(first.reason, undefined, "the first 'calm' is not refused");
+  assert.equal(first.results.length, 3, "the first 'calm' returns its three stage results");
+  assert.deepEqual(repeat.results, [], "the repeated 'calm' has no stage results");
+  assert.match(repeat.reason ?? "", /name/i, "the repeated 'calm' says why its name was refused");
+  assert.equal(bold.reason, undefined, "bold is not refused");
+  assert.equal(result.stopReason, undefined, "the stage finishes with no stop");
 });
