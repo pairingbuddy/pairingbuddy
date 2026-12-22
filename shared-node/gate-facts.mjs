@@ -9,7 +9,8 @@ import { REVIEWER, findingGist, firstSentence, keptFixLenses, openDoubts, triage
 import { findingOutcomes, lensOfFinding, lensOfPart } from "./lens-merge.mjs";
 import { mostOpen, samePlaceGroups } from "./lens-round.mjs";
 import { plainName } from "./plain-names.mjs";
-import { suiteGreen } from "./baseline.mjs";
+import { headOf, treeOfCommit } from "./checkpoint.mjs";
+import { fullRunStanding } from "./full-suite.mjs";
 import { flakyRows } from "./flaky.mjs";
 import { isClosedCycle } from "./cycle-route.mjs";
 import { returnFileKey } from "./stages.mjs";
@@ -76,7 +77,11 @@ function closedTests({ tests: { perTest } }) {
   return closed.length;
 }
 
-const fullSuitePassed = ({ tests: { full } }) => (suiteGreen(full) ? true : undefined);
+// The full suite passed on HEAD's content (full-suite.mjs), the one reading every end and gate shares.
+const fullSuitePassed = (root, { tests: { full } }) => {
+  const head = headOf(root);
+  return fullRunStanding(full, head, treeOfCommit(root, head)) === "green" ? true : undefined;
+};
 const lintNoteOf = ({ tests: { full } }) => (typeof full?.lint === "string" ? full.lint : undefined);
 // The failures the task's baseline already had, which the full run was excused (judgedRecord in test-run.mjs).
 const preexistingOf = ({ tests: { full } }) => (Array.isArray(full?.preexisting) && full.preexisting.length > 0 ? full.preexisting : undefined);
@@ -128,7 +133,7 @@ function taskEndFacts(root, ledger, contract) {
     goal: fact(() => goalOf(ledger)),
     files: fact(() => changedFiles(root)),
     tests: fact(() => closedTests(ledger)),
-    passing: fact(() => fullSuitePassed(ledger)),
+    passing: fact(() => fullSuitePassed(root, ledger)),
     lint: fact(() => lintNoteOf(ledger)),
     preexisting: fact(() => preexistingOf(ledger)),
     flaky: fact(() => flakyOf(ledger)),

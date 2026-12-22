@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
 
 import { gateFacts } from "../../shared-node/gate-facts.mjs";
 import { loadStages } from "../../shared-node/stages.mjs";
@@ -20,6 +21,14 @@ function makeRoot() {
   dirs.push(root);
   mkdirSync(join(root, ".pairingbuddy", "run", "task", "artifacts"), { recursive: true });
   return root;
+}
+
+// The root as a repo with one commit, and that commit: a full suite stands only on HEAD's content.
+function committed(root) {
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@e", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@e" } }).trim();
+  git("init", "-q");
+  git("commit", "-q", "--allow-empty", "-m", "seed");
+  return git("rev-parse", "HEAD");
 }
 
 const artifactsOf = (root) => join(root, ".pairingbuddy", "run", "task", "artifacts");
@@ -103,7 +112,7 @@ describe("G:task-end", () => {
   test("gives the run's task as the goal, the changed files, the tests and whether the full suite passed", () => {
     const root = makeRoot();
     writeState(root, "run/changed.json", [{ path: "cart.py", status: "M" }, { path: "tests/test_cart.py", status: "A" }]);
-    const tests = { full: { stage: SAFETY_NET, attempt: 1, passed: true, head: "abc" }, perTest: { t1: { red: { done: true }, green: { done: true } }, t2: { red: { done: true } } } };
+    const tests = { full: { stage: SAFETY_NET, attempt: 1, passed: true, head: committed(root) }, perTest: { t1: { red: { done: true }, green: { done: true } }, t2: { red: { done: true } } } };
 
     const facts = gateFacts("G:task-end", root, atStage(SAFETY_NET, { tests, task: "Add order_total(lines) to cart.py.\n\nThe cart needs a total." }));
 

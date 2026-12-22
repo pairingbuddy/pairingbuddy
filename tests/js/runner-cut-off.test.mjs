@@ -33,7 +33,7 @@ function cutOffOnce(cut, relay) {
   };
 }
 
-const snapshotRelay = (commands) => ({ cli_exit_code: 0, cli_output: [...(commands[0] === "test --full" ? [JSON.stringify({ ok: true, key: "full", passed: true })] : []), JSON.stringify({ ok: true, paths: [], taskType: "no_lenses" })].join("\n") });
+const snapshotRelay = (commands) => ({ cli_exit_code: 0, cli_output: [...(commands[0] === "test --full" ? [JSON.stringify({ ok: true, key: "full", passed: true, standing: "green" })] : []), JSON.stringify({ ok: true, paths: [], taskType: "no_lenses" })].join("\n") });
 
 for (const [name, cut] of [["killed", KILLED], ["timed out", TIMED_OUT], ["still running", STILL_RUNNING]]) {
   test(`safety net: a first suite ${name} is run again, and the stage goes on`, async () => {
@@ -78,7 +78,7 @@ test("intake: a baseline cut off mid-run is run again from the baseline", async 
 });
 
 test("refactor scope: a first suite cut off mid-run is run again, not taken for a red suite", async () => {
-  const green = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: true, runs: [{ exitCode: 0 }] }) };
+  const green = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: true, standing: "green", runs: [{ exitCode: 0 }] }) };
   const { calls, result } = await runScript(stagePath("code-refactor-scope"), { args: ARGS, agent: standInCutOffAt("test --full", TIMED_OUT, green) });
 
   assert.deepEqual(runnerCommands(calls).slice(0, 2), [["test --full"], ["test --full"]]);

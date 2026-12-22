@@ -95,13 +95,13 @@ export function unitWithRecordedPr(extraPr = {}) {
 
 // A task record as pb task end appends it, built by the real writer from a ledger with a finished safety-net, valid
 // gate sources and a green full suite at head. over replaces fields.
-export const taskRecord = (head, over = {}) => ({
+export const taskRecord = (head, over = {}, tree = undefined) => ({
   ...newTaskRecord({
     ledger: {
       task: "Task A",
       stages: [{ name: "code-config", attempt: 1 }, { name: SAFETY_NET, attempt: 1 }],
       gates: { "G:task-end": { source: "auto" } },
-      tests: { full: { passed: true, head } },
+      tests: { full: { passed: true, head, ...(tree === undefined ? {} : { tree }) } },
     },
     headSha: head,
   }),
@@ -154,11 +154,12 @@ function buildPublishableUnit({ tasks, fullSuite, approval = "tap", baseBranch, 
     assert.equal(lint.code, 0, `pr lint: ${lint.stderr}`);
   }
   const head = headOf(repo.dir);
-  const records = (tasks ?? [{}]).map((entry) => taskRecord(head, entry));
+  const tree = git(repo, "rev-parse", "HEAD^{tree}");
+  const records = (tasks ?? [{}]).map((entry) => taskRecord(head, entry, tree));
   const last = records.at(-1);
   if (last !== undefined && fullSuite !== undefined) {
     if (fullSuite === null) delete last.fullSuite;
-    else last.fullSuite = { ...fullSuite, head: fullSuite.head ?? head };
+    else last.fullSuite = { ...fullSuite, head: fullSuite.head ?? head, ...(fullSuite.head === undefined ? { tree } : {}) };
   }
   changeUnit(repo, { tasks: records });
   if (approval === "tap") approvedThroughTap(repo);

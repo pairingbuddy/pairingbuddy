@@ -9,8 +9,7 @@ import { join } from "node:path";
 
 import { PARK, baselineBehind, conflictRoute, conflictTaskMayOpen, mendStep, mendsInRun, takesBaseFirst } from "./auto-route.mjs";
 import { STALL_AFTER, stalled } from "./limits.mjs";
-import { suiteGreen, suiteRed } from "./baseline.mjs";
-import { suiteAtHead } from "./full-suite.mjs";
+import { fullRunStanding, suiteAtHead, unitSuites } from "./full-suite.mjs";
 import { remainingFiles } from "./checkpoint.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
 import { declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
@@ -68,7 +67,6 @@ export function publishTakeInOf(root, unit, now = Date.now()) {
 // Mend past the cap (publish-take-in.mjs), so a Mend never opens on a merge of a base that moved again since the last one.
 export const baseTakeInDue = (root, unit) => baseMoved(root, unit) && publishTakeInOf(root, unit).why !== "capped";
 
-export { suiteAtHead } from "./full-suite.mjs";
 
 // A suite record's failing runs: a unit record keeps them (failing), a ledger's full run keeps every run (runs).
 export function failingOf(suite) {
@@ -91,11 +89,14 @@ export function failingText(failing) {
 // The full suite failed at HEAD: { head, failing } for the task that makes it pass, else null. A runner stopped at its
 // limit is a red suite like any: most often it hung on the code (2026-12-16), and the task says how to raise the limit
 // when the runner only needs longer.
-export function failedSuiteNeedingTask(unit, runSuite, head) {
-  const suite = suiteAtHead(unit, runSuite, head);
-  if (suite === null || suiteGreen(suite)) return null;
+export function failedSuiteNeedingTask(unit, runSuite, head, headTree = null) {
+  const suite = head === null ? null : suiteAtHead(unitSuites(unit, runSuite), head, headTree);
+  if (suite === null || fullRunStanding(suite, head, headTree) === "green") return null;
   return { head, failing: failingOf(suite) };
 }
+
+// HEAD and its tree, which a suite on a reworded commit still stands for (full-suite.mjs fullRunStanding).
+const headOf = (root) => ({ head: gitOr(root, ["rev-parse", "HEAD"]), headTree: gitOr(root, ["rev-parse", "HEAD^{tree}"]) });
 
 // The pb config propose line that raises a runner's limit, for a run stopped at it: twice how long it ran.
 export const higherLimitCommand = (run) => pbCommand(`config propose test-config.json runners.${run.runner}.timeout_seconds ${Math.max(60, Math.round((run.durationMs ?? 0) / 1000) * 2)} --reason 'the full suite needs longer than ${Math.round((run.durationMs ?? 0) / 1000)}s'`);
@@ -298,8 +299,8 @@ export const suiteMendsDone = (tasks) => (tasks ?? []).filter(({ title, checked 
 // Whether the full suite still fails at HEAD after the unit's red-suite Mend tasks stalled (limits.mjs: each one that left
 // it red made no progress): then no Mend is added, and the unit is the human's decision.
 export function suiteMendsSpent(root, unit, runSuite) {
-  const head = gitOr(root, ["rev-parse", "HEAD"]);
-  if (head === null || failedSuiteNeedingTask(unit, runSuite, head) === null) return false;
+  const { head, headTree } = headOf(root);
+  if (failedSuiteNeedingTask(unit, runSuite, head, headTree) === null) return false;
   return stalled(suiteMendsDone(tasksForConflicts(root, unit)));
 }
 
@@ -525,10 +526,10 @@ export function unitEndRoute(root, ledger) {
   const step = unitPlanStep(root, unit);
   if (step?.stop?.reason === "human") return `The unit's next task, "${step.stop.title}", is a human task: only a person does it, so the unit is not ready to publish. Tell the human in plain words to do it, then type ${taskDoneCommand(root, unit.plan, step.stop.title)}, and end the turn; once they have, run ${pbCommand("status --action")} again.`;
   if (step?.next != null && planNext !== null) return `The unit's plan has a task left, "${step.next.title}", so the unit is not ready to publish. Run ${planNext}: it ends this publish run (a new one drafts the pull request once the unit is done) and names the task, then open its run as it says.`;
-  const head = gitOr(root, ["rev-parse", "HEAD"]);
-  const suite = head === null ? null : suiteAtHead(unit, ledger.tests?.full, head);
-  if (suiteRed(suite)) {
-    const failing = failingOf(suite);
+  const { head, headTree } = headOf(root);
+  const failed = failedSuiteNeedingTask(unit, ledger.tests?.full, head, headTree);
+  if (failed !== null) {
+    const { failing } = failed;
     if (planNext !== null && suiteMendsSpent(root, unit, ledger.tests?.full)) return `The full suite still fails at HEAD ${short(head)} after its Mend tasks made no progress, so pb adds no further Mend: ${failingText(failing)}. Run ${pbCommand("unit park")}: it sets the unit aside with nothing pushed, and the human answers it from /pb-questions. Then run ${pbCommand("status --action")} and go on.`;
     if (planNext !== null) return `The full suite failed at HEAD ${short(head)}: ${failingText(failing)}. Run ${planNext}: it adds a task to the unit that makes the suite pass, ends this publish run and names that task; open its run as it says.`;
     if (onlyTimedOut(failing)) {

@@ -1,5 +1,5 @@
 // Pure rules for a unit (D19): the branch name from the template and the shape of run/unit.json.
-import { suiteGreen } from "./baseline.mjs";
+import { suiteSummary } from "./full-suite.mjs";
 
 export class UnitRefused extends Error {}
 
@@ -33,7 +33,7 @@ export function newTaskRecord({ ledger, headSha, lessons, family = null, fromRev
     attempts: Object.fromEntries(ledger.stages.map((stage) => [stage.name, stage.attempt])),
     lessons,
     spend: null,
-    fullSuite: ledger.tests?.full === undefined ? null : { passed: suiteGreen(ledger.tests.full), head: ledger.tests.full.head },
+    fullSuite: suiteSummary(ledger.tests?.full),
     family,
     fromReview,
     endedAt,

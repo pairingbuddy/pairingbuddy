@@ -2267,7 +2267,7 @@ const stage = 'code-refactor-scope';
 
 const usableTests = (run) => {
   const tests = okDoc(run.result);
-  return tests?.ok === true && typeof tests.passed === 'boolean' ? tests : null;
+  return tests?.ok === true && typeof tests.standing === 'string' ? tests : null;
 };
 
 // One counter numbers every runner call in this stage, so no two calls share a key.
@@ -2285,7 +2285,7 @@ const tests = usableTests(lastRun);
 
 if (tests === null) return stop(STEP_STOPS.stepFailed);
 // A red suite takes the one red-suite route every stage's end takes: pb's send-back, or tests-red when pb refuses it.
-if (tests.passed === false) return { started: true, ...endOutcome(await suiteRedEnd(stage, { round: nextRound(), spawn: pbAgent })) };
+if (tests.standing !== 'green') return { started: true, ...endOutcome(await suiteRedEnd(stage, { round: nextRound(), spawn: pbAgent })) };
 
 const role = 'scope-refactoring';
 

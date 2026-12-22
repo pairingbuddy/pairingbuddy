@@ -306,11 +306,11 @@ describe("publish-spike-and-full-suite", () => {
 
   test("same-tree-suite-counts: a suite at a commit whose tree is HEAD's tree (messages rewritten) counts, another tree does not", () => {
     const TREE = "d".repeat(40);
-    const rewritten = { ...facts().unit, tasks: [task({ fullSuite: { passed: true, head: OLD } })] };
+    const rewritten = (tree) => ({ ...facts().unit, tasks: [task({ fullSuite: { passed: true, head: OLD, ...(tree === undefined ? {} : { tree }) } })] });
 
-    assert.deepEqual(evidenceRefusals(facts({ unit: rewritten, headTree: TREE, suiteTrees: { [OLD]: TREE } })), []);
-    assert.match(evidenceRefusals(facts({ unit: rewritten, headTree: TREE, suiteTrees: { [OLD]: "e".repeat(40) } })).join(), /HEAD is aaaaaaa/);
-    assert.match(evidenceRefusals(facts({ unit: rewritten, headTree: TREE, suiteTrees: { [OLD]: null } })).join(), /HEAD is aaaaaaa/);
+    assert.deepEqual(evidenceRefusals(facts({ unit: rewritten(TREE), headTree: TREE })), []);
+    assert.match(evidenceRefusals(facts({ unit: rewritten("e".repeat(40)), headTree: TREE })).join(), /HEAD is aaaaaaa/);
+    assert.match(evidenceRefusals(facts({ unit: rewritten(undefined), headTree: TREE })).join(), /HEAD is aaaaaaa/);
   });
 
   test("changed-config-names-the-way-through: the refusal for a config changed since the unit opened says how pb records a wanted change", () => {

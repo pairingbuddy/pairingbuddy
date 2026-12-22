@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
+import { fullRunStanding, suiteAtHead } from "../../shared-node/full-suite.mjs";
 import { readLedger } from "../../shared-node/ledger.mjs";
 import { ROOT, runGate } from "./gate-harness.mjs";
 import { CONFIG, makeLedger, stageCall, withPlugin, withRepo } from "./workflow-fixture.mjs";
@@ -79,4 +80,25 @@ test("the task text: a run that stored none keeps the session's first task in th
       assert.equal(readLedger(repo.ledgerPath).task, "Fix the rounding");
     });
   });
+});
+
+// ---------- the full suite on HEAD ----------
+
+const textOf = (path) => SOURCES.find((file) => file.path === path).text;
+
+test("suite green on HEAD: only full-suite.mjs holds a recorded suite against HEAD", () => {
+  const comparesHead = /(?<!typeof )\b(?:full|suite|record|fullSuite|rebaseSuite|atHead|known)\??\.head\s*(?:===|!==)\s*(?!["'])|(?:===|!==)\s*(?:full|suite|record|known)\??\.head\b|ranOnHead|suiteTrees|recordedSuites/;
+  assert.deepEqual(readersOf(comparesHead), ["shared-node/full-suite.mjs"]);
+  for (const reader of ["shared-node/publish.mjs", "shared-node/gate-facts.mjs", "shared-node/stage-run.mjs", "shared-node/unit-end.mjs"]) {
+    assert.match(textOf(reader), /fullRunStanding|suiteAtHead/, `${reader} reads the suite through full-suite.mjs`);
+  }
+  assert.doesNotMatch(textOf("workflows-src/stages/code-refactor-scope.mjs"), /\.passed\b/, "the refactor scope reads pb's standing, never a raw passed field");
+});
+
+test("suite green on HEAD: a suite that ran on HEAD's tree stands, at any commit holding that tree", () => {
+  const record = { passed: true, head: "a".repeat(40), tree: "t".repeat(40) };
+  assert.equal(fullRunStanding(record, "b".repeat(40), "t".repeat(40)), "green");
+  assert.equal(fullRunStanding({ ...record, passed: false }, "b".repeat(40), "u".repeat(40)), "moved", "a red run on other content says nothing of HEAD");
+  assert.equal(suiteAtHead([{ ...record, passed: false }, record], "b".repeat(40), "t".repeat(40)), record, "the newest run on HEAD's content decides");
+  assert.equal(suiteAtHead([record], "b".repeat(40), "u".repeat(40)), null);
 });

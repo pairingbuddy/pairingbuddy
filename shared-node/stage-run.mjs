@@ -4,7 +4,8 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-import { suiteGreen, suiteRed } from "./baseline.mjs";
+import { suiteRed } from "./baseline.mjs";
+import { fullRunStanding } from "./full-suite.mjs";
 import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE } from "./checkpoint.mjs";
 import { pendingEdgeGaps } from "./edge-behaviour.mjs";
 import { parseFixNotes } from "./fix-notes.mjs";
@@ -161,12 +162,12 @@ function checkpointProblem(step, { ledger }) {
 
 const isAttemptRecord = (record, { name, attempt }) => record?.stage === name && record?.attempt === attempt;
 
-// A green run proves the commit it ran on, so a commit after it undoes the proof.
-function testsProblem(name, { ledger: { tests, stage }, head }) {
+// A green run proves the content it ran on, so a commit that changes it undoes the proof (full-suite.mjs fullRunStanding).
+function testsProblem(name, { ledger: { tests, stage }, head, headTree }) {
   const record = Object.hasOwn(tests, name) ? tests[name] : undefined;
   if (!isAttemptRecord(record, stage)) return `tests:${name} has no run at attempt ${stage.attempt}`;
-  if (!suiteGreen(record)) return `tests:${name} failed at attempt ${stage.attempt}${Array.isArray(record.shrink) ? `. ${shrinkText(record.shrink)}` : ""}`;
-  return record.head === head ? null : `tests:${name} ran at ${record.head ?? "an unknown HEAD"}, and HEAD is now ${head}`;
+  if (fullRunStanding(record, record.head, null) !== "green") return `tests:${name} failed at attempt ${stage.attempt}${Array.isArray(record.shrink) ? `. ${shrinkText(record.shrink)}` : ""}`;
+  return fullRunStanding(record, head, headTree) === "green" ? null : `tests:${name} ran at ${record.head ?? "an unknown HEAD"}, and HEAD is now ${head}`;
 }
 
 export const perTestOf = ({ tests: { perTest = {} } }, id) => (Object.hasOwn(perTest, id) ? perTest[id] : {});
@@ -196,8 +197,8 @@ export function skippedStepsAt(ledger, artifactsDir, types = STATED_TYPES) {
 
 // Everything standing between this attempt and done, so one refusal names it all. A step the stage left out on purpose
 // has its reason as its evidence.
-export function finishProblems(contract, ledger, artifactsDir, head) {
-  const context = { ledger, artifactsDir, head };
+export function finishProblems(contract, ledger, artifactsDir, head, headTree = null) {
+  const context = { ledger, artifactsDir, head, headTree };
   const skips = skippedStepsAt(ledger, artifactsDir, contract.migratedTypes ?? STATED_TYPES);
   const evidence = evidenceFor(contract, ledger.taskType, ledger.stage.name).filter((entry) => skippedStepOf(skips, entry) === null).map((entry) => evidenceProblem(entry, context));
   return [ledger.stage.runId === null ? "the stage has no recorded run" : null, ...evidence].filter((problem) => problem !== null);

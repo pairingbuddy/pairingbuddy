@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // pb: deterministic workflow CLI. Verbs live in the VERBS table; later tasks add more.
 import { postableComment, postedLine } from "../shared-node/pr-comment.mjs";
-import { fullRunStanding, fullSuiteStage, lastTaskGreen, reusableFull } from "../shared-node/full-suite.mjs";
+import { fullRunStanding, fullSuiteStage, lastTaskGreen, reusableFull, suiteSummary, unitSuites } from "../shared-node/full-suite.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -39,7 +39,7 @@ import { humanTasksLeft, insertTaskInUnit, replaceTask } from "../shared-node/pl
 import { choosePlan, configFileOf, createPlan, listPlans, planDirOf, planFileOf } from "../shared-node/plan-store.mjs";
 import { sliceProblems } from "../shared-node/slice-check.mjs";
 import { draftSteps, renderPlanDraftPage } from "../shared-node/plan-draft-page.mjs";
-import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPureRebase, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, SUITE_STAGE, suiteMissingOnHead, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
+import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPureRebase, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedTasks, SUITE_STAGE, suiteMissingOnHead, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
@@ -1995,8 +1995,7 @@ function withGreenBefore(record, root, config) {
   if (unit === null) return { ...record, greenBefore: null };
   const holds = (sha, of) => tryGit(root, ["merge-base", "--is-ancestor", sha, of]) !== null;
   const merges = [...(unit.baseMerges ?? []), ...(unit.mergeConflicts ?? [])].map((merge) => merge?.sha).filter((sha) => typeof sha === "string" && holds(sha, "HEAD"));
-  const suites = [...(Array.isArray(unit.tasks) ? unit.tasks : []).map((task) => task?.fullSuite), unit.rebaseSuite];
-  const green = merges.length === 0 ? null : greenBefore({ suites, merges, holds });
+  const green = merges.length === 0 ? null : greenBefore({ suites: unitSuites(unit), merges, holds });
   if (green === null) return { ...record, greenBefore: null };
   const files = (tryGit(root, ["ls-tree", "-r", "-z", "--name-only", green]) ?? "").split("\0").filter(Boolean);
   return { ...record, greenBefore: green, greenReach: suiteReach(config, files) };
@@ -2026,8 +2025,6 @@ const notInBaseline = (root, baseline) => {
   return (run) => !excusedByBaseline(run, baseline, facts);
 };
 
-// A recorded suite as a unit or a publish keeps it: whether it is green (suiteGreen), and the head it ran at.
-const suiteSummary = (record) => (record === undefined || record === null ? null : { passed: suiteGreen(record), head: record.head });
 
 // Which run: null for the selected tests, "full" for the full suite, "baseline" for the full suite before the task changed anything.
 function runKind(args) {
@@ -2066,7 +2063,7 @@ async function runTests(args) {
   // does not (a RED it cannot judge then stands on its failing exit, with advice to set the reporter).
   const unnamed = kind === null ? [] : keptRunnerNamings(root, configHash, run.runs ?? []);
   // The baseline says up front what already fails, a runner that could not start named broken, so it is seen once at task start.
-  return { ok: true, key, ...record, ...(kind === "baseline" ? { alreadyFailing: baselineFailures(record, baselineFacts(root, record)) } : {}), ...(unnamed.length === 0 ? {} : { runnersNameNoTest: unnamed }) };
+  return { ok: true, key, ...record, ...standingOf(kind, record, head, tree), ...(kind === "baseline" ? { alreadyFailing: baselineFailures(record, baselineFacts(root, record)) } : {}), ...(unnamed.length === 0 ? {} : { runnersNameNoTest: unnamed }) };
 }
 
 // A full suite pb already ran on this tree under this config stands for this one: a passing full run, or the baseline,
@@ -2079,8 +2076,11 @@ function reusedFull(path, { from, record: kept }, { root, config, stage, ledger,
   const judged = judgedFull({ ...run, key: "full", passed: !run.runs.some(failed) }, baseline, { root, config, ledger });
   const record = { ...judged, stage: stage.name, attempt: stage.attempt, head, ...ranOn, reused: { from, stage: kept.stage, attempt: kept.attempt } };
   updateLedger(path, (ledger) => withGreenAt({ ...ledger, tests: { ...ledger.tests, full: record } }, record.runs, head, true));
-  return { ok: true, key: "full", ...record };
+  return { ok: true, key: "full", ...record, ...standingOf("full", record, head, ranOn.tree) };
 }
+
+// How a full run pb just made stands on HEAD (shared-node/full-suite.mjs): the one verdict a stage reads of it.
+const standingOf = (kind, record, head, tree) => (kind === "full" ? { standing: fullRunStanding(record, head, tree) } : {});
 
 function parseCheckpoint(args) {
   const [stepFlag, step, fromFlag, key] = args;
@@ -3651,8 +3651,9 @@ async function stageFinish(args) {
   const artifactsDir = artifactsDirOf(root);
   if (isStageActive(active) && active.stop === null && active.stage.name === SCENARIOS_STAGE) setAsideUnfinishableFixes(root, path);
   // Only a stage that would finish settles what it leaves uncommitted: missing evidence or a red suite says more first.
-  if (isStageActive(active) && active.stop === null && finishProblems(contract, readLedger(path), artifactsDir, headOf(root)).length === 0) await settleUncommitted(root, path);
+  if (isStageActive(active) && active.stop === null && finishProblems(contract, readLedger(path), artifactsDir, headOf(root), treeOfCommit(root, headOf(root))).length === 0) await settleUncommitted(root, path);
   const head = headOf(root);
+  const headTree = treeOfCommit(root, head);
   let missing = null;
   let suiteRed = null;
   let finished;
@@ -3660,7 +3661,7 @@ async function stageFinish(args) {
     assertStageActive(ledger, "finish");
     if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
     const { name, attempt } = ledger.stage;
-    const problems = finishProblems(contract, ledger, artifactsDir, head);
+    const problems = finishProblems(contract, ledger, artifactsDir, head, headTree);
     // A full suite that failed is no missing evidence: the stage before may have left it red, so the stage's workflow sends
     // the run back (pb stage back) or stops as tests-red. No stop is set here, or the send-back would be refused.
     if (problems.length > 0 && problems.every((problem) => problem.startsWith("tests:full failed"))) {
@@ -3721,14 +3722,10 @@ async function settleUncommitted(root, path) {
   try {
     assertBranchNotProtected(loadGitConfigOrRefuse(root), root, branch, "commit");
     const head = headOf(root);
-    const tree = workingTreeOf(root);
     const shown = claimed.length > 3 ? `${claimed.slice(0, 3).join(", ")} and ${claimed.length - 3} more` : claimed.join(", ");
     const { sha } = commitPaths(root, { paths: claimed, message: `chore: commit ${shown}, which ${plainName(stage.name)} left uncommitted`, branch, head });
-    updateLedger(path, (current) => {
-      const full = current.tests?.full;
-      const stands = full?.head === head && typeof full.tree === "string" && full.tree === tree;
-      return { ...current, commits: [...current.commits, sha], ...(stands ? { tests: { ...current.tests, full: { ...full, head: sha } } } : {}) };
-    });
+    // A full suite on exactly the tree committed still stands for the new HEAD (fullRunStanding reads its tree).
+    updateLedger(path, (current) => ({ ...current, commits: [...current.commits, sha] }));
   } catch (e) {
     if (!(e instanceof Refusal || e instanceof CheckpointRefused || e instanceof CheckpointStopped || e instanceof CommitHookRefused)) throw e;
     // A commit that could not land (a hook refused it): the change is put away like any other, so the stage still ends
@@ -4974,7 +4971,7 @@ function addMendTask(root, open) {
   const unit = readOpenUnit(root);
   if (unit === null || typeof unit.plan !== "string" || unit.plan === "") return false;
   const runSuite = open?.kind === "publish" ? readLedger(ledgerPathOf(root)).tests?.full : undefined;
-  const failed = failedSuiteNeedingTask(unit, runSuite, headOf(root));
+  const failed = failedSuiteNeedingTask(unit, runSuite, headOf(root), treeOfCommit(root, headOf(root)));
   if (failed === null) return false;
   const planPath = planFileOf(root, unit.plan);
   const text = readFileSync(planPath, "utf8");
@@ -5013,7 +5010,7 @@ function freshenMendTasks(root) {
   if (unit === null) return;
   const merge = pendingMendMerge(root, unit);
   const open = merge === null ? [] : openOnTheirOwn(conflictsLeft(root, unit));
-  const failed = failedSuiteNeedingTask(unit, undefined, headOf(root));
+  const failed = failedSuiteNeedingTask(unit, undefined, headOf(root), treeOfCommit(root, headOf(root)));
   if (merge === null && failed === null) return;
   const freshOf = (title) => (merge === null ? null : freshMendTask(title, merge, { open })) ?? (failed === null ? null : freshSuiteMendTask(title, failed));
   const planPath = typeof unit.plan === "string" && unit.plan !== "" ? planFileOf(root, unit.plan) : null;
@@ -5138,7 +5135,7 @@ function assertGreenRunStands(root, path, ledger) {
   const suiteStage = fullSuiteStage(stages.taskTypes?.[ledger.taskType]);
   if (full === undefined && suiteStage === null) return;
   const head = headOf(root);
-  const standing = fullRunStanding(full, head, full?.tree === undefined || full.head === head ? null : treeOfCommit(root, head));
+  const standing = fullRunStanding(full, head, treeOfCommit(root, head));
   if (standing === "green") return;
   const why = { failed: `the last full suite run failed${shrinkNote(full)}`, missing: "no full suite is on record for this task", moved: `the full suite ran at ${full?.head}, and HEAD is now ${head}` }[standing];
   const stage = full?.stage ?? suiteStage;
@@ -5416,12 +5413,8 @@ function publishingFacts(root, unit, gitConfig, head) {
   };
 }
 
-// HEAD's tree and the tree of each head a full suite was recorded at, so a suite on a reworded commit still counts.
-function suiteTreesOf(root, facts) {
-  if (facts.head === undefined) return {};
-  const treeOf = (sha) => tryGit(root, ["rev-parse", "--verify", "--quiet", `${sha}^{tree}`]);
-  return { headTree: treeOf(facts.head), suiteTrees: Object.fromEntries(recordedSuites(facts).map(({ head }) => [head, treeOf(head)])) };
-}
+// HEAD's tree, so a suite on a reworded commit still counts (fullRunStanding).
+const suiteTreeFacts = (root, head) => (head === undefined ? {} : { headTree: tryGit(root, ["rev-parse", "--verify", "--quiet", `${head}^{tree}`]) });
 
 // The remote branch holds an earlier copy of the unit from before a rebase: it is not behind HEAD, yet every commit only
 // it has makes a change some unit commit makes. Then the push may replace it, leased on that tip. Work only the remote
@@ -5473,7 +5466,7 @@ async function publish(args) {
     ...(rebaseOnly ? { approvedHead: ledger.gates[PUBLISH_GATE]?.headSha ?? null } : {}),
     ...(mode === "none" ? { head: headOf(root) } : bound !== null ? publishingFacts(root, unit, gitConfig, bound.current.headSha) : rebaseOnly ? publishingFacts(root, unit, gitConfig, headOf(root)) : {}),
   };
-  Object.assign(facts, suiteTreesOf(root, facts));
+  Object.assign(facts, suiteTreeFacts(root, facts.head));
   if (voidReason !== null) updateLedger(path, (current) => voidPublish(current, voidReason));
   if (voidReason !== null) reopenApprovedDoubts(root, ledger.gates?.[PUBLISH_GATE]);
   // Commits outside the unit record may be a rebase: pb unit status reconciles that (and runs the suite on it) without
@@ -7260,7 +7253,7 @@ const suiteRedAtStage = (ledger) => suiteRunAtStage(ledger) && suiteRed(ledger.t
 function suiteMissingInRun(root, ledger) {
   const unit = readUnitOrRefuse(root);
   const facts = { unit, head: headOf(root), runSuite: suiteSummary(ledger.tests?.full) };
-  return suiteMissingOnHead({ ...facts, ...suiteTreesOf(root, facts) });
+  return suiteMissingOnHead({ ...facts, ...suiteTreeFacts(root, facts.head) });
 }
 
 // More untracked files than this and none is recorded, so no untracked file counts as a fix's: a rollback then refuses

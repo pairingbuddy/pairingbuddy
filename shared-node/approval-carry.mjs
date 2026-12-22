@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { suiteGreen } from "./baseline.mjs";
-import { suiteAtHead } from "./full-suite.mjs";
+import { suiteAtHead, unitSuites } from "./full-suite.mjs";
 import { GENERATOR_TIMEOUT_MS, REBUILD_SUBJECT, declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 
@@ -95,7 +95,7 @@ export function changeIdOf(root, baseRef) {
 // by hand, none of another branch), and whether a full suite recorded at `now` passed. unit: the unit record (its
 // mergeConflicts, its suites); runSuite: the run's own full suite.
 export function headMoveOf(root, { was, now, unit, runSuite, baseRef }) {
-  const suite = { suiteGreen: suiteGreen(suiteAtHead(unit, runSuite, now)) };
+  const suite = { suiteGreen: suiteGreen(suiteAtHead(unitSuites(unit, runSuite), now, null)) };
   if (!holds(root, was, now)) return { clean: false, why: `the approved commit ${short(was)} is no longer in the branch`, ...suite };
   const conflicted = new Set((unit?.mergeConflicts ?? []).map(({ sha }) => sha));
   const commits = (gitOr(root, ["rev-list", "--first-parent", "--reverse", `${was}..${now}`]) ?? "").split("\n").filter(Boolean);

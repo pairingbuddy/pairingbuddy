@@ -94,6 +94,7 @@ written on its own. `tests/js/one-source.test.mjs` greps that only the one funct
 |---|---|---|
 | The task's text, answers included | `ledger.task` | `stageArgs` (`shared-node/stage-args.mjs`): the gate hands every stage start its args, so the session relays none |
 | The attempt and plugin root a stage runs at | the ledger and pb | `stageArgs` |
+| Whether the full suite is green on HEAD | the recorded suites (`ledger.tests.full`, the unit's task and rebase suites, each with the head and tree it ran on) | `fullRunStanding` / `suiteAtHead` (`shared-node/full-suite.mjs`): task end, a stage's finish, the gate facts, the refactor scope (through `pb test --full`'s `standing`), the unit's end and publish |
 
 ---
 

@@ -60,7 +60,7 @@ function standInPb(finish) {
       return { pb_key, ...json({ ok: true, taskType: "spike", spike: ".pairingbuddy/run/task/spike.json", units: ["u1"], explored: unit ? [] : ["u1"], next: unit ? SPIKE_UNIT : null, findings: [] }) };
     }
     if (last === "snapshot") return { pb_key, ...json({ ok: true, taskType: "no_lenses", rolledBack: 0, cutPresent: [], suiteRun: true, suiteRed: false, paths: ["CLAUDE.md"] }) };
-    if (last === "test --full") return { pb_key, ...json({ ok: true, key: "full", passed: true, runs: [] }) };
+    if (last === "test --full") return { pb_key, ...json({ ok: true, key: "full", passed: true, standing: "green", runs: [] }) };
     if (last === "pr lint") return { pb_key, ...json({ ok: true, failures: [], bodyHash: "h" }) };
     if (last.startsWith("checkpoint")) return { pb_key, ...json({ ok: true, committed: true }) };
     return { pb_key, ...json({ ok: true }) };
