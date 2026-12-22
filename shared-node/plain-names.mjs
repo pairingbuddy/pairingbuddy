@@ -22,12 +22,7 @@ const PLAIN_NAMES = {
   "G:publish": "your OK to publish",
   "G:scope": "your OK on what to tidy up",
   "G:unit": "your OK on this experiment",
-<<<<<<< HEAD
   "G:iterate": "your pick of the looks to refine",
-  // the wait a changed test-config raises (shared-node/config-wait.mjs)
-  "config-changed": "the test settings changed: check and accept them",
-=======
->>>>>>> origin/feature/deterministic-workflows
   "config-approval": "your OK on the config change",
   // agents
   "apply-config-change": "changing the config",
