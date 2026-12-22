@@ -41,15 +41,11 @@ describe("a final check listed as a test case", () => {
     });
   }
 
-  test("the scenarios are refused with feedback naming each one and what to do with it", () => {
+  // A final check listed as a case is pb's to cut (cutFinalCheckTests), never a refusal of the scenarios.
+  test("scenarios that list final checks as cases stand: pb cuts them itself", () => {
     const result = scenarios(caseOf("keeps-both-sides", "the merge keeps both sides"), caseOf("full-suite-passes"), caseOf("lint-and-format-clean"), caseOf("smoke-s1", "S1 passes live"));
 
-    const problem = scenariosProblem(result, "new_feature");
-
-    assert.match(problem, /full-suite-passes, lint-and-format-clean/);
-    assert.match(problem, /pb runs.*itself/);
-    assert.match(problem, /drop/);
-    assert.match(problem, /smoke-s1.*final_checks/);
+    assert.equal(scenariosProblem(result, "new_feature"), null);
   });
 
   test("scenarios with no final check among their cases pass", () => {

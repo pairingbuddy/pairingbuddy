@@ -32,7 +32,7 @@ has an automatic route:
 
 | Hold | Route |
 |---|---|
-| `step-failed`, `relay-unread`, `agent-budget`, `attempt-cap`, `check-failed`, `missing-artifact`, `commit-plan-unusable`, `commit-failed`, `tests-red`, a pb crash, a dead workflow | rerun, then set aside, then tried again later |
+| `step-failed`, `agent-budget`, `attempt-cap`, `check-failed`, `missing-artifact`, `commit-plan-unusable`, `commit-failed`, `tests-red`, a pb crash, a dead workflow | rerun, then set aside, then tried again later |
 | `tests-not-built`, `blocked`, `pr-label-missing`, `no-selector-template` | set aside |
 | a gate waiting on the human (G:publish, its open notes from a unit's follow-up rework included, the config gate, any other), an answered gate waiting for the human's line | set aside |
 | a refusal pb handed the human a line for, a finishing verb refused on this same state | set aside |
@@ -51,7 +51,7 @@ Three places hold the rule, whatever the cause:
   `nothingCanGoOn`.
 - The Stop hook blocks every turn end while a route stands, fresh turn or not, and lets it end only when nothing can go
   on. Its loop guard (`shared-node/auto-loop.mjs`) notes the state each time it tells a step; the same state told
-  `LOOP_LIMIT` times is a loop, which sets the unit aside, and the run records the stall.
+  `LOOP_LIMIT` times is a loop, which sets the unit aside; past that the turn ends, pb's own fault and never a question.
 - The PreToolUse gate denies the main context's AskUserQuestion while work can move, naming pb's next step: the same
   `workCanMove` the Stop hook blocks on.
 
@@ -163,13 +163,13 @@ own build each check caused, by the PR that fixed them.
 | G:task-end on unfixed real findings, `assertReviewSettled` | H4 | H | #149, Task 116 2026-12-13 | kept outside auto; under auto with a unit open the findings wait on the unit's questions and G:publish decides them (see "Waiting on the human never stops the work") |
 | G:task-end on refactoring steps left undone | H4 | H | — | the step is left as is; outside auto the task's end asks, under auto it is queued |
 | a finding that loses the human's work or data is never demoted (`losesWork`) | H4, H5 | H | — | new: blocking and high whatever its rule and severity, ranked first |
-| `tree.at`, `assertCleanTree` | H5 | H | — | kept |
+| `tree.at`, whose dirty file | H5 | H | — | one rule: pb's own leftovers put away, the human's never touched nor refused on |
 | protected branch, commit signing (`commit-failed`) | S | S | — | kept, cannot go on |
 | `gate-off`, `pb-crash`, ledger hand edit, changed config (waits on the human) | S | S | — | kept |
 | `no-selector-template` | S (pb cannot run one test) | S | — | kept, cannot go on |
 | `missing-artifact`, `commit-plan-unusable` | S | S | — | kept, cannot go on |
-| `relay-unread` | S (pb never got an answer) | S | #136, #138 | kept, cannot go on |
-| `agent-budget`, `attempt-cap` | S (cost) | S | — | kept, cannot go on |
+| `relay-unread` | S (pb never got an answer) | S | #136, #138 | folded into `step-failed`, rerun |
+| `agent-budget`, `attempt-cap` | S (cost) | S | — | `agent-budget` rerun with no try counted; `attempt-cap` kept |
 | a runner pb cannot start (`check-failed`) | S | S | #142 | kept, cannot go on |
 | `human-stopped` | the human's own stop | S | — | kept, decision |
 | a step that names the same blocker twice | the human's word | S | #123 | kept, now `blocked` (decision) |
@@ -193,7 +193,9 @@ own build each check caused, by the PR that fixed them.
 | a RED that also changed another test of the task (`assertOwnTestOnly`) | #148 | F | #148 | removed: the RED principle (a test exists and fails for the right reason) |
 | a row already in its file (`assertRowsNew`) | — | F | — | removed: who wrote a test and when does not matter |
 | a row spelled another way than its file (`assertNamesAsDeclared`) | #135 | F | — | advice |
-| an older test the scenarios name has no row (`assertExistingRows`) | #148 | F | — | advice |
+| an older test the scenarios name has no row (`assertExistingRows`, `olderTestsProblem`) | #148 | F | #271 | removed: RED's ran-no-test check judges the name |
+| scenarios bookkeeping: a handed failing test uncovered, a final check as a case, the handed-on hash, the cycle recount, a dropped finished row | — | F | — | removed: pb cuts, reads its own record, or the full suite judges |
+| the suite-shrink regex over the tidy-up list | #262 | F | #262, #293 | removed: only the task text and the human's cuts excuse a smaller suite |
 | a cut test still in its file, at placeholders | — | F | — | advice (taking out a cut test keeps it as its own check) |
 | a step broke an earlier test of the task (`requireEarlierTestsPass`) | #131 | F | #133 | advice: the build's end rechecks every closed test |
 | a RED or GREEN refused past its tries (`step-failed`) | — | F | #122, #125, #131, #142, #143, #144, #148 | routed: `pb tdd skip`, the build's end builds it once more |
@@ -290,7 +292,7 @@ git for it, and `pb status --action` and the Stop hook say what it decides:
 
 - **Park** (`pb unit park`): the open unit waits on the human, and other work can go on: the plan's next unit, a parked
   unit the human answered, or one that needs work. With units already parked, a waiting unit joins them, so everything
-  for the human is in one queue. A dirty tree is never parked: the normal wait stands.
+  for the human is in one queue. The human's dirty files never hold it up: pb leaves them as they are.
 - **Stack locally**: the next unit that depends on a unit parked for its approval branches from that unit's local
   branch (`stackedOn.local`), since the parent is finished and only waits to go out. A unit parked unfinished (a
   decision, a `[HUMAN]` task) is not built on: its dependants wait. Parked links count toward `pr.stack_depth`; past the

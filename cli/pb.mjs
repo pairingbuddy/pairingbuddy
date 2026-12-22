@@ -1188,8 +1188,8 @@ function plannedRows(root, dir = artifactsDirOf(root)) {
 }
 
 // pb human cut-test <id>... --reason '<why>': the human takes tests off a code run's list, evidence and all, which nothing
-// else may do (assertRowsKept refuses an artifact that drops one). Each cut keeps its reason and evidence shas in
-// ledger.tests.cut, and becomes a final check: something a person still runs, which the report lists.
+// else may do: a list that drops a finished row leaves the test standing on its records. Each cut keeps its reason and
+// evidence shas in ledger.tests.cut, and becomes a final check: something a person still runs, which the report lists.
 function humanCutTest(args) {
   const reasonAt = args.indexOf("--reason");
   const reason = reasonAt === -1 ? undefined : args[reasonAt + 1];
@@ -2335,7 +2335,7 @@ function assertNamesAsDeclared(context, rows) {
   }
 }
 
-// A row that says existing names an older test the task changes (assertExistingRows): it has no placeholder.
+// A row that says existing names an older test the task changes: it has no placeholder.
 const isExistingRow = (row) => row?.existing === true;
 
 // ---------- older tests a task changes ----------
