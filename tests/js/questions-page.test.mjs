@@ -142,16 +142,16 @@ test("the open notes a follow-up's review left are listed, each with its task, a
   assert.match(html, /0 open/);
 });
 
-test("a config change in the human's queue is no question on the page: it is listed with what it changes and why", () => {
-  const lines = { apply: "!pb human config apply 1", refuse: "!pb human config refuse 1" };
-  const unit = { unit: "T1a", questions: [{ kind: "proposal", n: 1, file: "test-config.json", key: "lint_commands", old: [], new: ["npm run lint"], reason: "run the checks", status: "pending", lines }] };
+test("a config change pb made is no question on the page: it is listed with what it changed and why, for the end review", () => {
+  const lines = { reverse: "!pb human config reverse 1" };
+  const unit = { unit: "T1a", questions: [{ kind: "proposal", n: 1, file: "test-config.json", key: "lint_commands", old: [], new: ["npm run lint"], reason: "run the checks", status: "applied", by: "pb", lines }] };
 
   const html = renderQuestionsPage({ unit });
 
   assert.match(html, /0 open/);
-  assert.match(html, /CONFIG CHANGES WAITING FOR YOU/);
+  assert.match(html, /CONFIG CHANGES PB MADE/);
   assert.ok(html.includes("test-config.json › lint_commands: none → npm run lint. Why: run the checks"), html);
-  assert.ok(html.includes("Apply or refuse it in /pb-questions") && !html.includes(lines.apply), "with the door, not the lines");
+  assert.ok(html.includes("Keep or reverse it in /pb-questions") && !html.includes(lines.reverse), "with the door, not the line");
 });
 
 test("the findings accepted without asking are listed after the questions, each with its note", () => {

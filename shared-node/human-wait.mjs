@@ -1,8 +1,7 @@
 // A wait on a line only the human types: a pb refusal whose only way through is a pb human verb (run/human-wait.json).
 // Pure, no node: imports, so the mod can import it. The views read it as the question waiting on the human, so STATUS,
 // the band, the alert and the status line say WAITING FOR YOU with what to type, instead of "working" while nothing
-// moves. The session's config proposals wait on the human too, but hold nothing up before G:publish: the views list them
-// (human-queue.mjs pendingProposals) while the run goes on.
+// moves.
 
 import { DOOR } from "./human-door.mjs";
 
@@ -24,8 +23,7 @@ function refusalWait(refusal) {
 }
 
 // The ledger as the views read it: a refusal only the human's line clears, while no stop stands and no gate asks, is the
-// question waiting on the human. A pending config proposal is not: the run goes on with the config as it stands, and only
-// G:publish waits for the answer (pendingProposals).
+// question waiting on the human.
 export function withHumanWait(ledger, { refusal } = {}) {
   if (ledger?.stop || ledger?.needsHuman || !refusal?.verb) return ledger;
   if (Array.isArray(refusal.lines) && refusal.lines.length === 0) return refusal.seq === (ledger?.seq ?? null) ? { ...(ledger ?? {}), needsHuman: repeatWait(refusal) } : ledger;

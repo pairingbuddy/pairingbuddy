@@ -2,7 +2,7 @@
 // surface shows an entry another has already let go. An entry stops being current once it is answered, cleared,
 // superseded by a later event, or ended with its task; the report then lists it under a short "resolved" list instead.
 // Pure, with no node: imports, so the mod can load it.
-import { kindOf, pendingProposals } from "./human-queue.mjs";
+import { kindOf } from "./human-queue.mjs";
 import { holdsDoubt } from "./questions.mjs";
 import { cutAtWord } from "./lens-round.mjs";
 import { capHolds, capWaitWords } from "./unfinished-cap.mjs";
@@ -44,16 +44,13 @@ export function questionCounts(unit) {
 // wait, is set only while the cap holds and every unfinished unit waits on the human, so no new unit opens until one finishes.
 // stop: the open run's stop, when one stands; then stopState says where it stands (stopStanding) and, once answered, what
 // comes next, so no surface calls an answered stop "waiting for you".
-// approvals: the summary (approval-summary.mjs) of each config change that waits on the human's apply or refuse, which
-// /pb-questions asks too.
 export function forYou({ questions = [], parked = [], unitName, unfinished, stop = null } = {}) {
   const { ask, settled } = unitNeeds({ questions });
   const waits = Array.isArray(parked) ? parked : [];
-  const approvals = pendingProposals({ questions }).map(({ summary }) => summary);
-  const names = counted([...waits.map((wait) => oneLine(wait?.unit)), ...ask.map((question) => questionLabel(question, unitName)), ...approvals.map(() => CONFIG_CHANGE)].filter(Boolean));
+  const names = counted([...waits.map((wait) => oneLine(wait?.unit)), ...ask.map((question) => questionLabel(question, unitName))].filter(Boolean));
   const capped = waits.length > 0 && capHolds(unfinished ?? {}) && waits.length >= unfinished.count;
   const standing = stopStanding(stop, questions);
-  return { need: waits.length + ask.length + approvals.length, settled: settled.length, names, ...(approvals.length > 0 ? { approvals } : {}), ...(capped ? { capped: waits.length } : {}), ...(standing === null ? {} : { stopState: { standing, ...(standing === ANSWERED ? { next: ANSWERED_NEXT } : {}) } }) };
+  return { need: waits.length + ask.length, settled: settled.length, names, ...(capped ? { capped: waits.length } : {}), ...(standing === null ? {} : { stopState: { standing, ...(standing === ANSWERED ? { next: ANSWERED_NEXT } : {}) } }) };
 }
 
 // ---------- a stop the human answered ----------
@@ -113,7 +110,6 @@ function counted(names) {
   for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
   return [...counts].map(([name, count]) => (count > 1 ? `${name} ×${count}` : name));
 }
-const CONFIG_CHANGE = "config change";
 const needWords = (need) => `${need} ${need === 1 ? "needs" : "need"}`;
 const SETTLED_WORDS = "probably settled, one click to close";
 const ANSWER_WHERE = "/pb-questions";

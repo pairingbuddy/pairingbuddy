@@ -1,6 +1,6 @@
 // A change the session proposes to a config file a run protects (test-config.json, git-config.json). The session cannot
-// edit those files during a run; it proposes the change with pb config propose, and only the human's typed
-// pb human config apply writes it. Proposals wait on the human's queue (human-queue.mjs). Pure.
+// edit those files during a run; it proposes the change with pb config propose, and pb applies it at once and lists it
+// for the end review (human-queue.mjs pbConfigChanges), where the human keeps or reverses it. Pure.
 
 export const PROPOSABLE = ["test-config.json", "git-config.json"];
 

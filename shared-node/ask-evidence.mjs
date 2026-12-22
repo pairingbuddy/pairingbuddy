@@ -110,8 +110,8 @@ export function lineDiff(before, after) {
 // Any other line is no choice: pb runs only its own human verbs, and never one that cuts or skips a test.
 const LINE_LABELS = [
   [/^accept$/, "Accept"],
-  [/^config apply\b/, "Apply"],
-  [/^config refuse\b/, "Refuse"],
+  [/^config keep\b/, "Keep it"],
+  [/^config reverse\b/, "Reverse it"],
   [/^take-base$/, "Take the base in"],
   [/^leak allow\b/, "Allow the leak"],
   [/^allow-folder add\b/, "Allow the folder"],

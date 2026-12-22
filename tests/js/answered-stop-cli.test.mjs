@@ -59,46 +59,45 @@ const RED = { code: "tests-red", reason: "tests-red: 12 tests outside the task f
 const redAtBuild = { stage: { name: "code-tdd", status: "active", runId: "wf_1", attempt: 3, startedAt: null }, stages: [], stop: RED, stopsCleared: { "code-tdd": 2 } };
 const ledgerFile = (repo) => join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json");
 
-test("under auto, a stop question with a recommended rework is taken once: answered by pb, cleared, and asked at G:publish", () => {
+test("under auto, a stop question with a recommended rework is decided by pb and taken once: cleared, and the stage runs again", () => {
   const repo = makeRepo({ ledger: redAtBuild });
   openUnit(repo);
 
   const { code, stdout, stderr } = pbWithEnv(repo, AUTO, "question", "add", "--recommend", REWORK, "--text", WHY);
 
   assert.equal(code, 0, stderr);
-  assert.equal(pbJson(stdout).took, REWORK);
-  const [asked, publish] = unitOf(repo).questions;
+  assert.equal(pbJson(stdout).answer, `Do as recommended: ${REWORK}`);
+  const questions = unitOf(repo).questions;
+  assert.equal(questions.length, 1, "pb's decision is the record: no second question asks to keep it");
+  const [asked] = questions;
   assert.equal(asked.recommended, REWORK, "the recommendation is data on the stop's question");
   assert.equal(asked.answeredBy, "pb");
   assert.equal(answerAct(asked)?.does, "rework", "pb's answer is the rework the question offers");
   assert.equal(asked.settled, "rework", "settled once, as the rework this task runs now");
-  assert.equal(publish.gate, "G:publish");
-  assert.match(publish.ambiguity, /Keep widgets and add orders_v2/);
-  assert.equal(publish.answer, undefined, "the human decides whether to keep it");
   const ledger = repo.ledger();
   assert.equal(ledger.stop, null, "the stop is cleared, not parked");
   assert.equal(ledger.stopsCleared["code-tdd"], 0, "the stage gets its tries again");
   assert.match(ledger.task, new RegExp(`pb decided under auto: .* → Do as recommended: ${REWORK}$`), "pb's answer is in the task's text");
 });
 
-test("a second stop of the same stage in the same task is not taken again: its question waits, and the stop stands", () => {
+test("a second stop of the same stage in the same task is decided too, but gives the stage no new tries", () => {
   const repo = makeRepo({ ledger: redAtBuild });
   openUnit(repo);
   pbWithEnv(repo, AUTO, "question", "add", "--recommend", REWORK, "--text", WHY);
   const again = { ...RED, seq: 9 };
-  writeLedger(ledgerFile(repo), { ...repo.ledger(), stage: { ...redAtBuild.stage, attempt: 4 }, stop: again });
+  writeLedger(ledgerFile(repo), { ...repo.ledger(), stage: { ...redAtBuild.stage, attempt: 4 }, stop: again, stopsCleared: { "code-tdd": 2 } });
 
-  const { code, stdout, stderr } = pbWithEnv(repo, AUTO, "question", "add", "--new", "--recommend", "Restore orders_v2 from widgets", "--text", "The suite still fails on the orders_v2 reports.");
+  const { code, stderr } = pbWithEnv(repo, AUTO, "question", "add", "--recommend", "Restore orders_v2 from widgets", "--text", "The suite still fails on the orders_v2 reports.");
 
   assert.equal(code, 0, stderr);
-  assert.equal(pbJson(stdout).took, undefined);
   const second = unitOf(repo).questions.at(-1);
-  assert.equal(second.recommended, "Restore orders_v2 from widgets", "the recommendation is kept as data for the human");
-  assert.equal(second.answer, undefined);
-  assert.deepEqual(repo.ledger().stop, again, "the stop waits, and auto parks it as before");
+  assert.equal(second.recommended, "Restore orders_v2 from widgets");
+  assert.equal(second.answer, "Do as recommended: Restore orders_v2 from widgets", "nobody is asked");
+  assert.equal(second.takenAt, undefined, "not taken as a rerun of the stage");
+  assert.equal(repo.ledger().stopsCleared["code-tdd"], 2, "the stall rule still counts the stage's tries");
 });
 
-test("outside auto, a recommended rework is data on the stop's question, and the human's pick of it asks for the rework", () => {
+test("outside auto, a recommended rework is decided by pb as well, and the stop stands for its own route", () => {
   const repo = makeRepo({ ledger: redAtBuild });
   openUnit(repo);
 
@@ -107,7 +106,7 @@ test("outside auto, a recommended rework is data on the stop's question, and the
   assert.equal(code, 0, stderr);
   const [asked] = unitOf(repo).questions;
   assert.equal(asked.recommended, REWORK);
-  assert.equal(asked.answer, undefined);
-  assert.equal(answerAct({ ...asked, answer: asked.options[0] })?.does, "rework");
+  assert.equal(asked.answer, `Do as recommended: ${REWORK}`);
+  assert.equal(answerAct(asked)?.does, "rework");
   assert.deepEqual(repo.ledger().stop, RED);
 });

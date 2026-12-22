@@ -1,40 +1,10 @@
-// Scenario: the run waits on a line only the human types (a config proposal's apply or refuse, a refusal whose only way
-// through is a pb human verb). The views read it as WAITING FOR YOU, with what to type, instead of "working".
+// Scenario: the run waits on a line only the human types (a refusal whose only way through is a pb human verb). The views
+// read it as WAITING FOR YOU, with what to type, instead of "working". A config change pb made is no wait: pb applied it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { HUMAN_LINE, withHumanWait } from "../../shared-node/human-wait.mjs";
-import { pendingProposals } from "../../shared-node/human-queue.mjs";
 import { alertKind, alertLine, WAITING } from "../../shared-node/glance.mjs";
-
-const proposal = {
-  kind: "proposal",
-  n: 2,
-  file: "git-config.json",
-  key: "pr.title_template",
-  old: "{type}: {summary}",
-  new: "KEY-1 {summary}",
-  reason: "the team puts the ticket key first",
-  status: "pending",
-  at: "2026-11-27T10:00:00.000Z",
-  lines: { apply: "!.pairingbuddy/bin/pb human config apply 2", refuse: "!.pairingbuddy/bin/pb human config refuse 2" },
-};
-
-test("a-pending-config-proposal-does-not-make-the-run-wait", () => {
-  const ledger = { seq: 7, stop: null, needsHuman: null };
-
-  const read = withHumanWait(ledger, { proposals: [proposal] });
-
-  assert.equal(read.needsHuman, null);
-});
-
-test("pending-proposals-name-each-change-and-both-lines", () => {
-  const applied = { ...proposal, n: 1, status: "applied" };
-
-  const listed = pendingProposals({ questions: [{ gate: "G:task-end", ambiguity: "a question" }, applied, proposal] });
-
-  assert.deepEqual(listed, [{ n: 2, summary: "git-config.json › pr.title_template: {type}: {summary} → KEY-1 {summary}. Why: the team puts the ticket key first", apply: proposal.lines.apply, refuse: proposal.lines.refuse }]);
-});
 
 test("a-refusal-only-the-humans-line-clears-waits-on-them-with-that-line", () => {
   const refusal = { verb: "task end", message: "the last full suite run failed, so the task cannot end. Nothing was touched: ask the human to type !.pairingbuddy/bin/pb test --full", lines: ["!.pairingbuddy/bin/pb test --full"], at: "2026-11-27T11:00:00.000Z" };

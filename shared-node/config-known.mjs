@@ -1,4 +1,4 @@
-// The config changes pb knows of, the one record of them: each change the human made through pb (pb human config apply),
+// The config changes pb knows of, the one record of them: each change pb applied (pb config propose) or the human reversed,
 // accepted (pb human accept), or made by hand to a file every test run can use (test-run.mjs readTestConfig) is recorded
 // with its old and new hash in .pairingbuddy/run/config-known.json, which stays in the root's run/ when a unit is parked;
 // a change applied before that record existed is recorded from the applied proposals when the heal folds an older pb's
@@ -32,12 +32,12 @@ export function knownConfigChange(changes, file, pinned, current) {
 }
 
 const hashOf = (text) => createHash("sha256").update(text).digest("hex");
-// The bytes pb human config apply writes.
+// The bytes pb writes when it applies or reverses a change.
 const written = (object) => `${JSON.stringify(object, null, 2)}\n`;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // The object with the dotted key put back to old: removed when it held nothing (a proposal records a missing key as null).
-function putBack(object, key, old) {
+export function putBack(object, key, old) {
   if (old !== null) return withValue(object, key, old);
   const parts = key.split(".");
   const copy = structuredClone(object);

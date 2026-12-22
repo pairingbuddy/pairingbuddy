@@ -112,6 +112,8 @@ test('at the cap on unfinished units, PLAN says no new unit opens and FOR YOU sa
     '.pairingbuddy/parked/001-t8a-requirements-and-architecture-stages/parked.json': { ...T8A_PARKED, plan: PLAN_PATH },
     '.pairingbuddy/parked/002-t9a/parked.json': parkedOn('T9a Review lenses', 't9a'),
     '.pairingbuddy/parked/003-t12c1/parked.json': parkedOn('T12c1 Guardian', 't12c1'),
+    // The cap git-config.json sets here; the default is 100.
+    '.pairingbuddy/git-config.json': { unfinished_units: 3 },
   }
   const { rig } = setupPlanReplay(on, LIVE_PLAN)
   rig.served.delete(LEDGER_PATH)

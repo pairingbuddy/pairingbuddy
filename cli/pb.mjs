@@ -21,7 +21,7 @@ import { judgedShrink, shrankDoubt, shrinkText, suiteReach } from "../shared-nod
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, proofDoubtText, proveByMutation, sendBackText } from "../shared-node/mutation-proof.mjs";
 import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
-import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
+import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
 import { writeDecision } from "../shared-node/task-decision.mjs";
@@ -45,12 +45,12 @@ import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/un
 import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
 import { openedFromReview, reworkCapRefusal, reworkRefused } from "../shared-node/rework-cap.mjs";
-import { notesOf, pendingProposals } from "../shared-node/human-queue.mjs";
+import { notesOf, pbConfigChanges } from "../shared-node/human-queue.mjs";
 import { approvalSummary } from "../shared-node/approval-summary.mjs";
 import { ANSWERED, linkedToStop, questionCounts, stopLink, stopStanding } from "../shared-node/needs-you.mjs";
-import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, settleVerb, handledQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
-import { isKnownConfig, recordConfigChange } from "../shared-node/config-known.mjs";
-import { SPIKE_SETUP_FILE, abandonRun, proposalsPathOf, readProposals, readQueue, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, queueAtGate, queuePathOf, takePlanQuestions, endRun, keepRun, KEPT_RUNS, unitIsOpen } from "../shared-node/unit-files.mjs";
+import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, settleVerb, markLikelySettled } from "../shared-node/questions.mjs";
+import { isKnownConfig, putBack, recordConfigChange } from "../shared-node/config-known.mjs";
+import { SPIKE_SETUP_FILE, abandonRun, proposalsPathOf, readProposals, readQueue, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, decideInUnit, deferQuestionsInUnit, queueAtGate, queuePathOf, takePlanQuestions, endRun, keepRun, KEPT_RUNS, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, cycleBaseOf, earlierRoundOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
@@ -150,14 +150,14 @@ export const USAGE = {
   "pr refresh": "pb pr refresh",
   "gate eval": "pb gate eval",
   "human approve": "pb human approve <gate> ['<your words>']   (words in place of a choice never approve: the step goes back with them as guidance)",
-  "human parked": "pb human parked list | pb human parked <id> <answer> | pb human parked <id> rework '<what to change>' | pb human parked <id> redo '<your words>'   (a parked unit's own wait, while another unit builds: publish|keep-local, approve|redo|stop, go-on|stay-stopped; words typed in place of a choice go with the answer they land as: rework, redo, go-on; pb human approve answers only the open unit)",
+  "human parked": "pb human parked list | pb human parked all publish | pb human parked <id> <answer> | pb human parked <id> rework '<what to change>' | pb human parked <id> redo '<your words>'   (a parked unit's own wait, while another unit builds: publish|keep-local, approve|redo|stop, go-on|stay-stopped; words typed in place of a choice go with the answer they land as: rework, redo, go-on; pb human approve answers only the open unit)",
   "human abandon": "pb human abandon",
   "human reopen": "pb human reopen --plan <plan.md>",
   "human cut-test": "pb human cut-test <test_id>... --reason '<why>'",
   "human adopt": "pb human adopt [--force]",
   "human accept": "pb human accept [--legacy <unit> --plan <plan.md>]",
   "human answer": "pb human answer <question number> '<your answer>' | pb human answer settled",
-  "human config": "pb human config apply|refuse <n> | show [<n>]",
+  "human config": "pb human config keep|reverse <n> | show [<n>]",
   "human leak": "pb human leak allow <n>",
   "human task": "pb human task done <task number or title> [--plan <plan.md>] | pb human task skip <task number or title> ['<reason>'] [--plan <plan.md>]",
   "human allow-folder": "pb human allow-folder add <folder> | remove <folder> | list",
@@ -171,7 +171,7 @@ export const USAGE = {
   "plan slices": "pb plan slices [<plan id>]",
   "plan draft": "pb plan draft [<plan id>] [--no-open]",
   "question settle": "pb question settle <n> --rework | --run | --keep",
-  "question add": "pb question add [--same-as <n> | --new] [--recommend '<the rework inside this unit you recommend>'] --text <one plain line on what is decided and why it matters, then the details> | --text-file <path|->",
+  "question add": "pb question add [--recommend '<what you would do, which pb takes as its answer>'] --text <one plain line on what is decided and why it matters, then the details> | --text-file <path|->",
   "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> | --value-file <path|-> --reason <words> | --reason-file <path|->   (a file under .pairingbuddy/run/input/, written with the Write tool, holds a value the Bash guard refuses inline)",
   checks: "pb checks",
   "final-check": "pb final-check <id> --pass|--fail --note <what happened> | --note-file <path|-> | pb final-check run",
@@ -800,18 +800,6 @@ const artifactsDirOf = (root) => join(taskDirOf(root), "artifacts");
 const notesDirOf = (root) => join(taskDirOf(root), "notes");
 const reportPathOf = (root) => join(taskDirOf(root), "report.json");
 
-// The unit's open questions, shown at G:publish as its doubts; none leaves the facts as they were. A refresh run has no
-// unit record, so no questions.
-function publishQuestions(root) {
-  if (!unitIsOpen(root)) return {};
-  const doubts = unitQuestionDoubts(root);
-  const unit = readUnit(root);
-  const handled = handledQuestions(unit);
-  const settled = likelySettledQuestions(unit).filter(({ gate }) => gate !== "plan").length;
-  const accepted = Array.isArray(unit.acceptedFindings) ? unit.acceptedFindings.map(({ task, finding, note }) => ({ task, finding, note })) : [];
-  const notes = notesOf(unit).map(({ task, note }) => ({ task, note }));
-  return { ...(doubts.length === 0 ? {} : { doubts }), ...(handled.length === 0 ? {} : { handled }), ...(settled === 0 ? {} : { settled }), ...(accepted.length === 0 ? {} : { accepted }), ...(notes.length === 0 ? {} : { notes }) };
-}
 
 // An auto pass that deferred the gate's doubts keeps them on its record: passed by the policy, not approved by a human.
 // noted: how many open notes it set down on the unit (G:task-end of a follow-up), so nothing carries them back.
@@ -905,7 +893,7 @@ function gateEval(args) {
     const facts = gate === PUBLISH_GATE ? { shown: { headSha: shown.headSha, changeId: shown.changeId, base: shown.base, target: shown.target } } : {};
     // The facts go into the stored text, so the session cannot change or misreport what the human judges by.
     // The body is named by its file, the exact bytes that go out, since a real body does not fit the question box.
-    const asked = gate === PUBLISH_GATE ? { title: shown.title, body: shown.body, bodyAt: resolve(prBodyPath(root)), coordination: shown.comment, drafterNotes: shown.drafterNotes, commented: !isRefreshRun(open) && readUnit(root)?.pr?.commented === true, ...gateFacts(gate, root, open, contract), ...publishQuestions(root) } : gateFacts(gate, root, open, contract);
+    const asked = gate === PUBLISH_GATE ? { title: shown.title, body: shown.body, bodyAt: resolve(prBodyPath(root)), coordination: shown.comment, drafterNotes: shown.drafterNotes, commented: !isRefreshRun(open) && readUnit(root)?.pr?.commented === true, ...gateFacts(gate, root, open, contract), ...endReviewFacts(root) } : gateFacts(gate, root, open, contract);
     const shape = { reason, taskType: open.taskType, refresh: isRefreshRun(open), facts: asked };
     question = gateQuestion(gate, { ...shape, fullAt });
     full = fullQuestion(gate, shape);
@@ -1521,9 +1509,10 @@ function questionSettle(args) {
   }
 }
 
-// pb question add --text <words>: a doubt the session has, inside or between tasks. Under auto the session never asks the
-// human itself: the doubt joins the open unit's questions (/pb-questions), the run keeps going, and the answer is weighed at
-// the next task boundary like any other.
+// pb question add [--recommend '<what you would do>'] --text <words>: a doubt the session has, inside or between tasks. The
+// session never asks the human: pb decides the doubt at once (questions.mjs addQuestions), taking the session's
+// recommendation when it gives one, writes the decision into the task (unit-files.mjs decideInUnit), and the run goes on.
+// G:publish lists it for the human's end review, where answering it again reverses it.
 // The task a ledger runs, by its plan title, else the first line of its description.
 const taskTitleOf = (ledger) => ledger.plan?.title || String(ledger.task?.description ?? ledger.task ?? "").split("\n")[0];
 
@@ -1532,13 +1521,11 @@ function questionAdd(args) {
   const at = args.indexOf("--text");
   const said = at === -1 ? "" : args.slice(at + 1).join(" ").trim();
   const before = at === -1 ? [] : args.slice(0, at);
-  // --recommend '<a rework inside this unit>': the way on the session recommends, kept as data on the question.
+  // --recommend '<a rework inside this unit>': the way on the session recommends, which pb takes as its answer.
   const r = before.indexOf("--recommend");
   const recommend = r === -1 ? null : String(before[r + 1] ?? "").trim();
   const flags = r === -1 ? before : [...before.slice(0, r), ...before.slice(r + 2)];
-  const sameAs = flags.length === 2 && flags[0] === "--same-as" && /^\d+$/.test(flags[1]) ? Number(flags[1]) : null;
-  const asNew = flags.length === 1 && flags[0] === "--new";
-  if (at === -1 || said === "" || recommend === "" || (flags.length > 0 && sameAs === null && !asNew) || (recommend !== null && sameAs !== null)) throw new UsageError(usage);
+  if (at === -1 || said === "" || recommend === "" || flags.length > 0) throw new UsageError(usage);
   const text = recommend === null ? said : `${said} Recommended: ${recommend}`;
   const root = toplevel();
   const path = ledgerPathOf(root);
@@ -1547,32 +1534,26 @@ function questionAdd(args) {
   const file = queuePathOf(root);
   const record = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   const ledger = inUnit && existsSync(path) ? readLedger(path) : null;
-  const question = inUnit
-    ? { gate: "session", task: ledger !== null ? taskTitleOf(ledger) : "between tasks", step: "the session", ambiguity: text }
-    : { gate: "plan", task: "the plan", step: "the session", ambiguity: text };
-  if (sameAs !== null) return joinedAsSame(file, record, sameAs, question);
-  // A likely repeat is pb's guess, never a refusal: the doubt is added, marked with the open questions it may repeat.
-  const mayRepeat = asNew ? [] : repeatCandidates(record, question).map(({ n }) => n);
+  const where = inUnit ? { gate: "session", task: ledger !== null ? taskTitleOf(ledger) : "between tasks" } : { gate: "plan", task: "the plan" };
   const takes = recommend !== null && ledger !== null && takesRecommended(ledger, record);
-  const answer = `${TAKE_RECOMMENDED}: ${recommend}`;
-  const doubt = { step: question.step, ambiguity: text, ...(recommend === null ? {} : acting(TAKE_RECOMMENDED, "Leave it for me", { does: "rework" })), ...(takes ? { autoAnswer: answer } : {}) };
-  const linked = withStopLink(addQuestions(record, { gate: question.gate, task: question.task, doubts: [doubt] }, { joinRepeats: false }), ledger?.stop ?? null, text);
-  // Its number, as /pb-questions shows it: added always means stored in full.
-  const n = linked.questions.findLastIndex((q) => q.ambiguity === text && q.gate === question.gate) + 1;
-  if (n === 0) throw new Error("the question was not stored");
-  const marks = { ...(mayRepeat.length > 0 ? { mayRepeat } : {}), ...(recommend === null ? {} : { recommended: recommend }), ...(takes ? { settled: "rework", rework: taskTitle(question.task), takenAt: ledger.stage.name } : {}) };
-  const marked = { ...linked, questions: linked.questions.map((q, i) => (i === n - 1 ? { ...q, ...marks } : q)) };
-  const added = takes ? addQuestions(marked, { gate: PUBLISH_GATE, task: question.task, doubts: [{ step: "auto", ambiguity: `Under auto, pb took the rework the session recommended when ${plainName(ledger.stage.name) ?? ledger.stage.name} ${ledger.stop === null ? "failed its tries" : `stopped (${ledger.stop.why ?? ledger.stop.reason})`}: ${recommend}. Its reason: ${said} Keep it, or reverse it?`, ...acting("Reverse it in this unit", "Keep it", { does: "rework" }), distinct: true }] }, { joinRepeats: false }) : marked;
+  const doubt = { step: "the session", ambiguity: text, ...(recommend === null ? {} : { ...acting(TAKE_RECOMMENDED, "Leave it as it is", { does: "rework" }), autoAnswer: `${TAKE_RECOMMENDED}: ${recommend}` }) };
+  const linked = withStopLink(decideInUnit(root, record, { ...where, doubts: [doubt] }), ledger?.stop ?? null, text);
+  const n = linked.questions.length;
+  // A recommended rework taken while the run is held reruns the held stage with it as guidance, so it is settled as that.
+  const marks = { ...(recommend === null ? {} : { recommended: recommend }), ...(takes ? { settled: "rework", rework: taskTitle(where.task), takenAt: ledger.stage.name } : {}) };
+  const added = { ...linked, questions: linked.questions.map((q, i) => (i === n - 1 ? { ...q, ...marks } : q)) };
   writeJsonAtomic(file, added);
-  if (takes) takeRecommended(root, path, { task: question.task, ambiguity: text, answer, answeredBy: "pb" });
-  return { ok: true, added: true, n, open: openQuestions(added).count, ...(mayRepeat.length > 0 ? { mayRepeat } : {}), ...(takes ? { took: recommend, action: `Under auto pb took the recommended rework once, in place of a wait: the stop is cleared and the stage runs again with it as guidance, and G:publish asks the human whether to keep it. Run ${pbCommand("status --action")} and go on.` } : recommend !== null && ledger !== null && isAutoRun(ledger) ? { action: `pb did not take it: it takes a recommended rework only while the run is held, once per task and stage. The question waits for the human. Run ${pbCommand("status --action")} and do what it says.` } : {}) };
+  if (takes) takeRecommended(root, path);
+  const { answer } = added.questions[n - 1];
+  return { ok: true, added: true, n, answer, action: `pb decided it: ${answer}. ${takes ? "The stop is cleared and the stage runs again with it as guidance. " : ""}It is written into the task, and the end review lists it. Run ${pbCommand("status --action")} and go on.` };
 }
 
 // The option a question offers for the rework the session recommends (--recommend): picking it asks for that rework.
 const TAKE_RECOMMENDED = "Do as recommended";
 
-// Whether pb takes a recommended rework itself: under auto, while the run is held on its way to being set aside (a stop
-// only the human cannot lift, or a stage whose tries are spent), once per task and stage. A second hold there parks.
+// Whether pb's decision reruns the held stage: under auto, while the run is held on its way to being set aside (a stop only
+// the human cannot lift, or a stage whose tries are spent), once per task and stage, since it gives the stage its tries
+// again. A second hold there parks.
 function takesRecommended(ledger, record) {
   if (!isAutoRun(ledger)) return false;
   const held = ledger.stop !== null ? holdRouteOf({ kind: "stop", code: ledger.stop.code }) !== HARD : triesSpentAt(ledger, ledger.stage?.name);
@@ -1580,11 +1561,9 @@ function takesRecommended(ledger, record) {
   return held && !(record.questions ?? []).some((q) => q.takenAt === ledger.stage?.name && q.task === title);
 }
 
-// pb's own answer is written into the task (task-decision.mjs), the stop clears as an answered one does, and the stage
-// gets its tries again: the answer is new input, as the human's is.
-function takeRecommended(root, path, question) {
+// pb's decision is new input, as the human's is: the stop clears as an answered one does, and the stage gets its tries again.
+function takeRecommended(root, path) {
   const name = readLedger(path).stage?.name || "intake";
-  writeDecision(root, question);
   updateLedger(path, (current) => {
     const cleared = current.stop === null ? current : answeredCleared(root, current);
     return { ...cleared, stopsCleared: { ...(cleared.stopsCleared ?? {}), [name]: 0 } };
@@ -1597,16 +1576,6 @@ function withStopLink(record, stop, text) {
   if (stop === null) return record;
   const at = record.questions.findLastIndex((q) => q.ambiguity === text && q.forStop === undefined);
   return at === -1 ? record : { ...record, questions: record.questions.map((q, i) => (i === at ? { ...q, forStop: stopLink(stop) } : q)) };
-}
-
-// The session said the doubt is open question n asked again: n counts it, and keeps its words as a note.
-function joinedAsSame(file, record, n, question) {
-  const questions = Array.isArray(record.questions) ? record.questions : [];
-  const target = questions[n - 1];
-  if (target === undefined || typeof target.answer === "string") throw new Refusal(`there is no open question ${n}, so nothing was added: rerun with --same-as and the number of an open question, or with --new`);
-  const joined = { ...record, questions: questions.map((q, i) => (i === n - 1 ? askedAgain(q, question) : q)) };
-  writeJsonAtomic(file, joined);
-  return { ok: true, merged: true, n, open: openQuestions(joined).count };
 }
 
 // The config file's own object with the change made, checked as pb checks the file when it loads it. Throws a Refusal.
@@ -1637,8 +1606,9 @@ function checks(args) {
   return { ok: true, configured: config.lint_commands ?? [], missing, ...(coverage.length > 0 && { coverage }), ...(missing.length > 0 && { add: existsSync(join(root, ".pairingbuddy", "run", "unit.json")) ? add : `add to lint_commands in .pairingbuddy/test-config.json: ${missing.join(", ")}` }) };
 }
 
-// pb config propose <file> <key> <value> --reason <words>: a change to a config file a run protects, kept pending until
-// the human types pb human config apply. Nothing is written to the file here.
+// pb config propose <file> <key> <value> --reason <words>: a change to a config file a run pins. pb decides it, as it decides
+// every question of a run (ARCHITECTURE.md, "Plan to PRs unattended"): checked, written and known at once, and listed for
+// the human at the end review, where they can reverse it. Nothing waits on the human.
 function configPropose(args) {
   const usage = usageLine("config propose");
   const [file, key, value, flag, ...reasonWords] = args;
@@ -1646,50 +1616,56 @@ function configPropose(args) {
   if (!PROPOSABLE.includes(file) || !key || value === undefined || flag !== "--reason" || reason === "") throw new UsageError(usage);
   const root = toplevel();
   if (!existsSync(join(root, ".pairingbuddy", "run"))) throw new Refusal(`no run or unit is open, so ${file} is not pinned: edit .pairingbuddy/${file} directly`);
-  // git-config's old value is the one in force, a default included; test-config has no defaults.
-  const current = file === "git-config.json" ? loadGitConfigOrRefuse(root) : JSON.parse(readFileSync(configFileOf(root, file), "utf8"));
-  const proposal = addProposal(root, file, key, parsedValue(value), reason, current);
+  const proposal = applyConfigChange(root, file, key, parsedValue(value), reason);
   const summary = approvalSummary(proposal);
-  return { ok: true, proposal, summary, next: `Show the human what it changes and why, in these words: ${summary}. Then tell them to apply or refuse it in /pb-questions. Then go on with the run on the config as it stands: nothing waits for their answer but the publish gate, and an applied change takes effect at the next check run` };
+  return { ok: true, proposal, summary, next: `pb applied it: ${summary}. Go on with the run: the change takes effect at the next check run, and the end review lists it` };
 }
 
-// A proposal on file's key, for the human to apply or refuse, in the project's store (unit-files.mjs proposalsPathOf). One
-// already pending with the same key and value stands. Its number is one past every number the store ever gave.
-function addProposal(root, file, key, proposed, reason, current) {
-  proposedFile(root, file, key, proposed); // refuses a change the file would not accept
+// The file's own object written as pb writes it, and the change recorded as known, so no unit's or run's pin, parked ones
+// included, reads it as changed (config-known.mjs).
+function writeConfigFile(root, file, changed) {
+  const path = configFileOf(root, file);
+  const oldHash = existsSync(path) ? fileHash(path) : null;
+  writeFileSync(path, `${JSON.stringify(changed, null, 2)}\n`);
+  if (oldHash !== null) recordConfigChange(root, { file, oldHash, newHash: fileHash(path), how: "applied" });
+}
+
+// pb's change to file's key, applied now and kept in the project's store (unit-files.mjs proposalsPathOf) with the unit it
+// was made in, for the end review. One applied with the same key and value that still stands is returned as it is. Its
+// number is one past every number the store ever gave.
+function applyConfigChange(root, file, key, proposed, reason) {
+  // git-config's old value is the one in force, a default included; test-config has no defaults.
+  const current = file === "git-config.json" ? loadGitConfigOrRefuse(root) : JSON.parse(readFileSync(configFileOf(root, file), "utf8"));
+  const changed = proposedFile(root, file, key, proposed); // refuses a change the file would not accept
   const proposals = readProposals(root);
-  const same = proposals.find((one) => one.status === "pending" && one.file === file && one.key === key && JSON.stringify(one.new) === JSON.stringify(proposed));
-  if (same !== undefined) return same;
+  const same = proposals.find((one) => one.status === "applied" && one.file === file && one.key === key && JSON.stringify(one.new) === JSON.stringify(proposed));
+  if (same !== undefined && JSON.stringify(valueAt(current, key)) === JSON.stringify(proposed)) return same;
+  writeConfigFile(root, file, changed);
   const n = Math.max(0, ...proposals.map((one) => one.n)) + 1;
-  const typed = (action) => humanLine(root, `config ${action} ${n}`);
-  // The lines and the time ride on the record, so the views show the wait and what to type while it stands.
-  const proposal = { kind: "proposal", n, file, key, old: valueAt(current, key) ?? null, new: proposed, reason, status: "pending", at: new Date().toISOString(), lines: { apply: typed("apply"), refuse: typed("refuse") } };
+  const unit = unitIsOpen(root) ? readUnit(root)?.unit : undefined;
+  const proposal = { kind: "proposal", n, file, key, old: valueAt(current, key) ?? null, new: proposed, reason, status: "applied", by: "pb", at: new Date().toISOString(), ...(typeof unit === "string" ? { unit } : {}), lines: { reverse: humanLine(root, `config reverse ${n}`) } };
   writeJsonAtomic(proposalsPathOf(root), { proposals: [...proposals, proposal] });
   return proposal;
 }
 
-// pb human config apply|refuse <n>: the human's answer to proposal n. Apply writes the change and pins the new file in
-// the open unit and run, so neither reads it as a change since they opened; refuse writes nothing.
-// pb human config show [<n>]: the pending proposals (or proposal n), each with what it changes and why and its lines.
-// It only reads, so the session may run it too.
+// pb human config keep|reverse <n>: the human's end review of change n pb applied. Keep leaves it as it is and off the
+// review; reverse puts its old value back, known to every pin as the change was. pb human config show [<n>]: the changes
+// pb applied that wait for the review (or change n), each with what it changed and why. It only reads, so the session may
+// run it too.
 function humanConfig(args) {
   const [action, number] = args;
   const n = Number(number);
-  if (action === "show" && args.length <= 2 && (number === undefined || Number.isInteger(n))) return { ok: true, pending: pendingProposals(readQueue(toplevel())).filter((one) => number === undefined || one.n === n) };
-  if (!["apply", "refuse"].includes(action) || !Number.isInteger(n) || args.length !== 2) throw usageError("human config");
+  if (action === "show" && args.length <= 2 && (number === undefined || Number.isInteger(n))) return { ok: true, changes: pbConfigChanges(readQueue(toplevel())).filter((one) => number === undefined || one.n === n) };
+  if (!["keep", "reverse"].includes(action) || !Number.isInteger(n) || args.length !== 2) throw usageError("human config");
   const root = toplevel();
   const proposal = readProposals(root).find((one) => one.n === n);
-  if (proposal === undefined) throw new Refusal(`there is no config proposal ${n}. Nothing was touched`);
-  if (proposal.status !== "pending") throw new Refusal(`config proposal ${n} is already ${proposal.status}. Nothing was touched`);
-  const at = new Date().toISOString();
-  if (action === "refuse") return finishProposal(root, n, { status: "refused", at });
-  const changed = proposedFile(root, proposal.file, proposal.key, proposal.new);
+  if (proposal === undefined) throw new Refusal(`there is no config change ${n}. Nothing was touched`);
+  if (proposal.status !== "applied") throw new Refusal(`config change ${n} is ${proposal.status}, so there is nothing to ${action}. Nothing was touched`);
+  if (action === "keep") return finishProposal(root, n, { status: "kept", keptAt: new Date().toISOString() });
   const path = configFileOf(root, proposal.file);
-  const oldHash = existsSync(path) ? fileHash(path) : null;
-  writeFileSync(path, `${JSON.stringify(changed, null, 2)}\n`);
-  // Recorded for every unit's runs, parked ones too, so none holds on the change the human made through pb.
-  if (oldHash !== null) recordConfigChange(root, { file: proposal.file, oldHash, newHash: fileHash(path), how: "applied" });
-  return { ...finishProposal(root, n, { status: "applied", at }), ...(proposal.file === "git-config.json" ? { gitConfigHash: fileHash(path) } : { config: { oldHash, newHash: fileHash(path) } }) };
+  const own = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
+  writeConfigFile(root, proposal.file, putBack(own, proposal.key, proposal.old ?? null));
+  return finishProposal(root, n, { status: "reversed", reversedAt: new Date().toISOString() });
 }
 
 function finishProposal(root, n, outcome) {
@@ -1817,7 +1793,7 @@ function finalChecksRun() {
   const failed = ran.filter(({ result }) => result === "fail").map(({ task, description, note }) => ({ step: "final checks", task, ambiguity: `A final check pb ran failed: ${description}: ${note}. Rework, or publish as it is?`, ...acting("Rework it in this unit", "Publish as it is", { does: "rework" }) }));
   updateLedger(path, (ledger) => withFinalChecks(ledger, ran));
   let next = unit;
-  for (const doubt of failed) next = addQuestions(next, { gate: PUBLISH_GATE, task: doubt.task, doubts: [doubt] }, { joinRepeats: false });
+  for (const doubt of failed) next = addQuestions(next, { gate: PUBLISH_GATE, task: doubt.task, doubts: [doubt] });
   if (failed.length > 0) writeJsonAtomic(unitPathOf(root), next);
   return { ok: true, ran: ran.map(({ description, result, note }) => ({ description, result, note })) };
 }
@@ -2245,20 +2221,24 @@ async function suiteCheckpoint(context) {
 const selectorOf = (row) => Object.fromEntries(SELECTOR_FIELDS.map((field) => [field, row[field]]));
 
 // pb never starts work it already knows will fail. The test list is where pb first learns the task's test paths, and a
-// test no runner takes, or one its runner cannot select, could never pass RED. Only a human can fix test-config.json, so
-// the build stops here, before any RED, for every task alike; for a test file no runner takes, pb proposes the runner.
-function configRuns(root, config, readRows) {
+// test no runner takes, or one its runner cannot select, could never pass RED. For a test file no runner takes, pb works
+// out the runner (ready.mjs runnerFor) and applies it at once, as it decides every question of a run, and reads the list
+// again; the end review lists the change. Only a runner pb cannot work out, or one with no selector, stops the build here,
+// before any RED, for every task alike. added: the runners pb applied for this list, so none is applied twice.
+function configRuns(root, ledger, added = []) {
+  const config = readTestConfig(root, ledger.configHash);
   let rows;
   try {
-    rows = readRows();
+    rows = taskTestRows(config, artifactsDirOf(root), ledger, ledger.stage);
   } catch (e) {
     if (!(e instanceof NoRunnerTakes)) throw e;
     const proposed = runnerFor(root, config, e.file);
-    const proposal = proposed === null ? null : addProposal(root, "test-config.json", `runners.${proposed.id}`, proposed.runner, `no runner takes the test file ${e.file}, so its tests could never run`, JSON.parse(readFileSync(configFileOf(root, "test-config.json"), "utf8")));
-    throw new CheckpointStopped(`${e.message}. ${proposal === null ? "Tell the human, who owns test-config.json, to add a runner for it" : `pb proposed runner ${proposed.id} (config proposal ${proposal.n}) for the human to apply`}. pb stage fail clears this`);
+    if (proposed === null || added.includes(proposed.id)) throw new CheckpointStopped(`${e.message}, and pb could not work out a runner for it from the file and its package manifest, so the unit is set aside. pb stage fail clears this`);
+    applyConfigChange(root, "test-config.json", `runners.${proposed.id}`, proposed.runner, `no runner took the test file ${e.file}, so its tests could never run`);
+    return configRuns(root, ledger, [...added, proposed.id]);
   }
   const row = rows.find((candidate) => !hasSelector(config, candidate));
-  if (row !== undefined) throw new CheckpointStopped(`runner ${row.runner_id} has no selector_template in test-config.json, so RED cannot speak for one test. Tell the human, who owns that file. pb stage fail clears this`);
+  if (row !== undefined) throw new CheckpointStopped(`runner ${row.runner_id} has no selector_template in test-config.json, so RED cannot speak for one test, and the unit is set aside. pb stage fail clears this`);
   return rows;
 }
 
@@ -2272,9 +2252,8 @@ function allTestDirectories(config, rows = []) {
 }
 
 function checkedRows({ step, key, root, path, ledger }) {
-  const config = readTestConfig(root, ledger.configHash);
-  const rows = orStop(path, { step, key }, CONFIG_CANNOT_RUN, () => configRuns(root, config, () => taskTestRows(config, artifactsDirOf(root), ledger, ledger.stage)));
-  return { rows, testDirectories: allTestDirectories(config, rows) };
+  const rows = orStop(path, { step, key }, CONFIG_CANNOT_RUN, () => configRuns(root, ledger));
+  return { rows, testDirectories: allTestDirectories(readTestConfig(root, ledger.configHash), rows) };
 }
 
 // Each row's name as its file spells it, letter case included: one that differs in case only selects nothing.
@@ -2846,13 +2825,12 @@ function keptRunnerNamings(root, configHash, runs) {
   return unnamed;
 }
 
-// A reporter that names failing tests, proposed through pb config propose, when pb knows the runner. {} when not.
+// A reporter that names failing tests, applied by pb at once when pb knows the runner (the end review lists it). {} when not.
 function proposalFor(root, config, id, argv) {
   const args = namingRunArgs(argv, config.runners[id].run_args ?? []);
   if (args === null) return {};
   try {
-    const current = JSON.parse(readFileSync(configFileOf(root, "test-config.json"), "utf8"));
-    return { proposal: addProposal(root, "test-config.json", `runners.${id}.run_args`, args, `runner ${id} names no failing test, so pb cannot tell a test that fails for the wrong reason from one that fails on its assertion`, current) };
+    return { proposal: applyConfigChange(root, "test-config.json", `runners.${id}.run_args`, args, `runner ${id} names no failing test, so pb cannot tell a test that fails for the wrong reason from one that fails on its assertion`) };
   } catch (e) {
     if (e instanceof Refusal) return {};
     throw e;
@@ -4655,7 +4633,7 @@ function carryUnfixedReviews(root) {
     if (isHumanApproved(ledger, "G:task-end") || reviewQueuedAtTaskEnd(ledger)) continue;
     const left = triageUnfixed(join(runsDir, runId, "artifacts"), ledger, contract).queued;
     if (left.length === 0) continue;
-    next = addQuestions(next, { gate: "G:task-end", task: ledger.task, doubts: [carriedReviewDoubt(ledger, left)] }, { joinRepeats: false });
+    next = addQuestions(next, { gate: "G:task-end", task: ledger.task, doubts: [carriedReviewDoubt(ledger, left)] });
   }
   if (looked.length === 0) return;
   writeJsonAtomic(unitPath, { ...next, [CARRIED_REVIEWS]: [...carried, ...looked] });
@@ -6672,9 +6650,10 @@ function assertReady(root, configHash, branch) {
   const problem = readyProblem(root, config);
   if (problem === null) return;
   // pb runs the install it detected itself; once it makes the checkout ready, the unit opens and the setup_commands it ran
-  // wait as a proposal G:publish lists. Only a checkout pb cannot make ready is the human's.
+  // are applied at once, as pb decides every config change it derives, and the end review lists them. Only a checkout pb
+  // cannot make ready is the human's.
   if (problem.install !== undefined && readyProblem(root, { ...config, setup_commands: [problem.install] }) === null) {
-    addProposal(root, "test-config.json", "setup_commands", [problem.install], "a fresh checkout has no installed packages, so its tests cannot start", JSON.parse(readFileSync(configFileOf(root, "test-config.json"), "utf8")));
+    applyConfigChange(root, "test-config.json", "setup_commands", [problem.install], "a fresh checkout has no installed packages, so its tests cannot start");
     return;
   }
   rmSync(unitPathOf(root), { force: true });
@@ -6876,6 +6855,26 @@ function childrenOf(root, unitName) {
   return open?.stackedOn?.local === true && open.stackedOn.unit === unitName ? [...parked, open.unit] : parked;
 }
 
+// pb human parked all publish: the human's one final approval, at the end, of every parked unit ready to publish: each is
+// approved as its own Publish would approve it (bound to what its question showed), and pb takes them up parents first.
+// A unit its own approval refuses is named and left waiting; the rest are approved.
+function publishAll(root) {
+  const ready = parkedEntries(root).filter((entry) => entry.kind === "publish");
+  if (ready.length === 0) throw new Refusal("no parked unit waits to publish. Nothing was approved");
+  const approved = [];
+  const refused = [];
+  for (const entry of ready) {
+    try {
+      humanParked([entry.id, "publish"]);
+      approved.push(entry.unit);
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e;
+      refused.push({ unit: entry.unit, why: e.message });
+    }
+  }
+  return { ok: true, approved, ...(refused.length > 0 ? { refused } : {}) };
+}
+
 // pb human parked: the human's answer to a parked unit, from /pb-questions or typed. Only the human runs it. It answers the
 // parked unit's own wait (its G:publish, its gate question, the go-on question after their stop, a hold), never the open
 // unit's: the answer lands in the parked unit's run, and pb takes the unit up at the next boundary.
@@ -6885,6 +6884,7 @@ function humanParked(args) {
   // A unit that waits on nobody names the route pb takes it up on (parked-view.mjs parkedRoute), so none is left unexplained.
   if (args.length === 1 && args[0] === "list") return { ok: true, parked: parkedEntries(root).map((entry) => ({ ...parkedPaths(entry, entry.id), answers: parkedAnswerLines(root, entry), ...routeOf(root, entry) })) };
   const [id, choice, ...words] = args;
+  if (id === "all" && choice === "publish" && words.length === 0) return publishAll(root);
   if (typeof id !== "string" || typeof choice !== "string" || (choice === "rework" && words.length === 0)) throw usageError("human parked");
   const entry = readEntry(root, id);
   if (entry === null) throw new Refusal(`no parked unit is ${id}. Nothing was touched`);

@@ -93,7 +93,7 @@ export type View = {
 }
 
 // capped: set while the cap on unfinished units holds and every unfinished unit waits on the human.
-export type ForYou = { need: number; settled: number; names: string[]; approvals?: string[]; capped?: number }
+export type ForYou = { need: number; settled: number; names: string[]; capped?: number }
 
 type PlannedUnits = NonNullable<Inputs['plan']>['units']
 

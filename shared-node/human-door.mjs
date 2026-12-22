@@ -2,7 +2,7 @@
 // does and why, and picking one runs the pb human verb. pb's messages name the door ("I did it" in /pb-questions), never
 // the raw `!… pb human …` line, which stays on the record and in the report as the fallback. Pure, with no imports but
 // the pure queue reader, so the mod can load it.
-import { pendingProposals } from "./human-queue.mjs";
+import { pbConfigChanges } from "./human-queue.mjs";
 
 export const DOOR = "/pb-questions";
 
@@ -15,8 +15,8 @@ const taskWord = (which) => (/^\d+[a-z]?$/i.test(which) ? `task ${which}` : whic
 // the verb's words). The first pattern the verb's words match wins; any other verb reads as its own words.
 const CHOICES = [
   [/^approve\b/, "gate", "Approve"],
-  [/^config apply\b/, "config", "Apply"],
-  [/^config refuse\b/, "config", "Refuse"],
+  [/^config keep\b/, "config", "Keep it"],
+  [/^config reverse\b/, "config", "Reverse it"],
   [/^base create\b/, "base", "Create the base"],
   [/^base update\b/, "base", "Update the base"],
   [/^base land\b/, "base", "Land the base"],
@@ -64,12 +64,12 @@ export function humanArgv(line) {
 const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
 const keyOf = (argv) => argv.join("\u0000");
 
-// Every item the door offers beyond the questions and the parked units, in the order it asks them: the queue's config
-// changes, the run's gate approval, then what a kept refusal handed the human. Each { kind, summary, choices: [{ label,
+// Every item the door offers beyond the questions and the parked units, in the order it asks them: the config changes pb
+// made, for the end review, the run's gate approval, then what a kept refusal handed the human. Each { kind, summary, choices: [{ label,
 // argv }], typed? }: typed is the verb words typed in the dialog's own free-text choice go after (a gate's redo).
 // unit: the queue's record; ledger: the run's; refusal: run/human-wait.json, whose actions are { label, argv }.
 export function doorItems({ unit, ledger, refusal } = {}) {
-  const items = pendingProposals(unit).map(({ n, summary }) => ({ kind: "config", summary, choices: [doorChoice(["config", "apply", String(n)]), doorChoice(["config", "refuse", String(n)])] }));
+  const items = pbConfigChanges(unit).map(({ n, summary }) => ({ kind: "config", summary: `pb changed the config: ${summary}`, choices: [doorChoice(["config", "keep", String(n)]), doorChoice(["config", "reverse", String(n)])] }));
   const gate = ledger?.needsHuman?.gate;
   // Only a gate's own question is an approval: a wait (the go-on question after a stop, a line only the human types) is not.
   if (typeof gate === "string" && gate.startsWith("G:") && !ledger.needsHuman.wait && !ledger?.stop) items.push({ kind: "gate", summary: `${gate}: ${oneLine(ledger.needsHuman.reason)}`, choices: [doorChoice(["approve", gate])], typed: ["approve", gate] });

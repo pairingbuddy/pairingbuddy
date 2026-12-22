@@ -874,7 +874,7 @@ test("run open takes the curation record off the unit", (t) => {
   assert.equal(JSON.parse(readFileSync(unitPath(dir), "utf8")).curated, undefined, "the next run never reads this task's record");
 });
 
-test("a doubt the curation left for the human becomes one of the open unit's questions for you", (t) => {
+test("a doubt the curation left for the human is decided by pb on the open unit's questions, for the end review", (t) => {
   const dir = makeRepo(t);
   writeFileSync(join(dir, ".pairingbuddy", "task.json"), `${JSON.stringify({ description: "Task 4: Baseline\n\nGoal: more" })}\n`);
   const doubt = "Entries 1 and 2 contradict: which test runner holds?";
@@ -884,5 +884,5 @@ test("a doubt the curation left for the human becomes one of the open unit's que
 
   assert.equal(r.status, 0, r.stderr);
   const { questions } = JSON.parse(readFileSync(unitPath(dir), "utf8"));
-  assert.deepEqual(questions, [{ gate: "guidance", task: "Task 4: Baseline", step: "guidance carried over", ambiguity: doubt }]);
+  assert.deepEqual(questions.map(({ answeredAt: _at, ...question }) => question), [{ gate: "guidance", task: "Task 4: Baseline", step: "guidance carried over", ambiguity: doubt, answer: "Go on as the task says", answeredBy: "pb", settled: "keep" }]);
 });

@@ -1,6 +1,6 @@
 // Finish before starting (live, 2026-12-16: "Looking at the plan it seems it is jumping around, starting work on several
 // tracer bullets but not finishing anything"). With units parked for the human the plan went on, so unit after unit opened
-// and nothing merged. At the cap on unfinished units (open + parked, default 3, git-config.json unfinished_units) pb status
+// and nothing merged. At the cap on unfinished units (open + parked, default 100, git-config.json unfinished_units) pb status
 // --action does not open the plan's next unit: it takes up an unfinished one pb can move, else the run waits on the human and
 // says so, and the night watch takes that wait as the end of what can go on, not a session that keeps stalling.
 import "./isolated-tmpdir.mjs";
@@ -26,7 +26,8 @@ const gateWait = { gate: "G:type", reason: "the human decides at G:type", seq: 1
 const parkedRun = (dir, id) => join(dir, ".pairingbuddy", "parked", id, ".pairingbuddy", "run");
 
 // No unit open and the given units parked, each a decision at G:type unless answered; the plan's New unit depends on none.
-function repoWith(parked, gitConfig) {
+// The cap is set to 3, as git-config.json may set it; the default is 100.
+function repoWith(parked, gitConfig = { unfinished_units: 3 }) {
   const repo = makeRepo({ openTask: false, remote: true });
   writePlan(repo, PLAN);
   const branch = execFileSync("git", ["branch", "--show-current"], { cwd: repo.dir, encoding: "utf8" }).trim();

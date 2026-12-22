@@ -119,15 +119,14 @@ describe("report-leads-with-what-you-need", () => {
     assert.ok(resolved.includes("<li>and 3 more</li>"), resolved);
   });
 
-  test("NEEDS YOU names a config change waiting on the human's line, with the lines that apply and refuse it", () => {
-    const apply = "!.pairingbuddy/bin/pb human config apply 4";
-    const refuse = "!.pairingbuddy/bin/pb human config refuse 4";
-    const going = { ...CODE_RUN, configWaits: [{ n: 4, summary: "test-config.json › lint_commands: none → npm run lint. Why: run the checks", apply, refuse }] };
+  test("NEEDS YOU lists a config change pb made, with the line that reverses it", () => {
+    const reverse = "!.pairingbuddy/bin/pb human config reverse 4";
+    const unit = { questions: [{ kind: "proposal", n: 4, file: "test-config.json", key: "lint_commands", old: [], new: ["npm run lint"], reason: "run the checks", status: "applied", by: "pb", lines: { reverse } }] };
 
-    const section = sectionOf(renderReport({ ledger: going, spawns: [] }), "NEEDS YOU");
+    const section = sectionOf(renderReport({ ledger: CODE_RUN, unit, spawns: [] }), "NEEDS YOU");
 
-    assert.ok(section.includes("test-config.json › lint_commands: none → npm run lint. Why: run the checks"), `the change, got ${section}`);
-    assert.ok(section.includes(apply) && section.includes(refuse), "both lines");
+    assert.ok(section.includes("pb changed the config: test-config.json › lint_commands: none → npm run lint. Why: run the checks"), `the change, got ${section}`);
+    assert.ok(section.includes(reverse), "the line that reverses it");
   });
 
   test("NEEDS YOU asks for a check by hand of a test that never failed first", () => {

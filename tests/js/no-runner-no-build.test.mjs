@@ -1,7 +1,7 @@
 // Scenario: pb never starts work it already knows will fail. A task whose tests sit where no runner of test-config.json
 // takes them (a web folder while only one runner exists) could never run them, so its build would spend every agent only
-// to fail. The test list is where pb first learns the task's test paths: a path no runner takes stops the build there,
-// before any RED, files one runner proposal, and leaves the unit to park as any unit waiting on the human. The first task
+// to fail. The test list is where pb first learns the task's test paths: for a path no runner takes, pb works out the
+// runner from the file and its package manifest and applies it at once, before any RED, as it decides every question of a run. The first task
 // of a unit and a later one behave the same. Against the built code-tdd stage and the real pb CLI.
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
@@ -11,8 +11,6 @@ import { join } from "node:path";
 
 import { runScript } from "./harness.mjs";
 import { ROOT, STAGE_SCRIPT, agents, git, makeRepo, removeTempDirs, row } from "./real-cli-repo.mjs";
-import { parkingFacts } from "../../shared-node/park-route.mjs";
-import { readProposals } from "../../shared-node/unit-files.mjs";
 
 after(removeTempDirs);
 
@@ -44,7 +42,7 @@ const CASES = {
 };
 
 for (const [name, given] of Object.entries(CASES)) {
-  test(`${name} whose tests no runner takes starts no build: one runner proposal, and the unit parks with that reason`, async () => {
+  test(`${name} whose tests no runner takes gets the runner from pb at once, and the build goes on with no wait on the human`, async () => {
     const repo = makeRepo();
     given(repo);
     mkdirSync(join(repo.dir, "web", "src"), { recursive: true });
@@ -53,14 +51,14 @@ for (const [name, given] of Object.entries(CASES)) {
 
     await runScript(STAGE_SCRIPT, { args: { attempt: 1, pluginRoot: ROOT, task: { description: "the change" } }, agent: agents(repo, act) });
 
-    assert.deepEqual(roles.filter((role) => role !== "create-test-placeholders"), [], "no step past the test list ran");
-    const proposals = readProposals(repo.dir);
-    assert.equal(proposals.length, 1, JSON.stringify(proposals));
-    assert.equal(proposals[0].key, "runners.web");
-    assert.equal(proposals[0].new.test_directory, "web");
-    assert.match(proposals[0].new.command, /vitest/);
-    const facts = parkingFacts(repo.dir, repo.ledger());
-    assert.equal(facts.active.waiting, true, "the unit waits on the human, so the parking rule parks it");
-    assert.match(facts.active.why, new RegExp(WEB_TEST.replaceAll(".", "\\.")));
+    const changes = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "proposals.json"), "utf8")).proposals;
+    assert.equal(changes.length, 1, JSON.stringify(changes));
+    assert.equal(changes[0].key, "runners.web");
+    assert.equal(changes[0].status, "applied", "pb applied it: nobody is asked");
+    assert.equal(changes[0].new.test_directory, "web");
+    assert.match(changes[0].new.command, /vitest/);
+    assert.equal(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), "utf8")).runners.web.test_directory, "web");
+    assert.notEqual(repo.ledger().stop?.code, "config-cannot-run", `no stop on the config: ${JSON.stringify(repo.ledger().stop)}`);
+    assert.ok(roles.some((role) => role !== "create-test-placeholders"), `the build went past the test list: ${roles.join(", ")}`);
   });
 }

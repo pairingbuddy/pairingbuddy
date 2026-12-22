@@ -42,9 +42,9 @@ test("the-humans-next-verb-clears-the-wait", () => {
   const repo = handTickedRepo();
   pb(repo, "plan", "next", "docs/plan.md");
   assert.equal(existsSync(waitPath(repo)), true, "the refusal was kept");
-  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "config-proposals.json"), JSON.stringify({ proposals: [{ n: 1, file: "git-config.json", key: "pr.title_template", old: null, new: "x", reason: "r", status: "pending" }] }));
+  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "config-proposals.json"), JSON.stringify({ proposals: [{ n: 1, file: "git-config.json", key: "pr.title_template", old: null, new: "x", reason: "r", status: "applied", by: "pb" }] }));
 
-  const human = pb(repo, "human", "config", "refuse", "1");
+  const human = pb(repo, "human", "config", "keep", "1");
 
   assert.equal(human.code, 0, human.stderr);
   assert.equal(existsSync(waitPath(repo)), false);

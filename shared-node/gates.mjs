@@ -30,12 +30,12 @@ import { readTestConfig, selectorAdvice } from "./test-run.mjs";
 import { targetBranch, unitHasLensRecords, handResolved, rewrittenBranch } from "./publish.mjs";
 import { headOf } from "./checkpoint.mjs";
 import { baseRefOf, changeIdOf, changeMoveReason } from "./approval-carry.mjs";
-import { publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
+import { handledQuestions, likelySettledQuestions, pbDecisions, publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
 import { failedFinalChecks } from "./final-check-results.mjs";
 import { settledLine } from "./needs-you.mjs";
 import { findingNotes, followUpAtCap } from "./rework-cap.mjs";
 import { parsePlan } from "./plan.mjs";
-import { notesOf, pendingProposals } from "./human-queue.mjs";
+import { notesOf, pbConfigChanges } from "./human-queue.mjs";
 import { readQueue } from "./unit-files.mjs";
 import { isKnownConfig, recordConfigChange } from "./config-known.mjs";
 import { PrLintConfigRefused } from "./pr-lint.mjs";
@@ -394,8 +394,11 @@ const handledLine = ({ task, ambiguity, answer, answeredBy }) => `Answered by ${
 const acceptedLine = ({ task, finding, note }) => `Accepted without asking${task ? ` (${task})` : ""}: ${doubtText(finding)}: ${doubtText(note)}`;
 // The open notes a follow-up's review left (shared-node/rework-cap.mjs): never reworked on their own, listed for the human.
 const noteLine = ({ task, note }) => `Open note${task ? ` (${task})` : ""}: ${doubtText(note)}`;
-const handledLines = ({ handled, settled, accepted, notes } = {}, fullAt) => [
+// A config change pb applied in the unit (approval-summary.mjs): the run went on with it, and the human keeps or reverses it.
+const changeLine = (summary) => `Changed by pb: ${doubtText(summary)}`;
+const handledLines = ({ handled, changes, settled, accepted, notes } = {}, fullAt) => [
   ...(Array.isArray(handled) && handled.length > 0 ? folded(handled.map(handledLine), MAX_DOUBTS, fullAt) : []),
+  ...(Array.isArray(changes) && changes.length > 0 ? folded(changes.map(changeLine), MAX_DOUBTS, fullAt) : []),
   ...(Array.isArray(accepted) && accepted.length > 0 ? folded(accepted.map(acceptedLine), MAX_DOUBTS, fullAt) : []),
   ...(Array.isArray(notes) && notes.length > 0 ? folded(notes.map(noteLine), MAX_DOUBTS, fullAt) : []),
   ...(Number.isInteger(settled) && settled > 0 ? [settledLine(settled)] : []),
@@ -1118,22 +1121,40 @@ const handDoneReason = (root) => {
 
 export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && draftUnfixedReason(root, ledger) === null && unitHasLensRecords(readUnit(root)) && queueReason(ledger, root) === null && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && rewrittenBranch(readUnit(root)) === null;
 
-// What waits on the human in the queue (human-queue.mjs), under any policy: the doubts auto passes deferred, the open notes
-// a follow-up's review left, and the config changes the session proposed, since the run built on the config as it stood.
-// A refresh run has no unit, so its queue is the plan-level list (unit-files.mjs queuePathOf), and it asks over proposals.
+// What the human reviews before the pull request goes out, under any policy (ARCHITECTURE.md, "Plan to PRs unattended"):
+// what pb decided for them while the run went on (its answers to the unit's questions, the config changes it applied in
+// the unit), the open notes a follow-up's review left, and any question an older pb left open. Nothing is posted the human
+// did not see: the unit waits at G:publish, set aside, while the plan goes on. A refresh run has no unit, so its queue is
+// the plan-level list (unit-files.mjs queuePathOf), and every config change pb applied counts.
 function queueReason(ledger, root) {
   const refresh = isRefreshRun(ledger);
   const queue = readQueue(root);
-  const [questions, notes, waiting] = [refresh ? 0 : publishQuestionCount(queue), refresh ? 0 : notesOf(queue).length, pendingProposals(queue)];
+  const [questions, notes] = [refresh ? 0 : publishQuestionCount(queue), refresh ? 0 : notesOf(queue).length];
   if (questions > 0) return `questions for you are open: ${questions}`;
   if (notes > 0) return `the unit's follow-up rework left open notes: ${notes}`;
-  if (waiting.length === 0) return null;
-  return `a config change waits for your answer in /pb-questions: ${waiting.map(({ summary }) => summary).join("; ")}`;
+  const decided = (refresh ? 0 : pbDecisions(queue).length) + pbConfigChanges(queue, refresh ? null : (queue?.unit ?? null)).length;
+  return decided === 0 ? null : `pb decided ${decided === 1 ? "1 thing" : `${decided} things`} for you while the run went on: review ${decided === 1 ? "it" : "them"} before the pull request goes out`;
 }
 
 // The unit's questions as the doubts G:publish shows and its record keeps, each with the task that raised it.
 // A probably settled one is not asked one by one: G:publish counts them in one line (settledLine).
 export const unitQuestionDoubts = (root) => publishQuestions(readUnit(root)).filter((question) => question.likelySettled !== true).map(({ step, ambiguity, task }) => ({ step, ambiguity, ...(typeof task === "string" && task !== "" ? { task } : {}) }));
+
+// The unit's end review, as G:publish shows it before the pull request goes out: any question an older pb left open, each
+// question with its answer (what pb decided, or the human's word), the config changes pb applied in the unit, the findings
+// accepted with a note, the open notes, and how many are probably settled. {} with no unit open.
+export function endReviewFacts(root) {
+  if (!existsSync(join(root, ".pairingbuddy", "run", "unit.json"))) return {};
+  const unit = readUnit(root);
+  const doubts = unitQuestionDoubts(root);
+  const handled = handledQuestions(unit);
+  const changes = pbConfigChanges(readQueue(root), unit.unit ?? null).map(({ summary }) => summary);
+  const settled = likelySettledQuestions(unit).filter(({ gate }) => gate !== "plan").length;
+  const accepted = Array.isArray(unit.acceptedFindings) ? unit.acceptedFindings.map(({ task, finding, note }) => ({ task, finding, note })) : [];
+  const notes = notesOf(unit).map(({ task, note }) => ({ task, note }));
+  const kept = { doubts, handled, changes, accepted, notes };
+  return { ...Object.fromEntries(Object.entries(kept).filter(([, list]) => list.length > 0)), ...(settled === 0 ? {} : { settled }) };
+}
 
 // Why the publish gate asks whatever the policy says, or null. Under auto it passes once autoPublishPasses holds; any other policy is left to policyReason.
 function publishReason(ledger, root, voided) {

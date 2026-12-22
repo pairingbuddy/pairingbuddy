@@ -1,7 +1,7 @@
-// pb never asks the human to approve or refuse something without showing, in plain words, what it is and why. One
-// function (shared-node/approval-summary.mjs) builds that summary from the stored record, and every place that hands the
-// human an approval line shows it with the line: pb status --action, the publish gate's ask, the report, the pane's FOR
-// YOU row, /pb-questions (mod tests) and pb human config show. Live, 2026-12-22: "apply the runner change:
+// pb never asks the human to approve, keep or reverse something without showing, in plain words, what it is and why. One
+// function (shared-node/approval-summary.mjs) builds that summary from the stored record, and every place that shows the
+// human a change pb made or a step to approve shows it: pb config propose, the publish gate's end review, the report,
+// /pb-questions (mod tests) and pb human config show. Live, 2026-12-22: "apply the runner change:
 // !pb human config apply 1" with nothing on screen saying what the change was.
 import "./isolated-tmpdir.mjs";
 import { describe, test } from "node:test";
@@ -11,14 +11,14 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { approvalSummary } from "../../shared-node/approval-summary.mjs";
-import { pendingProposals } from "../../shared-node/human-queue.mjs";
+import { pbConfigChanges } from "../../shared-node/human-queue.mjs";
 import { forYou } from "../../shared-node/needs-you.mjs";
 import { renderReport } from "../../shared-node/report.mjs";
 import { makeRepo, pb } from "./cli-repo-fixture.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
-// A synthetic runner proposal, as pb config propose stores it.
+// A synthetic runner change, as pb config propose stores it once applied.
 const runner = { name: "web", command: "npm run test:web", test_directory: "web/tests", file_pattern: "*.test.ts", files_form: "paths" };
 const proposal = {
   kind: "proposal",
@@ -28,9 +28,10 @@ const proposal = {
   old: null,
   new: runner,
   reason: "the frontend tests need their own runner",
-  status: "pending",
+  status: "applied",
+  by: "pb",
   at: "2026-12-22T09:00:00.000Z",
-  lines: { apply: "!.pairingbuddy/bin/pb human config apply 1", refuse: "!.pairingbuddy/bin/pb human config refuse 1" },
+  lines: { reverse: "!.pairingbuddy/bin/pb human config reverse 1" },
 };
 const SUMMARY = "test-config.json › runners.frontend: nothing → npm run test:web, in web/tests, files *.test.ts. Why: the frontend tests need their own runner";
 
@@ -51,39 +52,35 @@ describe("the one summary of what an approval does", () => {
   });
 });
 
-describe("a pending proposal shows its summary everywhere it asks", () => {
+describe("a config change pb made shows its summary everywhere the end review shows it", () => {
   test("the queue's reader carries it", () => {
-    assert.deepEqual(pendingProposals({ questions: [proposal] }), [{ n: 1, summary: SUMMARY, apply: proposal.lines.apply, refuse: proposal.lines.refuse }]);
+    assert.deepEqual(pbConfigChanges({ questions: [proposal] }), [{ n: 1, summary: SUMMARY, reverse: proposal.lines.reverse }]);
   });
 
-  test("the FOR YOU count asks for it, with its summary", () => {
-    const shown = forYou({ questions: [proposal] });
-    assert.equal(shown.need, 1);
-    assert.deepEqual(shown.approvals, [SUMMARY]);
+  test("FOR YOU asks nothing for it mid-run: pb applied it", () => {
+    assert.equal(forYou({ questions: [proposal] }).need, 0);
   });
 
-  test("the report's NEEDS YOU shows it with both lines", () => {
-    const html = renderReport({ ledger: { configWaits: pendingProposals({ questions: [proposal] }) }, spawns: [] });
+  test("the report shows it with the line that reverses it", () => {
+    const html = renderReport({ unit: { questions: [proposal] }, spawns: [] });
     assert.ok(html.includes("test-config.json › runners.frontend: nothing → npm run test:web"), html);
   });
 
-  test("pb status --action and pb human config show print it, and show writes nothing", () => {
+  test("pb human config show prints it, and writes nothing", () => {
     const repo = makeRepo({ configGlobs: [] });
     const store = join(repo.dir, ".pairingbuddy", "run", "proposals.json");
     writeFileSync(store, JSON.stringify({ proposals: [proposal] }));
 
-    const action = pb(repo, "status", "--action");
     const shown = pb(repo, "human", "config", "show");
     const one = pb(repo, "human", "config", "show", "1");
 
-    assert.ok(action.stdout.includes(SUMMARY), action.stdout);
     assert.equal(shown.code, 0, shown.stderr);
-    assert.deepEqual(JSON.parse(shown.stdout).pending, [{ n: 1, summary: SUMMARY, apply: proposal.lines.apply, refuse: proposal.lines.refuse }]);
-    assert.equal(JSON.parse(one.stdout).pending.length, 1);
+    assert.deepEqual(JSON.parse(shown.stdout).changes, [{ n: 1, summary: SUMMARY, reverse: proposal.lines.reverse }]);
+    assert.equal(JSON.parse(one.stdout).changes.length, 1);
     assert.deepEqual(JSON.parse(readFileSync(store, "utf8")), { proposals: [proposal] }, "show only reads");
   });
 
-  test("pb config propose hands the session the summary to show with both lines", () => {
+  test("pb config propose hands the session the summary of what pb applied", () => {
     const repo = makeRepo({ configGlobs: [] });
     const { stdout } = pb(repo, "config", "propose", "git-config.json", "pr.title_template", "KEY-1 {summary}", "--reason", "the ticket key first");
     const { summary, next } = JSON.parse(stdout);
@@ -92,15 +89,15 @@ describe("a pending proposal shows its summary everywhere it asks", () => {
   });
 });
 
-// Every source that builds an approval line builds its summary in the same statement: an apply or refuse line rides with
-// the summary field, and a base or cut-test line with approvalSummary.
+// Every source that builds an approval line builds its summary in the same statement: a reverse line rides with the
+// summary field, and a base or cut-test line with approvalSummary.
 describe("no approval line without its summary", () => {
   const sources = ["cli", "shared-node", "mod", "hooks", "workflows-src"].flatMap((dir) =>
     readdirSync(join(ROOT, dir), { recursive: true })
       .filter((name) => /\.(mjs|ts|tsx)$/.test(name) && !/\.test\./.test(name) && !name.startsWith("testing/"))
       .map((name) => join(dir, name)),
   );
-  const LINE = /humanCommand\([^)]*`(?:config (?:apply|refuse)|base|cut-test)\b|\$\{(?:escape\()?(?:apply|refuse|[\w.?]*lines\??\.(?:apply|refuse))\)?\}/;
+  const LINE = /humanCommand\([^)]*`(?:config (?:keep|reverse)|base|cut-test)\b|\$\{(?:escape\()?(?:reverse|[\w.?]*lines\??\.reverse)\)?\}/;
   const statements = (text) => text.split(/;\n|\n\n/);
 
   test("each such statement holds the summary", () => {

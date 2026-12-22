@@ -15,7 +15,7 @@ import { changedConfigs, deferredAtGate, fileHash } from "../../shared-node/gate
 import { loadStages } from "../../shared-node/stages.mjs";
 import { edgeGapStates, withUntestedGaps } from "../../shared-node/edge-behaviour.mjs";
 import { fullRunStanding, suiteAtHead } from "../../shared-node/full-suite.mjs";
-import { humanQueue, pendingProposals } from "../../shared-node/human-queue.mjs";
+import { humanQueue, pbConfigChanges } from "../../shared-node/human-queue.mjs";
 import { readLedger } from "../../shared-node/ledger.mjs";
 import { questionCounts } from "../../shared-node/needs-you.mjs";
 import { taskDone } from "../../shared-node/plan.mjs";
@@ -226,7 +226,7 @@ test("may the session ask: one rule, workCanMove, in one place", () => {
 test("the human's queue: one store, the unit's questions, read through human-queue.mjs; only the heal step knows the old stores", () => {
   assert.deepEqual(readersOf(/\bopenNotes\b|config-proposals\.json/), ["shared-node/question-recovery.mjs"]);
   assert.deepEqual(readersOf(/proposalsReason|openNotesReason/), [], "G:publish asks over one queue");
-  assert.deepEqual(readersOf(/(?:function|const) (?:pendingProposals|notesOf)\b/), ["shared-node/human-queue.mjs"]);
+  assert.deepEqual(readersOf(/(?:function|const) (?:pbConfigChanges|notesOf)\b/), ["shared-node/human-queue.mjs"]);
   for (const reader of ["shared-node/questions-page.mjs", "shared-node/report.mjs", "shared-node/gates.mjs", "mod/inputs.ts", "mod/pb-questions.ts"]) {
     assert.match(textOf(reader), /human-queue\.mjs/, `${reader} reads the queue through its one reader`);
   }
@@ -247,7 +247,7 @@ test("the human's queue: an older pb's open note and config proposals come back 
   const unit = readQueue(root);
   assert.deepEqual(humanQueue(unit).map(({ kind, number, n }) => ({ kind, number, n })), [{ kind: "question", number: 1, n: undefined }, { kind: "note", number: 2, n: undefined }, { kind: "proposal", number: 3, n: 1 }, { kind: "proposal", number: 4, n: 2 }]);
   assert.equal(humanQueue(unit)[1].note, "a stale comment (a.mjs:3)");
-  assert.deepEqual(pendingProposals(unit), [{ n: 1, summary: "test-config.json › lint_commands: none → npm run lint. Why: run the checks", ...lines }]);
+  assert.deepEqual(pbConfigChanges(unit), [], "an older pb's pending proposal was never applied, so the end review has no change of pb's to show");
   assert.deepEqual(questionCounts(unit), { open: 1, settled: 0 }, "the pane, the band and /pb-questions count the question alone");
   const kept = JSON.parse(readFileSync(join(run, "unit.json"), "utf8"));
   assert.equal(Object.hasOwn(kept, "openNotes"), false);
@@ -271,7 +271,7 @@ test("the human's queue: config proposals live in one store that every reader re
   abandonRun(run);
 
   assert.deepEqual(humanQueue(readQueue(root)).map(({ kind, n, status }) => ({ kind, n, status })), [{ kind: "proposal", n: 1, status: "refused" }]);
-  assert.deepEqual(pendingProposals(readQueue(root)), [], "a settled proposal stays settled");
+  assert.deepEqual(pbConfigChanges(readQueue(root)), [], "a settled proposal stays settled");
 });
 
 // ---------- the approval ----------

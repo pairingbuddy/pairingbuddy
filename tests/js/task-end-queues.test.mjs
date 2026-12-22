@@ -102,7 +102,8 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
     assert.equal(questions.length, 1, `one question: ${JSON.stringify(questions)}`);
     assert.match(questions[0].ambiguity, /order_total ignores quantity \(cart\.py:3\)/);
     assert.deepEqual(questions[0].options, ["Rework them in this unit", "Leave them as they are"]);
-    assert.equal(questions[0].answer, undefined, "the human decides it");
+    assert.equal(questions[0].answer, "Rework them in this unit", "pb decides it with the recommended option, and the end review lists it");
+    assert.equal(questions[0].answeredBy, "pb");
     assert.equal(repo.ledger().gates[TASK_END].source, "auto");
   });
 
@@ -165,13 +166,14 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
     assert.equal(question.answeredBy, "pb");
   });
 
-  test("a loss-of-work finding pb already sent to rework once waits for the human the second time", () => {
+  test("a loss-of-work finding pb already sent to rework once is decided by pb again, bounded by the follow-up cap", () => {
     const repo = makeRepo({ unit: { unit: "T1a", tasks: [], commits: [], autoReworked: ["branch -D force-deletes on a missing sha (cli/pb.mjs:3066)"] } });
     reviewed(join(repo.taskDir, "artifacts"), { code: [LOSES] });
 
     assert.equal(gateEval(repo).result, "auto-pass");
     const [question] = repo.unit().questions;
-    assert.equal(question.answer, undefined, "the human decides it now");
+    assert.equal(question.answer, "Rework them in this unit", "nobody is asked mid-run");
+    assert.equal(question.answeredBy, "pb");
   });
 
   test("a failed final check is queued, and the gate passes", () => {

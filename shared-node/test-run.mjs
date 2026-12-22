@@ -499,14 +499,24 @@ function testRows(config, artifactsDir, stage, tests = {}) {
   const finished = Object.entries(tests.perTest ?? {}).filter(([id, entry]) => !off.has(id) && isClosedCycle(entry) && typeof entry.selector?.test_function === "string");
   const rows = applyRenames([...listed, ...finished.map(([id, { selector }]) => ({ test_id: id, ...selector }))], tests.renamed ?? {});
   const seen = new Set();
-  for (const row of rows) {
-    checkRow(row);
-    if (noRunnerTakes(config, row.test_file)) throw new NoRunnerTakes(row.test_file);
+  return rows.map((listedRow) => {
+    checkRow(listedRow);
+    if (noRunnerTakes(config, listedRow.test_file)) throw new NoRunnerTakes(listedRow.test_file);
+    const row = withFileRunner(config, listedRow);
     assertUnderTestDirectory(row, checkedRunner(config, row.runner_id));
     if (seen.has(row.test_id)) throw new TestRunRefused(`test ${row.test_id} is in the tests artifact twice`);
     seen.add(row.test_id);
-  }
-  return rows;
+    return row;
+  });
+}
+
+// A row whose named runner does not take its file runs under the runner that does: which runner a file's tests are is
+// test-config.json's fact (runnerIdOfTestFile), and a runner pb added for the file comes after the list was written. A
+// runner the config does not have is refused as before.
+function withFileRunner(config, row) {
+  if (!Object.hasOwn(config.runners, row.runner_id) || runnerTakes(checkedRunner(config, row.runner_id), config.runners[row.runner_id].file_pattern, row.test_file)) return row;
+  const own = runnerIdOfTestFile(config, row.test_file);
+  return own === null ? row : { ...row, runner_id: own };
 }
 
 // The task's test rows, the one read of them: the stage's newest list (this attempt's, or, before this attempt's

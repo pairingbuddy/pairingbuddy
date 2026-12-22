@@ -436,20 +436,22 @@ describe("auto-publish-gate-pass", () => {
     assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");
   });
 
-  // A config change the session proposed held nothing up while the run built; publishing is where it waits for the human.
-  test("publish-gate-asks-while-a-config-proposal-waits-on-the-human", () => {
+  // A config change pb made held nothing up while the run built; the end review lists it, and nothing is posted unseen.
+  test("publish-gate-asks-for-the-end-review-when-pb-changed-the-config-in-the-unit", () => {
     const { repo, recorded } = publishRepo({ mode: "auto" });
     seedTaskLensRecord(repo, recorded);
-    const apply = "!.pairingbuddy/bin/pb human config apply 4";
-    const proposal = { n: 4, file: "test-config.json", key: "lint_commands", old: [], new: ["npm run lint"], reason: "r", status: "pending", lines: { apply, refuse: "!.pairingbuddy/bin/pb human config refuse 4" } };
-    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "config-proposals.json"), JSON.stringify({ proposals: [proposal] }));
+    const reverse = "!.pairingbuddy/bin/pb human config reverse 4";
+    const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8")).unit;
+    const change = { kind: "proposal", n: 4, file: "test-config.json", key: "lint_commands", old: [], new: ["npm run lint"], reason: "r", status: "applied", by: "pb", unit, lines: { reverse } };
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "proposals.json"), JSON.stringify({ proposals: [change] }));
 
     const asked = evalGate(repo);
 
     assert.equal(asked.result, "needs-human");
-    assert.equal(asked.reason, "a config change waits for your answer in /pb-questions: test-config.json › lint_commands: none → npm run lint. Why: r");
-    assert.ok(repo.ledger().needsHuman.question.question.includes(asked.reason), repo.ledger().needsHuman.question.question);
-    assert.ok(!repo.ledger().needsHuman.question.question.includes(apply), "no line to type");
+    assert.equal(asked.reason, "pb decided 1 thing for you while the run went on: review it before the pull request goes out");
+    const question = repo.ledger().needsHuman.question.question;
+    assert.ok(question.includes("Changed by pb: test-config.json › lint_commands: none → npm run lint. Why: r"), question);
+    assert.ok(!question.includes(reverse), "no line to type");
     assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");
   });
 

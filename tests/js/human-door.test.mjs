@@ -24,8 +24,8 @@ const waitOf = (repo) => JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy",
 // Each kind of human action pb hands out, as pb names the verb, with the choice the door offers for it.
 const FAMILY = [
   ["approve G:publish", "gate", "Approve"],
-  ["config apply 2", "config", "Apply"],
-  ["config refuse 2", "config", "Refuse"],
+  ["config keep 2", "config", "Keep it"],
+  ["config reverse 2", "config", "Reverse it"],
   ["base create --plan docs/plan.md", "base", "Create the base"],
   ["base update --plan docs/plan.md", "base", "Update the base"],
   ["base land --plan docs/plan.md", "base", "Land the base"],
@@ -89,7 +89,7 @@ describe("pb's messages name the door, and keep the line for the record", () => 
 });
 
 describe("every waiting human action is an item of the door", () => {
-  const proposal = { kind: "proposal", n: 1, file: "git-config.json", key: "pr.draft", old: false, new: true, reason: "drafts first", status: "pending", lines: {} };
+  const proposal = { kind: "proposal", n: 1, file: "git-config.json", key: "pr.draft", old: false, new: true, reason: "drafts first", status: "applied", by: "pb", lines: {} };
 
   test("a config change, the run's gate and a kept refusal's actions, each with its summary and choices", () => {
     const ledger = { stop: null, needsHuman: { gate: "G:publish", reason: "the pull request is ready" } };
@@ -98,11 +98,11 @@ describe("every waiting human action is an item of the door", () => {
     const items = doorItems({ unit: { questions: [proposal] }, ledger, refusal });
 
     assert.deepEqual(items.map(({ kind, summary }) => [kind, summary]), [
-      ["config", "git-config.json › pr.draft: false → true. Why: drafts first"],
+      ["config", "pb changed the config: git-config.json › pr.draft: false → true. Why: drafts first"],
       ["gate", "G:publish: the pull request is ready"],
       ["task", "unit \"Cart\"'s next task is a human task"],
     ]);
-    assert.deepEqual(items[0].choices.map(({ label, argv }) => [label, argv]), [["Apply", ["config", "apply", "1"]], ["Refuse", ["config", "refuse", "1"]]]);
+    assert.deepEqual(items[0].choices.map(({ label, argv }) => [label, argv]), [["Keep it", ["config", "keep", "1"]], ["Reverse it", ["config", "reverse", "1"]]]);
     assert.deepEqual(items[1].typed, ["approve", "G:publish"]);
     assert.deepEqual(items[2].choices.map(({ argv }) => argv), [["task", "done", "3", "--plan", "docs/plan.md"]], "an action already offered is not offered twice");
   });
