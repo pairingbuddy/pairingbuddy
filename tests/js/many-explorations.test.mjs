@@ -333,3 +333,33 @@ test("route-back-asks-again-after-rerun", () => {
   assert.equal(isPassed(rerunDone, "G:iterate"), false, "G:iterate no longer stays passed after the rerun");
   assert.notEqual(askReason(bundled, rerunDone, iterate, root), null, "G:iterate asks again after the rerun");
 });
+
+// Scenario iterate-answer-routes-back: the human's answer at G:iterate reaches the design stage as its route-back, through pb's own records.
+test("typed-iterate-answer-routes-back", () => {
+  assert.fail("not implemented: typed 'calm design-build' at G:iterate routes back only calm's design-build and design-gallery");
+});
+
+test("redo-with-notes-routes-back", () => {
+  assert.fail("not implemented: redo with notes 'bold design-gallery' at G:iterate routes back only bold's design-gallery");
+});
+
+test("later-redo-drops-earlier-route", () => {
+  assert.fail("not implemented: a redo at G:iterate with no words after a routed answer leaves no route-back in pb's args");
+});
+
+// Scenario bad-exploration-name-fails-alone: a bad exploration name fails only its own pipeline.
+test("name-outside-key-rule-fails-alone", () => {
+  assert.fail("not implemented: a name outside the key rule fails its own pipeline without throwing; other explorations finish");
+});
+
+test("missing-or-dash-name-fails-alone", () => {
+  assert.fail("not implemented: a missing name or '-' fails its own pipeline with a reason and starts no agent");
+});
+
+test("name-too-long-for-critique-fails-alone", () => {
+  assert.fail("not implemented: a name too long once a critique lens is added fails only its own pipeline before its agents start");
+});
+
+test("duplicate-name-fails-alone", () => {
+  assert.fail("not implemented: a repeated exploration name fails its second pipeline with a reason and shares no keys");
+});
