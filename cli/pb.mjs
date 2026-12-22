@@ -3829,7 +3829,7 @@ function stageStop(args) {
   const { root, path } = runLedgerPath();
   updateLedger(path, (ledger) => {
     assertStageActive(ledger, "stop");
-    stop = ledger.stop ?? { reason, seq: ledger.seq + 1, code, ...(code === "step-failed" ? stepFailedWhy(readLastRefusal(path, ledger.stage)) : {}), ...(code === RELAY_UNREAD ? relayUnreadWhy(ledger.stage) : {}), ...(code === "tests-red" ? testsRedWhy(root, ledger) : {}) };
+    stop = ledger.stop ?? { reason, seq: ledger.seq + 1, code, ...(code === "step-failed" ? stepFailedWhy(readLastRefusal(path, ledger.stage)) : {}), ...(code === "tests-red" ? testsRedWhy(root, ledger) : {}) };
     return { ...ledger, stop };
   });
   return { ok: true, stop };
@@ -4023,20 +4023,6 @@ const timesText = (count) => (count === 1 ? "once" : `${count} times`);
 
 // What a step-failed stop can say from the CLI's own record: the step whose tries ran out and its last refusal. With no
 // refusal recorded, the step's agent or runner never came back with anything the CLI could judge.
-// pb was never heard, so there is no refusal to read: the stop says what happened and how to go on.
-const RELAY_UNREAD = "relay-unread";
-function relayUnreadWhy(stage) {
-  const where = typeof stage?.name === "string" ? `${plainName(stage.name)}: ` : "";
-  return {
-    why: `${where}pb's reply to a step could not be read`,
-    detail: "pb has no answer of its own to a step of the stage that the stage can use: the runner never ran the command on any of its reruns, or pb's answer lacked what the stage needed. The stage stopped before acting on it, so nothing was changed by that step.",
-    options: [
-      "Restart the step: tell the session to run pb stage fail, then pb status --action. The stage runs again and keeps every test already done.",
-      "If it stops here again, the runner is not running pb's commands: report it with /pb-report and wait, rather than working around it.",
-    ],
-  };
-}
-
 function stepFailedWhy(last) {
   const options = [
     "Read the refusal: it names what the step got wrong. Tell the session what to change, or that the step cannot be done as asked, and it reruns the stage, which keeps every test already done.",
@@ -4557,10 +4543,11 @@ function stageFail(args) {
   let hold = null;
   updateLedger(path, (current) => {
     assertNotHumanStop(current, root);
-    // A try a usage or rate limit cut short is nobody's failure: it is not counted, and the run holds until the reset.
+    // A try a usage or rate limit cut short is nobody's failure: it is not counted, and the run holds until the reset. A
+    // stage that spent its agents ended at a checkpoint of pb's own cost limit: not counted either, and the rerun goes on.
     const limit = stageLimit(current);
     hold = limit === null ? null : limitHold(limit);
-    const counted = (ledger, name) => (limit === null ? withClearCounted(ledger, name) : ledger);
+    const counted = (ledger, name) => (limit === null && current.stop?.code !== "agent-budget" ? withClearCounted(ledger, name) : ledger);
     const ledger = current.stop === null ? current : withHumanCommits(root, current);
     const { name, attempt } = ledger.stage;
     // A crash with no stage active and no stop: clearing it is all there is, and the verb that crashed runs again.

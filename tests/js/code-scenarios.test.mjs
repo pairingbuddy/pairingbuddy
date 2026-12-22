@@ -169,9 +169,9 @@ test("code-scenarios-passes-the-snapshot-paths-to-lensAttack-as-config-corpus", 
 // pb refusing the snapshot is a step that failed; a reply the stage cannot use is one it could not read.
 for (const [name, relay, stop] of [
   ["a failing snapshot", { cli_exit_code: 1, cli_output: "pb: no unit is open" }, "step-failed"],
-  ["an output that is not JSON", { cli_exit_code: 0, cli_output: "done" }, "relay-unread"],
-  ["a result without paths", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) }, "relay-unread"],
-  ["a refused result", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, paths: [] }) }, "relay-unread"],
+  ["an output that is not JSON", { cli_exit_code: 0, cli_output: "done" }, "step-failed"],
+  ["a result without paths", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) }, "step-failed"],
+  ["a refused result", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, paths: [] }) }, "step-failed"],
 ]) {
   test(`code-scenarios-stops-before-the-lens-call-on-${name.replaceAll(" ", "-")}`, async () => {
     const calls = [];

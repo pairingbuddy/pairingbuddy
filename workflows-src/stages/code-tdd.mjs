@@ -91,7 +91,7 @@ const isCovered = (relay) => pbDoc(relay)?.outcome === 'covered';
 async function readState() {
   const run = await runStep(['tdd state']);
   const state = parsedState(run);
-  if (state === null) throw new StageHalted(unusableReplyStop(run.result));
+  if (state === null) throw new StageHalted(STEP_STOPS.stepFailed);
   return state;
 }
 

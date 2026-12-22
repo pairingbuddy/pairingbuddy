@@ -185,7 +185,7 @@ for (const refusal of RUN_STOPPED_REFUSALS) {
 // pb refusing the state is a step that failed; an answer the stage cannot use is one it could not read.
 const UNUSABLE_STATE_REPLIES = {
   "pb refused": [{ cli_exit_code: 1, cli_output: "pb: no scope" }, "step-failed"],
-  "steps is not an array": [{ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, steps: "not-an-array" }) }, "relay-unread"],
+  "steps is not an array": [{ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, steps: "not-an-array" }) }, "step-failed"],
 };
 for (const [name, [reply, stop]] of Object.entries(UNUSABLE_STATE_REPLIES)) {
   test(`apply-stops-on-an-unusable-refactor-state: ${stop}: ${name}`, async () => {

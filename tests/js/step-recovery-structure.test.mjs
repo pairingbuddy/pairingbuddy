@@ -28,7 +28,7 @@ export const stopLiterals = (text) => {
 test("the scans find an answer read, a pattern on pb's words and a stop literal", () => {
   assert.deepEqual(answerReads("if (relay.cli_exit_code === 0) x(relay.cli_output); // cli_output"), ["cli_exit_code", "cli_output"]);
   assert.deepEqual(pbWordPatterns("const R = /^pb: the run stopped/m; // /^pb: x/"), ["/^pb: the run stopped/"]);
-  assert.deepEqual(stopLiterals("throw new StageHalted('step-failed'); run(['stage stop tests-red']); // 'relay-unread'"), ["step-failed", "tests-red"]);
+  assert.deepEqual(stopLiterals("throw new StageHalted('step-failed'); run(['stage stop tests-red']); // 'step-failed'"), ["step-failed", "tests-red"]);
 });
 
 test("every stage inlines the one step-recovery module", () => {

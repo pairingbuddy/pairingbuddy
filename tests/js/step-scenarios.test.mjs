@@ -11,7 +11,7 @@ import { STALL_AFTER } from "../../shared-node/limits.mjs";
 import {
   STEP_STOPS, STILL_RUNNING_EXIT,
   checkpointRoute, finishedIn, fixCheckpointOutcome, fixRetryRoute, fixStopReason, okDoc, refusalRoute, resumeAt, returnedRoute,
-  rollbackRoute, runStepHalt, sendBackRoute, triesOutRoute, unfinishedRoute, unusableReplyStop,
+  rollbackRoute, runStepHalt, sendBackRoute, triesOutRoute, unfinishedRoute,
 } from "../../shared-node/step-recovery.mjs";
 import { CANNOT_GO_ON_STOPS, DECISION_STOPS, TESTS_NOT_BUILT } from "../../shared-node/stop-codes.mjs";
 import { settleFlaky } from "../../shared-node/flaky.mjs";
@@ -340,10 +340,9 @@ test("stop family: a light review that comes back with nothing, or with no findi
   assert.equal(triesOutRoute("review").reason, STEP_STOPS.stepFailed, "only every try lost is a failed step");
 });
 
-test("stop family: a call pb never answered halts the step as relay-unread; a run pb stopped halts with no stop of its own", () => {
-  assert.equal(runStepHalt(unanswered), STEP_STOPS.relayUnread);
+test("stop family: a call pb never answered halts the step as step-failed; a run pb stopped halts with no stop of its own", () => {
+  assert.equal(runStepHalt(unanswered), STEP_STOPS.stepFailed);
   assert.equal(runStepHalt(refused("the run stopped: human-stopped")), STEP_STOPS.runStopped);
-  assert.equal(unusableReplyStop(unanswered), STEP_STOPS.relayUnread);
 });
 
 // ---------- the stop family in the review: a fix loop that stumbles still lets the safety net finish ----------
@@ -411,5 +410,5 @@ test("review family: a suite already red when the safety net starts sends the ru
 test("review family: a red start whatever the runner relays: pb's own record decides, and the end with no finish goes back to the build", () => {
   // The runner's words never reach the stage: only pb's record does. A red suite at the finish is a send-back.
   assert.deepEqual(unfinishedRoute(refused("the tests failed, so the stage cannot finish")), { route: "suite-red" });
-  assert.deepEqual(unfinishedRoute(unanswered), { route: "stop", reason: STEP_STOPS.relayUnread });
+  assert.deepEqual(unfinishedRoute(unanswered), { route: "stop", reason: STEP_STOPS.stepFailed });
 });

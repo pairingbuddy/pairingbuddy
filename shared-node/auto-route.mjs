@@ -57,7 +57,6 @@ export const STOP_ROUTES = {
   // A cap of attempts reached (pb publish's): another attempt is past it, so the stop is set aside for the human.
   [ATTEMPT_CAP]: PARK,
   "step-failed": RETRY,
-  "relay-unread": RETRY,
   // pb cannot run one test with this config, and a rerun changes nothing: a decision on the config.
   [NO_SELECTOR_TEMPLATE]: PARK,
   // A red full suite at a stage's end is run again first: one flaky run must not set a unit aside for the night.

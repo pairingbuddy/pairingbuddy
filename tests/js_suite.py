@@ -63,7 +63,6 @@ JS_TEST_FILES = [
     "tests/js/mod-heavy-tests.test.mjs",
     "tests/js/flaky.test.mjs",
     "tests/js/flaky-cli.test.mjs",
-    "tests/js/relay-unread.test.mjs",
     "tests/js/pb-long-job.test.mjs",
     "tests/js/pb-in-process.test.mjs",
     "tests/js/job-env.test.mjs",

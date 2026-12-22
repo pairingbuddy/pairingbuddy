@@ -36,16 +36,16 @@ test("red-tests-take-the-red-suite-route", async () => {
 const GREEN_RELAY = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: true, runs: [{ exitCode: 0 }] }) };
 
 // What pb's record of the suite run can say that the stage cannot start from. pb refused it: step-failed. pb answered
-// without a usable verdict: relay-unread. pb never answered (a lost runner, or one that ran nothing): the call runs again,
-// up to its reruns, then relay-unread.
+// without a usable verdict: step-failed. pb never answered (a lost runner, or one that ran nothing): the call runs again,
+// up to its reruns, then step-failed.
 // Reruns until they stall: STALL_AFTER tries in a row that leave the same commands unanswered (shared-node/limits.mjs).
 const RERUNS = 3;
 const UNUSABLE_RELAYS = {
   "pb refused": [(key) => ({ pb_key: key, cli_exit_code: 1, cli_output: "pb: no run here" }), 1, "step-failed"],
-  "ok not true": [(key) => ({ pb_key: key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, key: "full", passed: true }) }), 1, "relay-unread"],
-  "passed not a boolean": [(key) => ({ pb_key: key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: "yes" }) }), 1, "relay-unread"],
-  "pb never answered": [(key) => ({ pb_key: key, cli_exit_code: 0, cli_output: "not json {" }), 1 + RERUNS, "relay-unread"],
-  "lost runner (null)": [() => null, 1 + RERUNS, "relay-unread"],
+  "ok not true": [(key) => ({ pb_key: key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, key: "full", passed: true }) }), 1, "step-failed"],
+  "passed not a boolean": [(key) => ({ pb_key: key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: "yes" }) }), 1, "step-failed"],
+  "pb never answered": [(key) => ({ pb_key: key, cli_exit_code: 0, cli_output: "not json {" }), 1 + RERUNS, "step-failed"],
+  "lost runner (null)": [() => null, 1 + RERUNS, "step-failed"],
 };
 
 for (const [kind, [unusable, runs, stop]] of Object.entries(UNUSABLE_RELAYS)) {

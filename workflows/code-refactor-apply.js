@@ -1072,14 +1072,14 @@ function snapshotResult(relay) {
   return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun, pieces };
 }
 
-// Runs a stage's snapshot step and reads its corpus, or stops the stage: pb's refusal records a step-failed stop, and a
-// call pb never answered, after runCommands ran it again, a relay-unread one, so the stage never ends with its workflow
+// Runs a stage's snapshot step and reads its corpus, or stops the stage as step-failed (pb refused it, or never answered
+// after runCommands ran it again), so the stage never ends with its workflow
 // dead and the run still marked active. Returns { run, ...snapshotResult } to go on with, or { stopped } for the stage to return.
 async function snapshotOrStop(stage, commands, { round = 1, item = null } = {}) {
   const run = await runCommands(stage, commands, { round, item });
   const read = snapshotResult(run.result);
   if (read !== null) return { run, ...read };
-  const reason = unusableReplyStop(run.result);
+  const reason = STEP_STOPS.stepFailed;
   const runner = await runCommands(stage, [`stage stop ${reason}`], { round, item: item === null ? 'snapshot-unread-stop' : `${item}-unread-stop` });
   return { stopped: { started: true, stopReason: reason, snapshot: run, runner } };
 }
@@ -1158,7 +1158,7 @@ async function runOnce(stage, commands, { tddPhase, item, round, spawn }) {
 // pre-fix lists stay behind these, under lensAttack.
 const endState = (lensResult, result) => ({ review: lensResult.review, result: lensResult.final ?? result });
 
-// The early return for a lens round that stopped the stage, or null to carry on. Only a step-failed or relay-unread stop ends it here:
+// The early return for a lens round that stopped the stage, or null to carry on. Only a step-failed stop ends it here:
 // a fix loop that reached its cap leaves its findings as is and the stage goes on.
 async function fixStop(stage, lensResult, round) {
   const reason = fixStopReason(lensResult);
@@ -1222,10 +1222,10 @@ const endOutcome = (end) => ({ runner: end.runner, ...(end.stopReason === null ?
 // No imports, no Node APIs: build-workflows inlines it by stripping `export `.
 
 // The stop codes a stage writes (shared-node/stop-codes.mjs STAGE_STOP_REASONS), plus run-stopped: pb already stopped the
-// run, so the stage records nothing, and lint-unfixed, the lint loop's own end.
+// run, so the stage records nothing, and lint-unfixed, the lint loop's own end. A step pb refused and one pb never
+// answered are one kind, step-failed: pb's own failure, which the stage reruns under the one stall rule.
 const STEP_STOPS = {
   stepFailed: 'step-failed',
-  relayUnread: 'relay-unread',
   testsRed: 'tests-red',
   agentBudget: 'agent-budget',
   runStopped: 'run-stopped',
@@ -1254,10 +1254,6 @@ const pbOk = (relay) => relay?.cli_exit_code === 0;
 // What pb printed, read only from an answer it did not refuse.
 const okDoc = (relay) => (pbOk(relay) ? pbDoc(relay) : null);
 const okDocs = (relay) => (pbOk(relay) ? pbDocs(relay) : []);
-
-// The stop for a step whose answer is not one it can go on with: pb's own refusal is a step that failed; no answer from
-// pb at all, after the reruns runCommands makes, is relay-unread.
-const unusableReplyStop = (relay) => (pbRefused(relay) ? STEP_STOPS.stepFailed : STEP_STOPS.relayUnread);
 
 // The verdict of a 'pr lint' run as { ok, failures }, or null when pb printed none. pb prints the lint's JSON only when
 // the lint ran, so a failing verdict stands with the exit it came with.
@@ -1329,7 +1325,7 @@ function firstAndRest(relay) {
 // helps and the ledger has it; or pb never answered, after runCommands ran it again. null to go on.
 function runStepHalt(relay) {
   if (refusedWith(relay, RUN_STOPPED)) return STEP_STOPS.runStopped;
-  if (!pbAnswered(relay)) return STEP_STOPS.relayUnread;
+  if (!pbAnswered(relay)) return STEP_STOPS.stepFailed;
   return null;
 }
 
@@ -1393,11 +1389,11 @@ const END_TESTS_FAILED = /^pb: the tests failed, so (?:nothing was committed|the
 function unfinishedRoute(relay) {
   if (refusedWith(relay, RUN_STOPPED)) return { route: 'run-held' };
   if (refusedWith(relay, END_TESTS_FAILED)) return { route: 'suite-red' };
-  return { route: 'stop', reason: unusableReplyStop(relay) };
+  return { route: 'stop', reason: STEP_STOPS.stepFailed };
 }
 
 // A red suite's send-back (pb stage back): the stage the run goes back to, a stop pb already recorded (held), or the
-// stage's own stop: tests-red when pb refused the send-back, relay-unread when its reply said nothing of the suite. A check
+// stage's own stop: tests-red when pb refused the send-back, step-failed when its reply said nothing of the suite. A check
 // red at the start that pb's own commit caused is mended before any of that (shared-node/check-red.mjs): reverted (the
 // stage runs its suite again), or handed to a fixer first with the check's error (fix-first: checks, why, output).
 function sendBackRoute(relay) {
@@ -1408,17 +1404,14 @@ function sendBackRoute(relay) {
   }
   if (printed?.ok === true && printed.stop === undefined && typeof printed.to === 'string') return { route: 'sent-back', to: printed.to };
   if (printed?.ok === true && printed.stop !== undefined) return { route: 'held', reason: STEP_STOPS.stepFailed };
-  return { route: 'stop', reason: unusableReplyStop(relay) === STEP_STOPS.relayUnread ? STEP_STOPS.relayUnread : STEP_STOPS.testsRed };
+  return { route: 'stop', reason: pbRefused(relay) ? STEP_STOPS.testsRed : STEP_STOPS.stepFailed };
 }
 
 // ---------- the review's fixes ----------
 
-// A lens round ends the stage only on a failed step or an unread reply: a fix loop that reached its cap leaves its
-// findings as is, and the stage goes on.
-function fixStopReason(lensResult) {
-  const reason = lensResult?.stopReason;
-  return reason === STEP_STOPS.stepFailed || reason === STEP_STOPS.relayUnread ? reason : null;
-}
+// A lens round ends the stage only on a failed step: a fix loop that reached its cap leaves its findings as is, and the
+// stage goes on.
+const fixStopReason = (lensResult) => (lensResult?.stopReason === STEP_STOPS.stepFailed ? STEP_STOPS.stepFailed : null);
 
 const TESTS_FAILED = /^pb: the tests failed, so nothing was committed/m;
 // The repo's commit hook (a lint or format check) refused the fix: the fixer's mistake, rolled back like red tests.
@@ -1771,7 +1764,7 @@ async function spawnStop(prompt, options) {
 // A call pb never answered, after runCommands ran it again, stops the stage.
 async function runStep(commands, item = null, ranByHook = null) {
   const run = await runCommands(stage, commands, { item, round: nextRunnerRound(item), spawn, ranByHook });
-  if (!pbAnswered(run.result)) throw new StageHalted(STEP_STOPS.relayUnread);
+  if (!pbAnswered(run.result)) throw new StageHalted(STEP_STOPS.stepFailed);
   return run;
 }
 
@@ -1780,7 +1773,7 @@ async function readState() {
   const last = (await runStep(['refactor state'])).result;
   const state = pbDoc(last);
   if (state?.ok === true && Array.isArray(state.steps)) return state;
-  throw new StageHalted(unusableReplyStop(last));
+  throw new StageHalted(STEP_STOPS.stepFailed);
 }
 
 const escapedText = (text) => String(text).replace(/</g, '\\u003c');
