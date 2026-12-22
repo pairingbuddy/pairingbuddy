@@ -58,7 +58,7 @@ test("the human's answer is written into the task: the count guard, the next sta
 
 test("words the human typed at a stop are written into the task the same way", () => {
   const repo = repoAsked();
-  const stopped = { ...repo.ledger(), stop: { code: "commit-plan-unusable", reason: "r", why: ASKED, seq: 1 } };
+  const stopped = { ...repo.ledger(), stop: { code: "step-failed", reason: "r", why: ASKED, seq: 1 } };
 
   addTypedNote(repo.dir, stopped, "remove the duplicate tests", gatesFor(loadStages(ROOT), "new_feature"));
 

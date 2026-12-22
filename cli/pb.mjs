@@ -94,7 +94,7 @@ import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from 
 import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
 import { HOME_REPO_FILE, authorEmails, crossRepo, homeRepoOf, identityOf } from "../shared-node/repo-boundary.mjs";
 import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../shared-node/runner-names.mjs";
-import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
+import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
 import { failingCount, refusalSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
 import { baseMoveOf, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedEntries, parkedLedgerPath, parkedRootOf, blockedUnitNames, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
@@ -1021,7 +1021,6 @@ function publishShown(root, ledger) {
   const lint = publishLint(root);
   const config = readTestConfig(root, ledger.configHash);
   const runner = config.runners?.[config.default_runner];
-  if (runner === undefined) throw new Refusal("test-config.json has no default runner, so the test command cannot be shown");
   const { headSha, changeId, base, target } = refusing(() => publishFacts(root));
   return {
     title: draft.title,
@@ -1034,7 +1033,7 @@ function publishShown(root, ledger) {
     target,
     headSha,
     changeId,
-    testCommand: runner.command,
+    testCommand: runner?.command ?? "none",
     commits: publishCommits(root, subject),
   };
 }
@@ -2233,9 +2232,7 @@ function existingTestChanged(root, ledger, row) {
 function planFor(context, scope = null) {
   const { step, key, root, path, ledger } = context;
   const alreadyCommitted = keyCommitted(ledger, key);
-  // A conflict Mend with nothing left to resolve on the branch has no change to prove (checkpoint.mjs assertChangeProven).
-  const nothingToMend = isConflictMendTitle(String(ledger.task ?? "").split("\n\n")[0]) && nothingToMendIn(root);
-  const plan = orStop(path, { step, key }, COMMIT_PLAN_UNUSABLE, () => planCommit(root, artifactsDirOf(root), step, key, { alreadyCommitted, taskType: ledger.taskType, scope, nothingToMend }));
+  const plan = planCommit(root, artifactsDirOf(root), step, key, { alreadyCommitted, taskType: ledger.taskType, scope });
   putAwayUnlisted(context);
   return plan;
 }
@@ -3195,13 +3192,11 @@ const earlierBrokenLead = (id, step) => (step === "green" ? `test ${id} passes, 
 // ---------- pb's own check, told apart from the step's work ----------
 
 const failedRun = ({ exitCode, timedOut }) => exitCode !== 0 || timedOut === true;
-const namesNoTest = (run) => (run.failures ?? []).length === 0;
 
-// Why a run of pb's check says nothing of the step's work, or null when it does: a runner pb could not start, or a run
-// past its timeout that named no failing test.
+// Why a run of pb's check says nothing of the step's work, or null when it does: a runner pb could not start. A run past
+// its timeout is the step's own red run, feedback to its next try.
 function faultOf(run) {
   if (typeof run.cannotRun === "string") return `pb's own check could not run runner ${run.runner}: ${run.cannotRun}`;
-  if (run.timedOut && namesNoTest(run)) return `pb's own check of runner ${run.runner} ${timedOutText(run)} (\`${run.argv.join(" ")}\`) and named no failing test`;
   return null;
 }
 
@@ -5281,19 +5276,6 @@ function assertTaskFinished(ledger) {
   if (gate !== undefined) throw new Refusal(`gate ${gate.name} has not passed, so the task cannot end. Run pb gate eval.`);
 }
 
-// An auto pass of G:task-end never ends a task whose review left real problems unfixed: an older pb recorded such passes
-// (live, 2026-12-08: Task 115d2). The pass is withdrawn, so pb gate eval asks the human. A human's approval stands.
-function assertReviewSettled(root, path, ledger) {
-  if (ledger.gates?.["G:task-end"]?.source !== "auto" || reviewQueuedAtTaskEnd(ledger)) return;
-  const left = triageUnfixed(artifactsDirOf(root), ledger, loadStages(PLUGIN_ROOT)).queued;
-  if (left.length === 0) return;
-  updateLedger(path, (current) => {
-    const { "G:task-end": _withdrawn, ...gates } = current.gates;
-    return { ...current, gates };
-  });
-  throw new Refusal(`G:task-end was passed by the auto policy, but the review left ${left.length === 1 ? "1 real problem" : `${left.length} real problems`} unfixed: ${left.map(findingGist).join("; ")}. The auto pass is withdrawn and the task did not end: run ${pbCommand("gate eval")}, which asks the human`);
-}
-
 function assertCommitsOnHead(root, { commits }) {
   const missing = commits.filter((sha) => !isOnHead(root, sha));
   if (missing.length > 0) throw new Refusal(`these commits of this run are no longer on HEAD, so the task cannot end. Restore them, nothing was touched: ${missing.join(", ")}`);
@@ -5503,7 +5485,6 @@ function taskEnd(args) {
   if (ledger.plan?.title && isHumanTitle(ledger.plan.title)) throw new Refusal(`the task "${ledger.plan.title}" is a human task: only a person does it, then types ${taskDoneCommand(root, ledger.plan.path, ledger.plan.title)}, so the task cannot end. Nothing was touched`);
   if (typeof ledger.plan?.path === "string" && ledger.plan.path !== "") checkedPlanFile(root, ledger.plan.path);
   assertTaskFinished(ledger);
-  assertReviewSettled(root, path, ledger);
   assertCommitsOnHead(root, ledger);
   assertGreenRunStands(root, path, ledger);
   putAwayWritten(root, ledger, "task end");

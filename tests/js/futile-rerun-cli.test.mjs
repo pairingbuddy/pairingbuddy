@@ -27,7 +27,7 @@ after(() => {
 
 const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@e", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@e" } }).trim();
 
-const UNUSABLE = { reason: "commit-plan-unusable: the config change changed nothing", seq: 1, code: "commit-plan-unusable" };
+const UNUSABLE = { reason: "step-failed: the config change changed nothing", seq: 1, code: "step-failed" };
 
 // A repo with one commit, an open unit and a run under auto whose code-config stage started on the inputs as they stand.
 function makeRepo(over = {}) {
@@ -87,7 +87,7 @@ test("a stage stopped on pb's own refusal with nothing changed gets no other att
   assert.equal(parked.code, 0, `${parked.stderr}${parked.stdout}`);
   const entry = parkedEntry(repo);
   assert.equal(entry.kind, "decision");
-  assert.equal(entry.futile.code, "commit-plan-unusable");
+  assert.equal(entry.futile.code, "step-failed");
   assert.notEqual(entry.selfFault, true, "pb does not take it up again on its own on the same inputs");
   const listed = JSON.parse(pb(repo, "human", "parked", "list").stdout).parked[0];
   assert.ok(!listed.answers.some((line) => /go-on\b/.test(line)), "Go on is not offered: it would replay the refusal");
@@ -140,7 +140,7 @@ test("a stopped run is parkable once its stop was cleared and no stage runs, and
   assert.equal(parked.code, 0, `${parked.stderr}${parked.stdout}`);
   const entry = parkedEntry(repo);
   assert.equal(entry.kind, "decision");
-  assert.equal(entry.stopRecord.code, "commit-plan-unusable");
+  assert.equal(entry.stopRecord.code, "step-failed");
   assert.equal(entry.held, true);
 });
 

@@ -91,7 +91,7 @@ export const SUITE_STAGE = "pr-draft";
 const SENT_BACK_FOR_SUITE = `the run was sent back to the "write the pull request" step, which runs the full suite on HEAD: run pb status --action and start the stage it names, then pb publish again`;
 
 // The full-suite results pb recorded for the unit, oldest first: each task's at its end, the suite after a rebase, then
-// one run in the publish run itself (a human's pb test --full included).
+// one run in the publish run itself.
 export const recordedSuites = ({ unit, runSuite }) => [
   ...unit.tasks.map((task) => task.fullSuite), unit.rebaseSuite && { ...unit.rebaseSuite, after: " after the rebase" }, runSuite,
 ].filter((suite) => suite?.head);

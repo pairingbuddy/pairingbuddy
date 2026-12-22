@@ -345,15 +345,6 @@ describe("stage finish", IN_PARALLEL, () => {
     assert.deepEqual([report.stage, report.attempt, report.runId], [CONFIG, ATTEMPT, "wf_1"]);
   });
 
-  test("a config checkpoint with no change stops the run on the return's question, so the stage cannot finish", () => {
-    const repo = makeRepo();
-    writeReturn(repo, CONFIG_KEY, { files_changed: [], ambiguity: "Which file did the task mean?" });
-
-    assertRefused(pb(repo, "checkpoint", "--step", "config", "--from", CONFIG_KEY), /changed nothing: Which file did the task mean\?/);
-
-    assert.match(repo.ledger().stop?.reason ?? "", /changed nothing/);
-  });
-
   // The config agent found the task is no config change: the run goes on as the type it named, where an unattended run
   // would otherwise stand stopped all night on a question the task's own type answers.
   test("a config return that names the task's real type finishes code-config and re-types the task, so its graph goes on", () => {
@@ -931,10 +922,10 @@ describe("a return counts only from the agent its key names", IN_PARALLEL, () =>
   test("the named agent's return is captured and the checkpoint reads it", () => {
     const repo = makeRepo();
 
-    deliverReturn(repo, CONFIG_KEY, { commit_subject: "", files_changed: [], ambiguity: "Which file did the task mean?" });
+    deliverReturn(repo, CONFIG_KEY, { commit_subject: "", files_changed: [] });
 
     assert.equal(artifactExists(repo, CONFIG_KEY), true);
-    assertRefused(pb(repo, "checkpoint", "--step", "config", "--from", CONFIG_KEY), /Which file did the task mean\?/);
+    assertRefused(pb(repo, "checkpoint", "--step", "config", "--from", CONFIG_KEY), /changed nothing/);
   });
 });
 

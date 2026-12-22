@@ -9,7 +9,7 @@
 //   waits on the human with one queue.
 // - HARD: only the human moves the run on: their own stop, a guard that is off, a run pb cannot read, their own changes.
 import {
-  ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, GATE_OFF, PB_CHANGED, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CRASH,
+  ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, GATE_OFF, PB_CHANGED, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CRASH,
   TESTS_NOT_BUILT,
 } from "./stop-codes.mjs";
 import { STALL_AFTER, stallAfter, stalled, stalledTries } from "./limits.mjs";
@@ -52,7 +52,6 @@ export const STOP_ROUTES = {
   [PB_CRASH]: RETRY,
   [MISSING_ARTIFACT]: RETRY,
   [CHECK_FAILED]: RETRY,
-  [COMMIT_PLAN_UNUSABLE]: RETRY,
   [COMMIT_FAILED]: RETRY,
   "agent-budget": RETRY,
   // A cap of attempts reached (pb publish's): another attempt is past it, so the stop is set aside for the human.

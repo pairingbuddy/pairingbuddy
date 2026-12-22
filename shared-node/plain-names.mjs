@@ -58,7 +58,6 @@ const PLAIN_NAMES = {
   "design-ux-gallery-generator": "building the gallery",
   // stop codes
   "missing-artifact": "a step didn't write its file",
-  "commit-plan-unusable": "the commit plan was unusable",
   "commit-failed": "the commit failed",
   "no-selector-template": "can't run one test on its own",
   "human-stopped": "you asked it to stop",

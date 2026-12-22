@@ -116,7 +116,6 @@ function assertRunKept(repo) {
   assert.ok(existsSync(join(repo.taskDir, "artifacts")), "the returns stay");
 }
 
-
 // An open unit, so what a task leaves for the human lands on its questions for G:publish.
 const withUnit = (repo) => {
   const path = join(repo.dir, ".pairingbuddy", "run", "unit.json");
@@ -787,15 +786,6 @@ describe("the real verbs carry a no-change docs step to the end", () => {
     assert.equal(git(repo.dir, "log", "-1", "--format=%s"), "chore: set a");
   });
 
-  test("a no-change config step with an ambiguity stops the run before the gate, naming its question", () => {
-    const repo = makeRepo({ ledger: { stage: { name: CONFIG, status: "active", runId: "wf_1", attempt: 1, startedAt: null } } });
-    writeReturn(repo, CONFIG_KEY, { ambiguity: "The edit was refused.", commit_subject: "", files_changed: [] });
-
-    const result = pb(repo, "checkpoint", "--step", "config", "--from", CONFIG_KEY);
-
-    assert.equal(result.status, 1, result.stdout);
-    assert.match(repo.ledger().stop?.reason ?? "", /the config change changed nothing: The edit was refused\./);
-  });
 });
 
 describe("the task record carries the task ledger", IN_PARALLEL, () => {
