@@ -15,6 +15,7 @@ import { relatedTestFiles } from "./related-tests.mjs";
 import { runsAgain, settleFlaky } from "./flaky.mjs";
 import { returnFileKey } from "./stages.mjs";
 import { applyRenames } from "./test-renames.mjs";
+import { isClosedCycle } from "./cycle-route.mjs";
 import { humanCommand } from "./verbs.mjs";
 import { isKnownConfig, recordConfigChange } from "./config-known.mjs";
 import { keepConfigSeen } from "./config-seen.mjs";
@@ -476,10 +477,21 @@ function assertUnderTestDirectory({ test_id: id, test_file: file }, { id: runner
   if (inside === "" || isOutside(inside)) throw new TestRunRefused(`test ${id} has test_file ${file}, which is outside the test_directory ${testDirectory} of runner ${runner}`);
 }
 
-// Every row of this attempt's tests artifact, each one checked, since a model wrote them.
-// renamed: the renames refactor-tests fixes declared (ledger tests.renamed, by test id), applied before the checks.
-export function testRows(config, artifactsDir, stage, renamed = {}) {
-  const rows = applyRenames(readTests(latestTestsFile(artifactsDir, stage)), renamed);
+// The finished tests a list left out, as perTest records them: a finished test stands on its records, so pb puts its row
+// back (as the placeholders step puts its body back). A cut test is off the task.
+function finishedRowsLeftOut(rows, tests) {
+  const listed = new Set(rows.map(({ test_id: id }) => id));
+  const cut = new Set((Array.isArray(tests?.cut) ? tests.cut : []).map(({ id }) => id));
+  return Object.entries(tests?.perTest ?? {})
+    .filter(([id, entry]) => !listed.has(id) && !cut.has(id) && isClosedCycle(entry) && typeof entry.selector?.test_function === "string")
+    .map(([id, { selector }]) => ({ test_id: id, ...selector }));
+}
+
+// Every row of one attempt's tests artifact, with the finished tests it left out put back and every rename the ledger keeps
+// (tests.renamed, by test id) applied, each one checked, since a model wrote them.
+function testRows(config, artifactsDir, stage, tests) {
+  const listed = readTests(latestTestsFile(artifactsDir, stage));
+  const rows = applyRenames([...listed, ...finishedRowsLeftOut(listed, tests)], tests?.renamed ?? {});
   const seen = new Set();
   for (const row of rows) {
     checkRow(row);
@@ -488,6 +500,24 @@ export function testRows(config, artifactsDir, stage, renamed = {}) {
     seen.add(row.test_id);
   }
   return rows;
+}
+
+// The task's test rows, the one read of them: the stage's newest list (this attempt's, or, before this attempt's
+// placeholders ran, the newest earlier attempt's), as testRows reads it. at: one attempt's list instead ({ name, attempt }).
+// With no list at all, the refusal of this attempt's read stands.
+export function taskTestRows(config, artifactsDir, ledger, at = null) {
+  const read = (stage) => testRows(config, artifactsDir, stage, ledger.tests);
+  if (at !== null) return read(at);
+  const { name, attempt } = ledger.stage;
+  const earlier = [...new Set((ledger.stages ?? []).filter((entry) => entry.name === name && entry.attempt < attempt).map((entry) => entry.attempt))].sort((a, b) => b - a);
+  for (const tried of [attempt, ...earlier]) {
+    try {
+      return read({ name, attempt: tried });
+    } catch (e) {
+      if (!(e instanceof TestRunRefused)) throw e;
+    }
+  }
+  return read(ledger.stage);
 }
 
 function runnerRows(rows) {
@@ -502,8 +532,8 @@ const selection = (runner, rows) => (runner.template === null ? [...new Set(rows
 // One plan per runner, plus every test id they cover and whether the run speaks for each test or only for its file.
 // A runner whose bare words are a file and a name takes one test per run: several selectors in one argv would put a file
 // in a name's slot, and the rest would go unrun.
-export function selectedPlans(config, artifactsDir, stage) {
-  const rows = testRows(config, artifactsDir, stage);
+export function selectedPlans(config, artifactsDir, ledger) {
+  const rows = taskTestRows(config, artifactsDir, ledger);
   const runners = [...runnerRows(rows)].map(([id, own]) => ({ runner: checkedRunner(config, id), own }));
   const plans = runners.flatMap(({ runner, own }) => (runner.template !== null && runner.filesForm !== "list" ? own.map((row) => planFor(runner, selection(runner, [row]))) : [planFor(runner, selection(runner, own))]));
   const attribution = runners.every(({ runner }) => runner.template !== null) ? "test" : "file";

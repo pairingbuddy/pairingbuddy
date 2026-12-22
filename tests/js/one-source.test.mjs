@@ -16,6 +16,9 @@ import { edgeGapStates, withUntestedGaps } from "../../shared-node/edge-behaviou
 import { fullRunStanding, suiteAtHead } from "../../shared-node/full-suite.mjs";
 import { readLedger } from "../../shared-node/ledger.mjs";
 import { taskDone } from "../../shared-node/plan.mjs";
+import { scenariosKeyOf } from "../../shared-node/standing-scenarios.mjs";
+import { judgedShrink, suiteReach } from "../../shared-node/suite-shrink.mjs";
+import { selectedPlans, taskTestRows } from "../../shared-node/test-run.mjs";
 import { ROOT, runGate } from "./gate-harness.mjs";
 import { BUNDLE_PATH, CONFIG, activeStage, makeLedger, stageCall, withPlugin, withRepo } from "./workflow-fixture.mjs";
 import { keyInPrompt, runScript } from "./harness.mjs";
@@ -230,4 +233,100 @@ test("suite green on HEAD: a suite that ran on HEAD's tree stands, at any commit
   assert.equal(fullRunStanding({ ...record, passed: false }, "b".repeat(40), "u".repeat(40)), "moved", "a red run on other content says nothing of HEAD");
   assert.equal(suiteAtHead([{ ...record, passed: false }, record], "b".repeat(40), "t".repeat(40)), record, "the newest run on HEAD's content decides");
   assert.equal(suiteAtHead([record], "b".repeat(40), "u".repeat(40)), null);
+});
+
+// ---------- the scenarios the build stands on ----------
+
+test("scenarios stood on: the scenarios stage's handedOn record, read by scenariosKeyOf alone", () => {
+  assert.deepEqual(readersOf(/standingScenariosKey|handedOnRecord/), [], "no second reckoning of the standing scenarios");
+  assert.deepEqual(readersOf(/isStandingScenarios|\.handedOn\b/), ["shared-node/standing-scenarios.mjs"]);
+});
+
+// Live, a Mend (2026-12-16): the build read the handed-on scenarios, while the cut of dropped cases recomputed them.
+test("scenarios stood on: a scenarios return newer than the hand-on does not move what the build stands on", () => {
+  const files = ["code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1.json", "code-scenarios.fix.g1.r2.a1.json", "code-scenarios.fix.g2.r3.a1.json"];
+  const scenarios = { name: "code-scenarios", status: "done", attempt: 1, handedOn: { key: "code-scenarios.fix.g1.r2.a1" } };
+  const ledger = { stage: { name: "code-tdd", status: "active", attempt: 1 }, stages: [scenarios] };
+
+  assert.equal(scenariosKeyOf(files, ledger), "code-scenarios.fix.g1.r2.a1", "the hand-on, not the newest file");
+  const rerun = { stage: { name: "code-scenarios", status: "active", attempt: 2 }, stages: [scenarios] };
+  assert.equal(scenariosKeyOf([...files, "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a2.json"], rerun), "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a2", "a scenarios attempt past the hand-on stands on its own return");
+  assert.equal(scenariosKeyOf(files, { stage: { name: "code-scenarios", status: "active", attempt: 1 }, stages: [] }), "code-scenarios.fix.g2.r3.a1", "before any hand-on, the version that stands");
+});
+
+// ---------- the task's test rows ----------
+
+const ROWS_CONFIG = { source_directory: ".", runners: { node: { command: "node --test", test_directory: "tests", file_pattern: "*.test.mjs", run_args: [], selector_template: ["--test-name-pattern=^{test_function}$", "{test_file}"] } }, default_runner: "node" };
+const rowOf = (id, extra = {}) => ({ test_id: id, test_case_id: id, scenario_id: "s1", runner_id: "node", test_file: "tests/a.test.mjs", test_function: id, ...extra });
+
+function listDir(tests, attempt = 1) {
+  const dir = join(mkdtempSync(join(tmpdir(), "one-source-rows-")), "artifacts");
+  mkdirSync(dir, { recursive: true });
+  const key = `code-tdd.create-test-placeholders.-.r1.a${attempt}`;
+  writeFileSync(join(dir, `${key}.json`), JSON.stringify({ pb_key: key, tests }));
+  return dir;
+}
+
+const buildLedger = (tests = {}, attempt = 1) => ({ stage: { name: "code-tdd", status: "active", attempt }, stages: [], tests });
+
+test("the task's test rows: one reader, taskTestRows, and every rename applied there", () => {
+  assert.deepEqual(readersOf(/\btestRows\(/), ["shared-node/test-run.mjs"], "no reader of a tests artifact of its own");
+  assert.deepEqual(readersOf(/function newestTestRows/), [], "the newest list is read in test-run.mjs");
+});
+
+// Live (T12c2 Task 131): pb test ran this attempt's rows by their old names while the build's list had them renamed.
+test("the task's test rows: a renamed test is selected by its new name everywhere, pb test's own run included", () => {
+  const dir = listDir([rowOf("t1"), rowOf("t2")]);
+  const ledger = buildLedger({ renamed: { t1: [{ test_function: "rounds_half_up" }] } });
+
+  assert.deepEqual(taskTestRows(ROWS_CONFIG, dir, ledger).map(({ test_function }) => test_function), ["rounds_half_up", "t2"]);
+  const argvs = selectedPlans(ROWS_CONFIG, dir, ledger).plans.flatMap(({ argv }) => argv);
+  assert.ok(argvs.includes("--test-name-pattern=^rounds_half_up$"), "pb test runs it by its new name");
+  assert.ok(!argvs.includes("--test-name-pattern=^t1$"));
+});
+
+test("the task's test rows: before this attempt's list, the newest earlier attempt's stands", () => {
+  const dir = listDir([rowOf("t1")], 1);
+  const ledger = { ...buildLedger({}, 2), stages: [{ name: "code-tdd", status: "sent-back", attempt: 1 }] };
+  assert.deepEqual(taskTestRows(ROWS_CONFIG, dir, ledger).map(({ test_id }) => test_id), ["t1"]);
+});
+
+// ---------- finished tests ----------
+
+const finished = (test_function) => ({ selector: { runner_id: "node", test_file: "tests/a.test.mjs", test_function }, red: { done: true }, green: { done: true } });
+
+test("finished tests: a list that drops a finished test's row has it put back from perTest, as it was recorded", () => {
+  const dir = listDir([rowOf("t2")]);
+  const ledger = buildLedger({ perTest: { t1: finished("t1"), t3: finished("t3"), t4: { selector: { runner_id: "node", test_file: "tests/a.test.mjs", test_function: "t4" }, red: { done: true } } }, cut: [{ id: "t3", reason: "gone" }] });
+
+  const rows = taskTestRows(ROWS_CONFIG, dir, ledger);
+
+  assert.deepEqual(rows.map(({ test_id, test_function }) => ({ test_id, test_function })), [{ test_id: "t2", test_function: "t2" }, { test_id: "t1", test_function: "t1" }], "the finished t1 is back; a cut one and an unfinished one are not");
+  assert.deepEqual(readersOf(/assertRowsKept/), []);
+});
+
+// ---------- the suite's count ----------
+
+const SHRINK_CONFIG = { runners: { node: { command: "node --test", test_directory: "tests", file_pattern: "*.test.mjs", run_args: [] } }, default_runner: "node" };
+const counted = (count) => ({ runner: "node", argv: [], exitCode: 0, timedOut: false, excerpt: `ℹ tests ${count}\n` });
+
+test("test-count shrink: no regex over the task approves it, and no done condition judges the count", () => {
+  assert.deepEqual(readersOf(/approvedText|statesRemoval|statesTestsRemoved/), []);
+  assert.doesNotMatch(textOf("shared-node/done-conditions.mjs"), /kind: "suite"|test count/);
+});
+
+// The human's G:publish answer settles a smaller suite: whatever the task text says, a lost file or a lower count is a doubt.
+test("test-count shrink: a lower count or a lost test file is a doubt for G:publish, not a red suite; a file no runner reaches stays red", () => {
+  const baseline = { runs: [counted(5)], reach: suiteReach(SHRINK_CONFIG, ["tests/a.test.mjs", "tests/old.test.mjs"]) };
+  const facts = { baseline, reach: suiteReach(SHRINK_CONFIG, ["tests/a.test.mjs"]), config: SHRINK_CONFIG };
+
+  const record = judgedShrink({ passed: true, runs: [counted(3)] }, facts);
+
+  assert.equal(record.passed, true, "the suite is green");
+  assert.equal(record.shrink, undefined);
+  assert.deepEqual(record.shrank.map(({ kind }) => kind), ["lost", "count"]);
+  assert.match(record.shrank.map(({ text }) => text).join("; "), /the suite runs 2 fewer tests: /);
+  const unreached = judgedShrink({ passed: true, runs: [counted(5)] }, { ...facts, reach: suiteReach(SHRINK_CONFIG, ["tests/a.test.mjs", "tests/old.test.mjs", "elsewhere/b.test.mjs"]) });
+  assert.equal(unreached.passed, false);
+  assert.deepEqual(unreached.shrink.map(({ kind }) => kind), ["unreached"]);
 });

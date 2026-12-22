@@ -15,7 +15,7 @@ import { taskEnded, taskSpend, taskWaited } from "./task-runs.mjs";
 import { shortName } from "./now-building.mjs";
 import { goalOf } from "./end-state.mjs";
 import { permissionLine, withPermissionAsk } from "./permission-wait.mjs";
-import { familyRows, finalCheckRows, isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
+import { familyRows, finalCheckRows, scenariosKeyOf } from "./standing-scenarios.mjs";
 import { PAGE_CSS, pill, progressBar, slider } from "./page-design.mjs";
 import { needsYou } from "./needs-you.mjs";
 import { countSentence } from "./test-words.mjs";
@@ -400,7 +400,7 @@ const scenarioItem = ({ description, tests }) => `<li>${escape(description)}\n<u
 function standingScenariosInput(task) {
   const calls = task.flatMap((run) => (Array.isArray(run.calls) ? run.calls : []));
   const byKey = new Map(calls.map(({ input }) => [input?.pb_key, input]).filter(([key]) => typeof key === "string"));
-  const key = newestKeyAmong([...byKey.keys()].map((pbKey) => `${pbKey}.json`), isStandingScenarios(codeRunIn(task)?.ledger ?? {}));
+  const key = scenariosKeyOf([...byKey.keys()].map((pbKey) => `${pbKey}.json`), codeRunIn(task)?.ledger ?? {});
   return key === null ? undefined : byKey.get(key);
 }
 

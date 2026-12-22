@@ -14,7 +14,7 @@ import { fullRunStanding } from "./full-suite.mjs";
 import { flakyRows } from "./flaky.mjs";
 import { isClosedCycle } from "./cycle-route.mjs";
 import { returnFileKey } from "./stages.mjs";
-import { keptIntakeReturn, lensRoundAt, readReturn, returnsAt, standingScenariosKey } from "./stage-run.mjs";
+import { keptIntakeReturn, lensRoundAt, readReturn, returnsAt, scenariosKey } from "./stage-run.mjs";
 import { familyRows, finalCheckRows, scenarioRows } from "./standing-scenarios.mjs";
 
 const artifactsDirOf = (root) => join(root, ".pairingbuddy", "run", "task", "artifacts");
@@ -30,7 +30,7 @@ function typeFacts(root, ledger) {
 // The final checks of the scenarios that stand in a run's artifacts folder, as G:scenarios shows them; undefined when none.
 export function standingFinalChecks(artifactsDir, ledger) {
   try {
-    const key = standingScenariosKey(artifactsDir, ledger);
+    const key = scenariosKey(artifactsDir, ledger);
     return key === null ? undefined : finalCheckRows(readReturn(artifactsDir, key)?.final_checks);
   } catch {
     return undefined;
@@ -39,7 +39,7 @@ export function standingFinalChecks(artifactsDir, ledger) {
 
 function scenarioFacts(root, ledger) {
   const dir = artifactsDirOf(root);
-  const key = standingScenariosKey(dir, ledger);
+  const key = scenariosKey(dir, ledger);
   const standing = key === null ? undefined : readReturn(dir, key);
   const scenarios = scenarioRows(standing?.scenarios);
   const finalChecks = finalCheckRows(standing?.final_checks);

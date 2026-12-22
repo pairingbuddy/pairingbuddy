@@ -79,13 +79,13 @@ import { parseProblem, parseRefusalText } from "../shared-node/parse-check.mjs";
 import { autoParkInfo, futileOf, runStatus, stageStopOf, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection, returnFileKey } from "../shared-node/stage-graph.mjs";
-import { LENS_MAP, lensRoundAt, buildReport, deferredOfBuild, rolledBackCount, closeStage, finishProblems, handoffProblem, unkeepableFixProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, suiteRedProblem, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
+import { LENS_MAP, lensRoundAt, buildReport, deferredOfBuild, rolledBackCount, closeStage, finishProblems, handoffProblem, unkeepableFixProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, scenariosKey, standingScope, suiteRedProblem, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
 import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-node/cycle-rules.mjs";
-import { droppedCaseRowIds, familyRows, fixesToSetAside, isStandingScenarios, standingKeysAmong } from "../shared-node/standing-scenarios.mjs";
+import { droppedCaseRowIds, familyRows, fixesToSetAside, scenariosVersions } from "../shared-node/standing-scenarios.mjs";
 import { failingBlock, failingIdsInTask, failingTestIds, outsideFailures, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
-import { ConfigHashChanged, TestRunRefused, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, TestRunRefused, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
@@ -1232,7 +1232,7 @@ const PB_DROPPED_CASE_CUT = "its test case is no longer in the scenarios G:scena
 const isScenariosVersion = ({ role, item, stage }) => stage === SCENARIOS_STAGE && ((role === "enumerate-scenarios-and-test-cases" && item === null) || role === "fix");
 function cutDroppedCaseTests(root, path, ledger) {
   const dir = artifactsDirOf(root);
-  const key = standingScenariosKey(dir, ledger);
+  const key = scenariosKey(dir, ledger);
   if (key === null) return [];
   const earlier = readdirSync(dir)
     .map((file) => ({ file, parsed: returnFileKey(file) }))
@@ -1995,9 +1995,9 @@ function runKind(args) {
   throw usageError("test");
 }
 
-function testPlans(kind, config, root, stage) {
+function testPlans(kind, config, root, ledger) {
   if (kind !== null) return { key: kind, plans: fullSuiteFresh(config, root), selection: lintNote(config, root) };
-  const { plans, testIds, attribution } = selectedPlans(config, join(root, ".pairingbuddy", "run", "task", "artifacts"), stage);
+  const { plans, testIds, attribution } = selectedPlans(config, join(root, ".pairingbuddy", "run", "task", "artifacts"), ledger);
   return { key: "selected", plans, selection: { tests: testIds, attribution } };
 }
 
@@ -2009,7 +2009,7 @@ async function runTests(args) {
   const ledger = readLedger(path);
   const { configHash, stage, tests } = ledger;
   const config = readTestConfig(root, configHash);
-  const { key, plans, selection } = testPlans(kind, config, root, stage);
+  const { key, plans, selection } = testPlans(kind, config, root, ledger);
   const head = headOf(root);
   // A whole-suite run also records the tree it ran on and the config it ran under, so a later commit of exactly that tree
   // keeps the run (assertGreenRunStands), and a full suite asked again on that tree is not run again (reusableFull).
@@ -2276,7 +2276,7 @@ function allTestDirectories(config, rows = []) {
 
 function checkedRows({ step, key, root, path, ledger }) {
   const config = readTestConfig(root, ledger.configHash);
-  const rows = testRows(config, artifactsDirOf(root), ledger.stage, ledger.tests?.renamed);
+  const rows = taskTestRows(config, artifactsDirOf(root), ledger, ledger.stage);
   orStop(path, { step, key }, NO_SELECTOR_TEMPLATE, () => assertSelectable(config, rows));
   return { rows, testDirectories: allTestDirectories(config, rows) };
 }
@@ -2302,7 +2302,7 @@ const isExistingRow = (row) => row?.existing === true;
 // ---------- older tests a task changes ----------
 
 // The scenarios' test cases, from the standing scenarios return, or none when there is none to read.
-function scenarioCases(root, ledger, dir = artifactsDirOf(root), key = standingScenariosKey(dir, ledger)) {
+function scenarioCases(root, ledger, dir = artifactsDirOf(root), key = scenariosKey(dir, ledger)) {
   if (key === null) return [];
   try {
     const read = JSON.parse(readFileSync(join(dir, `${key}.json`), "utf8"));
@@ -2318,7 +2318,7 @@ const SAFETY_NET_STAGE = "code-safety-net";
 // The scenarios the scenarios stage hands on as it finishes: the return that stands after its fix loop, and its file's
 // hash. G:scenarios passes on these, and the build writes tests from them (tddState). Null when none stands.
 function scenariosHandedOn(artifactsDir, ledger) {
-  const key = standingScenariosKey(artifactsDir, ledger);
+  const key = scenariosKey(artifactsDir, ledger);
   if (key === null) return null;
   try {
     return { key, sha256: sha256(readFileSync(join(artifactsDir, `${key}.json`))) };
@@ -2326,9 +2326,6 @@ function scenariosHandedOn(artifactsDir, ledger) {
     return null;
   }
 }
-
-// The record of what the scenarios stage handed on, from its entry, or undefined for a ledger from before the record.
-const handedOnRecord = (ledger) => ledger.stages.find(({ name }) => name === SCENARIOS_STAGE)?.handedOn;
 
 // Where a check reads the task's artifacts: the run's own, or a parked unit's.
 const dirOf = (context) => context.artifactsDir ?? artifactsDirOf(context.root);
@@ -2464,7 +2461,7 @@ function assertNotCut(ledger, id) {
 
 function selectedRow({ root, ledger }, config, id) {
   assertNotCut(ledger, id);
-  const row = testRows(config, artifactsDirOf(root), ledger.stage, ledger.tests?.renamed).find(({ test_id: rowId }) => rowId === id);
+  const row = taskTestRows(config, artifactsDirOf(root), ledger).find(({ test_id: rowId }) => rowId === id);
   if (row === undefined) throw new Refusal(`test ${id} is not in the tests artifact, so there is nothing to select`);
   return row;
 }
@@ -2774,7 +2771,7 @@ async function withEarlySuite(context, config, done) {
   if (ledger.stage.name !== TDD_STAGE || (early !== undefined && (early.runs >= EARLY_RUNS || early.outside.length === 0))) return done;
   const record = await fullSuiteNow(root, path, ledger, undefined, () => "earlyFull");
   const failing = suiteGreen(record) ? [] : countedFailures(record);
-  const outside = outsideFailures(failingTestIds(failing), testRows(config, artifactsDirOf(root), ledger.stage, ledger.tests?.renamed));
+  const outside = outsideFailures(failingTestIds(failing), taskTestRows(config, artifactsDirOf(root), ledger));
   updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, early: { runs: (early?.runs ?? 0) + 1, outside } } }));
   return outside.length === 0 ? done : { ...done, outside: { failing: outside, evidence: failedRunsText(failing) } };
 }
@@ -2937,7 +2934,7 @@ function healBuildRecords(root, path) {
   const ledger = readLedger(path);
   let rows;
   try {
-    rows = newestTestRows(root, readTestConfig(root, ledger.configHash), ledger);
+    rows = taskTestRows(readTestConfig(root, ledger.configHash), artifactsDirOf(root), ledger);
   } catch (e) {
     if (e instanceof TestRunRefused || e instanceof ConfigHashChanged) return [];
     throw e;
@@ -3021,7 +3018,7 @@ const TDD_STAGE = "code-tdd";
 
 // RED is checked the same way: a test file it rewrites (a shared fixture, say) can break a closed test just as code can.
 async function requireEarlierTestsPass(context, config, id, step) {
-  const rows = testRows(config, artifactsDirOf(context.root), context.ledger.stage, context.ledger.tests?.renamed).filter(({ test_id: rowId }) => rowId !== id);
+  const rows = taskTestRows(config, artifactsDirOf(context.root), context.ledger).filter(({ test_id: rowId }) => rowId !== id);
   try {
     await requireClosedTestsPass(context, config, rows, "closed");
   } catch (e) {
@@ -3081,8 +3078,7 @@ async function refactorCheckpoint(context) {
   const declared = role === REFACTOR_TESTS_ROLE ? declaredRenames(readReturnOf(root, key)) : {};
   const unknown = Object.keys(declared).find((renamedId) => !isClosedCycle(perTestOf(ledger, renamedId)));
   if (unknown !== undefined) throw new Refusal(`the fix renames test ${unknown}, which is no closed test of this task, so nothing was committed. Only a test whose cycle closed can be renamed`);
-  const renamed = { ...ledger.tests?.renamed, ...declared };
-  const rows = testRows(config, artifactsDirOf(root), ledger.stage, renamed);
+  const rows = taskTestRows(config, artifactsDirOf(root), { ...ledger, tests: { ...ledger.tests, renamed: { ...ledger.tests?.renamed, ...declared } } });
   const byId = new Map(rows.map((row) => [row.test_id, row]));
   assertNamesAsDeclared(context, Object.entries(declared).flatMap(([renamedId, to]) => to.map(({ test_function, test_file }) => ({ test_id: renamedId, test_function, test_file: test_file ?? byId.get(renamedId)?.test_file }))).filter(({ test_file }) => typeof test_file === "string"));
   const plan = planFor(context, { testDirectories: allTestDirectories(config, rows), role });
@@ -3315,7 +3311,7 @@ function edgeGapRows(root, ledger) {
   const attempt = Math.max(0, ...attempts, ledger.stage?.name === TDD_STAGE ? ledger.stage.attempt : 0);
   if (attempt === 0) return [];
   try {
-    return testRows(readTestConfig(root, ledger.configHash), artifactsDirOf(root), { name: TDD_STAGE, attempt }, ledger.tests?.renamed);
+    return taskTestRows(readTestConfig(root, ledger.configHash), artifactsDirOf(root), ledger, { name: TDD_STAGE, attempt });
   } catch (e) {
     if (e instanceof TestRunRefused || e?.code === "ENOENT") return [];
     throw e;
@@ -3659,7 +3655,7 @@ function setAsideUnfinishableFixes(root, path) {
   const ledger = readLedger(path);
   const dir = artifactsDirOf(root);
   const problemOf = (key) => scenariosProblem(readReturn(dir, key), ledger.taskType);
-  const versions = standingKeysAmong(existsSync(dir) ? readdirSync(dir) : [], isStandingScenarios(ledger));
+  const versions = scenariosVersions(existsSync(dir) ? readdirSync(dir) : [], ledger);
   for (const key of fixesToSetAside(versions, ledger.stage.attempt, problemOf)) {
     const account = `pb set this fix aside as the stage finished, because the stage could not finish with it: ${problemOf(key)}. The version before it stands.`;
     appendRollbackNote(root, ledger.stage.name, noteNumberOf(readLedger(path), ledger.stage.name), key, account);
@@ -3982,9 +3978,8 @@ function tddState(args) {
   let ledger = readLedger(path);
   assertStageActive(ledger, "report on");
   const artifactsDir = artifactsDirOf(root);
-  // The scenarios the build writes tests from are the ones the scenarios stage handed on, which G:scenarios passed: pb reads
-  // that record and recomputes nothing. A ledger from before the record reads the standing return.
-  const scenarios = handedOnRecord(ledger)?.key ?? standingScenariosKey(artifactsDir, ledger);
+  // The scenarios the build writes tests from are the ones the scenarios stage handed on, which G:scenarios passed.
+  const scenarios = scenariosKey(artifactsDir, ledger);
   if (scenarios === null) throw new Refusal("no scenarios return stands, so there is nothing to write tests from");
   const healed = ledger.stop === null ? healBuildRecords(root, path) : [];
   if (healed.length > 0) ledger = readLedger(path);
@@ -4008,7 +4003,7 @@ function earlierReturns(root, ledger, role) {
 }
 
 // The newest test list an earlier pass of this build had accepted, when this pass has none of its own yet: { file, stage },
-// or null. An earlier attempt's list stands as the build's list, as newestTestRows reads it: its records are what carried over.
+// or null. An earlier attempt's list stands as the build's list, as taskTestRows reads it: its records are what carried over.
 function earlierTestsList(root, ledger) {
   if (ledger.stage.name !== TDD_STAGE) return null;
   if (readdirSync(artifactsDirOf(root)).some((file) => { const key = returnFileKey(file); return key?.stage === TDD_STAGE && key.role === TESTS_ROLE && key.item === null && key.attempt === ledger.stage.attempt; })) return null;
@@ -4042,7 +4037,7 @@ function carriedList(root, ledger) {
   if (earlier === null) return null;
   let rows;
   try {
-    rows = testRows(readTestConfig(root, ledger.configHash), artifactsDirOf(root), earlier.stage, ledger.tests?.renamed);
+    rows = taskTestRows(readTestConfig(root, ledger.configHash), artifactsDirOf(root), ledger, earlier.stage);
   } catch (e) {
     if (e instanceof TestRunRefused || e instanceof ConfigHashChanged) return null;
     throw e;
@@ -4097,7 +4092,7 @@ async function tddRecheck(args) {
   const dropped = healBuildRecords(root, path);
   const ledger = readLedger(path);
   const config = readTestConfig(root, ledger.configHash);
-  const rows = newestTestRows(root, config, ledger);
+  const rows = taskTestRows(config, artifactsDirOf(root), ledger);
   const run = await runClosedTests({ root, path, ledger }, config, rows, "recheck");
   const { text } = run;
   // A failing test that is a placeholder again cannot be mended by its GREEN: it goes back to its RED.
@@ -4164,20 +4159,6 @@ function tddSkip(args) {
   return { ok: true, skipped: id, ...undoneRecord(undone) };
 }
 
-// The build's test list: this attempt's, or, before this attempt's placeholders ran (a build sent back runs the check
-// first), the newest earlier attempt's. With none at all, the refusal of this attempt's read stands.
-function newestTestRows(root, config, ledger) {
-  const earlier = (ledger.stages ?? []).filter(({ name }) => name === TDD_STAGE).map(({ attempt }) => attempt).sort((a, b) => b - a);
-  for (const attempt of [ledger.stage.attempt, ...earlier]) {
-    try {
-      return testRows(config, artifactsDirOf(root), { name: TDD_STAGE, attempt }, ledger.tests?.renamed);
-    } catch (e) {
-      if (!(e instanceof TestRunRefused) || attempt === earlier.at(-1)) throw e;
-    }
-  }
-  return testRows(config, artifactsDirOf(root), ledger.stage, ledger.tests?.renamed);
-}
-
 // A build with no test list or config to read has nothing to run again: stage finish names what is missing itself.
 async function recheckForFinish() {
   try {
@@ -4205,7 +4186,7 @@ function testsToRebuild(root, path) {
   const ledger = readLedger(path);
   let rows;
   try {
-    rows = newestTestRows(root, readTestConfig(root, ledger.configHash), ledger);
+    rows = taskTestRows(readTestConfig(root, ledger.configHash), artifactsDirOf(root), ledger);
   } catch (e) {
     if (e instanceof TestRunRefused || e instanceof ConfigHashChanged) return [];
     throw e;
@@ -5166,7 +5147,7 @@ function readUnitForRecord(root, ledger) {
 // or null when the return names none.
 function taskFamily(root, ledger) {
   const dir = artifactsDirOf(root);
-  const key = standingScenariosKey(dir, ledger);
+  const key = scenariosKey(dir, ledger);
   return (key === null ? undefined : familyRows(readReturn(dir, key))) ?? null;
 }
 
@@ -7901,7 +7882,7 @@ function refreshTestsView() {
     const path = ledgerPathOf(root);
     const ledger = existsSync(path) ? readLedger(path) : null;
     if (ledger?.stage?.name !== TDD_STAGE) return;
-    const rows = newestTestRows(root, readTestConfig(root, ledger.configHash), ledger);
+    const rows = taskTestRows(readTestConfig(root, ledger.configHash), artifactsDirOf(root), ledger);
     writeJsonAtomic(view, { about: "the build's test list as pb runs it now: every rename a step declared is applied", tests: rows });
   } catch {
     // No list to show yet (or none pb can read): no view, rather than an old one.
