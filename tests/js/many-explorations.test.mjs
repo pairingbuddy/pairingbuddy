@@ -487,8 +487,34 @@ test("missing-or-dash-name-fails-alone", async () => {
   assert.equal(result.stopReason, undefined, "the stage finishes with no stop");
 });
 
-test("name-too-long-for-critique-fails-alone", () => {
-  assert.fail("not implemented: a name too long once a critique lens is added fails only its own pipeline before its agents start");
+test("name-too-long-for-critique-fails-alone", async () => {
+  // Both names are legal key tokens. "-information-architecture" (25) takes the first past 64 characters in the first
+  // critique round; the second passes 64 only with a later round's "-r3" (3) added as well.
+  const tooLongAtOnce = "a".repeat(40);
+  const tooLongLater = "b".repeat(37);
+  const args = { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "three looks for the dashboard" }, explorations: [{ name: tooLongAtOnce }, { name: tooLongLater }, { name: "calm" }] };
+  const inner = designStandIn();
+  const agent = async (prompt, opts) =>
+    opts.agentType === "pairingbuddy:lens" ? { pb_key: keyInPrompt(prompt), findings: [], limits: [] } : inner(prompt, opts);
+
+  const { calls, result } = await runScript(designPath(), { args, agent });
+
+  const designCalls = calls.filter(({ opts }) => DESIGN_AGENTS.includes(opts.agentType));
+  assert.deepEqual(
+    designCalls.map(({ prompt, opts }) => [JSON.parse(blockOf(prompt, "paths")).exploration_name, opts.agentType]),
+    DESIGN_AGENTS.map((agentType) => ["calm", agentType]),
+    "only calm's stages start: no design agent for a name too long for its critique",
+  );
+  const lensItems = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:lens").map(({ prompt }) => parseKey(keyInPrompt(prompt)).item);
+  assert.equal(lensItems.length, 6, "only calm's six critique lenses start");
+  assert.ok(lensItems.every((item) => item.startsWith("calm-")), "every critique lens belongs to calm");
+  const [atOnce, later, calm] = result.explorations;
+  for (const [label, refused] of [["40 characters", atOnce], ["37 characters", later]]) {
+    assert.deepEqual(refused.results, [], `${label}: no stage results`);
+    assert.match(refused.reason ?? "", /name/i, `${label}: its result says why its name was refused`);
+  }
+  assert.equal(calm.reason, undefined, "calm is not refused");
+  assert.equal(result.stopReason, undefined, "the stage finishes with no stop");
 });
 
 test("duplicate-name-fails-alone", () => {
