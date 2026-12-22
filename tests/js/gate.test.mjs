@@ -33,7 +33,6 @@ const MESSAGES = {
   agentAllDone: (agent) => `Direct Agent call for ${agent} is denied during this run. All stages for config_change are done.`,
   noRun: (stage) => `Stage ${stage} cannot start with no run open. Use /pairingbuddy:code, which opens the run.`,
   noRunAgent: (agent) => `Agent ${workflowName(agent)} runs only inside a stage, and no run is open. Use /pairingbuddy:code, which opens the run.`,
-  sessionAsks: "Under auto mode nobody is asked while a run or unit is open: only the question pb gate eval gives reaches the human. Set a doubt aside with pb question add --text '<your question, with no single quote>' and go on; a skill with a no-human path takes it.",
   noHumanHere: "No human answers under the auto policy or claude -p, so nothing is asked. Carry the guidance over as it stands, write the output, and finish.",
 };
 

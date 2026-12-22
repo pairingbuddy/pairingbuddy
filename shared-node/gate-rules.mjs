@@ -491,11 +491,6 @@ function checkBash(payload, _ledgerPath, root) {
 // A question with the pending gate's text or header is that gate's question, so it must be the one asked, exactly.
 const asksGate = (asked, question) => question?.question === asked.question || question?.header === asked.header;
 
-const SESSION_ASKS = `Under auto mode nobody is asked while a run or unit is open: only the question pb gate eval gives reaches the human. Set a doubt aside with pb question add --text '<your question, with no single quote>' (or write it with the Write tool under ${INPUT_DIR}/ and pass --text-file <path>) and go on; a skill with a no-human path takes it.`;
-
-// Under auto, or claude -p, the human chose not to be stopped mid-run.
-const noHumanAsked = (payload) => observedPolicy(payload).mode === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
-
 function checkQuestion(payload, ledgerPath) {
   const { tool_input: toolInput } = payload;
   if (toolInput?.answers !== undefined) throw new Denied("AskUserQuestion cannot carry its own answers: only a human answers a question.");
@@ -503,13 +498,8 @@ function checkQuestion(payload, ledgerPath) {
   const asked = pendingQuestion(ledger);
   const questions = toolInput?.questions;
   const asksTheGate = asked !== null && Array.isArray(questions) && questions.some((question) => asksGate(asked, question));
-  if (!asksTheGate) {
-    // The main context's own question, with a run or unit open and nothing waiting on the human: under auto it goes to the
-    // unit's questions, not the human. A ledger that cannot be read keeps to its recovery route, so nothing is denied then.
-    const waiting = ledger === null ? existsSync(ledgerPath) : ledger.needsHuman !== null;
-    if (!waiting && !isSubagentCall(payload) && noHumanAsked(payload)) throw new Denied(SESSION_ASKS);
-    return;
-  }
+  // The session's own question is the one rule's (hooks/gate.mjs questionDenial, over auto-route.mjs workCanMove).
+  if (!asksTheGate) return;
   if (!isGateQuestionCall(asked, questions)) {
     throw new Denied(`The waiting gate takes one question, exactly as pb gate eval gave it, with nothing else in the call: ${JSON.stringify(asked)}`);
   }

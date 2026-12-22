@@ -121,6 +121,13 @@ test("accepted config: a change the human made through pb is known to the unit a
   assert.deepEqual(changedConfigs({ configHash: pinned }, root), [], "known from the record, with the pin where the unit opened");
 });
 
+// ---------- may the session ask ----------
+
+test("may the session ask: one rule, workCanMove, in one place", () => {
+  assert.deepEqual(readersOf(/SESSION_ASKS|noHumanAsked|isUnaskedGuidanceQuestion|autoQuestionDenial/), [], "no second or third rule");
+  assert.deepEqual(readersOf(/\bworkCanMove\(/), ["hooks/gate.mjs", "hooks/stop.mjs", "shared-node/auto-route.mjs"]);
+});
+
 // ---------- the approval ----------
 
 test("approval: only approval-carry.mjs holds an approval against the unit's change, and nothing against HEAD", () => {
