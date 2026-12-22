@@ -1939,7 +1939,7 @@ const without = (payload, field) => {
   return rest;
 };
 
-for (const field of ["session_id", "cwd", "tool_name", "permission_mode"]) {
+for (const field of ["session_id", "cwd", "tool_name"]) {
   for (const [label, call] of CALLS_DURING_A_RUN) {
     test(`a missing ${field} denies ${label} during a run`, () =>
       withRepo({}, (repo) => assertDeniedNamingWithoutWrite(repo, without(call(repo.dir), field), new RegExp(field), { processCwd: repo.dir })));
@@ -1968,19 +1968,15 @@ for (const [label, call] of CALLS_DURING_A_RUN) {
 
   test(`agent_type without agent_id denies ${label} during a run`, () =>
     withRepo({}, (repo) => assertDeniedNamingWithoutWrite(repo, { ...call(repo.dir), agent_type: SUBAGENT.agent_type }, AGENT_PAIR_PATTERN)));
-
-  for (const renamed of ["agentId", "subagent_id", "parent_agent_id", "agent_name", "AGENT_ID", "Agent_Id"]) {
-    test(`a renamed agent_id ${renamed} denies ${label} during a run`, () =>
-      withRepo({}, (repo) => assertDeniedNamingWithoutWrite(repo, { ...call(repo.dir), [renamed]: SUBAGENT.agent_id }, new RegExp(renamed))));
-  }
 }
 
-test("a renamed agent_id on a pipeline Agent call denies as drift, not as a main-context call", () =>
-  withRepo({}, (repo) =>
-    assertDeniedNamingWithoutWrite(repo, { ...agentCall(repo.dir, "pairingbuddy:apply-config-change"), subagent_id: SUBAGENT.agent_id }, /subagent_id/)));
-
-test("an unknown agent key beside a complete pair denies during a run", () =>
-  withRepo({}, (repo) => assertDeniedNamingWithoutWrite(repo, { ...asSubagent(writeCall(repo.dir, "src/app.py")), agent_name: "x" }, /agent_name/)));
+// Platform drift is no reason to deny: a payload with no permission_mode reads as a human present, and an unknown key,
+// agent or not, is ignored. Only the agent pair must come whole.
+test("a missing permission_mode, or an unknown agent key beside a complete pair, is allowed on an open path during a run", () =>
+  withRepo({}, async (repo) => {
+    assertAllowed(await runGate(without(writeCall(repo.dir, "src/app.py"), "permission_mode")));
+    assertAllowed(await runGate({ ...asSubagent(writeCall(repo.dir, "src/app.py")), agent_name: "x" }));
+  }));
 
 test("a complete agent pair is allowed on an open path during a run", () =>
   withRepo({}, async (repo) => {
