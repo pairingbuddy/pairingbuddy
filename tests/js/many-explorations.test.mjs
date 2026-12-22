@@ -443,8 +443,28 @@ test("later-redo-drops-earlier-route", async () => {
 });
 
 // Scenario bad-exploration-name-fails-alone: a bad exploration name fails only its own pipeline.
-test("name-outside-key-rule-fails-alone", () => {
-  assert.fail("not implemented: a name outside the key rule fails its own pipeline without throwing; other explorations finish");
+test("name-outside-key-rule-fails-alone", async () => {
+  const args = { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "three looks for the dashboard" }, explorations: [{ name: "calm" }, { name: "Bad/Name" }, { name: "bold" }] };
+
+  const { calls, result } = await runScript(designPath(), { args, agent: designStandIn() });
+
+  const designCalls = calls.filter(({ opts }) => DESIGN_AGENTS.includes(opts.agentType));
+  assert.deepEqual(
+    designCalls.map(({ prompt }) => JSON.parse(blockOf(prompt, "paths")).exploration_name).sort(),
+    ["bold", "bold", "bold", "calm", "calm", "calm"],
+    "no agent starts for the refused name",
+  );
+  for (const name of ["calm", "bold"]) {
+    assert.deepEqual(
+      designCalls.filter(({ prompt }) => JSON.parse(blockOf(prompt, "paths")).exploration_name === name).map(({ opts }) => opts.agentType),
+      DESIGN_AGENTS,
+      `${name} runs all its stages`,
+    );
+  }
+  const refused = result.explorations.find(({ exploration }) => exploration === "Bad/Name");
+  assert.deepEqual(refused.results, [], "the refused exploration has no stage results");
+  assert.match(refused.reason, /name/i, "its result says why its name was refused");
+  assert.equal(result.stopReason, undefined, "the stage finishes with no stop");
 });
 
 test("missing-or-dash-name-fails-alone", () => {
