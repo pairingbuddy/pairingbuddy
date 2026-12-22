@@ -129,6 +129,14 @@ Start the `pairingbuddy:design-build` and `pairingbuddy:design-gallery` workflow
 
 When the design-domain stage finishes, write its result's `output` to `.pairingbuddy/design-ux/{name}/domain-spec.json` before the architect or any later step reads it.
 
+## Writing the design-build output
+
+When the design-build stage finishes, write its result's `output` to `.pairingbuddy/design-ux/{name}/config.json` before the validator, critic or gallery reads it.
+
+## Writing the design-gallery output
+
+When the design-gallery stage finishes, write its result's `output` to `.pairingbuddy/design-ux/gallery-output.json`.
+
 ## When a stage stops or does not start
 
 A stage that returns a `stopReason`, or a stage that does not start, ends the exploration:
