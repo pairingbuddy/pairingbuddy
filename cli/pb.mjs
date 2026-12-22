@@ -87,7 +87,7 @@ import { droppedCaseRowIds, familyRows, finalCheckRows, fixesToSetAside, scenari
 import { failingBlock, failingIdsInTask, failingTestIds, outsideFailures, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
-import { ConfigHashChanged, NoRunnerTakes, TestRunRefused, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, NoRunnerTakes, TestRunRefused, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, withFileRunner, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
 import { pendingFinalChecks, unitFinalChecks, withFinalChecks } from "../shared-node/final-check-results.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
@@ -2220,23 +2220,27 @@ async function suiteCheckpoint(context) {
 
 const selectorOf = (row) => Object.fromEntries(SELECTOR_FIELDS.map((field) => [field, row[field]]));
 
-// pb never starts work it already knows will fail. The test list is where pb first learns the task's test paths, and a
-// test no runner takes, or one its runner cannot select, could never pass RED. For a test file no runner takes, pb works
-// out the runner (ready.mjs runnerFor) and applies it at once, as it decides every question of a run, and reads the list
-// again; the end review lists the change. Only a runner pb cannot work out, or one with no selector, stops the build here,
-// before any RED, for every task alike. added: the runners pb applied for this list, so none is applied twice.
-function configRuns(root, ledger, added = []) {
+// Test rows read by read(config), each under the runner that takes its file (withFileRunner). For a file no runner takes,
+// pb works out the runner (ready.mjs runnerFor), applies it at once and reads again; the end review lists the change. A
+// runner pb cannot work out throws Cannot. added: the runners applied for this read, so none is applied twice.
+function withRunners(root, ledger, read, Cannot = CheckpointStopped, added = []) {
   const config = readTestConfig(root, ledger.configHash);
-  let rows;
   try {
-    rows = taskTestRows(config, artifactsDirOf(root), ledger, ledger.stage);
+    return { config, rows: read(config) };
   } catch (e) {
     if (!(e instanceof NoRunnerTakes)) throw e;
     const proposed = runnerFor(root, config, e.file);
-    if (proposed === null || added.includes(proposed.id)) throw new CheckpointStopped(`${e.message}, and pb could not work out a runner for it from the file and its package manifest, so the unit is set aside. pb stage fail clears this`);
+    if (proposed === null || added.includes(proposed.id)) throw new Cannot(`${e.message}, and pb could not work out a runner for it from the file and its package manifest`);
     applyConfigChange(root, "test-config.json", `runners.${proposed.id}`, proposed.runner, `no runner took the test file ${e.file}, so its tests could never run`);
-    return configRuns(root, ledger, [...added, proposed.id]);
+    return withRunners(root, ledger, read, Cannot, [...added, proposed.id]);
   }
+}
+
+// pb never starts work it already knows will fail. The test list is where pb first learns the task's test paths, and a
+// test no runner takes, or one its runner cannot select, could never pass RED. Only a runner pb cannot work out, or one
+// with no selector, stops the build here, before any RED, for every task alike.
+function configRuns(root, ledger) {
+  const { config, rows } = withRunners(root, ledger, (read) => taskTestRows(read, artifactsDirOf(root), ledger, ledger.stage));
   const row = rows.find((candidate) => !hasSelector(config, candidate));
   if (row !== undefined) throw new CheckpointStopped(`runner ${row.runner_id} has no selector_template in test-config.json, so RED cannot speak for one test, and the unit is set aside. pb stage fail clears this`);
   return rows;
@@ -2524,7 +2528,7 @@ function placeholderStillIn(root, row) {
 
 // The claim stands only on pb's own run: every existing test it names runs and passes, and the placeholder is out of its
 // file. Then the test is covered by them (guard "existing"), its GREEN is skipped, and the placeholder's removal commits.
-async function existingCoveredCheckpoint(context, config, row, claim) {
+async function existingCoveredCheckpoint(context, row, claim) {
   const { root, ledger } = context;
   const id = row.test_id;
   const existing = Array.isArray(claim.existing_tests) ? claim.existing_tests.filter((t) => typeof t?.test_file === "string" && typeof t?.test_function === "string") : [];
@@ -2532,7 +2536,7 @@ async function existingCoveredCheckpoint(context, config, row, claim) {
     throw new Refusal(`test ${id} says it is already covered, but already_covered names no existing test (test_file and test_function) or gives no reason, so nothing was committed`);
   }
   if (placeholderStillIn(root, row)) throw new Refusal(`test ${id} says it is already covered, but its placeholder ${row.test_function} is still in ${row.test_file}. Take the placeholder out and list the file, so nothing was committed`);
-  const rows = existing.map((t, i) => ({ ...row, test_id: `${id}~existing${i + 1}`, test_file: t.test_file, test_function: t.test_function }));
+  const { config, rows } = withRunners(root, ledger, (read) => existing.map((t, i) => withFileRunner(read, { ...row, test_id: `${id}~existing${i + 1}`, test_file: t.test_file, test_function: t.test_function })), Refusal);
   assertNamesAsDeclared(context, rows);
   const plans = rows.map((r) => testPlan(config, r));
   const head = headOf(root);
@@ -2694,7 +2698,7 @@ async function cycleCheckpoint(context) {
   assertCycleOrder(step, id, perTestOf(ledger, id));
   const claim = step === "red" ? alreadyCoveredClaim(root, key) : null;
   // An older test the task names is its own test: other tests never stand for it.
-  if (claim !== null && !isExistingRow(row)) return existingCoveredCheckpoint(context, config, row, claim);
+  if (claim !== null && !isExistingRow(row)) return existingCoveredCheckpoint(context, row, claim);
   const test = testPlan(config, row);
   const plan = cyclePlan(context, config, row);
   if (step === "red" && stillPlaceholder(root, ledger, row)) throw new Refusal(`test ${id} fails for the wrong reason: it is still the placeholder in ${row.test_file}, which checks no behaviour. Write the real test and list the file. Nothing ran and nothing was committed`);
