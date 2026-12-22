@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { changeMoveReason } from "../../shared-node/approval-carry.mjs";
 import { recordConfigChange } from "../../shared-node/config-known.mjs";
 import { changedConfigs, fileHash } from "../../shared-node/gates.mjs";
+import { edgeGapStates, withUntestedGaps } from "../../shared-node/edge-behaviour.mjs";
 import { fullRunStanding, suiteAtHead } from "../../shared-node/full-suite.mjs";
 import { readLedger } from "../../shared-node/ledger.mjs";
 import { taskDone } from "../../shared-node/plan.mjs";
@@ -138,6 +139,17 @@ test("is a task done: the plan box, read through plan.mjs's taskDone; hand-done 
   assert.deepEqual(readersOf(/\.handDone\b/), ["shared-node/plan.mjs"]);
   assert.equal(taskDone({ checked: false, skipped: true }), true, "a task the human skipped is done with");
   assert.equal(taskDone({ checked: false }), false);
+});
+
+// ---------- behaviour with no test ----------
+
+test("behaviour with no test: one list, tests.edgeGaps, read through edgeGapStates; the coverage and review gaps join it", () => {
+  assert.doesNotMatch(textOf("shared-node/gates.mjs"), /coverage gaps? remain|coverage gap"\)|Ship without those tests/, "G:publish asks no gap of its own list");
+  assert.match(textOf("cli/pb.mjs"), /withUntestedGaps\(/, "task end folds the coverage and review gaps into the one list");
+  const tests = withUntestedGaps({ edgeGaps: [] }, [{ scenario_id: "S1", test_case_id: "S1.2", description: "rounds half up" }, { scenario_id: "S2", description: "keeps the sign" }], { step: "coverage" });
+  assert.deepEqual(tests.edgeGaps.map(({ id, text }) => ({ id, text })), [{ id: "S1.2", text: "rounds half up" }, { id: "S2", text: "keeps the sign" }]);
+  assert.deepEqual(edgeGapStates({ tests }).map(({ id, built }) => ({ id, built })), [{ id: "S1.2", built: false }, { id: "S2", built: false }]);
+  assert.equal(withUntestedGaps(tests, [{ scenario_id: "S2", description: "keeps the sign" }], {}).edgeGaps.length, 2, "a gap joins once");
 });
 
 // ---------- whose dirty file ----------

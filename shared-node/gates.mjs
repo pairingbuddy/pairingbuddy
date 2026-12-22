@@ -313,7 +313,6 @@ const PLAIN_WHYS = [
   [/^retries are exhausted/, "A step ran out of retries."],
   [/config hash changed during the run$/, "A config file changed during the run."],
   [/open ambiguity/, "A step was unsure about something."],
-  [/^coverage gaps remain/, "Some scenarios have no test yet."],
   [/^a decide finding survived/, "A review found something only you can decide."],
   [/^a lens is uncovered/, "One review did not get done."],
   [/^an unrefuted high-severity finding/, "A serious review finding is still open."],
@@ -794,14 +793,16 @@ function newestCoverage(dir, ledger) {
   return standing[0]?.file ?? null;
 }
 
-// Gaps the coverage loop left once its rounds stalled, or null. They outlive the stage's report, which the next stage's
-// report replaces. A return that cannot be read names none: the safety net reviews the tests anyway.
-function coverageGaps(dir, ledger, settled) {
-  if (!existsSync(dir)) return null;
-  const file = newestCoverage(dir, ledger);
-  if (file === null || isSettled(file, settled, ledger)) return null;
-  const gaps = parsedOrNull(join(dir, file))?.gaps;
-  return !Array.isArray(gaps) || gaps.length === 0 ? null : `coverage gaps remain: ${gaps.length}, in ${file}`;
+// The scenarios no test covers: what the build's coverage loop left once its rounds stalled (they outlive the stage's
+// report, which the next stage's report replaces), and what the review found. Task end joins them to the one list of
+// behaviour with no test (edge-behaviour.mjs withUntestedGaps). A return that cannot be read names none.
+export function untestedScenarios(root, ledger, contract) {
+  const dir = artifactsDir(root);
+  const file = existsSync(dir) ? newestCoverage(dir, ledger) : null;
+  const coverage = file === null || isSettled(file, settledStages(contract, ledger), ledger) ? [] : parsedOrNull(join(dir, file))?.gaps;
+  const report = standingReport(taskReportPath(root), ledger);
+  const reviewed = report === null || report === UNREADABLE ? [] : report.gaps;
+  return [...(Array.isArray(coverage) ? coverage : []), ...(Array.isArray(reviewed) ? reviewed : [])];
 }
 
 function retriesStop({ retries }) {
@@ -1020,14 +1021,12 @@ function reviewItems(root, ledger) {
 // gaps, parts no reader read even when asked again, and a high finding past the refuter cap. Each { step, ambiguity }.
 export function reviewDoubts(root, ledger, contract) {
   const title = taskTitle(ledger.task) || "A task";
-  const coverage = coverageGaps(artifactsDir(root), ledger, settledStages(contract, ledger));
-  const doubts = coverage === null ? [] : [{ step: "the coverage check", ambiguity: `${title} ended with ${coverage}, after the build's rounds to close them stopped making progress. Ship without those tests?` }];
+  const doubts = [];
   const report = standingReport(taskReportPath(root), ledger);
   if (report === null || report === UNREADABLE) return doubts;
-  const { gaps = [], unrefuted = [] } = report;
+  const { unrefuted = [] } = report;
   const uncovered = openUncovered(report, ledger, contract);
   const high = unrefuted.filter((finding) => finding?.severity === "high");
-  if (gaps.length > 0) doubts.push({ step: "a reviewer", ambiguity: `${title}: the review found ${counted(gaps.length, "coverage gap")} the build did not close. Ship without those tests?` });
   if (uncovered.length > 0) doubts.push({ step: "a reviewer", ambiguity: `${title}: the review did not read ${uncovered.join(", ")}, even when asked again. Ship it unreviewed there?` });
   if (high.length > 0) doubts.push({ step: "a reviewer", ambiguity: `${title}: a high-severity finding was past the refuter cap, so no one checked it: ${high.map(findingGist).join("; ")}. Ship it as it is?` });
   return doubts;

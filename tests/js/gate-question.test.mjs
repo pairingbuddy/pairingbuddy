@@ -325,8 +325,6 @@ const WHYS = [
   ["the git-config hash changed during the run", "A config file changed during the run."],
   ["the return pb1-x.json carries an open ambiguity", "A step was unsure about something."],
   ["these returns carry an open ambiguity: a.json, b.json", "A step was unsure about something."],
-  ["coverage gaps remain: 2", "Some scenarios have no test yet."],
-  ["coverage gaps remain: 2, in pb1-y.json", "Some scenarios have no test yet."],
   ["a decide finding survived", "A review found something only you can decide."],
   ["a lens is uncovered: necessity", "One review did not get done."],
   ["an unrefuted high-severity finding is past the cap", "A serious review finding is still open."],
