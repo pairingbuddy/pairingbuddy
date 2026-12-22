@@ -872,8 +872,13 @@ function gateEval(args) {
     if (voided !== null) updateLedger(path, (ledger) => voidPublish(ledger, voided));
     return skipped;
   }
-  // The shown block is built before the ledger is written, so a missing body or runner leaves the ledger untouched.
-  const shown = dueGate(gatesFor(contract, standing.taskType), standing)?.name === PUBLISH_GATE ? publishShown(root, standing) : null;
+  const publishDue = dueGate(gatesFor(contract, standing.taskType), standing)?.name === PUBLISH_GATE;
+  // The body is pb's own file: a missing one sends the draft back to be written again, never asks anyone.
+  if (publishDue && !existsSync(prBodyPath(root))) {
+    updateLedger(path, (ledger) => redoDraft(ledger, gatesFor(contract, ledger.taskType), "run/pr-body.md is missing"));
+    throw new Refusal(`run/pr-body.md is missing, so the draft goes back to be written again: run ${pbCommand("status --action")} and start the step it names`);
+  }
+  const shown = publishDue ? publishShown(root, standing) : null;
   // The binding re-runs the lint (it rewrites run/pr-lint.json), so it is read only when the gate will pass by itself.
   const autoBinding = shown !== null && voided === null && autoPublishPasses(standing, root) ? refusing(() => publishBinding(root, standing, shown)) : undefined;
   let gate;
@@ -1009,7 +1014,6 @@ function publishCommits(root, subject) {
 function publishShown(root, ledger) {
   const subject = readPrSubjectOrRefuse(root);
   const draft = readDraft(root, ledger.stage);
-  if (!existsSync(prBodyPath(root))) throw new Refusal("run/pr-body.md is missing, so there is no draft to show");
   const lint = publishLint(root);
   const config = readTestConfig(root, ledger.configHash);
   const runner = config.runners?.[config.default_runner];

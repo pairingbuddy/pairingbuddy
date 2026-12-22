@@ -295,16 +295,17 @@ describe("publish-gate-refusals", () => {
     assert.match(asked.reason, /the run stopped: the human answered stop earlier/);
   });
 
-  test("a missing pr-body.md at gate eval is a refusal that leaves needsHuman unset", () => {
+  // A missing body is pb's own file: pb sends the draft back to be written again, never asks anyone.
+  test("a missing pr-body.md at gate eval sends the draft back to be written again, leaving needsHuman unset", () => {
     const { repo, runDir } = publishRepo();
     rmSync(join(runDir, "pr-body.md"));
 
     const refused = pb(repo, "gate", "eval");
 
     assert.equal(refused.code, REFUSED);
-    assert.match(refused.stderr, /run\/pr-body\.md/);
-    assert.doesNotMatch(refused.stderr, /unexpected failure/);
+    assert.match(refused.stderr, /run\/pr-body\.md is missing[\s\S]*written again/);
     assert.equal(repo.ledger().needsHuman, null);
+    assert.equal(repo.ledger().stages.find(({ name }) => name === "pr-draft")?.status, "redo", "the draft stage runs again");
   });
 
   test("a baseSha git no longer knows makes pb pr lint refuse with git's words, not a raw error", () => {
