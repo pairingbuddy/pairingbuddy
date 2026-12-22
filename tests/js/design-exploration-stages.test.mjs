@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { keyInPrompt, runScript } from "./harness.mjs";
+import { execFileSync } from "./pb-in-process.mjs";
 
 // Control-flow tests for the built design stages. The agents are recording stand-ins. The bundle paths are resolved
 // lazily inside each real test, so this file loads before workflows/design-*.js exist.
@@ -162,8 +165,42 @@ test("a design-domain second invalid return stops the stage with step-failed and
   assert.equal(result.result, undefined, "no invalid return is passed on as the result");
 });
 
-test("design-build and design-gallery second invalid return stop with step-failed and no stage finish", () => {
-  assert.fail("not implemented yet: design-build and design-gallery second invalid return stop with step-failed");
+// The named stages as the real bundler builds them from today's sources, in a temp root that links only what they inline,
+// so nothing in the repo is written. Returns the folder of the built scripts.
+function builtFromSources(t, stages) {
+  const repo = fileURLToPath(new URL("../../", import.meta.url));
+  const root = mkdtempSync(join(tmpdir(), "pb-design-stages-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "workflows-src", "stages"), { recursive: true });
+  mkdirSync(join(root, "contracts"));
+  const linked = ["shared-node", "contracts/schemas", "workflows-src/shared", ...stages.map((stage) => `workflows-src/stages/${stage}.mjs`)];
+  for (const path of linked) symlinkSync(join(repo, path), join(root, path));
+  execFileSync(process.execPath, [join(repo, "scripts", "build-workflows.mjs"), "--root", root, "--src", join(root, "workflows-src"), "--out", join(root, "out")]);
+  return join(root, "out");
+}
+
+test("design-build and design-gallery second invalid return stop with step-failed and no stage finish", async (t) => {
+  const finished = JSON.stringify({ ok: true, finished: true, committed: true });
+
+  const stages = ["design-build", "design-gallery"];
+  const built = builtFromSources(t, stages);
+
+  for (const stage of stages) {
+    const mismatch = { pb_key: `${stage}.wrong-key`, ambiguity: "", notes: "", commit_subject: "", files_changed: "none" };
+    const agent = async (prompt, opts) =>
+      opts.agentType === RUNNER ? { pb_key: keyInPrompt(prompt), cli_exit_code: 0, cli_output: finished } : { ...mismatch };
+
+    const { calls, result } = await runScript(join(built, `${stage}.js`), { args: ARGS, agent });
+
+    const stageCalls = calls.filter(({ opts }) => opts.agentType === STAGE_AGENTS[stage]);
+    const commands = calls.filter(({ opts }) => opts.agentType === RUNNER).map(({ prompt }) => prompt).join("\n");
+    assert.equal(stageCalls.length, 2, `${stage}: the agent is asked exactly twice`);
+    assert.match(commands, /pb\.mjs'? stage stop step-failed /, `${stage}: the stage records a step-failed stop`);
+    assert.doesNotMatch(commands, /pb\.mjs'? checkpoint /, `${stage}: no checkpoint command is given for an invalid return`);
+    assert.doesNotMatch(commands, /pb\.mjs'? stage finish/, `${stage}: the stage is not finished`);
+    assert.equal(result.stopReason, "step-failed", `${stage}: the stage reports the stop`);
+    assert.equal(result.result, undefined, `${stage}: no invalid return is passed on as the result`);
+  }
 });
 
 test("a design agent that returns null on both asks stops the stage with step-failed and no stage finish", () => {
