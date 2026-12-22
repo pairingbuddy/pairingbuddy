@@ -12,8 +12,9 @@ function refuseClosed(dependency) {
   );
 }
 
+// A PR state gh did not give is pb's own read to make again, never the human's decision.
 function refuseUnknownState(dependency) {
-  throw new StackRefused(`${dependency.unit}: its PR state is unknown, so where to stack is unclear; a human decides`);
+  throw new StackRefused(`${dependency.unit}: its PR state is unknown, so where to stack is unclear: pb reads it again on the next try`);
 }
 
 function findUnit(units, name) {

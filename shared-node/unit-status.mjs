@@ -29,9 +29,8 @@ export function unitStatus({ unit, remote, baseTip, dependencyState, unstackedBa
   if (unit.fixOf) return fixStatus({ unit, remote, baseTip, headContains, way });
   if (unit.stackedOn) {
     if (dependencyState === "CLOSED") refuse(`${unit.stackedOn.unit}'s PR was closed without merging`);
-    if (dependencyState !== "OPEN" && dependencyState !== "MERGED") {
-      refuse(`${unit.stackedOn.unit}'s PR state is unknown (${String(dependencyState)})`);
-    }
+    // A state gh did not give is read again at the next status: the unit stays where it is for now.
+    if (dependencyState !== "OPEN" && dependencyState !== "MERGED") return { status: "current" };
   }
   const from = unit.baseSha;
   const rebaseNeeded = (status, base, to) => ({
