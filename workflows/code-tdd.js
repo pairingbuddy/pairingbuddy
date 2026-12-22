@@ -1,7 +1,5 @@
 export const meta = { name: 'code-tdd', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
-if (args === undefined) return { started: false };
-
 const PLACEHOLDERS_SCHEMA = {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Create Test Placeholders Result",

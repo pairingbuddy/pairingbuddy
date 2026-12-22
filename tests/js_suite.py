@@ -93,6 +93,7 @@ JS_TEST_FILES = [
     "tests/js/call-results.test.mjs",
     "tests/js/runner-return.test.mjs",
     "tests/js/stage-end.test.mjs",
+    "tests/js/step-end.test.mjs",
     "tests/js/stage-leaves-no-edits.test.mjs",
     "tests/js/given-up-leftovers.test.mjs",
     "tests/js/clean-attempts.test.mjs",

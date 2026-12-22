@@ -677,7 +677,7 @@ test("built-script-runs-with-args", async () => {
 test("built-script-runs-bare-without-args", async () => {
   const sut = await runScript(join(builtDir, "trivial.js"));
 
-  assert.deepEqual(sut.result, { started: false }, "the guard line returns early when args is undefined");
+  assert.deepEqual(sut.result, { started: true, greeting: "hello fixture" }, "a start with no args runs as one with empty args");
 });
 
 // Scenario: harness-agent-type-enforcement. The harness rejects calls whose agentType does not match their role.

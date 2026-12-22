@@ -1,8 +1,8 @@
 """Tests for the workflow bundler (scripts/build-workflows.mjs).
 
-Covers scenarios bundle-builds-self-contained-script, build-is-reproducible and
-bare-invocation-returns-not-started. The tests call node via subprocess against a
-fixture source tree under tests/fixtures/ built into tmp_path.
+Covers scenarios bundle-builds-self-contained-script and build-is-reproducible. A start
+with no args runs as one with empty args (tests/js/stage-end.test.mjs). The tests call
+node via subprocess against a fixture source tree under tests/fixtures/ built into tmp_path.
 """
 
 import json
@@ -69,9 +69,9 @@ def test_built_file_inlines_declared_json(fixture_tree, tmp_path):
     assert match, "declared JSON must appear as a const named ANSWER"
     assert json.loads(match.group(1)) == declared, "inlined value must equal the declared file"
     assert "pb-inline" not in built, "the pb-inline directive line must be removed from the output"
-    assert (
-        built.index("if (args === undefined)") < match.start() < built.index(shared_source.strip())
-    ), "the constant must sit after the meta and guard and before the shared code"
+    assert built.index("export const meta") < match.start() < built.index(shared_source.strip()), (
+        "the constant must sit after the meta and before the shared code"
+    )
 
 
 def test_built_file_inlines_declared_json_across_lines(fixture_tree, tmp_path):
@@ -118,37 +118,6 @@ def test_rebuild_matches_golden_output(fixture_tree, tmp_path):
     assert built.read_bytes() == golden.read_bytes(), (
         "built output must equal the committed golden file (paths, dates and shared-file order)"
     )
-
-
-BARE_INVOCATION_RUNNER = """
-const { readFileSync } = require('node:fs');
-const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-const body = readFileSync(process.argv[1], 'utf8').replace(/^export /gm, '');
-const agent = () => { throw new Error('agent called during a bare invocation'); };
-new AsyncFunction('args', 'agent', body)(undefined, agent)
-  .then((result) => console.log(JSON.stringify(result)));
-"""
-
-
-def run_bare_invocation(script):
-    """Run a built script under node as a bare invocation: args undefined, agent throws."""
-    return run_node(["-e", BARE_INVOCATION_RUNNER, script])
-
-
-def test_every_built_script_returns_started_false(fixture_tree, tmp_path):
-    # test_case_id: every-built-script-returns-started-false
-    out = tmp_path / "out"
-    build_trivial_stage(fixture_tree, out)
-    committed = sorted((REPO_ROOT / "workflows").glob("*.js"))
-    scripts = sorted(out.glob("*.js")) + committed
-
-    results = {script.name: run_bare_invocation(script) for script in scripts}
-
-    for name, result in results.items():
-        assert result.returncode == 0, f"{name} did not run cleanly: {result.stderr}"
-        assert json.loads(result.stdout) == {"started": False}, (
-            f"{name} must return {{started: false}} before touching agent"
-        )
 
 
 FORBIDDEN_SOURCE = [

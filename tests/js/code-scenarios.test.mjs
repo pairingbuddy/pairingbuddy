@@ -192,13 +192,6 @@ test("code-scenarios-closing-task-tag-in-the-task-stays-inert", async () => {
   assert.equal(JSON.parse(blockOf(prompt, "task")), task, "the escaped task decodes to the same value");
 });
 
-test("code-scenarios-bare-invocation-returns-not-started-without-agent", async () => {
-  const { calls, result } = await runScript(STAGE, { agent: async () => { throw new Error("agent called"); } });
-
-  assert.deepEqual(result, { started: false });
-  assert.equal(calls.length, 0);
-});
-
 // Scenario: scenarios-stage-wiring. The code-scenarios stage runs one lens through lensAttack after the enumerator.
 test("Recorded calls are the enumerator, then one pairingbuddy:lens call at the model the scenarios row names, then the runner; the stage return carries the lens result", async () => {
   // Task 76 wires ONE lens: the first lens of the scenarios row.

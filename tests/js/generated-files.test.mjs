@@ -109,14 +109,14 @@ describe("mendSweep", () => {
 // as text, nothing rebuilt them, and every next task started on a red suite it never caused), and before any full suite
 // (live, 2026-12-18: T8c's safety net, mid-task with no take-in, failed the sync check three times and parked).
 describe("rebuildDue", () => {
-  const ready = { generators: [BUILD], marked: 0, clean: true, onBranch: true, tookIn: true, beforeSuite: false };
+  const ready = { generators: [BUILD], marked: 0, clean: true, onBranch: true, tookIn: true, settling: false };
 
   test("a take-in just made, on a clean tree on the unit's branch: the generators rebuild", () => {
     assert.equal(rebuildDue(ready), true);
   });
 
   test("a full suite about to run, mid-task with no take-in: the generators rebuild first", () => {
-    assert.equal(rebuildDue({ ...ready, tookIn: false, beforeSuite: true }), true);
+    assert.equal(rebuildDue({ ...ready, tookIn: false, settling: true }), true);
   });
 
   test("neither a take-in nor a full suite: nothing rebuilds", () => {
@@ -131,7 +131,7 @@ describe("rebuildDue", () => {
   ]) {
     test(`not now: ${why}`, () => {
       assert.equal(rebuildDue({ ...ready, ...over }), false);
-      assert.equal(rebuildDue({ ...ready, ...over, tookIn: false, beforeSuite: true }), false);
+      assert.equal(rebuildDue({ ...ready, ...over, tookIn: false, settling: true }), false);
     });
   }
 });
