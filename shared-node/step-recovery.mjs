@@ -178,8 +178,9 @@ export function unfinishedRoute(relay) {
   return { route: 'stop', reason: STEP_STOPS.stepFailed };
 }
 
-// A red suite's send-back (pb stage back): the stage the run goes back to, a stop pb already recorded (held), or the
-// stage's own stop: tests-red when pb refused the send-back, step-failed when its reply said nothing of the suite. A check
+// A red suite's send-back (pb stage back): the stage the run goes back to, go-on (pb's mends of it stalled), a stop pb
+// already recorded (held), or the stage's own stop: tests-red when pb refused the send-back, step-failed when its reply
+// said nothing of the suite. A check
 // red at the start that pb's own commit caused is mended before any of that (shared-node/check-red.mjs): reverted (the
 // stage runs its suite again), or handed to a fixer first with the check's error (fix-first: checks, why, output).
 export function sendBackRoute(relay) {
@@ -188,6 +189,7 @@ export function sendBackRoute(relay) {
   if (printed?.ok === true && printed.stop === undefined && printed.route === 'fix-first' && Array.isArray(printed.checks) && printed.checks.length > 0) {
     return { route: 'fix-first', checks: printed.checks, why: String(printed.why ?? ''), output: String(printed.output ?? '') };
   }
+  if (printed?.ok === true && printed.stop === undefined && printed.goOn === true) return { route: 'go-on' };
   if (printed?.ok === true && printed.stop === undefined && typeof printed.to === 'string') return { route: 'sent-back', to: printed.to };
   if (printed?.ok === true && printed.stop !== undefined) return { route: 'held', reason: STEP_STOPS.stepFailed };
   return { route: 'stop', reason: pbRefused(relay) ? STEP_STOPS.testsRed : STEP_STOPS.stepFailed };

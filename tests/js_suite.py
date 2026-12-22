@@ -117,6 +117,7 @@ JS_TEST_FILES = [
     "tests/js/existing-tests.test.mjs",
     "tests/js/renamed-older-tests.test.mjs",
     "tests/js/red-start-seen.test.mjs",
+    "tests/js/red-start-mend.test.mjs",
     "tests/js/stop-family-draft-matrix.test.mjs",
     "tests/js/stop-family-publish-matrix.test.mjs",
     "tests/js/code-refactor-apply.test.mjs",

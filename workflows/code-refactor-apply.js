@@ -1179,17 +1179,19 @@ async function fixStop(stage, lensResult, round) {
 // a restart takes the same path (live safety net, 2026-12-04: the docs commit was refused for a red suite, the runner
 // stopped there, and the stage returned as if it had finished). Its last step ends in pb's finish of this stage, a stop pb
 // recorded, or a send-back.
-// A red suite at the stage's end: the run goes back to the stage before it when pb finds that stage left it red (the
-// build), else the stage stops as tests-red, since no fix of this stage may land on a red suite.
-async function suiteRedEnd(stage, { round, spawn }) {
-  const back = await runCommands(stage, ['stage back'], { round, item: 'end-back', spawn });
-  const routed = sendBackRoute(back.result);
-  if (routed.route === 'sent-back') return { runner: back, stopReason: null, sentBack: routed.to };
-  if (routed.route === 'held') return { runner: back, stopReason: routed.reason };
-  // pb refused the send-back: tests-red. A reply it could not read says nothing of the suite.
-  const stop = await runCommands(stage, [`stage stop ${routed.reason}`], { round, item: 'end-stop', spawn });
-  return { runner: stop, stopReason: routed.reason };
+// The one route of a red suite in every stage that needs green: pb stage back (its runner `back`, run here when not given),
+// then where pb sent the run, a stop pb holds, or the stop of pb's refusal; null when pb went on with it (its mends
+// stalled), and so does the stage.
+async function suiteRedEnd(stage, { round, spawn = pbAgent, back = null }) {
+  const ran = back ?? await runCommands(stage, ['stage back'], { round, item: 'end-back', spawn });
+  const routed = sendBackRoute(ran.result);
+  if (routed.route === 'go-on') return null;
+  if (routed.route === 'sent-back') return { runner: ran, stopReason: null, sentBack: routed.to };
+  if (routed.route === 'held') return { runner: ran, stopReason: routed.reason };
+  return stopEnd(stage, routed.reason ?? STEP_STOPS.testsRed, { round, spawn });
 }
+
+const stopEnd = async (stage, reason, { round, spawn }) => ({ runner: await runCommands(stage, [`stage stop ${reason}`], { round, item: 'end-stop', spawn }), stopReason: reason });
 
 // What a stage's last runner call ended in, settled so pb has it: { runner, stopReason, sentBack? }. stopReason is null
 // for a finished stage or a send-back, 'run-stopped' when pb already holds the stop, else the stop this records. An answer
@@ -1204,10 +1206,9 @@ async function settleEnd(stage, runner, { round = 1, spawn = pbAgent } = {}) {
   }
   const routed = unfinishedRoute(last.result);
   if (routed.route === 'run-held') return { runner: last, stopReason: STEP_STOPS.runStopped };
-  if (routed.route === 'suite-red') return suiteRedEnd(stage, { round, spawn });
+  if (routed.route === 'suite-red') return (await suiteRedEnd(stage, { round, spawn })) ?? stopEnd(stage, STEP_STOPS.stepFailed, { round, spawn });
   // A finish pb refused is a step that failed; one pb never answered, twice, is a reply the stage could not read.
-  const stop = await runCommands(stage, [`stage stop ${routed.reason}`], { round, item: 'end-stop', spawn });
-  return { runner: stop, stopReason: routed.reason };
+  return stopEnd(stage, routed.reason, { round, spawn });
 }
 
 // Runs a stage's last step (its commands end in stage finish) and settles how it ended.
@@ -1398,8 +1399,9 @@ function unfinishedRoute(relay) {
   return { route: 'stop', reason: STEP_STOPS.stepFailed };
 }
 
-// A red suite's send-back (pb stage back): the stage the run goes back to, a stop pb already recorded (held), or the
-// stage's own stop: tests-red when pb refused the send-back, step-failed when its reply said nothing of the suite. A check
+// A red suite's send-back (pb stage back): the stage the run goes back to, go-on (pb's mends of it stalled), a stop pb
+// already recorded (held), or the stage's own stop: tests-red when pb refused the send-back, step-failed when its reply
+// said nothing of the suite. A check
 // red at the start that pb's own commit caused is mended before any of that (shared-node/check-red.mjs): reverted (the
 // stage runs its suite again), or handed to a fixer first with the check's error (fix-first: checks, why, output).
 function sendBackRoute(relay) {
@@ -1408,6 +1410,7 @@ function sendBackRoute(relay) {
   if (printed?.ok === true && printed.stop === undefined && printed.route === 'fix-first' && Array.isArray(printed.checks) && printed.checks.length > 0) {
     return { route: 'fix-first', checks: printed.checks, why: String(printed.why ?? ''), output: String(printed.output ?? '') };
   }
+  if (printed?.ok === true && printed.stop === undefined && printed.goOn === true) return { route: 'go-on' };
   if (printed?.ok === true && printed.stop === undefined && typeof printed.to === 'string') return { route: 'sent-back', to: printed.to };
   if (printed?.ok === true && printed.stop !== undefined) return { route: 'held', reason: STEP_STOPS.stepFailed };
   return { route: 'stop', reason: pbRefused(relay) ? STEP_STOPS.testsRed : STEP_STOPS.stepFailed };

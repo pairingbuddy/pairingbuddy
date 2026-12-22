@@ -95,10 +95,9 @@ let redFix = null;
 // The agents spent on it: the send-back runner, the fixer's loop, and the suite and snapshot after the mend.
 let redSpawns = 0;
 let back = null;
-let routed = null;
 if (suiteRed) {
   back = await runCommands(stage, ['stage back'], { round: SUITE_RED_ROUND });
-  routed = sendBackRoute(back.result);
+  const routed = sendBackRoute(back.result);
   if (routed.route === 'reverted' || routed.route === 'fix-first') {
     redSpawns += 1;
     if (routed.route === 'fix-first') {
@@ -113,24 +112,14 @@ if (suiteRed) {
     redSpawns += 1;
     ({ paths: corpus, taskType, rolledBack, suiteRed, pieces } = snapshot);
     // Still red: pb is asked once more, and holds the stop it raises (its own mend did not turn the check green).
-    if (suiteRed) {
-      back = await runCommands(stage, ['stage back'], { round: SUITE_RED_ROUND, item: 'mended' });
-      routed = sendBackRoute(back.result);
-    }
+    if (suiteRed) back = await runCommands(stage, ['stage back'], { round: SUITE_RED_ROUND, item: 'mended' });
   }
 }
 
-// A red suite before the first fix means the build left a test failing, and every fix would fail on it. pb stage back
-// reruns the build, whose finish opens the failing tests again. With no build to rerun (pb refuses), the stage stops.
-if (suiteRed) {
-  if (routed.route === 'sent-back') return { started: true, stopReason: null, sentBack: routed.to, runner: back };
-  if (routed.route === 'held') return { started: true, stopReason: routed.reason, runner: back };
-  // pb refused the send-back, or asked for a second mend: the stage stops for its red suite. A reply it could not read
-  // says nothing of the suite.
-  const reason = routed.route === 'stop' ? routed.reason : STEP_STOPS.testsRed;
-  const runner = await runCommands(stage, [`stage stop ${reason}`], { round: 2 });
-  return { started: true, stopReason: reason, runner };
-}
+// A red suite before the first fix would fail every fix, so it takes the one route every stage that needs green takes
+// (suiteRedEnd): back to the build that left it red, or a mend of it from intake, or on with it once pb's mends stalled.
+const red = suiteRed ? await suiteRedEnd(stage, { round: 2, back }) : null;
+if (red !== null) return { started: true, stopReason: red.stopReason, ...endOutcome(red) };
 
 // Spawns that are not lens agents: the suite and snapshot runner (already spawned), the docs agent and the finishing
 // runner (still to come), any spent taking out a cut test, and any spent mending a check red at the start.
@@ -188,8 +177,7 @@ const prompt = [
 
 const result = await pbAgent(prompt, { agentType: 'pairingbuddy:update-documentation', label, schema: RESULT_SCHEMA });
 
-// A docs commit pb refuses for a red suite sends the run back to the build (or stops as tests-red), never a stage left
-// active with its workflow done.
+// A docs commit pb refuses for a red suite takes the red suite's one route (suiteRedEnd), never a stage left active.
 const end = await endStage(stage, [`checkpoint --step docs --from ${pbKey}`, 'test --full', 'stage finish'], { round: 2 });
 
 return { started: true, ...endState(lensResult, result), pbKey, label, lensAttack: lensResult, ...endOutcome(end) };

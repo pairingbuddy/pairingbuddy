@@ -717,6 +717,11 @@
           "open": {
             "type": "integer",
             "minimum": 0
+          },
+          "resume": {
+            "description": "On a send-back to intake that mends a red suite no build before the stage left: the task and type the run resumes once the mend's build ends.",
+            "type": "object", "additionalProperties": false, "required": ["taskType", "task"],
+            "properties": { "taskType": { "type": "string", "minLength": 1 }, "task": { "type": "string" } }
           }
         }
       }
