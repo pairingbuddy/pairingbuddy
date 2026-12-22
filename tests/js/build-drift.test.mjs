@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { HARD, routeOf } from "../../shared-node/auto-route.mjs";
-import { RESTART_FIX, buildDrift, driftLine, driftOver, driftWhy, shortBuild, withBuildDrift } from "../../shared-node/build-drift.mjs";
+import { RESTART_ALERT, RESTART_FIX, RESTART_HEAD, buildDrift, driftAsk, driftOver, driftWhy, shortBuild, withBuildDrift } from "../../shared-node/build-drift.mjs";
 import { noteBuildDrift, readDriftMarker, recordSessionBuild, sessionBuildOf } from "../../shared-node/session-build.mjs";
 import { waitingText } from "../../shared-node/glance.mjs";
 import { plainName } from "../../shared-node/plain-names.mjs";
@@ -48,10 +48,11 @@ test("the restart line names the way round Remote Control, which refuses /restar
 });
 
 test("the stop names both builds short and says how to go on, within fixed bounds", () => {
-  assert.equal(driftLine({ from: OLD, to: NEW }), `pb changed under this session (1111111 → 2222222). ${SHARED_RESTART}`);
+  assert.equal(driftWhy({ from: OLD, to: NEW }), "pb changed under this session (1111111 → 2222222)");
   assert.equal(shortBuild(`files-${"c".repeat(40)}`), "files-ccccccc");
   assert.ok(driftWhy({ from: "x".repeat(500), to: "y".repeat(500) }).length <= 80, "the head line stays short");
-  assert.ok(driftLine({ from: "x".repeat(500), to: "y".repeat(500) }).length <= 82 + RESTART_FIX.length);
+  const long = driftAsk({ from: "x".repeat(500), to: "y".repeat(500) });
+  assert.ok(long.length <= driftAsk({ from: OLD, to: NEW }).length + 20, "the ask has a fixed length whatever the builds are named");
 });
 
 // Every message pb gives that asks for a restart (the status action, the gate's refusal, the pane's and band's fix) says
@@ -79,6 +80,24 @@ test("the views read a drift marker as a stop with the restart as its fix", () =
   assert.equal(withBuildDrift({ stop: null }, null).stop, null, "no marker, no stop");
 });
 
+// The restart must not be lost in a wall of text: the session leads its reply with the alert line, on its own, and says
+// at most one short line more.
+const ALERT = `⚠ Restart needed: ${SHARED_RESTART}`;
+function assertAsksTheAlert(text) {
+  assert.ok(text.startsWith(`Start your reply with this exact line, on its own: "${ALERT}"`), text);
+  assert.match(text, /at most one more short line/);
+  assert.match(text, /nothing was lost or pushed/i);
+}
+
+test("the alert line is the restart line behind one warning head", () => {
+  assert.equal(RESTART_ALERT, ALERT);
+  assert.equal(RESTART_HEAD, "⚠ restart needed");
+});
+
+test("the views' restart stop leads with the restart head", () => {
+  assert.equal(withBuildDrift({ stop: null }, { from: OLD, to: NEW }).stop.head, RESTART_HEAD);
+});
+
 test("a drift holds the run for the human like a pause, and lets a running stage finish", () => {
   const marker = { from: OLD, to: NEW };
   assert.equal(routeOf({ kind: "pb-changed" }), HARD);
@@ -87,7 +106,7 @@ test("a drift holds the run for the human like a pause, and lets a running stage
   assert.equal(held.pbChanged, true);
   assert.equal(held.humanHolds, true);
   assert.equal(held.nothingCanGoOn, true);
-  assert.ok(held.action.startsWith(`pb changed under this session (1111111 → 2222222). ${SHARED_RESTART} `), held.action);
+  assertAsksTheAlert(held.action);
   assert.doesNotMatch(held.action, /pairingbuddy:code-tdd/);
 
   const running = { running: true, action: "Wait for its workflow.", humanHolds: false };
@@ -173,10 +192,11 @@ test("a stage start on another build than the session loaded is refused, the run
 
   const refused = startStage(repo, NEW);
   assert.equal(refused?.hookSpecificOutput?.permissionDecision, "deny", JSON.stringify(refused));
-  assert.ok(refused.hookSpecificOutput.permissionDecisionReason.includes(`pb changed under this session (1111111 → 2222222). ${SHARED_RESTART}`), refused.hookSpecificOutput.permissionDecisionReason);
+  assertAsksTheAlert(refused.hookSpecificOutput.permissionDecisionReason);
+  assert.match(refused.hookSpecificOutput.permissionDecisionReason, /pb changed under this session \(1111111 → 2222222\)/);
   const held = status(repo, NEW);
   assert.equal(held.nothingCanGoOn, true);
-  assert.ok(held.action.includes(SHARED_RESTART), held.action);
+  assertAsksTheAlert(held.action);
 
   hook("session-start.mjs", repo, { hook_event_name: "SessionStart", source: "resume" }, NEW);
   assert.doesNotMatch(status(repo, NEW).action ?? "", /restart/);

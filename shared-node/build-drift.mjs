@@ -30,8 +30,17 @@ export function buildDrift({ loaded = null, running = null, workflow = null } = 
   return from === undefined ? null : { from, to: running };
 }
 
+// The restart must not be lost in a wall of text. The views lead with RESTART_HEAD in the stop colour, the fix right under
+// it; the session leads its reply with RESTART_ALERT on its own line and says at most one short line more.
+export const RESTART_HEAD = "⚠ restart needed";
+export const RESTART_ALERT = `⚠ Restart needed: ${RESTART_FIX}`;
+
 export const driftWhy = ({ from, to }) => `pb changed under this session (${shortBuild(from)} → ${shortBuild(to)})`;
-export const driftLine = (drift) => `${driftWhy(drift)}. ${RESTART_FIX}`;
+
+// What pb tells the session on a drift (the status action and the gate's refusal): what not starts is "no new stage" or
+// "stage <id>".
+export const driftAsk = (drift, held = "no new stage") =>
+  `Start your reply with this exact line, on its own: "${RESTART_ALERT}" Add at most one more short line: nothing was lost or pushed, and after the restart the run goes on where it held. Say nothing else, then end the turn. (Why: ${driftWhy(drift)}, so the session runs an older pb than the one it calls, and ${held} starts.)`;
 
 const isMarker = (marker) => marker !== null && typeof marker === "object" && known(marker.from) && known(marker.to);
 
@@ -41,7 +50,7 @@ export function withBuildDrift(ledger, marker) {
   if (!ledger || !isMarker(marker)) return ledger;
   const at = Date.parse(marker.at ?? "");
   const why = driftWhy(marker);
-  return { ...ledger, ...(Number.isFinite(at) ? { pausedAt: at } : {}), stop: { code: PB_CHANGED, reason: `${PB_CHANGED}: ${why}`, why, seq: Number.isFinite(at) ? at : 0, fix: `fix: ${RESTART_FIX}` } };
+  return { ...ledger, ...(Number.isFinite(at) ? { pausedAt: at } : {}), stop: { code: PB_CHANGED, reason: `${PB_CHANGED}: ${why}`, why, head: RESTART_HEAD, seq: Number.isFinite(at) ? at : 0, fix: `fix: ${RESTART_FIX}` } };
 }
 
 // The run as a drift leaves it, as a pause does (auto-route.mjs pausedOver): a stage still running finishes; once nothing
@@ -50,5 +59,5 @@ export function driftOver(run, marker) {
   if (!isMarker(marker)) return run;
   if (run.running === true) return { ...run, pbChanged: true };
   const waits = routeOf({ kind: PB_CHANGED }) === HARD;
-  return { ...run, pbChanged: true, humanHolds: waits, nothingCanGoOn: waits, action: `${driftLine(marker)} The session runs an older pb than the one it calls, so no new stage starts. Nothing was lost or pushed: after the restart the run goes on where it held. Tell the human this in plain words, then end the turn.` };
+  return { ...run, pbChanged: true, humanHolds: waits, nothingCanGoOn: waits, action: driftAsk(marker) };
 }

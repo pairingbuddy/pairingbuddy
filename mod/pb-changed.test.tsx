@@ -6,7 +6,8 @@ import { BAND, LEDGER_PATH, ROOT, SNAPSHOT_RUNNING, bandRowTexts, start } from '
 import { paneLines } from './testing/replay'
 import { firstGlance } from './testing/glance'
 import { HEAVY } from './testing/time'
-import { RESTART_FIX } from '../shared-node/build-drift.mjs'
+import { RESTART_FIX, RESTART_HEAD } from '../shared-node/build-drift.mjs'
+import { FIX_LINES_MOST } from './pane'
 
 const MARKER_PATH = `${ROOT}/.pairingbuddy/pb-changed.json`
 const MARKER = { sessionId: 's1', from: '1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', to: '2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', at: '2026-12-18T10:00:00.000Z' }
@@ -23,23 +24,44 @@ function engineWithMarker(on: Function) {
   on('fs.stat', (_: unknown, e: { path: string }) => (files.has(e.path) ? { value: { kind: 'file', size: files.get(e.path)!.length, mtimeMs: 0, isLink: false } } : { deny: `ENOENT ${e.path}` }))
 }
 
-test('the pane says pb changed under the session, with both builds, and gives the restart as the fix', HEAVY, async ($, on) => {
+const RESTART_BAR = `${RESTART_HEAD} · pb changed under this session (1111111 → 2222222)`
+const FIX = `fix: ${RESTART_FIX}`
+
+test('the pane tops with the restart in the stop colour, its fix right under it, above FOR YOU and GOAL, said once', HEAVY, async ($, on) => {
   engineWithMarker(on)
   await start($)
 
-  const status = firstGlance(await paneLines($, { bodyColumns: 120 }))
+  const lines = await paneLines($, { bodyColumns: 120 })
+  const firstRow = lines.findIndex(line => /^(FOR YOU|GOAL|STATUS)/.test(line))
 
-  expect(status[0]).toBe('✗ STOPPED · pb changed under this session (1111111 → 2222222)')
-  expect(status.slice(1).join(' ')).toContain(`fix: ${RESTART_FIX}`)
+  expect(lines[0].trim()).toBe(RESTART_BAR)
+  expect(lines.slice(1, firstRow).map(line => line.trim()).join(' ')).toBe(FIX)
+  expect(lines.join(' ').split('/restart').length - 1, 'the fix is said once').toBe(1)
+  expect(firstGlance(lines)[0]).toBe(RESTART_BAR)
 })
 
-test('the band leads with the same one line', HEAVY, async ($, on) => {
+test('a narrow pane keeps the fix under the bar within its bound, cut with an ellipsis', HEAVY, async ($, on) => {
   engineWithMarker(on)
   await start($)
 
-  const band = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 120 }, surface: 'terminal' })
-  const row = (await bandRowTexts(band)).join('')
-  await band.unmount()
+  const lines = await paneLines($, { bodyColumns: 30 })
+  const firstRow = lines.findIndex(line => /^(FOR YOU|GOAL|STATUS)/.test(line))
+  const fix = lines.slice(lines.findIndex(line => line.trim().startsWith('fix:')), firstRow)
 
-  expect(row, `the band leads with the stop: ${row}`).toMatch(/^✗ STOPPED · pb changed under this session \(1111111 → 2222222\)/)
+  expect(fix.length).toBeLessThanOrEqual(FIX_LINES_MOST)
+  expect(fix.join(' ').trim().endsWith('…')).toBe(true)
+})
+
+test('the band carries "⚠ restart needed" first, with the fix under it', HEAVY, async ($, on) => {
+  engineWithMarker(on)
+  await start($)
+
+  const band = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 200 }, surface: 'terminal' })
+  const rows = await bandRowTexts(band)
+  await band.unmount()
+  const text = rows.join('\n')
+
+  expect(text.startsWith(RESTART_HEAD), `the band leads with the restart: ${text}`).toBe(true)
+  expect(text).toContain(RESTART_BAR)
+  expect(text.indexOf('fix: Run /restart')).toBeGreaterThan(text.indexOf(RESTART_BAR))
 })
