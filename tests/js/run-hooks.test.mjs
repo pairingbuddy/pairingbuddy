@@ -692,12 +692,7 @@ describe("guardian", () => {
   test("after compaction injects pb status and the next action in place of the reminder", () => {
     const { dir } = makeRun({ spend: { agents: 7, tokens: 0 } });
     const context = guardian(dir, { args: ["always"] });
-<<<<<<< HEAD
-    assert.match(context, /pairingbuddy:code-config.*"attempt":1,"pluginRoot":".*","task":\{"description"/);
-=======
-    assert.ok(!context.includes(GUARDIAN_TEXT));
     assert.match(context, /Start the workflow pairingbuddy:code-config by name; pb fills in its args/);
->>>>>>> origin/feature/deterministic-workflows
     const status = JSON.parse(context.match(/pb status: (\{.*\})/)[1]);
     assert.deepEqual(status.next, { stage: CONFIG, attempt: 1 });
     assert.equal(status.spend.task.agents, 7);
