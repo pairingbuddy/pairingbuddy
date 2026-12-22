@@ -69,8 +69,8 @@ describe("a pending proposal shows its summary everywhere it asks", () => {
 
   test("pb status --action and pb human config show print it, and show writes nothing", () => {
     const repo = makeRepo({ configGlobs: [] });
-    const queue = join(repo.dir, ".pairingbuddy", "run", "plan-questions.json");
-    writeFileSync(queue, JSON.stringify({ questions: [proposal] }));
+    const store = join(repo.dir, ".pairingbuddy", "run", "proposals.json");
+    writeFileSync(store, JSON.stringify({ proposals: [proposal] }));
 
     const action = pb(repo, "status", "--action");
     const shown = pb(repo, "human", "config", "show");
@@ -80,7 +80,7 @@ describe("a pending proposal shows its summary everywhere it asks", () => {
     assert.equal(shown.code, 0, shown.stderr);
     assert.deepEqual(JSON.parse(shown.stdout).pending, [{ n: 1, summary: SUMMARY, apply: proposal.lines.apply, refuse: proposal.lines.refuse }]);
     assert.equal(JSON.parse(one.stdout).pending.length, 1);
-    assert.deepEqual(JSON.parse(readFileSync(queue, "utf8")), { questions: [proposal] }, "show only reads");
+    assert.deepEqual(JSON.parse(readFileSync(store, "utf8")), { proposals: [proposal] }, "show only reads");
   });
 
   test("pb config propose hands the session the summary to show with both lines", () => {

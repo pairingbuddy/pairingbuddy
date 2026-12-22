@@ -8,7 +8,7 @@ import { LedgerRefused, LedgerShaMismatch, LedgerUnreadable, isPublishRun, isRef
 import { coveredTests, fixesOf, spendTotals } from "./stage-run.mjs";
 import { graphFor, isStageActive, isStageUnstarted, loadStages, nextAttempt, nextStage, startLeaseSecondsLeft } from "./stages.mjs";
 import { humanCommand, pbCommand, shaMismatchRemedy } from "./verbs.mjs";
-import { SPIKE_SETUP_FILE, queuePathOf } from "./unit-files.mjs";
+import { SPIKE_SETUP_FILE, readQueue } from "./unit-files.mjs";
 import { fixesLine, forYou, plainName, stageRun } from "./plain-names.mjs";
 import { HUMAN_WAIT_FILE, withHumanWait } from "./human-wait.mjs";
 import { pendingProposals } from "./human-queue.mjs";
@@ -240,7 +240,7 @@ function unlessRefused(action, root) {
 // The next action, with the config changes still waiting on the human named after it: the run goes on with the config as
 // it stands, and the session shows the human the lines; G:publish asks for them before anything goes out.
 function withProposals(action, root) {
-  const waiting = pendingProposals(readJsonOr(queuePathOf(root), {}));
+  const waiting = pendingProposals(readQueue(root));
   if (action == null || waiting.length === 0) return action;
   const each = waiting.map(({ summary }) => summary).join("; ");
   return `${action} Meanwhile a config change waits on the human: ${each}. Show them what it changes and why if you have not, and that they apply or refuse it in /pb-questions, and go on with the config as it stands; publishing waits for their answer.`;

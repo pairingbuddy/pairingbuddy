@@ -6,7 +6,7 @@ import { standingGateOff, withGateOff } from '../shared-node/gate-off.mjs'
 import { withBuildDrift } from '../shared-node/build-drift.mjs'
 import { ownerProbePid, withStranded } from '../shared-node/stranded.mjs'
 import { withHumanWait } from '../shared-node/human-wait.mjs'
-import { humanQueue, pendingProposals, proposalsOf } from '../shared-node/human-queue.mjs'
+import { humanQueue, pendingProposals, proposalsOf, withProposals } from '../shared-node/human-queue.mjs'
 import { withCrash } from '../shared-node/crash.mjs'
 import { readLabel } from '../shared-node/labels.mjs'
 import { boxesUnder, humanTasksLeft } from '../shared-node/plan-text.mjs'
@@ -158,6 +158,8 @@ export async function readInputs($: EngineInterface, spawns: Spawn[]): Promise<I
 const PARKED_DIR = '.pairingbuddy/parked'
 // The questions the session raised with no unit open (shared-node/unit-files.mjs PLAN_QUESTIONS_FILE).
 const PLAN_QUESTIONS = '.pairingbuddy/run/plan-questions.json'
+// The project's config proposals (shared-node/unit-files.mjs proposalsPathOf), which no run's or unit's end removes.
+const PROPOSALS = '.pairingbuddy/run/proposals.json'
 
 // pb's build now, as the CLI tells it (shared-node/pb-build.mjs, run on its own, so one rule names it): the plugin folder's
 // own commit, else a hash of pb's own files. A parked unit that stopped on another build is pb's to take up again, so it is
@@ -381,9 +383,11 @@ function withLastRefusal(ledger: Ledger, file: unknown): Ledger {
   return ledger && typeof last?.stage === 'string' && last.stage === ledger.stage?.name && last.attempt === ledger.stage?.attempt ?{ ...ledger, lastRefusal: last as NonNullable<Ledger>['lastRefusal'] } : ledger
 }
 
-// The human's queue: on the open unit, else on the plan-level list (shared-node/unit-files.mjs queuePathOf).
-async function readQueue($: EngineInterface): Promise<unknown> {
-  return (await readJson($, UNIT)) ?? readJson($, PLAN_QUESTIONS)
+// The human's queue: on the open unit, else on the plan-level list (shared-node/unit-files.mjs queuePathOf), with the
+// project's config proposals (shared-node/human-queue.mjs withProposals).
+export async function readQueue($: EngineInterface): Promise<unknown> {
+  const [record, store] = await Promise.all([readJson($, UNIT).then(unit => unit ?? readJson($, PLAN_QUESTIONS)), readJson($, PROPOSALS)])
+  return withProposals(record, store)
 }
 
 // A run's ledger with the config changes still waiting on the human's line, which STATUS names while the run goes on.
@@ -479,13 +483,14 @@ export type Polled = { parked?: ParkedWait[]; planQuestions?: unknown[]; unfinis
 // kept: the kept runs read before, by folder (readKeptRuns).
 export async function pollInputs($: EngineInterface, spawns: Spawn[] = [], kept?: Map<string, KeptRun>): Promise<Polled> {
   const { ledger, tests, testsComplete, now } = await readInputsAndTests($, spawns)
-  const [unitFile, changedFile, parked, parkedEntries] = await Promise.all([readJson($, UNIT), readJson($, CHANGED), readParked($), readParkedEntries($)])
+  const [queue, changedFile, parked, parkedEntries] = await Promise.all([readQueue($), readJson($, CHANGED), readParked($), readParkedEntries($)])
+  const unit = unitOf(queue)
+  const unitFile = unit === null ? undefined : queue
   // The plan is named by the ledger, the unit record, a kept run or a parked unit, so it is read once they are.
   const planPath = await planPathOf($, ledger ?? null, unitFile, kept, parkedEntries)
   const plan = await readPlan($, planPath)
-  const unit = unitOf(unitFile)
   // With no unit open, /pb-questions asks the plan's questions, so they are counted as the unit's would be.
-  const planQuestions = unit === null ? waitingOn(await readJson($, PLAN_QUESTIONS)) : []
+  const planQuestions = unit === null ? waitingOn(queue) : []
   const unfinished = await readUnfinished($, unit !== null, parkedEntries)
   // A stop whose every question the human answered reads as answered on every view (shared-node/needs-you.mjs stopStanding).
   const questions = (unitFile as { questions?: unknown[] } | undefined)?.questions ?? []
