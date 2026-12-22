@@ -101,5 +101,27 @@ test("designing-ux skill writes design-build and design-gallery outputs to confi
 });
 
 test("designing-ux skill re-runs domain and visual iteration through the stages at the next attempt", () => {
-  assert.fail("not implemented yet: re-runs go through design-domain or design-build at the next attempt");
+  const skill = readFileSync(new URL("../../skills/designing-ux/SKILL.md", import.meta.url), "utf8");
+  const sentences = (section) => section.split(/\n|\.\s+/);
+  const reRun = /\bre-?run|\bagain\b|\biteration\b/i;
+  const says = (section, ...patterns) => sentences(section).some((sentence) => patterns.every((pattern) => pattern.test(sentence)));
+  const rules = {
+    "a domain-level re-run goes through design-domain": (section) =>
+      says(section, reRun, /\bdomain[- ](?:level|issues?)\b/i, /\bdesign-domain\b/),
+    "a visual-only iteration goes through design-build": (section) => says(section, reRun, /\b(?:visual|tactical)\b/i, /\bdesign-build\b/),
+    "each at the next attempt": (section) => /\bnext `?attempt\b|`attempt`[^\n]*\b(?:one higher|next|plus one|add(?:s|ing)? (?:1|one))\b/i.test(section),
+    "the new output is written over the old state file": (section) => /\boverwrit\w*|\bover the old\b|\breplac(?:e|es|ing)\b/i.test(section),
+    "over domain-spec.json": (section) => /\bdomain-spec\.json\b/.test(section),
+    "over config.json": (section) => /\bconfig\.json\b/.test(section),
+  };
+
+  const sections = skill.split(/^(?=#{2,3} )/m);
+  const unsaid = (section) => Object.keys(rules).filter((rule) => !rules[rule](section));
+  const fewestUnsaid = sections.map(unsaid).sort((a, b) => a.length - b.length)[0];
+  const oldRoutes = [
+    ...skill.matchAll(/\bre-?run (?:the )?(?:design-ux-)?(?:explorer|visual[- ]builder)\b/gi),
+  ].map((match) => match[0]);
+
+  assert.deepEqual(fewestUnsaid, [], "no section says how a re-run goes through the stages; the closest leaves these unsaid");
+  assert.deepEqual(oldRoutes, [], "the skill still re-runs a design stage's agent directly");
 });
