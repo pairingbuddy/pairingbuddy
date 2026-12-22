@@ -118,7 +118,7 @@ describe("unit fix", () => {
     assert.equal(result.result, "needs-human-command");
     assert.equal(result.gate, "G:publish");
     for (const sha of [head, rebasedHead, moved]) assert.ok(result.reason.includes(sha.slice(0, 7)), `names ${sha.slice(0, 7)}: ${result.reason}`);
-    assert.match(result.humanCommand, /human approve G:publish/);
+    assert.match(result.humanCommand, /"Approve" in \/pb-questions/);
     const approvedNow = pbPr({}, "human", "approve", "G:publish");
     assert.equal(approvedNow.code, 0, approvedNow.stderr);
     const published = pbPr({ headRefOid: head }, "publish");

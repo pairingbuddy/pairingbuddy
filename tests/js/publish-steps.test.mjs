@@ -140,7 +140,7 @@ describe("evidence reasons", () => {
     const auto = evidenceRefusals(facts({ unit, approval: "auto" }));
 
     assert.equal(auto.length, 1, `one refusal under auto: ${auto}`);
-    assert.match(auto[0], /resolved by hand in a merge of the base, which pb never reviewed: a\.mjs\. The human approves with pb human approve G:publish/);
+    assert.match(auto[0], /resolved by hand in a merge of the base, which pb never reviewed: a\.mjs\. The human approves it in \/pb-questions/);
     assert.deepEqual(evidenceRefusals(facts({ unit, approval: "human" })), []);
     assert.deepEqual(evidenceRefusals(facts({ unit: clean, approval: "auto" })), [], "a clean merge holds nothing a review missed");
   });
@@ -154,7 +154,7 @@ describe("evidence reasons", () => {
 
     assert.equal(auto.length, 1, `one refusal under auto: ${auto}`);
     assert.match(auto[0], /done by hand and pb never reviewed them: Wire it/, "the refusal names the hand-done task");
-    assert.match(auto[0], /pb human approve G:publish/, "the refusal says how the human approves");
+    assert.match(auto[0], /The human approves it in \/pb-questions/, "the refusal says how the human approves");
     assert.deepEqual(human, [], "the human's own approval publishes it");
   });
 

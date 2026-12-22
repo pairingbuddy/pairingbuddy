@@ -31,9 +31,10 @@ test("records a pending change with its old and new value, and writes nothing", 
   const { code, stdout, stderr } = pb(repo, "config", "propose", "git-config.json", "pr.title_template", "KEY-1 {summary}", "--reason", "the team puts the ticket key first");
 
   assert.equal(code, 0, stderr);
-  const { proposal, apply, refuse } = JSON.parse(stdout);
-  const { at, ...rest } = proposal;
-  assert.deepEqual(rest, { kind: "proposal", n: 1, file: "git-config.json", key: "pr.title_template", old: "{type}: {summary}", new: "KEY-1 {summary}", reason: "the team puts the ticket key first", status: "pending", lines: { apply, refuse } });
+  const { proposal } = JSON.parse(stdout);
+  const { at, lines, ...rest } = proposal;
+  assert.deepEqual(rest, { kind: "proposal", n: 1, file: "git-config.json", key: "pr.title_template", old: "{type}: {summary}", new: "KEY-1 {summary}", reason: "the team puts the ticket key first", status: "pending" });
+  assert.match(lines.apply, /^!.* human config apply 1$/, "the raw line stays on the record, for the report");
   assert.ok(Number.isFinite(Date.parse(at)), `when it was proposed: ${at}`);
   assert.deepEqual(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "plan-questions.json"), "utf8")).questions, [proposal], "with no unit open it waits in the plan-level queue");
   assert.equal(gitConfigText(repo), before);
@@ -105,14 +106,15 @@ test("an applied change is known to a run pinned at the old file, as a parked un
   assert.equal(readTestConfig(repo.dir, oldHash).runners.fake.timeout_seconds, 600);
 });
 
-test("tells the session the one line the human types to apply the change, and the one to refuse it", () => {
+test("tells the session the human applies or refuses the change in /pb-questions, with no line to type", () => {
   const repo = makeRepo({ configGlobs: [] });
 
   const { stdout } = pb(repo, "config", "propose", "git-config.json", "pr.title_template", "KEY-1 {summary}", "--reason", "the team puts the ticket key first");
 
-  const { apply, refuse } = JSON.parse(stdout);
-  assert.match(apply, /^!.* human config apply 1$/);
-  assert.match(refuse, /^!.* human config refuse 1$/);
+  const { next, apply, refuse } = JSON.parse(stdout);
+  assert.match(next, /apply or refuse it in \/pb-questions/);
+  assert.equal(apply, undefined);
+  assert.equal(refuse, undefined);
 });
 
 test("tells the session to go on with the config as it stands, as only publishing waits for the answer", () => {

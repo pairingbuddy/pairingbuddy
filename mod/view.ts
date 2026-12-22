@@ -335,12 +335,13 @@ const STATUS_PART = ' · '
 const NEXT_PUBLISH = `next: ${plainName(PUBLISH_STEP)}`
 
 // What comes once the code run is signed off: a [HUMAN] task the unit's plan still has unticked, by its "Task <id>" when it
-// has one, since pb publishes nothing until a person does it and types pb human task done; else the pull request.
+// has one, since pb publishes nothing until a person does it and records it in /pb-questions; else the pull request.
 function nextAfterCode(unit: Inputs['unit']): string {
   const human = unit?.humanLeft?.[0]
   if (human === undefined) return NEXT_PUBLISH
   const task = /^Task\s+[^:\s]+(?=:)/.exec(human)?.[0] ?? human.replace(/\[HUMAN\]\s*/, '')
-  return `next: you do ${task}, then pb human task done`
+  const n = /^Task\s+([^:\s]+)/.exec(task)?.[1]
+  return `next: you do ${task}, then /pb-questions done${n === undefined ? '' : ` ${n}`}`
 }
 
 // What state a live run is in: stopped by a failure, waiting on the human (alertKind tells them apart), or working on its

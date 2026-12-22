@@ -312,3 +312,79 @@ test('pb-questions asks the config change before the questions, and Refuse runs 
   expect(asked[0].question, 'opens with the count FOR YOU shows').toMatch(/^2 need your answer\.\n\n/)
   expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'config', 'refuse', '1']])
 })
+
+// The one door: everything pb waits on the human for is asked here as plain choices with what it does and why, and picking
+// one runs the pb human verb, so no pb message hands the human a line to type (live, 2026-12-22: "WTF is it asking me to
+// do?"). The waits a refusal kept (run/human-wait.json) and the run's gate come after the config changes.
+const LEDGER = `${ROOT}/.pairingbuddy/run/task/ledger.json`
+const WAIT = `${ROOT}/.pairingbuddy/run/human-wait.json`
+const keptWait = (message: string, argv: string[], label: string) => JSON.stringify({ verb: 'plan next', message, lines: [`!.pairingbuddy/bin/pb human ${argv.join(' ')}`], actions: [{ label, argv }], at: '2026-12-22T10:00:00.000Z' })
+const ACTIONS: [string, string[], string, string][] = [
+  ['base', ['base', 'create', '--plan', 'docs/plan.md'], 'Create the base', 'Base 1 of 1'],
+  ['task', ['task', 'done', '3', '--plan', 'docs/plan.md'], 'I did task 3', 'Task 1 of 1'],
+  ['cut-test', ['cut-test', 't1', '--reason', 'needs a person'], 'Cut the test', 'Cut-test 1/1'],
+  ['accept', ['accept', '--legacy', 'Release', '--plan', 'docs/plan.md'], 'Accept', 'Accept 1/1'],
+]
+for (const [kind, argv, label, header] of ACTIONS) {
+  test(`pb-questions asks a kept ${kind} wait with its summary, and "${label}" runs pb human ${argv.join(' ')}`, HEAVY, async ($, on) => {
+    const rig = setupReplay(on)
+    rig.served.set(WAIT, keptWait(`pb waits on you for the ${kind} step`, argv, label))
+    recordWrites(on)
+    const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
+    const asked = playDialogs(rig, [label])
+    await start($)
+
+    const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+
+    expect(asked[0].question).toContain(`pb waits on you for the ${kind} step`)
+    expect(asked[0].options).toEqual([label, 'Skip this one', 'Stop answering'])
+    expect(asked[0].header).toBe(header)
+    expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', ...argv]])
+    expect(result?.text).toBe('Pairing Buddy: 1 of 1 waiting step answered')
+  })
+}
+
+test('pb-questions asks the gate that waits with its reason: Approve approves it, typed words send it back', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(LEDGER, JSON.stringify({ stop: null, needsHuman: { gate: 'G:publish', reason: 'the pull request is ready', seq: 1 } }))
+  recordWrites(on)
+  const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
+  const asked = playDialogs(rig, ['Approve'])
+  await start($)
+
+  await $.command.run({ command: 'pb-questions', args: '' })
+  playDialogs(rig, ['fix the title first'])
+  await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(asked[0].question).toContain('G:publish: the pull request is ready')
+  expect(asked[0].options).toEqual(['Approve', 'Skip this one', 'Stop answering'])
+  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'approve', 'G:publish'], ['human', 'approve', 'G:publish', 'fix the title first']])
+})
+
+test('pb-questions <kind> asks only the waits of that kind', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(UNIT, unitWith([configChange]))
+  rig.served.set(WAIT, keptWait('the base needs creating', ['base', 'create', '--plan', 'docs/plan.md'], 'Create the base'))
+  recordWrites(on)
+  recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
+  const asked = playDialogs(rig, ['Skip this one'])
+  await start($)
+
+  await $.command.run({ command: 'pb-questions', args: 'base' })
+
+  expect(asked.map(a => a.header)).toEqual(['Base 1 of 1'])
+})
+
+test('pb-questions done <n> records the task the human did at once, with no dialog', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  recordWrites(on)
+  const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
+  const asked = playDialogs(rig, [])
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: 'done 3' })
+
+  expect(asked.length).toBe(0)
+  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'task', 'done', '3']])
+  expect(result?.text).toBe('Pairing Buddy: done · pb human task done 3')
+})

@@ -4,6 +4,8 @@
 // moves. The session's config proposals wait on the human too, but hold nothing up before G:publish: the views list them
 // (human-queue.mjs pendingProposals) while the run goes on.
 
+import { DOOR } from "./human-door.mjs";
+
 // The gate-like id the wait stands under in needsHuman.
 export const HUMAN_LINE = "human-line";
 
@@ -13,9 +15,12 @@ export const HUMAN_WAIT_FILE = "human-wait.json";
 // Its seq is the time it was raised, so the alert sounds once for one wait and again for the next; n stands in without one.
 const seqOf = (at, fallback) => (Number.isFinite(Date.parse(at)) ? Date.parse(at) : fallback);
 
+// A human action (refusal.actions, human-door.mjs) is picked in /pb-questions; any other line (a full test run) is typed.
 function refusalWait(refusal) {
-  const lines = Array.isArray(refusal.lines) ? refusal.lines.filter((line) => typeof line === "string" && line !== "") : [];
-  return { gate: HUMAN_LINE, why: `type the line pb ${refusal.verb} gave you`, detail: String(refusal.message ?? ""), options: lines.map((line) => `Type ${line}`), seq: seqOf(refusal.at, 1) };
+  const actions = Array.isArray(refusal.actions) ? refusal.actions.filter((action) => typeof action?.label === "string") : [];
+  const lines = (Array.isArray(refusal.lines) ? refusal.lines.filter((line) => typeof line === "string" && line !== "") : []).filter((line) => !/\bpb\S*\s+human\s/.test(line));
+  const why = actions.length > 0 ? `answer what pb ${refusal.verb} asks in ${DOOR}` : `type the line pb ${refusal.verb} gave you`;
+  return { gate: HUMAN_LINE, why, detail: String(refusal.message ?? ""), options: [...actions.map(({ label }) => `Pick "${label}" in ${DOOR}`), ...lines.map((line) => `Type ${line}`)], seq: seqOf(refusal.at, 1) };
 }
 
 // The ledger as the views read it: a refusal only the human's line clears, while no stop stands and no gate asks, is the

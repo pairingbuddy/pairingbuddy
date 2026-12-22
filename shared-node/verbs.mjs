@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { shellWord } from "./shell-word.mjs";
+import { doorChoice, doorLine, shellSplit } from "./human-door.mjs";
 
 const CLI_PATH = fileURLToPath(new URL("../cli/pb.mjs", import.meta.url));
 
@@ -82,9 +83,22 @@ export const typedCommand = (root, words) => (holdsShim(root) ? `!${SHIM} ${word
 // What a model runs: `pb` is on no PATH.
 export const pbCommand = (words) => `node ${shellWord(CLI_PATH)} ${words}`;
 
-export const humanCommand = (root, verb) => typedCommand(root, `human ${verb}`);
+// The raw line a human could type for a pb human verb: kept on records and in the report only, as the fallback.
+export const humanLine = (root, verb) => typedCommand(root, `human ${verb}`);
 
-// The line the human types once they did plan task title themselves: it ticks the task's box, so no one edits the plan.
+// Every pb human verb this process named to the human through the door, { text, line, label, argv }: pb keeps those its
+// refusal names as the wait /pb-questions offers (cli/pb.mjs keepHumanWait).
+export const handedLines = [];
+
+// What pb's messages say for a pb human verb: the choice in /pb-questions that runs it (human-door.mjs), never the line.
+export function humanCommand(root, verb) {
+  const { label, argv } = doorChoice(shellSplit(verb));
+  const text = doorLine(label, argv);
+  handedLines.push({ text, line: humanLine(root, verb), label, argv });
+  return text;
+}
+
+// The choice that records plan task title as done once the human did it themselves: it ticks the task's box.
 export const taskDoneCommand = (root, plan, title) => humanCommand(root, `task done ${shellWord(/^Task\s+(\d+[a-z]?)\b/i.exec(title)?.[1] ?? title)} --plan ${shellWord(plan)}`);
 
-export const shaMismatchRemedy = (message, root) => `${message}. Check the edit, then type ${humanCommand(root, "accept")}`;
+export const shaMismatchRemedy = (message, root) => `${message}. Check the edit, then pick ${humanCommand(root, "accept")}`;

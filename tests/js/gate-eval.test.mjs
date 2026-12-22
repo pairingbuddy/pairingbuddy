@@ -8,7 +8,7 @@
 //   tap recorded nothing:{ok, result:"needs-human-command", gate, reason, humanCommand}
 //   question:            {question:"<subject and facts lines>\n<plain why>\n<plain ask>", header:"<plain, at most 12 characters>", options:[{label,...}] approve|redo|stop, multiSelect:false},
 //                        stored as needsHuman.question: the hooks record an answer only to that exact question
-//   humanCommand:        !cd <run root> && node <absolute path>/pb.mjs human approve <gate>
+//   humanCommand:        "Approve" in /pb-questions, the choice that runs pb human approve <gate>
 //   answered redo:       the gate record and the stage's done state go, so no gate is due and the stage re-runs at attempt+1
 //   answered stop:       {ok, result:"needs-human", gate, reason, question, humanCommand}: the go-on question (needsHuman.wait go-on), with ledger.stop kept until the human answers Go on
 // All three exit 0. No gate due, or a broken ledger, exits 1. Any argument exits 2.
@@ -647,12 +647,12 @@ describe("needs-human output", () => {
     assert.deepEqual(repo.ledger().needsHuman.question, question);
   });
 
-  test("carries the ! command for this plugin's CLI", () => {
+  test("carries the choice in /pb-questions that approves it", () => {
     const repo = makeRepo();
 
     const { humanCommand } = gateEval(repo);
 
-    assert.equal(humanCommand, `!cd ${repo.dir} && node ${join(ROOT, "cli", "pb.mjs")} human approve ${TASK_END}`);
+    assert.equal(humanCommand, '"Approve" in /pb-questions');
   });
 
   test("stores the question it issued in needsHuman, so the hooks match the answer against it", () => {

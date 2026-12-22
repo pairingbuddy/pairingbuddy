@@ -82,7 +82,7 @@ ${evidenceWhole(evidence)}${options.length > 0 ? `<p class="facts">${escape(opti
 
 // A config change waiting on the human: what it changes and why, then the lines that apply and refuse it.
 const changeItem = ({ summary, apply, refuse }) => `<li class="question"><p>${escape(summary)}</p>
-<p class="facts">Apply or refuse it in /pb-questions, or type <code>${escape(apply)}</code> or <code>${escape(refuse)}</code></p></li>`;
+<p class="facts">Apply or refuse it in /pb-questions</p></li>`;
 
 // unit: the open unit record (run/unit.json), or null when none is open. parked: the parked units that wait on the human,
 // listed first: pb went on past them.

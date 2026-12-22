@@ -550,7 +550,7 @@ describe("stage fail", IN_PARALLEL, () => {
     });
     const before = repo.ledger();
 
-    assertRefused(pb(repo, "stage", "fail"), /human approve G:task-end/);
+    assertRefused(pb(repo, "stage", "fail"), /"Approve" in \/pb-questions/);
 
     assert.deepEqual(repo.ledger(), before);
   });
@@ -623,7 +623,7 @@ describe("stage fail", IN_PARALLEL, () => {
     });
     const before = repo.ledger();
 
-    assertRefused(pb(repo, "stage", "fail"), /human approve G:task-end/);
+    assertRefused(pb(repo, "stage", "fail"), /"Approve" in \/pb-questions/);
 
     assert.deepEqual(repo.ledger(), before);
   });

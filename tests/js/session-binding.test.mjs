@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { gateQuestion } from "../../shared-node/gates.mjs";
 import { buildKey } from "../../shared-node/keys.mjs";
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
+import { humanLine } from "../../shared-node/verbs.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const CLI = join(ROOT, "cli", "pb.mjs");
@@ -496,10 +497,12 @@ describe("the tap uses the same lookup", () => {
 
 // ---------- the printed command ----------
 
+// gate eval names the choice in /pb-questions; the line behind it, kept on the record and in the report, is this.
 function printedCommand(repo) {
   const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, "gate", "eval"], { cwd: repo.dir, env: hookEnv(), encoding: "utf8" });
   assert.equal(status, 0, stderr);
-  return JSON.parse(stdout).humanCommand;
+  assert.equal(JSON.parse(stdout).humanCommand, '"Approve" in /pb-questions');
+  return humanLine(repo.dir, `approve ${TASK_END}`);
 }
 
 function runPrinted(command, cwd) {

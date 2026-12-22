@@ -325,12 +325,3 @@ export function parkedAnswerLines(root, entry) {
   const shown = new Set(wait.options.map((option) => replyWord(wait, option)));
   return parkedAnswers(entry, ledger, context).filter((answer) => answer !== "rework" && (entry.kind !== "decision" || shown.has(answer))).map((answer) => humanCommand(root, `parked ${entry.id} ${answer}`));
 }
-
-// The lines that answer the parked units with these ids, for the session to pass on: each unit's name, then its lines one
-// per line, so each pastes as it stands. "" when none of them has a line to type.
-export function parkedAnswerBlock(root, ids) {
-  const groups = ids.map((id) => readEntry(root, id)).filter((entry) => entry !== null).map((entry) => ({ entry, lines: parkedAnswerLines(root, entry) })).filter(({ lines }) => lines.length > 0);
-  if (groups.length === 0) return "";
-  const rework = groups.some(({ entry }) => entry.kind === "publish") ? " (to have a unit waiting to publish reworked, they type what should change in /pb-questions)" : "";
-  return `\nOr the human answers a parked unit by typing one of its lines${rework}:\n${groups.map(({ entry, lines }) => `${entry.unit ?? entry.id}:\n${lines.join("\n")}`).join("\n")}`;
-}

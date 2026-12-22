@@ -174,7 +174,7 @@ export const dirtyHold = (dirty, done, again) => (dirty.length === 0 ? null : `t
 // pb human take-base: the human's own take-in, by a merge, which rewrites no recorded commit, so a task's commits do not
 // hold it. A running stage, a dirty tree or conflicts still marked do. Why it is held, with what to do, or null.
 export function takeBaseHold({ run, dirty, marked = [] }) {
-  const again = "then run pb human take-base again";
+  const again = "then take the base in again";
   if (run?.stageActive) return `a ${run.kind} run's stage ${run.stageName} is running, so nothing was merged: wait until it has finished (pb status shows it), ${again}`;
   return dirtyHold(dirty, "merged", again) ?? conflictsFirst(marked);
 }
@@ -357,7 +357,7 @@ export function pausedOver(run, pause) {
   const hold = { kind: "paused", why: "paused by you" };
   const waits = routeOf(hold) === HARD;
   // A usage limit's hold (pause.mjs limitHold) says why and when it ends; pb status --action lifts it at the reset.
-  const said = typeof pause.why === "string" ? `The run holds: ${pause.why}. No new stage starts. Nothing was pushed. Tell the human that in plain words, then end the turn.` : `The run is ${hold.why} (pb human pause): no new stage starts. Nothing was pushed. Tell the human in plain words that the run is paused and that it goes on when they say go on or type ! pb human resume, then end the turn.`;
+  const said = typeof pause.why === "string" ? `The run holds: ${pause.why}. No new stage starts. Nothing was pushed. Tell the human that in plain words, then end the turn.` : `The run is ${hold.why}: no new stage starts. Nothing was pushed. Tell the human in plain words that the run is paused and that it goes on when they say go on, then end the turn.`;
   return { ...run, paused: true, humanHolds: waits, nothingCanGoOn: waits, action: said };
 }
 

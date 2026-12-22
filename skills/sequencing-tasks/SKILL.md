@@ -70,7 +70,7 @@ A task whose title starts with `[HUMAN]` is a human task, written `- [ ] **Task 
 Write `[HUMAN]` exactly, uppercase and in brackets, right after `Task N:` or at the very start of the title.
 No agent runs a human task, and it needs no task record.
 `pb plan next` stops at a human task, names it and prints its steps.
-Only a person does the work, then types `pb human task done N`, which ticks its box.
+Only a person does the work, then picks "I did task N" in /pb-questions (or types `/pb-questions done N`), which ticks its box.
 Give it a stop line and Steps and Done when, like any other task.
 
 A `[HUMAN]` task is only for what needs a person: access, an outside system or environment (staging data, a console), or a judgment call.
@@ -89,7 +89,7 @@ Base branch: feature/widgets
 
 Write no task for the branch: every unit of the plan opens on it and opens its pull request into it, and the trunk stays the PR base of everything else.
 pb creates the branch from the trunk before the first unit, merges the trunk into it when the trunk moves, and opens its pull request into the trunk once every code task is done, writing `Base PR: <url>` under the line.
-Each of these pushes waits for the human, who approves it by typing the one line pb names (`pb human base create|update|land`).
+Each of these pushes waits for the human, who approves it in /pb-questions, which shows what pb pushes and why (create, update or land the base).
 A `[HUMAN]` check that comes after the feature lands (data in staging) is the plan's last task.
 
 ### Task Sizing

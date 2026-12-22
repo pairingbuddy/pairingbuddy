@@ -99,7 +99,7 @@ import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, MISSING_ARTIFACT, NO
 import { failingCount, refusalSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
 import { baseMoveOf, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedEntries, parkedLedgerPath, parkedRootOf, blockedUnitNames, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
-import { answerWord, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk } from "../shared-node/parked-view.mjs";
+import { answerWord, firstPendingTask, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk } from "../shared-node/parked-view.mjs";
 import { lineChoices } from "../shared-node/ask-evidence.mjs";
 import { pbBuild } from "../shared-node/pb-build.mjs";
 import { parkedPaths } from "../shared-node/parked-paths.mjs";
@@ -120,7 +120,7 @@ import { pbTypeLine, statedOf, statedType } from "../shared-node/stated-type.mjs
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
 import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, MEND_TYPES, isConflictMendTitle, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, mendCount, mendTask, runForBase, baselineBehindMerge, suiteMendsDone } from "../shared-node/unit-end.mjs";
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
-import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, taskDoneCommand, typedCommand } from "../shared-node/verbs.mjs";
+import { VERB_CLASSES, ensureShim, handedLines, humanCommand, humanLine, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, taskDoneCommand, typedCommand } from "../shared-node/verbs.mjs";
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
 import { baseStep, baseStepWords, isBranchWork, planBaseOf, withBasePr } from "../shared-node/plan-base.mjs";
 import { checkRedText, fixProposal, mendChoice, redCause, redChecks, redSignature, sameRedStart, withGreenChecks } from "../shared-node/check-red.mjs";
@@ -767,7 +767,7 @@ function applyRefresh(root) {
     endRefreshRun(root);
     return { ok: true, result: "kept-local", reason: REFRESH_KEPT_REASON };
   }
-  if (approval !== "human") throw new Refusal(`not refreshed: ${PUBLISH_GATE} has no approval; run pb gate eval, and the human approves it with pb human approve ${PUBLISH_GATE}`);
+  if (approval !== "human") throw new Refusal(`not refreshed: ${PUBLISH_GATE} has no approval; run pb gate eval, and the human approves it with ${approveCommand(root, PUBLISH_GATE)}`);
   const { url } = readPrSubjectOrRefuse(root);
   const bound = readBound(root, ledger);
   const voidReason = refusing(() => publishVoidReason(ledger, root, bound.current));
@@ -1106,7 +1106,7 @@ function parkedGateRefusal(root, gate, refusal) {
   });
   if (holders.length === 0) return refusal;
   const each = holders.map((entry) => `parked unit "${entry.unit}" waits at ${gate}: ${answerHow(root, entry)}`);
-  return new Refusal(`${refusal.message.replace(/\.$/, "")}. pb human approve answers only the open unit; ${each.join(" ")}`);
+  return new Refusal(`${refusal.message.replace(/\.$/, "")}. Approving in /pb-questions answers only the open unit; ${each.join(" ")}`);
 }
 
 // The spike runs pb kept under reports/runs, each with its ledger and the unit key ("<branch> <baseSha>") it ran in.
@@ -1304,11 +1304,11 @@ function humanAdopt(args) {
   // ledger), so it needs --force whenever it was last seen (shared-node/stranded.mjs adoptNeedsForce).
   const needs = force ? null : adoptNeedsForce({ alive: ownerProcessAlive(owner, ownerProbe(owner)), seenRecently: seenRecently(owner.lastSeen) });
   if (needs === "alive") {
-    throw new Refusal(`the run's owner session ${owner.sessionId} was last seen ${minutesAgo} ${minutesAgo === 1 ? "minute" : "minutes"} ago (at ${owner.lastSeen}), and its process ${owner.process.pid} still runs on this machine, so it is likely still working (a long workflow writes nothing for a while); if that session is closed or stuck, close it first; then type the same line with --force: ${humanCommand(root, "adopt --force")}`);
+    throw new Refusal(`the run's owner session ${owner.sessionId} was last seen ${minutesAgo} ${minutesAgo === 1 ? "minute" : "minutes"} ago (at ${owner.lastSeen}), and its process ${owner.process.pid} still runs on this machine, so it is likely still working (a long workflow writes nothing for a while); if that session is closed or stuck, close it first; then pick ${humanCommand(root, "adopt --force")}`);
   }
   if (needs === "recent") {
     const unit = minutesAgo === 1 ? "minute" : "minutes";
-    throw new Refusal(`the run's owner session ${owner.sessionId} was active ${minutesAgo} ${unit} ago (at ${owner.lastSeen}); if that session is still working, close it first; then type the same line with --force: ${humanCommand(root, "adopt --force")}`);
+    throw new Refusal(`the run's owner session ${owner.sessionId} was active ${minutesAgo} ${unit} ago (at ${owner.lastSeen}); if that session is still working, close it first; then pick ${humanCommand(root, "adopt --force")}`);
   }
   let failedStage = null;
   updateLedger(path, (ledger) => {
@@ -1650,7 +1650,7 @@ function configPropose(args) {
   const current = file === "git-config.json" ? loadGitConfigOrRefuse(root) : JSON.parse(readFileSync(configFileOf(root, file), "utf8"));
   const proposal = addProposal(root, file, key, parsedValue(value), reason, current);
   const summary = approvalSummary(proposal);
-  return { ok: true, proposal, summary, apply: proposal.lines.apply, refuse: proposal.lines.refuse, next: `Show the human what it changes and why, in these words: ${summary}. Then both lines. Then go on with the run on the config as it stands: nothing waits for their answer but the publish gate, and an applied change takes effect at the next check run` };
+  return { ok: true, proposal, summary, next: `Show the human what it changes and why, in these words: ${summary}. Then tell them to apply or refuse it in /pb-questions. Then go on with the run on the config as it stands: nothing waits for their answer but the publish gate, and an applied change takes effect at the next check run` };
 }
 
 // A proposal on file's key, for the human to apply or refuse, in the human's queue. One already pending with the same key
@@ -1661,7 +1661,7 @@ function addProposal(root, file, key, proposed, reason, current) {
   const same = proposalsOf(record).find((one) => one.status === "pending" && one.file === file && one.key === key && JSON.stringify(one.new) === JSON.stringify(proposed));
   if (same !== undefined) return record.questions[same.number - 1];
   const n = Math.max(0, ...[...proposalsOf(record), ...proposalsOf(readQueue(root, planQuestionsPathOf(root)))].map((one) => one.n)) + 1;
-  const typed = (action) => humanCommand(root, `config ${action} ${n}`);
+  const typed = (action) => humanLine(root, `config ${action} ${n}`);
   // The lines and the time ride on the record, so the views show the wait and what to type while it stands.
   const proposal = { kind: "proposal", n, file, key, old: valueAt(current, key) ?? null, new: proposed, reason, status: "pending", at: new Date().toISOString(), lines: { apply: typed("apply"), refuse: typed("refuse") } };
   writeJsonAtomic(queuePathOf(root), { ...record, questions: [...(record.questions ?? []), proposal] });
@@ -1757,7 +1757,7 @@ function humanTask(args) {
   const root = toplevel();
   const unitPlan = readOpenUnit(root)?.plan;
   const named = planArg ?? (typeof unitPlan === "string" && unitPlan !== "" ? unitPlan : null);
-  if (named === null && listPlans(root).length === 0) throw new Refusal(`no unit with a plan is open, so name the plan: pb human task ${action} <n> --plan <plan.md>. Nothing was written`);
+  if (named === null && listPlans(root).length === 0) throw new Refusal(`no unit with a plan is open, so name the plan with --plan <plan.md>. Nothing was written`);
   // With no plan named and no unit, the only plan in the store; several is a refusal that names each.
   const plan = named ?? chosenPlan(null, `human task ${action} ${which} --plan`);
   const { realPlan, text } = readPlan(plan);
@@ -3046,7 +3046,7 @@ function stopCheckFailed(context, faults, lead, what = "pb's own check of the te
   const detail = `${lead} was not judged: ${faults.map(({ why: one }) => one).join("; ")}. This is ${what}, not the step's work, so no retry of the step can mend it, and none was spent. Report it.`;
   const options = [
     "Report it to whoever looks after Pairing Buddy, with the full text from /pb-report.",
-    `If a runner in .pairingbuddy/test-config.json is wrong (its command, its timeout_seconds, how it takes files: files_form), fix it or ask the session to run pb config propose, then type ${humanCommand(root, "accept")}.`,
+    `If a runner in .pairingbuddy/test-config.json is wrong (its command, its timeout_seconds, how it takes files: files_form), fix it or ask the session to run pb config propose, then pick ${humanCommand(root, "accept")}.`,
     "Then tell the session to run pb stage fail, then pb status --action. The stage runs again and keeps every test already done.",
   ];
   const output = faults.map(({ run }) => `$ ${run.argv.join(" ")}\n${String(run.excerpt ?? run.cannotRun ?? "").slice(-1500)}`).join("\n\n");
@@ -4381,7 +4381,7 @@ const testRunnersOf = ({ runners }) => Object.fromEntries(Object.entries(runners
 function assertNotHumanStop(ledger, root) {
   const answered = answeredGate(gatesFor(loadStages(PLUGIN_ROOT), ledger.taskType), ledger);
   if (answered?.answer !== "stop") return;
-  throw new Refusal(`the human answered stop at ${answered.name}. Only the human can go on: ask them to type ${approveCommand(root, answered.name)}`);
+  throw new Refusal(`the human answered stop at ${answered.name}. Only the human can go on: ask them to pick ${approveCommand(root, answered.name)}`);
 }
 
 // The inputs a stop kept from when pb raised it stay with its code, so a rerun is judged against them (futile-rerun.mjs).
@@ -4772,20 +4772,20 @@ const readOpenUnit = (root) => readUnitJson(root, "the plan cannot be read", "No
 // plan names its base, and the human only approves each push. What only a person can do stays theirs.
 function branchWorkNote(root, plan, title) {
   const skip = humanCommand(root, `task skip ${shellWord(TASK_NUMBER.exec(title)?.[1] ?? title)} ${shellWord("pb does the branch work")} --plan ${shellWord(plan)}`);
-  return `\nGit branch work is pb's, not the human's. Write the line Base branch: <name> under the plan's title, and pb creates that branch from the trunk, merges the trunk into it and opens its pull request into the trunk, each once the human approves by typing the line pb names then, with what it pushes and why. Units then open their pull requests into it. If the task also holds a step only a person can do (an outside system, access, a check), the human does that part; then the human types ${skip}`;
+  return `\nGit branch work is pb's, not the human's. Write the line Base branch: <name> under the plan's title, and pb creates that branch from the trunk, merges the trunk into it and opens its pull request into the trunk, each once the human approves it in /pb-questions, which shows what it pushes and why. Units then open their pull requests into it. If the task also holds a step only a person can do (an outside system, access, a check), the human does that part; then the human picks ${skip}`;
 }
 
 function planStopMessage(root, plan, { reason, unit, tasks, title, body, humanLeft }) {
   const acceptCommand = humanCommand(root, `accept --legacy ${shellWord(unit)} --plan ${shellWord(plan)}`);
-  if (reason === "human") return `unit "${unit}"'s next task "${title}" is a human task: only a person does it, then types ${taskDoneCommand(root, plan, title)} to tick its box. Nothing was written. Its steps:\n${body}${isBranchWork(title, body) ? branchWorkNote(root, plan, title) : ""}`;
-  if (reason === "legacy") return `unit "${unit}" is fully checked with no PR: line. Nothing was written: ask the human to type ${acceptCommand}`;
+  if (reason === "human") return `unit "${unit}"'s next task "${title}" is a human task: only a person does it, then picks ${taskDoneCommand(root, plan, title)} to tick its box. Nothing was written. Its steps:\n${body}${isBranchWork(title, body) ? branchWorkNote(root, plan, title) : ""}`;
+  if (reason === "legacy") return `unit "${unit}" is fully checked with no PR: line. Nothing was written: ask the human to pick ${acceptCommand}`;
   if (reason === "hand-ticked") {
     const doneCommands = tasks.map((title) => taskDoneCommand(root, plan, title)).join(", then ");
-    const ticked = `unit "${unit}" has ticked tasks with no task record: ${tasks.join(", ")}. A box ticked by hand earns nothing. Nothing was written. If the human did the work by hand, or a run did it without the plan, the human records it by typing ${doneCommands}`;
+    const ticked = `unit "${unit}" has ticked tasks with no task record: ${tasks.join(", ")}. A box ticked by hand earns nothing. Nothing was written. If the human did the work by hand, or a run did it without the plan, the human records it by picking ${doneCommands}`;
     // A spike that closed its unit early left these ticks: pb kept its runs, so the human can rebuild the unit from them.
-    const message = reopenable(root, plan, tasks) ? `${ticked}. A spike pb ran closed this unit before its other tasks, and its runs are kept: the human types ${humanCommand(root, `reopen --plan ${shellWord(plan)}`)}` : ticked;
+    const message = reopenable(root, plan, tasks) ? `${ticked}. A spike pb ran closed this unit before its other tasks, and its runs are kept: the human picks ${humanCommand(root, `reopen --plan ${shellWord(plan)}`)}` : ticked;
     if (humanLeft === undefined) return message;
-    return `${message}. The only unticked tasks are human tasks (${humanLeft.join(", ")}): either do them and type ${humanLeft.map((title) => taskDoneCommand(root, plan, title)).join(", then ")}, then ${acceptCommand}; or untick ${tasks.join(", ")} so they run again`;
+    return `${message}. The only unticked tasks are human tasks (${humanLeft.join(", ")}): either do them and pick ${humanLeft.map((title) => taskDoneCommand(root, plan, title)).join(", then ")}, then ${acceptCommand}; or untick ${tasks.join(", ")} so they run again`;
   }
   return `unit "${unit}" is done but not published. Nothing was written: publish it with ${pbCommand("run open --kind publish")}`;
 }
@@ -5230,7 +5230,7 @@ function taskEnd(args) {
   const ledger = readLedger(path);
   if (isPublishRun(ledger)) throw new Refusal(`this is a publish run, which has no task to end. Nothing was touched: run ${pbCommand("publish")} once G:publish is approved`);
   if (isRefreshRun(ledger)) throw new Refusal(`a refresh run has no task to end. Nothing was touched: run ${pbCommand("pr refresh")} once G:publish is approved`);
-  if (ledger.plan?.title && isHumanTitle(ledger.plan.title)) throw new Refusal(`the task "${ledger.plan.title}" is a human task: only a person does it, then types ${taskDoneCommand(root, ledger.plan.path, ledger.plan.title)}, so the task cannot end. Nothing was touched`);
+  if (ledger.plan?.title && isHumanTitle(ledger.plan.title)) throw new Refusal(`the task "${ledger.plan.title}" is a human task: only a person does it, then picks ${taskDoneCommand(root, ledger.plan.path, ledger.plan.title)}, so the task cannot end. Nothing was touched`);
   if (typeof ledger.plan?.path === "string" && ledger.plan.path !== "") planFile(root, ledger.plan.path);
   assertTaskFinished(ledger);
   assertCommitsOnHead(root, ledger);
@@ -6119,7 +6119,7 @@ function planBaseState(root, planPath) {
 function assertPlanBase(root, planPath) {
   const state = planBaseState(root, planPath);
   if (state?.step == null) return;
-  throw new Refusal(`${approvalSummary(state)} once the human approves. Nothing was pushed. The human types:\n${humanCommand(root, `base ${state.step} --plan ${shellWord(planPath)}`)}`);
+  throw new Refusal(`${approvalSummary(state)} once the human approves. Nothing was pushed. The human picks ${humanCommand(root, `base ${state.step} --plan ${shellWord(planPath)}`)}`);
 }
 
 // pb human base create|update|land [--plan <plan.md>]: the human approves the step the plan's base needs now, and pb does
@@ -6132,7 +6132,7 @@ function humanBase(args) {
   const plan = chosenPlan(named, `human base ${step} --plan`);
   const state = planBaseState(root, plan);
   if (state === null) throw new Refusal(`the plan ${plan} names no base branch: write the line Base branch: <name> under its title first. Nothing was touched`);
-  if (state.step !== step) throw new Refusal(`the plan's base ${state.branch} needs ${state.step === null ? "nothing now" : `pb human base ${state.step}`}, not ${step}. Nothing was touched`);
+  if (state.step !== step) throw new Refusal(`the plan's base ${state.branch} needs ${state.step === null ? "nothing now" : `to ${state.step}`}, not ${step}. Nothing was touched`);
   const problem = branchProblemOf(root, state.branch);
   if (problem !== null) throw new Refusal(`${problem}. Nothing was touched`);
   if (step === "create") runGit(root, ["push", "-q", state.remote, `${state.trunkRef}:refs/heads/${state.branch}`], { context: "nothing was pushed" });
@@ -6877,6 +6877,7 @@ function humanParked(args) {
   }
   const answers = parkedAnswers(entry, ledger, context);
   if (!answers.includes(choice)) throw new Refusal(`"${entry.unit}" does not take ${choice}, so nothing was recorded. ${answerHow(root, entry)}`);
+  if (entry.kind === "human-task") return { ...humanTaskDone(context, entry), id, unit: entry.unit, answer: choice };
   // A line only the human types, picked for a unit set aside on it: pb runs it once the unit's run is back in the root.
   const picked = lineChoices(context.refusal).find(({ word }) => word === choice);
   if (picked !== undefined && typeof ledger?.needsHuman?.gate !== "string") {
@@ -6923,6 +6924,14 @@ function parkedTyped(root, entry, ledger, text, gates) {
   return { ok: true, id: entry.id, unit: entry.unit, ...(ledger?.needsHuman ? { gate: ledger.needsHuman.gate } : {}), answer: answerWord(answer.answer), ...(answer.taskType === null ? {} : { taskType: answer.taskType }) };
 }
 
+// A parked unit's human task the person did, picked from /pb-questions: its first pending task is recorded done, as pb
+// human task done records it.
+function humanTaskDone(context, entry) {
+  const task = context.planText === null ? undefined : firstPendingTask(parsePlan(context.planText).units, entry.unit);
+  if (task?.human !== true) throw new Refusal(`"${entry.unit}" has no human task left in the plan. Nothing was recorded`);
+  return humanTask(["done", TASK_NUMBER.exec(task.title)?.[1] ?? task.title, "--plan", context.plan]);
+}
+
 // The route pb takes a parked unit up on, { route, routeWhy }, when it waits on nobody; nothing when it waits on the human.
 function routeOf(root, entry) {
   let ledger = null;
@@ -6938,9 +6947,9 @@ function routeOf(root, entry) {
 // What answers a parked unit, for a refusal: the lines to type, or what else the human does.
 function answerHow(root, entry) {
   const lines = parkedAnswerLines(root, entry);
-  if (entry.kind === "human-task") return `It waits on a human task: do it, then type ${lines.join("") || "its pb human task done line"}.`;
-  if (lines.length === 0) return `It waits on nobody: ${humanCommand(root, "parked list")} shows what each parked unit waits on.`;
-  return `Answer it by typing ${lines.join(", or ")}${entry.kind === "publish" ? ", or from /pb-questions type what should change" : ""}.`;
+  if (entry.kind === "human-task") return `It waits on a human task: do it, then pick ${lines.join("") || `"I did it" in /pb-questions`}.`;
+  if (lines.length === 0) return "It waits on nobody: /pb-questions shows what each parked unit waits on.";
+  return `Answer it by picking ${lines.join(", or ")}${entry.kind === "publish" ? ", or in /pb-questions type what should change" : ""}.`;
 }
 
 // A published parent's children stack on its pull request from now on, not on its local branch: pb unit status reads its
@@ -7641,7 +7650,7 @@ function humanPause(args) {
   if (root === null) throw new Refusal("no git repository here");
   const already = readPause(root);
   if (already === null) writePause(root);
-  return { ok: true, paused: true, ...(already === null ? {} : { already: true }), next: "The running stage finishes, then the run waits. Say go on, or type ! pb human resume, to go on." };
+  return { ok: true, paused: true, ...(already === null ? {} : { already: true }), next: "The running stage finishes, then the run waits. Say go on to go on." };
 }
 
 function humanResume(args) {
@@ -7754,7 +7763,8 @@ function humanWatch(args) {
 
 // Where pb keeps the last refusal whose way through is a line only the human types (shared-node/human-wait.mjs), at the
 // run root, else the repo's top. Undefined outside a repo, or where no run or unit is open (.pairingbuddy/run is absent).
-function humanWaitPath() {
+// make: a wait on a human action is kept even before any run, so /pb-questions offers it (a plan's base step).
+function humanWaitPath(make = false) {
   let root = findRunRoot(process.cwd());
   if (root === null) {
     try {
@@ -7764,24 +7774,46 @@ function humanWaitPath() {
     }
   }
   const run = join(root, ".pairingbuddy", "run");
+  if (make) ensureRunRoot(root);
   return existsSync(run) ? { root, path: join(run, HUMAN_WAIT_FILE) } : undefined;
 }
 
 // A refusal that hands the human a typed line is kept, so the views say WAITING FOR YOU with that line. Never throws: a
 // refusal must reach the session whatever happens here.
+// Its actions are the pb human verbs the message names through /pb-questions (verbs.mjs handedLines), each { label, argv }
+// for the door to run; their raw lines stay on the record beside any other line it hands out (a full test run).
 function keepHumanWait(name, e) {
   try {
-    const where = humanWaitPath();
+    const where = humanWaitPath(handedIn(e.message).length > 0);
     if (where === undefined) return;
-    const lines = humanLinesIn(e.message, typedCommand(where.root, ""));
+    const handed = handedIn(e.message);
+    const lines = [...handed.map(({ line }) => line), ...humanLinesIn(e.message, typedCommand(where.root, ""))];
     if (lines.length === 0) return keepFinishRefusal(where, name, e);
     // A refusal about the test settings is asked with what changed in them (shared-node/config-seen.mjs).
     const diff = configDiff(where.root, e.message, (args) => tryGit(where.root, args));
-    writeFileSync(where.path, `${JSON.stringify({ verb: name, message: e.message, lines, ...(diff ? { diff } : {}), at: new Date().toISOString() }, null, 2)}\n`);
+    const actions = handed.map(({ label, argv }) => ({ label, argv }));
+    writeFileSync(where.path, `${JSON.stringify({ verb: name, message: e.message, lines, ...(actions.length > 0 ? { actions } : {}), ...(diff ? { diff } : {}), at: new Date().toISOString() }, null, 2)}\n`);
   } catch {
     // The refusal stands as it is.
   }
 }
+
+// Never over another verb's kept wait, which stands until its own way through. Never throws.
+function keepStatusWait(result) {
+  try {
+    const message = String(result?.action ?? result?.text ?? "");
+    // A gate still asking is the ledger's to offer (human-door.mjs doorItems), so a status naming only it keeps nothing.
+    const ledger = jsonOrNull(ledgerPathOf(findRunRoot(process.cwd()) ?? toplevel()));
+    const handed = handedIn(message).filter(({ argv }) => argv[0] !== "approve" || argv[1] !== ledger?.needsHuman?.gate);
+    const where = handed.length > 0 ? humanWaitPath() : undefined;
+    if (where !== undefined && !existsSync(where.path)) keepHumanWait("status", { message });
+  } catch {
+    // The status stands as it is.
+  }
+}
+
+// The human actions this process handed out that the message names, once each, in the order it names them.
+const handedIn = (message) => handedLines.filter(({ text, argv }, i) => String(message).includes(text) && handedLines.findIndex((one) => one.argv.join(" ") === argv.join(" ")) === i).sort((a, b) => String(message).indexOf(a.text) - String(message).indexOf(b.text));
 
 // A finishing verb's refusal with no line for the human is kept with the state it refused on, so status does not name the
 // verb again on that state (shared-node/refused-verb.mjs). A wait on the human's line already there stands.
@@ -7892,11 +7924,15 @@ function fileFormsRead(name, args) {
 async function runVerb(name, args) {
   const where = FINISH_VERBS.includes(name) ? humanWaitPath() : undefined;
   seqBeforeVerb = where === undefined ? null : ledgerSeqAt(where.root);
+  // Only the human actions this verb hands out are its own (a process may run more than one verb).
+  handedLines.length = 0;
   try {
     const words = fileFormsRead(name, args);
     const result = await (TREE_ACCOUNTED_VERBS.has(name) ? accountingRunFiles(() => VERBS[name](words)) : VERBS[name](words));
     clearHumanWait(name);
     clearCrash(name);
+    // A status that names a human action (an adopt, an answered gate) keeps it as the wait too, so /pb-questions offers it.
+    if (name === "status") keepStatusWait(result);
     return result;
   } catch (e) {
     if (e instanceof LedgerShaMismatch) throw keptWait(name, new Refusal(shaMismatchRemedy(e.message, findRunRoot(process.cwd()))));

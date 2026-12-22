@@ -212,26 +212,14 @@ describe("pb human approve passes a gate", () => {
     assert.equal(repo.ledger().stage.name, SECOND, "the stage started");
   });
 
-  test("a gate needing a human through the printed command works as printed", () => {
+  test("a gate needing a human is offered in /pb-questions, and the verb its choice runs approves it", async () => {
+    const { doorItems } = await import(pathToFileURL(join(PLUGIN, "shared-node", "human-door.mjs")).href);
     const { repo, asked } = askedRepo();
-    assert.ok(asked.humanCommand.includes(CLI), "the command names this CLI");
+    assert.equal(asked.humanCommand, '"Approve" in /pb-questions');
+    const [item] = doorItems({ ledger: repo.ledger() });
 
-    const result = spawnSync("sh", ["-c", asked.humanCommand.slice(1)], { cwd: makeDir("pb-human-elsewhere-"), env: { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN }, encoding: "utf8" });
+    succeeded(pb(repo, "human", ...item.choices[0].argv));
 
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(repo.ledger().gates[G_FIRST]?.source, "human-cli");
-  });
-
-  test("with the project's shim the printed command is short and works from the run root", async () => {
-    const { ensureShim } = await import(pathToFileURL(join(PLUGIN, "shared-node", "verbs.mjs")).href);
-    const repo = makeRepo();
-    ensureShim(repo.dir);
-    const asked = succeeded(pb(repo, "gate", "eval"));
-
-    assert.equal(asked.humanCommand, `!.pairingbuddy/bin/pb human approve ${G_FIRST}`);
-    const result = spawnSync("sh", ["-c", asked.humanCommand.slice(1)], { cwd: repo.dir, encoding: "utf8" });
-
-    assert.equal(result.status, 0, result.stderr);
     assert.equal(repo.ledger().gates[G_FIRST]?.source, "human-cli");
   });
 
@@ -357,7 +345,7 @@ describe("pb human approve refuses over a SHA mismatch", () => {
     const { repo } = askedRepo();
     handEdit(repo);
 
-    assertRefuses(repo, () => approve(repo, G_FIRST), /sha mismatch[\s\S]*human accept/);
+    assertRefuses(repo, () => approve(repo, G_FIRST), /sha mismatch[\s\S]*"Accept" in \/pb-questions/);
   });
 
   test("the accept it points to clears the way", () => {
@@ -672,15 +660,6 @@ describe("a tool call cannot run either verb", () => {
       }
     }
   }
-
-  test("the exact humanCommand that gate eval prints, pasted by the model, is denied", () => {
-    const { repo, asked } = askedRepo();
-
-    assertToldToType(runGate(repo, bashCall(repo, asked.humanCommand, undefined)));
-
-    assert.equal(repo.ledger().needsHuman?.gate, G_FIRST, "the gate is still waiting");
-    assert.equal(repo.ledger().gates[G_FIRST], undefined);
-  });
 
   for (const { caller, agentType } of CALLERS) {
     test(`${caller} is denied accept on an edited ledger, which stays edited`, () => {

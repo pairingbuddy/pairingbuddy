@@ -403,7 +403,7 @@ describe("a missing runner or command refuses cleanly", IN_PARALLEL, () => {
     const repo = makeRepo();
     writeFileSync(repo.ledgerPath, repo.bytes().replace('"task": "Task 28"', '"task": "Edited"'));
 
-    assertRefuses(repo, /human accept/);
+    assertRefuses(repo, /"Accept" in \/pb-questions/);
   });
 
   test("a stray argument is a usage error", () => {

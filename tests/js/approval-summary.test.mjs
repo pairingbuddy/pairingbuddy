@@ -110,6 +110,6 @@ describe("no approval line without its summary", () => {
 
   test("the check finds the lines it guards", () => {
     const found = sources.filter((file) => statements(readFileSync(join(ROOT, file), "utf8")).some((s) => LINE.test(s)));
-    for (const file of ["cli/pb.mjs", "shared-node/next-action.mjs", "shared-node/gates.mjs", "shared-node/report.mjs"]) assert.ok(found.includes(file), file);
+    for (const file of ["cli/pb.mjs", "shared-node/report.mjs"]) assert.ok(found.includes(file), file);
   });
 });

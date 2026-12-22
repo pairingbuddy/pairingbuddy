@@ -447,8 +447,9 @@ describe("auto-publish-gate-pass", () => {
     const asked = evalGate(repo);
 
     assert.equal(asked.result, "needs-human");
-    assert.equal(asked.reason, `a config change waits for your answer: test-config.json › lint_commands: none → npm run lint. Why: r (apply: ${apply}; refuse: !.pairingbuddy/bin/pb human config refuse 4)`);
-    assert.ok(repo.ledger().needsHuman.question.question.includes(apply), repo.ledger().needsHuman.question.question);
+    assert.equal(asked.reason, "a config change waits for your answer in /pb-questions: test-config.json › lint_commands: none → npm run lint. Why: r");
+    assert.ok(repo.ledger().needsHuman.question.question.includes(asked.reason), repo.ledger().needsHuman.question.question);
+    assert.ok(!repo.ledger().needsHuman.question.question.includes(apply), "no line to type");
     assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");
   });
 

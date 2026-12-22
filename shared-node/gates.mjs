@@ -1127,7 +1127,7 @@ function queueReason(ledger, root) {
   if (questions > 0) return `questions for you are open: ${questions}`;
   if (notes > 0) return `the unit's follow-up rework left open notes: ${notes}`;
   if (waiting.length === 0) return null;
-  return `a config change waits for your answer: ${waiting.map(({ summary, apply, refuse }) => `${summary} (apply: ${apply}; refuse: ${refuse})`).join("; ")}`;
+  return `a config change waits for your answer in /pb-questions: ${waiting.map(({ summary }) => summary).join("; ")}`;
 }
 
 // The unit's questions as the doubts G:publish shows and its record keeps, each with the task that raised it.

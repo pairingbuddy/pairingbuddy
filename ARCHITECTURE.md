@@ -96,6 +96,17 @@ and the report. `pb human config show [<n>]` prints the pending ones again; it o
 `tests/js/approval-summary.test.mjs` greps that no source builds a `human config apply|refuse`, `human base` or
 `human cut-test` line without the summary beside it.
 
+**One door.** Everything pb waits on the human for is an item /pb-questions offers as plain choices, with its summary, and
+picking one runs the pb human verb. One function maps a verb to its choice (`doorChoice` in `shared-node/human-door.mjs`),
+and `doorItems` lists the items beyond the questions and the parked units: the queue's config changes, the run's gate (or
+a gate the human answered stop at), and the actions of a kept refusal (`run/human-wait.json` `actions`: a base step, a
+[HUMAN] task, an accept, a cut, a leak). pb's messages never print a `!… pb human …` line: `humanCommand` returns the
+choice and where (`"Create the base" in /pb-questions`) and records the verb, which `runVerb` keeps as the wait when its
+refusal names it; the raw line (`humanLine`) stays on the record and in the report. What the human starts themselves runs
+from `/pb-questions done <n>`, `skip <n> <why>`, `accept`, `adopt` or `allow <folder>`; `/pb-questions <kind>` asks only
+that kind. A parked unit's [HUMAN] task is asked with "I did it" (`pb human parked <id> done`).
+`tests/js/human-door.test.mjs` checks each kind's choice and verb, and greps that no source but the report names one.
+
 **One source per fact.** Each fact pb acts on has one place it lives and one function that reads it. Every check, verb,
 hook, workflow and the mod reads it through that function. A copy kept for speed is derived from the source and never
 written on its own. `tests/js/one-source.test.mjs` greps that only the one function reads each source:

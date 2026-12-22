@@ -14,14 +14,14 @@ test("a code run whose task has commits does not hold the human's take-in", () =
 test("a running stage holds it and says to run it again once the stage has finished", () => {
   const why = takeBaseHold({ run: codeRun({ stageActive: true }), dirty: [] });
   assert.match(why, /code-tdd is running/);
-  assert.match(why, /pb(\.mjs)? human take-base again/);
+  assert.match(why, /take the base in again/);
 });
 
 test("a dirty tree holds it and names the files to commit or remove", () => {
   const why = takeBaseHold({ run: codeRun(), dirty: ["a.txt", "b.txt"] });
   assert.match(why, /dirty/);
   assert.match(why, /a\.txt, b\.txt/);
-  assert.match(why, /pb(\.mjs)? human take-base again/);
+  assert.match(why, /take the base in again/);
 });
 
 test("conflicts a take-in left marked are mended inside a code run whose task has commits", () => {

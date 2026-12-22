@@ -50,7 +50,7 @@ describe("human-task-done", () => {
     const next = pb(repo, "plan", "next", "docs/plan.md");
 
     assert.equal(stopped.code, 1, `unit open stops on the hand-ticked task (stderr: ${stopped.stderr})`);
-    assert.match(stopped.stderr, /human task done 1 --plan docs\/plan\.md/, "the stop names the command that records it");
+    assert.match(stopped.stderr, /"I did task 1" in \/pb-questions/, "the stop names the choice that records it");
     assert.equal(done.code, 0, `task done exit code (stderr: ${done.stderr})`);
     assert.equal(opened.code, 0, `unit open after task done (stderr: ${opened.stderr})`);
     assert.equal(next.code, 0, `plan next exit code after task done (stderr: ${next.stderr})`);
