@@ -180,8 +180,6 @@ const extractInlineSources = (source, file) => {
   return { declarations, modules, body };
 };
 
-const GUARD = 'if (args === undefined) return { started: false };';
-
 const bundle = (stageSource, file) => {
   const metaEnd = findMetaEnd(stageSource);
   if (metaEnd === -1) {
@@ -194,7 +192,7 @@ const bundle = (stageSource, file) => {
   rejectDynamicImport(body, path);
   rejectDuplicateNames([...sharedSources, ...modules, { path, source: [...declarations, body].join('\n') }]);
   const moduleCode = modules.map(({ source }) => source).join('\n\n');
-  const bundled = [meta, GUARD, declarations.join('\n'), sharedCode, moduleCode, body].filter(Boolean).join('\n\n');
+  const bundled = [meta, declarations.join('\n'), sharedCode, moduleCode, body].filter(Boolean).join('\n\n');
   compile(bundled.replace(META_START, 'const meta = {'), path);
   return bundled;
 };
@@ -244,7 +242,7 @@ const isBuiltFile = (dir, name) => {
   const path = join(dir, name);
   if (!statSync(path).isFile()) return false;
   const content = readFileSync(path, 'utf8');
-  return content.startsWith(META_START) && content.includes(GUARD);
+  return content.startsWith(META_START);
 };
 
 const pruneStale = (dir) => {
