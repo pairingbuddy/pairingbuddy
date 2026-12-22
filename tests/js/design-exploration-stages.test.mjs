@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { runScript } from "./harness.mjs";
+import { keyInPrompt, runScript } from "./harness.mjs";
 
 // Control-flow tests for the built design stages. The agents are recording stand-ins. The bundle paths are resolved
 // lazily inside each real test, so this file loads before workflows/design-*.js exist.
@@ -144,8 +144,22 @@ test("a stage return that does not match the schema is asked again and is not pa
   assert.deepEqual(result.result, matching, "the stage result is the matching return of the second ask");
 });
 
-test("a design-domain second invalid return stops the stage with step-failed and no stage finish", () => {
-  assert.fail("not implemented yet: design-domain second invalid return stops with step-failed");
+test("a design-domain second invalid return stops the stage with step-failed and no stage finish", async () => {
+  const mismatch = { pb_key: "design-domain.explorer.wrong-key", ambiguity: "", notes: "", commit_subject: "", files_changed: "none" };
+  const finished = JSON.stringify({ ok: true, finished: true, committed: true });
+  const agent = async (prompt, opts) =>
+    opts.agentType === RUNNER ? { pb_key: keyInPrompt(prompt), cli_exit_code: 0, cli_output: finished } : { ...mismatch };
+
+  const { calls, result } = await runScript(stagePath("design-domain"), { args: ARGS, agent });
+
+  const explorerCalls = calls.filter(({ opts }) => opts.agentType === STAGE_AGENTS["design-domain"]);
+  const commands = calls.filter(({ opts }) => opts.agentType === RUNNER).map(({ prompt }) => prompt).join("\n");
+  assert.equal(explorerCalls.length, 2, "design-ux-explorer is asked exactly twice");
+  assert.match(commands, /pb\.mjs'? stage stop step-failed /, "the stage records a step-failed stop");
+  assert.doesNotMatch(commands, /pb\.mjs'? checkpoint /, "no checkpoint command is given for an invalid return");
+  assert.doesNotMatch(commands, /pb\.mjs'? stage finish/, "the stage is not finished");
+  assert.equal(result.stopReason, "step-failed", "the stage reports the stop");
+  assert.equal(result.result, undefined, "no invalid return is passed on as the result");
 });
 
 test("design-build and design-gallery second invalid return stop with step-failed and no stage finish", () => {
