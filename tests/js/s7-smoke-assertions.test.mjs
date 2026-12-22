@@ -2,6 +2,9 @@
 // within the $6 cap. Only the assertion code and the runner registration are tested here; the live run is a final check.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const STAGE_NAMES = ["plan-architecture", "decompose-tracer-bullets", "sequence-tasks", "plan-check", "plan-done"];
 const doneStage = (name, attempt = 1) => ({ name, status: "done", attempt });
@@ -108,6 +111,14 @@ test("s7-runner-builds-the-asserted-ledger-from-run-snapshots", async () => {
   assert.doesNotThrow(() => s7.assertCheckedBytes(s7.SAMPLE_PLAN, s7.SAMPLE_PLAN), "the sample plan has a checked task for the byte check to hold");
 });
 
-test("s7-builds-its-repo-as-new-feature", async () => {
-  assert.fail("not implemented: tests/smoke/s7.mjs exports makeS7Repo(record), which builds the sample repo with the new_feature type, with cart.py and docs/plans/discounts.md equal to SAMPLE_PLAN");
+test("s7-builds-its-repo-as-new-feature", async (t) => {
+  const s7 = await loadS7();
+  assert.equal(typeof s7?.makeS7Repo, "function", "tests/smoke/s7.mjs exports makeS7Repo, the function the live run builds its repo with");
+  const record = mkdtempSync(join(tmpdir(), "pb-s7-repo-"));
+  t.after(() => rmSync(record, { recursive: true, force: true }));
+
+  const { repo } = s7.makeS7Repo(record);
+
+  assert.ok(existsSync(join(repo, "cart.py")), "the repo has the new_feature sample, cart.py");
+  assert.equal(readFileSync(join(repo, s7.PLAN_PATH), "utf8"), s7.SAMPLE_PLAN, "docs/plans/discounts.md is SAMPLE_PLAN, byte for byte");
 });
