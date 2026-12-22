@@ -129,11 +129,11 @@ test("a unit set aside on a line only the human types asks that question, with i
 });
 
 test("each line the refusal hands the human is a choice, named for its verb and wired to that line", () => {
-  const choices = lineChoices({ lines: ["! pb human config apply 2", "! pb human config refuse 2", "! pb human take-base"] });
+  const choices = lineChoices({ lines: ["! pb human config keep 2", "! pb human config reverse 2", "! pb human take-base"] });
 
   assert.deepEqual(choices.map(({ label, word, argv }) => ({ label, word, argv })), [
-    { label: "Apply", word: "apply", argv: ["config", "apply", "2"] },
-    { label: "Refuse", word: "refuse", argv: ["config", "refuse", "2"] },
+    { label: "Keep it", word: "keep-it", argv: ["config", "keep", "2"] },
+    { label: "Reverse it", word: "reverse-it", argv: ["config", "reverse", "2"] },
     { label: "Take the base in", word: "take-the-base-in", argv: ["take-base"] },
   ]);
 });
