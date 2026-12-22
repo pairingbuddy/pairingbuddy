@@ -584,27 +584,10 @@ describe("publish-moved-base-guard", () => {
     assert.equal(readUnitRecord(repo).baseSha, git(repo, "rev-parse", "origin/main"), "the unit records the new base");
     assert.equal(remoteRef(repo, `refs/heads/${branch}`), null, "nothing was pushed");
   });
-  test("publish-refuses-when-rebased-but-pb-unit-status-not-run", () => {
-    const unit = publishableUnit({ approval: "none" });
-    const { repo, branch } = unit;
-    const oldBase = readUnitRecord(repo).baseSha;
-    const head = rebaseOntoMovedMain(repo, oldBase, branch);
-    changeUnit(repo, { commits: git(repo, "rev-list", "--reverse", `${oldBase}..HEAD`).split("\n"), tasks: [taskRecord(head)] });
-    approvedThroughTap(repo);
-    const unitBefore = readFileSync(unitFile(repo), "utf8");
-
-    const { gh, result } = publishUnit(unit);
-
-    assert.equal(result.code, REFUSED, `pb publish refuses, stdout ${result.stdout}, stderr ${result.stderr}`);
-    assert.match(result.stderr, /needs reconciling.*unit status/s, "the refusal tells the human to run pb unit status");
-    assert.equal(remoteRef(repo, `refs/heads/${branch}`), null, "nothing was pushed to the remote");
-    assert.deepEqual(gh.prCreates(), [], "gh saw no pr create");
-    assert.equal(readFileSync(unitFile(repo), "utf8"), unitBefore, "unit.json is unchanged");
-  });
 });
 
-// Scenario: rebase-publish-end-to-end. A rebased unit publishes through pb publish after pb unit status, in a temp repo
-// with a bare origin and the gh shim.
+// Scenario: rebase-publish-end-to-end. A rebased unit publishes through one pb publish, which reconciles the unit and runs
+// its suite itself (pb's own step, as a job), in a temp repo with a bare origin and the gh shim.
 
 // origin/main moves (a commit pushed from a second clone) and the human rebases the unit branch onto it. Returns the new HEAD.
 function rebaseOntoMovedMain(repo, oldBase, branch) {
@@ -630,17 +613,14 @@ function rebasedPublishableUnit(suiteExitCode) {
 }
 
 describe("rebase-publish-end-to-end", () => {
-  test("rebased-unit-publishes-after-unit-status", () => {
+  test("a rebased unit publishes in one pb publish, which reconciles it itself", () => {
     const unit = rebasedPublishableUnit(0);
     const { repo, branch, oldHead, newHead } = unit;
     assert.notEqual(newHead, oldHead, "the rebase moved HEAD");
     approvedThroughTap(repo);
-    assert.match(refused(unit), /needs reconciling.*unit status/, "without pb unit status, pb publish names it, and the approval stands");
 
-    const status = pb(repo, "unit", "status");
     const { gh, result } = publishUnit(unit);
 
-    assert.equal(status.code, 0, `pb unit status reconciles: ${status.stderr}${status.stdout}`);
     assert.equal(result.code, 0, `pb publish succeeds, stdout ${result.stdout}, stderr ${result.stderr}`);
     assert.equal(gh.prCreates().length, 1, "a PR was opened on the gh shim");
     assert.equal(remoteRef(repo, `refs/heads/${branch}`), newHead, "the pushed SHA is the new HEAD");

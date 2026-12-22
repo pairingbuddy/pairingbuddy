@@ -307,10 +307,10 @@ const taskJsonPathOf = (root) => join(root, ".pairingbuddy", "task.json");
 // never used again; task.json is read only when it is the source.
 function openTaskOf(root, kind, planned) {
   const path = taskJsonPathOf(root);
-  const publish = kind === "publish" ? unitPublishTask(root) : null;
+  const unitTask = kind === "publish" ? unitPublishTask(root) : null;
   const named = kind === "code" && planned === null ? namedStepTask(root) : null;
   const fromFile = kind === "code" && planned === null && named === null && existsSync(path);
-  const { task, problem } = runTask({ kind, planned: planned?.task ?? null, named, publish, taskJson: fromFile ? readStateJson(path) : undefined, path });
+  const { task, problem } = runTask({ kind, planned: planned?.task ?? null, named, publish: unitTask, taskJson: fromFile ? readStateJson(path) : undefined, path });
   if (problem !== undefined) throw new Refusal(`${problem}, ${NO_RUN_OPENED}`);
   return task;
 }
@@ -3862,7 +3862,7 @@ function stageBack(args) {
   });
   if (back.doubt === true) {
     doubtAtPublish(root, readLedger(path).task, plainName(back.from) ?? back.from, `What ${plainName(back.to) ?? back.to} handed on still had a problem after its send-backs stopped making progress: ${back.problem}`);
-    throw new Refusal(`nothing goes back to ${back.to}: its send-backs stopped making progress, so pb listed the problem for the human at G:publish (${back.problem}). Go on with the stage`);
+    throw new Refusal(`nothing goes back to ${back.to}: its send-backs stopped making progress, so pb listed the problem for the human at G:publish: ${back.problem}. Go on with the stage`);
   }
   return { ok: true, ...back };
 }
@@ -5439,7 +5439,7 @@ function remoteIsRebasedCopy(root, unit, remoteSha, head) {
 
 // Pushes the approved SHA, opens (or adopts) the PR, writes the plan line, deletes the unit's refs and closes the unit.
 // The policy is only what the gate hook recorded in the ledger. Facts are read once, steps come from publishSteps.
-function publish(args) {
+async function publish(args) {
   assertNoArgs(args, "publish");
   const { root, path } = runLedgerPath();
   const ledger = readLedger(path);
@@ -5478,7 +5478,7 @@ function publish(args) {
   if (voidReason !== null) reopenApprovedDoubts(root, ledger.gates?.[PUBLISH_GATE]);
   // Commits outside the unit record may be a rebase: pb unit status reconciles that (and runs the suite on it) without
   // sending the approved draft back, so it is named before a missing suite would void the approval.
-  if (voidReason === null && facts.head !== undefined && commitsOutsideTasks(facts).length > 0) assertBaseCurrent(root, unit, gitConfig);
+  if (voidReason === null && facts.head !== undefined && commitsOutsideTasks(facts).length > 0 && baseToReconcile(root, unit, gitConfig)) return reconcileThenPublish(root, unit, args);
   // A suite missing on HEAD is sent back to the draft stage, which runs it, whenever it is all that stands in the way:
   // pb runs its own suite, every time. Another refusal means the unit is not ready, and fixing it may run the suite itself.
   const candidate = facts.head !== undefined && suiteMissingOnHead(facts);
@@ -5489,7 +5489,7 @@ function publish(args) {
     throw new Refusal(`not published: ${plan.refusals.join("; ")}`);
   }
   // publishSteps only emits a push in a plan that also has open-pr, so open-pr alone marks a publishing plan.
-  if (plan.steps.some((step) => step.do === "open-pr") || rebaseOnly) assertBaseCurrent(root, unit, gitConfig);
+  if ((plan.steps.some((step) => step.do === "open-pr") || rebaseOnly) && baseToReconcile(root, unit, gitConfig)) return reconcileThenPublish(root, unit, args);
   const missing = missingDraftLabels(root, unit, gitConfig, plan.steps, bound);
   if (missing.length > 0) redraftForLabels(path, missing, "nothing was pushed or opened");
   if (plan.steps.some((step) => ["push", "open-pr", "comment"].includes(step.do))) {
@@ -6512,15 +6512,22 @@ function baseStatusFor(root, unit, gitConfig) {
   return refusingAs(() => baseStatusOf({ unit, remote: gitConfig.remote, ...inputs, way: takeInWayOf(root, unit, gitConfig) }));
 }
 
-// Publish goes on only when the base is current; it never writes the unit, so a base that needs reconciling goes to pb's
-// own pb unit status, which the session runs next (a suite runs there, as a job). A moved base publish need not take in
-// (unit-end.mjs publishTakeInOf) goes out as it is: what is pushed is the tree that was tested, and the pull request's
-// merge check judges the merge.
-function assertBaseCurrent(root, unit, gitConfig) {
+// Publish goes on only when the base is current: true when the base needs reconciling first (reconcileThenPublish). A
+// moved base publish need not take in (unit-end.mjs publishTakeInOf) goes out as it is: what is pushed is the tree that
+// was tested, and the pull request's merge check judges the merge.
+function baseToReconcile(root, unit, gitConfig) {
   const result = baseStatusFor(root, unit, gitConfig);
-  if (result.status === "reconciled") throw new Refusal(`not published yet: the base of ${unit.branch} needs reconciling, which is pb's own step. Nothing was pushed or opened: run ${pbCommand("unit status")}, then ${pbCommand("publish")} again`);
-  if (result.status === "moved" && !publishTakeInOf(root, unit).take) return;
+  if (result.status === "reconciled") return true;
+  if (result.status === "moved" && !publishTakeInOf(root, unit).take) return false;
   refuseRebaseNeeded(unit, result);
+  return false;
+}
+
+// A base to reconcile is pb's own step, run here as pb unit status runs it (a long verb, so its suite runs as a job), and
+// publish then goes on from the reconciled record: nobody is told to type it.
+async function reconcileThenPublish(root, unit, args) {
+  await withUnitStatusMark(root, () => reconcileUnit(root, unit));
+  return publish(args);
 }
 
 // A failed fetch leaves the remote tips untrusted, so it is a refusal.
