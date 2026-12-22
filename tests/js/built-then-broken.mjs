@@ -19,8 +19,8 @@ export function gateStart(repo, name, attempt) {
   const payload = { session_id: "e2e", cwd: repo.dir, tool_name: "Workflow", permission_mode: mode, tool_input: { name: `pairingbuddy:${name}`, args: { attempt, pluginRoot: ROOT, task: { description: "the change" } } } };
   const ran = spawnSync(process.execPath, [join(ROOT, "hooks", "gate-boot.mjs")], { input: JSON.stringify(payload), cwd: repo.dir, env: { ...gitEnv(), CLAUDE_PLUGIN_ROOT: ROOT }, encoding: "utf8" });
   const out = ran.stdout.trim() === "" ? {} : JSON.parse(ran.stdout).hookSpecificOutput ?? {};
-  // With a human the start goes on to its prompt ("ask"), on pb's own args: the gate let it through.
-  const decision = out.permissionDecision === "ask" && out.updatedInput !== undefined ? "allow" : out.permissionDecision;
+  // With a human the start goes on to its prompt ("ask"): the gate let it through.
+  const decision = out.permissionDecision === "ask" ? "allow" : out.permissionDecision;
   return { decision: decision ?? (ran.status === 0 ? "allow" : "deny"), text: `${out.permissionDecisionReason ?? ""}${ran.stderr}` };
 }
 

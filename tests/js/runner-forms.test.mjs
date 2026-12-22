@@ -52,7 +52,7 @@ test("the selected tests of a pair-form runner run one by one, never as one argv
   const key = "code-tdd.create-test-placeholders.-.r1.a1";
   const row = (id, file) => ({ test_id: id, test_case_id: id, scenario_id: "s1", runner_id: "mod", test_file: file, test_function: id });
   writeFileSync(join(dir, "artifacts", `${key}.json`), JSON.stringify({ pb_key: key, tests: [row("t0", "mod/a.test.tsx"), row("t1", "mod/b.test.tsx")] }));
-  const { plans } = selectedPlans(config({ mod: MOD }), join(dir, "artifacts"), { name: "code-tdd", attempt: 1 });
+  const { plans } = selectedPlans(config({ mod: MOD }), join(dir, "artifacts"), { stage: { name: "code-tdd", attempt: 1 }, stages: [], tests: {} });
   assert.deepEqual(plans.map(({ argv }) => argv), [["node", "cli/mod-test-one.mjs", "mod/a.test.tsx", "t0"], ["node", "cli/mod-test-one.mjs", "mod/b.test.tsx", "t1"]]);
 });
 

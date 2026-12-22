@@ -92,8 +92,8 @@ written on its own. `tests/js/one-source.test.mjs` greps that only the one funct
 
 | Fact | Where it lives | The one reader |
 |---|---|---|
-| The task's text, answers included | `ledger.task` | `stageArgs` (`shared-node/stage-args.mjs`): the gate hands every stage start its args, so the session relays none |
-| The attempt and plugin root a stage runs at | the ledger and pb | `stageArgs` |
+| The task's text, answers included | `ledger.task` | `stageArgs` (`shared-node/stage-args.mjs`): a stage's first call (`pbStart`) reads its args from pb, answered by the runner-return hook, so whatever the session relays is never read |
+| The attempt and plugin root a stage runs at | the ledger and pb | `stageArgs`, through the same first call; the tap records a stage's run by its name alone |
 | A config change pb knows of (applied, accepted, or the human's own edit) | `run/config-known.json` | `isKnownConfig` (`shared-node/config-known.mjs`): every pinned-hash check, the run's, the unit's and publish's, from the pin the run or unit opened with |
 | Which stage may start now | the ledger, the task type's graph and gates, the unit's base | `nextStart` (`shared-node/next-start.mjs`): `pb status` names that start and the gate lets only it through |
 | Whether a plan task is done | its plan box (ticked, or skipped), with pb human task done's mark beside it | `taskDone`, `handDoneTitles` and `humanRecorded` (`shared-node/plan.mjs`), over the unit's tasks as `readUnitPlanTasks` (`shared-node/next-unit.mjs`) reads them: the plan views, the plan verbs, publish and the G:publish facts |
@@ -104,6 +104,12 @@ written on its own. `tests/js/one-source.test.mjs` greps that only the one funct
 | Whose dirty file this is | `tree.written` in the ledger (what pb's own test runs wrote) | the files there are pb's, put away (`putAwayWritten`, at task end and publish); every other dirty file is the human's, never touched and never a reason to refuse, and holds only a merge or rebase of the unit (`dirtyHold`, `shared-node/auto-route.mjs`) |
 | Whether the session may ask the human | pb's next step for the session (`shared-node/auto-read.mjs`) | `workCanMove` (`shared-node/auto-route.mjs`), read by the gate's `questionDenial` and the Stop hook alike: under auto nothing is asked while work can move, and carrying the guidance over always can |
 | What a G:publish approval binds | the gate record's `changeId` (with title, body, labels, coordination, base and target) | `changeMoveReason` (`shared-node/approval-carry.mjs`): the gates' void check, the answer's binding and a pure rebase's push |
+| Everything that waits on the human | the unit's `questions` (`run/plan-questions.json` with no unit open), each with a `kind`: question, note or proposal; an older `unit.openNotes` and `run/config-proposals.json` are folded in on read (`healHumanQueue`) | `humanQueue` (`shared-node/human-queue.mjs`): the pane, the band, /pb-questions, the questions page, the report and G:publish (`queueReason`); only a question can be answered or settled |
+| The scenarios the build stands on | `stages[code-scenarios].handedOn` | `scenariosKeyOf` (`shared-node/standing-scenarios.mjs`) |
+| The task's test rows, renames applied | the newest test list with `tests.renamed` | `taskTestRows` (`shared-node/test-run.mjs`); a finished test a list left out is put back from `perTest` |
+| Final check results | `ledger.finalChecks` | `shared-node/final-check-results.mjs` |
+| Whether a smaller suite is approved | the human's G:publish answer (a lower count or lost file is a doubt there); only a file no runner reaches is red | `judgedShrink` (`shared-node/suite-shrink.mjs`) |
+| Whether pb is stuck (the hold class) | the run's facts | `holdFrom` (`shared-node/auto-route.mjs`), which an auto gate reads too (`askingHold`) |
 | Whether the full suite is green on HEAD | the recorded suites (`ledger.tests.full`, the unit's task and rebase suites, each with the head and tree it ran on) | `fullRunStanding` / `suiteAtHead` (`shared-node/full-suite.mjs`): task end, a stage's finish, the gate facts, the refactor scope (through `pb test --full`'s `standing`), the unit's end and publish |
 
 ---

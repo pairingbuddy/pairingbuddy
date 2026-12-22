@@ -86,8 +86,8 @@ function writePrBody(taskDir, parsed, body) {
 
 const hasStage = (ledger) => Boolean(ledger.stage?.name);
 
-const belongsToStage = (stage, toolInput) =>
-  toolInput?.name === `pairingbuddy:${stage.name}` && toolInput?.args?.attempt === stage.attempt;
+// The stage reads its attempt from pb at its start, so the call's relayed args name no run: only the stage's name does.
+const belongsToStage = (stage, toolInput) => toolInput?.name === `pairingbuddy:${stage.name}`;
 
 function tapWorkflow({ readLedger, updateLedger }, taskDir, ledgerPath, toolInput, toolResponse) {
   const runId = toolResponse?.runId;

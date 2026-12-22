@@ -23,6 +23,7 @@ const WRAPPER_STAGE = [
   "// pb-inline-module shared-node/glob-match.mjs",
   "// pb-inline-module shared-node/light-review.mjs",
   "",
+  "pbArgs = args;",
   "return await lightReview(args);",
   "",
 ].join("\n");

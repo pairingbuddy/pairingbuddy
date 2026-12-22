@@ -1,6 +1,7 @@
 // The questions page /pb-questions writes under the reports folder and opens: every question set aside for the human on the
-// open unit, in full, and those already answered. "/pb-questions see all" opens it, to look before answering.
-// Pure; no I/O.
+// open unit, in full, and those already answered, and the open notes of the human's queue (human-queue.mjs).
+// "/pb-questions see all" opens it, to look before answering. Pure; no I/O.
+import { humanQueue, notesOf } from "./human-queue.mjs";
 import { escape, PAGE_CSS, pill } from "./page-design.mjs";
 import { likelySettledQuestions, openQuestions, taskTitle } from "./questions.mjs";
 
@@ -82,13 +83,12 @@ ${evidenceWhole(evidence)}${options.length > 0 ? `<p class="facts">${escape(opti
 // unit: the open unit record (run/unit.json), or null when none is open. parked: the parked units that wait on the human,
 // listed first: pb went on past them.
 export function renderQuestionsPage({ unit, parked = [] } = {}) {
-  const questions = Array.isArray(unit?.questions) ? unit.questions : [];
+  const questions = humanQueue(unit).filter(({ kind }) => kind === "question");
   const { count } = openQuestions(unit);
-  const numbered = questions.map((question, i) => ({ question, n: i + 1 }));
   const answeredCount = questions.filter(isAnswered).length;
   const settled = likelySettledQuestions(unit).length;
   const accepted = Array.isArray(unit?.acceptedFindings) ? unit.acceptedFindings : [];
-  const notes = Array.isArray(unit?.openNotes) ? unit.openNotes : [];
+  const notes = notesOf(unit);
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Questions for you</title>
 <style>
@@ -103,7 +103,7 @@ ${QUESTION_STYLE}
 <p>${escape(HOW)}</p>
 ${settled > 0 ? `<p>${escape(`${settled} probably settled: ${settled === 1 ? "its task" : "their tasks"} ended with the full suite passing. Close them at once from /pb-questions.`)}</p>\n` : ""}</header>
 ${parked.length > 0 ? `<h2>PARKED UNITS WAITING FOR YOU</h2>\n<ul>\n${parked.map(parkedItem).join("\n")}\n</ul>\n` : ""}<ul>
-${numbered.map(({ question, n }) => (isAnswered(question) ? answeredItem(question, n, unit?.unit) : openItem(question, n))).join("\n")}
+${questions.map((question) => (isAnswered(question) ? answeredItem(question, question.number, unit?.unit) : openItem(question, question.number))).join("\n")}
 </ul>
 ${notes.length > 0 ? `<h2>OPEN NOTES</h2>\n<p>${escape("What the review of the unit's one follow-up rework found. pb reworks none of it on its own: publish with them, or reply at publish with what to rework.")}</p>\n<ul>\n${notes.map(noteItem).join("\n")}\n</ul>\n` : ""}${accepted.length > 0 ? `<h2>ACCEPTED WITHOUT ASKING</h2>\n<p>${escape("Findings a review left that change no behaviour, or repeat one already fixed. Nothing to answer; a reply at publish can still rework them.")}</p>\n<ul>\n${accepted.map(acceptedItem).join("\n")}\n</ul>\n` : ""}</main>
 </body></html>`;

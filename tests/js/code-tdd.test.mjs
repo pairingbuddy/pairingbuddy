@@ -496,18 +496,6 @@ test("code-tdd-bare-invocation-returns-not-started-without-agent", async () => {
   assert.equal(calls.length, 0);
 });
 
-for (const [name, args, reason] of [
-  ["task", { attempt: 1, pluginRoot: PLUGIN_ROOT }, "args.task is required"],
-  ["pluginRoot", { attempt: 1, task: "t" }, "args.pluginRoot is required"],
-]) {
-  test(`code-tdd-missing-${name}-spawns-nothing`, async () => {
-    const { calls, result } = await runStage({}, args);
-
-    assert.deepEqual(result, { started: false, reason });
-    assert.equal(calls.length, 0);
-  });
-}
-
 test("code-tdd-a-restart-skips-every-test-the-human-cut-even-when-the-placeholders-keep-it", async () => {
   const { calls, result } = await runStage({ tests: [row("t1"), row("t2"), row("t3")], state: { red: ["t1"], green: ["t1"], cut: ["t2"] } }, { ...ARGS, attempt: 4 });
 

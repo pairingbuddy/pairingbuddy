@@ -28,12 +28,20 @@
       }
     },
     "questions": {
-      "description": "Questions for you: the doubts a gate passed under the auto policy set aside instead of stopping the run, oldest first, every one in full. The human may answer any of them at any time (pb human answer, from /pb-questions); G:publish asks the ones still open, lists the answered ones as handled, and its approval clears them. May be absent (none).",
+      "description": "The human's queue (shared-node/human-queue.mjs), oldest first, every entry in full; its kind decides what can be done with it. A question (no kind, or kind question): a doubt a gate passed under the auto policy set aside instead of stopping the run; the human may answer it at any time (pb human answer, from /pb-questions); G:publish asks the ones still open, lists the answered ones as handled, and its approval clears them. A note: what the review of a unit's follow-up rework left (shared-node/rework-cap.mjs), or a final check pb could not run (pb final-check run), one line of what it is and where; G:publish lists it, and it is never answered or settled. A proposal: a config change the session proposed (pb config propose), with its state on it, until the human applies or refuses it (pb human config apply|refuse <n>). May be absent (none).",
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["gate", "task", "step", "ambiguity"],
+        "if": { "required": ["kind"], "properties": { "kind": { "enum": ["note", "proposal"] } } },
+        "then": { "oneOf": [{ "properties": { "kind": { "const": "note" } }, "required": ["gate", "task", "note"] }, { "properties": { "kind": { "const": "proposal" } }, "required": ["n", "file", "key", "status"] }] },
+        "else": { "required": ["gate", "task", "step", "ambiguity"] },
         "properties": {
+          "kind": { "description": "question (also when absent), note or proposal.", "enum": ["question", "note", "proposal"] },
+          "note": { "description": "A note's one line.", "type": "string", "minLength": 1, "maxLength": 200 },
+          "n": { "description": "A proposal's number, which its apply and refuse lines name.", "type": "integer", "minimum": 1 },
+          "file": { "type": "string" }, "key": { "type": "string" }, "old": {}, "new": {}, "reason": { "type": "string" }, "at": { "type": "string" },
+          "status": { "description": "A proposal's state: pending until the human applies or refuses it.", "enum": ["pending", "applied", "refused"] },
+          "lines": { "description": "The lines the human types to apply or refuse a proposal.", "type": "object" },
           "gate": { "type": "string" }, "task": { "type": "string" }, "step": { "type": "string" }, "ambiguity": { "type": "string", "minLength": 1 }, "options": { "description": "Answers the step suggested for its doubt, which /pb-questions offers as choices. May be absent.", "type": "array", "maxItems": 3, "items": { "type": "string", "minLength": 1 } },
           "answer": { "description": "The human's answer, from pb human answer, which /pb-questions runs; the question then no longer counts as open.", "type": "string", "minLength": 1 },
           "answeredAt": { "type": "string" },
@@ -105,15 +113,9 @@
       "type": "array",
       "items": { "type": "object", "required": ["gate", "task", "finding", "note"], "properties": { "gate": { "type": "string" }, "task": { "type": "string" }, "finding": { "type": "string", "minLength": 1 }, "note": { "type": "string", "minLength": 1 } } }
     },
-    "openNotes": {
-      "description": "What the review of a unit's follow-up rework left (shared-node/rework-cap.mjs), and each final check pb could not run (pb final-check run): neither opens a rework on its own, and G:publish lists each note for the human. Each note is one line: what it is and where. May be absent (none).",
-      "type": "array",
-      "items": { "type": "object", "required": ["gate", "task", "note"], "properties": { "gate": { "type": "string" }, "task": { "type": "string" }, "note": { "type": "string", "minLength": 1, "maxLength": 200 } } }
-    },
     "finalChecks": {
-      "description": "The final checks pb ran because the human asked (pb final-check run), oldest first, for the draft and G:publish: the number of the question that asked, the result (pass, fail, or not run when pb could not run it) and a note. A failed one is a G:publish question. May be absent (none).",
-      "type": "array",
-      "items": { "type": "object", "required": ["question", "description", "result", "note"], "properties": { "question": { "type": "integer", "minimum": 1 }, "description": { "type": "string" }, "command": { "type": "string" }, "result": { "enum": ["pass", "fail", "not run"] }, "note": { "type": "string" }, "at": { "type": "string" } } }
+      "description": "Written by an older pb only: final check results now live on the run's ledger (finalChecks). pb no longer reads it. May be absent (none).",
+      "type": "array"
     },
     "openedFromReview": { "description": "The code run open now was born of a review (pb run open); pb task end moves it onto the task's record. May be absent (no).", "type": "boolean" },
     "autoReworked": { "description": "The loss-of-work findings pb already sent to rework once on its own, by their one-line gist: the same finding again waits for the human. May be absent (none).", "type": "array", "items": { "type": "string" } }

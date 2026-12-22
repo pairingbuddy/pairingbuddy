@@ -1657,8 +1657,8 @@ function asPromptData(value) {
   return JSON.stringify(value).replace(/</g, '\\u003c');
 }
 
-// A persistent .pairingbuddy file where pb found it: in a linked worktree with none of its own, the main checkout's (args.homes).
-const homeOf = (file) => args.homes?.[file] ?? `.pairingbuddy/${file}`;
+// A persistent .pairingbuddy file where pb found it: in a linked worktree with none of its own, the main checkout's (pbArgs.homes).
+const homeOf = (file) => pbArgs.homes?.[file] ?? `.pairingbuddy/${file}`;
 
 // The corpus paths are evidence to read, one escaped JSON line per path, or 'none' when the corpus is empty or not an array.
 function corpusBlock(corpus) {
@@ -1737,18 +1737,27 @@ const spentLines = (commands) =>
     ? [spentTokensLine(Math.max(0, Math.floor(budget.spent() - spentAtStart)))]
     : [];
 
-const isMissing = (value) => value === undefined || value === null || value === '';
+// The args this stage runs on: the attempt the ledger marked, the ledger's task and this plugin's root, read from pb at the
+// stage's start (pbStart), never from the session's relay. The gate's updatedInput is proven on StructuredOutput only, so
+// the runner-return hook answers this first call from pb's own records (shared-node/stage-args.mjs): the runner runs no
+// command, and a relay that drifted, or none, reaches nothing the stage does.
+let pbArgs = {};
 
-function missingArgument() {
-  if (isMissing(args.task)) return { started: false, reason: 'args.task is required' };
-  if (isMissing(args.pluginRoot)) return { started: false, reason: 'args.pluginRoot is required' };
+// Reads pb's args, or returns the reason the stage could not start.
+async function pbStart(stage) {
+  const pbKey = buildKey({ stage, role: 'runner', item: STAGE_ARGS_ITEM, round: 1, attempt: 1 });
+  const prompt = ['Run the commands below, in order, exactly as written.', returnKeyLine(pbKey), '', '<commands>', '</commands>'].join('\n');
+  const label = buildLabel({ stage, phase: null, role: 'runner', item: STAGE_ARGS_ITEM, round: 1 });
+  const handed = pbDoc(await pbAgent(prompt, { agentType: 'pairingbuddy:runner', label, schema: RUNNER_SCHEMA }))?.args;
+  if (handed === null || typeof handed !== 'object') return { started: false, reason: 'pb handed no args for this stage: run pb status --action' };
+  pbArgs = handed;
   return null;
 }
 
 // The serialized task cannot end its block or start a line of its own.
-const taskBlock = () => ['<task>', JSON.stringify(args.task).replace(/</g, '\\u003c'), '</task>'];
+const taskBlock = () => ['<task>', JSON.stringify(pbArgs.task).replace(/</g, '\\u003c'), '</task>'];
 
-const pbCommand = (words) => `node ${shellWord(`${args.pluginRoot}/cli/pb.mjs`)} ${words}`;
+const pbCommand = (words) => `node ${shellWord(`${pbArgs.pluginRoot}/cli/pb.mjs`)} ${words}`;
 
 // A call pb did not answer to the end is run again from the first command it did not answer (step-recovery's resumeAt).
 const cutOffItem = (item, n) => `${item ?? 'run'}-again${n}`;
@@ -1780,7 +1789,7 @@ async function runCommands(stage, commands, { tddPhase = null, item = null, roun
 async function runOnce(stage, commands, { tddPhase, item, round, spawn }) {
   phase('runner');
   const role = 'runner';
-  const pbKey = buildKey({ stage, role, item, round, attempt: args.attempt });
+  const pbKey = buildKey({ stage, role, item, round, attempt: pbArgs.attempt });
   const label = buildLabel({ stage, phase: tddPhase, role, item, round });
   const prompt = [
     'Run the commands below, in order, exactly as written.',
@@ -2336,6 +2345,10 @@ const FINDING_ID = /^(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*-[1-9]\d*$/;
 const FIX_GROUP = /^g[1-9]\d*$/;
 const FIX_GROUP_ROLES = ["fix", "course-checker"];
 
+// The item of a stage's first call, which reads the args it runs on from pb (workflows-src/shared/stage-steps.mjs pbStart):
+// the runner-return hook answers it from pb's own records.
+const STAGE_ARGS_ITEM = "args";
+
 // D8: round 1 is the lens round, and fix attempt n is round n+1.
 const LENS_ROUND = 1;
 
@@ -2883,16 +2896,15 @@ function statedOf({ task, plan }, types) {
   return type === null ? null : { type, by: statedTypeSource(task, types, plan) };
 }
 
-const missing = missingArgument();
-if (missing !== null) return missing;
-
 const stage = 'intake';
+const unstarted = await pbStart(stage);
+if (unstarted !== null) return unstarted;
 
 // A task that states its type is classified already: the human's answer at G:type, the plan's Type: line the human
 // approved with the plan, or the line pb writes into a task it makes itself (a Mend). No classifier runs on it and no lens
 // argues with it (live, 2026-12-17: a lens raised "certain rests on a label" against the human's answer, and the fix loop
 // burned two fixes and a rollback flipping it). G:type passes on the stated type; only the baseline is left to record.
-const taskText = typeof args.task === 'string' ? args.task : [args.task?.description, args.task?.context].filter((part) => typeof part === 'string').join('\n\n');
+const taskText = typeof pbArgs.task === 'string' ? pbArgs.task : [pbArgs.task?.description, pbArgs.task?.context].filter((part) => typeof part === 'string').join('\n\n');
 const stated = statedType(taskText, STAGES.migratedTypes);
 if (stated !== null) {
   const settledEnd = await endStage(stage, ['test --baseline', 'stage finish'], { round: 2 });
@@ -2902,7 +2914,7 @@ if (stated !== null) {
 phase('classify-task');
 
 const role = 'classify-task';
-const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
+const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: pbArgs.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
 const paths = { human_guidance: homeOf('human-guidance.json') };
 
@@ -2930,7 +2942,7 @@ const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const agentBudget = maxAgents - reserved;
 
 const lensResult = await lensAttack({
-  stage, attempt: args.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus, subject: result, schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
+  stage, attempt: pbArgs.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus, subject: result, schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
   checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack,
   maxAttempts: LENSES.maxAttempts,
   fix: {

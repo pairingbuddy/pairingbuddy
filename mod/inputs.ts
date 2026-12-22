@@ -1,11 +1,12 @@
 import type { AgentSpawnInput, EngineInterface } from 'claude-code'
 import { testListOf } from '../shared-node/test-list.mjs'
-import { isStandingScenarios, isStandingTests, newestKeyAmong, scenarioRows, scenarioTree } from '../shared-node/standing-scenarios.mjs'
+import { isStandingTests, newestKeyAmong, scenarioRows, scenarioTree, scenariosKeyOf } from '../shared-node/standing-scenarios.mjs'
 import { withPermissionAsk } from '../shared-node/permission-wait.mjs'
 import { standingGateOff, withGateOff } from '../shared-node/gate-off.mjs'
 import { withBuildDrift } from '../shared-node/build-drift.mjs'
 import { ownerProbePid, withStranded } from '../shared-node/stranded.mjs'
-import { pendingProposals, withHumanWait } from '../shared-node/human-wait.mjs'
+import { withHumanWait } from '../shared-node/human-wait.mjs'
+import { humanQueue, pendingProposals } from '../shared-node/human-queue.mjs'
 import { withCrash } from '../shared-node/crash.mjs'
 import { readLabel } from '../shared-node/labels.mjs'
 import { boxesUnder, humanTasksLeft } from '../shared-node/plan-text.mjs'
@@ -24,9 +25,8 @@ const ARTIFACTS = '.pairingbuddy/run/task/artifacts'
 const GATE_OFF = '.pairingbuddy/run/gate-off.json'
 // The session runs another pb build than the CLI it calls (shared-node/session-build.mjs): a stop until a restart.
 const PB_CHANGED = '.pairingbuddy/pb-changed.json'
-// A wait on a line only the human types (shared-node/human-wait.mjs): the session's config proposals, and the last pb
-// refusal whose only way through is a pb human verb.
-const PROPOSALS = '.pairingbuddy/run/config-proposals.json'
+// A wait on a line only the human types (shared-node/human-wait.mjs): the last pb refusal whose only way through is a pb
+// human verb.
 const HUMAN_WAIT = '.pairingbuddy/run/human-wait.json'
 // A pb verb that failed with a bug in pb (shared-node/crash.mjs).
 const CRASH = '.pairingbuddy/run/task/crash.json'
@@ -269,11 +269,14 @@ async function readParkedEntries($: EngineInterface): Promise<ParkedEntry[]> {
   return entries.filter((entry): entry is ParkedEntry => Boolean(entry) && typeof entry === 'object')
 }
 
-// The newest standing return of a role in the task's artifacts, or undefined when none reads. Never throws.
-async function readStandingReturn($: EngineInterface, ledger: Ledger, match: (ledger: unknown) => (key: unknown) => boolean): Promise<unknown> {
+// The tests that stand: the newest placeholders return of an attempt that is not void.
+const standingTestsKey = (names: string[], ledger: Ledger) => newestKeyAmong(names, isStandingTests(ledger))
+
+// The return pick names among the task's artifacts, or undefined when none reads. Never throws.
+async function readStandingReturn($: EngineInterface, ledger: Ledger, pick: (names: string[], ledger: Ledger) => string | null): Promise<unknown> {
   try {
     const entries = await $.fs.list(`${await sessionHome($)}/${ARTIFACTS}`)
-    const key = newestKeyAmong(entries.filter(entry => entry.kind === 'file').map(entry => entry.name), match(ledger))
+    const key = pick(entries.filter(entry => entry.kind === 'file').map(entry => entry.name), ledger)
     if (key === null) return undefined
     const artifact = (await readJson($, `${ARTIFACTS}/${key}.json`)) as { pb_key?: unknown } | undefined
     return artifact?.pb_key === key ? artifact : undefined
@@ -360,7 +363,7 @@ async function readGateOff($: EngineInterface): Promise<unknown> {
 // Claude Code's permission prompt, while it stands, reads as the question waiting on the human (withPermissionAsk), so STATUS,
 // the band and the alert treat it as any NEEDS YOU.
 async function readInputsAndTests($: EngineInterface, spawns: Spawn[]): Promise<Inputs> {
-  const [read, legacyFile, now, gateOff, ledgerWrittenMs, shim, proposalsFile, refusal, crash, self, pbChanged, lastRefusal] = await Promise.all([readJson($, LEDGER) as Promise<Ledger>, readJson($, TESTS), readClock($), readGateOff($), writtenMs($, LEDGER), exists($, SHIM), readJson($, PROPOSALS), readJson($, HUMAN_WAIT), readJson($, CRASH), readSelf($), readJson($, PB_CHANGED), readJson($, LAST_REFUSAL)])
+  const [read, legacyFile, now, gateOff, ledgerWrittenMs, shim, proposalsFile, refusal, crash, self, pbChanged, lastRefusal] = await Promise.all([readJson($, LEDGER) as Promise<Ledger>, readJson($, TESTS), readClock($), readGateOff($), writtenMs($, LEDGER), exists($, SHIM), readQueue($), readJson($, HUMAN_WAIT), readJson($, CRASH), readSelf($), readJson($, PB_CHANGED), readJson($, LAST_REFUSAL)])
   const last = spawns.at(-1)
   const stageRanHere = spawns.some(spawn => readLabel(spawn.name).stage === read?.stage?.name)
   // self: this session's id, so a run it owns never reads as its session gone (shared-node/stranded.mjs, the gone rule).
@@ -368,7 +371,7 @@ async function readInputsAndTests($: EngineInterface, spawns: Spawn[]): Promise<
   // ownerProbe: what this machine says of the owner's recorded process, asked only when the gone rule would claim it gone.
   const seen = { ...quietSeen, ownerProbe: await probeOwner($, ownerProbePid(read, quietSeen)) }
   const ledger = withLastRefusal(withConfigWaits(pausedAtLastWrite(withBuildDrift(withGateOff(withStranded(withHumanWait(withCrash(withPermissionAsk(read), crash) as Ledger, { refusal }), seen), gateOff), pbChanged) as Ledger, ledgerWrittenMs), proposalsFile), lastRefusal)
-  const testsFile = (await readStandingReturn($, ledger, isStandingTests)) ?? legacyFile
+  const testsFile = (await readStandingReturn($, ledger, standingTestsKey)) ?? legacyFile
   return inputsOf({ ledger, testsFile, now, spawns })
 }
 
@@ -378,9 +381,14 @@ function withLastRefusal(ledger: Ledger, file: unknown): Ledger {
   return ledger && typeof last?.stage === 'string' && last.stage === ledger.stage?.name && last.attempt === ledger.stage?.attempt ?{ ...ledger, lastRefusal: last as NonNullable<Ledger>['lastRefusal'] } : ledger
 }
 
+// The human's queue: on the open unit, else on the plan-level list (shared-node/unit-files.mjs queuePathOf).
+async function readQueue($: EngineInterface): Promise<unknown> {
+  return (await readJson($, UNIT)) ?? readJson($, PLAN_QUESTIONS)
+}
+
 // A run's ledger with the config changes still waiting on the human's line, which STATUS names while the run goes on.
-function withConfigWaits(ledger: Ledger, file: unknown): Ledger {
-  const waiting = pendingProposals((file as { proposals?: unknown } | undefined)?.proposals)
+function withConfigWaits(ledger: Ledger, queue: unknown): Ledger {
+  const waiting = pendingProposals(queue)
   return ledger && waiting.length > 0 ? { ...ledger, configWaits: waiting } : ledger
 }
 
@@ -412,7 +420,7 @@ export function unitOf(file: unknown): Unit | null {
   const { kept, count } = openQuestions(file)
   // The questions ride on the open unit too, so the /pb-plan page lists them under it (the page bounds what it shows).
   if (count > 0) Object.assign(open, { questions: kept })
-  const listed = Array.isArray((file as { questions?: unknown }).questions) ? ((file as { questions: { ambiguity?: unknown }[] }).questions) : []
+  const listed = humanQueue(file).filter(({ kind }) => kind === 'question')
   const asked = { count: listed.length, texts: listed.map(question => String(question?.ambiguity ?? '')) }
   // The open ones a task that ended green probably settled, which the human can close at once.
   const likelySettled = questionCounts(file).settled
@@ -514,7 +522,7 @@ async function readKeptRun($: EngineInterface, dir: string): Promise<KeptRun | n
   }
   const returns = await Promise.all(names.filter(name => name.endsWith('.json') && !name.startsWith('.')).map(async name => ({ key: name.slice(0, -'.json'.length), input: await readJson($, `${dir}/artifacts/${name}`) as Record<string, unknown> | undefined })))
   const calls = returns.filter(({ key, input }) => input?.pb_key === key).map(({ input }) => ({ input: input as Record<string, unknown> }))
-  const scenariosKey = newestKeyAmong(names, isStandingScenarios(ledger))
+  const scenariosKey = scenariosKeyOf(names, ledger)
   const raw = scenariosKey === null ? undefined : calls.find(call => call.input.pb_key === scenariosKey)?.input.scenarios
   const scenarios = scenariosKey === null ? undefined : scenarioRows(raw)
   const tree = scenariosKey === null ? undefined : scenarioTree(raw)
@@ -548,7 +556,7 @@ export async function readKeptRuns($: EngineInterface, cache?: Map<string, KeptR
 // scenarios with their ids and the placeholders' test rows, which tie each test to its test case, so the report and the task
 // page group the tests under their scenarios. Never throws.
 export async function readReportLists($: EngineInterface, ledger: Ledger): Promise<{ scenarios?: ScenarioRow[]; scenarioTree?: ScenarioNode[]; testRows?: TestRow[]; changed: string[] | null }> {
-  const [artifact, testsFile, changedFile] = await Promise.all([readStandingReturn($, ledger, isStandingScenarios), readStandingReturn($, ledger, isStandingTests), readJson($, CHANGED)])
+  const [artifact, testsFile, changedFile] = await Promise.all([readStandingReturn($, ledger, scenariosKeyOf), readStandingReturn($, ledger, standingTestsKey), readJson($, CHANGED)])
   const raw = (artifact as { scenarios?: unknown } | undefined)?.scenarios
   const scenarios = artifact ? scenarioRows(raw) : undefined
   const tree = artifact ? scenarioTree(raw) : undefined

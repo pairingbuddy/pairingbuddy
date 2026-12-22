@@ -20,7 +20,7 @@ const fixture = (name) => JSON.parse(readFileSync(join(PAYLOADS, name), "utf8"))
 //   "bad key"           - pb_key that keys.mjs cannot parse (includes traversal)
 //   "stage mismatch"    - key stage differs from ledger.stage.name
 //   "attempt mismatch"  - key attempt differs from ledger.stage.attempt
-//   "workflow mismatch" - Workflow name or args.attempt does not belong to the current stage
+//   "workflow mismatch" - the Workflow name is not the current stage's
 //   "agent mismatch"    - the payload's agent_type is not pairingbuddy:<the key's role>
 const STAGE = "build";
 const ATTEMPT = 2;
@@ -454,13 +454,20 @@ test("workflow payload records transcriptDir next to runId", () =>
     assert.equal(stage.transcriptDir, "/home/user/.claude/projects/encoded-project/c5990cf0-b08a-4f0b-b44e-0a07c1ce733f/subagents/workflows/wf_e86eab30-6a7", "transcriptDir is recorded with it");
   }));
 
-test("workflow for another name or attempt leaves runId alone and is logged", () =>
+// The stage reads its attempt from pb, never from the call, so the call's relayed args say nothing of which run it is.
+test("workflow relaying another attempt, or none, records the stage's runId", () =>
+  withRepo({}, async (repo) => {
+    for (const attempt of [ATTEMPT + 1, undefined]) {
+      await runTap(workflow(repo.dir, { attempt, runId: `wf_${attempt}` }));
+      assert.equal(readLedger(repo.ledgerPath).stage.runId, `wf_${attempt}`);
+    }
+  }));
+
+test("workflow for another name leaves runId alone and is logged", () =>
   withRepo({ ledger: makeLedger({ name: STAGE, status: "active", runId: "wf_real", attempt: ATTEMPT }) }, async (repo) => {
     for (const payload of [
       workflow(repo.dir, { name: "someone-else:thing" }),
       workflow(repo.dir, { name: `pairingbuddy:other` }),
-      workflow(repo.dir, { attempt: ATTEMPT - 1 }),
-      workflow(repo.dir, { attempt: ATTEMPT + 1 }),
     ]) {
       const res = await runTap(payload);
       assert.equal(res.code, 0);

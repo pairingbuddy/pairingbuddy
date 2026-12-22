@@ -1,5 +1,6 @@
 // Gates: which gate is due, why it must ask, and what counts as passing it. The policy itself is
 // recorded by the gate hook and read here from the ledger, so no caller can supply it. Node built-ins only.
+import { holdFrom } from "./auto-route.mjs";
 import { handDoneTitles } from "./plan.mjs";
 import { unitPlanTasks } from "./next-unit.mjs";
 import { configFileOf, planFileOf } from "./plan-store.mjs";
@@ -30,10 +31,11 @@ import { targetBranch, unitHasLensRecords, handResolved, rewrittenBranch } from 
 import { headOf } from "./checkpoint.mjs";
 import { baseRefOf, changeIdOf, changeMoveReason } from "./approval-carry.mjs";
 import { publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
+import { failedFinalChecks } from "./final-check-results.mjs";
 import { settledLine } from "./needs-you.mjs";
-import { followUpAtCap, openNotes } from "./rework-cap.mjs";
+import { findingNotes, followUpAtCap } from "./rework-cap.mjs";
 import { parsePlan } from "./plan.mjs";
-import { pendingProposals } from "./human-wait.mjs";
+import { notesOf, pendingProposals } from "./human-queue.mjs";
 import { isKnownConfig } from "./config-known.mjs";
 import { PrLintConfigRefused } from "./pr-lint.mjs";
 import { PrLintRunRefused, isRefreshSubject, prBodyPath, prLintPath, readDraftArtifact, readPrSubject, readUnit, runPrLint, sha256 } from "./pr-lint-run.mjs";
@@ -226,9 +228,8 @@ const trimmed = (value) => (typeof value === "string" && value.trim() !== "" ? v
 const FINAL_CHECK_NOTE_MAX = 200;
 function ranFinalCheckLines(finalChecks) {
   if (!Array.isArray(finalChecks)) return [];
-  const latest = new Map(finalChecks.map((check) => [check.id, check]));
   const note = (text) => { const flat = String(text).trim().replace(/\s+/g, " "); return flat.length > FINAL_CHECK_NOTE_MAX ? `${flat.slice(0, FINAL_CHECK_NOTE_MAX - 1)}…` : flat; };
-  return [...latest.values()].map(({ id, result, note: text }) => `Final check ${id} ${result === "fail" ? "failed" : "passed"}: ${note(text)}`);
+  return finalChecks.map(({ id, result, note: text }) => `Final check ${id} ${result === "fail" ? "failed" : "passed"}: ${note(text)}`);
 }
 
 function taskEndLines({ facts, fullAt }) {
@@ -348,7 +349,7 @@ const plainWhy = (reason) => {
 };
 
 const AMBIGUITY_REASON = /open ambiguity/;
-// G:publish asking the doubts the unit collected (questionsReason).
+// G:publish asking the doubts the unit collected (queueReason).
 const QUESTIONS_REASON = /^questions for you are open: \d+$/;
 
 // The open doubts a question shows: the facts' doubts when the gate asks over them, else none.
@@ -652,10 +653,10 @@ const ACCEPTED_REPEAT = "repeats a finding a kept fix answered";
 const titleWords = (finding) => new Set(String(finding?.title ?? finding?.claim ?? "").toLowerCase().match(/[a-z0-9_]+/g) ?? []);
 const whereFile = (finding) => String(finding?.where ?? "").trim().split(/[:\s]/)[0];
 
-// A finding a kept fix already answered: the same file and most of the title's words, at any lines (the fix may have moved
-// them). Not lens-merge.mjs's sameFindingGroups, which asks another question: whether two lenses said one finding at one
-// place.
-function sameProblem(a, b) {
+// Whether a kept fix already answered the finding: the same file and most of the title's words, at any lines (the fix may
+// have moved them). Not lens-merge.mjs's sameFindingGroups, which asks another question: whether two lenses said one
+// finding at one place.
+function answeredByFix(a, b) {
   if (whereFile(a) !== whereFile(b)) return false;
   const one = titleWords(a);
   const two = titleWords(b);
@@ -671,7 +672,7 @@ export function triageUnfixed(dir, ledger, contract) {
   const queued = [];
   const accepted = [];
   for (const finding of stages.flatMap((stage) => unfixedRealFindings(dir, stage, ledger))) {
-    if (fixed.some((other) => sameProblem(other, finding))) accepted.push({ finding, note: ACCEPTED_REPEAT });
+    if (fixed.some((fix) => answeredByFix(fix, finding))) accepted.push({ finding, note: ACCEPTED_REPEAT });
     else if (isDecisionFinding(finding)) queued.push(finding);
     else accepted.push({ finding, note: ACCEPTED_STYLE });
   }
@@ -928,13 +929,6 @@ const typeReason = (root, ledger, contract) => selectorReason(root, ledger, cont
 
 const TASK_END_GATE = "G:task-end";
 
-// The final checks the session recorded failed, newest record per id (pb final-check). A failed one is no doubt to set aside:
-// G:task-end asks the human under any policy, auto included.
-export function failedFinalChecks(ledger) {
-  const latest = new Map((Array.isArray(ledger.finalChecks) ? ledger.finalChecks : []).map((check) => [check.id, check]));
-  return [...latest.values()].filter(({ result }) => result === "fail");
-}
-
 // A refactoring step refused on every try is left as is, and the run goes on (a check inside a step never stops it): the
 // task's end is where the human decides whether the task stands without it (docs/design/strict-at-the-edges.md).
 function undoneRefactorReason(ledger) {
@@ -946,6 +940,7 @@ function undoneRefactorReason(ledger) {
   return `the refactoring left ${counted(items.length, "refactoring step")} undone: ${items.join(", ")}`;
 }
 
+// A failed final check (final-check-results.mjs) is no doubt to set aside: G:task-end asks the human under any policy.
 function finalCheckReason(ledger) {
   const failed = failedFinalChecks(ledger).map(({ id }) => id);
   return failed.length === 0 ? null : `a final check failed: ${failed.join(", ")}`;
@@ -985,20 +980,11 @@ const NEVER_DEFERS = [PUBLISH_GATE, TYPE_GATE];
 
 // ---------- what an auto gate sets aside instead of stopping ----------
 
-// What only pb can be stuck on: a stop, retries spent, a changed config, or a record it cannot read. No answer the human
-// gives later can stand in for these, so they still stop. Everything else a continue gate weighs is a decision for the
-// human, and under auto with a unit open it waits on the unit's questions while the run goes on (strict-at-the-edges.md).
-function hardStop(contract, ledger, root) {
-  if (ledger.stop !== null) return `the run stopped: ${ledger.stop.reason}`;
-  const artifacts = artifactsDir(root);
-  const { unreadable } = openReturns(artifacts, ledger, doubtSettledStages(contract, ledger));
-  const report = standingReport(taskReportPath(root), ledger);
-  return (
-    configStop(ledger, root) ??
-    (unreadable === undefined ? null : `the return ${unreadable} cannot be read`) ??
-    (report === UNREADABLE ? `${taskReportPath(root)} cannot be read` : null)
-  );
-}
+// Why an auto gate still asks instead of setting its decisions aside: pb is stuck, as the one failure pattern classifies it
+// (auto-route.mjs holdFrom, read here on the run's stop), or the config changed, a decision only the human makes. A record
+// pb cannot read is its own bookkeeping, and no reason to ask. Everything else a continue gate weighs waits on the unit's
+// questions while the run goes on (strict-at-the-edges.md).
+const askingHold = (ledger, root) => holdFrom({ held: ledger.stop === null ? null : { code: ledger.stop.code, text: ledger.stop.reason } }) ?? configStop(ledger, root);
 
 export const AUTO_REWORK_ANSWER = REWORK_THEM.act.answer;
 
@@ -1068,18 +1054,18 @@ function taskEndItems(root, ledger, contract, unit) {
 }
 
 // Under auto with a unit open, a continue gate (or G:scope) that would ask sets every decision aside on the unit's
-// questions and passes, unless pb itself is stuck (hardStop). Returns { items, accepted, autoReworked, notes } (items
+// questions and passes, unless pb itself is stuck (askingHold). Returns { items, accepted, autoReworked, notes } (items
 // beyond the reviewers' own doubts and the scope lens's, which the caller adds), or null when the gate asks as before.
 // G:task-end of a unit's follow-up (shared-node/rework-cap.mjs) sets what its review left down as open notes instead:
 // a question could be settled as yet another rework, a note only goes to the human at G:publish.
 export function deferredAtGate(contract, ledger, gate, root, unit) {
   if (ledger.policy?.mode !== "auto" || NEVER_DEFERS.includes(gate.name)) return null;
   if (gate.class !== "continue" && gate.name !== SCOPE_GATE) return null;
-  if (hardStop(contract, ledger, root) !== null) return null;
+  if (askingHold(ledger, root) !== null) return null;
   const review = reviewItems(root, ledger);
   const own = gate.name === TASK_END_GATE ? taskEndItems(root, ledger, contract, unit) : { items: [], accepted: [], autoReworked: [] };
   const items = [...review, ...own.items];
-  if (gate.name === TASK_END_GATE && followUpAtCap(unit)) return { items: [], accepted: own.accepted, autoReworked: [], notes: openNotes(items, ledger.task) };
+  if (gate.name === TASK_END_GATE && followUpAtCap(unit)) return { items: [], accepted: own.accepted, autoReworked: [], notes: findingNotes(items, ledger.task) };
   return { items, accepted: own.accepted, autoReworked: own.autoReworked, notes: [] };
 }
 
@@ -1126,37 +1112,19 @@ const handDoneReason = (root) => {
   return titles.length === 0 ? null : `these tasks were done by hand and pb never reviewed them: ${titles.join(", ")}`;
 };
 
-// The config changes the session proposed that still wait on the human's apply or refuse: the run built on the config as
-// it stood, so G:publish asks before anything goes out, under any policy.
-function proposalsReason(root) {
-  let file;
-  try {
-    file = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "config-proposals.json"), "utf8"));
-  } catch {
-    return null;
-  }
-  const waiting = pendingProposals(file?.proposals);
+export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && draftUnfixedReason(root, ledger) === null && unitHasLensRecords(readUnit(root)) && queueReason(ledger, root) === null && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && rewrittenBranch(readUnit(root)) === null;
+
+// What waits on the human in the queue (human-queue.mjs), under any policy: the doubts auto passes deferred, the open notes
+// a follow-up's review left, and the config changes the session proposed, since the run built on the config as it stood.
+// A refresh run has no unit, so its queue is the plan-level list (unit-files.mjs queuePathOf), and it asks over proposals.
+function queueReason(ledger, root) {
+  const refresh = isRefreshRun(ledger);
+  const queue = refresh ? parsedOrNull(join(root, ".pairingbuddy", "run", "plan-questions.json")) : readUnit(root);
+  const [questions, notes, waiting] = [refresh ? 0 : publishQuestionCount(queue), refresh ? 0 : notesOf(queue).length, pendingProposals(queue)];
+  if (questions > 0) return `questions for you are open: ${questions}`;
+  if (notes > 0) return `the unit's follow-up rework left open notes: ${notes}`;
   if (waiting.length === 0) return null;
-  const each = waiting.map(({ change, apply, refuse }) => `${change} (apply: ${apply}; refuse: ${refuse})`).join("; ");
-  return `a config change waits for your answer: ${each}`;
-}
-
-export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && draftUnfixedReason(root, ledger) === null && unitHasLensRecords(readUnit(root)) && publishQuestionCount(readUnit(root)) === 0 && openNotesReason(ledger, root) === null && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && rewrittenBranch(readUnit(root)) === null && proposalsReason(root) === null;
-
-
-// The doubts auto passes deferred to the unit (questions.mjs): G:publish asks them all, under any policy, before anything goes out.
-function questionsReason(ledger, root) {
-  if (isRefreshRun(ledger)) return null;
-  const count = publishQuestionCount(readUnit(root));
-  return count === 0 ? null : `questions for you are open: ${count}`;
-}
-
-// The open notes a follow-up's review left on the unit (shared-node/rework-cap.mjs): G:publish never passes on its own over
-// them, so the human sees each before the pull request goes out, and can still ask for another rework.
-function openNotesReason(ledger, root) {
-  if (isRefreshRun(ledger)) return null;
-  const notes = readUnit(root)?.openNotes;
-  return Array.isArray(notes) && notes.length > 0 ? `the unit's follow-up rework left open notes: ${notes.length}` : null;
+  return `a config change waits for your answer: ${waiting.map(({ change, apply, refuse }) => `${change} (apply: ${apply}; refuse: ${refuse})`).join("; ")}`;
 }
 
 // The unit's questions as the doubts G:publish shows and its record keeps, each with the task that raised it.
@@ -1166,7 +1134,7 @@ export const unitQuestionDoubts = (root) => publishQuestions(readUnit(root)).fil
 // Why the publish gate asks whatever the policy says, or null. Under auto it passes once autoPublishPasses holds; any other policy is left to policyReason.
 function publishReason(ledger, root, voided) {
   if (voided === null && autoPublishPasses(ledger, root)) return null;
-  return voided ?? draftUnfixedReason(root, ledger) ?? questionsReason(ledger, root) ?? openNotesReason(ledger, root) ?? proposalsReason(root) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? null : handResolved(readUnit(root)) ?? rewrittenBranch(readUnit(root))) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (ledger.policy.mode === "auto" ? "no lens record yet for the safety net" : null);
+  return voided ?? draftUnfixedReason(root, ledger) ?? queueReason(ledger, root) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? null : handResolved(readUnit(root)) ?? rewrittenBranch(readUnit(root))) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (ledger.policy.mode === "auto" ? "no lens record yet for the safety net" : null);
 }
 
 const publishRecord = (ledger) => (Object.hasOwn(ledger.gates, PUBLISH_GATE) ? ledger.gates[PUBLISH_GATE] : undefined);

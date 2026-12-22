@@ -199,18 +199,6 @@ test("code-scenarios-bare-invocation-returns-not-started-without-agent", async (
   assert.equal(calls.length, 0);
 });
 
-for (const [name, args, reason] of [
-  ["task", { attempt: 1, pluginRoot: PLUGIN_ROOT }, "args.task is required"],
-  ["pluginRoot", { attempt: 1, task: "t" }, "args.pluginRoot is required"],
-]) {
-  test(`code-scenarios-missing-${name}-spawns-nothing`, async () => {
-    const { calls, result } = await runStage(args);
-
-    assert.deepEqual(result, { started: false, reason });
-    assert.equal(calls.length, 0);
-  });
-}
-
 // Scenario: scenarios-stage-wiring. The code-scenarios stage runs one lens through lensAttack after the enumerator.
 test("Recorded calls are the enumerator, then one pairingbuddy:lens call at the model the scenarios row names, then the runner; the stage return carries the lens result", async () => {
   // Task 76 wires ONE lens: the first lens of the scenarios row.

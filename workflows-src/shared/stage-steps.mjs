@@ -9,18 +9,27 @@ const spentLines = (commands) =>
     ? [spentTokensLine(Math.max(0, Math.floor(budget.spent() - spentAtStart)))]
     : [];
 
-const isMissing = (value) => value === undefined || value === null || value === '';
+// The args this stage runs on: the attempt the ledger marked, the ledger's task and this plugin's root, read from pb at the
+// stage's start (pbStart), never from the session's relay. The gate's updatedInput is proven on StructuredOutput only, so
+// the runner-return hook answers this first call from pb's own records (shared-node/stage-args.mjs): the runner runs no
+// command, and a relay that drifted, or none, reaches nothing the stage does.
+let pbArgs = {};
 
-function missingArgument() {
-  if (isMissing(args.task)) return { started: false, reason: 'args.task is required' };
-  if (isMissing(args.pluginRoot)) return { started: false, reason: 'args.pluginRoot is required' };
+// Reads pb's args, or returns the reason the stage could not start.
+async function pbStart(stage) {
+  const pbKey = buildKey({ stage, role: 'runner', item: STAGE_ARGS_ITEM, round: 1, attempt: 1 });
+  const prompt = ['Run the commands below, in order, exactly as written.', returnKeyLine(pbKey), '', '<commands>', '</commands>'].join('\n');
+  const label = buildLabel({ stage, phase: null, role: 'runner', item: STAGE_ARGS_ITEM, round: 1 });
+  const handed = pbDoc(await pbAgent(prompt, { agentType: 'pairingbuddy:runner', label, schema: RUNNER_SCHEMA }))?.args;
+  if (handed === null || typeof handed !== 'object') return { started: false, reason: 'pb handed no args for this stage: run pb status --action' };
+  pbArgs = handed;
   return null;
 }
 
 // The serialized task cannot end its block or start a line of its own.
-const taskBlock = () => ['<task>', JSON.stringify(args.task).replace(/</g, '\\u003c'), '</task>'];
+const taskBlock = () => ['<task>', JSON.stringify(pbArgs.task).replace(/</g, '\\u003c'), '</task>'];
 
-const pbCommand = (words) => `node ${shellWord(`${args.pluginRoot}/cli/pb.mjs`)} ${words}`;
+const pbCommand = (words) => `node ${shellWord(`${pbArgs.pluginRoot}/cli/pb.mjs`)} ${words}`;
 
 // A call pb did not answer to the end is run again from the first command it did not answer (step-recovery's resumeAt).
 const cutOffItem = (item, n) => `${item ?? 'run'}-again${n}`;
@@ -52,7 +61,7 @@ async function runCommands(stage, commands, { tddPhase = null, item = null, roun
 async function runOnce(stage, commands, { tddPhase, item, round, spawn }) {
   phase('runner');
   const role = 'runner';
-  const pbKey = buildKey({ stage, role, item, round, attempt: args.attempt });
+  const pbKey = buildKey({ stage, role, item, round, attempt: pbArgs.attempt });
   const label = buildLabel({ stage, phase: tddPhase, role, item, round });
   const prompt = [
     'Run the commands below, in order, exactly as written.',

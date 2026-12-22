@@ -131,14 +131,24 @@ test("a question pb answered itself says pb's answer, never yours", () => {
   assert.doesNotMatch(html, /Your answer: Rework/);
 });
 
-test("the open notes a follow-up's review left are listed, each with its task", () => {
-  const unit = { unit: "T1a", questions: [], openNotes: [{ gate: "G:task-end", task: "Rework 2 in T1a: keep the branch", note: "the warning names the wrong file (hooks/plan-record.mjs:40)" }] };
+test("the open notes a follow-up's review left are listed, each with its task, and none is a question to answer", () => {
+  const unit = { unit: "T1a", questions: [{ kind: "note", gate: "G:task-end", task: "Rework 2 in T1a: keep the branch", note: "the warning names the wrong file (hooks/plan-record.mjs:40)" }] };
 
   const html = renderQuestionsPage({ unit });
 
   assert.match(html, /OPEN NOTES/);
   assert.match(html, /the warning names the wrong file \(hooks\/plan-record\.mjs:40\)/);
   assert.match(html, /Rework 2 in T1a: keep the branch/);
+  assert.match(html, /0 open/);
+});
+
+test("a config change in the human's queue is no question on the page", () => {
+  const unit = { unit: "T1a", questions: [{ kind: "proposal", n: 1, file: "test-config.json", key: "lint_commands", status: "pending" }] };
+
+  const html = renderQuestionsPage({ unit });
+
+  assert.match(html, /0 open/);
+  assert.doesNotMatch(html, /lint_commands/);
 });
 
 test("the findings accepted without asking are listed after the questions, each with its note", () => {

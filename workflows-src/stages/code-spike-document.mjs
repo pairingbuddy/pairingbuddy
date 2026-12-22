@@ -17,10 +17,9 @@ export const meta = { name: 'code-spike-document', description: 'Internal stage,
 // pb-inline COURSE_VERDICT_SCHEMA contracts/schemas/course-verdict.schema.json
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
 
-const missing = missingArgument();
-if (missing !== null) return missing;
-
 const stage = 'code-spike-document';
+const unstarted = await pbStart(stage);
+if (unstarted !== null) return unstarted;
 const role = 'document-spike';
 
 // One counter numbers every runner call in this stage, so no two calls share a key.
@@ -46,7 +45,7 @@ if (state === null) {
 
 phase(role);
 
-const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
+const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: pbArgs.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
 const paths = { spike: state.spike, findings: state.findings, human_guidance: homeOf('human-guidance.json') };
 
@@ -75,7 +74,7 @@ const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const agentBudget = maxAgents - reserved;
 
 const lensResult = await lensAttack({
-  stage, attempt: args.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus,
+  stage, attempt: pbArgs.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus,
   subject: { document: draft, spike: state.spike, findings: state.findings },
   schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
   checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack,

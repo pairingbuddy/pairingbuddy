@@ -33,9 +33,9 @@ test("records a pending change with its old and new value, and writes nothing", 
   assert.equal(code, 0, stderr);
   const { proposal, apply, refuse } = JSON.parse(stdout);
   const { at, ...rest } = proposal;
-  assert.deepEqual(rest, { n: 1, file: "git-config.json", key: "pr.title_template", old: "{type}: {summary}", new: "KEY-1 {summary}", reason: "the team puts the ticket key first", status: "pending", lines: { apply, refuse } });
+  assert.deepEqual(rest, { kind: "proposal", n: 1, file: "git-config.json", key: "pr.title_template", old: "{type}: {summary}", new: "KEY-1 {summary}", reason: "the team puts the ticket key first", status: "pending", lines: { apply, refuse } });
   assert.ok(Number.isFinite(Date.parse(at)), `when it was proposed: ${at}`);
-  assert.deepEqual(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "config-proposals.json"), "utf8")).proposals[0], proposal);
+  assert.deepEqual(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "plan-questions.json"), "utf8")).questions, [proposal], "with no unit open it waits in the plan-level queue");
   assert.equal(gitConfigText(repo), before);
 });
 
@@ -46,7 +46,7 @@ test("refuses a value the file would not accept, and records nothing", () => {
 
   assert.equal(code, 1);
   assert.match(stderr, /pr\.stack_depth" must be a non-negative integer/);
-  assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "config-proposals.json")), false);
+  assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "plan-questions.json")), false);
 });
 
 test("the human's apply writes the change and records it as known, so neither the unit nor the run reads it as changed", () => {

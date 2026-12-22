@@ -121,21 +121,6 @@ test("code-config-escapes-the-task-when-it-is-an-object", async () => {
   assert.deepEqual(JSON.parse(line), task);
 });
 
-for (const [name, args] of [
-  ["missing", { attempt: 1, pluginRoot: PLUGIN_ROOT }],
-  ["null", { attempt: 1, pluginRoot: PLUGIN_ROOT, task: null }],
-  ["empty-string", { attempt: 1, pluginRoot: PLUGIN_ROOT, task: "" }],
-]) {
-  test(`code-config-${name}-task-returns-not-started-without-agent`, async () => {
-    const { calls, result, phases } = await runScript(STAGE, { args, agent: async () => { throw new Error("agent called"); } });
-
-    assert.equal(result.started, false);
-    assert.match(result.reason, /task/, "the reason names the missing task");
-    assert.equal(calls.length, 0, "no agent is spawned");
-    assert.deepEqual(phases, [], "no phase starts");
-  });
-}
-
 test("code-config-runtime-schema-is-the-contract-with-the-key-in-the-prompt", async () => {
   const contract = JSON.parse(readFileSync(CONTRACT, "utf8"));
   const { calls } = await runWith({ attempt: 4, task: "t" });
@@ -203,17 +188,6 @@ test("code-config-runner-schema-is-the-contract-with-the-key-in-the-prompt", asy
   assert.equal(keyInPrompt(calls[1].prompt), "code-config.runner.-.r1.a2");
   assert.deepEqual(schema, contract);
 });
-
-for (const [name, pluginRoot] of [["missing", undefined], ["null", null], ["empty-string", ""]]) {
-  test(`code-config-${name}-plugin-root-returns-not-started-without-agent`, async () => {
-    const { calls, result, phases } = await runScript(STAGE, { args: { attempt: 1, task: "t", pluginRoot }, agent: async () => { throw new Error("agent called"); } });
-
-    assert.equal(result.started, false);
-    assert.match(result.reason, /pluginRoot/, "the reason names the missing root");
-    assert.equal(calls.length, 0, "no agent is spawned");
-    assert.deepEqual(phases, [], "no phase starts");
-  });
-}
 
 // A task that is no config change is handed back with its real type, so pb re-routes it instead of stopping the run.
 test("code-config-schema-lets-the-agent-name-the-real-task-type", async () => {

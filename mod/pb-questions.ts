@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 import { renderQuestionsPage } from '../shared-node/questions-page.mjs'
-import { taskTitle } from '../shared-node/questions.mjs'
+import { likelySettledQuestions, openQuestions, taskTitle } from '../shared-node/questions.mjs'
+import { humanQueue } from '../shared-node/human-queue.mjs'
 import { stampOf } from './plan-page'
 import { REPORTS_DIR } from './report'
 import { readParked, sessionHome, type ParkedWait } from './inputs'
@@ -21,6 +22,8 @@ type UnitRecord = { unit?: unknown; questions?: Question[] }
 
 const oneLine = (text: unknown) => String(text ?? '').replace(/\s+/g, ' ').trim()
 const isAnswered = (question: Question) => typeof question.answer === 'string'
+// The queue's questions, each with its number as pb human answer takes it: its notes and proposals are not answered here.
+const questionsOf = (unit: UnitRecord): (Question & { number: number })[] => humanQueue(unit).filter(({ kind }: { kind: string }) => kind === 'question')
 
 async function recordAt($: EngineInterface, file: string): Promise<UnitRecord | null> {
   try {
@@ -92,16 +95,14 @@ async function writeQuestionsPage($: EngineInterface, unit: UnitRecord): Promise
 }
 
 // The open questions a task that ended green probably settled.
-const isSettled = (question: Question) => !isAnswered(question) && (question as { likelySettled?: unknown }).likelySettled === true
-const settledCount = (unit: UnitRecord) => (Array.isArray(unit.questions) ? unit.questions.filter(isSettled).length : 0)
+const settledCount = (unit: UnitRecord) => likelySettledQuestions(unit).length
 
 // The walk: the open questions that need an answer, one dialog at a time, the first opening with the count. Stop answering,
 // or Esc, ends the walk at once and leaves the rest open; Skip this one leaves that one open and goes on. The probably
 // settled ones are not walked: one last screen closes them all, or leaves them open. A first dialog that cannot open (a
 // deny, no one to ask) opens the page instead, so it is never read as the person's Esc.
 async function walk($: EngineInterface, unit: UnitRecord, opening: string | null): Promise<string> {
-  const questions = Array.isArray(unit.questions) ? unit.questions : []
-  const open = questions.map((question, i) => ({ question, n: i + 1 })).filter(({ question }) => !isAnswered(question) && !isSettled(question))
+  const open = questionsOf(unit).map(question => ({ question, n: question.number })).filter(({ question }) => !isAnswered(question) && (question as { likelySettled?: unknown }).likelySettled !== true)
   let answered = 0
   let stopped = false
   for (const [i, { question, n }] of open.entries()) {
@@ -132,7 +133,7 @@ async function walk($: EngineInterface, unit: UnitRecord, opening: string | null
 const LEAVE_OPEN = 'Leave them open'
 async function closeSettledAtEnd($: EngineInterface, unit: UnitRecord, settled: number, answered: number, opening: string | null): Promise<string> {
   const close = `Close the ${settled} probably settled`
-  const names = (unit.questions ?? []).filter(isSettled).slice(0, 3).map(q => `· ${oneLine(q.ambiguity).slice(0, 100)}`)
+  const names = likelySettledQuestions(unit).slice(0, 3).map(q => `· ${oneLine(q.ambiguity).slice(0, 100)}`)
   const more = settled > names.length ? `\n· … and ${settled - names.length} more` : ''
   const text = `${opening ? `${opening}.\n\n` : ''}${settled === 1 ? '1 question is' : `${settled} questions are`} probably settled: ${settled === 1 ? 'its task' : 'their tasks'} ended with the full suite passing.\n${names.join('\n')}${more}`
   const still = `${answered > 0 ? `answered ${answered} · ` : ''}${settled} probably settled still open · /pb-questions to come back`
@@ -155,7 +156,7 @@ async function closeAllSettled($: EngineInterface): Promise<string> {
 }
 
 // Only questions the unit lists count: a question that is no more than a count could be neither shown nor answered.
-const openCount = (unit: UnitRecord) => (Array.isArray(unit.questions) ? unit.questions.filter(q => !isAnswered(q)).length : 0)
+const openCount = (unit: UnitRecord) => openQuestions(unit).count
 
 // Words after the command that say to see them all open the page instead of the walk.
 const SAYS_SEE = /\b(see|show|all|page|list)\b/i
@@ -237,7 +238,7 @@ export async function runQuestions($: EngineInterface, args = ''): Promise<strin
 // No question open: nothing to ask when none was ever answered either; otherwise the choice to look back at the answers.
 const SEE_ANSWERED = 'See what you answered'
 async function answeredOnly($: EngineInterface, unit: UnitRecord): Promise<string> {
-  const answered = Array.isArray(unit.questions) ? unit.questions.filter(isAnswered).length : 0
+  const answered = questionsOf(unit).filter(isAnswered).length
   if (answered === 0) return 'Pairing Buddy: no questions for you right now'
   const asked = await ask($, `No questions are open. You answered ${answered}.`, [SEE_ANSWERED, 'Close'], 'Questions')
   if (!asked.ok && !asked.dismissed) return askFailed(asked.why)

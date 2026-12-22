@@ -8,6 +8,7 @@
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
+import { kindOf } from "./human-queue.mjs";
 import { taskTitle } from "./questions.mjs";
 import { REDO_STATUS, withStageStatus } from "./stage-graph.mjs";
 import { pbCommand } from "./verbs.mjs";
@@ -59,9 +60,7 @@ export function publishTask(unit, planTasks) {
     const body = bodies.get(title);
     return body ? `- ${title}\n${indented(body)}` : `- ${title}`;
   });
-  // The final checks pb ran because the human asked (pb final-check run): the draft says what ran and how it went.
-  const checks = (unit.finalChecks ?? []).map(({ description, result, note }) => `- ${description}: ${result} (${note})`);
-  return { description, context: ["Its tasks:", ...rows, ...(checks.length > 0 ? ["Final checks pb ran:", ...checks] : [])].join("\n") };
+  return { description, context: ["Its tasks:", ...rows].join("\n") };
 }
 
 // The stage and gate that judge only a task's text: intake classifies it and G:type answers the classification. A run that
@@ -128,7 +127,7 @@ export function retaskedLedger(ledger, named) {
 export function withoutStaleQuestions(unit, staleTask) {
   const title = taskTitle(staleTask);
   const questions = Array.isArray(unit.questions) ? unit.questions : [];
-  const kept = questions.filter((question) => question.task !== title || typeof question.answer === "string");
+  const kept = questions.filter((question) => kindOf(question) !== "question" || question.task !== title || typeof question.answer === "string");
   return kept.length === questions.length ? unit : { ...unit, questions: kept };
 }
 

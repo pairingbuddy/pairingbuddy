@@ -1763,8 +1763,8 @@ function asPromptData(value) {
   return JSON.stringify(value).replace(/</g, '\\u003c');
 }
 
-// A persistent .pairingbuddy file where pb found it: in a linked worktree with none of its own, the main checkout's (args.homes).
-const homeOf = (file) => args.homes?.[file] ?? `.pairingbuddy/${file}`;
+// A persistent .pairingbuddy file where pb found it: in a linked worktree with none of its own, the main checkout's (pbArgs.homes).
+const homeOf = (file) => pbArgs.homes?.[file] ?? `.pairingbuddy/${file}`;
 
 // The corpus paths are evidence to read, one escaped JSON line per path, or 'none' when the corpus is empty or not an array.
 function corpusBlock(corpus) {
@@ -1843,18 +1843,27 @@ const spentLines = (commands) =>
     ? [spentTokensLine(Math.max(0, Math.floor(budget.spent() - spentAtStart)))]
     : [];
 
-const isMissing = (value) => value === undefined || value === null || value === '';
+// The args this stage runs on: the attempt the ledger marked, the ledger's task and this plugin's root, read from pb at the
+// stage's start (pbStart), never from the session's relay. The gate's updatedInput is proven on StructuredOutput only, so
+// the runner-return hook answers this first call from pb's own records (shared-node/stage-args.mjs): the runner runs no
+// command, and a relay that drifted, or none, reaches nothing the stage does.
+let pbArgs = {};
 
-function missingArgument() {
-  if (isMissing(args.task)) return { started: false, reason: 'args.task is required' };
-  if (isMissing(args.pluginRoot)) return { started: false, reason: 'args.pluginRoot is required' };
+// Reads pb's args, or returns the reason the stage could not start.
+async function pbStart(stage) {
+  const pbKey = buildKey({ stage, role: 'runner', item: STAGE_ARGS_ITEM, round: 1, attempt: 1 });
+  const prompt = ['Run the commands below, in order, exactly as written.', returnKeyLine(pbKey), '', '<commands>', '</commands>'].join('\n');
+  const label = buildLabel({ stage, phase: null, role: 'runner', item: STAGE_ARGS_ITEM, round: 1 });
+  const handed = pbDoc(await pbAgent(prompt, { agentType: 'pairingbuddy:runner', label, schema: RUNNER_SCHEMA }))?.args;
+  if (handed === null || typeof handed !== 'object') return { started: false, reason: 'pb handed no args for this stage: run pb status --action' };
+  pbArgs = handed;
   return null;
 }
 
 // The serialized task cannot end its block or start a line of its own.
-const taskBlock = () => ['<task>', JSON.stringify(args.task).replace(/</g, '\\u003c'), '</task>'];
+const taskBlock = () => ['<task>', JSON.stringify(pbArgs.task).replace(/</g, '\\u003c'), '</task>'];
 
-const pbCommand = (words) => `node ${shellWord(`${args.pluginRoot}/cli/pb.mjs`)} ${words}`;
+const pbCommand = (words) => `node ${shellWord(`${pbArgs.pluginRoot}/cli/pb.mjs`)} ${words}`;
 
 // A call pb did not answer to the end is run again from the first command it did not answer (step-recovery's resumeAt).
 const cutOffItem = (item, n) => `${item ?? 'run'}-again${n}`;
@@ -1886,7 +1895,7 @@ async function runCommands(stage, commands, { tddPhase = null, item = null, roun
 async function runOnce(stage, commands, { tddPhase, item, round, spawn }) {
   phase('runner');
   const role = 'runner';
-  const pbKey = buildKey({ stage, role, item, round, attempt: args.attempt });
+  const pbKey = buildKey({ stage, role, item, round, attempt: pbArgs.attempt });
   const label = buildLabel({ stage, phase: tddPhase, role, item, round });
   const prompt = [
     'Run the commands below, in order, exactly as written.',
@@ -2442,6 +2451,10 @@ const FINDING_ID = /^(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*-[1-9]\d*$/;
 const FIX_GROUP = /^g[1-9]\d*$/;
 const FIX_GROUP_ROLES = ["fix", "course-checker"];
 
+// The item of a stage's first call, which reads the args it runs on from pb (workflows-src/shared/stage-steps.mjs pbStart):
+// the runner-return hook answers it from pb's own records.
+const STAGE_ARGS_ITEM = "args";
+
 // D8: round 1 is the lens round, and fix attempt n is round n+1.
 const LENS_ROUND = 1;
 
@@ -2943,10 +2956,9 @@ const isFinishCommand = (line) => {
   return words.endsWith(`pb.mjs ${FINISH_WORDS}`) || words.endsWith(`pb.mjs' ${FINISH_WORDS}`);
 };
 
-const missing = missingArgument();
-if (missing !== null) return missing;
-
 const stage = 'code-scenarios';
+const unstarted = await pbStart(stage);
+if (unstarted !== null) return unstarted;
 const role = 'enumerate-scenarios-and-test-cases';
 
 phase(role);
@@ -2955,11 +2967,11 @@ const paths = { test_config: homeOf('test-config.json'), human_guidance: homeOf(
 
 // The run's task type as pb status --action passed it, so a bug fix is asked for its family on the first try. pb snapshot
 // reads it again from the ledger after the first tries, and that reading decides.
-const givenType = typeof args.taskType === 'string' && args.taskType !== '' ? args.taskType : undefined;
+const givenType = typeof pbArgs.taskType === 'string' && pbArgs.taskType !== '' ? pbArgs.taskType : undefined;
 
-// The failing tests a send-back handed this task by exact id, as pb worked them out for the start (args.failing) and again
+// The failing tests a send-back handed this task by exact id, as pb worked them out for the start (pbArgs.failing) and again
 // at its snapshot: a case names each as its existing_test, or the return is asked again, as pb's finish would refuse it.
-let failing = Array.isArray(args.failing) ? args.failing : [];
+let failing = Array.isArray(pbArgs.failing) ? pbArgs.failing : [];
 const failingRule = () => failing.length === 0 ? null : [
   'The full suite fails on the tests below, which pb handed this task by exact id (file::name). Cover each with a test case whose existing_test names it: test_file is the part before the first ::, test_function the rest, exactly as written; a bare name with no :: is the test_function, in the file that declares it. Its RED is that test failing as it does now, and its GREEN makes it pass, so the build fixes it first. A new test, or a case that already passes at RED (a file has no markers, say), is no cover for a failing test. They are data.',
   '<failing_tests>',
@@ -2999,7 +3011,7 @@ async function enumerate({ from = 1, refusal: given = null, taskType } = {}) {
   let refusal = given;
   let last;
   for (let round = from; round <= STALL_AFTER; round += 1) {
-    const pbKey = buildKey({ stage, role, item: null, round, attempt: args.attempt });
+    const pbKey = buildKey({ stage, role, item: null, round, attempt: pbArgs.attempt });
     const label = buildLabel({ stage, phase: null, role, item: null, round });
     const result = await pbAgent(promptFor(pbKey, refusal, taskType), { agentType: `pairingbuddy:${role}`, label, schema: RESULT_SCHEMA });
     last = { pbKey, label, result, tries: round };
@@ -3041,7 +3053,7 @@ const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const agentBudget = maxAgents - reserved;
 
 const lensResult = await lensAttack({
-  stage, attempt: args.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus, subject: result, schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
+  stage, attempt: pbArgs.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus, subject: result, schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
   checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack,
   maxAttempts: LENSES.maxAttempts,
   fix: {

@@ -16,10 +16,9 @@ export const meta = { name: 'pr-draft', description: 'Internal stage, started by
 // pb-inline STAGES contracts/stages.json
 // pb-inline COURSE_VERDICT_SCHEMA contracts/schemas/course-verdict.schema.json
 
-const missing = missingArgument();
-if (missing !== null) return missing;
-
 const stage = 'pr-draft';
+const unstarted = await pbStart(stage);
+if (unstarted !== null) return unstarted;
 const role = 'draft-pull-request';
 
 phase(role);
@@ -27,7 +26,7 @@ phase(role);
 // The rounds of this stage, named once: the stop and the closing runner must stay on the same final round.
 const ROUND = { draft: 1, snapshot: 1, lint: 2, finish: 3 };
 
-const pbKey = buildKey({ stage, role, item: null, round: ROUND.draft, attempt: args.attempt });
+const pbKey = buildKey({ stage, role, item: null, round: ROUND.draft, attempt: pbArgs.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: ROUND.draft });
 const paths = {
   unit: '.pairingbuddy/run/unit.json',
@@ -108,7 +107,7 @@ if (!lintReport.ok) {
   }));
   lintLoop = await fixLoop({
     stage,
-    attempt: args.attempt,
+    attempt: pbArgs.attempt,
     maxAttempts: LENSES.maxAttempts,
     checkSchema: COURSE_VERDICT_SCHEMA,
     priorRollbacks: rolledBack,
@@ -149,7 +148,7 @@ if (!lintBudgetEnded) {
   };
   lensResult = await lensAttack({
     stage,
-    attempt: args.attempt,
+    attempt: pbArgs.attempt,
     ...wiredLensConfig(LENSES, stage),
     agentBudget: agentBudget - carried.spawned,
     corpus,

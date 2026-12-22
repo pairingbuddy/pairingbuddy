@@ -9,10 +9,9 @@ export const meta = { name: 'code-config', description: 'Internal stage, started
 // pb-inline RESULT_SCHEMA contracts/schemas/apply-config-change-result.schema.json
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
 
-const missing = missingArgument();
-if (missing !== null) return missing;
-
 const stage = 'code-config';
+const unstarted = await pbStart(stage);
+if (unstarted !== null) return unstarted;
 const role = 'apply-config-change';
 
 function promptOf(pbKey, refusal) {
@@ -32,7 +31,7 @@ let refusal = null;
 let last = null;
 for (let round = 1; round <= STALL_AFTER; round += 1) {
   phase('apply-config-change');
-  const pbKey = buildKey({ stage, role, item: null, round, attempt: args.attempt });
+  const pbKey = buildKey({ stage, role, item: null, round, attempt: pbArgs.attempt });
   const label = buildLabel({ stage, phase: null, role, item: null, round });
   const result = await pbAgent(promptOf(pbKey, refusal), { agentType: 'pairingbuddy:apply-config-change', label, schema: RESULT_SCHEMA });
   const runner = await runCommands(stage, [`checkpoint --step config --from ${pbKey}`, 'stage finish'], { round });

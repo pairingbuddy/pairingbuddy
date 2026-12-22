@@ -1,8 +1,8 @@
 // A wait on a line only the human types: a pb refusal whose only way through is a pb human verb (run/human-wait.json).
 // Pure, no node: imports, so the mod can import it. The views read it as the question waiting on the human, so STATUS,
 // the band, the alert and the status line say WAITING FOR YOU with what to type, instead of "working" while nothing
-// moves. The session's config proposals (run/config-proposals.json) wait on the human too, but hold nothing up before
-// G:publish: the views list them (pendingProposals) while the run goes on.
+// moves. The session's config proposals wait on the human too, but hold nothing up before G:publish: the views list them
+// (human-queue.mjs pendingProposals) while the run goes on.
 
 // The gate-like id the wait stands under in needsHuman.
 export const HUMAN_LINE = "human-line";
@@ -17,13 +17,6 @@ function refusalWait(refusal) {
   const lines = Array.isArray(refusal.lines) ? refusal.lines.filter((line) => typeof line === "string" && line !== "") : [];
   return { gate: HUMAN_LINE, why: `type the line pb ${refusal.verb} gave you`, detail: String(refusal.message ?? ""), options: lines.map((line) => `Type ${line}`), seq: seqOf(refusal.at, 1) };
 }
-
-const pending = (proposals) => (Array.isArray(proposals) ? proposals.filter((proposal) => proposal?.status === "pending") : []);
-
-// The config changes the session proposed that wait on the human's apply or refuse, each with the lines to type. The run
-// goes on with the config as it stands meanwhile; the views show them and G:publish asks before anything goes out.
-export const pendingProposals = (proposals) =>
-  pending(proposals).map((proposal) => ({ n: proposal.n, change: `the ${proposal.key} change in ${proposal.file}`, apply: proposal.lines?.apply ?? null, refuse: proposal.lines?.refuse ?? null }));
 
 // The ledger as the views read it: a refusal only the human's line clears, while no stop stands and no gate asks, is the
 // question waiting on the human. A pending config proposal is not: the run goes on with the config as it stands, and only

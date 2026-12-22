@@ -321,7 +321,7 @@ A stage's return leads with `review` and then `result`, the end state: `result` 
 
 `pb stage finish`, which the workflow's last agent runs, is the only proof a stage ran. Never read a workflow's reported status as a result: a workflow can report completed with no work done. After each workflow, `pb status` decides. If the stage did not finish, or `stop` is set, stop and report the `pb status` output.
 
-Never do a stage's work yourself, and never call its agents directly. Once a run exists, the gate denies a direct call to a pipeline agent and names the workflow to start instead. If a deny names a different `pluginRoot` or attempt, use the one it names.
+Never do a stage's work yourself, and never call its agents directly. Once a run exists, the gate denies a direct call to a pipeline agent and names the workflow to start instead.
 
 ## Orchestrator Behavior
 

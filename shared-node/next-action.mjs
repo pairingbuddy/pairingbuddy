@@ -8,9 +8,10 @@ import { LedgerRefused, LedgerShaMismatch, LedgerUnreadable, isPublishRun, isRef
 import { coveredTests, fixesOf, spendTotals } from "./stage-run.mjs";
 import { graphFor, isStageActive, isStageUnstarted, loadStages, nextAttempt, nextStage, startLeaseSecondsLeft } from "./stages.mjs";
 import { humanCommand, pbCommand, shaMismatchRemedy } from "./verbs.mjs";
-import { SPIKE_SETUP_FILE } from "./unit-files.mjs";
+import { SPIKE_SETUP_FILE, queuePathOf } from "./unit-files.mjs";
 import { fixesLine, forYou, plainName, stageRun } from "./plain-names.mjs";
-import { HUMAN_WAIT_FILE, pendingProposals, withHumanWait } from "./human-wait.mjs";
+import { HUMAN_WAIT_FILE, withHumanWait } from "./human-wait.mjs";
+import { pendingProposals } from "./human-queue.mjs";
 import { FINISH_VERBS, refusedAction, standingRefusal } from "./refused-verb.mjs";
 import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
 import { unitStatusRunning } from "./unit-status-mark.mjs";
@@ -239,7 +240,7 @@ function unlessRefused(action, root) {
 // The next action, with the config changes still waiting on the human named after it: the run goes on with the config as
 // it stands, and the session shows the human the lines; G:publish asks for them before anything goes out.
 function withProposals(action, root) {
-  const waiting = pendingProposals(readJsonOr(join(root, ".pairingbuddy", "run", "config-proposals.json"), {}).proposals);
+  const waiting = pendingProposals(readJsonOr(queuePathOf(root), {}));
   if (action == null || waiting.length === 0) return action;
   const each = waiting.map(({ change, apply, refuse }) => `${change} (apply: ${apply}; refuse: ${refuse})`).join("; ");
   return `${action} Meanwhile a config change waits on the human: ${each}. Show them those lines if you have not, and go on with the config as it stands; publishing waits for their answer.`;

@@ -14,6 +14,7 @@ import { knownConfigChange, proposalChanges, recordConfigChange } from "../../sh
 import { changedConfigs } from "../../shared-node/gates.mjs";
 import { ConfigHashChanged, TestRunRefused, readTestConfig } from "../../shared-node/test-run.mjs";
 import { parkRun } from "../../shared-node/parked.mjs";
+import { healHumanQueue } from "../../shared-node/question-recovery.mjs";
 
 const T = "test-config.json";
 const G = "git-config.json";
@@ -145,9 +146,10 @@ describe("changes read back from the applied proposals", () => {
     assert.deepEqual(proposalChanges([applied], { [T]: "{ not json" }), []);
   });
 
-  test("a test run reads a config changed through pb before the record existed", () => {
+  test("a test run reads a config changed through pb before the record existed, once the heal folded the old proposals in", () => {
     const root = repoWith(written(AFTER));
     writeFileSync(join(root, ".pairingbuddy", "run", "config-proposals.json"), JSON.stringify({ proposals: [applied] }));
+    healHumanQueue(root);
 
     assert.equal(readTestConfig(root, sha(written(BEFORE))).runners.fake.timeout_seconds, 900);
   });

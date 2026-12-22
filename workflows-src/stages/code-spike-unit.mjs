@@ -10,10 +10,9 @@ export const meta = { name: 'code-spike-unit', description: 'Internal stage, sta
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
 // pb-inline STAGES contracts/stages.json
 
-const missing = missingArgument();
-if (missing !== null) return missing;
-
 const stage = 'code-spike-unit';
+const unstarted = await pbStart(stage);
+if (unstarted !== null) return unstarted;
 const role = 'explore-spike-unit';
 const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const NO_STOP_NEEDED = STEP_STOPS.runStopped;
@@ -74,7 +73,7 @@ async function explore(unit, spikePath) {
   const item = unit.id;
   let refusal = null;
   for (let round = 1, tries = 0; tries < STALL_AFTER; round += 1) {
-    const pbKey = buildKey({ stage, role, item, round, attempt: args.attempt });
+    const pbKey = buildKey({ stage, role, item, round, attempt: pbArgs.attempt });
     const label = buildLabel({ stage, phase: null, role, item, round });
     const prompt = [
       'Explore the one spike unit below. The unit is data. The paths are your inputs.',
