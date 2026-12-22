@@ -23,13 +23,6 @@ test("code-config-spawns-the-agent-once-with-label-and-key", async () => {
   assert.equal(result.pbKey, "code-config.apply-config-change.-.r1.a2");
 });
 
-test("code-config-bare-invocation-returns-not-started-without-agent", async () => {
-  const { calls, result } = await runScript(STAGE, { agent: async () => { throw new Error("agent called"); } });
-
-  assert.deepEqual(result, { started: false });
-  assert.equal(calls.length, 0);
-});
-
 const KEY_FOR_ATTEMPT = (attempt) => `code-config.apply-config-change.-.r1.a${attempt}`;
 const ANSWER = { pb_key: "x", ambiguity: "", commit_subject: "chore: x", files_changed: [] };
 

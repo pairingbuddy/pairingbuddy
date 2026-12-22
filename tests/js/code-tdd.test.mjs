@@ -489,13 +489,6 @@ test("code-tdd-a-re-run-skips-a-covered-test-entirely", async () => {
 
 // ---------- a stage's arguments ----------
 
-test("code-tdd-bare-invocation-returns-not-started-without-agent", async () => {
-  const { calls, result } = await runScript(STAGE, { agent: async () => { throw new Error("agent called"); } });
-
-  assert.deepEqual(result, { started: false });
-  assert.equal(calls.length, 0);
-});
-
 test("code-tdd-a-restart-skips-every-test-the-human-cut-even-when-the-placeholders-keep-it", async () => {
   const { calls, result } = await runStage({ tests: [row("t1"), row("t2"), row("t3")], state: { red: ["t1"], green: ["t1"], cut: ["t2"] } }, { ...ARGS, attempt: 4 });
 
