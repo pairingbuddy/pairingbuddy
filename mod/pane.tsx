@@ -202,17 +202,22 @@ function withoutRepeats(status: Status, view: Pick<View, 'steps' | 'progress' | 
 // What waits for the human, first of all the rows, in the colour a wait takes, its label a block: how many need an answer
 // and where to give it, then what they are (forYouNames, bounded), then the probably settled ones, dim. With only probably
 // settled ones the row is their dim line; with nothing waiting there is no row. Each line is one line, cut at the edge.
+// A config change waiting on the human's apply or refuse shows what it changes and why (approval-summary.mjs) on at most
+// APPROVAL_LINES lines, cut with "…"; /pb-questions and the report hold it whole.
 const FOR_YOU_LABEL: Props = { color: 'warning', bold: true, inverse: true }
 const FOR_YOU_HEAD: Props = { color: 'warning', bold: true }
 const DIM: Props = { dimColor: true }
+const APPROVAL_LINES = 2
 function forYouRows(forYou: View['forYou'] | undefined, width: number) {
   const head = forYou ? forYouHead(forYou) : null
   if (!forYou || head === null) return []
   const settled = forYouSettled(forYou)
   const names = forYou.need > 0 ? forYouNames(forYou.names, width) : null
+  const approval = forYou.approvals?.[0]
   const lines: Part[][] = [
     [{ text: cutName(head, width), props: forYou.need > 0 ? FOR_YOU_HEAD : DIM }],
     ...(names ? [[{ text: names, props: { color: 'warning' } }]] : []),
+    ...(approval ? barLines(`config change: ${approval}`, width, APPROVAL_LINES).map((text: string) => [{ text, props: { color: 'warning' } }]) : []),
     ...(settled ? [[{ text: cutName(settled, width), props: DIM }]] : []),
   ]
   return lines.map((parts, i) => ({ label: i === 0 ? 'FOR YOU' : BLANK, labelProps: i === 0 ? (forYou.need > 0 ? FOR_YOU_LABEL : DIM) : DETAIL_LABEL, parts: i === 0 ? [{ text: '  ' }, ...parts] : parts }))

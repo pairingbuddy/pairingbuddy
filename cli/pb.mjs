@@ -45,7 +45,8 @@ import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/un
 import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
 import { openedFromReview, reworkCapRefusal, reworkRefused } from "../shared-node/rework-cap.mjs";
-import { notesOf, proposalsOf } from "../shared-node/human-queue.mjs";
+import { notesOf, pendingProposals, proposalsOf } from "../shared-node/human-queue.mjs";
+import { approvalSummary } from "../shared-node/approval-summary.mjs";
 import { ANSWERED, linkedToStop, questionCounts, stopLink, stopStanding } from "../shared-node/needs-you.mjs";
 import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, settleVerb, handledQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
 import { isKnownConfig, recordConfigChange } from "../shared-node/config-known.mjs";
@@ -156,7 +157,7 @@ export const USAGE = {
   "human adopt": "pb human adopt [--force]",
   "human accept": "pb human accept [--legacy <unit> --plan <plan.md>]",
   "human answer": "pb human answer <question number> '<your answer>' | pb human answer settled",
-  "human config": "pb human config apply|refuse <n>",
+  "human config": "pb human config apply|refuse <n> | show [<n>]",
   "human leak": "pb human leak allow <n>",
   "human task": "pb human task done <task number or title> [--plan <plan.md>] | pb human task skip <task number or title> ['<reason>'] [--plan <plan.md>]",
   "human allow-folder": "pb human allow-folder add <folder> | remove <folder> | list",
@@ -1648,7 +1649,8 @@ function configPropose(args) {
   // git-config's old value is the one in force, a default included; test-config has no defaults.
   const current = file === "git-config.json" ? loadGitConfigOrRefuse(root) : JSON.parse(readFileSync(configFileOf(root, file), "utf8"));
   const proposal = addProposal(root, file, key, parsedValue(value), reason, current);
-  return { ok: true, proposal, apply: proposal.lines.apply, refuse: proposal.lines.refuse, next: "Show the human the file, key, old and new value and the reason, with both lines. Then go on with the run on the config as it stands: nothing waits for their answer but the publish gate, and an applied change takes effect at the next check run" };
+  const summary = approvalSummary(proposal);
+  return { ok: true, proposal, summary, apply: proposal.lines.apply, refuse: proposal.lines.refuse, next: `Show the human what it changes and why, in these words: ${summary}. Then both lines. Then go on with the run on the config as it stands: nothing waits for their answer but the publish gate, and an applied change takes effect at the next check run` };
 }
 
 // A proposal on file's key, for the human to apply or refuse, in the human's queue. One already pending with the same key
@@ -1668,9 +1670,12 @@ function addProposal(root, file, key, proposed, reason, current) {
 
 // pb human config apply|refuse <n>: the human's answer to proposal n. Apply writes the change and pins the new file in
 // the open unit and run, so neither reads it as a change since they opened; refuse writes nothing.
+// pb human config show [<n>]: the pending proposals (or proposal n), each with what it changes and why and its lines.
+// It only reads, so the session may run it too.
 function humanConfig(args) {
   const [action, number] = args;
   const n = Number(number);
+  if (action === "show" && args.length <= 2 && (number === undefined || Number.isInteger(n))) return { ok: true, pending: pendingProposals(readQueue(toplevel())).filter((one) => number === undefined || one.n === n) };
   if (!["apply", "refuse"].includes(action) || !Number.isInteger(n) || args.length !== 2) throw usageError("human config");
   const root = toplevel();
   const record = readQueue(root);
@@ -4767,7 +4772,7 @@ const readOpenUnit = (root) => readUnitJson(root, "the plan cannot be read", "No
 // plan names its base, and the human only approves each push. What only a person can do stays theirs.
 function branchWorkNote(root, plan, title) {
   const skip = humanCommand(root, `task skip ${shellWord(TASK_NUMBER.exec(title)?.[1] ?? title)} ${shellWord("pb does the branch work")} --plan ${shellWord(plan)}`);
-  return `\nGit branch work is pb's, not the human's. Write the line Base branch: <name> under the plan's title, and pb creates that branch from the trunk, merges the trunk into it and opens its pull request into the trunk, each once the human approves by typing its line, the first being ${humanCommand(root, `base create --plan ${shellWord(plan)}`)}. Units then open their pull requests into it. If the task also holds a step only a person can do (an outside system, access, a check), the human does that part; then the human types ${skip}`;
+  return `\nGit branch work is pb's, not the human's. Write the line Base branch: <name> under the plan's title, and pb creates that branch from the trunk, merges the trunk into it and opens its pull request into the trunk, each once the human approves by typing the line pb names then, with what it pushes and why. Units then open their pull requests into it. If the task also holds a step only a person can do (an outside system, access, a check), the human does that part; then the human types ${skip}`;
 }
 
 function planStopMessage(root, plan, { reason, unit, tasks, title, body, humanLeft }) {
@@ -6114,8 +6119,7 @@ function planBaseState(root, planPath) {
 function assertPlanBase(root, planPath) {
   const state = planBaseState(root, planPath);
   if (state?.step == null) return;
-  const why = { create: `The plan builds on ${state.branch}, which ${state.remote} does not have yet`, update: `${state.trunk} has commits ${state.branch} lacks`, land: "Every code task of the plan is done" }[state.step];
-  throw new Refusal(`${why}: ${baseStepWords(state.step, state)} once the human approves. Nothing was pushed. The human types:\n${humanCommand(root, `base ${state.step} --plan ${shellWord(planPath)}`)}`);
+  throw new Refusal(`${approvalSummary(state)} once the human approves. Nothing was pushed. The human types:\n${humanCommand(root, `base ${state.step} --plan ${shellWord(planPath)}`)}`);
 }
 
 // pb human base create|update|land [--plan <plan.md>]: the human approves the step the plan's base needs now, and pb does

@@ -74,7 +74,7 @@ The system includes human review points to prevent:
 - Coverage loss during refactoring
 - Misaligned implementations
 
-### Three Principles
+### Four Principles
 
 **One stall rule.** pb stops only when tries make no progress: `STALL_AFTER` tries in a row that left no fewer failing
 (`stallAfter` in `shared-node/limits.mjs`), and futile-rerun (identical inputs are never rerun) is the only other rule.
@@ -85,6 +85,16 @@ A check stays only when it protects the user's code or the human's decisions: pb
 older test a case names, a recount of its own records, a reply it could not read, a stall of its own session, a body it
 lost). Whose dirty file is one rule: what pb's own test runs wrote is put away, and every other dirty file is the human's,
 never touched and never a reason to refuse.
+
+**Nothing approved unseen.** pb never asks the human to approve or refuse something without showing, on screen and in plain
+words, what it is and why. One function builds that summary from the stored record (`approvalSummary` in
+`shared-node/approval-summary.mjs`): a config proposal reads "file › key: old → new. Why: reason", its values in short form
+(a runner as its command, folder and pattern); a plan base step reads why it is due and what pb pushes. Every approval line
+comes with it: `pb status --action`, `pb config propose`'s output, G:publish's ask, the pane's FOR YOU row (at most two
+lines, cut with an ellipsis), /pb-questions (with Apply and Refuse, so the human answers in the dialog), the questions page
+and the report. `pb human config show [<n>]` prints the pending ones again; it only reads, so the session may run it.
+`tests/js/approval-summary.test.mjs` greps that no source builds a `human config apply|refuse`, `human base` or
+`human cut-test` line without the summary beside it.
 
 **One source per fact.** Each fact pb acts on has one place it lives and one function that reads it. Every check, verb,
 hook, workflow and the mod reads it through that function. A copy kept for speed is derived from the source and never

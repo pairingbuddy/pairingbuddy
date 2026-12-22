@@ -6,7 +6,7 @@ import { standingGateOff, withGateOff } from '../shared-node/gate-off.mjs'
 import { withBuildDrift } from '../shared-node/build-drift.mjs'
 import { ownerProbePid, withStranded } from '../shared-node/stranded.mjs'
 import { withHumanWait } from '../shared-node/human-wait.mjs'
-import { humanQueue, pendingProposals } from '../shared-node/human-queue.mjs'
+import { humanQueue, pendingProposals, proposalsOf } from '../shared-node/human-queue.mjs'
 import { withCrash } from '../shared-node/crash.mjs'
 import { readLabel } from '../shared-node/labels.mjs'
 import { boxesUnder, humanTasksLeft } from '../shared-node/plan-text.mjs'
@@ -61,7 +61,7 @@ export type Ledger = {
   // When the run stopped working, which SPENT's clock stops at (glance's pausedAtOf); set by the mod, never by pb.
   pausedAt?: number
   // The config changes the session proposed that wait on the human's line (pendingProposals); set by the mod, never by pb.
-  configWaits?: { n?: number; change: string; apply: string | null; refuse: string | null }[]
+  configWaits?: { n?: number; summary: string; apply: string | null; refuse: string | null }[]
   // pb's count of the current step's refused tries (cli/pb.mjs noteRefusal), which NOW reads; set by the mod, never by pb.
   lastRefusal?: { item?: string | null; count?: number; progressed?: boolean }
 } | undefined
@@ -417,15 +417,20 @@ export function unitOf(file: unknown): Unit | null {
     unit: text(unit), plan: text(plan), tracer: text(tracer), tasks: named,
     branch, base: text(base), commits: Array.isArray(commits) ? commits.filter((sha): sha is string => typeof sha === 'string') : [],
   }
-  const { kept, count } = openQuestions(file)
-  // The questions ride on the open unit too, so the /pb-plan page lists them under it (the page bounds what it shows).
-  if (count > 0) Object.assign(open, { questions: kept })
+  const { count } = openQuestions(file)
+  // The questions ride on the open unit too, so the /pb-plan page lists them under it (the page bounds what it shows), and
+  // FOR YOU asks them and the pending config changes.
+  const waiting = waitingOn(file)
+  if (waiting.length > 0) Object.assign(open, { questions: waiting })
   const listed = humanQueue(file).filter(({ kind }) => kind === 'question')
   const asked = { count: listed.length, texts: listed.map(question => String(question?.ambiguity ?? '')) }
   // The open ones a task that ended green probably settled, which the human can close at once.
   const likelySettled = questionCounts(file).settled
   return { key: `${branch} ${String(baseSha)}`, taskStages: [...new Set(stages)], ...(typeof url === 'string' && url !== '' ? { prUrl: url } : {}), open, ...(count > 0 ? { questions: count } : {}), ...(likelySettled > 0 ? { likelySettled } : {}), ...(asked.count > 0 ? { asked } : {}) }
 }
+
+// What waits on the human's answer in a queue: its open questions, then its pending config changes.
+const waitingOn = (file: unknown): unknown[] => [...openQuestions(file).kept, ...proposalsOf(file).filter(({ status }: { status?: unknown }) => status === 'pending')]
 
 // A plan path the unit record names is read only inside the repo: relative, with no ".." part.
 const inRepo = (path: unknown): path is string => typeof path === 'string' && path !== '' && !path.startsWith('/') && !path.split(/[\\/]/).includes('..')
@@ -480,7 +485,7 @@ export async function pollInputs($: EngineInterface, spawns: Spawn[] = [], kept?
   const plan = await readPlan($, planPath)
   const unit = unitOf(unitFile)
   // With no unit open, /pb-questions asks the plan's questions, so they are counted as the unit's would be.
-  const planQuestions = unit === null ? openQuestions(await readJson($, PLAN_QUESTIONS)).kept : []
+  const planQuestions = unit === null ? waitingOn(await readJson($, PLAN_QUESTIONS)) : []
   const unfinished = await readUnfinished($, unit !== null, parkedEntries)
   // A stop whose every question the human answered reads as answered on every view (shared-node/needs-you.mjs stopStanding).
   const questions = (unitFile as { questions?: unknown[] } | undefined)?.questions ?? []

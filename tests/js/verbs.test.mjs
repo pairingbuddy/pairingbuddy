@@ -298,6 +298,21 @@ describe("pb human in any shape, during a run", IN_PARALLEL, () => {
   }
 });
 
+// pb human config show only reads the pending config changes, so the session runs it to show the human what they approve.
+describe("pb human config show is the session's too", IN_PARALLEL, () => {
+  for (const args of ["human config show", "human config show 2"]) {
+    test(`the main context's pb ${args} is auto-allowed`, async () => {
+      assertMainAutoAllowed(await runGate(bashCall(`${PB} ${args}`)));
+    });
+  }
+
+  for (const command of [`${PB} human config show; ${PB} human config apply 1`, `${PB} human config show && ${PB} human config apply 1`, `${PB} human config apply 1`]) {
+    test(`${command} is still the human's`, async () => {
+      assertHumanDenied(await runGate(bashCall(command)));
+    });
+  }
+});
+
 const COMPOUND_WRONG_CALLER = [
   ["main context hiding a runner verb after &&", undefined, `true && ${PB} test`, "test", OWNER.runner],
   ["main context hiding a runner verb in sh -c", undefined, `sh -c '${PB} checkpoint'`, "checkpoint", OWNER.runner],

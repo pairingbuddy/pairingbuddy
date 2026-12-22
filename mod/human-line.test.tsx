@@ -27,14 +27,27 @@ test('a pending config proposal holds nothing up, so the pane does not read as w
   expect(band, 'the band').not.toContain('WAITING FOR YOU')
 })
 
-test('the pane names a pending config change with the line that applies it, while the run goes on', HEAVY, async ($, on) => {
+test('FOR YOU shows what a pending config change does and why, and where to answer it, while the run goes on', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await serve($, rig, { [LEDGER]: SNAPSHOT_RUNNING, [QUEUE]: { questions: [proposal] } })
 
   const text = (await paneLines($, { bodyColumns: 160 })).join('\n')
 
-  expect(text, 'STATUS names the change').toContain('config change for you: the pr.title_template change in git-config.json')
-  expect(text, 'and the line that applies it').toContain(APPLY)
+  expect(text, 'FOR YOU asks for it').toContain('1 needs your answer · /pb-questions')
+  expect(text, 'with its summary').toContain('config change: git-config.json › pr.title_template: {type}: {summary} → KEY-1 {summary}. Why: the team puts the ticket key first')
+})
+
+test('a long config change summary keeps to two lines in the pane, cut with an ellipsis', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  const long = { ...proposal, reason: 'the team puts the ticket key first, '.repeat(8) }
+  await serve($, rig, { [LEDGER]: SNAPSHOT_RUNNING, [QUEUE]: { questions: [long] } })
+
+  const lines = await paneLines($, { bodyColumns: 80 })
+  const at = lines.findIndex(line => line.includes('config change: git-config.json'))
+
+  expect(at, 'the summary is shown').toBeGreaterThan(-1)
+  expect(lines[at + 1], 'its second line ends cut').toMatch(/…\s*$/)
+  expect(lines[at + 2] ?? '', 'and no third').not.toContain('ticket key first')
 })
 
 test('a refusal pb handed the human a line for reads as waiting for you, with that line', HEAVY, async ($, on) => {
