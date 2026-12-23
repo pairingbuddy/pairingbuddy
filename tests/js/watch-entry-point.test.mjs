@@ -42,7 +42,7 @@ function fakeClaude(checkout) {
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const branch = execFileSync("git", ["branch", "--show-current"], { encoding: "utf8" }).trim();
-appendFileSync(${JSON.stringify(log)}, JSON.stringify({ cwd: process.cwd(), branch }) + "\\n");
+appendFileSync(${JSON.stringify(log)}, JSON.stringify({ cwd: process.cwd(), branch, args: process.argv.slice(2) }) + "\\n");
 const runDir = join(".pairingbuddy", "run");
 mkdirSync(runDir, { recursive: true });
 writeFileSync(join(runDir, "stop-failure.json"), JSON.stringify({ error: "billing_error", at: new Date().toISOString() }));
@@ -58,8 +58,8 @@ writeFileSync(join(runDir, "stop-failure.json"), JSON.stringify({ error: "billin
 }
 
 // The Solo entry point, as the human types it.
-function runEntryPoint(checkout, claude, plan = "plan.md") {
-  return spawnSync(process.execPath, [CLI, "human", "watch", "--plan", plan, "--hours", "1"], { cwd: checkout.dir, env: env({ PB_CLAUDE_BIN: claude.command, PB_WATCH_SLEEP_SCALE: "0" }), encoding: "utf8", timeout: 30_000 });
+function runEntryPoint(checkout, claude, { plan = "plan.md", extra = [] } = {}) {
+  return spawnSync(process.execPath, [CLI, "human", "watch", "--plan", plan, "--hours", "1", ...extra], { cwd: checkout.dir, env: env({ PB_CLAUDE_BIN: claude.command, PB_WATCH_SLEEP_SCALE: "0" }), encoding: "utf8", timeout: 30_000 });
 }
 
 test("entry point creates a worktree on a new branch and runs the session there", () => {
@@ -78,7 +78,21 @@ test("entry point creates a worktree on a new branch and runs the session there"
 });
 
 test("first claude launch is headless auto with the code command and no skip flag", () => {
-  assert.fail("not implemented: entry-first-session-is-normal-auto-run");
+  const checkout = makeCheckout();
+  const claude = fakeClaude(checkout);
+  const pluginDir = join(checkout.parent, "plugin");
+
+  const out = runEntryPoint(checkout, claude, { extra: ["--plugin-dir", pluginDir] });
+
+  const [call] = claude.calls();
+  assert.ok(call, `the entry point started no session: ${out.stderr}${out.stdout}`);
+  const { args } = call;
+  assert.ok(args.includes("-p"), `the session is headless: ${args.join(" ")}`);
+  assert.equal(args[args.indexOf("--permission-mode") + 1], "auto", "the session runs under the auto permission mode");
+  assert.ok(!args.includes("--dangerously-skip-permissions"), "the session does not skip permission checks");
+  assert.ok(!args.includes("--resume"), "the first launch starts a new session");
+  assert.equal(args[args.indexOf("--plugin-dir") + 1], pluginDir, "--plugin-dir is passed on");
+  assert.match(args.at(-1), /\/pairingbuddy:code\b.*plan\.md/s, "the prompt runs /pairingbuddy:code on the plan");
 });
 
 test("watcher resumes the same session with go on when work is left", () => {
