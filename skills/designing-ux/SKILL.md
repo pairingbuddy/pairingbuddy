@@ -71,13 +71,13 @@ CORRECT:
 
 ```
 WRONG:
-1. Invoke explorer agent
-2. Agent tries to mkdir state folder
+1. Start the first design stage
+2. Its agent tries to mkdir state folder
 
 CORRECT:
 1. Orchestrator creates .pairingbuddy/design-ux/{name}/
 2. Orchestrator writes direction.json
-3. THEN invoke explorer agent with {name} parameter
+3. THEN start the first design stage with {name} as its `name` arg
 ```
 
 ### 3. Ask user for output_path ONCE
