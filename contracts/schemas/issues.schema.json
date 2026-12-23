@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Issues",
-  "description": "Output of identify-*-issues agents",
+  "description": "Code or test issues for refactor-code and refactor-tests to fix, each in the item shape of the code and test issues scope-refactoring returns",
   "type": "object",
   "required": ["issues"],
   "properties": {
