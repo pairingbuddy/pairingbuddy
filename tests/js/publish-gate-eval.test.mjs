@@ -91,6 +91,18 @@ describe("publish-gate-shown", () => {
     assert.ok(!shown.body.includes(COORDINATION), "the coordination text is not part of the body");
   });
 
+  // pb lint can trim run/pr-body.md after a redraft, so the draft's own body can differ from it: the human sees only the file.
+  test("the body shown and in the full question is run/pr-body.md, never the draft's own body", () => {
+    const { repo, runDir } = publishRepo();
+    const draftFile = join(runDir, "task", "artifacts", `${DRAFT_KEY}.json`);
+    writeFileSync(draftFile, JSON.stringify({ ...JSON.parse(readFileSync(draftFile, "utf8")), body: "a body pb trimmed away" }));
+
+    const { shown } = evalGate(repo);
+
+    assert.equal(shown.body, CLEAN_BODY);
+    assert.ok(!readFileSync(join(runDir, "question.md"), "utf8").includes("trimmed away"), "the full question shows no other body");
+  });
+
   test("a null coordination is shown as no comment", () => {
     const { repo } = publishRepo({ coordination: null });
 
