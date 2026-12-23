@@ -1,7 +1,8 @@
 // Scenario: rework-cap, wired. The rule (shared-node/rework-cap.mjs) is where pb decides, so no prompt gets past it: pb
-// run open records whether its task was born of a review and refuses one past the cap, G:task-end of the follow-up sets
-// its review's findings down as open notes, pb task end keeps the task's place in the row, and settling pb's own rework
-// answer past the cap leaves a note. Live case: Rework 3e to 3j, each opened from the last one's review.
+// run open records whether its task was born of a review and refuses one past the cap, G:task-end of a rework whose review
+// left only what the review before it left sets those findings down as open notes, pb task end keeps the task's place in
+// the row, and a rework the session settles is never turned into a note. Live case: Rework 3e to 3j, each opened from the
+// last one's review.
 import "./isolated-tmpdir.mjs";
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -90,9 +91,15 @@ function reviewed(artifacts, findingsByLens) {
 const RISK = { rule: "R", severity: "medium", kind: "risk", title: "the warning names the wrong file", claim: "The warning prints the plan path, not the record path.", where: "hooks/plan-record.mjs:40" };
 const LOSES = { rule: "R", severity: "medium", kind: "risk", title: "branch -D force-deletes on a missing sha", claim: "git branch -D runs when the view has no head sha.", where: "cli/pb.mjs:3066", loses_work: true };
 
-const AT_FOLLOW_UP = { tasks: [done("Task 1: the cleanup"), done("Rework 1 in PR 7: keep the branch", { fromReview: true })], openedFromReview: true };
+const REWORK_1 = "Rework 1 in PR 7: keep the branch";
+const RISK_GIST = "the warning names the wrong file (hooks/plan-record.mjs:40)";
+const LOSES_GIST = "branch -D force-deletes on a missing sha (cli/pb.mjs:3066)";
+// The rework before the follow-up: its review left the same two findings the follow-up's review leaves again.
+const REWORK_1_LEFT = { gate: TASK_END, task: REWORK_1, step: "the final review", ambiguity: `${REWORK_1} left two problems. Should they be reworked?`, findings: [RISK_GIST, LOSES_GIST], answer: "Rework them in this unit", answeredBy: "pb", answeredAt: ENDED, settled: "rework", rework: FOLLOW_UP };
+const AT_FOLLOW_UP = { tasks: [done("Task 1: the cleanup"), done(REWORK_1, { fromReview: true })], questions: [REWORK_1_LEFT], openedFromReview: true };
+const ofFollowUp = (unit) => unit.questions.filter(({ task }) => task === FOLLOW_UP);
 
-describe("the follow-up's review opens no rework", () => {
+describe("a follow-up whose review left only what the rework before it left opens no rework", () => {
   test("G:task-end sets its findings down as open notes, one line each, and passes", () => {
     const repo = makeRepo({ unit: AT_FOLLOW_UP });
     reviewed(join(repo.taskDir, "artifacts"), { code: [RISK, LOSES] });
@@ -101,14 +108,22 @@ describe("the follow-up's review opens no rework", () => {
 
     assert.equal(pbJson(passed.stdout).result, "auto-pass", `${passed.stdout} ${passed.stderr}`);
     const unit = repo.unit();
-    assert.deepEqual(unit.questions, [
-      { kind: "note", gate: TASK_END, task: FOLLOW_UP, note: "the warning names the wrong file (hooks/plan-record.mjs:40)" },
-      { kind: "note", gate: TASK_END, task: FOLLOW_UP, note: "branch -D force-deletes on a missing sha (cli/pb.mjs:3066)" },
+    assert.deepEqual(ofFollowUp(unit), [
+      { kind: "note", gate: TASK_END, task: FOLLOW_UP, note: RISK_GIST },
+      { kind: "note", gate: TASK_END, task: FOLLOW_UP, note: LOSES_GIST },
     ], "notes in the human's queue, and no question that a rework could settle");
     assert.equal(unit.autoReworked, undefined, "pb sends nothing to rework on its own");
     assert.equal(repo.ledger().gates[TASK_END].noted, 2);
     const schema = JSON.parse(readFileSync(join(ROOT, "contracts", "schemas", "unit.schema.json"), "utf8"));
     assert.deepEqual(violations(schema, unit), [], "the record validates against the unit schema");
+  });
+
+  test("a follow-up whose review left something new sets its findings aside as questions", () => {
+    const repo = makeRepo({ unit: { ...AT_FOLLOW_UP, questions: [{ ...REWORK_1_LEFT, findings: [LOSES_GIST] }] } });
+    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK] });
+
+    assert.equal(pbJson(runPb(repo, ["gate", "eval"]).stdout).result, "auto-pass");
+    assert.deepEqual(ofFollowUp(repo.unit()).map(({ kind, findings }) => [kind, findings]), [[undefined, [RISK_GIST]]], "one question, keeping its finding, and no note");
   });
 
   test("the first rework's review still sets its findings aside as questions", () => {
@@ -133,21 +148,21 @@ describe("the follow-up's review opens no rework", () => {
     assert.equal(unit.tasks.at(-1).fromReview, true);
     assert.match(unit.tasks.at(-1).endedAt, /^\d{4}-\d\d-\d\dT/);
     assert.equal(unit.openedFromReview, undefined, "the run's mark moved onto its task record");
-    assert.deepEqual(unit.questions.map(({ kind }) => kind), ["note"], "the note stays a note");
+    assert.deepEqual(ofFollowUp(unit).map(({ kind }) => kind), ["note"], "the note stays a note");
   });
 });
 
 describe("pb run open", () => {
   const writeTask = (repo) => writeFileSync(join(repo.dir, ".pairingbuddy", "task.json"), JSON.stringify({ description: "Rework 3 in PR 7: the warning names the record path" }));
 
-  test("refuses a rework of the follow-up, naming its open notes and the publish run", () => {
-    const repo = makeRepo({ unit: { tasks: [...AT_FOLLOW_UP.tasks, done(FOLLOW_UP, { fromReview: true })], questions: [{ kind: "note", gate: TASK_END, task: FOLLOW_UP, note: "the warning names the wrong file (hooks/plan-record.mjs:40)" }] }, ledger: null });
+  test("refuses a rework of a follow-up whose review left only what the rework before it left, naming its open notes and the publish run", () => {
+    const repo = makeRepo({ unit: { tasks: [...AT_FOLLOW_UP.tasks, done(FOLLOW_UP, { fromReview: true })], questions: [{ ...REWORK_1_LEFT, findings: [RISK_GIST] }, { kind: "note", gate: TASK_END, task: FOLLOW_UP, note: RISK_GIST }] }, ledger: null });
     writeTask(repo);
 
     const refused = runPb(repo, ["run", "open", "--kind", "code"]);
 
     assert.equal(refused.code, 1, `${refused.stdout} ${refused.stderr}`);
-    assert.match(refused.stderr, /stopped leaving fewer findings/);
+    assert.match(refused.stderr, /left only findings a rework before it already had/);
     assert.match(refused.stderr, /open notes on the unit \(1 of them\)/);
     assert.match(refused.stderr, /pb\.mjs run open --kind publish/);
     assert.equal(existsSync(repo.taskDir), false, "no run was opened");
@@ -164,8 +179,8 @@ describe("pb run open", () => {
   });
 });
 
-describe("settling pb's own rework answer past the cap", () => {
-  test("leaves an open note and no task", () => {
+describe("the session settling pb's own rework answer once the row ended", () => {
+  test("adds the rework task: an explicit settle is never turned into a note", () => {
     const repo = makeRepo({ unit: { unit: "T1a", plan: "docs/plan.md", tasks: [...AT_FOLLOW_UP.tasks, done(FOLLOW_UP, { fromReview: true })], questions: [{ gate: TASK_END, task: FOLLOW_UP, step: "the final review", ambiguity: "A problem that can lose your work: branch -D force-deletes on a missing sha (cli/pb.mjs:3066). Should it be reworked?", answer: "Rework them in this unit", answeredBy: "pb", answeredAt: ENDED }] }, ledger: null });
     mkdirSync(join(repo.dir, "docs"));
     const plan = "# Plan\n\n## Tasks\n\n### Tracer 1: T\n\n#### PR: T1a\n\n- [x] **Task 1: the cleanup**\n";
@@ -173,10 +188,10 @@ describe("settling pb's own rework answer past the cap", () => {
 
     const settled = settleQuestionInUnit(repo.dir, 1, "rework");
 
-    assert.equal(settled.settled, "keep");
-    assert.equal(settled.noted, true);
-    assert.equal(readFileSync(join(repo.dir, "docs", "plan.md"), "utf8"), plan, "no task was added to the plan");
-    assert.equal(repo.unit().questions[0].settled, "keep");
-    assert.deepEqual(repo.unit().questions[1], { kind: "note", gate: TASK_END, task: FOLLOW_UP, note: "A problem that can lose your work: branch -D force-deletes on a missing sha (cli/pb.mjs:3066)." });
+    assert.equal(settled.settled, "rework");
+    assert.equal(settled.noted, undefined);
+    assert.match(readFileSync(join(repo.dir, "docs", "plan.md"), "utf8"), /- \[ \] \*\*Rework 1 in T1a: A problem that can lose your work/, "the task was added to the plan");
+    assert.equal(repo.unit().questions[0].settled, "rework");
+    assert.equal(repo.unit().questions.length, 1, "no note was added");
   });
 });

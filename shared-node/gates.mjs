@@ -326,7 +326,7 @@ const PLAIN_WHYS = [
   [/^a pull request refresh is approved by a human/, "Updating a pull request always asks you."],
   [/^no lens record yet for the safety net/, "Not every task has had its safety-net review."],
   [/^questions for you are open/, "Doubts were set aside for you while the run went on."],
-  [/^the unit's follow-up rework left open notes/, "The unit had its one follow-up rework, so what its review found was set down as open notes for you, not reworked again. Approve to publish with them, or tell the session what to rework."],
+  [/^the unit's follow-up rework left open notes/, "A rework's review left only what the review before it had left, so pb set it down as open notes for you instead of the same rework again. Approve to publish with them, or tell the session what to rework."],
   [/^a config change waits for your answer/, (reason) => `The session proposed a config change while the run went on, which waits for your answer: ${reason.replace(/^a config change waits for your answer: /, "")}.`],
 ];
 
@@ -1142,7 +1142,7 @@ export function deferredAtGate(contract, ledger, gate, root, unit) {
   const review = reviewItems(root, ledger);
   const own = gate.name === TASK_END_GATE ? taskEndItems(root, ledger, contract, unit) : { items: [], accepted: [], autoReworked: [] };
   const items = [...review, ...own.items];
-  if (gate.name === TASK_END_GATE && followUpAtCap(unit, items.length)) return { items: [], accepted: own.accepted, autoReworked: [], notes: findingNotes(items, ledger.task) };
+  if (gate.name === TASK_END_GATE && followUpAtCap(unit, items, ledger.task)) return { items: [], accepted: own.accepted, autoReworked: [], notes: findingNotes(items, ledger.task) };
   return { items, accepted: own.accepted, autoReworked: own.autoReworked, notes: [] };
 }
 

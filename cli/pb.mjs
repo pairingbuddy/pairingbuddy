@@ -52,7 +52,7 @@ import { ANSWERED, linkedToStop, questionCounts, stopLink, stopStanding } from "
 import { QuestionRefused, addQuestions, taskTitle, answerAct, answeredQuestions, rejudgeQuestions, settleQuestion, settleVerb, markLikelySettled } from "../shared-node/questions.mjs";
 import { isKnownConfig, putBack, recordConfigChange } from "../shared-node/config-known.mjs";
 import { dropDrafts, holdDraft, readDrafts, recordDraft } from "../shared-node/drafts.mjs";
-import { SPIKE_SETUP_FILE, abandonRun, proposalsPathOf, readProposals, readQueue, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, decideInUnit, deferQuestionsInUnit, queueAtGate, queuePathOf, takePlanQuestions, endRun, keepRun, KEPT_RUNS, unitIsOpen } from "../shared-node/unit-files.mjs";
+import { SPIKE_SETUP_FILE, abandonRun, proposalsPathOf, readProposals, readQueue, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, settleVerbOf, closeUnit, decideInUnit, deferQuestionsInUnit, queueAtGate, queuePathOf, takePlanQuestions, endRun, keepRun, KEPT_RUNS, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, earlierRoundOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackTo, rollbackUncommitted } from "../shared-node/rollback.mjs";
@@ -511,7 +511,7 @@ function runOpen(args) {
   if (existsSync(taskDirOf(root))) refuseRunOpen(taskDirOf(root), kind);
   const task = openTaskOf(root, kind, planned);
   const taskType = kind === "publish" ? "publish" : kind === "code" ? lightMendTypeOf(root, task, configHash) : null;
-  const fromReview = kind === "code" ? reviewBorn(root, planned) : null;
+  const fromReview = kind === "code" ? reviewBorn(root, planned, task) : null;
 
   const curated = kind === "code" ? curatedGuidance(root) : null;
   const dir = claimRun({ root, kind, taskType, task, configHash, plan: planned?.plan, guidance: curated && { mode: curated.mode, kept: curated.kept, dropped: curated.dropped } });
@@ -626,12 +626,14 @@ function fetchedQuietly(root, remote) {
 }
 
 // Whether the code run opening on the open unit is born of a review (shared-node/rework-cap.mjs), or null with no unit open.
-// One past the cap is refused before anything is claimed: the follow-up's findings are open notes for the human.
-function reviewBorn(root, planned) {
+// One past the cap is refused before anything is claimed: the follow-up's findings are open notes for the human. A rework
+// somebody settled is never refused.
+function reviewBorn(root, planned, task) {
   const unit = readOpenUnit(root);
   if (unit === null) return null;
   const fromReview = openedFromReview(unit, { planTitle: planned?.plan.title });
-  if (reworkRefused(unit, fromReview)) throw new Refusal(reworkCapRefusal(notesOf(unit).length, pbCommand("run open --kind publish")));
+  const title = planned?.plan.title || String(task?.description ?? task ?? "").split("\n")[0];
+  if (reworkRefused(unit, fromReview, title)) throw new Refusal(reworkCapRefusal(notesOf(unit).length, pbCommand("run open --kind publish")));
   return fromReview;
 }
 
@@ -1537,9 +1539,10 @@ function humanAnswer(args) {
   }
 }
 
-// The session settles the human's answer to question n between tasks, as pb plan next asks: --rework adds a rework task
-// to the plan, --keep only records it, as does --run (an older pb's answer asking to run final checks: pb now runs each it
-// can before the draft). An answer that asks pb to act is carried out whatever the flag (answerAct).
+// The session settles the answer to question n between tasks, as pb plan next asks: --rework adds a rework task to the
+// plan, --keep only records it, as does --run (an older pb's answer asking to run final checks: pb now runs each it can
+// before the draft). The human's answer that asks pb to act is carried out whatever the flag; over pb's own answer the
+// session's flag wins (unit-files.mjs settleVerbOf), and a question pb kept on its own reopens as a rework.
 function questionSettle(args) {
   const [number, flag] = args;
   if (!/^\d+$/.test(number ?? "") || !["--rework", "--run", "--restack", "--keep"].includes(flag) || args.length !== 2) throw usageError("question settle");
@@ -1547,7 +1550,7 @@ function questionSettle(args) {
   // A publish run nothing runs in waits on the unit, so an answer is settled there too (pb plan next then ends that run).
   if (branchHoldingRun(root) !== null) throw new Refusal("a task's run is open, so the answer waits: answers are settled between tasks, when pb plan next asks. Nothing was touched");
   const n = Number(number);
-  const restack = restackSettle(root, n);
+  const restack = restackSettle(root, n, flag.slice(2));
   if (restack !== null) return restack;
   try {
     const settled = settleQuestionInUnit(root, n, flag.slice(2));
@@ -1563,12 +1566,13 @@ function questionSettle(args) {
 // human gave it, pb moves the unit onto the other unit's branch now (restackUnit) and settles it as restack; a restack
 // git could not make is settled as keep beside the doubt that says why. Outside auto mode pb's own answer moves nothing:
 // it rewrites the unit's branch, so the question is opened again for the human, as Claude Code asks before such a step.
-// Null for any other answer.
-function restackSettle(root, n) {
+// Null for any other answer, and for pb's own restack answer the session settles with another verb (its verb wins).
+function restackSettle(root, n, how) {
   if (!existsSync(unitPathOf(root))) return null;
   const question = readUnitOrRefuse(root).questions?.[n - 1];
   const act = question === undefined || typeof question.answer !== "string" || question.settled !== undefined ? null : answerAct(question);
   if (act?.does !== "restack" || typeof act.onto !== "string") return null;
+  if (settleVerbOf(question, how) !== "restack") return null;
   const auto = isAutoMode(undefined) || autoRunOf(existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null);
   if (question.answeredBy === "pb" && !auto) {
     const { answer: _answer, answeredBy: _by, answeredAt: _at, ...open } = question;

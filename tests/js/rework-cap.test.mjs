@@ -1,13 +1,13 @@
-// Scenario: rework-cap. Reworks born of a review are a row of tries under the one stall rule (shared-node/limits.mjs):
-// the row goes on while its reviews leave fewer findings, and once it stalls the last review leaves open notes, never
-// another rework, and the unit goes to the human at G:publish with the notes listed. Live case: one unit went Rework 3e
+// Scenario: rework-cap. Reworks born of a review are a row of tries under the stall rule's test: a retry must bring
+// something new. The row goes on while each review leaves a finding no review before it left, or fewer findings, and once
+// a review leaves only what an earlier one left, that review leaves open notes, never another rework, and the unit goes to the human at G:publish with the notes listed. Live case: one unit went Rework 3e
 // to 3j over a day, each opened from the last one's review, until the human capped it by hand. Pure tests of the rule in
 // shared-node/rework-cap.mjs.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { autoDecide, holdFrom } from "../../shared-node/auto-route.mjs";
-import { findingNotes, followUpAtCap, openedFromReview, reviewReworksInRow, reworkRefused, settlesAsNote } from "../../shared-node/rework-cap.mjs";
+import { findingNotes, followUpAtCap, openedFromReview, reviewReworksInRow, reworkRefused } from "../../shared-node/rework-cap.mjs";
 
 const ENDED = "2026-12-14T10:00:00.000Z";
 const BEFORE = "2026-12-14T09:00:00.000Z";
@@ -109,15 +109,15 @@ describe("how many review-born tasks the unit ran in a row", () => {
 });
 
 describe("opening a review-born task past the cap is refused", () => {
-  const unit = (...reworks) => ({ tasks: [task("T0"), ...reworks.map((title) => task(title, { fromReview: true }))] });
+  const left = (title) => reviewQuestion(title, { findings: ["x drops y (a.mjs:3)"] });
+  const unit = (...reworks) => ({ tasks: [task("T0"), ...reworks.map((title) => task(title, { fromReview: true }))], questions: ["T0", ...reworks].map(left) });
 
-  test("a rework and its follow-up open", () => {
+  test("a rework opens after the task its row started from", () => {
     assert.equal(reworkRefused(unit(), true), false);
-    assert.equal(reworkRefused(unit("R1"), true), false);
   });
 
-  test("a rework of the follow-up does not", () => {
-    assert.equal(reworkRefused(unit("R1", "R2"), true), true);
+  test("a rework after a review that left only what the one before it left does not", () => {
+    assert.equal(reworkRefused(unit("R1"), true), true);
   });
 
   test("a task not born of a review always opens", () => {
@@ -125,43 +125,21 @@ describe("opening a review-born task past the cap is refused", () => {
   });
 });
 
-describe("G:task-end of the follow-up turns its review's findings into open notes", () => {
-  test("the follow-up is at the cap", () => {
-    assert.equal(followUpAtCap({ tasks: [task("T0"), task("R1", { fromReview: true })], openedFromReview: true }), true);
+describe("G:task-end of a review-born task turns its review's findings into open notes once they bring nothing new", () => {
+  const items = [{ step: "the final review", ambiguity: "R1 left x. Should it be reworked?", findings: ["x drops y (a.mjs:3)"] }];
+
+  test("the review left only what the review before it left", () => {
+    assert.equal(followUpAtCap({ tasks: [task("T0")], questions: [reviewQuestion("T0", { findings: ["x drops y (a.mjs:3)"] })], openedFromReview: true }, items, "R1"), true);
   });
 
-  test("the first rework is not", () => {
-    assert.equal(followUpAtCap({ tasks: [task("T0")], openedFromReview: true }), false);
+  test("the first rework of a task whose review left something else is not", () => {
+    assert.equal(followUpAtCap({ tasks: [task("T0")], questions: [reviewQuestion("T0", { findings: ["another (b.mjs:1)"] })], openedFromReview: true }, items, "R1"), false);
   });
 
   test("a task not born of a review is not, whatever ran before it", () => {
-    assert.equal(followUpAtCap({ tasks: [task("T0"), task("R1", { fromReview: true }), task("R2", { fromReview: true })], openedFromReview: false }), false);
-    assert.equal(followUpAtCap({ tasks: [task("T0"), task("R1", { fromReview: true })] }), false);
-  });
-});
-
-describe("settling pb's own rework answer past the cap leaves a note instead of a task", () => {
-  const pbAnswer = { ...reviewQuestion("R1"), answer: "Rework them in this unit", answeredBy: "pb" };
-
-  test("pb's answer after a plain task settles as a rework", () => {
-    assert.equal(settlesAsNote({ tasks: [task("T0")], questions: [pbAnswer] }, pbAnswer), false);
-  });
-
-  test("pb's answer after the follow-up settles as a note", () => {
-    assert.equal(settlesAsNote({ tasks: [task("T0"), task("R1", { fromReview: true }), task("R2", { fromReview: true })], questions: [pbAnswer] }, pbAnswer), true);
-  });
-
-  test("a rework already settled and not run yet counts toward the row", () => {
-    const pending = { ...pbAnswer, settled: "rework", rework: "Rework 1 in T1a: x" };
-
-    assert.equal(settlesAsNote({ tasks: [task("T0"), task("R0", { fromReview: true })], questions: [pending, pbAnswer] }, pbAnswer), true);
-    assert.equal(settlesAsNote({ tasks: [task("T0"), task("Rework 1 in T1a: x", { fromReview: true })], questions: [pending, pbAnswer] }, pbAnswer), false);
-  });
-
-  test("the human's answer always settles as they asked", () => {
-    const human = { ...pbAnswer, answeredBy: undefined };
-
-    assert.equal(settlesAsNote({ tasks: [task("T0"), task("R1", { fromReview: true }), task("R2", { fromReview: true })] }, human), false);
+    const unit = { tasks: [task("T0"), task("R1", { fromReview: true })], questions: [reviewQuestion("T0", { findings: ["x drops y (a.mjs:3)"] })] };
+    assert.equal(followUpAtCap({ ...unit, openedFromReview: false }, items, "R2"), false);
+    assert.equal(followUpAtCap(unit, items, "R2"), false);
   });
 });
 
