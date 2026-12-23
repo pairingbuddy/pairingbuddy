@@ -83,7 +83,7 @@ Agents are self-contained - they know what to read (Input section), what to do (
 Interpret control flow statements as orchestration logic:
 
 - `for test in tests:` → Read tests.json, iterate over each test entry
-- `test_issues = identify_test_issues(...)` then `if test_issues:` → Invoke agent, then check if test-issues.json contains items
+- `coverage_report = verify_test_coverage(...)` then `if coverage_report.gaps:` → Invoke agent, then check if coverage-report.json lists any gaps
 - `while condition:` → Loop until condition is false
 
 ### Orchestrator Functions
