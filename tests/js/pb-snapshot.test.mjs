@@ -566,43 +566,11 @@ test("snapshot_outside_a_run_says_nothing_of_a_suite", () => {
   assert.equal(Object.hasOwn(printed, "suiteRun"), Object.hasOwn(printed, "suiteRed"));
 });
 
-// A TDD cycle's light review reads the cycle's own RED and GREEN commits, not the task so far.
-test("snapshot_for_a_cycle_reviews_only_that_cycle_s_commits", () => {
-  const repo = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "code-tdd", status: "active", runId: "wf_1", attempt: 1, startedAt: null } } });
-  assert.equal(pb(repo, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
-  const commit = (name) => {
-    writeFileSync(join(repo.dir, name), `${name}\n`);
-    for (const args of [["add", name], ["commit", "-q", "-m", `add ${name}`]]) execFileSync("git", args, { cwd: repo.dir, env: env(), stdio: "ignore" });
-    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo.dir, encoding: "utf8" }).trim();
-  };
-  commit("earlier-cycle.txt");
-  const red = commit("this-red.txt");
-  commit("this-green.txt");
-  const ledger = repo.ledger();
-  writeLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), { ...ledger, tests: { ...ledger.tests, perTest: { "t-one": { red: { done: true, sha: red } } } } });
+// The build reviews no cycle on its own: the safety net is the one review of a task, so pb snapshot takes no arguments.
+test("snapshot_takes_no_arguments_not_even_a_cycle", () => {
+  const repo = repoWithOpenUnitAndCommits();
 
   const result = pb(repo, "snapshot", "--cycle", "t-one");
-
-  assert.equal(result.code, 0, `pb snapshot --cycle succeeds, stderr: ${result.stderr}`);
-  const diff = readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8");
-  assert.match(diff, /this-red\.txt/, "the cycle's RED is reviewed");
-  assert.match(diff, /this-green\.txt/, "and its GREEN");
-  assert.doesNotMatch(diff, /earlier-cycle\.txt/, "an earlier cycle is not");
-});
-
-test("snapshot_for_a_cycle_pb_has_no_commit_of_reads_the_task_s_changes", () => {
-  const repo = repoWithOpenUnitAndCommits();
-
-  const result = pb(repo, "snapshot", "--cycle", "t-unknown");
-
-  assert.equal(result.code, 0, `a review step never stops over its subject, stderr: ${result.stderr}`);
-  assert.match(readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8"), /b\.txt/);
-});
-
-test("snapshot_refuses_a_cycle_flag_without_a_test_id", () => {
-  const repo = repoWithOpenUnitAndCommits();
-
-  const result = pb(repo, "snapshot", "--cycle");
 
   assert.notEqual(result.code, 0);
   assert.match(result.stderr, /usage: pb snapshot/);
@@ -631,24 +599,19 @@ test("snapshot_records_the_stage_attempt_s_pieces_and_head_and_a_later_round_rev
   const diff = readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8");
   assert.match(diff, /since-then\.txt/);
   assert.doesNotMatch(diff, /first-round\.txt/, "the round before reviewed it");
-  const earlier = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "deferred-findings.json"), "utf8")).earlier;
+  const earlier = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "earlier-round.json"), "utf8")).earlier;
   assert.equal(earlier.reviewedHead, reviewed);
   assert.deepEqual(earlier.gaps, [{ id: "edge-1", text: "the footer", built: false }]);
-  assert.equal(again.paths[0], ".pairingbuddy/run/deferred-findings.json");
+  assert.equal(again.paths[0], ".pairingbuddy/run/earlier-round.json");
   assert.deepEqual(repo.ledger().subjects.at(-1), { stage: "code-safety-net", attempt: 2, pieces: again.pieces, head }, "one record per stage attempt, the last snapshot's");
   assert.deepEqual(first.pieces, again.pieces);
 });
 
-test("snapshot_for_a_cycle_or_outside_a_stage_records_no_stage_subject", () => {
+test("snapshot_outside_a_stage_records_no_stage_subject", () => {
   const idle = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "", status: "idle", runId: null, attempt: 0, startedAt: null } } });
   assert.equal(pb(idle, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
   assert.equal(pb(idle, "snapshot").code, 0);
   assert.equal(JSON.parse(readFileSync(join(idle.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8")).subjects, undefined);
-
-  const cycle = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "code-tdd", status: "active", runId: "wf_1", attempt: 1, startedAt: null } } });
-  assert.equal(pb(cycle, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
-  assert.equal(pb(cycle, "snapshot", "--cycle", "t-one").code, 0);
-  assert.equal(JSON.parse(readFileSync(join(cycle.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8")).subjects, undefined, "a cycle's light review keeps its own record");
 });
 
 // Live, 2026-12-16 (T8a Rework 1): after a base merge a rework's intake read the whole merged diff in 9 pieces, and the

@@ -81,7 +81,7 @@ test("stage-runs-state-agent-lens-write-finish", async () => {
 const keyOf = (prompt) => /Return pb_key exactly as: (\S+)/.exec(prompt)[1];
 const sentIdOf = (prompt) => /^Finding id: (.+)$/m.exec(prompt)[1];
 
-test("stage-fix-loop-capped-at-stall-after-attempts", async () => {
+test("stage-fix-is-tried-once-and-a-rolled-back-fix-leaves-the-first-draft", async () => {
   const agent = async (prompt, opts) => {
     if (opts.agentType === LENS) return { pb_key: pbKeyOf(prompt), ambiguity: null, findings: [{ rule: "a rule", severity: "high", claim: "a claim", where: "section u1" }] };
     if (opts.agentType === "pairingbuddy:refuter") return { pb_key: pbKeyOf(prompt), finding_id: sentIdOf(prompt), verdict: "survives", ambiguity: null };
@@ -94,17 +94,9 @@ test("stage-fix-loop-capped-at-stall-after-attempts", async () => {
   const { calls, result } = await runScript(stagePath(), { args: ARGS, agent });
 
   const fixCalls = calls.filter(({ prompt, opts }) => opts.agentType === WRITER && pbKeyOf(prompt).startsWith("code-spike-document.fix."));
-  assert.deepEqual(
-    fixCalls.map(({ prompt }) => pbKeyOf(prompt)),
-    [2, 3, 4].map((n) => `code-spike-document.fix.g1.r${n}.a1`),
-    "exactly STALL_AFTER fix attempts by the document-spike agent",
-  );
-  assert.deepEqual(
-    fixCalls.map(({ prompt }) => JSON.parse(blockOf(prompt, "paths")).document),
-    Array.from({ length: 3 }, () => DRAFT_PATH),
-    "every fix gets the standing document: the course checker rolls each fix back, so that stays the first draft",
-  );
-  assert.equal(result.stopReason ?? null, null, "the cap stops no run: the first draft stands and its finding is left as is");
+  assert.deepEqual(fixCalls.map(({ prompt }) => pbKeyOf(prompt)), ["code-spike-document.fix.g1.r2.a1"], "one fix by the document-spike agent");
+  assert.equal(JSON.parse(blockOf(fixCalls[0].prompt, "paths")).document, DRAFT_PATH, "the fix gets the first draft");
+  assert.equal(result.stopReason ?? null, null, "a rolled-back fix stops no run: the first draft stands and its finding is left as is");
   const commands = calls.filter(({ opts }) => opts.agentType === RUNNER).flatMap(({ prompt }) => commandsOf(prompt));
   assert.ok(!commands.some((command) => command.includes("stage stop")), `no stage stop runs: ${commands.join(" | ")}`);
 });
@@ -177,7 +169,7 @@ test("stage-agent-cap-counts-state-writer-snapshot-and-the-final-runner", async 
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "pb-spike-doc-budget-")));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   // The smallest cap at which the writer, the snapshot, the lens and the final runner leave less than a fix attempt costs, yet one runner short of the arithmetic would let it run.
-  const CAP = 8;
+  const CAP = 7;
   const path = join(dir, "code-spike-document.js");
   writeFileSync(path, built.replace(original, `const maxAgents = ${CAP};`));
 

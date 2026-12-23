@@ -22,9 +22,9 @@ function snapshotResult(relay) {
 // Runs a stage's snapshot step and reads its corpus, or stops the stage as step-failed (pb refused it, or never answered
 // after runCommands ran it again), so the stage never ends with its workflow
 // dead and the run still marked active. Returns { run, ...snapshotResult } to go on with, or { stopped } for the stage to return.
-async function snapshotOrStop(stage, commands, { round = 1, item = null } = {}) {
-  const run = await runCommands(stage, commands, { round, item });
-  const read = snapshotResult(run.result);
+async function snapshotOrStop(stage, commands, { round = 1, item = null, ranByHook = null } = {}) {
+  const run = await runCommands(stage, commands, { round, item, ranByHook });
+  const read = snapshotResult(run.whole);
   if (read !== null) return { run, ...read };
   const reason = STEP_STOPS.stepFailed;
   const runner = await runCommands(stage, [`stage stop ${reason}`], { round, item: item === null ? 'snapshot-unread-stop' : `${item}-unread-stop` });

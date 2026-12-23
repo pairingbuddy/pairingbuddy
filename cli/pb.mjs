@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 import { caseMismatchText, caseOnlySpelling, declaresTest, isDefinedIn, testBlockOf } from "../shared-node/test-names.mjs";
 import { handedFailing, placeholdersBase, resolveTestName } from "../shared-node/existing-tests.mjs";
-import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, statusEntries, stepCommitType, stepRoles, stepRunsFor, stepTests, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
+import { CheckpointRefused, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, statusEntries, stepCommitType, stepRoles, stepRunsFor, stepTests, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { backToRedRecord, cycleRefusal, rebuildStop, reopenedRecord } from "../shared-node/cycle-route.mjs";
@@ -52,7 +52,7 @@ import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, settleVerb
 import { isKnownConfig, putBack, recordConfigChange } from "../shared-node/config-known.mjs";
 import { SPIKE_SETUP_FILE, abandonRun, proposalsPathOf, readProposals, readQueue, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, decideInUnit, deferQuestionsInUnit, queueAtGate, queuePathOf, takePlanQuestions, endRun, keepRun, KEPT_RUNS, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
-import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, cycleBaseOf, earlierRoundOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
+import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, earlierRoundOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
 import { normalizeApproach } from "../shared-node/mistake-check.mjs";
 import { addedSkipMarkers, onlyResolvesConflicts, taskOwnStart } from "../shared-node/skip-markers.mjs";
@@ -82,12 +82,11 @@ import { parseProblem, parseRefusalText } from "../shared-node/parse-check.mjs";
 import { autoParkInfo, futileOf, runStatus, stageStopOf, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection, returnFileKey } from "../shared-node/stage-graph.mjs";
-import { LENS_MAP, lensRoundAt, buildReport, deferredOfBuild, rolledBackCount, closeStage, finishProblems, handoffProblem, unkeepableFixProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, resumeOf, returnsAt, scenariosKey, standingScope, suiteRedProblem, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
+import { LENS_MAP, lensRoundAt, buildReport, rolledBackCount, closeStage, finishProblems, handoffProblem, unkeepableFixProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, resumeOf, returnsAt, scenariosKey, standingScope, suiteRedProblem, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
 import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-node/cycle-rules.mjs";
 import { droppedCaseRowIds, familyRows, finalCheckRows, fixesToSetAside, scenariosVersions } from "../shared-node/standing-scenarios.mjs";
 import { failingBlock, failingIdsInTask, failingTestIds, outsideFailures, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
-import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
 import { ConfigHashChanged, NoRunnerTakes, TestRunRefused, exampleFor, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, withFileRunner, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
 import { pendingFinalChecks, unitFinalChecks, withFinalChecks } from "../shared-node/final-check-results.mjs";
@@ -134,7 +133,7 @@ const RUN_OPEN_KINDS = KINDS.filter((k) => k !== "refresh");
 // The one line each verb's usage error names, and what pb --help and pb <verb> --help print, so the two never drift.
 export const USAGE = {
   rollback: "pb rollback [--artifact] [--unjudged] --from <key>",
-  snapshot: "pb snapshot [--cycle <test_id>]",
+  snapshot: "pb snapshot",
   "unit open": "pb unit open --type <type> --slug <slug> [--branch <name>] [--plan <plan.md>]",
   "unit fix": "pb unit fix (with the pull request's branch checked out)",
   "unit status": "pb unit status",
@@ -2937,9 +2936,9 @@ function healBuildRecords(root, path) {
 
 // Every test of the task a cycle closed, each by its own selector: the full suite would run the placeholders still
 // waiting for their RED, which fail by design. A failed run is evidence, so it lands in the ledger before the refusal.
-// key: where the run lands in ledger.tests (refactor, or closed for a GREEN's check of the earlier tests).
-async function requireClosedTestsPass(context, config, rows, key = "refactor") {
-  const checked = await runClosedTests(context, config, rows, key);
+// The run lands in ledger.tests.closed: a GREEN's check of the earlier tests.
+async function requireClosedTestsPass(context, config, rows) {
+  const checked = await runClosedTests(context, config, rows, "closed");
   if (checked.failing.length > 0) throw new Refusal(`the tests failed, so nothing was committed. ${checked.text}`);
 }
 
@@ -3013,7 +3012,7 @@ const TDD_STAGE = "code-tdd";
 async function requireEarlierTestsPass(context, config, id, step) {
   const rows = taskTestRows(config, artifactsDirOf(context.root), context.ledger).filter(({ test_id: rowId }) => rowId !== id);
   try {
-    await requireClosedTestsPass(context, config, rows, "closed");
+    await requireClosedTestsPass(context, config, rows);
   } catch (e) {
     if (!(e instanceof Refusal) || /^the run stopped/.test(e.message)) throw e;
     advise(context, `${earlierBrokenLead(id, step)} broke an earlier test of this task. ${e.message.replace(/^the tests failed, so /, "So ")}`);
@@ -3062,49 +3061,8 @@ function stopCheckFailed(context, faults, lead, what = "pb's own check of the te
   throw new Refusal(`the run stopped: ${why}. ${detail}`);
 }
 
-// One fix group of a cycle's refactor. It follows the cycle's GREEN, and every test the task has closed must still pass.
-async function refactorCheckpoint(context) {
-  const { key, root, ledger } = context;
-  const { item: id, role } = parseKey(key);
-  if (!perTestOf(ledger, id).green?.done) throw new Refusal(`test ${id} has no GREEN, so its cycle has nothing to refactor yet`);
-  const config = readTestConfig(root, ledger.configHash);
-  const declared = role === REFACTOR_TESTS_ROLE ? declaredRenames(readReturnOf(root, key)) : {};
-  const unknown = Object.keys(declared).find((renamedId) => !isClosedCycle(perTestOf(ledger, renamedId)));
-  if (unknown !== undefined) throw new Refusal(`the fix renames test ${unknown}, which is no closed test of this task, so nothing was committed. Only a test whose cycle closed can be renamed`);
-  const rows = taskTestRows(config, artifactsDirOf(root), { ...ledger, tests: { ...ledger.tests, renamed: { ...ledger.tests?.renamed, ...declared } } });
-  const byId = new Map(rows.map((row) => [row.test_id, row]));
-  assertNamesAsDeclared(context, Object.entries(declared).flatMap(([renamedId, to]) => to.map(({ test_function, test_file }) => ({ test_id: renamedId, test_function, test_file: test_file ?? byId.get(renamedId)?.test_file }))).filter(({ test_file }) => typeof test_file === "string"));
-  const plan = planFor(context, { testDirectories: allTestDirectories(config, rows), role });
-  if (plan === null) return noChange(context);
-  assertNoEdgeBehaviour(context, plan);
-  const head = headOf(root);
-  const withRenames = (current) => renamedLedger(current, declared, rows);
-  try {
-    await requireClosedTestsPass({ ...context, ledger: withRenames(ledger) }, config, rows);
-  } catch (e) {
-    if (e instanceof Refusal && role === REFACTOR_TESTS_ROLE) throw new Refusal(`${e.message}\n\n${UNDECLARED_RENAME}`);
-    throw e;
-  }
-  return commitPlan(context, plan, head, () => withRenames);
-}
-
-// pb selects each test by the name it recorded, so a test the fix renamed selects nothing until the return says so.
-const UNDECLARED_RENAME = "If this fix renamed or split a test, declare it in `renamed` in your return: the test_id and each new test_function (and test_file, when it moved), so pb selects it by its new name.";
-
-// A fix's own return, which planCommit has already read and checked.
+// A step's own return, which planCommit has already read and checked.
 const readReturnOf = (root, key) => JSON.parse(readFileSync(join(artifactsDirOf(root), `${key}.json`), "utf8"));
-
-// The ledger once a fix's renames hold: each renamed test keeps its evidence under its new selector, and each extra name
-// of a split gets a copy of it, so the task's closed tests are still every test it closed.
-function renamedLedger(ledger, declared, rows) {
-  if (Object.keys(declared).length === 0) return ledger;
-  const perTest = { ...ledger.tests?.perTest };
-  for (const [id, to] of Object.entries(declared)) {
-    const entry = perTest[id];
-    for (const newId of to.map((_, n) => splitId(id, n))) perTest[newId] = { ...entry, selector: selectorOf(rows.find(({ test_id: rowId }) => rowId === newId)) };
-  }
-  return { ...ledger, tests: { ...ledger.tests, perTest, renamed: { ...ledger.tests?.renamed, ...declared } } };
-}
 
 // The spike setup of the open run; it is missing until pb spike setup has run (after G:type passes).
 function readSpikeSetup(root) {
@@ -3189,7 +3147,7 @@ function spikeWrite(args) {
 // ---------- no new behaviour without a test, at the edge (shared-node/edge-behaviour.mjs) ----------
 
 // The steps that may write production code outside RED and GREEN.
-const EDGE_STEPS = new Set(["fix", "mend", "docs", "config", "refactor", "refactor-step"]);
+const EDGE_STEPS = new Set(["fix", "mend", "docs", "config", "refactor-step"]);
 
 // The files a step's commit would carry, as they stand at HEAD and in the tree (null: not there).
 const changedFilesOf = (root, paths) => paths.map((path) => ({ path, before: fileAtCommit(root, "HEAD", path), after: textOrNull(join(root, path)) }));
@@ -3383,7 +3341,6 @@ const CHECKPOINT_FLOWS = {
   cut: cutCheckpoint,
   red: cycleCheckpoint,
   green: cycleCheckpoint,
-  refactor: refactorCheckpoint,
   "spike-unit": spikeUnitCheckpoint,
 };
 
@@ -3425,7 +3382,7 @@ async function checkpoint(args) {
 // The steps that write tests: every test file such a step lists as changed must parse before pb commits it, by its
 // runner's parse_command, else by pb's own check (shared-node/parse-check.mjs). A file that does not parse refuses the
 // try with its error and line, and the step tries again under its normal tries.
-const PARSE_CHECKED_STEPS = new Set(["placeholders", "red", "green", "refactor", "refactor-step"]);
+const PARSE_CHECKED_STEPS = new Set(["placeholders", "red", "green", "refactor-step"]);
 
 async function assertTestFilesParse({ root, ledger, key }) {
   const config = readTestConfig(root, ledger.configHash);
@@ -3456,8 +3413,8 @@ const SCOPED_STEPS = new Set(["placeholders", "red", "spike-unit"]);
 // stage's next attempt, where every commit would trip on them (live safety net, 2026-12-04).
 const PUT_AWAY_WHEN_REFUSED = new Set(["docs"]);
 
-// A cycle's refactor whose tries ended (the cap, or a repeat) is a tidy that did not work out, not a stop: its tries are put
-// away (kept under a rollback ref), the findings left as is with any blocker a doubt at the gate, and the run goes on.
+// A refactoring step whose tries ended (the cap, or a repeat) is a tidy that did not work out, not a stop: its tries are put
+// away (kept under a rollback ref), the step left as is with any blocker a doubt at the gate, and the run goes on.
 function leaveRefusedRefactor(context, refusal, blocker = "") {
   const undone = putAwayTries(context);
   noteRefusal(context, null);
@@ -3559,14 +3516,6 @@ function assertStageActive(ledger, verb) {
 // nothing, so that a runner orphaned by stage fail cannot halt the run. Missing evidence stops it, and stage fail clears that.
 // The build stage first runs every test it closed again (tddRecheck): a failing one opens for its GREEN and the stage
 // does not finish yet, so the workflow builds it and finishes again.
-// The build's finish keeps the low findings its cycles left unfixed (deferredOfBuild), every attempt's, for the safety net.
-function withDeferredOf(name, artifactsDir, ledger) {
-  if (name !== TDD_STAGE) return ledger;
-  const deferred = deferredOfBuild(artifactsDir, name);
-  if (deferred.length === 0 && ledger.lenses?.deferred === undefined) return ledger;
-  return { ...ledger, lenses: { ...ledger.lenses, deferred } };
-}
-
 async function stageFinish(args) {
   assertNoArgs(args, "stage finish");
   const { root, path } = runLedgerPath();
@@ -3615,7 +3564,7 @@ async function stageFinish(args) {
     finished = { stage: name, attempt, agents: report.spend.agents };
     const retype = configRetype(artifactsDir, ledger.stage);
     const handedOn = name === SCENARIOS_STAGE ? scenariosHandedOn(artifactsDir, ledger) : null;
-    const closed = withDeferredOf(name, artifactsDir, closeStage(ledger, "done", report.spend, { ...(retype === null ? {} : { retypedTo: retype }), ...(handedOn === null ? {} : { handedOn }) }));
+    const closed = closeStage(ledger, "done", report.spend, { ...(retype === null ? {} : { retypedTo: retype }), ...(handedOn === null ? {} : { handedOn }) });
     if (retype !== null) return { ...closed, taskType: retype };
     const resume = name === TDD_STAGE ? resumeOf(ledger) : null;
     if (resume !== null) return { ...closed, ...resume };
@@ -3967,7 +3916,7 @@ const SUITE_SENT_BACK_OPTIONS = { "code-tdd": [SUITE_RED_OPTION] };
 
 const TEST_MAY_BE_WRONG = /^test \S+ is not GREEN, and the test may be wrong/;
 
-const STEP_NAMES = { red: "RED", green: "GREEN", refactor: "the refactor", placeholders: "the test list", fix: "the fix", cut: "taking out a cut test" };
+const STEP_NAMES = { red: "RED", green: "GREEN", placeholders: "the test list", fix: "the fix", cut: "taking out a cut test" };
 const timesText = (count) => (count === 1 ? "once" : `${count} times`);
 
 // What a step-failed stop can say from the CLI's own record: the step whose tries ran out and its last refusal. With no
@@ -3997,8 +3946,7 @@ const artifactPath = (pbKey) => (pbKey === null ? null : `.pairingbuddy/run/task
 
 const doneAt = ({ perTest = {} }, step) => Object.keys(perTest).filter((id) => perTest[id][step]?.done);
 
-// What the tdd stage cannot see for itself: its inputs, how far tests{} got, and where each runner's tests live
-// (test_directory, file_pattern), so the workflow can scope the light review. A wrong relay of this costs a refusal
+// What the tdd stage cannot see for itself: its inputs and how far tests{} got. A wrong relay of this costs a refusal
 // or a stop, since RED, GREEN and stage finish each read the ledger again. It reads the pinned test config, so a changed
 // config hash refuses here just as RED and GREEN do.
 function tddState(args) {
@@ -4019,7 +3967,8 @@ function tddState(args) {
   const cutPresent = cutTestRows(root, ledger);
   const carry = cutPresent.length > 0 ? null : carriedList(root, ledger);
   const failing = handedFailing(root, ledger);
-  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(carry === null ? {} : { carry }), ...(recheckFirst(ledger, carry) ? { recheckFirst: true } : {}), ...(healed.length === 0 ? {} : { healed }), ...(failing.length === 0 ? {} : { failing }), taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent, testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
+  readTestConfig(root, ledger.configHash);
+  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(carry === null ? {} : { carry }), ...(recheckFirst(ledger, carry) ? { recheckFirst: true } : {}), ...(healed.length === 0 ? {} : { healed }), ...(failing.length === 0 ? {} : { failing }), scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent };
 }
 
 // The build's returns of one role from earlier passes, newest first.
@@ -4415,8 +4364,6 @@ function spikeState(args) {
   const findings = spikeFindings(ledger, units);
   return { ok: true, taskType: ledger.taskType, spike: SPIKE_SETUP_PATH, units: units.map(({ id }) => id), explored, next: next ?? null, findings };
 }
-
-const testRunnersOf = ({ runners }) => Object.fromEntries(Object.entries(runners).map(([id, { test_directory, file_pattern }]) => [id, { test_directory, file_pattern }]));
 
 // A human's stop is the human's to lift. Only a stop the run itself raised clears here.
 function assertNotHumanStop(ledger, root) {
@@ -7188,19 +7135,16 @@ const DONE_CONDITIONS_FILE = "done-conditions.json";
 function snapshot(args) {
   const root = toplevel();
   const subject = readPrSubjectOrRefuse(root);
-  const cycle = args.length === 2 && args[0] === "--cycle" && KEY_TOKEN.test(args[1]) ? args[1] : null;
-  if (cycle === null) assertNoArgs(args, "snapshot");
+  assertNoArgs(args, "snapshot");
   const git = (argv) => runGit(root, argv, { trim: false, env: GIT_ENV });
   const ledgerPath = ledgerPathOf(root);
   const ledger = existsSync(ledgerPath) ? readLedger(ledgerPath) : null;
-  // A task run reviews its own changes, a TDD cycle its own RED and GREEN; the PR (publish, refresh) and a snapshot outside
-  // a run review the whole unit.
-  // A cycle pb has no commit of reads the task's changes instead: a review step never stops the build over its subject.
+  // A task run reviews its own changes; the PR (publish, refresh) and a snapshot outside a run review the whole unit.
   // A later safety-net round reviews only what changed since the HEAD the round before it reviewed (earlierRoundOf).
   // What a base merge brought in is never the subject; a Mend's resolution of its conflicts is (ownStart).
   const holds = (sha, of) => isAncestor(root, sha, of);
-  const earlier = cycle === null ? earlierRoundOf({ ledger, stage: SAFETY_NET_STAGE, holds }) : null;
-  const base = ownStart(root, earlier?.head ?? (cycle === null ? null : cycleBaseOf(ledger?.tests?.perTest?.[cycle])) ?? reviewBaseOf({ unit: subject, ledger }));
+  const earlier = earlierRoundOf({ ledger, stage: SAFETY_NET_STAGE, holds });
+  const base = ownStart(root, earlier?.head ?? reviewBaseOf({ unit: subject, ledger }));
   const runDir = join(root, ".pairingbuddy", "run");
   const { diff, pieces } = writeSubjectPieces(runDir, git(subjectDiffArgv(base)), () => git(subjectStatArgv(base)), `${base}..HEAD`);
   const changed = parseChanged(git(changedArgv(base)));
@@ -7208,13 +7152,13 @@ function snapshot(args) {
   const nearest = nearestFiles(tracked, changed.map((c) => c.path));
   const named = namedFiles(tracked, ledger?.task);
   const corpus = buildCorpus(insideRepo(root, [...inRepoDocs(root), ...conventionPaths(root), "CLAUDE.md", ...named, ...nearest]), (p) => existsSync(join(root, p)));
-  const paths = withDeferredFindings(runDir, ledger, cycle, corpus, earlier === null ? null : earlierRoundNote(root, ledger, earlier));
+  const paths = withEarlierRound(runDir, corpus, earlier === null ? null : earlierRoundNote(root, ledger, earlier));
   replaceFiles([[join(runDir, SUBJECT_DIFF_FILE), diff], [join(runDir, CHANGED_FILE), jsonText(changed)], [join(runDir, CORPUS_FILE), jsonText({ paths })]]);
   // The task's done conditions as pb judges them, for the review's done-conditions lens: a code run's stage review only.
-  if (ledger !== null && cycle === null && !isPublishRun(ledger) && !isRefreshRun(ledger)) writeFileSync(join(runDir, DONE_CONDITIONS_FILE), jsonText({ conditions: doneConditionRows(root, ledger).map(shownRow), ...acceptanceRowsOf(ledger) }));
-  writeUnitSummary(runDir, ledger !== null && cycle === null && isPublishRun(ledger) ? readUnitOrRefuse(root) : null);
+  if (ledger !== null && !isPublishRun(ledger) && !isRefreshRun(ledger)) writeFileSync(join(runDir, DONE_CONDITIONS_FILE), jsonText({ conditions: doneConditionRows(root, ledger).map(shownRow), ...acceptanceRowsOf(ledger) }));
+  writeUnitSummary(runDir, ledger !== null && isPublishRun(ledger) ? readUnitOrRefuse(root) : null);
   if (ledger !== null && ledger.stage.name !== "") recordUntrackedAtStart(ledgerPath, root, ledger.stage);
-  if (ledger !== null && readsPieces(ledger.stage.name) && cycle === null) recordStageSubject(ledgerPath, ledger.stage, pieces, headOf(root));
+  if (ledger !== null && readsPieces(ledger.stage.name)) recordStageSubject(ledgerPath, ledger.stage, pieces, headOf(root));
   const taskType = ledger === null ? null : ledger.taskType;
   const suite = ledger !== null && isPublishRun(ledger) ? { suiteMissing: suiteMissingInRun(root, ledger) } : {};
   // Said either way inside a run, so a relay that lost it reads as unread, never as a green suite.
@@ -7240,20 +7184,17 @@ function writeUnitSummary(runDir, unit) {
   else writeFileSync(file, jsonText(unitSummaryForLenses(unit)));
 }
 
-// The low findings the build's cycles left unfixed (ledger lenses.deferred, written at the build's finish) reach the safety
-// net's review as the first file of its corpus, so they are judged at the edge instead of lost. Any other snapshot, or a
-// build that deferred none, leaves the corpus as it is and no such file behind.
-const DEFERRED_FINDINGS_FILE = "deferred-findings.json";
-// A later safety-net round's file carries the round before it too (earlier): its findings and the edge gaps pb tracks.
-function withDeferredFindings(runDir, ledger, cycle, corpus, earlier) {
-  const deferred = cycle === null && ledger?.stage?.name === SAFETY_NET_STAGE && Array.isArray(ledger.lenses?.deferred) ? ledger.lenses.deferred : [];
-  const file = join(runDir, DEFERRED_FINDINGS_FILE);
-  if (deferred.length === 0 && earlier === null) {
+// A later safety-net round's review reads the round before it (earlier: its findings and the edge gaps pb tracks) as the
+// first file of its corpus. Any other snapshot leaves the corpus as it is and no such file behind.
+const EARLIER_ROUND_FILE = "earlier-round.json";
+function withEarlierRound(runDir, corpus, earlier) {
+  const file = join(runDir, EARLIER_ROUND_FILE);
+  if (earlier === null) {
     rmSync(file, { force: true });
     return corpus;
   }
-  writeFileSync(file, jsonText({ about: "Low findings the build's per-cycle reviews left for this review instead of fixing them in the cycle, and in earlier the round before this one: the subject is only what changed since its reviewedHead. Judge each finding that falls in your focus against the change as it stands, and report it as your own finding when it still holds. Each gap is behaviour already handed to the build, which pb checks by its tests: never report one again.", deferred, ...(earlier === null ? {} : { earlier }) }));
-  return [`.pairingbuddy/run/${DEFERRED_FINDINGS_FILE}`, ...corpus];
+  writeFileSync(file, jsonText({ about: "In earlier, the review round before this one: the subject is only what changed since its reviewedHead. Judge each finding that falls in your focus against the change as it stands, and report it as your own finding when it still holds. Each gap is behaviour already handed to the build, which pb checks by its tests: never report one again.", earlier }));
+  return [`.pairingbuddy/run/${EARLIER_ROUND_FILE}`, ...corpus];
 }
 
 // What a later round checks of the round before it: the HEAD it reviewed, its surviving findings and the edge gaps.
@@ -7298,8 +7239,7 @@ const MAX_UNTRACKED_BASELINE = 1000;
 
 // The untracked files present as the stage starts, so a rollback can remove the ones a fix creates and leave these be.
 // The pieces this stage attempt's review reads, one record per attempt (the last snapshot's): the stage report, the pane and
-// the HTML report rebuild the review's coverage record (pieceCoverage) from them and the reviewers' pieces_read. A cycle's
-// light review is not recorded: its coverage is in its own lightReviews entry.
+// the HTML report rebuild the review's coverage record (pieceCoverage) from them and the reviewers' pieces_read.
 function recordStageSubject(ledgerPath, { name, attempt }, pieces, head) {
   updateLedger(ledgerPath, (current) => {
     const others = (current.subjects ?? []).filter((one) => !(one.stage === name && one.attempt === attempt));
@@ -7956,7 +7896,7 @@ let seqBeforeVerb = null;
 
 const STAGE_LIFECYCLE_VERBS = new Set(["stage stop", "stage finish", "stage back"]);
 
-// The build's test list as pb resolves it now (every rename a fix declared applied, shared-node/test-renames.mjs), beside
+// The build's test list as pb resolves it now (every rename the ledger records applied, shared-node/test-renames.mjs), beside
 // the ledger, for the agents to read: an artifact keeps each return as it was made, and an agent that read the old names
 // reported tests pb runs by their new names as gaps (live, T12c2 Task 131, 2026-12-16). Written after every verb a build
 // step goes through, so each agent the stage spawns next reads it as it stands.

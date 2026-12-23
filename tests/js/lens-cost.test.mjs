@@ -1,9 +1,9 @@
 // What keeps a lens round's cost bounded (live, unit 002: 210 agents to draft one pull request body): a review outside the
-// piece stages reads its subject whole, the same finding said twice is one finding, and the fix loop has one group per lens.
+// piece stages reads its subject whole, the same finding said twice is one finding, and a review has one fix.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { findingOutcomes, fixGroupsOf, piecesOfReview, rankLensReturns, sameFindingGroups } from "../../shared-node/lens-merge.mjs";
+import { findingOutcomes, piecesOfReview, rankLensReturns, sameFindingGroups } from "../../shared-node/lens-merge.mjs";
 import { UNIT_SUMMARY_MAX_BYTES, unitSummary } from "../../shared-node/unit-summary.mjs";
 import { lensRound } from "../../shared-node/lens-round.mjs";
 import { buildLabel } from "../../shared-node/labels.mjs";
@@ -45,15 +45,6 @@ test("a-duplicate-never-reaches-a-refuter-the-fix-loop-or-the-gate", () => {
   assert.deepEqual(findingOutcomes({ survivors: plan.sent }).map(({ id }) => id), ["permanence-part2-1"], "the gate lists it once");
 });
 
-test("the-fix-loop-gets-one-group-per-lens-whatever-its-parts", () => {
-  const groups = fixGroupsOf([{ id: "claims-1" }, { id: "permanence-part2-1" }, { id: "claims-part3-2" }, { id: "permanence-1" }]);
-
-  assert.deepEqual(groups.map(({ id, lens, findings }) => [id, lens, findings.map((finding) => finding.id)]), [
-    ["g1", "claims", ["claims-1", "claims-part3-2"]],
-    ["g2", "permanence", ["permanence-part2-1", "permanence-1"]],
-  ]);
-});
-
 test("a-kept-lens-fix-answers-the-findings-of-every-part-of-that-lens", () => {
   const outcomes = findingOutcomes({ survivors: [{ id: "claims-part2-1", claim: "c", where: "w" }, { id: "permanence-1", claim: "c", where: "w" }] }, ["claims"]);
 
@@ -87,7 +78,7 @@ test("unit-summary-keeps-what-the-claims-lens-checks", () => {
   });
 });
 
-test("the-pane-shows-every-part-of-a-lens-fixed-by-its-one-group", () => {
+test("the-pane-shows-every-part-of-a-lens-fixed-by-the-one-fix", () => {
   const stage = "pr-draft";
   const ledger = { v: 1, stage: { name: stage, status: "done", runId: "run-1", attempt: 1, startedAt: null }, stages: [], fixes: { rollbacks: [] }, stop: null };
   const spawn = (role, item, round = 1) => ({ kind: "workflow_agent", name: buildLabel({ stage, phase: null, role, item, round }) });
@@ -102,7 +93,7 @@ test("the-pane-shows-every-part-of-a-lens-fixed-by-its-one-group", () => {
 
   const round = lensRound({ ledger, calls, spawns, ended: true });
 
-  assert.deepEqual(round.findings.map(({ word }) => word), ["fixed", "fixed"], `both parts' findings were in the one claims group: ${JSON.stringify(round.findings)}`);
+  assert.deepEqual(round.findings.map(({ word }) => word), ["fixed", "fixed"], `both parts' findings were in the one fix: ${JSON.stringify(round.findings)}`);
 });
 
 test("the-pane-shows-a-duplicate-as-the-finding-it-repeats", () => {
@@ -123,4 +114,22 @@ test("the-pane-shows-a-duplicate-as-the-finding-it-repeats", () => {
   const round = lensRound({ ledger, calls, spawns, ended: true });
 
   assert.deepEqual(round.findings.map(({ ids, word }) => [ids, word]), [[["code-1", "tests-1"], "fixed"]], `one entry, fixed as the gate says: ${JSON.stringify(round.findings)}`);
+});
+
+test("the-pane-shows-every-lens-fixed-by-the-review's-one-fix", () => {
+  const stage = "pr-draft";
+  const ledger = { v: 1, stage: { name: stage, status: "done", runId: "run-1", attempt: 1, startedAt: null }, stages: [], fixes: { rollbacks: [] }, stop: null };
+  const spawn = (role, item, round = 1) => ({ kind: "workflow_agent", name: buildLabel({ stage, phase: null, role, item, round }) });
+  const call = (role, item, round, fields) => ({ input: { pb_key: buildKey({ stage, role, item, round, attempt: 1 }), ...fields } });
+  const calls = [
+    call("lens", "claims", 1, { findings: [said("Impact overstates the gate", "pr-body.md:3")] }),
+    call("lens", "permanence", 1, { findings: [said("Verification holds only for this head", "pr-body.md:9")] }),
+    call("fix", "g1", 2, { ambiguity: "none", approach: "redraft" }),
+    call("course-checker", "g1", 2, { finding_id: "claims-1", verdict: "better" }),
+  ];
+  const spawns = [spawn("lens", "claims"), spawn("lens", "permanence"), spawn("fix", "g1", 2), spawn("course-checker", "g1", 2)];
+
+  const round = lensRound({ ledger, calls, spawns, ended: true });
+
+  assert.deepEqual(round.findings.map(({ word }) => word), ["fixed", "fixed"], JSON.stringify(round.findings));
 });

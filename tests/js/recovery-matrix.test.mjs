@@ -217,10 +217,13 @@ const NET_STOPS = [
     kind: "a workflow that died after its docs edit (crash)",
     code: null,
     first: async (repo, act) => {
-      const agent = withRunner(repo, docsWith(repo, act), (commands) => {
-        if (commands.some((line) => line.startsWith("checkpoint --step docs"))) throw new Error("the session's workflow died");
-        return undefined;
-      });
+      // The docs agent edits the tree, and the workflow dies before its return reaches pb, so nothing rides on it.
+      const real = withRunner(repo, docsWith(repo, act), () => undefined);
+      const agent = async (prompt, opts) => {
+        if (opts.agentType !== "pairingbuddy:update-documentation") return real(prompt, opts);
+        repo.write("CHANGELOG.md", "# Changelog\n- the change\n");
+        throw new Error("the session's workflow died");
+      };
       try {
         return await runScript(SAFETY_NET_SCRIPT, { ...stageArgs(1), agent });
       } catch (e) {
@@ -270,9 +273,9 @@ for (const { kind, code, first, human } of NET_STOPS) {
 }
 
 // ---------- the safety net's real findings outlast its fixes ----------
-// Live, 2026-12-08 (Task 115d2): the safety net found real problems, its fixes were rolled back up to the cap, the stage
-// finished, and G:task-end passed under auto, so the task was ticked done with every problem left in the code. Now
-// G:task-end asks; the human's redo reruns the review on a fresh cap, and a fix that sticks lets the task end.
+// Live, 2026-12-08 (Task 115d2): the safety net found real problems, its fixes were rolled back, the stage finished, and
+// G:task-end passed under auto, so the task was ticked done with every problem left in the code. Now G:task-end asks; the
+// human's redo reruns the review, and a fix that sticks lets the task end.
 
 const REAL_FINDING = { rule: "R", severity: "high", kind: "fix-here", title: "Totals ignore quantity", claim: "order_total never multiplies by quantity.", where: "src.mjs:1" };
 
@@ -292,17 +295,17 @@ const realFindingWith = (repo, act, verdict) => (role, key, prompt) => {
 
 // With a human at the session (outside auto) G:task-end asks; under auto with a unit open the problem waits on the unit's
 // questions instead (task-end-queues.test.mjs).
-test("safety net: real findings its capped fixes left make G:task-end ask the human; redo gets a fresh cap and a fix that sticks ends the task", async () => {
+test("safety net: real findings its rolled-back fix left make G:task-end ask the human; redo and a fix that sticks end the task", async () => {
   const { repo, act } = await greenNet();
   updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, policy: { mode: "default", source: "permission_mode" } }));
 
   const first = await runScript(SAFETY_NET_SCRIPT, { ...stageArgs(1), agent: agents(repo, realFindingWith(repo, act, "wrong-direction")) });
 
-  const capped = repo.ledger();
-  assert.equal(capped.stop, null, `the cap stops no run: ${JSON.stringify(capped.stop)} ${JSON.stringify(first.result).slice(0, 300)}`);
-  assert.equal(capped.stages.at(-1).status, "done", "the stage finishes with the finding left as is");
-  assert.equal(capped.fixes.capped?.length, 1, "the cap is recorded");
-  assert.deepEqual(status(repo), [], "every rejected fix was rolled back");
+  const left = repo.ledger();
+  assert.equal(left.stop, null, `a rejected fix stops no run: ${JSON.stringify(left.stop)} ${JSON.stringify(first.result).slice(0, 300)}`);
+  assert.equal(left.stages.at(-1).status, "done", "the stage finishes with the finding left as is");
+  assert.equal(left.fixes.rollbacks?.length, 1, "the one fix was rolled back");
+  assert.deepEqual(status(repo), [], "the rejected fix was rolled back");
   const asked = pb(repo, "gate", "eval");
   assert.equal(asked.result, "needs-human", `G:task-end asks the human: ${JSON.stringify(asked)}`);
   assert.match(asked.reason, /^the review left 1 real problem unfixed: Totals ignore quantity \(src\.mjs:1\)/);
@@ -324,8 +327,8 @@ test("safety net: real findings its capped fixes left make G:task-end ask the hu
 });
 
 // Live, 2026-12-08: a fix that answered two of its group's findings was rolled back whole because the checker found it
-// missed a third. A partial fix stands; the retry is given the missed finding, and once it sticks the task can end.
-test("safety net: a fix that answered part of its group is kept, the retry answers the rest, and G:task-end passes", async () => {
+// missed a third. A partial fix stands, and the review is not fixed again.
+test("safety net: a fix that answered part of its findings is kept, and no second fix runs", async () => {
   const { repo, act } = await greenNet();
   updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, policy: { mode: "auto", source: "permission_mode" } }));
   const second = { ...REAL_FINDING, title: "Totals ignore discounts", claim: "order_total never applies the discount.", where: "src.mjs:2" };
@@ -347,7 +350,6 @@ test("safety net: a fix that answered part of its group is kept, the retry answe
   const ledger = repo.ledger();
   assert.equal(ledger.stop, null, JSON.stringify(ledger.stop));
   assert.deepEqual(ledger.fixes?.rollbacks ?? [], [], "the partial fix was not rolled back");
-  assert.equal(checks, 2, "one partial fix, one retry");
-  assert.equal(git(repo.dir, "log", "--format=%s", "-3").split("\n").filter((subject) => subject.endsWith("count quantity")).length, 2, "both fix commits stand");
-  assert.equal(pb(repo, "gate", "eval").result, "auto-pass");
+  assert.equal(checks, 1, "one fix, checked once");
+  assert.equal(git(repo.dir, "log", "--format=%s", "-3").split("\n").filter((subject) => subject.endsWith("count quantity")).length, 1, "the fix commit stands");
 });

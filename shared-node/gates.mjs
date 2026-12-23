@@ -578,18 +578,15 @@ function keptCheckOf({ pbKey, stage, item, round, attempt }, dir, ledger) {
   return check?.verdict === "better" && typeof check.finding_id === "string" ? check : null;
 }
 
-// The kept fixes at this stage attempt, each as { lens, round }: a group is one lens's survivors, and its check names one of them.
+// The kept fixes at this stage attempt, each as { round }: a review has one fix, for every finding that stands.
 function keptFixes(dir, stage, ledger) {
   const fixes = returnsAt(dir, stage).filter(({ role }) => role === "fix");
-  return fixes.flatMap((fix) => {
-    const check = keptCheckOf(fix, dir, ledger);
-    return check === null ? [] : [{ lens: lensOfFinding({ id: check.finding_id }), round: fix.round }];
-  });
+  return fixes.flatMap((fix) => (keptCheckOf(fix, dir, ledger) === null ? [] : [{ round: fix.round }]));
 }
 
-// The lenses whose fix group a kept fix answered at this stage attempt.
-export function keptFixLenses(dir, stage, ledger) {
-  return new Set(keptFixes(dir, stage, ledger).map(({ lens }) => lens));
+// The lenses a kept fix answered at this stage attempt: every lens of the round's survivors once its one fix was kept.
+export function keptFixLenses(dir, stage, ledger, round) {
+  return new Set(keptFixes(dir, stage, ledger).length === 0 ? [] : round.survivors.map(lensOfFinding));
 }
 
 // The real problems a stage attempt's review found that no kept fix answered: the blocking survivors left as is (a fix
@@ -610,7 +607,7 @@ function survivorsWithOutcome(dir, stage, ledger, wanted) {
   } catch {
     return [];
   }
-  const ids = new Set(findingOutcomes(round, keptFixLenses(dir, stage, ledger)).filter(({ outcome }) => outcome === wanted).map(({ id }) => id));
+  const ids = new Set(findingOutcomes(round, keptFixLenses(dir, stage, ledger, round)).filter(({ outcome }) => outcome === wanted).map(({ id }) => id));
   return blockingSurvivors(round).filter(({ id }) => ids.has(id));
 }
 
@@ -712,7 +709,8 @@ function draftUnfixedReason(root, ledger) {
 // The outcome of each finding of a stage attempt's lens round, by id; null when the record cannot settle the round.
 function outcomesAt(dir, stage, ledger) {
   try {
-    return new Map(findingOutcomes(lensRoundAt(dir, stage, ledger.taskType, undefined, ledger), keptFixLenses(dir, stage, ledger)).map(({ id, outcome }) => [id, outcome]));
+    const round = lensRoundAt(dir, stage, ledger.taskType, undefined, ledger);
+    return new Map(findingOutcomes(round, keptFixLenses(dir, stage, ledger, round)).map(({ id, outcome }) => [id, outcome]));
   } catch {
     return null;
   }
@@ -732,8 +730,7 @@ function lensDoubtStands(key, { findings }, dir, ledger) {
 function refuterDoubtStands(key, artifact, dir, ledger) {
   if (acceptVerdict(key.item, artifact)?.verdict === "refuted") return false;
   const stage = { name: key.stage, attempt: key.attempt };
-  const lens = lensOfFinding({ id: key.item });
-  if (!keptFixes(dir, stage, ledger).some((fix) => fix.lens === lens && fix.round > key.round)) return true;
+  if (!keptFixes(dir, stage, ledger).some((fix) => fix.round > key.round)) return true;
   return outcomesAt(dir, stage, ledger)?.get(key.item) !== "fixed";
 }
 

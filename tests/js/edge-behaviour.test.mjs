@@ -56,8 +56,8 @@ test("a fix of existing code, or a refactor that only moves code, is no new beha
   assert.equal(edgeBehaviourProblem({ step: "refactor-step", role: "refactor-code", files: moved }), null);
 });
 
-test("every step outside RED and GREEN that may write code takes the same bound: fix, mend, config, refactor, refactor-step", () => {
-  for (const step of ["fix", "mend", "config", "refactor", "refactor-step"]) {
+test("every step outside RED and GREEN that may write code takes the same bound: fix, mend, config, refactor-step", () => {
+  for (const step of ["fix", "mend", "config", "refactor-step"]) {
     assert.equal(edgeBehaviourProblem({ step, role: "refactor-code", files: [sections(EDGE_NEW_LINES + 1)] })?.kind, "new-behaviour", step);
   }
   for (const step of ["red", "green", "placeholders", "spike-unit"]) {
@@ -94,7 +94,6 @@ test("a refactoring task's code step leaves the tests as they are, but for their
   assert.equal(problem.kind, "tests-changed");
   assert.match(problem.text, /tests\/a\.test\.mjs/);
   assert.equal(edgeBehaviourProblem({ step: "refactor-step", role: "refactor-tests", files: [assertion] }), null, "a test refactor changes tests by its nature");
-  assert.equal(edgeBehaviourProblem({ step: "refactor", role: "refactor-code", files: [assertion] }), null, "a cycle's refactor may share a fixture, and every closed test runs after it");
   assert.equal(edgeBehaviourProblem({ step: "fix", role: "fix", files: [assertion] }), null, "a fix may reword a test that checks its text");
 });
 
@@ -191,7 +190,7 @@ test("a real small fix is no new behaviour: a guard, a corrected condition, an i
 test("the structural signs judge a fix, a mend and a config change; a refactor, whose tests prove it changes no behaviour, keeps the line count", () => {
   const exported = file("src/render.mjs", "export function render(out) {\n  return out;\n}\n", "export function render(out) {\n  return out;\n}\nexport function totals(rows) {\n  return rows.length;\n}\n");
   for (const step of ["fix", "mend", "config"]) assert.equal(edgeBehaviourProblem({ step, files: [exported] })?.kind, "new-behaviour", step);
-  for (const step of ["refactor", "refactor-step"]) assert.equal(edgeBehaviourProblem({ step, role: "refactor-code", files: [exported] }), null, step);
+  assert.equal(edgeBehaviourProblem({ step: "refactor-step", role: "refactor-code", files: [exported] }), null);
   assert.equal(edgeBehaviourProblem({ step: "mend", files: [exported], failingFirst: true }), null, "a mend of tests that failed first writes what they need");
   assert.equal(edgeBehaviourProblem({ step: "config", files: [file("vite.config.ts", null, "export default { plugins: [] };\n")] }), null, "a config file is the config change's own");
   assert.equal(fixOf(file("tests/totals.test.mjs", null, "export function helper() {}\n")), null, "a test file is no production code");

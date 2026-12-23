@@ -14,15 +14,21 @@ const spentLines = (commands) =>
 // the runner-return hook answers this first call from pb's own records (shared-node/stage-args.mjs): the runner runs no
 // command, and a relay that drifted, or none, reaches nothing the stage does.
 let pbArgs = {};
+// The stage's opening commands, which pb ran on the same call, after the args (call-results.mjs OPENING): the record a
+// stage hands its first runCommands as ranByHook, so they spawn no runner of their own. null when pb ran none.
+let pbOpening = null;
 
 // Reads pb's args, or returns the reason the stage could not start.
 async function pbStart(stage) {
   const pbKey = buildKey({ stage, role: 'runner', item: STAGE_ARGS_ITEM, round: 1, attempt: 1 });
   const prompt = ['Run the commands below, in order, exactly as written.', returnKeyLine(pbKey), '', '<commands>', '</commands>'].join('\n');
   const label = buildLabel({ stage, phase: null, role: 'runner', item: STAGE_ARGS_ITEM, round: 1 });
-  const handed = pbDoc(await pbAgent(prompt, { agentType: 'pairingbuddy:runner', label, schema: RUNNER_SCHEMA }))?.args;
-  if (handed === null || typeof handed !== 'object') return { started: false, reason: 'pb handed no args for this stage: run pb status --action' };
+  const relay = await pbAgent(prompt, { agentType: 'pairingbuddy:runner', label, schema: RUNNER_SCHEMA });
+  const first = pbFirstDoc(relay);
+  const handed = first?.args;
+  if (handed === null || handed === undefined || typeof handed !== 'object') return { started: false, reason: 'pb handed no args for this stage: run pb status --action' };
   pbArgs = handed;
+  pbOpening = Array.isArray(first.opening) ? rideSlice({ ...relay, commands: ['stage args', ...first.opening] }, 1) : null;
   return null;
 }
 
@@ -38,7 +44,7 @@ const cutOffItem = (item, n) => `${item ?? 'run'}-again${n}`;
 // which pb keeps what it printed. A stage that runs it more than once gives each run its own round, since a key is one
 // return. spawn counts it, for a stage that keeps a count. A call pb did not answer to the end is run again from the first
 // command it did not answer, under its own key. result is the last return; whole is pb's record of every command of the
-// call, the ones answered before a cut included, for a step whose commands are read apart (firstAndRest).
+// call, the ones answered before a cut included.
 // ranByHook: the record pb's hook kept as the step's agent returned (its pb_call, hooks/runner-return.mjs). When it ran
 // these very commands no runner is spawned for what pb answered there: only what it left runs, as after a cut.
 async function runCommands(stage, commands, { tddPhase = null, item = null, round = 1, spawn = pbAgent, ranByHook = null } = {}) {
@@ -128,9 +134,10 @@ async function settleEnd(stage, runner, { round = 1, spawn = pbAgent } = {}) {
   return stopEnd(stage, routed.reason, { round, spawn });
 }
 
-// Runs a stage's last step (its commands end in stage finish) and settles how it ended.
-async function endStage(stage, commands, { round = 1, spawn = pbAgent } = {}) {
-  return settleEnd(stage, await runCommands(stage, commands, { round, spawn }), { round, spawn });
+// Runs a stage's last step (its commands end in stage finish) and settles how it ended. ranByHook: the record of the
+// agent's return these commands rode on, when they did.
+async function endStage(stage, commands, { round = 1, spawn = pbAgent, ranByHook = null } = {}) {
+  return settleEnd(stage, await runCommands(stage, commands, { round, spawn, ranByHook }), { round, spawn });
 }
 
 // The fields a stage's return takes from how it ended: its last runner, the stop (when there is one) and the send-back.

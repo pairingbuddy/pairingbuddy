@@ -6,7 +6,6 @@ export const meta = { name: 'pr-draft', description: 'Internal stage, started by
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/limits.mjs
 // pb-inline-module shared-node/lens-merge.mjs
-// pb-inline-module shared-node/mistake-check.mjs
 // pb-inline-module shared-node/shell-word.mjs
 // pb-inline-module shared-node/spent-line.mjs
 // pb-inline RESULT_SCHEMA contracts/schemas/draft-pull-request-result.schema.json
@@ -57,7 +56,8 @@ for (let tries = 0; tries < STALL_AFTER && result === null; tries += 1) {
   result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: RESULT_SCHEMA });
 }
 
-const read = await snapshotOrStop(stage, ['snapshot'], { round: ROUND.snapshot });
+// The snapshot and the lint ride on the draft's return (its pb_call), so neither spawns a runner of its own.
+const read = await snapshotOrStop(stage, ['snapshot'], { round: ROUND.snapshot, ranByHook: rideSlice(result?.pb_call, 0, 1) });
 if (read.stopped) return read.stopped;
 const { run: snapshot, paths: corpus, rolledBack, suiteMissing } = read;
 
@@ -84,13 +84,13 @@ const redraftFix = (before) => ({
   before,
 });
 
-const lint = await runCommands(stage, ['pr lint'], { round: ROUND.lint });
+const lint = await runCommands(stage, ['pr lint'], { round: ROUND.lint, ranByHook: rideSlice(result?.pb_call, 1) });
 const lintReport = lintReportOf(lint.result);
 
 // A lint run that printed no verdict is a broken step, not a verdict on the draft: stop the stage as step-failed.
 if (lintReport === null) return fixStop(stage, { stopReason: STEP_STOPS.stepFailed }, ROUND.finish);
 
-// A lint that failed is fixed first: its failures become findings for a redraft loop, and no lens runs while that loop stops the stage.
+// A lint that failed is fixed first: its failures become findings for one redraft, and no lens runs when that redraft stops the stage.
 let lintLoop = null;
 let lintFindings = [];
 if (!lintReport.ok) {
@@ -109,7 +109,6 @@ if (!lintReport.ok) {
   lintLoop = await fixLoop({
     stage,
     attempt: pbArgs.attempt,
-    maxAttempts: LENSES.maxAttempts,
     checkSchema: COURSE_VERDICT_SCHEMA,
     priorRollbacks: rolledBack,
     fix: redraftFix(draftPath),
@@ -135,7 +134,7 @@ if (!lintBudgetEnded) {
   // The lens redraft is the group's next round after the lint loop's, so its fix keys carry on from there (the attempts it reports count from this).
   const carried = lintLoop === null
     ? { spawned: 0, priorRollbacks: rolledBack }
-    : { spawned: lintLoop.spawned, priorRollbacks: lintLoop.failedAttempts, priorLintMisses: lintLoop.lintMisses, priorAttempts: lintLoop.attempts, priorLessons: lintLoop.lessons };
+    : { spawned: lintLoop.spawned, priorRollbacks: lintLoop.failedAttempts, priorAttempts: lintLoop.attempts };
   // The lenses get the files' paths, not the draft's contents, so each lens reads what it needs itself. They read the unit
   // record told short (pb snapshot's unit summary, under a fixed size), never the whole record of a long unit, and the
   // diff's index (subject_diff), reading only the pieces a claim needs: each lens is one part (piecesOfReview).
@@ -156,11 +155,8 @@ if (!lintBudgetEnded) {
     subject: lensSubject,
     schema: LENS_SCHEMA,
     checkSchema: COURSE_VERDICT_SCHEMA,
-    maxAttempts: LENSES.maxAttempts,
     priorRollbacks: carried.priorRollbacks,
-    priorLintMisses: carried.priorLintMisses,
     priorAttempts: carried.priorAttempts,
-    priorLessons: carried.priorLessons,
     fix: redraftFix(lastGoodDraft),
   });
   const lensStopped = await fixStop(stage, { ...lensResult, review: reviewOf(lensResult.review) }, ROUND.finish);

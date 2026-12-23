@@ -1234,7 +1234,8 @@ test("stage_finish_writes_safety_net_lens_record", () => {
   const row = lensRow(NET, "config_change");
   const claims = ["config-fit claim one", "config-fit claim two"];
   const lensKey = `${NET}.lens.config-fit.r1.a${ATTEMPT}`;
-  writeReturn(repo, lensKey, { ambiguity: null, findings: claims.map((claim) => ({ rule: "a rule", severity: "medium", kind: "fix-here", claim, where: "src/secret-place.mjs" })) });
+  // High findings: only a high finding gets a refuter, and one with no verdict is unrefuted.
+  writeReturn(repo, lensKey, { ambiguity: null, findings: claims.map((claim) => ({ rule: "a rule", severity: "high", kind: "fix-here", claim, where: "src/secret-place.mjs" })) });
   const refuterKey = `${NET}.refuter.config-fit-1.r1.a${ATTEMPT}`;
   writeReturn(repo, refuterKey, { finding_id: "config-fit-1", verdict: "survives", ambiguity: null });
   writeReturn(repo, DOCS_KEY);

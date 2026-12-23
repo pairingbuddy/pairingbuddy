@@ -758,16 +758,6 @@ test("code-tdd-a-hook-record-of-another-command-is-not-read-as-the-step", async 
   assert.deepEqual(runnerWords(calls).map((words) => words.split(" --from")[0]), ["tdd state", "checkpoint --step red", "checkpoint --step red", "checkpoint --step red", "stage finish"]);
 });
 
-// A refactoring cycle's GREEN wants its snapshot too, which pb's hook takes in the same call for a new feature. A record
-// that holds only the checkpoint has the snapshot run by a runner, from where pb stopped, and the checkpoint not again.
-test("code-tdd-a-snapshot-the-hook-did-not-take-is-run-from-where-pb-stopped", async () => {
-  const { calls } = await runStage({ state: { taskType: "new_feature" }, worker: judgedByHook });
-
-  const runners = runnerWords(calls);
-  assert.ok(runners.includes("snapshot --cycle t1"), runners.join("\n"));
-  assert.ok(!runners.some((words) => words.startsWith("checkpoint --step green")), runners.join("\n"));
-});
-
 // ---------- a restart on the same branch ----------
 
 // A build restarted with tests already built (pb tdd state carries its earlier list, built tests and all, and asks for

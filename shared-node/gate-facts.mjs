@@ -95,7 +95,7 @@ function reviewOf(root, ledger) {
   const dir = artifactsDirOf(root);
   if (!returnsAt(dir, ledger.stage).some(({ role }) => role === "lens")) return undefined;
   const round = lensRoundAt(dir, ledger.stage, ledger.taskType, undefined, ledger);
-  const outcomes = findingOutcomes(round, keptFixLenses(dir, ledger.stage, ledger));
+  const outcomes = findingOutcomes(round, keptFixLenses(dir, ledger.stage, ledger, round));
   const byId = new Map([...round.survivors, ...round.refuted, ...round.unrefuted].map((finding) => [finding.id, finding]));
   const goalCheck = outcomes
     .filter(({ id, outcome }) => lensOfPart(lensOfFinding({ id })) === GOAL_LENS && outcome !== "not a real problem")

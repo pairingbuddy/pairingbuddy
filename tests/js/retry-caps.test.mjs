@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import { PARK, autoDecide, conflictRoute, holdFrom, loopWhy, sendBackMayGo, stageTriesLeft, triesSpentAt, withStageTry } from "../../shared-node/auto-route.mjs";
 import { STALL_AFTER, stallAfter, stalled, stalledTries, withTry } from "../../shared-node/limits.mjs";
-import { fixRetryRoute, progressLine, refusalRoute, triesAfter } from "../../shared-node/step-recovery.mjs";
+import { progressLine, refusalRoute, triesAfter } from "../../shared-node/step-recovery.mjs";
 import { failingCount } from "../../shared-node/run-summary.mjs";
 import { rolledBackCount } from "../../shared-node/stage-run.mjs";
 import { nextStalledRuns, watchDecision } from "../../shared-node/watch.mjs";
@@ -82,9 +82,7 @@ for (const sender of SENDERS) {
 // Tries that carry no count of their own: each made no progress, so STALL_AFTER of them stop.
 const COUNTLESS = [
   ["stalled watch runs", (n) => watchDecision({ failure: null, now: 0, stalledRuns: n }).do === "resume"],
-  ["lint misses in a fix group", (n) => fixRetryRoute({ printed: null, oneTry: false, blocker: "", blockedBefore: false, failedAttempts: 0, maxAttempts: STALL_AFTER, groupLintMisses: n, lintGroup: false }).next === "retry"],
-  ["fix undos", (n) => fixRetryRoute({ printed: null, oneTry: false, blocker: "", blockedBefore: false, failedAttempts: n, maxAttempts: STALL_AFTER, groupLintMisses: 0, lintGroup: false }).next === "retry"],
-  ["refused tidy tries", (n) => refusalRoute({ step: "refactor", refused: n, maxTries: STALL_AFTER }) === "refuse"],
+  ["refused tidy tries", (n) => refusalRoute({ step: "refactor-step", refused: n, maxTries: STALL_AFTER }) === "refuse"],
   ["a stage's stop reruns", (n) => stageTriesLeft({ failed: n }) > 0],
 ];
 
