@@ -6869,9 +6869,8 @@ function watchRuns({ root, session: given, plan, pluginDir, hours }) {
     }
     if (gate === "done") {
       watchLog("nothing can go on without the human");
-      // The session ran and ended on the human: a plan that got here is not finished, and a session is done only with no
-      // work left.
-      if (runs > 0 && (plan !== null || watchedWorkLeft(root))) process.exitCode = 1;
+      // Ended on the human: a plan that got here is not finished, and a session is done only with no work left.
+      if (plan !== null || watchedWorkLeft(root)) process.exitCode = 1;
       return { ok: true, result: "done", runs, queue: now.action };
     }
     const before = progressMark(root);
