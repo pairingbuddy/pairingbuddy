@@ -30,13 +30,11 @@ function runPiped(hook, payload, cwd) {
   });
 }
 
-for (const hook of ["guardian.mjs"]) {
-  test(`${hook} reads a payload written into a piped stdin`, async () => {
-    const cwd = realpathSync(mkdtempSync(join(tmpdir(), "pb-hook-stdin-")));
+test("guardian.mjs reads a payload written into a piped stdin", async () => {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "pb-hook-stdin-")));
 
-    const { code, stderr } = await runPiped(hook, { session_id: "s1", cwd, hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {} }, cwd);
+  const { code, stderr } = await runPiped("guardian.mjs", { session_id: "s1", cwd, hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {} }, cwd);
 
-    assert.equal(code, 0, stderr);
-    assert.doesNotMatch(stderr, /ENXIO|dev\/stdin/);
-  });
-}
+  assert.equal(code, 0, stderr);
+  assert.doesNotMatch(stderr, /ENXIO|dev\/stdin/);
+});

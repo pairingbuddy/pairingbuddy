@@ -310,18 +310,16 @@ describe("pb-plan-next-cli", () => {
     );
     const before = snapshot(repo.dir);
 
-    const plain = pbWithEnv(repo, {}, "plan", "next", "docs/plan.md");
+    const result = pbWithEnv(repo, {}, "plan", "next", "docs/plan.md");
 
-    for (const [label, result] of [["human task", plain]]) {
-      assert.equal(result.code, 1, `${label} exit code (stderr: ${result.stderr})`);
-      assert.equal(result.stdout, "", `${label} prints no next task`);
-      assert.match(result.stderr, /unit "Release"/, `${label} stderr names the unit`);
-      assert.ok(result.stderr.includes("[HUMAN] Sign the release"), `${label} stderr names the task title (stderr: ${result.stderr})`);
-      assert.ok(result.stderr.includes("1. Open the signing console."), `${label} stderr prints the first body step (stderr: ${result.stderr})`);
-      assert.ok(result.stderr.includes("2. Approve the build artifact."), `${label} stderr prints the second body step (stderr: ${result.stderr})`);
-      assert.match(result.stderr, /only a person/i, `${label} stderr says only a person does the task`);
-      assert.match(result.stderr, /tick/i, `${label} stderr says the person ticks the box`);
-    }
+    assert.equal(result.code, 1, `exit code (stderr: ${result.stderr})`);
+    assert.equal(result.stdout, "", "prints no next task");
+    assert.match(result.stderr, /unit "Release"/, "stderr names the unit");
+    assert.ok(result.stderr.includes("[HUMAN] Sign the release"), `stderr names the task title (stderr: ${result.stderr})`);
+    assert.ok(result.stderr.includes("1. Open the signing console."), `stderr prints the first body step (stderr: ${result.stderr})`);
+    assert.ok(result.stderr.includes("2. Approve the build artifact."), `stderr prints the second body step (stderr: ${result.stderr})`);
+    assert.match(result.stderr, /only a person/i, "stderr says only a person does the task");
+    assert.match(result.stderr, /tick/i, "stderr says the person ticks the box");
     assert.deepEqual(snapshot(repo.dir), before, "the human stop writes nothing");
   });
 

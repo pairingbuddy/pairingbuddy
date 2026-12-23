@@ -101,18 +101,16 @@ Functions prefixed with `_` are **orchestrator logic**, not agent calls. The orc
 | `_filter_pending(tests)` | Filter tests.json to return only tests not yet processed in this session |
 | `_filter_pending(spike_questions)` | Filter spike-questions.json units to return only units with status "pending" |
 | `_mark_unit_answered(spike_questions, unit_id)` | Update unit status to "answered" in spike-questions.json |
-| `_ask_human(question)` | **Interactive mode:** Present question to human, return true/false based on response. **Auto policy** (auto permission mode, `claude -p`): return `true` and ask nothing, as in Solo; a doubt goes to `pb question add`. **Solo mode** (`_is_solo()`): Return `true` for all checkpoints (auto-yes), except that auto-yes never covers a `[HUMAN]` task (see Solo Mode). Exception: if the orchestrator has tracked N consecutive retry failures on the current task (where N is 5), return `false` to trigger a stop. |
-| `_stop(message)` | Stop workflow execution and report message to human. A stop pb names is the human's: report it and wait. Never try to fix pb yourself or start an agent to fix it, even when the stop looks like a pb bug: say so in the report, and the human takes it from there. In Solo mode, also write the stop reason to `.pairingbuddy/SOLO_BUDDY_REPORT.md` (see Solo Mode section below). |
+| `_ask_human(question)` | **Interactive mode:** Present question to human, return true/false based on response. **Auto policy** (auto permission mode, `claude -p`): return `true` and ask nothing; a doubt goes to `pb question add`. |
+| `_stop(message)` | Stop workflow execution and report message to human. A stop pb names is the human's: report it and wait. Never try to fix pb yourself or start an agent to fix it, even when the stop looks like a pb bug: say so in the report, and the human takes it from there. |
 | `_detect_plan_file(task)` | Check if the task description references a plan MD file path. Returns true if a plan file is detected. |
-| `_is_solo()` | True when the session context holds the `SOLO MODE ACTIVE` block, which SessionStart adds. |
 | `_stop_if_run_open()` | The check in An Open Run Comes First. |
 | `_stop_if_unit_open()` | If `.pairingbuddy/run/unit.json` exists, stop and tell the human the open unit's branch (read from unit.json) and that the old path cannot run inside a unit. They can finish the unit's work on the new path, or leave it by running `pb human abandon` (human-only: they type `!cd <project root> && node <root>/cli/pb.mjs human abandon`, which removes the unit and task state and keeps every commit). |
 | `_write_task(task)` | Write the new task to `.pairingbuddy/task.json`. It waits for cleanup: curation reads the just-completed task from that file, and cleanup deletes it. |
 | `_curating_guidance(task)` | Runs the curating-guidance skill in the main context, before cleanup, outside Solo and in every plan task (plan tasks included, Solo's too). Solo's non-plan tasks use the `curate_guidance` agent. With no human it carries guidance over silently. |
 | `_setting_up_spike(task)` | Runs the setting-up-spike skill in the main context. It runs inside `_run_new_path(task)`, after G:type, for a spike. |
-| `_run_plan_loop(plan_path)` | Runs a plan, in Solo too, one task at a time, on the new path. See Plan Loop. |
+| `_run_plan_loop(plan_path)` | Runs a plan, one task at a time, on the new path. See Plan Loop. |
 | `_run_new_path(task)` | Runs a migrated type through its workflow stages. See Migrated-Types Router. |
-| `_update_solo_report(event, details)` | **Solo mode only.** Create or append to `.pairingbuddy/SOLO_BUDDY_REPORT.md`. Called with event `"start"` (creates file if absent; on resume, **reconciles** existing entries against the current plan — drops entries for removed tasks, reorders to match plan, then appends session separator), `"task_complete"` (appends task entry), or `"stopped"` (appends stop entry, updates header). See Solo Mode section for report template. No-op in interactive mode. |
 
 These functions handle coordination, human interaction, and control flow that doesn't belong in agents.
 
@@ -267,102 +265,3 @@ The orchestrator reads the plan fresh each session, so modifications take effect
 1. If agent returns error or invalid output → stop and report
 2. If `implement_code` fails to make test pass → retry once with different approach (try prompting)
 3. If retry fails → ask human how to proceed
-
-### Solo Mode
-
-In Solo mode the orchestrator operates autonomously. The workflow above is **unchanged**: a non-plan Solo task runs the same stage loop as any task, and a plan runs the Plan Loop — Solo behavior comes entirely from `_ask_human` auto-yes (see Orchestrator Functions table) and the instructions below.
-
-**Detection:** At workflow start, look in your session context for the `SOLO MODE ACTIVE` block, which SessionStart adds. Run no Bash for this check. If that block is there, Solo mode is active.
-
-**Strict scope**
-- Every action must be traceable to an explicit rule in skills, contracts, or the plan
-- No additions, no improvements, no "while I'm here" moments
-- If rules don't cover the situation: STOP and document the gap
-- No "best judgment" decisions
-
-**Sequential execution**
-- Solo follows the Plan Loop (`pb plan next`, one task at a time). On task failure, the loop must stop (not skip ahead)
-- The orchestrator MUST NOT skip to the next task
-- Stopping ensures the human reviews the situation
-- A `[HUMAN]` task stops the Solo run. Solo does not skip it to reach the next task. When `pb plan next` refuses on a `[HUMAN]` task, Solo reports a message that names the task and says a person must do and tick it, then stops. Auto-yes does not apply to a `[HUMAN]` task: Solo never does it and never ticks its box.
-
-**Resource exhaustion before stopping**
-Before stopping a Solo session due to a failure or ambiguity (not on normal completion or token exhaustion):
-1. Re-read the relevant skill reference files
-2. Re-read contracts and architecture docs
-3. Check if `CLAUDE.md` or project-specific docs have relevant guidance
-4. Only stop if the path forward is still unclear after all resources are consulted
-5. Document which resources were consulted in the stop report
-
-**Bug handling**
-- **Blocker bug for current task:** Fix it using the bug fix workflow. It's a dependency, not out of scope.
-- **Bug in code being touched by current task:** Fix it. Consistent with quality standards.
-- **Bug in unrelated code discovered by accident:** Log it in `SOLO_BUDDY_REPORT.md` but do NOT fix it. Not in scope.
-
-**Quality compliance**
-- Fix ALL issues flagged by quality agents (`identify-test-issues`, `identify-code-issues`). No exceptions.
-- The orchestrator MUST NOT rationalize skipping a quality issue by claiming scope boundaries.
-- If a quality agent flags it, it gets fixed — period.
-
-**Uncommitted changes on stop**
-- On session stop, uncommitted changes are left as-is in the worktree
-- No `git checkout .`, `git clean`, or any form of revert
-
-**Report generation**
-Create or append to `.pairingbuddy/SOLO_BUDDY_REPORT.md` incrementally:
-
-1. **At session start** (after first task begins):
-   - **If the report does NOT exist**, create it with header:
-     ```markdown
-     # Solo Buddy Report
-
-     - **Plan:** <path to plan file>
-     - **Branch:** <current git branch name>
-     - **Started:** <ISO 8601 timestamp>
-     - **Tasks completed:** 0 of N
-     - **Status:** in_progress
-
-     ## Tasks
-     ```
-   - **If the report ALREADY exists** (resume), reconcile then append:
-     1. Read the current plan MD to get the current task list (by title)
-     2. Parse existing report task entries (`### Task N: <title>`)
-     3. **Drop** entries whose task title no longer appears in the current plan (removed/replaced tasks)
-     4. **Reorder** remaining entries to match the current plan's task order
-     5. Rewrite the report with: preserved header, reconciled task entries, then append session separator:
-     ```markdown
-
-     ---
-
-     ## Session resumed
-
-     - **Resumed:** <ISO 8601 timestamp>
-     - **Tasks remaining:** X of Y unchecked
-     - **Status:** in_progress
-     ```
-     Task matching uses the task title text (after `- [x]` or `- [ ]` in the plan, after `### Task N:` in the report). This ensures the report always reflects the current plan — no stale entries from previous plan versions.
-
-2. **After each task completes**, append a task entry:
-   ```markdown
-   ### Task N: <title>
-   - **Status:** completed
-   - **Commits:** <commit hashes with messages>
-   - **Decisions made:** <decisions made during this task>
-   - **Quality issues fixed:** <issues flagged and fixed>
-   ```
-
-3. **On session stop**, append a stopped entry and update the header:
-   ```markdown
-   ## Stopped
-
-   - **Task:** <which task it stopped on>
-   - **Reason:** <why it stopped>
-   - **What was tried:** <approaches attempted>
-   - **Resources consulted:** <skills, contracts, docs checked>
-   - **What the human needs to do:** <actionable next steps>
-   ```
-
-**Publishing**
-Solo Buddy never pushes, opens a pull request or posts anything. When the session ends (completion or stop), the work stays committed on the local branch the human set up. It reaches the remote only through `pb publish`, after the human approves G:publish.
-
-Note: `SOLO_BUDDY_REPORT.md` lives in `.pairingbuddy/` which is gitignored. It is a local artifact for the human to review, not committed to the repository.
