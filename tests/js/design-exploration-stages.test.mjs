@@ -284,3 +284,7 @@ test("the paths block holds pb's exploration values as exploration_name, output_
     "the agent reads what pb handed, not what the session relayed",
   );
 });
+
+test("a restart of a design stage that names no exploration keeps the previous attempt's name, outputPath, stateDir and openingAnswers", () => {
+  assert.fail("placeholder: not implemented");
+});
