@@ -148,8 +148,25 @@ test("in a design run the gate lets a finished design stage start again at its n
   }
 });
 
-test("in an open design run with no stage active the gate allows the design agents, and denies them during a stage or in other runs", () => {
-  assert.fail("placeholder: not implemented");
+test("in an open design run with no stage active the gate allows the design agents, and denies them during a stage or in other runs", async (t) => {
+  const design = openDesignRun(t);
+  const other = openDesignRun(t);
+  // Stands in for a run of another kind: the same ledger, holding a coding task type.
+  const otherLedger = join(other, ".pairingbuddy", "run", "task", "ledger.json");
+  writeLedger(otherLedger, { ...readLedger(otherLedger), taskType: "new_feature" });
+  const assertAllDenied = async (repo, where) => {
+    for (const agent of SKILL_RUN_AGENTS) {
+      const gate = await runGate(mainAgentCall(repo, agent));
+
+      const decision = gate.stdout === "" ? "allow" : JSON.parse(gate.stdout).hookSpecificOutput.permissionDecision;
+      assert.equal(decision, "deny", `${agent} is denied ${where}`);
+    }
+  };
+
+  for (const agent of SKILL_RUN_AGENTS) assertAllowed(await runGate(mainAgentCall(design, agent)));
+  await assertAllDenied(other, "in a new-feature run");
+  assertAllowed(await runGate(stageCall(design, "design-domain", { pluginRoot: PLUGIN_ROOT, attempt: 1, task: { description: "design a booking app" } })));
+  await assertAllDenied(design, "while a design stage is running");
 });
 
 test("in a design run the gate lets a finished design-domain or design-build stage start again after a later stage is done", () => {
