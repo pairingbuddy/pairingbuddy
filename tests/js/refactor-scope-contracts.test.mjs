@@ -143,7 +143,7 @@ function scopeRefactoringConfig() {
 }
 
 test("one-input-rule-wording-in-scope-refactoring", () => {
-  // agents/scope-refactoring.md carries the one input rule wording (paths block: read only named paths plus task, return StructuredOutput, legacy rule kept).
+  // agents/scope-refactoring.md carries the one input rule wording (paths block: read only named paths plus task, return StructuredOutput).
   const input = sectionOf(readRepoFile("agents/scope-refactoring.md"), "## Input");
 
   assert.match(input, /With a `<paths>` block in the prompt: read only what the paths name/, "Input states the paths-block rule");
@@ -151,14 +151,12 @@ test("one-input-rule-wording-in-scope-refactoring", () => {
   assert.match(input, /`human_guidance`/, "the Input section names the path human_guidance");
   assert.match(input, /return your Output as StructuredOutput/, "Input says to return StructuredOutput");
   assert.match(input, /`pb_key`/, "Input names pb_key");
-  assert.match(input, /With no `<paths>` block: use the legacy flat files below and write the legacy Output/, "Input keeps the legacy rule");
 });
 
 test("paths-block-skips-human-review-and-writes-no-files-in-scope-refactoring", () => {
-  // With a paths block the agent skips Step 3, says no human is reachable, and writes no files.
+  // The agent says no human is reachable, and writes no files with a paths block.
   const text = readRepoFile("agents/scope-refactoring.md");
 
-  assert.match(text, /With a `<paths>` block: skip Step 3/, "Step 3 is skipped with a paths block");
   assert.match(text, /no human is reachable from a stage/i, "the agent says no human is reachable");
   assert.match(sectionOf(text, "### File Creation Restrictions"), /With a `<paths>` block[^\n]*write no files/i, "File Creation Restrictions say a paths block writes no files");
 });
@@ -180,19 +178,6 @@ test("scope-refactoring-result-is-return-only-in-agent-config", () => {
 
   assert.match(scopeRefactoringConfig(), /schema: scope-refactoring-result\.schema\.json\n\s+return_only: true/, "the contract lists the result schema as a return_only output");
   assert.ok(config.includes("  - scope-refactoring-result.schema.json\n"), "the schema is registered in agent-config.yaml");
-});
-
-test("no-paths-block-keeps-flat-files", () => {
-  // With no paths block the agent text still reads and writes the legacy flat files .pairingbuddy/code-issues.json and test-issues.json and keeps Human Review.
-  const text = readRepoFile("agents/scope-refactoring.md");
-  const legacyOutput = sectionOf(text, "## Output").split("With no `<paths>` block:")[1];
-  const humanReview = sectionOf(text, "### Step 3: Human Review").replace(/With a `<paths>` block: skip Step 3[^\n]*/, "");
-
-  assert.ok(legacyOutput, "the Output section has a no-paths branch");
-  assert.match(legacyOutput, /writes to `\.pairingbuddy\/code-issues\.json`/, "the no-paths Output writes .pairingbuddy/code-issues.json");
-  assert.match(legacyOutput, /writes to `\.pairingbuddy\/test-issues\.json`/, "the no-paths Output writes .pairingbuddy/test-issues.json");
-  assert.match(humanReview, /using AskUserQuestion/, "the Human Review step still uses AskUserQuestion outside the paths-block skip");
-  assert.ok(sectionOf(text, "## Input").includes(".pairingbuddy/task.json"), "the Input section still reads .pairingbuddy/task.json");
 });
 
 // Intake's finishing runner records the task's baseline with pb test --baseline, as the safety net's runs pb test --full.
