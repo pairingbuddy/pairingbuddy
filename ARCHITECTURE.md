@@ -877,9 +877,9 @@ To add support for a new language (e.g., Java):
 
 **Problem:** Previous nested skill structure had 4+ levels of indirection, causing slowness and erratic behavior.
 
-**Solution:** Self-contained agents that communicate via JSON state files. Each agent reads input JSON, performs one atomic operation, writes output JSON.
+**Solution:** Self-contained agents that exchange structured data. Each agent reads its inputs, performs one atomic operation, and hands its output on.
 
-**One input rule:** an agent reads only what the `<paths>` block in its prompt names, takes any other input from the prompt's own blocks, and returns its output as StructuredOutput. Agents have no flat-file fallback and no Solo awareness.
+**One input rule:** an agent that a stage runs reads only what the `<paths>` block in its prompt names, takes any other input from the prompt's own blocks, and returns its output as StructuredOutput. It has no flat-file fallback. Agents run outside the stages (planning, spike setup, guidance curation, design UX) still read and write their own files. No agent is Solo-aware.
 
 ### 2. Prose Orchestrator, Workflow Scripts for Control Flow
 
@@ -904,21 +904,15 @@ Tests validate that implementations match these contracts.
 
 **Focus Warning:** All 36 agents include a "laser-focused" warning in their Instructions section to prevent agents from anticipating next steps or doing work that belongs to other agents. This warning is defined canonically in `agent-config.yaml` and tested for verbatim presence.
 
-**Human Review Checkpoints:** Fourteen TDD/spike/planning agents pause for human review before proceeding (design-ux agents use orchestrator-level human interaction instead):
+**Human Review Checkpoints:** Six agents run outside the stages and pause for human review before proceeding (design-ux agents use orchestrator-level human interaction instead):
 1. curate-guidance
-2. enumerate-scenarios-and-test-cases
-3. create-test-placeholders
-4. identify-test-issues
-5. identify-code-issues
-6. verify-test-coverage
-7. scope-refactoring
-8. update-documentation
-9. setup-spike
-10. explore-spike-unit
-11. brainstorm-requirements
-12. solidify-architecture
-13. decompose-tracer-bullets
-14. sequence-tasks
+2. setup-spike
+3. brainstorm-requirements
+4. solidify-architecture
+5. decompose-tracer-bullets
+6. sequence-tasks
+
+Agents that a stage runs never ask a human: they put an open question in `ambiguity`, and the human reviews at a gate.
 
 **Workflow Pattern (Step 1-4):**
 
