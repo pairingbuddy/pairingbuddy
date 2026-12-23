@@ -272,7 +272,7 @@ agents:
       - heading: "## Instructions"
         content: focus_warning
       - heading: "### Step 1: Read Inputs"
-        content: workflow_read_inputs
+        content: stage_read_inputs
       - heading: "### Step 2: Main Work"
       - heading: "## Output"
 
@@ -310,7 +310,7 @@ agents:
       - heading: "## Instructions"
         content: focus_warning
       - heading: "### Step 1: Read Inputs"
-        content: workflow_read_inputs
+        content: stage_read_inputs
       - heading: "### Step 2: Main Work"
       - heading: "## Output"
 
@@ -393,7 +393,7 @@ agents:
       - heading: "## Instructions"
         content: focus_warning
       - heading: "### Step 1: Read Inputs"
-        content: workflow_read_inputs
+        content: stage_read_inputs
       - heading: "### Step 2: Main Work"
       - heading: "## Output"
 
@@ -446,7 +446,7 @@ agents:
       - heading: "## Instructions"
         content: focus_warning
       - heading: "### Step 1: Read Inputs"
-        content: workflow_read_inputs
+        content: stage_read_inputs
       - heading: "### Step 2: Main Work"
       - heading: "## Output"
 
@@ -505,7 +505,7 @@ agents:
       - heading: "## Instructions"
         content: focus_warning
       - heading: "### Step 1: Read Inputs"
-        content: workflow_read_inputs
+        content: stage_read_inputs
       - heading: "### Step 2: Main Work"
       - heading: "## Output"
 
@@ -554,7 +554,7 @@ agents:
       - heading: "## Instructions"
         content: focus_warning
       - heading: "### Step 1: Read Inputs"
-        content: workflow_read_inputs
+        content: stage_read_inputs
       - heading: "### Step 2: Main Work"
       - heading: "## Output"
 
@@ -606,7 +606,7 @@ agents:
       - heading: "## Instructions"
         content: focus_warning
       - heading: "### Step 1: Read Inputs"
-        content: workflow_read_inputs
+        content: stage_read_inputs
       - heading: "### Step 2: Main Work"
       - heading: "## Output"
 
@@ -668,7 +668,7 @@ agents:
       - heading: "## Instructions"
         content: focus_warning
       - heading: "### Step 1: Read Inputs"
-        content: workflow_read_inputs
+        content: stage_read_inputs
       - heading: "### Step 2: Main Work"
       - heading: "## Output"
 
@@ -697,7 +697,7 @@ agents:
       - heading: "## Instructions"
         content: focus_warning
       - heading: "### Step 1: Read Inputs"
-        content: workflow_read_inputs
+        content: stage_read_inputs
       - heading: "### Step 2: Main Work"
       - heading: "## Output"
 
@@ -1085,6 +1085,12 @@ existing_behaviour_rule:
 workflow_read_inputs:
   content: |
     Read all input files listed above, including `.pairingbuddy/human-guidance.json`.
+    Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
+
+# Step 1 of an agent that a stage runs: its inputs are what the prompt names.
+stage_read_inputs:
+  content: |
+    Read your inputs as the Input section says, `human_guidance` included.
     Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 
 workflow_step3_human_review:

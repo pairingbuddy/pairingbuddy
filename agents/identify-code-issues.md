@@ -18,7 +18,7 @@ The one input rule decides what you read and write:
 
 - With a `<paths>` block in the prompt: read only what the paths name, and return your Output as StructuredOutput. `code` is the GREEN return of the cycle just finished, and its `files_changed` lists the production files to look at, and only those. The prompt's `<test_id>` names the cycle. `test_config` is the test config. `human_guidance` is the human guidance, which may be missing. The prompt also gives `pb_key`, which you copy exactly into your return.
 
-Also reads `.pairingbuddy/test-config.json`:
+`test_config` has this shape:
 
 ```json
 {
@@ -43,7 +43,7 @@ Also reads `.pairingbuddy/test-config.json`:
 }
 ```
 
-Also reads `.pairingbuddy/human-guidance.json` (if exists):
+`human_guidance`, which may be missing, has this shape:
 
 ```json
 {
@@ -70,7 +70,7 @@ Look at files with Read. Find and search with Glob and Grep when they exist, oth
 
 ### Step 1: Read Inputs
 
-Read all input files listed above, including `.pairingbuddy/human-guidance.json`.
+Read your inputs as the Input section says, `human_guidance` included.
 Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 
 ### Step 2: Main Work

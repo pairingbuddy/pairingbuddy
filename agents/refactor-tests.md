@@ -45,7 +45,7 @@ The one input rule decides what you read and write:
 }
 ```
 
-Also reads `.pairingbuddy/test-config.json`:
+`test_config` has this shape:
 
 ```json
 {
@@ -70,7 +70,7 @@ Also reads `.pairingbuddy/test-config.json`:
 }
 ```
 
-Also reads `.pairingbuddy/human-guidance.json` (if exists):
+`human_guidance`, which may be missing, has this shape:
 
 ```json
 {

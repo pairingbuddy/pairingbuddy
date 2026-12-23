@@ -16,7 +16,7 @@ Ensure documentation stays in sync with code changes. Analyzes what was modified
 
 The one input rule decides what you read and write:
 
-- With a `<paths>` block in the prompt: read only what the paths name, plus the `<task>` in the prompt, and return your Output as StructuredOutput. `doc_config` is the doc config, which may be missing. `returns_dir` holds the JSON returns of this task's earlier agents, and the `files_changed` lists there say what the task changed. The prompt also gives `pb_key`, which you copy exactly into your return.
+- With a `<paths>` block in the prompt: read only what the paths name, plus the `<task>` in the prompt, and return your Output as StructuredOutput. `doc_config` is the doc config, which may be missing. `returns_dir` holds the JSON returns of this task's earlier agents, and the `files_changed` lists there say what the task changed. `human_guidance` is the human guidance, which may be missing. The prompt also gives `pb_key`, which you copy exactly into your return.
 
 `doc_config` has this shape:
 
@@ -33,7 +33,7 @@ The one input rule decides what you read and write:
 }
 ```
 
-Also reads `.pairingbuddy/human-guidance.json` (if exists):
+`human_guidance`, which may be missing, has this shape:
 
 ```json
 {
@@ -60,7 +60,7 @@ Look at files with Read. Find and search with Glob and Grep when they exist, oth
 
 ### Step 1: Read Inputs
 
-Read all input files listed above, including `.pairingbuddy/human-guidance.json`.
+Read your inputs as the Input section says, `human_guidance` included.
 Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 
 ### Step 2: Main Work

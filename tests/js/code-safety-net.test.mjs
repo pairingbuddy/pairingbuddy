@@ -108,6 +108,7 @@ test("code-safety-net-gives-the-docs-agent-paths-under-the-one-input-rule", asyn
   assert.deepEqual(JSON.parse(blockOf(calls[1].prompt, "paths")), {
     doc_config: ".pairingbuddy/doc-config.json",
     returns_dir: ".pairingbuddy/run/task/artifacts",
+    human_guidance: ".pairingbuddy/human-guidance.json",
   });
 });
 
