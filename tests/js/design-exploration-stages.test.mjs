@@ -134,7 +134,7 @@ test("design-gallery starts design-ux-gallery-generator with a paths block and a
   assert.deepEqual(result.result, returned, "the matching result is taken as the stage result");
 });
 
-test("a stage return that does not match the schema is asked again and is not passed on as a result", async () => {
+test("a stage return that does not match the schema is asked again and is not passed on as a result", async (t) => {
   const mismatch = { pb_key: "design-domain.explorer.wrong-key", ambiguity: "", notes: "", commit_subject: "", files_changed: "none" };
   const matchingBody = { ambiguity: "", notes: "domain explored", commit_subject: "design: explore domain", files_changed: [] };
   let asked = 0;
@@ -144,8 +144,9 @@ test("a stage return that does not match the schema is asked again and is not pa
     if (asked === 1) return mismatch;
     return { pb_key: keyInPrompt(prompt), ...matchingBody };
   };
+  const built = builtFromSources(t, ["design-domain"]);
 
-  const { calls, result } = await runScript(stagePath("design-domain"), { args: ARGS, agent });
+  const { calls, result } = await runScript(join(built, "design-domain.js"), { args: ARGS, agent });
 
   const explorerCalls = calls.filter(({ opts }) => opts.agentType === STAGE_AGENTS["design-domain"]);
   assert.equal(explorerCalls.length, 2, "design-ux-explorer is asked again after a return that does not match the schema");
