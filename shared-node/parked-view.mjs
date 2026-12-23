@@ -1,6 +1,6 @@
 // What the pane, the band and /pb-questions show of the parked units that wait on the human, and the choices the human has
 // for each. Pure, with no node: imports, so the mod can load it. The CLI's pb human parked records each choice.
-import { ASK_LIMITS, bounded, composeAsk, goOnHelps, lineChoices, stopEvidence, withoutRecommended } from "./ask-evidence.mjs";
+import { composeAsk, goOnHelps, lineChoices, stopEvidence, withoutRecommended } from "./ask-evidence.mjs";
 import { STALL_AFTER, offeredFor, retryLater, retryOnNewBase, retryOnNewBuild } from "./auto-route.mjs";
 import { currentCommentWording } from "./pr-comment.mjs";
 import { parkedPaths } from "./parked-paths.mjs";
@@ -269,7 +269,7 @@ function heldAsk(base, entry) {
 // the choices, each run for this unit when pb takes it up again.
 function lineAsk(base, entry, refusal) {
   const typed = { label: "Type something else", typed: true, does: "pb keeps your words as guidance and takes the unit up again; the line stays unanswered, so pb may ask it again" };
-  const evidence = { failed: [bounded(refusal.message, ASK_LIMITS.excerpt)], where: [], excerpt: "", diff: refusal.diff, tried: joined(`pb ${refusal.verb ?? "a verb"} refused, and only your line goes past it`) };
+  const evidence = { failed: [oneLine(refusal.message)], where: [], excerpt: "", diff: refusal.diff, tried: joined(`pb ${refusal.verb ?? "a verb"} refused, and only your line goes past it`) };
   const asked = composeAsk({ lead: `"${base.unit}" waits on a line only you type.`, evidence, choices: [...lineChoices(refusal).map(({ label, does }) => ({ label, does })), typed] });
   return { ...asked, typed: { word: typedWord(null), does: typed.does } };
 }

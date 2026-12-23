@@ -92,7 +92,7 @@ export type TaskFacts = { spend: Spend; startedAt: string | null; endedAt: strin
 export type EarlierSpend = { agents: number; tokens: number; tokensKnown: boolean; startedAt: string | null; ran?: number; waited: number; calls: Call[] }
 // parked: the units pb set aside while they wait on the human (shared-node/parked-view.mjs), oldest first.
 // typed: what words typed in place of a choice land as (pb human parked <id> <word> <words>) and the help line's account of it.
-export type ParkedWait = { id: string; unit: string; kind: string; what: string; ask: string; options: string[]; typed?: { word: string; does: string }; choices?: { label: string; does: string; typed?: boolean }[] }
+export type ParkedWait = { id: string; unit: string; kind: string; what: string; ask: string; full?: string; options: string[]; typed?: { word: string; does: string }; choices?: { label: string; does: string; typed?: boolean }[] }
 // planQuestions: with no unit open, the open questions the session raised about the plan (run/plan-questions.json).
 // unfinished: the cap on unfinished units as it stands (readUnfinished).
 export type Inputs = { parked?: ParkedWait[]; planQuestions?: unknown[]; unfinished?: Unfinished; earlierAgents?: number; earlier?: EarlierSpend | null; plan?: PlanRead | null; planPath?: string | null; planUnit?: Unit | null; task?: TaskFacts | null; unitOpen?: boolean; ledger: Ledger; spawns: Spawn[]; calls?: Call[]; tests: string[]; testsComplete: boolean; now: number | undefined; unit?: Unit | null; since?: string; ranFor?: number; waited?: number; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; published?: Published | null }
@@ -243,7 +243,10 @@ export async function readParked($: EngineInterface): Promise<ParkedWait[]> {
   const waits = await Promise.all(entries.map(async entry => {
     const run = `${PARKED_DIR}/${entry.id}/.pairingbuddy/run`
     const [ledger, refusal, unit] = await Promise.all([readJson($, `${run}/task/ledger.json`), readJson($, `${run}/human-wait.json`), readJson($, `${run}/unit.json`)])
-    return parkedWait(entry, ledger ?? null, { build, refusal: refusal ?? null, planText, unit: unit ?? null, parked }) as ParkedWait | null
+    const wait = parkedWait(entry, ledger ?? null, { build, refusal: refusal ?? null, planText, unit: unit ?? null, parked }) as ParkedWait | null
+    // The question the dialog asks cut to its box is on the questions page in full (shared-node/bounded-ask.mjs).
+    const full = wait === null ? null : await $.fs.read(`${await sessionHome($)}/${run}/question.md`).catch(() => null)
+    return wait === null || full === null ? wait : { ...wait, full }
   }))
   return byUnblocking(waits.filter((wait): wait is ParkedWait => wait !== null), planText) as ParkedWait[]
 }

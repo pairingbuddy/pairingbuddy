@@ -73,12 +73,12 @@ const noteItem = ({ task, note }) => `<li class="question"><p>${escape(note)}</p
 const evidenceWhole = (evidence) => {
   if (evidence === undefined) return "";
   const list = (title, items) => (items?.length > 0 ? `<p class="facts">${escape(title)}</p>\n<ul>${items.map((item) => `<li>${escape(item)}</li>`).join("")}</ul>\n` : "");
-  return `${list("Every test that failed", evidence.failed)}${list("Where", evidence.where)}${evidence.diff ? `<pre>${escape(evidence.diff)}</pre>\n` : ""}`;
+  return `${list("What failed, in full", evidence.failed)}${list("Where", evidence.where)}${evidence.diff ? `<pre>${escape(evidence.diff)}</pre>\n` : ""}`;
 };
-const parkedItem = ({ unit, what, ask, options, evidence }) => `<li class="question">
+const parkedItem = ({ unit, what, ask, full, options, evidence }) => `<li class="question">
 <p><strong>${escape(unit)}: ${escape(what)}</strong></p>
 <p style="white-space:pre-wrap">${escape(ask)}</p>
-${evidenceWhole(evidence)}${options.length > 0 ? `<p class="facts">${escape(options.join(" · "))}</p>\n` : ""}</li>`;
+${full ? `<pre style="white-space:pre-wrap">${escape(full)}</pre>\n` : ""}${evidenceWhole(evidence)}${options.length > 0 ? `<p class="facts">${escape(options.join(" · "))}</p>\n` : ""}</li>`;
 
 // A config change pb made, for the end review: what it changed and why.
 const changeItem = ({ summary }) => `<li class="question"><p>${escape(summary)}</p>

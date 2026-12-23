@@ -92,7 +92,7 @@ import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } fro
 import { pendingFinalChecks, unitFinalChecks, withFinalChecks } from "../shared-node/final-check-results.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
-import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
+import { FINDINGS_FILE, allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
 import { HOME_REPO_FILE, authorEmails, crossRepo, homeRepoOf, identityOf } from "../shared-node/repo-boundary.mjs";
 import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../shared-node/runner-names.mjs";
 import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, MISSING_ARTIFACT, CONFIG_CANNOT_RUN, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
@@ -159,7 +159,7 @@ export const USAGE = {
   "human accept": "pb human accept [--legacy <unit> --plan <plan.md>]",
   "human answer": "pb human answer <question number> '<your answer>' | pb human answer settled",
   "human config": "pb human config keep|reverse <n> | show [<n>]",
-  "human leak": "pb human leak allow <n>",
+  "human leak": "pb human leak allow all | refuse",
   "human task": "pb human task done <task number or title> [--plan <plan.md>] | pb human task skip <task number or title> ['<reason>'] [--plan <plan.md>]",
   "human allow-folder": "pb human allow-folder add <folder> | remove <folder> | list",
   "human take-base": "pb human take-base",
@@ -1682,15 +1682,17 @@ function recordHomeRepo(root) {
   if (slug !== null) writeJsonAtomic(join(root, ".pairingbuddy", "run", HOME_REPO_FILE), { slug });
 }
 
-// pb human leak allow <n>: hit n of pb publish's last leak check is a false alarm, so it goes through from now on.
+// The human's one decision on the hits of pb publish's last leak check, at any time: pb human leak allow all lets them
+// through at the next check whenever it runs; pb human leak refuse tells the run to take them out.
 function humanLeak(args) {
-  const [action, number] = args;
-  const n = Number(number);
-  if (action !== "allow" || !Number.isInteger(n) || args.length !== 2) throw usageError("human leak");
-  const runDir = join(toplevel(), ".pairingbuddy", "run");
-  const finding = existsSync(runDir) ? allowLeak(runDir, n) : null;
-  if (finding === null) throw new Refusal(`there is no leak finding ${n} from the last pb publish. Nothing was allowed`);
-  return { ok: true, allowed: { n, kind: finding.kind, shown: finding.shown, where: finding.where }, next: "Tell the session to go on: pb publish lets this hit through" };
+  const root = toplevel();
+  const runDir = join(root, ".pairingbuddy", "run");
+  const hits = (jsonOrNull(join(runDir, FINDINGS_FILE)) ?? []).map(({ kind, shown, where }) => `${kind} ${shown} in ${where}`);
+  if (!["allow all", "refuse"].includes(args.join(" "))) throw usageError("human leak");
+  if (hits.length === 0) throw new Refusal("there is no leak finding from the last pb publish. Nothing was recorded");
+  if (args[0] === "refuse") addTypedNote(root, jsonOrNull(ledgerPathOf(root)), `Take out what the leak check found before anything is published: ${hits.join("; ")}.`, []);
+  else allowLeak(runDir);
+  return { ok: true, [args[0] === "refuse" ? "refused" : "allowed"]: hits, next: "Tell the session to go on: pb publish checks again" };
 }
 
 // pb human allow-folder add|remove|list [<path>]: the folders outside a run's home repo that sessions may write files to.
@@ -5537,7 +5539,7 @@ const draftTexts = (bound) => ({ title: bound?.draft.title ?? "", body: bound?.b
 function refuseTextLeaks(root, texts, gitConfig, outcome) {
   const denylist = Array.isArray(gitConfig.leak_denylist) && !repoIsPrivate(root) ? gitConfig.leak_denylist.filter((word) => typeof word === "string") : [];
   const pending = pendingLeaks(join(root, ".pairingbuddy", "run"), outgoingFindings(texts, { allowedEmails: authorEmails(root), denylist }));
-  if (pending.length > 0) throw new Refusal(leakRefusalText(pending, (n) => humanCommand(root, `leak allow ${n}`)).replace(/^not published/, outcome));
+  if (pending.length > 0) throw new Refusal(leakRefusalText(pending, (verb) => humanCommand(root, verb)).replace(/^not published/, outcome));
 }
 
 // Refuses, before the push, a draft label the repo does not have: gh would refuse to open the PR after the push, and

@@ -29,7 +29,8 @@ const CHOICES = [
   [/^accept\b/, "accept", "Accept"],
   [/^adopt --force\b/, "adopt", "Adopt the run anyway"],
   [/^adopt\b/, "adopt", "Adopt the run"],
-  [/^leak allow\b/, "leak", "Allow it"],
+  [/^leak allow\b/, "leak", "Allow all"],
+  [/^leak refuse$/, "leak", "Refuse"],
   [/^allow-folder add\b/, "folder", "Allow the folder"],
   [/^resume$/, "resume", "Resume"],
 ];

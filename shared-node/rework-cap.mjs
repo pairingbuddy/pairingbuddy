@@ -61,10 +61,7 @@ const pendingReworks = (unit) => {
 // settles as they asked.
 export const settlesAsNote = (unit, question) => question?.answeredBy === "pb" && !reworkMayOpen(reviewReworksInRow(unit.tasks) + pendingReworks(unit) + 1);
 
-// How long one open note may be.
-export const NOTE_MAX = 200;
 const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
-const bounded = (text) => (text.length <= NOTE_MAX ? text : `${text.slice(0, NOTE_MAX - 1).trimEnd()}…`);
 
 // An item's words without the question it ends on: what is left, not what to decide.
 const withoutAsk = (text) => {
@@ -79,7 +76,7 @@ export function findingNotes(items, task) {
   return listed(items).flatMap((item) => {
     const findings = listed(item?.findings).map(oneLine).filter((line) => line !== "");
     const lines = findings.length > 0 ? findings : [withoutAsk(oneLine(item?.ambiguity))].filter((line) => line !== "");
-    return lines.map((line) => ({ task: name, note: bounded(line) }));
+    return lines.map((line) => ({ task: name, note: line }));
   });
 }
 

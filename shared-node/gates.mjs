@@ -5,6 +5,7 @@ import { handDoneTitles } from "./plan.mjs";
 import { unitPlanTasks } from "./next-unit.mjs";
 import { configFileOf, planFileOf } from "./plan-store.mjs";
 import { notPostedLine, postableComment, toPostLine } from "./pr-comment.mjs";
+import { boundedQuestion } from "./bounded-ask.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -225,11 +226,9 @@ const trimmed = (value) => (typeof value === "string" && value.trim() !== "" ? v
 
 // The goal's first sentence, whole: the question box wraps it. The full question file holds the whole goal.
 // Each final check the session ran and recorded (pb final-check), newest result per id, with its note on one line.
-const FINAL_CHECK_NOTE_MAX = 200;
 function ranFinalCheckLines(finalChecks) {
   if (!Array.isArray(finalChecks)) return [];
-  const note = (text) => { const flat = String(text).trim().replace(/\s+/g, " "); return flat.length > FINAL_CHECK_NOTE_MAX ? `${flat.slice(0, FINAL_CHECK_NOTE_MAX - 1)}…` : flat; };
-  return finalChecks.map(({ id, result, note: text }) => `Final check ${id} ${result === "fail" ? "failed" : "passed"}: ${note(text)}`);
+  return finalChecks.map(({ id, result, note }) => `Final check ${id} ${result === "fail" ? "failed" : "passed"}: ${String(note).trim().replace(/\s+/g, " ")}`);
 }
 
 function taskEndLines({ facts, fullAt }) {
@@ -319,7 +318,7 @@ const PLAIN_WHYS = [
   [/^the refactoring left \d+ refactoring steps? undone/, "Some refactoring steps could not land: each broke the tests on every try and was put away. Approve to end the task without them, or tell the session what to change."],
   [/^the review left \d+ real problems? unfixed/, "The review found real problems it could not fix. Approve only to accept them as they are; redo runs the review again with fresh fix tries."],
   [/cannot be read$/, "A step's result could not be read."],
-  [/approval no longer holds/, (reason) => `Something changed since your last OK: ${boundedWhy(reason.replace(/^.*approval no longer holds: /, ""))}.`],
+  [/approval no longer holds/, (reason) => `Something changed since your last OK: ${reason.replace(/^.*approval no longer holds: /, "")}.`],
   [/^the PR lint /, "The pull request text has not passed its checks."],
   [/^a pull request refresh is approved by a human/, "Updating a pull request always asks you."],
   [/^no lens record yet for the safety net/, "Not every task has had its safety-net review."],
@@ -337,10 +336,6 @@ function selectorWhy(reason) {
     ? `Runners ${named[1]} can't run one test on their own: add a selector_template to each in .pairingbuddy/test-config.json, and the run asks you to accept the change.`
     : `Runner ${named[1]} can't run one test on its own: add a selector_template to it in .pairingbuddy/test-config.json, and the run asks you to accept the change.`;
 }
-
-// A void reason in the ask, cut at a fixed length: the full reason stays in the ledger's voidedGates.
-const WHY_CHARS = 240;
-const boundedWhy = (text) => (text.length <= WHY_CHARS ? text : `${text.slice(0, WHY_CHARS - 1)}…`);
 
 const plainWhy = (reason) => {
   const why = PLAIN_WHYS.find(([pattern]) => pattern.test(reason))?.[1];
@@ -420,7 +415,8 @@ function questionLines(gate, { reason = "", taskType = null, refresh = false, fa
 // fullAt: the file that holds the full question, which every fold names (pb gate eval passes its absolute path).
 export function gateQuestion(gate, { fullAt = QUESTION_FILE, ...asked } = {}) {
   const { header } = GATE_ASKS[gate] ?? OTHER_ASK;
-  return { question: questionLines(gate, asked, fullAt).join("\n"), header, options: optionsOf(gate, asked), multiSelect: false };
+  const lines = questionLines(gate, asked, fullAt);
+  return boundedQuestion({ lines: lines.slice(0, -1), ask: lines.at(-1), page: fullAt, header, options: optionsOf(gate, asked) });
 }
 
 const isListRow = (line) => /^\s*- /.test(line);

@@ -134,9 +134,8 @@ async function walk($: EngineInterface, unit: UnitRecord, opening: string | null
 const LEAVE_OPEN = 'Leave them open'
 async function closeSettledAtEnd($: EngineInterface, unit: UnitRecord, settled: number, answered: number, opening: string | null): Promise<string> {
   const close = `Close the ${settled} probably settled`
-  const names = likelySettledQuestions(unit).slice(0, 3).map(q => `· ${oneLine(q.ambiguity).slice(0, 100)}`)
-  const more = settled > names.length ? `\n· … and ${settled - names.length} more` : ''
-  const text = `${opening ? `${opening}.\n\n` : ''}${settled === 1 ? '1 question is' : `${settled} questions are`} probably settled: ${settled === 1 ? 'its task' : 'their tasks'} ended with the full suite passing.\n${names.join('\n')}${more}`
+  const names = likelySettledQuestions(unit).map(q => `· ${oneLine(q.ambiguity)}`)
+  const text = `${opening ? `${opening}.\n\n` : ''}${settled === 1 ? '1 question is' : `${settled} questions are`} probably settled: ${settled === 1 ? 'its task' : 'their tasks'} ended with the full suite passing.\n${names.join('\n')}`
   const still = `${answered > 0 ? `answered ${answered} · ` : ''}${settled} probably settled still open · /pb-questions to come back`
   const asked = await ask($, text, [`${close} (recommended)`, LEAVE_OPEN], 'Settled')
   if (!asked.ok && !asked.dismissed) return askFailed(asked.why)
