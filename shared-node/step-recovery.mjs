@@ -233,22 +233,6 @@ export function rollbackRoute(relay) {
   return { ok: true, printed: pbDoc(relay) };
 }
 
-// After a fix was rolled back and counted: { next, failedAttempts, capped, blockedBefore }. next is 'retry', 'leave' (the
-// group's findings stay as they are, for the human at G:task-end) or 'stop-lint-unfixed' (the lint group's text keeps
-// missing the format). pb's count covers the stage attempt and can be ahead of the loop's, so the larger wins; the cap
-// ends the group's retries, never the run. A fixer that twice names what blocks it cannot fix the group.
-export function fixRetryRoute({ printed, failedAttempts, maxAttempts, oneTry, blocker, blockedBefore, groupLintMisses, lintGroup }) {
-  const counted = Number.isInteger(printed?.failedAttempts) ? Math.max(failedAttempts, printed.failedAttempts) : failedAttempts;
-  const capped = printed?.capped === true || printed?.stopped === true || counted >= maxAttempts;
-  const at = { failedAttempts: counted, capped };
-  if (capped || oneTry) return { next: 'leave', ...at, blockedBefore };
-  if (blocker !== '' && blockedBefore) return { next: 'leave', ...at, blockedBefore };
-  const blockedNow = blocker !== '';
-  // A text that misses the lint's format is a try with no progress, under the same cap.
-  if (groupLintMisses >= maxAttempts) return { next: lintGroup ? 'stop-lint-unfixed' : 'leave', ...at, blockedBefore: blockedNow };
-  return { next: 'retry', ...at, blockedBefore: blockedNow };
-}
-
 // ---------- pb's own side of a refused try ----------
 
 // A tidy refused on every try the stage gives it is left as is and the run goes on: a refactoring task's step, whose

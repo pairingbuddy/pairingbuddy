@@ -194,8 +194,9 @@ function refuterCountOf({ refute, maxRefuters }) {
 
 // returns: one { lens: { name }, result } per configured lens, in lens order. A null or missing result means that lens is uncovered.
 // Each lens's findings are tagged and ranked and cut to config.maxFindingsPerLens (no cap keeps all), then all are ranked
-// together. The plan splits that list: sent is what goes to a refuter (the top maxRefuters, or everything when the stage
-// does not refute), pastCut is the rest, which nobody attacks.
+// together. The top maxRefuters are the ones the fix takes (everything when the stage does not refute), and pastCut the
+// rest, which nobody attacks or fixes. Of the top, only a high finding is worth a refuter, as it blocks and a wrong one
+// costs a fix: sent goes to a refuter, and standing (every other top finding) stands as said.
 export function rankLensReturns(returns, config) {
   const refuterCount = refuterCountOf(config);
   const perLens = returns.map(({ lens, result }) => {
@@ -211,12 +212,15 @@ export function rankLensReturns(returns, config) {
   const ranked = groups.map(([first]) => first);
   const duplicates = groups.flatMap(([first, ...rest]) => rest.map(({ id }) => ({ id, of: first.id })));
   const cut = refuterCount === null ? ranked.length : refuterCount;
+  const top = ranked.slice(0, cut);
+  const isHigh = ({ severity }) => refuterCount === null || severity === 'high';
   return {
     refuting: refuterCount !== null,
     uncovered: perLens.filter(({ covered }) => !covered).map(({ lens }) => lens),
     trimmed: perLens.filter(({ dropped }) => dropped > 0).map(({ lens, dropped }) => ({ lens, dropped })),
     duplicates,
-    sent: ranked.slice(0, cut),
+    sent: top.filter(isHigh),
+    standing: top.filter((finding) => !isHigh(finding)),
     pastCut: ranked.slice(cut),
   };
 }
@@ -226,9 +230,9 @@ const withReason = (finding, verdict) => (typeof verdict?.reason === 'string' ? 
 
 // verdicts: the verdicts acceptVerdict let through, one per finding at most. They count only when the plan refutes. A sent
 // finding with a "refuted" verdict moves from survivors to refuted; a sent finding with no verdict is unrefuted, like every
-// finding past the cut, and unrefuted findings never block.
+// finding past the cut, and unrefuted findings never block. A standing finding (not high) survives as said.
 // stopReason, attempts and lessons are neutral: lensAttack sets stopReason, and later tasks fill the rest.
-export function settleLensRound({ refuting, uncovered, sent, pastCut }, verdicts = []) {
+export function settleLensRound({ refuting, uncovered, sent, pastCut, standing = [] }, verdicts = []) {
   const byId = new Map(refuting ? verdicts.map((verdict) => [verdict.finding_id, verdict]) : []);
   const answered = refuting ? sent.filter(({ id }) => byId.has(id)) : sent;
   const unanswered = refuting ? sent.filter(({ id }) => !byId.has(id)) : [];
@@ -240,16 +244,16 @@ export function settleLensRound({ refuting, uncovered, sent, pastCut }, verdicts
     attempts: 0,
     lessons: [],
     stopReason: null,
-    survivors: answered.filter((finding) => !isRefuted(finding)),
+    survivors: [...answered.filter((finding) => !isRefuted(finding)), ...standing],
   };
 }
 
 // What became of each finding of a settled round, in plain words. A refuted finding was not a real problem; a survivor
-// whose lens a kept fix answered was fixed (a fix group is one lens's survivors); every other finding was left as is,
-// since the fix loop is only given survivors. keptLenses: the lenses whose fix group a kept fix answered. The gate's
-// open-doubt check and the stage's return to the session both read this one rule.
+// whose lens the kept fix answered was fixed; every other finding was left as is, since the fix is only given survivors.
+// keptLenses: the lenses the kept fix answered (all of the fix's, or all but a missed finding's). The gate's open-doubt
+// check and the stage's return to the session both read this one rule.
 export function findingOutcomes({ survivors = [], refuted = [], unrefuted = [] }, keptLenses = []) {
-  // A fix group is one lens's survivors from all its parts, so a kept fix answers every part of that lens.
+  // A lens read in parts is still one lens, so a kept fix answers every part of it.
   const kept = new Set([...keptLenses].map(lensOfPart));
   // The title is the gist a lens gives with each new finding; older returns carry none, so it is left out then.
   const outcomeOf = ({ id, title, claim, where }, outcome) => ({ id, ...(typeof title === 'string' ? { title } : {}), claim, where, outcome });
@@ -258,17 +262,6 @@ export function findingOutcomes({ survivors = [], refuted = [], unrefuted = [] }
     ...refuted.map((finding) => outcomeOf(finding, 'not a real problem')),
     ...unrefuted.map((finding) => outcomeOf(finding, 'left as is')),
   ];
-}
-
-// The fix groups of a round's survivors: one per lens, whatever parts of it said them, in survivor order, as g1, g2, ...
-// A lens read in parts is still one lens: its findings are fixed by one redraft or one fix, never one per part.
-export function fixGroupsOf(survivors) {
-  const byLens = new Map();
-  survivors.forEach((finding) => {
-    const lens = lensOfPart(lensOfFinding(finding));
-    byLens.set(lens, [...(byLens.get(lens) ?? []), finding]);
-  });
-  return [...byLens].map(([lens, findings], i) => ({ id: `g${i + 1}`, lens, findings }));
 }
 
 // The report's one call: rank, then settle over the verdicts the tap recorded.

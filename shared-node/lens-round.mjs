@@ -111,7 +111,7 @@ function returnFindings(one, verdicts) {
   return findingEntries(one).map(({ finding, index }) => {
     const id = buildFindingId({ lens: one.key.item, index });
     const title = typeof finding.title === "string" && finding.title.trim() !== "" ? { title: finding.title.trim() } : {};
-    return { id, lens: shownName(one.key.item), where: placeShown(finding.where), ...title, claim: finding.claim, verdict: verdicts.get(id) ?? VERDICTS.unchallenged };
+    return { id, lens: shownName(one.key.item), where: placeShown(finding.where), ...title, claim: finding.claim, severity: finding.severity, verdict: verdicts.get(id) ?? VERDICTS.unchallenged };
   });
 }
 
@@ -119,35 +119,17 @@ function lensFindings(returned, verdicts) {
   return returned.flatMap((one) => returnFindings(one, verdicts));
 }
 
-// The findings the fix loop is given, as pb settles them: in a round with refuters, those a refuter upheld; in a round
-// without, every finding. A finding no refuter was sent is never fixed, so it is left as is once the round is over.
-const upheldIn = (refuting) => ({ verdict }) => verdict === VERDICTS.stands || (!refuting && verdict === VERDICTS.unchallenged);
+// The findings the fix is given, as pb settles them: in a round with refuters, a high finding a refuter upheld and any
+// other finding no refuter was sent (only a high finding gets one); in a round without, every finding.
+const upheldIn = (refuting) => ({ verdict, severity }) => verdict === VERDICTS.stands || (verdict === VERDICTS.unchallenged && (!refuting || severity !== "high"));
 
-// The lens a finding's fix group is for: its lens, whatever part of it said the finding (fixGroupsOf in lens-merge.mjs).
-const fixLensOf = (finding) => lensOfPart(lensOfFinding(finding));
-
-// The fix loop groups the upheld findings by lens, in finding order, as g1, g2, ...; so a fix group names the lens at its place.
-function groupLenses(findings, upheld) {
-  const lenses = [...new Set(findings.filter(upheld).map(fixLensOf))];
-  return new Map(lenses.map((lens, i) => [`g${i + 1}`, lens]));
-}
-
-// A finding still upheld whose lens a kept fix answered reads fixed; one whose lens's fix is under way reads fixing; one whose
-// lens fix was only undone is to fix again. A fix names its lens by the check's finding, else by its group's place.
+// A review has one fix, for every upheld finding: each reads fixed once it was kept, fixing while it is under way, and
+// fix-undone once it was only undone.
 function answeredByFixes(findings, fixes, refuting) {
   const upheld = upheldIn(refuting);
-  const byGroup = groupLenses(findings, upheld);
-  const lensOfFix = (fix) => fix.lens ?? byGroup.get(fix.group);
-  const lensesOf = (outcomes) => new Set(fixes.filter((fix) => outcomes.includes(fix.outcome)).map(lensOfFix).filter((lens) => lens !== undefined));
-  const inProgress = [FIX_OUTCOMES.fixing, FIX_OUTCOMES.checking, FIX_OUTCOMES.undoing];
-  const [kept, fixing, undone] = [lensesOf([FIX_OUTCOMES.kept]), lensesOf(inProgress), lensesOf([FIX_OUTCOMES.undone])];
-  return findings.map((finding) => {
-    const lens = fixLensOf(finding);
-    if (!upheld(finding)) return finding;
-    if (kept.has(lens)) return { ...finding, verdict: VERDICTS.fixed };
-    if (fixing.has(lens)) return { ...finding, verdict: VERDICTS.fixing };
-    return undone.has(lens) ? { ...finding, verdict: VERDICTS.fixUndone } : finding;
-  });
+  const has = (outcomes) => fixes.some((fix) => outcomes.includes(fix.outcome));
+  const verdict = has([FIX_OUTCOMES.kept]) ? VERDICTS.fixed : has([FIX_OUTCOMES.fixing, FIX_OUTCOMES.checking, FIX_OUTCOMES.undoing]) ? VERDICTS.fixing : has([FIX_OUTCOMES.undone]) ? VERDICTS.fixUndone : null;
+  return findings.map((finding) => (verdict !== null && upheld(finding) ? { ...finding, verdict } : finding));
 }
 
 // A finding the round went on with once (rankLensReturns: the same claim at the same place, said again by another lens or
@@ -210,10 +192,8 @@ function fixOutcome({ item, round }, { checkerReturns, returnedFixes, checkers, 
   const sameFix = (other) => other.item === item && other.round === round;
   const verdict = checkerReturns.find(({ key, input }) => sameFix(key) && Object.hasOwn(CHECKER_VERDICTS, input.verdict));
   const rollback = rollbacks.find(({ key }) => sameFix(key));
-  // The lens the fix answered: a group is one lens's findings, and the check names one of them (as the gate reads it).
-  const lens = typeof verdict?.input.finding_id === "string" ? { lens: fixLensOf({ id: verdict.input.finding_id }) } : {};
-  if (rollback) return { outcome: FIX_OUTCOMES.undone, why: undoReason(rollback, verdict), ...lens };
-  if (verdict) return { ...CHECKER_VERDICTS[verdict.input.verdict], ...lens };
+  if (rollback) return { outcome: FIX_OUTCOMES.undone, why: undoReason(rollback, verdict) };
+  if (verdict) return { ...CHECKER_VERDICTS[verdict.input.verdict] };
   if (returnedFixes.some(sameFix) && ordered.some((other) => other.round > round)) return { outcome: FIX_OUTCOMES.kept };
   return { outcome: checkers.some(sameFix) ? FIX_OUTCOMES.checking : FIX_OUTCOMES.fixing };
 }
@@ -325,7 +305,7 @@ function findingWord(verdict, ended) {
 
 /**
  * @typedef {{ stage: string, lenses: { name: string, state: string, found?: number }[], findings: { id: string, lens: string, where?: string, title?: string, claim?: string, verdict: string, word: string }[],
- *   counts: Record<string, number>, fixes: { group: string, round: number, outcome: string, why?: string, lens?: string }[], undone: number, cap: number, capped: boolean }} LensRound
+ *   counts: Record<string, number>, fixes: { group: string, round: number, outcome: string, why?: string }[], undone: number, cap: number, capped: boolean }} LensRound
  */
 
 /**

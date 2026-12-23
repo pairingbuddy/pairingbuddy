@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
 import { keyInPrompt, runScript } from "./harness.mjs";
-import { judgingCommands } from "../../shared-node/call-results.mjs";
+import { OPENING, judgingCommands } from "../../shared-node/call-results.mjs";
 
 // How many agents one new_feature task of N tests spawns, stage by stage, on its plain path: every pb command answered,
 // every review finding a fix. Each stage runs on a synthetic pb, and pb's runner-return hook is played as it runs live:
-// a return whose key judgingCommands names gets pb's record of those commands, so no runner wraps them. The counts are
+// a return whose key judgingCommands names gets pb's record of those commands, and a stage's first call runs its opening
+// commands (OPENING), so no runner wraps them. The counts are
 // the speed budget: each agent is a cold start and a re-read of the task (a runner took 16-28 s to wrap a 1-5 s pb step).
 const N = 10;
 const TASK_TYPE = "new_feature";
@@ -23,7 +24,7 @@ const SNAPSHOT = { ok: true, paths: ["src/cart.py"], taskType: TASK_TYPE, rolled
 
 // What pb prints for each command of a call, on the plain path.
 function pbDocFor(words, stage) {
-  if (words === "stage args") return { ok: true, args: ARGS };
+  if (words === "stage args") return { ok: true, args: ARGS, opening: OPENING[stage] ?? [] };
   if (words === "tdd state") return { ok: true, scenarios: "s.json", tests: null, red: [], green: [], covered: [] };
   if (words.startsWith("snapshot")) return SNAPSHOT;
   if (words === "stage finish") return { ok: true, finished: true, stage, attempt: 1 };
@@ -61,9 +62,9 @@ async function agentsOf(stage) {
     const pbKey = keyInPrompt(prompt) ?? /pb_key[^\n]*?(\S+\.r\d+\.a\d+)/.exec(prompt)?.[1];
     const type = opts.agentType === RUNNER ? "runner" : opts.agentType.replace("pairingbuddy:", "");
     counts[type] = (counts[type] ?? 0) + 1;
-    if (opts.agentType === RUNNER) return record(pbKey, pbKey.split(".")[2] === "args" ? ["stage args"] : commandsOf(prompt));
+    if (opts.agentType === RUNNER) return record(pbKey, pbKey.split(".")[2] === "args" ? ["stage args", ...(OPENING[stage] ?? [])] : commandsOf(prompt));
     const returned = workerReturn(opts.agentType, pbKey, prompt);
-    const judging = judgingCommands(pbKey, TASK_TYPE);
+    const judging = judgingCommands(pbKey, returned);
     return judging.length === 0 ? returned : { ...returned, pb_call: { commands: judging, ...record(pbKey, judging) } };
   };
   const { result } = await runScript(stagePath(stage), { args: ARGS, agent, pbArgs: null });

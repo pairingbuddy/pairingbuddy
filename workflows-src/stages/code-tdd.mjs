@@ -76,9 +76,9 @@ function parsedState(run) {
 // A RED that passed after an earlier GREEN of this task: the CLI kept it as covered, so it has no GREEN to run.
 const isCovered = (relay) => pbDoc(relay)?.outcome === 'covered';
 
-// The script has no shell, so the CLI's word comes through the runner's call, read from pb's own record.
-async function readState() {
-  const run = await runStep(['tdd state']);
+// The script has no shell, so the CLI's word comes through pb's own record: the first ran on the stage's first call.
+async function readState(ranByHook = null) {
+  const run = await runStep(['tdd state'], {}, ranByHook);
   const state = parsedState(run);
   if (state === null) throw new StageHalted(STEP_STOPS.stepFailed);
   return state;
@@ -278,8 +278,11 @@ async function buildGaps(coverageReport, state) {
   await runCycles(tests.filter((id) => !known.includes(id)), withoutHealed(await readState(), created), testsArtifact);
 }
 
+// The build's finish rode on a coverage check that found no gap (finishRide, its pb_call), so it spawns no runner then.
+let finishRide = null;
+
 async function finishStage(state) {
-  let finish = await runStep(['stage finish']);
+  let finish = await runStep(['stage finish'], {}, finishRide);
   for (;;) {
     const printed = okDoc(finish.result);
     if (Array.isArray(printed?.reopened) && printed.reopened.length > 0) {
@@ -352,6 +355,7 @@ async function closeGaps(state, created) {
     testsArtifact = artifactPathOf(current.pbKey);
     const coverage = await checkCoverage(state.scenarios, testsArtifact);
     gaps = withTry(gaps, hasGaps(coverage) ? coverage.result.gaps.length : 0);
+    finishRide = hasGaps(coverage) ? null : coverage.result?.pb_call ?? null;
     if (!hasGaps(coverage) || stalled(gaps)) return idsOf(current);
     const known = idsOf(current);
     current = await placeholders({ scenarios: state.scenarios, tests: artifactPathOf(current.pbKey), coverageReport: artifactPathOf(coverage.pbKey) });
@@ -398,7 +402,7 @@ async function carried(state) {
 
 let tests = [];
 try {
-  const state = await recheckFirst(await readState());
+  const state = await recheckFirst(await readState(pbOpening));
   // Scenarios the tests step cannot start from are the scenarios stage's to redo: pb reruns it, once, and this stage
   // spends no tries and no stop of its own on them.
   if (typeof state.sendBack === 'string') {

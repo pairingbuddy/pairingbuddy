@@ -5,7 +5,6 @@ export const meta = { name: 'code-safety-net', description: 'Internal stage, sta
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/limits.mjs
 // pb-inline-module shared-node/lens-merge.mjs
-// pb-inline-module shared-node/mistake-check.mjs
 // pb-inline-module shared-node/shell-word.mjs
 // pb-inline-module shared-node/spent-line.mjs
 // pb-inline RESULT_SCHEMA contracts/schemas/update-documentation-result.schema.json
@@ -63,9 +62,10 @@ async function removeCutTests(cutPresent) {
 }
 
 // The suite, then the snapshot that says how it went (snapshotOrStop): the snapshot reads the run pb just made.
-const suiteThenSnapshot = (round) => snapshotOrStop(stage, START_COMMANDS, { round });
+// The first ran on the stage's first call (pbStart), so it spawns no runner of its own.
+const suiteThenSnapshot = (round, ranByHook = null) => snapshotOrStop(stage, START_COMMANDS, { round, ranByHook });
 
-let snapshot = await suiteThenSnapshot(1);
+let snapshot = await suiteThenSnapshot(1, pbOpening);
 if (snapshot.stopped) return snapshot.stopped;
 let cutSpawns = 0;
 const { cutPresent } = snapshot;
@@ -90,7 +90,7 @@ let { paths: corpus, taskType, rolledBack, suiteRed, pieces } = snapshot;
 
 // A check red at the start whose commit is pb's own is never the human's first (shared-node/check-red.mjs): pb stage back
 // reverts pb's lone review fix, or hands the check's error to a fixer as the stage's first work, and the suite runs again.
-// The fix loop's attempts, lessons and rollbacks carry on into the review's.
+// The fix's attempts and rollbacks carry on into the review's.
 let redFix = null;
 // The agents spent on it: the send-back runner, the fixer's loop, and the suite and snapshot after the mend.
 let redSpawns = 0;
@@ -102,7 +102,7 @@ if (suiteRed) {
     redSpawns += 1;
     if (routed.route === 'fix-first') {
       const finding = { id: 'check-red-1', rule: 'every final check passes', severity: 'high', kind: 'fix-here', title: 'a check is red at the start', claim: `${routed.why} Make it pass again, and keep what the commit meant to do. Its output:\n${routed.output}`, where: routed.checks.join(', ') };
-      redFix = await fixLoop({ stage, attempt: pbArgs.attempt, maxAttempts: LENSES.maxAttempts, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack, fix: FIX }, [finding], (STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents) - 3 - cutSpawns);
+      redFix = await fixLoop({ stage, attempt: pbArgs.attempt, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack, fix: FIX }, [finding], (STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents) - 3 - cutSpawns);
       redSpawns += redFix.spawned;
       const fixStopped = await fixStop(stage, { ...redFix, review: { findings: [], notCovered: [] } }, 2);
       if (fixStopped !== null) return fixStopped;
@@ -133,14 +133,13 @@ const lensResult = await lensAttack({
   ...wiredLensConfig(LENSES, stage, taskType),
   agentBudget,
   priorRollbacks: redFix === null ? rolledBack : redFix.failedAttempts,
-  ...(redFix === null ? {} : { priorAttempts: redFix.attempts, priorLessons: redFix.lessons }),
+  ...(redFix === null ? {} : { priorAttempts: redFix.attempts }),
   corpus,
   subject: { subject_diff: '.pairingbuddy/run/subject.diff', changed: '.pairingbuddy/run/changed.json' },
   pieces,
   schema: LENS_SCHEMA,
   refuterSchema: REFUTER_SCHEMA,
   checkSchema: COURSE_VERDICT_SCHEMA,
-  maxAttempts: LENSES.maxAttempts,
   fix: FIX,
 });
 
@@ -178,6 +177,6 @@ const prompt = [
 const result = await pbAgent(prompt, { agentType: 'pairingbuddy:update-documentation', label, schema: RESULT_SCHEMA });
 
 // A docs commit pb refuses for a red suite takes the red suite's one route (suiteRedEnd), never a stage left active.
-const end = await endStage(stage, [`checkpoint --step docs --from ${pbKey}`, 'test --full', 'stage finish'], { round: 2 });
+const end = await endStage(stage, [`checkpoint --step docs --from ${pbKey}`, 'test --full', 'stage finish'], { round: 2, ranByHook: result?.pb_call });
 
 return { started: true, ...endState(lensResult, result), pbKey, label, lensAttack: lensResult, ...endOutcome(end) };
