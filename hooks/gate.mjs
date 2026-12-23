@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Gate: PreToolUse enforcement during a run, loaded by gate-boot.mjs. With no run state it allows everything silently,
 // except a call that would start a stage of this plugin or reach an agent only a stage spawns: those have only ever run
-// inside a run. It also spares curate-guidance a question nobody would answer, since only a hook sees the policy, and, run
-// or not, lets this plugin's stage skills load without a prompt, since the Skill tool only loads their instructions.
+// inside a run. It also spares the curating-guidance skill a question nobody would answer, since only a hook sees the
+// policy, and, run or not, lets this plugin's stage skills load without a prompt, since the Skill tool only loads their instructions.
 // An allow prints nothing, unless it is the runner's exact command or the main context's own exact pb command: during a run
 // any main verb bar publish and pr refresh, with no run the verbs that start or inspect one. A decision exits 0 with the
 // JSON form on stdout.
