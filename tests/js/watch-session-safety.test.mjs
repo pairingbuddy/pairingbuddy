@@ -42,14 +42,16 @@ function fakeClaude(parent) {
   const bin = join(parent, "fake-claude.mjs");
   const log = join(parent, "claude-calls.log");
   writeFileSync(bin, `import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-appendFileSync(${JSON.stringify(log)}, "run\\n");
+appendFileSync(${JSON.stringify(log)}, "run " + (process.env.ANTHROPIC_API_KEY ?? "no-key") + "\\n");
 if (readFileSync(${JSON.stringify(log)}, "utf8").split("\\n").filter(Boolean).length > 1) {
   mkdirSync(".pairingbuddy/run", { recursive: true });
   writeFileSync(".pairingbuddy/run/stop-failure.json", JSON.stringify({ error: "billing_error", at: new Date().toISOString() }));
 }
 `);
-  const runs = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).length : 0);
-  return { command: `${process.execPath} ${bin}`, runs };
+  const lines = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
+  const runs = () => lines().length;
+  const apiKeys = () => lines().map((line) => line.slice("run ".length));
+  return { command: `${process.execPath} ${bin}`, runs, apiKeys };
 }
 
 // Records every git command, through git's own trace, and every gh call, through a gh first on the PATH.
@@ -83,5 +85,10 @@ test("a whole watcher run from the entry point makes no git push and no gh call"
 });
 
 test("with the opt-in flag the session keeps ANTHROPIC_API_KEY", () => {
-  assert.fail("not implemented: api-key-kept-on-opt-in");
+  const checkout = makeCheckout();
+  const claude = fakeClaude(checkout.parent);
+
+  const out = spawnSync(process.execPath, [CLI, "human", "watch", "--plan", "plan.md", "--use-api-key", "--hours", "1"], { cwd: checkout.dir, env: env({ ANTHROPIC_API_KEY: "not-a-real-key", PB_CLAUDE_BIN: claude.command, PB_WATCH_SLEEP_SCALE: "0" }), encoding: "utf8", timeout: 30_000 });
+
+  assert.deepEqual(claude.apiKeys(), ["not-a-real-key", "not-a-real-key"], `the first session and its resume both keep the key: ${out.stderr}${out.stdout}`);
 });
