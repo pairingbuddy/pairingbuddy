@@ -33,7 +33,7 @@ The one input rule decides what you read and write:
 }
 ```
 
-Also reads `.pairingbuddy/human-guidance.json` (if exists):
+`human_guidance`, when present, has this shape:
 
 ```json
 {
@@ -60,7 +60,7 @@ Look at files with Read. Find and search with Glob and Grep when they exist, oth
 
 ### Step 1: Read Inputs
 
-Read all input files listed above, including `.pairingbuddy/human-guidance.json`.
+Read what the `<paths>` block names, as the Input section says.
 Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 
 ### Step 2: Main Work

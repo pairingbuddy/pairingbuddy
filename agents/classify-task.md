@@ -27,7 +27,7 @@ The `<task>` block has this shape:
 }
 ```
 
-Also reads `.pairingbuddy/human-guidance.json` (if exists):
+`human_guidance`, when present, has this shape:
 
 ```json
 {
