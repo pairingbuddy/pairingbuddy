@@ -35,7 +35,7 @@ const pbKeyOf = ({ prompt }) => keyInPrompt(prompt);
 const callsOf = (calls, agentType) => calls.filter(({ opts }) => opts.agentType === agentType);
 
 const accepted = { cli_exit_code: 0, cli_output: "{\"ok\":true}" };
-const stateOutput = (over) => JSON.stringify({ ok: true, taskType: "bug_fix", scenarios: SCENARIOS_PATH, tests: null, red: [], green: [], covered: [], testRunners: { node: { test_directory: "tests/js", file_pattern: "*.test.mjs" } }, ...over });
+const stateOutput = (over) => JSON.stringify({ ok: true, scenarios: SCENARIOS_PATH, tests: null, red: [], green: [], covered: [], ...over });
 const report = (gaps) => ({ ambiguity: "", status: gaps.length === 0 ? "complete" : "incomplete", scenarios_covered: 1, scenarios_total: 1, test_cases_covered: 1, test_cases_total: 1 + gaps.length, gaps });
 
 // Each placeholders call returns the next list of rows, and each coverage round the next list of gaps. The last stays.
@@ -47,15 +47,12 @@ function standIn({ rows = [[row("t1")]], gaps = [[]], state = {}, worker = () =>
     if (opts.agentType === RUNNER) {
       const commands = commandsOf({ prompt });
       const [command] = commands;
-      // A cycle's snapshot rides in its GREEN checkpoint's call, after it.
-      if (commands.at(-1).startsWith("snapshot")) return { pb_key, cli_exit_code: 0, cli_output: `{"ok":true}\n${JSON.stringify({ ok: true, paths: [] })}` };
       return { pb_key, ...(command === "tdd state" ? { cli_exit_code: 0, cli_output: stateOutput(state) } : accepted) };
     }
     const override = worker(opts.agentType, pb_key, prompt);
     if (override !== undefined) return override;
     if (opts.agentType === COVERAGE) return { pb_key, ...report(gaps[Math.min(rounds++, gaps.length - 1)]) };
     if (opts.agentType === PLACEHOLDERS) return { pb_key, ambiguity: "", commit_subject: "x", files_changed: [], tests: rows[Math.min(placeholders++, rows.length - 1)] };
-    if (opts.agentType === LENS) return { pb_key, ambiguity: null, focus_changes: [], findings: [] };
     return { pb_key, ambiguity: "", commit_subject: "x", files_changed: opts.agentType === TESTS || opts.agentType === CODE ? ["tests/js/a.test.mjs"] : [] };
   };
 }
@@ -64,15 +61,13 @@ const runStage = (options, args = ARGS) => runScript(STAGE, { args, agent: stand
 
 const stepsOf = (calls) => calls.map((call) => (isRunner(call) ? commandsOf(call).join(" && ") : `${call.opts.agentType.replace("pairingbuddy:", "")} ${pbKeyOf(call)}`));
 
-for (const taskType of ["bug_fix", "new_feature"]) {
-  test(`code-tdd-${taskType}-checks-coverage-once-after-the-cycles-when-nothing-is-missing`, async () => {
-    const { calls, result } = await runStage({ state: { taskType } });
+test("code-tdd-checks-coverage-once-after-the-cycles-when-nothing-is-missing", async () => {
+  const { calls, result } = await runStage();
 
-    assert.deepEqual(stepsOf(calls).slice(-2), ["verify-test-coverage code-tdd.verify-test-coverage.-.r1.a1", "stage finish"]);
-    assert.equal(callsOf(calls, COVERAGE).length, 1);
-    assert.equal(result.stopReason, null);
-  });
-}
+  assert.deepEqual(stepsOf(calls).slice(-2), ["verify-test-coverage code-tdd.verify-test-coverage.-.r1.a1", "stage finish"]);
+  assert.equal(callsOf(calls, COVERAGE).length, 1);
+  assert.equal(result.stopReason, null);
+});
 
 test("code-tdd-the-coverage-check-gets-its-paths-under-the-one-input-rule", async () => {
   const { calls } = await runStage();
@@ -170,7 +165,6 @@ test("code-tdd-a-coverage-check-that-returns-nothing-is-spawned-again-then-stops
 // The safety net reviews the whole task once, at its end: no cycle of a new feature has a review of its own.
 test("code-tdd-new-feature-reviews-no-cycle-on-its-own", async () => {
   const { calls } = await runStage({
-    state: { taskType: "new_feature" },
     rows: [[row("t1")], [row("t1"), row("t2")]],
     gaps: [[gap], []],
   });

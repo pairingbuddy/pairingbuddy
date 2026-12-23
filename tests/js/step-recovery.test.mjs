@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 
 import {
   LAST_REFUSAL_PATH, STEP_STOPS, STILL_RUNNING_EXIT,
-  checkpointRoute, configRoute, finishedIn, firstAndRest, resumedRecord, fixCheckpointOutcome, fixRetryRoute, fixStopReason, lintReportOf, okDoc, okDocs,
+  checkpointRoute, configRoute, finishedIn, resumedRecord, fixCheckpointOutcome, fixRetryRoute, fixStopReason, lintReportOf, okDoc, okDocs,
   pbAnswered, pbDoc, pbDocs, pbOk, pbRan, pbRefused, refusalOf, refusalRoute, refusalText, refusalWords, resumeAt, returnedRoute,
   rollbackRoute, runStepHalt, sendBackRoute, triesOutRoute, unfinishedRoute,
 } from "../../shared-node/step-recovery.mjs";
@@ -110,7 +110,7 @@ test("a step whose tries ran out: a test goes to the build's end, a mend back to
   assert.deepEqual(triesOutRoute("red"), { route: "skip-test" });
   assert.deepEqual(triesOutRoute("green"), { route: "skip-test" });
   assert.deepEqual(triesOutRoute("mend"), { route: "give-up" });
-  for (const step of ["placeholders", "refactor", "refactor-step", "spike-unit", "config", "returned", "review"]) assert.deepEqual(triesOutRoute(step), { route: "halt", reason: STEP_STOPS.stepFailed }, step);
+  for (const step of ["placeholders", "refactor-step", "spike-unit", "config", "returned", "review"]) assert.deepEqual(triesOutRoute(step), { route: "halt", reason: STEP_STOPS.stepFailed }, step);
 });
 
 test("an agent's return with nothing in it is tried again; one with something is the step's", () => {
@@ -210,35 +210,15 @@ test("a text that keeps missing the format: the lint group ends the loop, any ot
 });
 
 // pb's own side of a refused try (pb checkpoint): what pb does once it has noted the refusal.
-const refusalAt = (step, { blocked = false, refused = 1 } = {}) => refusalRoute({ step, blocked, refused, maxTries: 3 });
+const refusalAt = (step, { refused = 1 } = {}) => refusalRoute({ step, refused, maxTries: 3 });
 
 test("pb's checkpoint after a refused try: a refusal the next try gets, or a tidy left as is; a blocker is never a stop", () => {
   assert.equal(refusalAt("red"), "refuse");
   assert.equal(refusalAt("green", { refused: 3 }), "refuse", "a test's step never ends at pb: the stage hands it to the build's end");
-  // A cycle's refactor whose fixer twice names what blocks it is a tidy left as is, never a stop.
-  assert.equal(refusalAt("refactor", { blocked: true }), "leave-blocked");
-  // A tidy refused on every try the stage gives it is left as is: a cycle's refactor, and a refactoring task's step.
-  assert.equal(refusalAt("refactor", { refused: 3 }), "leave-refused");
+  // A tidy refused on every try the stage gives it is left as is: a refactoring task's step.
   assert.equal(refusalAt("refactor-step", { refused: 3 }), "leave-refused");
   assert.equal(refusalAt("refactor-step", { refused: 2 }), "refuse");
-  // Any other step that twice names its blocker takes its normal tries: a blocker is never a stop.
-  assert.equal(refusalAt("red", { blocked: true }), "refuse");
-  assert.equal(refusalAt("placeholders", { blocked: true }), "refuse");
-  assert.equal(refusalAt("refactor-step", { blocked: true, refused: 1 }), "refuse");
-});
-
-// A step's command and the commands that ride with it (a cycle's snapshot after its GREEN checkpoint) are read apart.
-test("firstAndRest reads the step's command apart from the commands that rode with it", () => {
-  const green = { ok: true, step: "green" };
-  const snapshot = { ok: true, paths: ["CLAUDE.md"] };
-
-  const both = firstAndRest(relay({ docs: [green, snapshot] }));
-  const snapshotRefused = firstAndRest(refused("pb: no open unit", [green, null]));
-  const checkpointRefused = refused("pb: the tests failed");
-
-  assert.deepEqual([pbDoc(both.first), pbOk(both.first), pbDoc(both.rest)], [green, true, snapshot]);
-  assert.deepEqual([checkpointRoute(snapshotRefused.first, "green").route, pbRefused(snapshotRefused.rest), pbDoc(snapshotRefused.rest)], ["accepted", true, null]);
-  assert.deepEqual(firstAndRest(checkpointRefused), { first: checkpointRefused, rest: null }, "pb never got to the rest");
+  assert.equal(refusalAt("placeholders", { refused: 3 }), "refuse", "any other step takes its normal tries");
 });
 
 test("resumedRecord keeps what pb answered before a cut and adds the rerun's record of the rest", () => {

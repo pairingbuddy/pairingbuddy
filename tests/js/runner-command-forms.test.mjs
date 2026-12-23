@@ -89,7 +89,7 @@ function emittedForms() {
 // ---------- the forms, with the commands each stands for ----------
 
 const keyFor = (stage, role, item, round = 1) => buildKey({ stage, role, item, round, attempt: 1 });
-const STEP_ITEMS = { red: "t1", green: "t1", refactor: "t1", "refactor-step": "s1", "spike-unit": "u1", fix: "g1" };
+const STEP_ITEMS = { red: "t1", green: "t1", "refactor-step": "s1", "spike-unit": "u1", fix: "g1" };
 function stepKey(step) {
   const item = STEP_ITEMS[step] ?? null;
   const key = keyFor("code-tdd", stepRoles(step)[0], item, step === "fix" ? 2 : 1);
@@ -118,9 +118,8 @@ const FORMS = {
   "stage stop step-failed": plain("stage stop step-failed"),
   "stage stop ${}": { allowed: STOPS.map((reason) => `stage stop ${reason}`), denied: ["stage stop", "stage stop nonsense", "stage stop step-failed x"] },
   "tdd skip ${}": { allowed: ["tdd skip t1", "tdd skip t12", "tdd skip a_b-c"], denied: ["tdd skip", "tdd skip t1 t2", "tdd skip T1", "tdd skip -t1", "tdd skip $(id)", "tdd skip t1;true", "tdd skip  t1"] },
-  "snapshot --cycle ${}": { allowed: ["snapshot --cycle t1", "snapshot --cycle t12"], denied: ["snapshot --cycle", "snapshot --cycle t1 t2", "snapshot --cycles t1", "snapshot --cycle ../t1", "snapshot --cycle $(id)", "snapshot t1"] },
   "tdd carry ${}": { allowed: [`tdd carry ${PLACEHOLDERS_KEY}`], denied: ["tdd carry", `tdd carry ${keyFor("code-tdd", "implement-tests", "t1")}`] },
-  "checkpoint --step ${} --from ${}": { allowed: ["placeholders", "red", "green", "refactor", "mend"].map(checkpoint), denied: ["checkpoint --step red --from x", `checkpoint --step red --from ${PLACEHOLDERS_KEY}`] },
+  "checkpoint --step ${} --from ${}": { allowed: ["placeholders", "red", "green", "mend"].map(checkpoint), denied: ["checkpoint --step red --from x", `checkpoint --step red --from ${PLACEHOLDERS_KEY}`] },
   "checkpoint --step config --from ${}": { allowed: [checkpoint("config")], denied: [`checkpoint --step config --from ${PLACEHOLDERS_KEY}`] },
   "checkpoint --step cut --from ${}": { allowed: [checkpoint("cut")], denied: [`${checkpoint("cut")} x`] },
   "checkpoint --step docs --from ${}": { allowed: [checkpoint("docs")], denied: [`checkpoint --step docs --from ${FIX_KEY}`] },

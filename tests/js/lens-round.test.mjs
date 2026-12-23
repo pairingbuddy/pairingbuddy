@@ -780,52 +780,6 @@ test("findings-whose-fix-group-is-being-fixed-read-fixing", () => {
   assert.ok(lines.includes("  fixing · two · a.test.mjs:1"), "the second lens's findings are fix group g2, and its fix has no return yet");
 });
 
-// scenario quick-review: a cycle's light review is one lens on a test; it reads by a plain lens name, never the test's
-test("a-cycle-light-review-reads-quick-review-for-the-latest-test-only", () => {
-  const stage = "code-tdd";
-  const reviewOf = (item) => ({ kind: "workflow_agent", name: buildLabel({ stage, phase: "REFACTOR", role: "lens", item, round: 1 }) });
-  const spawns = [reviewOf("order-total-sums-line-totals"), reviewOf("empty-order-totals-zero")];
-  const calls = [
-    callFor({ stage, item: "order-total-sums-line-totals", findings: [{ where: "a.mjs:1", claim: "old", focus: "code-smell" }] }),
-    callFor({ stage, item: "empty-order-totals-zero", findings: [{ where: "b.mjs:2", claim: "new", focus: "code-smell" }] }),
-  ];
-  const round = lensRound({ ledger: ledgerFor({ stage }), calls, spawns, contract });
-
-  const lines = lensLines(round, 200).map(({ text }) => text);
-
-  assert.deepEqual(round.lenses.map(({ name, found }) => ({ name, found })), [{ name: plainName("light-review"), found: 1 }], "only the latest test's review shows, under the light review's plain name");
-  assert.equal(plainName("light-review"), "quick review", "the light review's plain name");
-  assert.equal(lines[0], "quick review done", "the lens line says in plain words that the quick review is done, with no count");
-  assert.equal(lines.some((text) => text.includes("order total") || text.includes("empty order")), false, `no line names a test: ${JSON.stringify(lines)}`);
-  assert.deepEqual(round.findings.map(({ claim }) => claim), ["new"], "only the latest test's findings show");
-});
-
-test("a-quick-review-finding-reads-fixing-then-fixed-by-its-sides-fixer-and-left-as-is-once-the-next-test-starts", () => {
-  const stage = "code-tdd";
-  const label = (role, item, phase = "REFACTOR") => buildLabel({ stage, phase, role, item, round: 1 });
-  const spawn = (role, item, rest = {}) => ({ kind: "workflow_agent", name: label(role, item, rest.phase), ...rest });
-  const calls = [callFor({ stage, item: "t1", findings: [{ where: "a.test.mjs:1", claim: "weak assert", focus: "test-quality" }, { where: "a.mjs:1", claim: "long function", focus: "code-smell" }, { where: "b.mjs:1", claim: "odd name", focus: "naming-and-domain" }] })];
-  const fixing = [spawn("lens", "t1", { finished: true }), spawn("refactor-tests", "t1", { finished: true }), spawn("refactor-code", "t1")];
-  const movedOn = [...fixing, spawn("implement-tests", "t2", { phase: "RED" })];
-
-  const wordsOf = (spawns) => lensRound({ ledger: ledgerFor({ stage }), calls, spawns, contract }).findings.map(({ claim, word }) => `${word} · ${claim}`);
-
-  assert.deepEqual(wordsOf(fixing), ["fixed · weak assert", "fixing · long function", "fixing · odd name"], "a test finding goes to the tests fixer and a code finding to the code fixer; a finished fixer fixed it");
-  assert.deepEqual(wordsOf(movedOn), ["fixed · weak assert", "left as is · long function", "left as is · odd name"], "once the next test starts, the cycle's review has ended");
-});
-
-test("a-quick-review-finding-said-twice-for-the-same-place-shows-once", () => {
-  const stage = "code-tdd";
-  const spawns = [{ kind: "workflow_agent", name: buildLabel({ stage, phase: "REFACTOR", role: "lens", item: "t1", round: 1 }) }];
-  const unused = { where: "a.test.mjs:3", title: "Unused import" };
-  const calls = [callFor({ stage, item: "t1", findings: [{ ...unused, claim: "json is imported and never used.", focus: "test-quality" }, { ...unused, claim: "The json import is unused.", focus: "code-smell" }, { where: "a.test.mjs:9", title: "Unused import", claim: "os is unused.", focus: "code-smell" }] })];
-
-  const round = lensRound({ ledger: ledgerFor({ stage }), calls, spawns, contract });
-
-  assert.deepEqual(round.findings.map(({ where, title }) => `${title} · ${where}`), ["Unused import · a.test.mjs:3", "Unused import · a.test.mjs:9"], "the same gist at the same place shows once; another place is another finding");
-  assert.equal(round.counts.found, 2, "the count is of distinct findings");
-});
-
 // scenario review-row: the REVIEW row is one line of lenses with their counts, one summary line, then one line per finding
 test("review-lines-are-the-lenses-the-summary-and-the-findings-only", () => {
   const rollbacks = [rollbackAt({ item: "g1", round: 2, kind: "red" })];

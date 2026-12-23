@@ -97,7 +97,6 @@ const OWN_LIMITS = [
   ["cut-test text: a cut test still in its file after the remover's tries", "fix: the safety net goes on, and its suite judges the tree", () => gone("workflows-src/stages/code-safety-net.mjs", "STEP_STOPS.stepFailed")],
   ["snapshot: no suite on record right after pb ran it", "fix: the snapshot reads the run pb made", () => gone("workflows-src/stages/code-safety-net.mjs", "suite-stop")],
   ["refactor-step: a refactoring step refused on every try", "doubt: left as is, listed at the task's end", () => gone("workflows-src/stages/code-refactor-apply.mjs", "triesOutRoute('refactor-step')")],
-  ["light review: a cycle's review never covered, or its snapshot refused", "fix: the cycle goes unreviewed, and the safety net reviews the task", () => gone("workflows-src/stages/code-tdd.mjs", "triesOutRoute('review')", "throw new StageHalted(STEP_STOPS.stepFailed);\n  const printed")],
   ["refactor scope: tests-red at a refactor's start", "fix: the one red-suite route every stage end takes", () => gone("workflows-src/stages/code-refactor-scope.mjs", "STEP_STOPS.testsRed")],
   ["agent-budget: a stage out of agents counted as a failed try", "fix: a checkpoint, rerun with no try counted", () => src("cli/pb.mjs").includes('current.stop?.code !== "agent-budget"')],
   ["relay-unread: a reply pb could not read, its own stop code", "fix: one pb-own failure kind, step-failed, rerun", () => !STOP_CODES.includes("relay-unread")],

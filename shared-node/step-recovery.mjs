@@ -96,15 +96,6 @@ export function resumedRecord(earlier, standing, last) {
   return { ...last, pb_ran: kept.length + docs.length, pb_docs: [...kept, ...docs] };
 }
 
-// A call of a step's command and the commands that ride with it (a cycle's snapshot after its GREEN checkpoint), read
-// apart: first is the record of the step's command alone, rest the record of the others, or null when pb never got to
-// them. pb answered a later command only when the first exited 0, since the runner stops at the first refusal.
-export function firstAndRest(relay) {
-  const ran = pbRan(relay);
-  if (ran <= 1) return { first: relay, rest: null };
-  return { first: { ...relay, cli_exit_code: 0, pb_ran: 1, pb_docs: relay.pb_docs.slice(0, 1) }, rest: { ...relay, pb_ran: ran - 1, pb_docs: relay.pb_docs.slice(1, ran) } };
-}
-
 // ---------- one step ----------
 
 // A step's call that ends the stage at once: pb already stopped the run (or set it waiting on the human), so no retry
@@ -260,16 +251,14 @@ export function fixRetryRoute({ printed, failedAttempts, maxAttempts, oneTry, bl
 
 // ---------- pb's own side of a refused try ----------
 
-// A tidy refused on every try the stage gives it is left as is and the run goes on: a cycle's refactor, and a refactoring
-// task's step, whose undone steps the task's end then asks the human about (G:task-end).
-const LEFT_AS_IS_STEPS = ['refactor', 'refactor-step'];
+// A tidy refused on every try the stage gives it is left as is and the run goes on: a refactoring task's step, whose
+// undone steps the task's end then asks the human about (G:task-end).
+const LEFT_AS_IS_STEPS = ['refactor-step'];
 
-// What pb checkpoint does once it has noted a refused try: 'refuse' (the stage's next try gets pb's words),
-// 'leave-blocked' (a cycle's refactor whose fixer twice named what blocks it: undone, left as is), or 'leave-refused' (a
-// tidy refused on every try: left as is). Any other step that names a blocker takes its normal tries: a blocker is never a
-// stop. `blocked` is whether two tries in a row named a blocker, `refused` the count of refused tries of this step.
-export function refusalRoute({ step, blocked, refused, maxTries }) {
-  if (blocked && step === 'refactor') return 'leave-blocked';
+// What pb checkpoint does once it has noted a refused try: 'refuse' (the stage's next try gets pb's words) or
+// 'leave-refused' (a tidy refused on every try: left as is). A step that names a blocker takes its normal tries: a blocker
+// is never a stop. `refused` is the count of refused tries of this step.
+export function refusalRoute({ step, refused, maxTries }) {
   if (LEFT_AS_IS_STEPS.includes(step) && refused >= maxTries) return 'leave-refused';
   return 'refuse';
 }

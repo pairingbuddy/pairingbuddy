@@ -62,13 +62,12 @@ test("each test case reads in its scenario, with its state and a short plain why
 });
 
 test("every state a test case can be in has plain words, and none says covered", () => {
-  for (const key of ["proposed", "writing", "red", "green", "refactor", "done", "already", "cut", "stopped"]) {
+  for (const key of ["proposed", "writing", "red", "green", "done", "already", "cut", "stopped"]) {
     assert.ok(STATES[key]?.words, `${key} has words`);
     assert.doesNotMatch(STATES[key].words, /covered/);
   }
   const at = (phase, record = {}) => taskTests({ tree, rows: ROWS, tests: { perTest: { "ten-off": record } }, current: { item: "ten-off", phase } });
   assert.equal(stateOf(at("RED"), "10% off 100 is 90").state, "writing");
-  assert.equal(stateOf(at("REFACTOR", { red, green }), "10% off 100 is 90").state, "refactor");
   assert.equal(stateOf(taskTests({ tree, rows: ROWS, tests: { perTest: { "ten-off": { red } } } }), "10% off 100 is 90").state, "red", "a RED that failed as it should, waiting for its code");
   const stopped = taskTests({ tree, rows: ROWS, tests: { perTest: {} }, current: { item: "ten-off", phase: "RED" }, halted: { why: "the test passed before any code" } });
   assert.deepEqual([stateOf(stopped, "10% off 100 is 90").state, stateOf(stopped, "10% off 100 is 90").why], ["stopped", "the test passed before any code"]);

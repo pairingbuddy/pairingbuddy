@@ -111,7 +111,7 @@ function returnFindings(one, verdicts) {
   return findingEntries(one).map(({ finding, index }) => {
     const id = buildFindingId({ lens: one.key.item, index });
     const title = typeof finding.title === "string" && finding.title.trim() !== "" ? { title: finding.title.trim() } : {};
-    return { id, lens: shownName(one.key.item), where: placeShown(finding.where), ...title, claim: finding.claim, focus: finding.focus, verdict: verdicts.get(id) ?? VERDICTS.unchallenged };
+    return { id, lens: shownName(one.key.item), where: placeShown(finding.where), ...title, claim: finding.claim, verdict: verdicts.get(id) ?? VERDICTS.unchallenged };
   });
 }
 
@@ -240,54 +240,15 @@ const sinceStart = (items, timeOf, startedAt) =>
   });
 
 // The lenses seen from a spawn or a return, in first-seen order; a return overrides its spawn by lens item.
-function lensStates(spawned, returned, nameOf) {
+function lensStates(spawned, returned) {
   const lenses = new Map();
-  for (const label of spawned) lenses.set(label.item, { id: label.item, name: nameOf(label.item), ...spawnState(label) });
-  for (const one of returned) lenses.set(one.key.item, { id: one.key.item, name: nameOf(one.key.item), ...returnState(one) });
+  for (const label of spawned) lenses.set(label.item, { id: label.item, name: shownName(label.item), ...spawnState(label) });
+  for (const one of returned) lenses.set(one.key.item, { id: one.key.item, name: shownName(one.key.item), ...returnState(one) });
   return [...lenses.values()];
 }
 
-const LIGHT_REVIEW = "light-review";
-
-// A cycle's light review is a lens spawn that names a TDD phase; its item is the test, so only the latest test's review is
-// the round, and its lens reads by the light review's plain name. Any other round shows every lens by its own name.
-function reviewScope(spawned, returned) {
-  const light = spawned.filter((label) => label.phase !== null);
-  if (!light.length) return { spawned, returned, nameOf: shownName, light: null };
-  const item = light.at(-1).item;
-  return { spawned: spawned.filter((label) => label.item === item), returned: returned.filter(({ key }) => key.item === item), nameOf: () => plainName(LIGHT_REVIEW), light: { item } };
-}
-
-// The light review's test focuses go to the tests fixer, the rest to the code fixer (as code-tdd splits them).
-const TEST_FOCUSES = ["test-quality", "test-level"];
-const fixerOf = (finding) => (TEST_FOCUSES.includes(finding.focus) ? "refactor-tests" : "refactor-code");
-
-// A light review finding reads fixing while its side's fixer runs on the test, and fixed once that fixer finished.
-function answeredByFixers(findings, labels, item) {
-  const fixers = (role) => labels.filter((label) => label.role === role && label.item === item);
-  return findings.map((finding) => {
-    if (finding.verdict !== VERDICTS.unchallenged && finding.verdict !== VERDICTS.stands) return finding;
-    const runs = fixers(fixerOf(finding));
-    if (!runs.length) return finding;
-    return { ...finding, verdict: runs.some((run) => !run.finished) ? VERDICTS.fixing : VERDICTS.fixed };
-  });
-}
-
-// What makes two findings the same: where they are and their gist, with case and spacing ignored.
+// Where findings are and their gist are compared with case and spacing ignored.
 const sameness = (text) => String(text ?? "").trim().replace(/\s+/g, " ").toLowerCase();
-const findingIdentity = (finding) => `${sameness(finding.where)}\u0000${sameness(findingGist(finding))}`;
-
-// A quick review may say one finding twice (once as a test issue, once as a code issue, or in two rounds of one test):
-// it shows once, as it was first said.
-export function distinctFindings(findings) {
-  const seen = new Set();
-  return findings.filter((finding) => {
-    const identity = findingIdentity(finding);
-    if (seen.has(identity)) return false;
-    seen.add(identity);
-    return true;
-  });
-}
 
 // A place names a file and its lines ("cart.py:11", "a.mjs:1-5"); a file alone names no place two findings can share.
 const placeOf = (finding) => {
@@ -341,12 +302,6 @@ export function samePlaceFindings(findings, ended) {
   });
 }
 
-// A light review has ended once a later agent in the stage works on another test.
-function movedOn(labels, item) {
-  const last = labels.findLastIndex((label) => label.role === "lens" && label.item === item);
-  return labels.slice(last + 1).some((label) => label.item !== item);
-}
-
 // What happens to a finding, in the words the per-finding lines and the summary both use, in the summary's order.
 export const FINDING_WORDS = { fixed: "fixed", fixing: "fixing", toFix: "to fix", checking: "checking", leftAsIs: "left as is", notReal: "not a real problem" };
 
@@ -387,20 +342,19 @@ export function lensRound({ ledger, calls: allCalls = [], spawns: allSpawns = []
   const attempt = ledger.stage.attempt;
   // The stage's fixes reached the cap: its findings were left as is and the run went on (fixes.capped in the ledger).
   const capped = (ledger.fixes?.capped ?? []).some((entry) => entry?.stage === stage && entry?.attempt === attempt);
-  const { spawned, returned, nameOf, light } = reviewScope(roleSpawns(spawns, stage, "lens"), lensReturns(calls, stage, attempt));
+  const spawned = roleSpawns(spawns, stage, "lens");
+  const returned = lensReturns(calls, stage, attempt);
   if (!spawned.length && !returned.length && !capped) return undefined;
   const sources = { calls, spawns, stage, attempt, stageRollbacks: stageRollbacksOf(ledger, stage) };
   const fixes = fixOutcomes(sources);
-  const labels = stageLabels(spawns, stage);
-  const ended = runEnded || current.status !== "active" || (light !== null && movedOn(labels, light.item));
+  const ended = runEnded || current.status !== "active";
   const verdicts = refuterVerdicts(sources);
   const answered = followingTheirFirst(answeredByFixes(lensFindings(returned, verdicts), fixes, verdicts.size > 0), returned);
-  const shown = light ? distinctFindings(answeredByFixers(answered, labels, light.item)) : answered;
-  const worded = shown.map((finding) => ({ ...finding, word: findingWord(finding.verdict, ended) }));
-  const findings = light ? worded : samePlaceFindings(worded, ended);
+  const worded = answered.map((finding) => ({ ...finding, word: findingWord(finding.verdict, ended) }));
+  const findings = samePlaceFindings(worded, ended);
   return {
     stage: shownName(stage),
-    lenses: light ? lensStates(spawned, returned, nameOf) : coveredStates(lensStates(spawned, returned, nameOf), returned, subjectPiecesAt(ledger, current)),
+    lenses: coveredStates(lensStates(spawned, returned), returned, subjectPiecesAt(ledger, current)),
     findings,
     counts: verdictCounts(findings),
     fixes,
@@ -418,13 +372,8 @@ const LENS_WORDS = [
   [LENS_STATES.uncovered, "could not check:"],
 ];
 
-// A cycle's quick review is one lens, so its line says how it went: "quick review done".
-const LIGHT_WORDS = { [LENS_STATES.returned]: "done", [LENS_STATES.running]: "under way", [LENS_STATES.uncovered]: "could not be done" };
-
 // The lens line's parts: one per state that has lenses, naming them, as "checked: the code, the tests".
 function lensParts(lenses) {
-  const quick = plainName(LIGHT_REVIEW);
-  if (lenses.length === 1 && lenses[0].name === quick) return [`${quick} ${LIGHT_WORDS[lenses[0].state]}`];
   return LENS_WORDS.map(([state, words]) => [words, lenses.filter((lens) => lens.state === state).map(({ name }) => name)])
     .filter(([, names]) => names.length > 0)
     .map(([words, names]) => `${words} ${names.join(", ")}`);

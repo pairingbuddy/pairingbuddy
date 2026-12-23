@@ -59,7 +59,6 @@ test("the module is inlinable: no imports, every export a declaration", () => {
 
 test("pb's checkpoint routes a refused try by the module's refusalRoute, and keeps no step list of its own for it", () => {
   const cli = read("cli/pb.mjs");
-  assert.match(cli, /\brefusalRoute\(\{ step, blocked: /);
+  assert.match(cli, /\brefusalRoute\(\{ step, refused: /);
   assert.doesNotMatch(cli, /LEFT_AS_IS_STEPS/);
-  assert.doesNotMatch(cli, /blocked !== null && step === "refactor"/);
 });

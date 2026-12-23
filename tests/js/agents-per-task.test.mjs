@@ -24,7 +24,7 @@ const SNAPSHOT = { ok: true, paths: ["src/cart.py"], taskType: TASK_TYPE, rolled
 // What pb prints for each command of a call, on the plain path.
 function pbDocFor(words, stage) {
   if (words === "stage args") return { ok: true, args: ARGS };
-  if (words === "tdd state") return { ok: true, scenarios: "s.json", tests: null, red: [], green: [], covered: [], taskType: TASK_TYPE, testRunners: { pytest: { test_directory: "tests", file_pattern: "test_*.py" } } };
+  if (words === "tdd state") return { ok: true, scenarios: "s.json", tests: null, red: [], green: [], covered: [] };
   if (words.startsWith("snapshot")) return SNAPSHOT;
   if (words === "stage finish") return { ok: true, finished: true, stage, attempt: 1 };
   if (words === "pr lint") return { ok: true };

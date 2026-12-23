@@ -40,7 +40,7 @@ Each workflow step makes its own commit, and the step decides the type.
 | RED | Failing tests, committed on their own (unless `red_commits` is false, see below) | test |
 | Covered RED (test passes at RED because an earlier GREEN of the task made it pass) | The test, committed on its own; GREEN is skipped | test |
 | GREEN | The implementation | feat or fix, from the task type |
-| REFACTOR, light review fix or safety-net fix | One commit per applied fix group | refactor, or test for test-only changes |
+| Refactoring step or safety-net fix | One commit per applied fix group | refactor, or test for test-only changes |
 | Docs update or config change | One commit | docs for a docs update, chore for a config change |
 
 - The step fixes the type, so structure change and behaviour change never share a commit by accident.

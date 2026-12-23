@@ -16,7 +16,7 @@ import { isTestPath } from "./related-tests.mjs";
 export const EDGE_NEW_LINES = 12;
 
 // The steps judged here, each a change outside RED and GREEN that can reach production code.
-const EDGE_STEPS = new Set(["fix", "mend", "docs", "config", "refactor", "refactor-step"]);
+const EDGE_STEPS = new Set(["fix", "mend", "docs", "config", "refactor-step"]);
 const REFACTOR_CODE_ROLE = "refactor-code";
 
 const CODE_FILE = /\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kt|kts|scala|swift|cs|fs|c|cc|cpp|cxx|h|hh|hpp|m|mm|php|pl|pm|lua|ex|exs|erl|hs|ml|clj|cljs|dart|r|jl|sh|bash|zsh|vue|svelte|elm)$/i;
@@ -130,8 +130,7 @@ const HAND_BACK = "Change nothing for it: name each behaviour the code still lac
 
 // Why a step's change outside RED and GREEN is refused, or null: { kind, text }. kind is new-behaviour (more new code
 // than a fix takes, with no failing test first), docs-code (the docs step changed code) or tests-changed (a code step of a
-// refactoring task changed what its tests check: the task's whole claim is that its tests pass as they are; a cycle's own
-// refactor may share a fixture its tests use, and pb runs every closed test after it). step: the checkpoint's step; role: the key's role; files: [{ path, before, after }];
+// refactoring task changed what its tests check: the task's whole claim is that its tests pass as they are). step: the checkpoint's step; role: the key's role; files: [{ path, before, after }];
 // failingFirst: tests that failed before the change are its RED (a mend of a red suite), so it may write what they need.
 export function edgeBehaviourProblem({ step, role = null, files, failingFirst = false }) {
   if (!EDGE_STEPS.has(step)) return null;
@@ -281,7 +280,7 @@ export const withGapsHanded = (tests, ids, { name, attempt }) => ({
   edgeGaps: gapsOf(tests).map((gap) => (ids.includes(gap.id) ? { ...gap, handed: { stage: name, attempt, times: (gap.handed?.times ?? (gap.handed === undefined ? 0 : 1)) + 1 } } : gap)),
 });
 
-const STEP_WORDS = { fix: "fix", mend: "mend", refactor: "refactor", "refactor-step": "refactor step", config: "config change", docs: "docs step", acceptance: "acceptance check" };
+const STEP_WORDS = { fix: "fix", mend: "mend", "refactor-step": "refactor step", config: "config change", docs: "docs step", acceptance: "acceptance check" };
 
 // Where a gap came from, in plain words: the stage and step that handed it back, and at which attempt.
 export function gapOrigin({ from = {}, refused }) {

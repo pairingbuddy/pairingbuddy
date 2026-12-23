@@ -1,8 +1,6 @@
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 
 import { runScript } from "./harness.mjs";
 import { ROOT, STAGE_SCRIPT, agents, git, makeRepo, removeTempDirs, row } from "./real-cli-repo.mjs";
@@ -11,8 +9,6 @@ import { ROOT, STAGE_SCRIPT, agents, git, makeRepo, removeTempDirs, row } from "
 // their returns, and the runner runs each pb command for real. The control-flow tests stub the CLI's words; this one
 // checks the stage and the CLI agree on them, for the path a live run took on 2026-12-01.
 after(removeTempDirs);
-
-const BLOCKER = "the test cannot pass without a change to its own test file, tests/a.mjs: drop the retired option there";
 
 // A first GREEN that breaks a test outside the task (a migration that drops a table older code still reads) is caught at
 // once: pb runs the full suite right after it, judged as at the end, and the next GREEN is told the failing ids, so the
@@ -196,56 +192,4 @@ test("a done test that fails by the finish opens for its GREEN with the failure,
   assert.equal(ledger.stage.status, "done");
   assert.deepEqual(ledger.tests.rechecks, [1]);
   assert.equal(ledger.tests.recheck.passed, true);
-});
-
-// A new_feature cycle against the real CLI: the cycle's snapshot runs in its GREEN checkpoint's call, after the commit,
-// and pb cuts the cycle's own RED and GREEN for the review as it did in a runner of its own. A review whose one finding
-// is low runs no fixer, and pb's finish keeps the finding for the safety net (ledger lenses.deferred).
-test("a new_feature cycle snapshots in its GREEN call, and a low finding runs no fixer and is kept for the safety net", async () => {
-  const repo = makeRepo({ ids: ["t0"], taskType: "new_feature" });
-  const low = { focus: "code-smell", rule: "r", severity: "low", kind: "fix-here", title: "a long name", claim: "the name is long", where: "src.mjs:1" };
-  let lensPrompt = null;
-  const act = (role, key, prompt) => {
-    if (role === "create-test-placeholders") {
-      repo.write("tests/a.mjs", "placeholder t0\n");
-      return { commit_subject: "add placeholders", files_changed: ["tests/a.mjs"], tests: [row("t0")] };
-    }
-    if (role === "implement-tests") {
-      repo.write("tests/a.mjs", "real t0\n");
-      return { commit_subject: "cover t0", files_changed: ["tests/a.mjs"] };
-    }
-    if (role === "implement-code") {
-      repo.write("src.mjs", "the change\n");
-      repo.outcomes({ "tests/a.mjs::t0": 0 });
-      return { commit_subject: "make t0 pass", files_changed: ["src.mjs"] };
-    }
-    if (role === "lens") {
-      lensPrompt = prompt;
-      return { focus_changes: [], findings: [low] };
-    }
-    if (role === "verify-test-coverage") return { status: "complete", scenarios_covered: 1, scenarios_total: 1, test_cases_covered: 1, test_cases_total: 1, gaps: [] };
-    throw new Error(`unexpected agent ${role}`);
-  };
-  const real = agents(repo, act);
-  const returns = [];
-  const agent = async (prompt, opts) => {
-    const returned = await real(prompt, opts);
-    returns.push({ agentType: opts.agentType, prompt, returned });
-    return returned;
-  };
-
-  const { calls, result } = await runScript(STAGE_SCRIPT, { args: { attempt: 1, pluginRoot: ROOT, task: { description: "the change" } }, agent });
-
-  assert.equal(result.stopReason, null, `no stop: ${JSON.stringify(repo.ledger().stop)}`);
-  const green = returns.find(({ agentType }) => agentType === "pairingbuddy:implement-code").returned.pb_call;
-  assert.deepEqual(green.commands, ["checkpoint --step green --from code-tdd.implement-code.t0.r1.a1", "snapshot --cycle t0"], "the snapshot rides after the GREEN checkpoint, in pb's hook");
-  assert.equal(green.pb_ran, 2, "pb answered both");
-  assert.equal(returns.filter(({ agentType, prompt }) => agentType === "pairingbuddy:runner" && prompt.includes(" snapshot ")).length, 0, "no runner for either");
-  assert.match(readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8"), /\+the change/, "pb cut the cycle's GREEN");
-  assert.match(lensPrompt, /<corpus>\n(?!none)/, "the review got the snapshot's corpus");
-  const ledger = repo.ledger();
-  assert.equal(ledger.stage.status, "done");
-  assert.equal(ledger.fixes?.untrackedAtStart?.stage, "code-tdd", "the snapshot's own record");
-  assert.equal(calls.some(({ opts }) => /refactor-(tests|code)/.test(opts.agentType)), false, "no fixer for a low finding");
-  assert.deepEqual(ledger.lenses.deferred, [{ attempt: 1, item: "t0", findings: [{ focus: "code-smell", rule: "r", severity: "low", title: "a long name", claim: "the name is long", where: "src.mjs:1" }] }]);
 });

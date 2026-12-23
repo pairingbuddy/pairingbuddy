@@ -91,13 +91,6 @@ export const earlierRoundOf = ({ ledger, stage, holds }) => {
   return earlier !== undefined && holds(earlier.head, "HEAD") ? earlier : null;
 };
 
-// Where a TDD cycle's light review starts: the parent of the cycle's RED commit, else of its GREEN commit (no RED commit
-// when red_commits is off), so it reads only what that cycle wrote. null when pb has no commit of the cycle.
-export const cycleBaseOf = (record) => {
-  const sha = [record?.red?.sha, record?.green?.sha].find((one) => typeof one === "string" && one !== "");
-  return sha === undefined ? null : `${sha}^`;
-};
-
 // A piece of the subject is what one reviewer can read whole in one Read: at most these lines and bytes.
 export const PIECE_MAX_LINES = 1000;
 export const PIECE_MAX_BYTES = 60000;

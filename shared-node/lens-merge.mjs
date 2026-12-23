@@ -72,8 +72,8 @@ export function retryPieceParts(firstParts, resultOf) {
 // reader said in not_checked. parts: every part read, retries last. readers: each reader's pieces still unread after its
 // retry. answered: the parts whose not_checked the record replaces (a part that got a retry, and a retry that still left
 // pieces unread, which its line names). healed: the first parts whose retry read every piece they skipped. lines: one
-// not-covered line per retry that still left pieces unread. kind names the reader in the lines ("lens", "light review").
-export function pieceCoverage({ readers, pieces, resultOf, kind = 'lens' }) {
+// not-covered line per retry that still left pieces unread.
+export function pieceCoverage({ readers, pieces, resultOf }) {
   const first = firstPieceParts(readers, pieces);
   const retries = retryPieceParts(first, resultOf);
   const left = retries.map((part) => ({ part, unread: unreadOf(part, resultOf(part.name)) })).filter(({ unread }) => unread.length > 0);
@@ -82,7 +82,7 @@ export function pieceCoverage({ readers, pieces, resultOf, kind = 'lens' }) {
     readers: readers.map((name) => ({ name, unread: left.filter(({ part }) => part.reader === name).flatMap(({ unread }) => unread) })),
     answered: [...retries.map(({ rerunOf }) => rerunOf), ...left.map(({ part }) => part.name)],
     healed: retries.filter((part) => !left.some((one) => one.part === part)).map(({ rerunOf }) => rerunOf),
-    lines: left.map(({ part, unread }) => `the ${part.reader} ${kind} did not read ${unread.join(', ')}, even when asked again`),
+    lines: left.map(({ part, unread }) => `the ${part.reader} lens did not read ${unread.join(', ')}, even when asked again`),
   };
 }
 

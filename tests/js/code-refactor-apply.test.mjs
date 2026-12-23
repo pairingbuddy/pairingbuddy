@@ -158,7 +158,7 @@ test("apply-retries-a-lost-agent-at-the-next-round-without-a-checkpoint", async 
 const refusedCheckpoint = (text) => ({ cli_exit_code: 1, cli_output: text, pb_ran: 1, pb_docs: [null] });
 const isStep1Checkpoint = (command) => command.startsWith("checkpoint") && command.includes(".step1.");
 
-// A refactoring step refused on every try is left as is, like a cycle's refactor: the task's end lists undone steps.
+// A refactoring step refused on every try is left as is: the task's end lists undone steps.
 test("apply-leaves-a-step-refused-on-every-try-as-is-and-goes-on", async () => {
   const { calls, result } = await runStage({
     runner: ([command]) => (isStep1Checkpoint(command) ? refusedCheckpoint("pb: the tests failed, so nothing was committed: exit codes 1") : undefined),

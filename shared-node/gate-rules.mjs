@@ -49,7 +49,7 @@ const STAGE_STOPS = Object.keys(STAGE_STOP_REASONS).map((reason) => `stage stop 
 const RUNNER_VERBS_WITH_ARGS = ["test", "checkpoint", "stage stop", "tdd carry", "tdd skip", "artifact check", "rollback"];
 const RUNNER_COMMANDS = [...VERB_CLASSES.runner.filter((verb) => !RUNNER_VERBS_WITH_ARGS.includes(verb)), ...STAGE_STOPS, "test --full", "test --baseline"].map((args) => `${PB_COMMAND} ${args}`);
 // The commands that take one test id, checked as pb checks it (KEY_TOKEN), so a word with shell syntax never matches.
-const ONE_TEST_ID_STARTS = ["tdd skip ", "snapshot --cycle "].map((args) => `${PB_COMMAND} ${args}`);
+const ONE_TEST_ID_STARTS = ["tdd skip "].map((args) => `${PB_COMMAND} ${args}`);
 const CHECKPOINT_START = `${PB_COMMAND} checkpoint --step `;
 const ROLLBACK_START = `${PB_COMMAND} rollback `;
 const ARTIFACT_CHECK_START = `${PB_COMMAND} artifact check `;

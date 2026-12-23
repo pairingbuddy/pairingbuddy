@@ -9,7 +9,6 @@ import { dirname, basename, isAbsolute, join, normalize, relative, resolve, sep 
 import { headFromFiles } from "./git-files.mjs";
 import { parseKey } from "./keys.mjs";
 import { isTestPath } from "./related-tests.mjs";
-import { REFACTOR_TASK_TYPES } from "./labels.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 import { stagePaths } from "./stage-paths.mjs";
 
@@ -17,10 +16,10 @@ import { stagePaths } from "./stage-paths.mjs";
 // (provesChange). tests says what must run before the commit: the whole suite on its fast tier (full: config, which
 // changes how every test runs; mend runs the full suite itself), the full suite with its slow tier (suite: docs, the
 // safety net's last change, whose record the stage's own full run keeps), the test files the change reaches (narrow: a
-// fix, a refactoring step, never the whole suite: test-run.mjs narrowPlans), the one test the key names, every test of
-// the task a cycle closed, or nothing, since a placeholder proves nothing (a spike unit runs no tests either: exploratory code proves nothing). item says what a key carries: a test when its step
-// works on one test's cycle, a group (fix), a step (refactor-step) or a unit (spike-unit); left out when it carries none. refactor, refactor-step and fix are typed by the paths they touched (typeOfPaths, D16); a
-// refactor is one fix group, and only new_feature refactors per cycle. refactor-step is one step of a refactoring task:
+// fix, a refactoring step, never the whole suite: test-run.mjs narrowPlans), the one test the key names, or nothing,
+// since a placeholder proves nothing (a spike unit runs no tests either: exploratory code proves nothing). item says what a key carries: a test when its step
+// works on one test's cycle, a group (fix), a step (refactor-step) or a unit (spike-unit); left out when it carries none. refactor-step and fix are typed by the paths they touched (typeOfPaths, D16).
+// refactor-step is one step of a refactoring task:
 // one fix group, typed by its paths, proved by the tests it reaches; the safety net's full suite proves the whole task.
 // writesDiff makes pb save the fix commit's diff after it lands.
 export const REFACTOR_CODE_ROLE = "refactor-code";
@@ -36,7 +35,6 @@ const STEPS = {
   fix: { typeOfPaths: true, writesDiff: true, roles: ["fix"], provesChange: true, tests: "narrow", item: "group" },
   // A build sent back for a red suite mends the failing tests, outside the task too (a shared fixture its RED rewrote).
   mend: { type: "fix", roles: ["implement-code", "implement-tests"], provesChange: true, tests: "full" },
-  refactor: { typeOfPaths: true, roles: REFACTOR_ROLES, provesChange: false, tests: "closed", item: "test", taskTypes: REFACTOR_TASK_TYPES },
   "refactor-step": { typeOfPaths: true, roles: REFACTOR_ROLES, provesChange: true, tests: "narrow", item: "step", taskTypes: ["refactoring"] },
   "spike-unit": { type: "chore", roles: ["explore-spike-unit"], provesChange: false, tests: "none", item: "unit", taskTypes: ["spike"] },
   "spike-doc": { type: "docs", roles: ["document-spike", "fix"], provesChange: false, tests: "none", taskTypes: ["spike"], verb: "spike write" },
@@ -368,9 +366,6 @@ function assertInTestDirectory(listed, directories) {
 
 // What each step may touch, so a test cannot be written by the step that makes it pass, or left out of the commit
 // that says it failed. scope is null for a step with no test, and holds the row's file for a step with one.
-const refactorScope = (_root, listed, { testDirectories, role }) => {
-  if (role === "refactor-tests") assertInTestDirectory(listed, testDirectories);
-};
 const SCOPE_CHECKS = {
   placeholders: (_root, listed, { testDirectories }) => assertInTestDirectory(listed, testDirectories),
   red(root, listed, { testDirectories, testFile }) {
@@ -380,8 +375,9 @@ const SCOPE_CHECKS = {
   green(root, listed, { testFile }) {
     if (listed.includes(normalize(testFile)) || statusEntries(root, [testFile]).length > 0) throw new OwnTestFileChanged(`${testFile} changed: GREEN changes the code and leaves the test as RED committed it`);
   },
-  refactor: refactorScope,
-  "refactor-step": refactorScope,
+  "refactor-step"(_root, listed, { testDirectories, role }) {
+    if (role === "refactor-tests") assertInTestDirectory(listed, testDirectories);
+  },
   "spike-unit"(_root, listed, { workingDirectory }) {
     if (typeof workingDirectory !== "string" || workingDirectory === "") throw new CheckpointRefused("the unit has no working_directory in spike.json, so its files have no place to be committed");
     const strays = listed.filter((path) => !isInside(path, workingDirectory));

@@ -72,7 +72,7 @@ const COUNTLESS = [
   ["stalled watch runs", (n) => watchDecision({ failure: null, now: 0, stalledRuns: n }).do === "resume"],
   ["lint misses in a fix group", (n) => fixRetryRoute({ printed: null, oneTry: false, blocker: "", blockedBefore: false, failedAttempts: 0, maxAttempts: STALL_AFTER, groupLintMisses: n, lintGroup: false }).next === "retry"],
   ["fix undos", (n) => fixRetryRoute({ printed: null, oneTry: false, blocker: "", blockedBefore: false, failedAttempts: n, maxAttempts: STALL_AFTER, groupLintMisses: 0, lintGroup: false }).next === "retry"],
-  ["refused tidy tries", (n) => refusalRoute({ step: "refactor", refused: n, maxTries: STALL_AFTER }) === "refuse"],
+  ["refused tidy tries", (n) => refusalRoute({ step: "refactor-step", refused: n, maxTries: STALL_AFTER }) === "refuse"],
   ["a stage's stop reruns", (n) => stageTriesLeft({ failed: n }) > 0],
 ];
 

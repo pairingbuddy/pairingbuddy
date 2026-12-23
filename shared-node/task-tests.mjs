@@ -12,7 +12,6 @@ export const STATES = {
   writing: { words: "writing test", look: "running" },
   red: { words: "RED", look: "running" },
   green: { words: "GREEN", look: "running" },
-  refactor: { words: "refactor", look: "running" },
   done: { words: "done", look: "done" },
   already: { words: ALREADY_PASSED, look: "done" },
   cut: { words: "cut", look: "todo" },
@@ -34,8 +33,8 @@ function alreadyWhy(covered) {
   return GUARD_WHY[covered.guard] ?? (covered.proof ? ALREADY_PASSED_WHY : "it passed before any new code, so no new code was needed");
 }
 
-const PHASE_STATE = { RED: "writing", GREEN: "green", REFACTOR: "refactor" };
-const PHASE_WHY = { writing: "writing the test, which must fail first", green: "writing the code that makes it pass", refactor: "it passes; tidying the code and the tests" };
+const PHASE_STATE = { RED: "writing", GREEN: "green" };
+const PHASE_WHY = { writing: "writing the test, which must fail first", green: "writing the code that makes it pass" };
 
 // One test's state and why. cut: the cut entry for it; current: the step a run is on ({ item, phase }); halted: the run's stop,
 // which lands on its item, else on the current test, unless it passes; started: whether a step already ran on it.
@@ -43,7 +42,7 @@ function stateOf(id, { record = {}, cut, current, halted, started }) {
   if (cut) return { state: "cut", why: `cut by ${cut.by === "pb" ? "pb" : "you"}${cut.reason ? `: ${cut.reason}` : ""}` };
   const isCurrent = current?.item === id;
   // A passed GREEN counts as done before a needed-no-new-code mark, as the pane's count (testCounts) has it.
-  if (record.green?.passed === true) return isCurrent && current.phase === "REFACTOR" ? { state: "refactor", why: PHASE_WHY.refactor } : { state: "done", why: "it failed first, then passed with the new code" };
+  if (record.green?.passed === true) return { state: "done", why: "it failed first, then passed with the new code" };
   if (record.covered?.done === true) return { state: "already", why: alreadyWhy(record.covered) };
   if (halted && (halted.item ?? current?.item) === id) return { state: "stopped", why: halted.why ?? halted.reason ?? "the run stopped on this test" };
   if (isCurrent && PHASE_STATE[current.phase]) return { state: PHASE_STATE[current.phase], why: PHASE_WHY[PHASE_STATE[current.phase]] };

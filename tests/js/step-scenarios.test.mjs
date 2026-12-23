@@ -44,8 +44,8 @@ function playStep(step, answers) {
 }
 
 // pb's side: what the checkpoint does with each refused try of one step, counting them as pb's ledger does.
-function playRefusals(step, blockers) {
-  return blockers.map((blocker, i) => refusalRoute({ step, blocked: blocker && i > 0 && blockers[i - 1], refused: i + 1, maxTries: STALL_AFTER }));
+function playRefusals(step, tries) {
+  return Array.from({ length: tries }, (_, i) => refusalRoute({ step, refused: i + 1, maxTries: STALL_AFTER }));
 }
 
 // ---------- one step: what the soak replayed ----------
@@ -146,18 +146,12 @@ test("soak: a review that leaves a style point, a real problem and a loss-of-wor
   assert.equal(losingDoubts([losing], new Set(), "Task A").autoReworked.length, 1, "the loss-of-work one is reworked by pb at once");
 });
 
-test("soak: a new feature whose cycle refactor keeps breaking a test is left as is, and the task ends", () => {
-  assert.deepEqual(playRefusals("refactor", [false, false, false]), ["refuse", "refuse", "leave-refused"]);
-  // pb's checkpoint then answers the third try as done (left as is), so the stage reads it accepted.
-  assert.equal(playStep("refactor", [refused("t0 fails"), refused("t0 fails"), ok({ ok: true, leftAsIs: true })]).end, "accepted");
-});
-
 test("soak: a refactoring step that breaks a test on its first try, then lands", () => {
   assert.deepEqual(playStep("refactor-step", [refused("the tests failed, so nothing was committed"), ok()]).routes, ["retry", "accepted"]);
 });
 
 test("soak: a refactoring step refused on every try is left as is, and the task ends with the step on the unit's questions", () => {
-  assert.deepEqual(playRefusals("refactor-step", [false, false, false]), ["refuse", "refuse", "leave-refused"]);
+  assert.deepEqual(playRefusals("refactor-step", 3), ["refuse", "refuse", "leave-refused"]);
   assert.equal(playStep("refactor-step", [refused("x"), refused("x"), ok({ ok: true, leftAsIs: true })]).end, "accepted");
 });
 
@@ -327,17 +321,9 @@ test("stop family: a test that passed at RED on an earlier GREEN's code ends cov
   assert.equal(playStep("green", [refused("test t1 is covered: it passed at RED after an earlier GREEN, so its GREEN is skipped")]).end, "covered");
 });
 
-test("stop family: a cycle's tidy-up that stumbles (breaks tests, blocked, empty, no return, stray, edits a test file) is never worth a stop", () => {
-  assert.deepEqual(playRefusals("refactor", [true, true]), ["refuse", "leave-blocked"]);
-  assert.deepEqual(playRefusals("refactor", [false, false, false]), ["refuse", "refuse", "leave-refused"]);
-  for (const stumble of ["the tests failed", "a refactor-code fixer may not change tests/a.mjs", "the fix changed nothing", "the return is missing", "notes.txt changed and no step lists it"]) {
-    assert.deepEqual(playStep("refactor", [refused(stumble), ok()]).routes, ["retry", "accepted"], stumble);
-  }
-});
-
-test("stop family: a light review that comes back with nothing, or with no findings array, runs again", () => {
+test("stop family: an agent whose return is its whole step (the coverage check) that comes back with nothing runs again", () => {
   assert.equal(returnedRoute(null), "retry");
-  assert.equal(triesOutRoute("review").reason, STEP_STOPS.stepFailed, "only every try lost is a failed step");
+  assert.equal(triesOutRoute("returned").reason, STEP_STOPS.stepFailed, "only every try lost is a failed step");
 });
 
 test("stop family: a call pb never answered halts the step as step-failed; a run pb stopped halts with no stop of its own", () => {

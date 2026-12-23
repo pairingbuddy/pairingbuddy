@@ -1098,8 +1098,7 @@ describe("pb tdd state", IN_PARALLEL, () => {
 
     const state = assertPasses(pb(repo, "tdd", "state"));
 
-    const { testRunners, ...rest } = state;
-    assert.deepEqual(rest, { ok: true, taskType: "bug_fix", scenarios: path(SCENARIOS_KEY(2)), tests: null, red: [], green: [], covered: [], cut: [], cutPresent: [] });
+    assert.deepEqual(state, { ok: true, scenarios: path(SCENARIOS_KEY(2)), tests: null, red: [], green: [], covered: [], cut: [], cutPresent: [] });
   });
 
   test("lists the tests the human cut, so the stage skips them whatever the test list says", () => {
@@ -1183,29 +1182,12 @@ describe("pb tdd state", IN_PARALLEL, () => {
     assert.deepEqual([cut.by, cut.reason], ["pb", "its test case is no longer in the scenarios G:scenarios passed"]);
   });
 
-  test("tdd-state-includes-test-runners", () => {
-    const repo = makeRepo({ rows: null, ledger: stagesWith(1) });
-    scenarios(repo, 1);
-    const { test_directory, file_pattern } = runner();
-
-    const state = assertPasses(pb(repo, "tdd", "state"));
-
-    assert.deepEqual(state.testRunners, { fake: { test_directory, file_pattern } });
-  });
-
   test("tdd-state-refuses-without-test-config", () => {
     const repo = makeRepo({ rows: null, ledger: stagesWith(1) });
     scenarios(repo, 1);
     rmSync(join(repo.dir, ".pairingbuddy", "test-config.json"));
 
     assertRefused(repo, repo.head(), pb(repo, "tdd", "state"), /missing .*test-config\.json/);
-  });
-
-  test("names the task type from the ledger, since the stage refactors per cycle for new_feature only", () => {
-    const repo = makeRepo({ rows: null, taskType: "new_feature", ledger: stagesWith(1) });
-    scenarios(repo, 1);
-
-    assert.equal(assertPasses(pb(repo, "tdd", "state")).taskType, "new_feature");
   });
 
   test("names the newest rows and what tests{} holds as done", () => {

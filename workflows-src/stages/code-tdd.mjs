@@ -146,7 +146,7 @@ async function skipTest(id) {
   return { skipped: true };
 }
 
-// One agent whose return is all there is to its step: a finder, or the coverage check. Nothing to commit, so no checkpoint.
+// One agent whose return is all there is to its step: the coverage check. Nothing to commit, so no checkpoint.
 async function untilReturned(call) {
   for (let tries = 0; tries < STALL_AFTER; tries += 1) {
     const returned = await spawnRole(call, null);

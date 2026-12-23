@@ -72,8 +72,8 @@ async function readState() {
 const escapedText = (text) => String(text).replace(/</g, '\\u003c');
 
 // One agent and the checkpoint that judges it. A refusal goes back to a new agent at the next round; only a try that made
-// no progress counts toward the step's tries (triesAfter). A step whose tries run out is left as is, as a cycle's refactor
-// is (step-recovery.mjs LEFT_AS_IS_STEPS): the task's end lists the undone steps for the human.
+// no progress counts toward the step's tries (triesAfter). A step whose tries run out is left as is (step-recovery.mjs
+// LEFT_AS_IS_STEPS): the task's end lists the undone steps for the human.
 async function untilAccepted({ item, role, issue }) {
   let refusal = null;
   for (let round = 1, tries = 0; tries < STALL_AFTER; round += 1) {
