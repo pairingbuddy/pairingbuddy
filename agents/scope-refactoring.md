@@ -102,6 +102,8 @@ With a `<paths>` block: read what the Input section says instead of the files ab
    - **Focus**: Code, tests, or both
 2. Search the codebase to locate target files
 3. Create issue entries for the specific refactoring requested
+4. Find what the change breaks: every caller, test and fixture of something the refactoring deletes or renames. Each is an issue in the scope (a test or fixture under `test_issues`), so this refactoring fixes it. Never leave a known break out of the scope
+5. When the work needs code that is not on this branch (a file or agent another piece of work adds), name that file or agent in `ambiguity`, so pb can place this work after it
 
 ### Step 3: Open Questions
 

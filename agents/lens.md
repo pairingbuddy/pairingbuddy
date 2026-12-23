@@ -60,7 +60,8 @@ Return the result as your StructuredOutput with exactly these fields:
       "title": "string (the gist, at most 60 characters, like a commit subject)",
       "claim": "string (what is wrong, one or two sentences, grounded in evidence read)",
       "where": "string (file path with optional line, or the subject item)",
-      "loses_work": "boolean (optional: true when the change can lose the human's work or data, such as a force delete or overwrite, a discarded commit or file, or a safety guard that fails open; such a finding blocks whatever its rule and severity, so never leave it out to soften it)"
+      "loses_work": "boolean (optional: true when the change can lose the human's work or data, such as a force delete or overwrite, a discarded commit or file, or a safety guard that fails open; such a finding blocks whatever its rule and severity, so never leave it out to soften it)",
+      "breaks": "boolean (optional: true when the planned change will make a file it leaves alone fail, such as a caller, test or fixture of something it deletes or renames; where names that file. Such a finding joins the work to fix, never left as is)"
     }
   ]
 }

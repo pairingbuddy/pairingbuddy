@@ -3,6 +3,7 @@
 // end review before the unit's pull request goes out. Only the queue's questions are answered or settled here
 // (human-queue.mjs). Pure.
 import { kindOf } from "./human-queue.mjs";
+import { dependencyAnswer } from "./stack.mjs";
 
 // A task's title: the first line of its plan text, without bold markers. The ledger keeps the task's whole text, and a
 // question names its task by title only; an old record with the whole text reads the same way.
@@ -23,10 +24,19 @@ export function suggestedAnswers(options) {
 
 // pb decides every question a run raises (ARCHITECTURE.md, "Plan to PRs unattended"): the run never waits on the human.
 // Its answer is the one pb was handed (autoAnswer: the session's recommendation, a problem pb reworks itself), else the
-// first option the question offers (the recommended one), else to go on as the task says. Each is kept answered by pb,
-// and the human reviews it at the end, where answering it again reverses it.
+// first option the question offers (the recommended one), else to go on as the task says. A doubt about another unit's
+// work that is not on this branch is answered from the plan's graph and the branches instead (stack.mjs dependencyAnswer,
+// passed as dependency): going on as the task says there would break what the task needs. Work under the unit only
+// answers a doubt that offers no option of its own. Each is kept answered by pb, and the human reviews it
+// at the end, where answering it again reverses it.
 export const GO_ON_ANSWER = "Go on as the task says";
-export const pbAnswer = ({ autoAnswer, options }) => (typeof autoAnswer === "string" ? autoAnswer : (Array.isArray(options) ? options.find((option) => typeof option === "string" && option.trim() !== "") : undefined) ?? GO_ON_ANSWER);
+const firstOption = (options) => (Array.isArray(options) ? options.find((option) => typeof option === "string" && option.trim() !== "") : undefined);
+export const pbAnswer = ({ autoAnswer, options, dependency = null }) => (typeof autoAnswer === "string" ? autoAnswer : dependency ?? firstOption(options) ?? GO_ON_ANSWER);
+
+const graphAnswer = (ambiguity, unit, suggested) => {
+  const found = dependencyAnswer(ambiguity, unit);
+  return found === null || (found.under && suggested.length > 0) ? null : found.answer;
+};
 
 // The unit with the doubts added, each with the gate and the task that raised it, decided by pb (pbAnswer). An answer that
 // asks pb to act (answerAct: a rework) is settled at the next task boundary; any other is kept at once: it only guides.
@@ -34,7 +44,7 @@ export function addQuestions(unit, { gate, task, doubts }, { at: answeredAt = ne
   const added = doubts.map(({ step, ambiguity, options, act, autoAnswer, places }) => {
     const suggested = suggestedAnswers(options);
     const where = Array.isArray(places) && places.length > 0 ? { places } : {};
-    const question = { gate, task: taskTitle(task), step, ambiguity, ...(suggested.length > 0 ? { options: suggested } : {}), ...(act === undefined ? {} : { act }), ...where, answer: pbAnswer({ autoAnswer, options }), answeredBy: "pb", answeredAt };
+    const question = { gate, task: taskTitle(task), step, ambiguity, ...(suggested.length > 0 ? { options: suggested } : {}), ...(act === undefined ? {} : { act }), ...where, answer: pbAnswer({ autoAnswer, options, dependency: graphAnswer(ambiguity, unit, suggested) }), answeredBy: "pb", answeredAt };
     return answerAct(question) === null ? { ...question, settled: "keep" } : question;
   });
   return { ...unit, questions: [...listed(unit), ...added] };
