@@ -63,7 +63,11 @@ const exit = (code) => { if (code !== 0 && code !== 5) console.log("FAILED " + a
 // An outcome { while: { file: text } } passes only while each file holds its text: a test of that code, which fails once
 // pb's proof puts the code back as it was.
 const holds = (files) => Object.entries(files).every(([file, text]) => { try { return readFileSync(file, "utf8") === text; } catch { return false; } });
-const exitOf = (outcome) => (typeof outcome === "object" && outcome !== null ? (holds(outcome.while) ? 0 : 1) : outcome);
+// An outcome { skipUnless: "VAR", then: outcome } skips the test unless VAR is set, as describe.skipIf(!process.env.VAR)
+// does: the run passes saying it skipped it. With VAR set it is the then outcome.
+const skips = (outcome) => typeof outcome === "object" && outcome !== null && typeof outcome.skipUnless === "string" && !process.env[outcome.skipUnless];
+const exitOf = (outcome) => (skips(outcome) ? 0 : typeof outcome === "object" && outcome !== null && typeof outcome.skipUnless === "string" ? exitOf(outcome.then) : typeof outcome === "object" && outcome !== null ? (holds(outcome.while) ? 0 : 1) : outcome);
+for (const one of argv) if (skips(outcomes[one])) console.log(one + " SKIPPED (needs " + outcomes[one].skipUnless + ")");
 const codeOf = (one) => {
   const inFile = Object.entries(outcomes).filter(([name]) => name.startsWith(one + "::")).map(([, outcome]) => exitOf(outcome));
   if (inFile.includes("broken")) return "broken";
@@ -1474,6 +1478,55 @@ describe("a selected run that ran no test", IN_PARALLEL, () => {
 
     assertPasses(step(repo, "green", greenKey()));
   });
+
+  // Live (an older pb): `it.each(rows)("handles %s")` was selected by its template, matched nothing, and four failing
+  // tests passed. The selector matches every case the template expands to, so the run speaks for them.
+  test("RED of a test declared with a templated name selects its cases, and their failure is its RED", () => {
+    const templated = 'import { test } from "node:test";\nimport assert from "node:assert/strict";\nfor (const what of ["empty", "full"]) test("handles " + what, () => assert.fail("no widget yet"));\n';
+    const repo = makeRepo({ runnerConfig: NODE_RUNNER, rows: [nodeRow("handles %s")] });
+    repo.write("tests/real.test.mjs", templated);
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "cover the widget cases", files_changed: ["tests/real.test.mjs"] }));
+
+    assertPasses(step(repo, "red", redKey()));
+    const red = repo.ledger().tests.perTest.t1.red;
+    assert.equal(red.passed, true);
+    assert.match(red.excerpt, /handles (empty|full)/);
+  });
+});
+
+// A test its runner skips (describe.skipIf on a missing environment, it.skip, a skip marker) ran nothing: it is no RED, no
+// GREEN, and pb runs it again under its runner's full_env when test-config.json names one.
+describe("a selected test its runner skips", IN_PARALLEL, () => {
+  const SKIPS = { skipUnless: "TODO_DB_URL", then: 0 };
+
+  test("GREEN whose test was skipped is refused, saying a skipped test is no GREEN", () => {
+    const repo = makeRepo();
+    greenReady(repo, { outcomes: { "tests/a.mjs::t1": SKIPS } });
+    const seed = repo.head();
+    const refused = step(repo, "green", greenKey());
+
+    assertRefused(repo, seed, refused, /test t1 ran no test: its runner skipped t1/);
+    assert.match(refused.stderr, /no RED, no GREEN and covers nothing/);
+  });
+
+  test("RED whose test was skipped is refused rather than taken as passing at once", () => {
+    const repo = makeRepo({ outcomes: { "tests/a.mjs::t1": { skipUnless: "TODO_DB_URL", then: 1 } } });
+    repo.write("tests/a.mjs", "real test\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "cover the crash", files_changed: ["tests/a.mjs"] }));
+
+    assertRefused(repo, repo.head(), step(repo, "red", redKey()), /test t1 ran no test: its runner skipped t1/);
+  });
+
+  test("with full_env in test-config.json, the skipped test runs there and that run judges RED and GREEN", () => {
+    const repo = makeRepo({ runnerConfig: { full_env: { TODO_DB_URL: "postgres://localhost/todos" } }, outcomes: { "tests/a.mjs::t1": { skipUnless: "TODO_DB_URL", then: 1 } } });
+    redDone(repo);
+    repo.outcomes({ "tests/a.mjs::t1": SKIPS });
+    repo.write("src.mjs", "fixed\n");
+    writeArtifact(repo, greenKey(), fileReturn(greenKey(), { commit_subject: "stop the crash", files_changed: ["src.mjs"] }));
+
+    assertPasses(step(repo, "green", greenKey()));
+    assert.equal(repo.ledger().tests.perTest.t1.green.passed, true);
+  });
 });
 
 describe("the cut step removes a cut test left in its file", IN_PARALLEL, () => {
@@ -1545,6 +1598,38 @@ describe("RED with nothing to write: the case is already covered by existing tes
     assert.equal(readFileSync(join(repo.dir, "src.mjs"), "utf8"), "fixed\n", "the code is back, byte for byte");
   });
 
+  // Live (an older pb): existing tests that skip when a database is missing were taken as covering the planned tests, so
+  // the build never wrote them. A skipped test covers nothing.
+  const skippingRepo = (runnerConfig) => {
+    const repo = makeRepo({ runnerConfig, outcomes: { "tests/a.mjs::existing_case": { skipUnless: "TODO_DB_URL", then: EXISTING_TESTS_THE_FIX } } });
+    onBranch(repo);
+    taskWrote(repo);
+    repo.write("tests/a.mjs", "def existing_case():\n    pass\n\ndef t1():\n    raise NotImplementedError\n");
+    git(repo.dir, "commit", "-q", "-am", "placeholders");
+    repo.write("tests/a.mjs", "def existing_case():\n    pass\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "drop the placeholder, already covered", files_changed: ["tests/a.mjs"], already_covered: alreadyCovered, mutation: breaking("fixed") }));
+    return repo;
+  };
+
+  test("a claim whose existing test is skipped is refused: a skipped test covers nothing, and the planned test is written", () => {
+    const repo = skippingRepo();
+
+    const refused = step(repo, "red", redKey());
+
+    assertRefused(repo, repo.head(), refused, /existing_case in tests\/a\.mjs ran no test: its runner skipped existing_case/);
+    assert.match(refused.stderr, /write the planned test so it runs here/);
+    assert.equal(repo.ledger().tests.perTest.t1.covered, undefined);
+  });
+
+  test("a claim whose existing test is skipped runs it again under its runner's full_env, and the run there decides", () => {
+    const repo = skippingRepo({ full_env: { TODO_DB_URL: "postgres://localhost/todos" } });
+
+    assert.equal(assertPasses(step(repo, "red", redKey())).outcome, "covered");
+    const covered = repo.ledger().tests.perTest.t1.covered;
+    assert.equal(covered.guard, "existing");
+    assert.equal(covered.proofs[0].proof?.file, "src.mjs", "the proof ran the test where it runs, so the mutation made it fail");
+  });
+
   test("a claim whose existing test still passes under the mutation goes back to RED once, then is taken with a doubt", () => {
     const repo = coveredRepo(0);
     repo.write("tests/a.mjs", "def existing_case():\n    pass\n");
@@ -1585,7 +1670,7 @@ describe("RED with nothing to write: the case is already covered by existing tes
     repo.write("tests/a.mjs", "def existing_case():\n    pass\n");
     writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "drop the placeholder", files_changed: ["tests/a.mjs"], already_covered: alreadyCovered, mutation: breaking("fixed") }));
 
-    assertRefused(repo, repo.head(), step(repo, "red", redKey()), /already covered, but the existing tests it names do not pass/);
+    assertRefused(repo, repo.head(), step(repo, "red", redKey()), /already covered, but the existing tests it names do not pass or did not run/);
   });
 
   test("a claim whose change breaks a test an earlier cycle closed is refused, naming it", () => {

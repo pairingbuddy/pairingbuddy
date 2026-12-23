@@ -160,7 +160,7 @@ const HANDOFFS = { "enumerate-scenarios-and-test-cases": standingScenariosProble
 export function suiteRedProblem({ ledger }) {
   const full = ledger.tests?.full;
   if (!suiteRed(full) || full.stage !== ledger.stage?.name || full.attempt !== ledger.stage?.attempt) return null;
-  const failed = (full.runs ?? []).filter(({ exitCode, timedOut }) => exitCode !== 0 || timedOut).length;
+  const failed = (full.runs ?? []).filter(({ exitCode, timedOut, ranNone }) => exitCode !== 0 || timedOut || ranNone === true).length;
   if (failed === 0 && Array.isArray(full.shrink)) return `the full suite shrank before the first fix, so the build left tests out of it. ${shrinkText(full.shrink)}`;
   return `the full suite fails before the first fix (${failed} ${failed === 1 ? "run" : "runs"} failed), so the build left a test failing`;
 }

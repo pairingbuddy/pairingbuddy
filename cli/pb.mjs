@@ -12,6 +12,7 @@ import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "n
 import { fileURLToPath } from "node:url";
 
 import { caseMismatchText, caseOnlySpelling, declaresTest, isDefinedIn, testBlockOf } from "../shared-node/test-names.mjs";
+import { namesIn } from "../shared-node/ran-tests.mjs";
 import { handedFailing, placeholdersBase, resolveTestName } from "../shared-node/existing-tests.mjs";
 import { CheckpointRefused, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, statusEntries, stepCommitType, stepRoles, stepRunsFor, stepTests, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
@@ -89,7 +90,7 @@ import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-
 import { droppedCaseRowIds, familyRows, finalCheckRows, fixesToSetAside, scenariosVersions } from "../shared-node/standing-scenarios.mjs";
 import { failingBlock, failingIdsInTask, failingTestIds, outsideFailures, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
-import { ConfigHashChanged, NoRunnerTakes, TestRunRefused, exampleFor, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, withFileRunner, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, NoRunnerTakes, TestRunRefused, exampleFor, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, withFileRunner, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, skippedRerun, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
 import { pendingFinalChecks, unitFinalChecks, withFinalChecks } from "../shared-node/final-check-results.mjs";
 import { isLiveCheck, taskFinalChecks, withOpenChecks } from "../shared-node/plan-checks.mjs";
@@ -117,7 +118,7 @@ import { stageDead, stageLimit } from "../shared-node/stage-liveness.mjs";
 import { nextStalledRuns, watchDecision, watchGate } from "../shared-node/watch.mjs";
 import { headlessEnv } from "../shared-node/headless-env.mjs";
 import { changedSince, dirtyOids, runLeftovers, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
-import { attemptPutAway, putAwayAtStart } from "../shared-node/attempt-start.mjs";
+import { attemptPutAway, putAwayAtStart, putAwayStopped } from "../shared-node/attempt-start.mjs";
 import { releasedBySwitch } from "../shared-node/movable.mjs";
 import { pbTypeLine, statedOf, statedType } from "../shared-node/stated-type.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
@@ -210,7 +211,7 @@ export const EFFECTS = {
   "unit park": "Sets the open unit aside under .pairingbuddy/parked/: its run moves there and its branch stays where it is; nothing is pushed. What the run left uncommitted is put away under a rollback ref; the human's own changes refuse it. Parks a unit waiting on the human, between tasks, or stopped with no stage running (its stop is kept for the human's ask); refused while a stage runs. pb unit switch takes it up again.",
   "unit switch": "Takes a parked unit up again: the open unit, if any, is parked first, and the parked unit's run comes back with its branch checked out. Once the human said go on, or pb changed since it stopped, its stop is cleared and its stage runs again, keeping every test done. In auto mode a unit set aside on a refusal or a loop that no retry can move is settled instead: its stuck run ends, its branch goes back to its ended tasks (the rest kept under a rollback ref), its open tasks are skipped by pb and named as a decision pb made, and it goes on to publish as a draft; with no ended task it publishes nothing and pb status lists it. Refused on a dirty tree.",
   "unit rebase": "Takes the moved base into the unit's branch now: by a merge once the branch was pushed, holds a merge or has commits of its own, so no pushed or recorded commit is rewritten; else by a rebase. Conflicts stay marked for the Mend. Refused on a dirty tree, off the unit's branch, or while the take-in is held. With --onto <unit>, moves the unit onto another unit's branch instead (a restack): its own commits are rebased onto that branch's head, its record and pull request base name the new base, and a branch pb pushed before is pushed again with a lease on the sha pb read. A conflict aborts the rebase, leaves the unit as it was and records a doubt. Refused while a task's run is open, on a dirty tree, or off the unit's branch.",
-  "stage fail": "Clears the run's stop, crash or dead stage and closes the active stage as failed, so it runs again at its next attempt, keeping every test already done. Commits stay; the tree is left as it is, and the next attempt's start puts away what the run left uncommitted. Refused on the human's own stop.",
+  "stage fail": "Clears the run's stop, crash or dead stage and closes the active stage as failed, so it runs again at its next attempt, keeping every test already done. Commits stay; what the stopped stage left uncommitted is put away at once under a rollback ref (nothing is lost), and the next attempt redoes the work. Refused on the human's own stop.",
   "stage release": "Frees a stage start the gate marked but no workflow took up: the stage stays active at its attempt and restarts there. Nothing else changes.",
   "stage back": "Sends the run back to rerun the stage upstream once: this stage's attempt is void, the upstream stage runs again past its last attempt, and its gate comes due again. A red suite no build before the stage left goes to intake as a bug fix, and the task resumes its own type at this stage once that build ends; once those mends stall, the stage goes on with the suite a doubt at G:publish. Commits stay; what the attempt left uncommitted is put away under a rollback ref.",
   rollback: "Undoes the fix with that key: a committed fix is taken off the branch, an uncommitted one's changes are put away; either way they are kept under a rollback ref, a note on what went wrong goes to the next fixer, and it counts against the stage's cap of fix attempts.",
@@ -1338,8 +1339,9 @@ function humanAdopt(args) {
 function takeOver(root, path) {
   let failedStage = null;
   updateLedger(path, (ledger) => {
-    const result = isStageActive(ledger) ? failActiveStage(root, ledger, { keepStop: true }) : null;
-    if (result) failedStage = { stage: result.failed.stage, attempt: result.failed.attempt, nextAttempt: result.failed.nextAttempt };
+    // An interrupted stage's uncommitted edits are pb's own: put away at once, under a rollback ref (putAwayStopped).
+    const result = isStageActive(ledger) ? failActiveStage(root, putAwayStopped(root, ledger, { stage: ledger.stage.name, attempt: ledger.stage.attempt }), { keepStop: true }) : null;
+    if (result) failedStage = { stage: result.failed.stage, attempt: result.failed.attempt, nextAttempt: result.failed.nextAttempt, ...putAwayField(result.ledger, ledger) };
     return { ...(result?.ledger ?? ledger), owner: UNOWNED };
   });
   return failedStage;
@@ -1620,10 +1622,11 @@ function questionAdd(args) {
   const record = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   const ledger = inUnit && existsSync(path) ? readLedger(path) : null;
   const where = inUnit ? { gate: "session", task: ledger !== null ? taskTitleOf(ledger) : "between tasks" } : { gate: "plan", task: "the plan" };
-  const takes = recommend !== null && ledger !== null && takesRecommended(ledger, record);
   const doubt = { step: "the session", ambiguity: text, ...(recommend === null ? {} : { ...acting(TAKE_RECOMMENDED, "Leave it as it is", { does: "rework" }), autoAnswer: `${TAKE_RECOMMENDED}: ${recommend}` }) };
   const linked = withStopLink(decideInUnit(root, record, { ...where, doubts: [doubt] }), ledger?.stop ?? null, text);
   const n = linked.questions.length;
+  // A recommendation the human's earlier decision overrides (questions.mjs humanDecisionFor) is never taken.
+  const takes = recommend !== null && ledger !== null && linked.questions[n - 1].followed === undefined && takesRecommended(ledger, record);
   // A recommended rework taken while the run is held reruns the held stage with it as guidance, so it is settled as that.
   const marks = { ...(recommend === null ? {} : { recommended: recommend }), ...(takes ? { settled: "rework", rework: taskTitle(where.task), takenAt: ledger.stage.name } : {}) };
   const added = { ...linked, questions: linked.questions.map((q, i) => (i === n - 1 ? { ...q, ...marks } : q)) };
@@ -2626,6 +2629,12 @@ const withCycleDone = (step, id, sha) => (ledger) => {
 const EXCERPT_TAIL = 300;
 const excerptTail = (excerpt, chars = EXCERPT_TAIL) => excerpt.slice(-chars);
 
+// What a run that ran no test asks for: a skipped test is written so it runs here (no skip marker, no guard on an
+// environment test-config does not give); any other is a selector that names no test as written.
+const notRunAdvice = (why) => (why.includes("skipped")
+  ? "A skipped test is no RED, no GREEN and covers nothing: write the planned test so it runs here, with no skip marker or guard on an environment this run lacks (pb runs a skipped test again under its runner's full_env when test-config.json names one)"
+  : "Check its test_function and test_file in the tests artifact against the test as written");
+
 const noTestCollected = (run) => (collectedNoTest(run) ? ", which is pytest collecting no test: its selector names none" : "");
 const stepNotMet = (step, id, run) => `test ${id} is not ${step.toUpperCase()}: exit ${run.exitCode}${noTestCollected(run)}, so nothing was committed. Its output:\n${excerptTail(run.excerpt)}`;
 
@@ -2687,17 +2696,28 @@ async function existingCoveredCheckpoint(context, row, claim) {
   assertNamesAsDeclared(context, rows);
   const plans = rows.map((r) => testPlan(config, r));
   const head = headOf(root);
-  const ran = await suiteRecord(plans, root, ledger.stage);
+  const first = await suiteRecord(plans, root, ledger.stage);
+  // An existing test its runner skips covers nothing: it runs again where test-config gives it its environment
+  // (skippedRerun), and one still skipped there leaves the planned test to be written.
+  const runs = [];
+  const ranPlans = [];
+  for (const [i, run] of first.runs.entries()) {
+    const where = skippedRerun(config, rows[i], plans[i], run);
+    ranPlans.push(where ?? plans[i]);
+    runs.push(where === null ? run : await runPlan(where, root));
+  }
+  const ran = runRecord(plans, runs, ledger.stage);
   const none = ran.runs.map((run, i) => ranNoTest(plans[i], run, rows[i])).map((why, i) => (why === null ? null : `${existing[i].test_function} in ${existing[i].test_file} ran no test: ${why}`)).filter(Boolean);
   const record = { exitCodes: ran.runs.map(({ exitCode }) => exitCode), timedOut: ran.runs.some(({ timedOut }) => timedOut), excerpt: ran.runs.map(({ excerpt }) => excerpt).join("\n").slice(-EXCERPT_TAIL), head };
   if (!ran.passed || none.length > 0) {
     recordCycleRun(context, row, { ...record, passed: false });
-    throw new Refusal(`test ${id} says it is already covered, but the existing tests it names do not pass, so nothing was committed. ${[failedRunsText(ran.runs, rows), ...none].filter(Boolean).join("\n\n")}`);
+    const skipped = none.some((why) => why.includes("skipped")) ? "\n\nA skipped test covers nothing: write the planned test so it runs here, and list its file." : "";
+    throw new Refusal(`test ${id} says it is already covered, but the existing tests it names do not pass or did not run, so nothing was committed. ${[failedRunsText(ran.runs, rows), ...none].filter(Boolean).join("\n\n")}${skipped}`);
   }
   recordCycleRun(context, row, { ...record, passed: true });
   // Each existing test that stands for it passed at once too, so each needs pb's proof that it can fail.
   const found = [];
-  for (const [i, one] of existing.entries()) found.push({ name: `${one.test_function} in ${one.test_file}`, proof: await provedByMutation(context, { config, plan: plans[i], testFiles: existing.map((t) => t.test_file) }) });
+  for (const [i, one] of existing.entries()) found.push({ name: `${one.test_function} in ${one.test_file}`, proof: await provedByMutation(context, { config, plan: ranPlans[i], testFiles: existing.map((t) => t.test_file) }) });
   const proofs = takenByProofs(context, id, found).map((taken, i) => ({ test_file: existing[i].test_file, test_function: existing[i].test_function, ...taken }));
   await requireEarlierTestsPass(context, config, id, "red");
   const plan = planFor(context, { testDirectories: allTestDirectories(config, [row]), testFile: row.test_file });
@@ -2835,7 +2855,7 @@ function takenByProofs({ root, ledger, path }, id, proofs) {
 async function fileRunOfTest(config, row, root) {
   const again = await tolerantRun(ownFilePlan(config, row, root), root);
   const listed = again.failures ?? [];
-  const failing = typeof again.cannotRun !== "string" && namesTest(again, row) && failedRun(again) && (listed.length === 0 || listed.some((line) => line.includes(row.test_function)));
+  const failing = typeof again.cannotRun !== "string" && namesTest(again, row) && failedRun(again) && (listed.length === 0 || listed.some((line) => namesIn(line, row.test_function)));
   return { exitCode: failing ? 1 : 0, timedOut: again.timedOut === true, excerpt: String(again.excerpt ?? again.cannotRun ?? "") };
 }
 
@@ -2863,10 +2883,13 @@ async function cycleCheckpoint(context) {
   // The test's run, its own file's and its runner's whole run when pb must read them, share its runner's limit (passBudget).
   const pass = passBudget([test], root);
   let run = await pass.first(test);
+  // A test its runner skipped runs again where test-config can give it its environment (skippedRerun).
+  const where = skippedRerun(config, row, test, run);
+  if (where !== null) run = await pass.again(where);
   const none = ranNoTest(test, run, row);
   if (none !== null) {
     recordCycleRun(context, row, { ...cycleRun(run, false), head });
-    throw new Refusal(`test ${id} ran no test: ${none}, so nothing was committed. Check its test_function and test_file in the tests artifact against the test as written`);
+    throw new Refusal(`test ${id} ran no test: ${none}, so nothing was committed. ${notRunAdvice(none)}`);
   }
   const judged = await judgedCycleRun(context, config, row, step, test, run, head, pass);
   run = judged.run ?? run;
@@ -2883,7 +2906,7 @@ async function cycleCheckpoint(context) {
     // When the run of the test alone did not speak for it (its file's run did, judgedCycleRun), it fails whatever the
     // code, so the proof reads the file's run as the RED did: failing only when it names this test failing.
     const proofRun = judged.run === undefined ? undefined : () => fileRunOfTest(config, row, root);
-    const proof = await provedByMutation(context, { config, plan: test, run: proofRun, testFiles: [row.test_file] });
+    const proof = await provedByMutation(context, { config, plan: where ?? test, run: proofRun, testFiles: [row.test_file] });
     const [taken] = takenByProofs(context, id, [{ name: `test ${id}`, proof }]);
     return coveredCheckpoint(context, config, plan, head, id, record, coveredBy(step, run, ledger), taken);
   }
@@ -2939,7 +2962,7 @@ async function judgedCycleRun(context, config, row, step, test, run, head, pass)
   if (namesTest(again, row)) {
     // A runner that lists its failing tests and leaves this one out ran it and passed it.
     const listed = again.failures ?? [];
-    const failing = failedRun(again) && (listed.length === 0 || listed.some((line) => line.includes(row.test_function)));
+    const failing = failedRun(again) && (listed.length === 0 || listed.some((line) => namesIn(line, row.test_function)));
     return { run: { ...run, exitCode: failing ? (test.failureCodes[0] ?? 1) : 0, failures: failing ? [row.test_function] : [], excerpt: `pb's run of ${row.test_function} alone exited ${run.exitCode} naming no test; a run of its file (\`${again.argv.join(" ")}\`) names it ${failing ? "failing" : "passing"}.\n${String(again.excerpt ?? "").slice(-1200)}` }, fileRun };
   }
   if (step === "green") return { fileRun };
@@ -3094,7 +3117,7 @@ async function judgedAlone(config, row, plan, run, root, pass) {
   const again = await pass.again(ownFilePlan(config, row, root));
   if (typeof again.cannotRun === "string" || again.timedOut || !namesTest(again, row)) return run;
   const listed = again.failures ?? [];
-  const failing = failedRun(again) && (listed.length === 0 || listed.some((line) => line.includes(row.test_function)));
+  const failing = failedRun(again) && (listed.length === 0 || listed.some((line) => namesIn(line, row.test_function)));
   return { ...run, exitCode: failing ? plan.failureCodes[0] ?? 1 : 0, excerpt: `pb's run of ${row.test_function} alone exited ${run.exitCode} naming no test; a run of its file (\`${again.argv.join(" ")}\`) names it ${failing ? "failing" : "passing"}.\n${String(again.excerpt ?? "").slice(-1200)}` };
 }
 
@@ -3138,7 +3161,10 @@ async function closedRuns(config, closedRows, root) {
       continue;
     }
     for (const [i, plan] of plans.entries()) {
-      const run = batchRun === null ? await pass.first(plan) : await pass.again(plan);
+      const alone = batchRun === null ? await pass.first(plan) : await pass.again(plan);
+      // A closed test its runner skipped runs again where test-config gives it its environment (skippedRerun).
+      const where = skippedRerun(config, rows[i], plan, alone);
+      const run = where === null ? alone : await pass.again(where);
       checked.push({ plan, run: await judgedAlone(config, rows[i], plan, run, root, pass), row: rows[i] });
     }
   }
@@ -4432,7 +4458,7 @@ async function fullSuiteNow(root, path, ledger, treeGiven, keyOf = () => "full")
 // The failing runs of a full record that count: a run the baseline excused (listed in preexisting) does not.
 function countedFailures(record) {
   const excused = new Set((record.preexisting ?? []).map(({ runner }) => runner));
-  return (record.runs ?? []).filter((run) => (run.exitCode !== 0 || run.timedOut) && !excused.has(runKey(run)));
+  return (record.runs ?? []).filter((run) => failed(run) && !excused.has(runKey(run)));
 }
 
 // What the build is handed for each failing run: its runner, the failing tests it named, and how it ended.
@@ -4555,6 +4581,9 @@ const withoutPublishTries = (ledger) => {
   return { ...ledger, retries };
 };
 
+// What a verb that put away a stopped stage's leftovers says of it: { putAway: { ref, paths } }, or {} when none.
+const putAwayField = (after, before) => ((after.leftovers ?? []).length > (before.leftovers ?? []).length ? { putAway: { ref: after.leftovers.at(-1).ref, paths: after.leftovers.at(-1).paths } } : {});
+
 function stageFail(args) {
   assertNoArgs(args, "stage fail");
   const { root, path } = runLedgerPath();
@@ -4581,15 +4610,16 @@ function stageFail(args) {
       return counted(withStopCleared(ledger), name);
     }
     // A dead stage (its workflow ended without finishing or stopping) is cleared like a stop; every failed run counts.
-    const result = failActiveStage(root, ledger);
-    failed = result.failed;
+    // What the stopped stage left uncommitted is pb's own: put away at once, under a rollback ref (putAwayStopped).
+    const result = failActiveStage(root, putAwayStopped(root, ledger, { stage: name, attempt }));
+    failed = { ...result.failed, ...putAwayField(result.ledger, ledger) };
     return counted(result.ledger, name);
   });
   // A crash is cleared as a stop is: the step that crashed runs again, and crashes again only if pb still has the bug.
   if (crashed) rmSync(crash, { force: true });
   if (hold !== null) writePause(root, undefined, hold);
-  // The tree is left as it is: the next attempt starts from the last commit, and its start puts away what the run left
-  // uncommitted (shared-node/attempt-start.mjs).
+  // The next attempt starts from the last commit: what the stopped stage left uncommitted is already put away, and the
+  // attempt's start puts away anything left since (shared-node/attempt-start.mjs).
   return { ok: true, ...failed, ...(hold === null ? {} : { held: hold.why }) };
 }
 

@@ -20,6 +20,7 @@ import { humanCommand } from "./verbs.mjs";
 import { isKnownConfig, recordConfigChange } from "./config-known.mjs";
 import { keepConfigSeen } from "./config-seen.mjs";
 import { configFileOf } from "./plan-store.mjs";
+import { literalName, namePattern, namesIn, ranCounts, ranFewer, selectionNotRun, skippedIn } from "./ran-tests.mjs";
 
 // A suite runs as a detached job (shared-node/long-job.mjs), so no Bash call's cap bounds it: the limit is what stops a
 // runner that hangs. 540s cut off pb's own ten-minute full suite (T11w, 2026-12-12), and 1800s let a node runner with no
@@ -226,8 +227,10 @@ export function parsePlans(config, files) {
 }
 
 // One pass over each word, so a name that holds a field's own spelling stays that name. A row cannot start a word with
-// a flag: checkRow refused it.
-const filledWord = (word, row, pattern) => word.replace(SELECTOR_FIELD, (_, field) => (pattern && field === "test_function" ? escapedPattern(row[field]) : row[field]));
+// a flag: checkRow refused it. A templated name (`handles %s`, `$label`) selects the cases it expands to: in a pattern its
+// placeholders are wildcards (shared-node/ran-tests.mjs), and a literal pytest id drops a templated parameter part.
+const nameWord = (name, pattern) => (pattern ? namePattern(name) : literalName(name));
+const filledWord = (word, row, pattern) => word.replace(SELECTOR_FIELD, (_, field) => (field === "test_function" ? nameWord(row[field], pattern) : row[field]));
 
 // Flags whose value a runner reads as a regex (jest/vitest -t, node --test-name-pattern, go -run, mocha --grep): a name
 // there is escaped, or `*` and `()` match nothing (live, 2026-12-22). A bare word or pytest's file::name is literal.
@@ -274,6 +277,15 @@ function fullEnvOf(id, runner) {
     throw new TestRunRefused(`runner ${id} needs full_env to be an object of variable names to string values`);
   }
   return { ...env };
+}
+
+// The environment a test its runner skipped can run in: the runner's full_env (its full tier's, an integration database
+// say), with the plan to run it again under it; null when the runner names none or the run skipped nothing of the row.
+// A skipped test is neither passing nor covering, so pb runs it where it can run before it judges it.
+export function skippedRerun(config, row, plan, run) {
+  const env = fullEnvOf(row.runner_id, config.runners?.[row.runner_id] ?? {});
+  const why = ranNoTest(plan, run, row);
+  return env === undefined || why === null || !why.includes("skipped") ? null : { ...plan, env };
 }
 
 // Every configured runner, so the evidence for the whole suite covers the whole suite. root: where the run's files are,
@@ -655,7 +667,7 @@ export function closedCheckGroups(config, rows) {
 // --test passes a pattern that matched nothing; a runner can pass saying it ran no test). Anything else runs the rows one
 // by one, so a failure is named by its test and a batch never passes a test it did not run.
 export const batchSpeaksForAll = (plan, run, rows) =>
-  typeof run.cannotRun !== "string" && run.exitCode === 0 && run.timedOut !== true && rows.every((row) => ranNoTest(plan, run, row) === null);
+  typeof run.cannotRun !== "string" && run.exitCode === 0 && run.timedOut !== true && ranFewer(run.excerpt, rows.length) !== true && rows.every((row) => ranNoTest(plan, run, row) === null);
 
 // ---------- running ----------
 
@@ -894,14 +906,24 @@ export const meetsStep = (step, plan, run) => STEP_PASSES[step](plan, run);
 export const cycleRun = ({ exitCode, timedOut, excerpt }, passed) => ({ passed, exitCodes: [exitCode], timedOut, excerpt: excerpt.slice(-CYCLE_EXCERPT_CHARS) });
 
 // RED needs every run to fail with a configured code: 5 is pytest's "no tests", and a timeout has no code at all.
+// A test runner that exits 0 saying it ran no test passed nothing (ranNone): the record is not green, whatever the exit.
 export function runRecord(plans, runs, { name, attempt }) {
+  const read = runs.map((run) => (ranNothing(run) ? { ...run, ranNone: true } : run));
   return {
     stage: name,
     attempt,
-    passed: runs.every(({ exitCode }) => exitCode === 0),
-    red: runs.every(({ exitCode }, i) => plans[i].failureCodes.includes(exitCode)),
-    runs,
+    passed: read.every(({ exitCode, ranNone }) => exitCode === 0 && ranNone !== true),
+    red: read.every(({ exitCode }, i) => plans[i].failureCodes.includes(exitCode)),
+    runs: read,
   };
+}
+
+// A test runner's run (never a lint or acceptance check, which run no tests) that exited 0 and says it ran none.
+function ranNothing({ runner, exitCode, excerpt }) {
+  if (runner === LINT_RUNNER || runner === ACCEPTANCE_RUNNER || exitCode !== 0) return false;
+  const text = String(excerpt ?? "");
+  const counts = ranCounts(text);
+  return counts === null ? NO_TEST_RAN.some((pattern) => pattern.test(text)) : counts.passed + counts.failed === 0;
 }
 
 // A failing run's tail in a refusal: long enough to hold the assertion past a runner's closing summary.
@@ -915,7 +937,7 @@ export const limitOf = ({ limitSeconds, sharedRuns, notStarted }) => ({ ...(limi
 // Each failing run of a record as a unit record keeps it: the runner, its exit, whether pb stopped it at its limit, the
 // tests it named failing and the tail of its output.
 export const failingRuns = (runs) => runs
-  .filter((run) => run.exitCode !== 0 || run.timedOut)
+  .filter((run) => run.exitCode !== 0 || run.timedOut || run.ranNone === true)
   .map((run) => ({ runner: run.runner, exitCode: run.exitCode ?? null, timedOut: run.timedOut === true, ...limitOf(run), durationMs: run.durationMs ?? null, failures: (run.failures ?? []).slice(0, FAILING_KEPT), ...nestedOf(run), excerpt: String(run.excerpt ?? "").slice(-FAILED_RUN_TAIL) }));
 
 // A wrapping runner's inner failures and the tests they ran under (failureScanner), kept with a failing run's summary so
@@ -929,6 +951,7 @@ export const collectedNoTest = ({ argv, exitCode }) => exitCode === PYTEST_NO_TE
 
 function howItFailed(run) {
   if (run.timedOut) return timedOutText(run);
+  if (run.ranNone === true) return "exited 0 but ran no test, which is no pass";
   if (collectedNoTest(run)) return `collected no test (pytest exit code ${PYTEST_NO_TESTS})`;
   return `failed with exit code ${run.exitCode}`;
 }
@@ -950,30 +973,34 @@ const runName = ({ runner, argv = [] }) => (runner === LINT_RUNNER ? `lint check
 export function failedRunsText(runs, rows = null) {
   return runs
     .map((run, i) => ({ run, row: rows?.[i] }))
-    .filter(({ run }) => run.exitCode !== 0 || run.timedOut)
+    .filter(({ run }) => run.exitCode !== 0 || run.timedOut || run.ranNone === true)
     .map(({ run, row }) => `${row ? `test ${row.test_id} (${row.test_function} in ${row.test_file})` : runName(run)} ${howItFailed(run)}. Its output:\n${String(run.excerpt ?? "").slice(-FAILED_RUN_TAIL)}`)
     .join("\n\n");
 }
 
 // ---------- a selected run that ran no test ----------
 
-const escapedPattern = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const isNodeTestArgv = (argv) => basename(argv[0] ?? "") === "node" && argv.includes("--test");
 
-// Why a selected run that exited 0 ran no test, or null when it did or the output cannot tell. node --test exits 0 when
+// Why a selected run ran no test, or null when it did or the output cannot tell. A test its runner names as skipped did
+// not run, whatever the exit code: a skipped test is neither passing nor covering. node --test exits 0 when
 // --test-name-pattern matches nothing, counting the file itself as one passing test, so the test must be named as passing
-// (spec "✔ name" or TAP "ok N - name"). pytest's no-test exit 5 is no pass already, and the mod helper exits 1 itself.
-// Any other runner that says it ran no test passes nothing either: "0 tests ran" is no pass (jest, vitest, go, bun, a
-// runner of its own).
+// (spec "✔ name" or TAP "ok N - name"; any case of a templated name). pytest's no-test exit 5 is no pass already, and the
+// mod helper exits 1 itself. Any other runner that says it ran no test passes nothing either: "0 tests ran", or a summary
+// where nothing passed or failed (every selected test skipped, as vitest and jest report a -t that matched none), is no
+// pass (shared-node/ran-tests.mjs).
 export function ranNoTest({ argv }, { exitCode, excerpt }, { test_function: name }) {
-  if (exitCode !== 0) return null;
   const text = String(excerpt ?? "");
+  const notRun = selectionNotRun(text, name);
+  const skipped = notRun !== null && (skippedIn(text, name) || (ranCounts(text)?.skipped ?? 0) > 0) ? notRun : null;
+  if (exitCode !== 0) return skipped;
   if (!isNodeTestArgv(argv)) {
     const said = NO_TEST_RAN.find((pattern) => pattern.test(text));
-    return said === undefined ? null : `its runner passed saying it ran no test ("${said.exec(text)[0].trim()}"), so ${name} did not run`;
+    return said === undefined ? notRun : `its runner passed saying it ran no test ("${said.exec(text)[0].trim()}"), so ${name} did not run`;
   }
-  const passed = new RegExp(`^\\s*(?:✔|ok \\d+ -) ${escapedPattern(name)}(?:\\s\\(|\\s*$)`, "m");
-  return passed.test(text) ? null : `its selector matched none: node --test passed without running ${name}`;
+  const passed = new RegExp(`^\\s*(?:✔|ok \\d+ -) ${namePattern(name)}(?:\\s\\(|\\s*$)`, "m");
+  if (passed.test(text)) return null;
+  return skippedIn(text, name) ? notRun : `its selector matched none: node --test passed without running ${name}`;
 }
 
 // How runners say a run ran no test while exiting 0.
@@ -985,7 +1012,7 @@ const NO_TEST_RAN = [/^\s*ℹ tests 0\b/m, /\bno tests? (?:ran|found|to run|were
 // with a failure code. A run that fails without naming it (a file that does not load, a syntax error, a call the runner
 // does not take) fails for some other reason than the test's assertion.
 export function namesTest({ failures = [], excerpt }, { test_function: name }) {
-  if (failures.some((line) => line.includes(name))) return true;
-  return String(excerpt ?? "").includes(name);
+  if (failures.some((line) => namesIn(line, name))) return true;
+  return namesIn(excerpt, name);
 }
 
