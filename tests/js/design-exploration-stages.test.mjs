@@ -52,12 +52,14 @@ test("one exploration runs design-domain then design-build then design-gallery, 
   assert.deepEqual(agentsStarted, STAGE_ORDER.map((stage) => [STAGE_AGENTS[stage]]), "those agents are the design-ux explorer, visual builder and gallery generator");
 });
 
-test("when design-domain has no valid result design-build and design-gallery do not start", async () => {
+test("when design-domain has no valid result design-build and design-gallery do not start", async (t) => {
   const refusal = "pb: the run stopped: design-domain returned no valid result";
   const domainRefuses = async (prompt, opts) =>
     opts.agentType === RUNNER ? { pb_key: keyInPrompt(prompt), cli_exit_code: 1, cli_output: refusal, pb_ran: 1, pb_docs: [null] } : standIn()(prompt, opts);
 
-  const { calls, result } = await runScript(stagePath("design-domain"), { args: ARGS, agent: domainRefuses });
+  const built = builtFromSources(t, ["design-domain"]);
+
+  const { calls, result } = await runScript(join(built, "design-domain.js"), { args: ARGS, agent: domainRefuses });
 
   const agentsStarted = calls.filter(({ opts }) => opts.agentType !== RUNNER).map(({ opts }) => opts.agentType);
   assert.equal(result.stopReason, "run-stopped", "design-domain reports the stop");
