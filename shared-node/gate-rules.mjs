@@ -308,32 +308,18 @@ function stageDenial(stage, ledger, graph, toolInput, scripts) {
     const activeProblem = activeDenial(stage, ledger);
     if (activeProblem) return activeProblem;
   }
-<<<<<<< HEAD
-  const halted = answeredStep(ledger, graph);
-  if (halted) return `Stage order: ${called} cannot start now. ${halted}`;
-  const next = nextStage(graph, ledger);
-  if (!startsDesignStageAgain(stage, ledger)) {
-    if (next === undefined) return `Stage order: ${called} cannot start now. All stages for ${graph.taskType} are done.`;
-    if (stage !== next) return `Stage order: ${called} cannot start now. The next stage is ${workflowName(next)}.`;
-  }
-  const gate = blockingGate(graph.gates, ledger);
-  if (gate !== undefined) return `Stage order: ${called} cannot start now. Gate ${gate.name} has not passed: run pb gate eval, and a human must approve it if it asks.`;
-  // Base first: a moved base comes in before the task's first commit, so no stage builds on old code.
-  const takeIn = baseFirstRoute(graph.root, ledger);
-  if (takeIn !== null) return `Stage order: ${called} cannot start now. ${takeIn}`;
-  // A stage that failed on each of its tries starts no attempt past them (shared-node/auto-route.mjs STAGE_TRIES).
-  if (triesSpentAt(ledger, stage)) return `Stage tries: ${called} cannot start attempt ${nextAttempt(ledger, stage)}. It failed on each of its ${STAGE_TRIES} tries, pb's cap, so pb starts no further attempt: run pb status --action, which sets the unit aside for the human.`;
-=======
-  // The start pb status names, and only it (next-start.mjs).
+  // The start pb status names, and only it (next-start.mjs). A design run may also start a stage it already finished
+  // again, at its next attempt, for a re-run or a second exploration.
   const start = nextStart(ledger, graph);
   const order = `Stage order: ${called} cannot start now.`;
   if (start.held === "answered") return `${order} ${answeredStep(ledger, graph, start.gate)}`;
-  if (start.next === undefined) return `${order} All stages for ${graph.taskType} are done.`;
-  if (stage !== start.next) return `${order} The next stage is ${workflowName(start.next)}.`;
-  if (start.held === "gate") return `${order} Gate ${start.gate.name} has not passed: run pb gate eval, and a human must approve it if it asks.`;
-  if (start.held === "take-in") return `${order} ${start.route}`;
-  if (start.held === "spent") return `Stage tries: ${called} cannot start attempt ${start.attempt}. It failed on each of its ${STALL_AFTER} tries, pb's cap, so pb starts no further attempt: run pb status --action, which sets the unit aside for the human.`;
->>>>>>> origin/feature/deterministic-workflows
+  if (!startsDesignStageAgain(stage, ledger)) {
+    if (start.next === undefined) return `${order} All stages for ${graph.taskType} are done.`;
+    if (stage !== start.next) return `${order} The next stage is ${workflowName(start.next)}.`;
+    if (start.held === "gate") return `${order} Gate ${start.gate.name} has not passed: run pb gate eval, and a human must approve it if it asks.`;
+    if (start.held === "take-in") return `${order} ${start.route}`;
+    if (start.held === "spent") return `Stage tries: ${called} cannot start attempt ${start.attempt}. It failed on each of its ${STALL_AFTER} tries, pb's cap, so pb starts no further attempt: run pb status --action, which sets the unit aside for the human.`;
+  }
   if (!existsSync(bundlePath(stage))) return `Cannot start ${called}: its built bundle ${bundlePath(stage)} is missing.`;
   const taskProblem = taskDenial(called, toolInput, ledger.task);
   if (taskProblem) return taskProblem;

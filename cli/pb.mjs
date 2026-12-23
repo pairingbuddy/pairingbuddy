@@ -498,14 +498,9 @@ function runOpen(args) {
   const gitConfig = loadGitConfigOrRefuse(root); // bootstraps git-config.json when missing; hashed below
   assertBranchNotProtected(gitConfig, root, branch, "open a run", "; start the work on a unit branch with pb unit open");
 
-<<<<<<< HEAD
   // A design run runs no test, so a project with no test config can open one.
   const untested = asked === DESIGN_RUN && !existsSync(join(root, ".pairingbuddy", "test-config.json"));
   const configHash = untested ? createHash("sha256").digest("hex") : validatedConfigHash(root);
-  if (asked === "code") assertSelectorsFor(root, readOpenUnit(root)?.type);
-=======
-  const configHash = validatedConfigHash(root);
->>>>>>> origin/feature/deterministic-workflows
   // A Mend names the merge whose conflicts are open now before its text becomes the run's task.
   if (kind === "code" && !existsSync(taskDirOf(root))) freshenMendTasks(root);
   const planned = hasPlan ? planTask(planPath) : null;
