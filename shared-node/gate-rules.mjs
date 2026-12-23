@@ -318,6 +318,9 @@ function answeredStep(ledger, { gates, root }) {
   return `Gate ${gate.name} was answered ${gate.answer}.${stopped} Only the human can go on from here: ask them to type ${typed}.`;
 }
 
+// A design run iterates: the human asks for changes, so a finished design stage runs again at its next attempt.
+const startsDesignStageAgain = (stage, ledger) => ledger.taskType === "design" && ledger.stages.some(({ name, status }) => name === stage && status === "done");
+
 function stageDenial(stage, ledger, graph, toolInput, scripts) {
   const called = workflowName(stage);
   if (isStageActive(ledger)) {
@@ -327,8 +330,10 @@ function stageDenial(stage, ledger, graph, toolInput, scripts) {
   const halted = answeredStep(ledger, graph);
   if (halted) return `Stage order: ${called} cannot start now. ${halted}`;
   const next = nextStage(graph, ledger);
-  if (next === undefined) return `Stage order: ${called} cannot start now. All stages for ${graph.taskType} are done.`;
-  if (stage !== next) return `Stage order: ${called} cannot start now. The next stage is ${workflowName(next)}.`;
+  if (!startsDesignStageAgain(stage, ledger)) {
+    if (next === undefined) return `Stage order: ${called} cannot start now. All stages for ${graph.taskType} are done.`;
+    if (stage !== next) return `Stage order: ${called} cannot start now. The next stage is ${workflowName(next)}.`;
+  }
   const gate = blockingGate(graph.gates, ledger);
   if (gate !== undefined) return `Stage order: ${called} cannot start now. Gate ${gate.name} has not passed: run pb gate eval, and a human must approve it if it asks.`;
   // Base first: a moved base comes in before the task's first commit, so no stage builds on old code.
