@@ -79,23 +79,33 @@ test('/pb-questions asks about a parked unit first, and Publish records the appr
   expect(result?.text).toMatch(/1 parked unit answered/)
 })
 
-// The final approval comes once, at the end, for the whole stack: two units ready to publish are approved with one choice.
-const SECOND = '.pairingbuddy/parked/002-import'
-const secondFiles = { [`${SECOND}/parked.json`]: { ...entry, unit: 'Import', branch: 'feat/import', id: '002-import' }, [`${SECOND}/.pairingbuddy/run/task/ledger.json`]: parkedLedger }
+// The one approval at the end: the drafts pb opened under auto are one item, and Mark all ready runs pb human ready all.
+const draftsFile = { '.pairingbuddy/run/drafts.json': { drafts: [{ unit: 'Export', url: 'https://github.com/example/repo/pull/1', branch: 'feat/export' }, { unit: 'Import', url: 'https://github.com/example/repo/pull/2', branch: 'feat/import' }] } }
 
-test('/pb-questions approves every unit ready to publish with one choice, through pb human parked all publish', HEAVY, async ($, on) => {
+test('/pb-questions offers the drafts as one item, and Mark all ready runs pb human ready all', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
-  serve(rig, { ...parkedFiles, ...secondFiles })
+  serve(rig, draftsFile)
   const runs = recordRuns(on)
-  const seen = playDialogs(rig, ['Publish all 2'])
+  const seen = playDialogs(rig, ['Mark all ready'])
   await start($)
 
-  const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+  await $.command.run({ command: 'pb-questions', args: '' })
 
-  expect(seen[0]?.options).toEqual(['Publish all 2', 'One by one', 'Stop answering'])
+  expect(seen[0]?.options).toEqual(['Mark all ready', 'Skip this one', 'Stop answering'])
   expect(seen[0]?.question).toMatch(/Export, Import/)
-  expect(runs.filter(argv => argv[0] === 'node').map(argv => argv.slice(2))).toEqual([['human', 'parked', 'all', 'publish']])
-  expect(result?.text).toMatch(/2 parked units answered/)
+  expect(runs.filter(argv => argv[0] === 'node').map(argv => argv.slice(2))).toEqual([['human', 'ready', 'all']])
+})
+
+test('/pb-questions takes typed words on the drafts as the rework of one unit before it is marked ready', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  serve(rig, draftsFile)
+  const runs = recordRuns(on)
+  playDialogs(rig, ['Import: keep the old rounding'])
+  await start($)
+
+  await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(runs.filter(argv => argv[0] === 'node').map(argv => argv.slice(2))).toEqual([['human', 'ready', 'rework', 'Import: keep the old rounding']])
 })
 
 test('/pb-questions takes typed words for a parked unit as what to rework', HEAVY, async ($, on) => {

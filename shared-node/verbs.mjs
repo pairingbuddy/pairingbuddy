@@ -15,7 +15,7 @@ export const VERB_CLASSES = {
   // A planning agent asks the human itself, so it refreshes the plan's draft page before it asks. The main context may run
   // these too (gate-rules.mjs callerMayRun), to open the plan when the human asks.
   subagent: ["plan draft"],
-  human: ["human approve", "human watch", "human pause", "human resume", "human parked", "human abandon", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human task", "human allow-folder", "human take-base", "human base"],
+  human: ["human approve", "human watch", "human pause", "human resume", "human parked", "human abandon", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human ready", "human task", "human allow-folder", "human take-base", "human base"],
 };
 
 export { STAGE_STOP_REASONS, MISSING_ARTIFACT, COMMIT_FAILED, CONFIG_CANNOT_RUN, HUMAN_STOPPED, ATTEMPT_CAP, GATE_OFF, PB_CHANGED, PB_CRASH, CHECK_FAILED, TESTS_NOT_BUILT, BLOCKED, STOP_CODES } from "./stop-codes.mjs";

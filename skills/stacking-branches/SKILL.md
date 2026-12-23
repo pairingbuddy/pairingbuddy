@@ -34,6 +34,8 @@ Depth is the number of open PRs down the chain. The cap is `pr.stack_depth` (def
 
 ### When a base moves
 
+Under auto each unit's pull request opens as a draft as soon as the unit is done, stacked on its parent's branch as always. The human's one approval at the end ("Mark all ready" in /pb-questions) marks every draft ready, parents first. Never mark one ready yourself.
+
 `pb unit status` fetches and compares the unit's base with what the unit started from. The plan loop runs it before each task when a unit is already open, and before the publish run. `pb publish` also checks right before it pushes or opens the PR, and refuses on a moved or merged base, printing the recipe, or on a reconcile that was not recorded (run `pb unit status` first).
 
 It stops when the base moved or the dependency merged, and prints a recipe. One rule picks it: a branch that was pushed (it has a pull request or a remote branch), holds a base merge, or has any commit of its own takes the base in by a merge, never a rebase, since a rebase would rewrite history others already have or a commit the unit recorded (its pull request is squash-merged, so a rebase gains nothing):

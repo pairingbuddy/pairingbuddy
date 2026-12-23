@@ -56,6 +56,7 @@ JS_TEST_FILES = [
     "tests/js/code-tdd-coverage.test.mjs",
     "tests/js/agents-per-task.test.mjs",
     "tests/js/closed-batch.test.mjs",
+    "tests/js/draft-ready.test.mjs",
     "tests/js/code-tdd-real-cli.test.mjs",
     "tests/js/red-build-recovery.test.mjs",
     "tests/js/red-suite-mend.test.mjs",
