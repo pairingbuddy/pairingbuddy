@@ -691,9 +691,14 @@ describe("guardian", () => {
   });
 
   test("keeps Solo's additions when run state exists", () => {
+    const registered = readFileSync(hook("hooks.json"), "utf8");
+
     const context = guardian(makeRun().dir);
+
     assert.match(context, /run is open/);
-    assert.doesNotMatch(context, /SOLO MODE/);
+    assert.doesNotMatch(context, /SOLO MODE/, "the guardian adds nothing for Solo");
+    assert.equal(existsSync(hook("solo-progress.mjs")), false, "the Solo progress hook is gone from disk");
+    assert.doesNotMatch(registered, /solo-progress/, "hooks.json registers no Solo progress hook");
   });
 
   test("injects nothing between timer intervals, run or not", () => {
