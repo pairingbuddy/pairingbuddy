@@ -6,6 +6,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { setTimeout as setTimeoutPromise } from "node:timers/promises";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
@@ -6769,10 +6770,24 @@ function watchSessionEnv(useApiKey) {
   return env;
 }
 
-const sleepFor = (ms) => {
+// Waits without blocking, so a signal is heard: an interrupt ends the wait at once.
+const sleepFor = async (ms, signal) => {
   const scaled = Math.max(0, Math.round(ms * Number(process.env.PB_WATCH_SLEEP_SCALE ?? "1")));
-  if (scaled > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, scaled);
+  if (scaled > 0) await setTimeoutPromise(scaled, undefined, { signal }).catch(() => {});
 };
+
+// One headless run of the session, to its end; an interrupt stops it. Not spawnSync, which would hold the signal back.
+const runSession = (command, args, options, signal) => new Promise((done) => {
+  const child = spawn(command, args, options);
+  const stop = () => child.kill();
+  const ended = () => {
+    signal.removeEventListener("abort", stop);
+    done();
+  };
+  signal.addEventListener("abort", stop);
+  child.on("error", ended);
+  child.on("exit", ended);
+});
 
 const watchLog = (line) => process.stderr.write(`pb human watch ${new Date().toISOString()}: ${line}\n`);
 
@@ -6823,7 +6838,7 @@ function keepAwake() {
   return () => child.kill();
 }
 
-function humanWatch(args) {
+async function humanWatch(args) {
   const { session, plan, pluginDir, hours, useApiKey } = watchArgs(args);
   const checkout = toplevel();
   const root = plan === null ? checkout : addWatchWorktree(checkout, plan);
@@ -6834,13 +6849,19 @@ function humanWatch(args) {
   const letSleep = keepAwake();
   let ended = null;
   let stopped = null;
+  // Ctrl-C or SIGTERM ends the watch with its summary still written; a second one kills it as usual.
+  const interrupt = new AbortController();
+  const onSignal = () => interrupt.abort();
+  const signals = ["SIGINT", "SIGTERM"];
+  for (const name of signals) process.once(name, onSignal);
   try {
-    ended = watchRuns({ root, session, plan, pluginDir, hours, env: watchSessionEnv(useApiKey) });
+    ended = await watchRuns({ root, session, plan, pluginDir, hours, env: watchSessionEnv(useApiKey), signal: interrupt.signal });
     return ended;
   } catch (e) {
     stopped = e.message;
     throw e;
   } finally {
+    for (const name of signals) process.removeListener(name, onSignal);
     letSleep();
     writeWatchSummary(root, plan, { timedOut: ended?.result === "time-up", stopped });
   }
@@ -6879,7 +6900,7 @@ function watchedPlanFinished(root, plan) {
 }
 
 // Runs the session until the plan is finished or nothing can go on, the human pauses, or the hours are up.
-function watchRuns({ root, session: given, plan, pluginDir, hours, env }) {
+async function watchRuns({ root, session: given, plan, pluginDir, hours, env, signal }) {
   let session = given;
   const [command, ...prefix] = (process.env.PB_CLAUDE_BIN ?? "claude").split(" ").filter(Boolean);
   const until = Date.now() + hours * 3600_000;
@@ -6913,8 +6934,9 @@ function watchRuns({ root, session: given, plan, pluginDir, hours, env }) {
     const starting = session === null;
     if (starting) session = randomUUID();
     watchLog(`${starting ? "starting" : "resuming"} session ${session} (run ${runs + 1})`);
-    spawnSync(command, [...prefix, "-p", starting ? "--session-id" : "--resume", session, "--permission-mode", "auto", ...(pluginDir === null ? [] : ["--plugin-dir", pluginDir]), starting ? `/pairingbuddy:code ${plan}` : "go on"], { cwd: root, env, stdio: ["ignore", "inherit", "inherit"] });
+    await runSession(command, [...prefix, "-p", starting ? "--session-id" : "--resume", session, "--permission-mode", "auto", ...(pluginDir === null ? [] : ["--plugin-dir", pluginDir]), starting ? `/pairingbuddy:code ${plan}` : "go on"], { cwd: root, env, stdio: ["ignore", "inherit", "inherit"] }, signal);
     runs += 1;
+    if (signal.aborted) break;
     const failure = readStopFailure(root, started);
     outages = failure !== null && failure.error !== "rate_limit" ? outages + 1 : 0;
     stalledRuns = failure === null && progressMark(root) === before ? stalledRuns + 1 : 0;
@@ -6922,11 +6944,16 @@ function watchRuns({ root, session: given, plan, pluginDir, hours, env }) {
     if (decided.do === "stop") throw new Refusal(`pb human watch stopped after ${runs} runs: ${decided.why}. Nothing was pushed by the watch itself`);
     if (decided.do === "sleep") {
       watchLog(`waiting ${Math.round(decided.ms / 60_000)} minutes: ${decided.why}`);
-      sleepFor(decided.ms);
+      await sleepFor(decided.ms, signal);
+      if (signal.aborted) break;
     }
   }
   // The exit code tells done from not done.
   process.exitCode = 1;
+  if (signal.aborted) {
+    watchLog("interrupted");
+    return { ok: true, result: "interrupted", runs };
+  }
   return { ok: true, result: "time-up", runs, hours };
 }
 
