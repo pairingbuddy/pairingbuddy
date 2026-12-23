@@ -13,10 +13,10 @@ function capProblems(row) {
   return CAPS.filter((cap) => (refutes || row[cap] !== undefined) && !isPositiveInt(row[cap])).map((cap) => `${row.row}: ${cap} must be a positive integer${refutes ? " (a refuting row needs it)" : ""}`);
 }
 
-// The optional maxAttempts, when named, must be a positive integer.
+// The fixes' limit is the one stall rule (STALL_AFTER in shared-node/limits.mjs), never a cap of the lens map: a second
+// number could be exceeded, or disagree with what pb status shows.
 function maxAttemptsProblems(contract) {
-  if (contract.maxAttempts === undefined || isPositiveInt(contract.maxAttempts)) return [];
-  return ["maxAttempts must be a positive integer"];
+  return contract.maxAttempts === undefined ? [] : ["maxAttempts is retired: the fixes' limit is the one stall rule, STALL_AFTER in shared-node/limits.mjs"];
 }
 
 export function lensMapProblems(contract) {

@@ -97,7 +97,6 @@ const RESULT_SCHEMA = {
   "additionalProperties": false
 };
 const LENSES = {
-  "maxAttempts": 3,
   "rows": [
     {
       "row": "intake",
@@ -1820,21 +1819,36 @@ function wiredLensConfig(lensMap, stage, taskType) {
 }
 
 // What makes two findings one: the same place and the same claim, whichever lens or part said them. A place is a file and
-// its lines ("cart.py:11", "pr-body.md lines 5-7", ".pairingbuddy/run/pr-body.md:5-7 (Impact)" are told the same way);
-// a file alone names no place two findings can share, so such a finding is never merged. Two claims are the same when
-// at least SAME_CLAIM_OVERLAP of their words (the gist: the title, else the claim's first sentence) are shared.
+// its lines ("cart.py:11", "pr-body.md lines 5-7", ".pairingbuddy/run/pr-body.md:5-7 (Impact)" are told the same way).
+// Two places are one when they name the same file and their lines overlap, or when one of them names the file alone and
+// the other its lines: a lens that judges the task as a whole (the done conditions) names the file, and a lens that reads
+// the code names the line, of the one claim (live: the code lens's fix answered it, and the done conditions' saying of
+// it, left as is, became an edge gap the send-back rebuilt). Lines next to each other are two places: two short claims a
+// line apart ("Totals ignore quantity", "Totals ignore discounts") share half their words and are two things. Two
+// findings that both name the file alone share no place, and a finding that names no file is never merged. Two claims are the same when at least SAME_CLAIM_OVERLAP of their words (the gist: the title,
+// else the claim's first sentence) are shared.
 const SAME_CLAIM_OVERLAP = 0.5;
 const COMMON_WORDS = new Set(['the', 'and', 'for', 'this', 'that', 'with', 'are', 'was', 'its', 'but', 'from', 'only', 'into', 'than', 'has', 'have', 'not']);
 const plainText = (text) => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+const FILE_LIKE = /^[\w@.~+-][\w@.~+/-]*\.\w+$/;
+// Where a finding points: { file, from, to }, the lines null when it names the file alone; null when it names no file.
 function placeOfFinding(finding) {
   const where = plainText(finding.where)
     .replace(/\s*\([^()]*\)$/, '')
     .replace(/,?\s+lines?\s+(\d+(?:-\d+)?)$/, ':$1')
     .replace(/^(?:\.\/)?(?:\.pairingbuddy\/run\/)?/, '');
-  return /:\d+(-\d+)?$/.test(where) ? where : null;
+  const match = /^(\S+?)(?::(\d+)(?:-(\d+))?)?$/.exec(where);
+  if (match === null || !FILE_LIKE.test(match[1])) return null;
+  const from = match[2] === undefined ? null : Number(match[2]);
+  return { file: match[1], from, to: match[3] === undefined ? from : Math.max(from, Number(match[3])) };
 }
+const linesOverlap = (a, b) => a.from <= b.to && b.from <= a.to;
+const samePlace = (a, b) => a.file === b.file && ((a.from === null) !== (b.from === null) || (a.from !== null && linesOverlap(a, b)));
 const gistOfFinding = ({ title, claim }) => (typeof title === 'string' && title.trim() !== '' ? title : String(claim ?? '').split(/(?<=[.!?])\s/)[0]);
-const wordsOf = (finding) => new Set(plainText(gistOfFinding(finding)).split(/[^a-z0-9]+/).filter((word) => word.length > 2 && !COMMON_WORDS.has(word)));
+// The words a claim is told by: lower case, past the short and the common ones. The edge gaps read them too.
+const claimWords = (text) => new Set(plainText(text).split(/[^a-z0-9]+/).filter((word) => word.length > 2 && !COMMON_WORDS.has(word)));
+const wordsOf = (finding) => claimWords(gistOfFinding(finding));
+// Whether two sets of claimWords say one thing.
 function sameClaim(a, b) {
   if (a.size === 0 || b.size === 0) return a.size === b.size;
   const shared = [...a].filter((word) => b.has(word)).length;
@@ -1847,7 +1861,7 @@ function sameFindingGroups(findings) {
   for (const finding of findings) {
     const place = placeOfFinding(finding);
     const words = wordsOf(finding);
-    const group = place === null ? undefined : groups.find((one) => one.place === place && sameClaim(one.words, words));
+    const group = place === null ? undefined : groups.find((one) => one.place !== null && samePlace(one.place, place) && sameClaim(one.words, words));
     if (group === undefined) groups.push({ place, words, members: [finding] });
     else group.members.push(finding);
   }

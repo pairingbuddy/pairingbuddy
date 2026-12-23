@@ -9,6 +9,7 @@ import { addedLines } from "./final-checks.mjs";
 import { isClosedCycle } from "./cycle-route.mjs";
 import { plainName } from "./plain-names.mjs";
 import { isTestPath } from "./related-tests.mjs";
+import { claimWords, sameClaim } from "./lens-merge.mjs";
 
 // The most new lines of code a change outside RED and GREEN may add with no failing test first. A fix of existing code,
 // a guard or a call put right, takes a few; an extract or a move adds almost none, its lines moved. A missing section,
@@ -233,7 +234,31 @@ function docsOnly(gap, docs) {
   return named.length > 0 && named.every((path) => isDoc(path, docs));
 }
 
-export function edgeGapStates({ tests, rows = [], textOnly = () => null, docs = [] }) {
+// ---------- one behaviour, one gap ----------
+// Live (a safety-net run, before the one stall rule): the code lens's fix answered a finding, the done-conditions lens's
+// saying of the same claim was left as is and became an edge gap, so the send-back rebuilt what was just fixed; and two
+// edge gaps said one behaviour, so it would have been built twice. Cheap and deterministic, with no agent: a gap and a
+// claim are one when their words are (claimWords and sameClaim, the rule that merges two lenses' findings), and, when both
+// name files, they share one. Text with no words to tell it by is never one with anything.
+const filesOfGap = (gap) => (Array.isArray(gap.from?.files) ? gap.from.files : []);
+const fileOfFinding = (finding) => String(finding?.where ?? "").trim().split(/[:\s(]/)[0];
+const gistWords = ({ title, claim }) => claimWords(typeof title === "string" && title.trim() !== "" ? title : String(claim ?? "").split(/(?<=[.!?])\s/)[0]);
+const saysOne = (a, b) => a.size > 0 && b.size > 0 && sameClaim(a, b);
+const sameGap = (a, b) => {
+  const one = filesOfGap(a);
+  const two = filesOfGap(b);
+  return (one.length === 0 || two.length === 0 || one.some((file) => two.includes(file))) && saysOne(claimWords(a.text), claimWords(b.text));
+};
+const answeredBy = (gap, finding) => {
+  const files = filesOfGap(gap);
+  const file = fileOfFinding(finding);
+  return (files.length === 0 || file === "" || files.includes(file)) && saysOne(claimWords(gap.text), gistWords(finding));
+};
+export const FIXED_BY = (id) => `fixed by the review's own fix of ${id}`;
+
+// fixed: the review findings a kept fix answered ({ id, title, claim, where }): a gap making one's claim is built by that
+// fix. A gap that repeats an earlier gap (duplicateOf) is built when that one is, and is never handed or sent back itself.
+export function edgeGapStates({ tests, rows = [], textOnly = () => null, docs = [], fixed = [] }) {
   const cut = new Set((Array.isArray(tests?.cut) ? tests.cut : []).map(({ id }) => id));
   const perTest = tests?.perTest ?? {};
   const builds = (row) => {
@@ -241,10 +266,16 @@ export function edgeGapStates({ tests, rows = [], textOnly = () => null, docs = 
     const passedAtOnce = record?.covered?.done === true;
     return !cut.has(row.test_id) && isClosedCycle(record) && (!passedAtOnce || provenCover(record.covered)) && textOnly(row) === null;
   };
-  return gapsOf(tests).map((gap) => {
-    if (docsOnly(gap, docs)) return { ...gap, built: true, by: DOCS_BY };
-    return { ...gap, built: rows.some((row) => (row.test_case_id === gap.id || row.scenario_id === gap.id) && builds(row)) };
-  });
+  const states = [];
+  for (const gap of gapsOf(tests)) {
+    const first = states.find((one) => one.duplicateOf === undefined && sameGap(one, gap));
+    const answer = fixed.find((finding) => answeredBy(gap, finding));
+    if (first !== undefined) states.push({ ...gap, built: first.built, ...(first.by === undefined ? {} : { by: first.by }), duplicateOf: first.id });
+    else if (docsOnly(gap, docs)) states.push({ ...gap, built: true, by: DOCS_BY });
+    else if (answer !== undefined) states.push({ ...gap, built: true, by: FIXED_BY(answer.id) });
+    else states.push({ ...gap, built: rows.some((row) => (row.test_case_id === gap.id || row.scenario_id === gap.id) && builds(row)) });
+  }
+  return states;
 }
 
 // The code files among paths, tests left out: what a gap's behaviour may live in.
@@ -252,8 +283,8 @@ export const codeFilesOf = (paths) => [...new Set((Array.isArray(paths) ? paths 
 
 // Every reader of edge gaps (the stop, the hand-off to the build, task end, status, pane and report) reads them from
 // edgeGapStates, so none calls a gap open that another calls built (live, #258: a docs gap shown built, stopped on as open).
-// A gap left to the human (doubt) is no work for the build.
-export const unbuiltEdgeGaps = (facts) => edgeGapStates(facts).filter(({ built, doubt }) => !built && doubt === undefined).map(({ built: _built, ...gap }) => gap);
+// A gap left to the human (doubt), or one that repeats an earlier gap (duplicateOf), is no work for the build.
+export const unbuiltEdgeGaps = (facts) => edgeGapStates(facts).filter(({ built, doubt, duplicateOf }) => !built && doubt === undefined && duplicateOf === undefined).map(({ built: _built, ...gap }) => gap);
 
 // The unbuilt gaps no build pass was handed yet.
 export const pendingEdgeGaps = (facts) => unbuiltEdgeGaps(facts).filter((gap) => gap.handed === undefined);

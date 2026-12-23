@@ -76,7 +76,8 @@ export function runStatus(contract, ledger, artifactsDir) {
   return { stage, next: nextStep(contract, ledger), stop, needsHuman, covered: coveredTests(ledger), spend: spendTotals(ledger, artifactsDir), fixes, say: sayRun(stage, fixes) };
 }
 
-// "safety-net review: run 6 (restarted 5 times) · fixes: 4 tried, undone: 1 of 5 allowed"; the fixes part only once one was tried.
+// "safety-net review: run 6 (restarted 5 times) · fixes: 2 tried, 1 undone in a row (pb stops fixing at 3)"; the fixes part
+// only once one was tried.
 function sayRun(stage, fixes) {
   if (!stage.name) return "no stage started yet";
   return [`${plainName(stage.name) ?? stage.name}: ${stageRun(stage.attempt)}`, ...(fixes.attempts > 0 ? [fixesLine(fixes)] : [])].join(" · ");
