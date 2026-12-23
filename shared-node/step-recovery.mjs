@@ -131,8 +131,7 @@ export function checkpointRoute(relay, step) {
 
 // pb's word on a refused try that made progress (limits.mjs stallAfter): it left fewer failing tests than any try of the
 // step before it, so the step's tries start over, in pb's count and in the stage's loop alike.
-// pb's word on a try that repeats the one before it (limits.mjs stallAfter): it brought nothing new, so the step's tries
-// end at once, in pb's count and in the stage's loop alike.
+// A try that repeats the one before it brought nothing new: the step's tries end at once, in pb's count and here alike.
 const PROGRESSED = /^pb: progress: /m;
 const REPEATED = /^pb: nothing new: /m;
 export const progressLine = (state) => {

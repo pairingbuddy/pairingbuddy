@@ -3437,9 +3437,8 @@ const SCOPED_STEPS = new Set(["placeholders", "red", "spike-unit"]);
 // stage's next attempt, where every commit would trip on them (live safety net, 2026-12-04).
 const PUT_AWAY_WHEN_REFUSED = new Set(["docs"]);
 
-// A cycle's refactor whose tries ran out, or ended on a try that brought nothing new (a blocker named again), is a tidy
-// that did not work out, not a stop: its tries are put away (kept under a rollback ref), the findings are left as is,
-// with the blocker an open doubt the human sees at the gate, and the run goes on to the next test.
+// A cycle's refactor whose tries ended (the cap, or a repeat) is a tidy that did not work out, not a stop: its tries are put
+// away (kept under a rollback ref), the findings left as is with any blocker a doubt at the gate, and the run goes on.
 function leaveRefusedRefactor(context, refusal, blocker = "") {
   const undone = putAwayTries(context);
   noteRefusal(context, null);
@@ -3498,11 +3497,9 @@ function readLastRefusal(ledgerPath, { name, attempt }) {
   }
 }
 
-// The futility rule, for every step (shared-node/limits.mjs stallAfter): a refused try repeats the one before it, of the
-// same step and item, when it names a blocker again, or is refused the same way while nothing that feeds the step changed
-// (futile-rerun's inputs: the tree, HEAD, config, guidance and the rest). Such a try brought nothing new, so the step's
-// tries end there. pb's own seeing (a runner for a test file, the file a covering runner takes, a test name escaped for
-// its runner) is fixed inside the checkpoint before it refuses, so what reaches this rule is the step's own.
+// The futility rule, for every step (limits.mjs stallAfter): a refused try of the same step and item that names a blocker
+// again, or is refused the same way while nothing that feeds the step changed (futile-rerun's inputs), brought nothing new.
+// pb fixes its own seeing (runner, covering file, escaped name) before it refuses, so what reaches here is the step's own.
 function repeatsLast({ step, key, root, ledger }, last, text, said) {
   const seen = JSON.stringify(readStageInputs(root, ledger.task));
   const same = last?.step === step && last?.item === parseKey(key).item;

@@ -229,9 +229,8 @@ export function parsePlans(config, files) {
 // a flag: checkRow refused it.
 const filledWord = (word, row, pattern) => word.replace(SELECTOR_FIELD, (_, field) => (pattern && field === "test_function" ? escapedPattern(row[field]) : row[field]));
 
-// The flags whose value a runner reads as a regex (vitest and jest -t, node --test-name-pattern, go -run, mocha --grep):
-// a name there is escaped, or `*` and `()` in it match nothing (live, 2026-12-22). A bare word or pytest's file::name is
-// read literally.
+// Flags whose value a runner reads as a regex (jest/vitest -t, node --test-name-pattern, go -run, mocha --grep): a name
+// there is escaped, or `*` and `()` match nothing (live, 2026-12-22). A bare word or pytest's file::name is literal.
 const PATTERN_FLAG = /^(?:-t|--testNamePattern|--test-name-pattern|-run|--grep|-g|--filter)$/;
 const inPattern = (template, i) => (template[i].includes("=") && PATTERN_FLAG.test(template[i].split("=")[0])) || (i > 0 && PATTERN_FLAG.test(template[i - 1]));
 
@@ -304,9 +303,8 @@ function runnerTakes(runner, filePattern, path) {
   return typeof filePattern === "string" && filePattern !== "" ? matchesGlob(filePattern, path) : USUAL_TEST_FILE.test(path);
 }
 
-// The test file pb puts a test in when its row names a file in a runner's folder that the runner does not take (a helper,
-// live 2026-12-22): the sibling its pattern takes, with the file's own extension; null for a file named as a test (one of
-// another kind needs a runner of its own), when no runner's folder holds it, or when no name of its pattern fits.
+// Where a test goes whose row names a helper in a runner's folder (live 2026-12-22): the sibling the runner's pattern takes,
+// same extension; null for a file named as a test (it needs a runner of its own), or when no runner's folder holds it.
 export function coveringTestFile(config, path) {
   if (USUAL_TEST_FILE.test(path)) return null;
   const ext = posix.extname(path);

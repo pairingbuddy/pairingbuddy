@@ -877,8 +877,7 @@ function checkpointRoute(relay, step) {
 
 // pb's word on a refused try that made progress (limits.mjs stallAfter): it left fewer failing tests than any try of the
 // step before it, so the step's tries start over, in pb's count and in the stage's loop alike.
-// pb's word on a try that repeats the one before it (limits.mjs stallAfter): it brought nothing new, so the step's tries
-// end at once, in pb's count and in the stage's loop alike.
+// A try that repeats the one before it brought nothing new: the step's tries end at once, in pb's count and here alike.
 const PROGRESSED = /^pb: progress: /m;
 const REPEATED = /^pb: nothing new: /m;
 const progressLine = (state) => {
@@ -1128,8 +1127,7 @@ const STALL_AFTER = 3;
 
 // A try makes progress when it leaves strictly fewer failing (tests, checks, findings or gaps) than the best try before it;
 // against the best, so a count that swings up and down still runs out. A try with no count made none.
-// A retry must bring something new: a try that repeats the one before it (repeat: the same refusal while nothing that
-// feeds the step changed, or a blocker named again) stalls the tries at once, unless it made progress.
+// A retry must bring something new: a try that repeats the one before it (repeat) stalls the tries at once.
 // state: { stalled, best } after the tries before (undefined before the first); failing: what this try left, or null.
 function stallAfter(state, failing, repeat = false) {
   const best = Number.isInteger(state?.best) ? state.best : null;

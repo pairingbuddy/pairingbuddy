@@ -1,4 +1,4 @@
-// Pure glob matching, the one matcher for config_globs and every runner's file_pattern. A pattern without a slash matches the file name anywhere (like .gitignore);
+// Pure glob matching for config_globs and file_pattern. A pattern without a slash matches the file name anywhere (like .gitignore);
 // one with a slash matches the whole repo-relative path. * stays inside one directory, ** crosses directories, ? is one character.
 const escaped = (char) => char.replace(/[.+^${}()|[\]\\]/g, "\\$&");
 
@@ -17,8 +17,7 @@ function toRegExp(pattern) {
   return new RegExp(`^${source}$`);
 }
 
-// {a,b} is either alternative, as a shell and every test runner read it (live, 2026-12-22: `*.test.{ts,tsx}` missed a .ts
-// test); a brace with no partner stays literal.
+// {a,b} is either alternative, as runners read it (live, 2026-12-22: `*.test.{ts,tsx}` missed a .ts test).
 export function alternatives(pattern) {
   const group = /\{([^{}]*,[^{}]*)\}/.exec(pattern);
   if (group === null) return [pattern];

@@ -8,8 +8,7 @@ export const STALL_AFTER = 3;
 
 // A try makes progress when it leaves strictly fewer failing (tests, checks, findings or gaps) than the best try before it;
 // against the best, so a count that swings up and down still runs out. A try with no count made none.
-// A retry must bring something new: a try that repeats the one before it (repeat: the same refusal while nothing that
-// feeds the step changed, or a blocker named again) stalls the tries at once, unless it made progress.
+// A retry must bring something new: a try that repeats the one before it (repeat) stalls the tries at once.
 // state: { stalled, best } after the tries before (undefined before the first); failing: what this try left, or null.
 export function stallAfter(state, failing, repeat = false) {
   const best = Number.isInteger(state?.best) ? state.best : null;
