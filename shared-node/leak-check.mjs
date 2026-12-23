@@ -1,6 +1,6 @@
 // The leak check pb publish and pb pr refresh run before anything leaves the machine: what goes out (the diff, the commit messages, the pull
 // request's title, body and coordination comment) is scanned (shared-node/leak-scan.mjs), each hit is numbered and kept in
-// run/leak-findings.json, and only the human's typed pb human leak allow <n> lets one through, kept in run/leak-allowed.json.
+// run/leak-findings.json, and only the human's pb human leak allow lets them through, kept in run/leak-allowed.json.
 // run/ is closed to every write tool during a run, so no agent can allow a hit.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -36,19 +36,16 @@ export function pendingLeaks(runDir, findings) {
   return pending;
 }
 
-// pb human leak allow <n>: hit n of the last check goes through from now on. Returns the hit, or null when there is no hit n.
-export function allowLeak(runDir, n) {
-  const finding = readJson(join(runDir, FINDINGS_FILE), []).find((entry) => entry.n === n);
-  if (finding === undefined) return null;
-  const allowed = readJson(join(runDir, ALLOWED_FILE), []);
-  const { n: _n, ...kept } = finding;
-  writeFileSync(join(runDir, ALLOWED_FILE), `${JSON.stringify([...allowed, { ...kept, at: new Date().toISOString() }], null, 2)}\n`);
-  return finding;
+// pb human leak allow all: every hit of the last check goes through from now on, kept by its fingerprint, so an allow given
+// before the next check is applied by it.
+export function allowLeak(runDir) {
+  const at = new Date().toISOString();
+  const allowed = [...readJson(join(runDir, ALLOWED_FILE), []), ...readJson(join(runDir, FINDINGS_FILE), []).map(({ n: _n, ...kept }) => ({ ...kept, at }))];
+  writeFileSync(join(runDir, ALLOWED_FILE), `${JSON.stringify(allowed, null, 2)}\n`);
 }
 
-// The refusal's words: each hit, what to do, and the human's line for each false alarm (line(n) gives it).
+// The refusal's words: each hit, what to do, and the one decision for all of them (line(verb) gives the human's choice).
 export function leakRefusalText(pending, line) {
   const hits = pending.map(({ n, kind, shown, where }) => `${n}. ${kind} ${shown} in ${where}`).join("; ");
-  const lines = pending.map(({ n }) => line(n)).join("; ");
-  return `not published: what would leave the machine looks like it holds a secret or personal data: ${hits}. Nothing was pushed or opened, and no attempt was used. Take it out (rewrite the commit, or the draft) and run the same pb command again. If a hit is a false alarm, only the human can let it through, one line per hit: ${lines}`;
+  return `not published: what would leave the machine looks like it holds a secret or personal data: ${hits}. Nothing was pushed or opened, and no attempt was used. Take it out (rewrite the commit, or the draft) and run the same pb command again. If they are false alarms, only the human can let them through, with one decision for all ${pending.length}: ${line("leak allow all")}, or ${line("leak refuse")} to have them taken out`;
 }

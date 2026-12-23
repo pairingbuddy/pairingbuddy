@@ -38,6 +38,7 @@ JS_TEST_FILES = [
     "tests/js/allowed-folders.test.mjs",
     "tests/js/allow-folder-gate.test.mjs",
     "tests/js/publish-leak.test.mjs",
+    "tests/js/every-ask-answerable.test.mjs",
     "tests/js/band-width.test.mjs",
     "tests/js/claude-run-kill.test.mjs",
     "tests/js/code-command.test.mjs",

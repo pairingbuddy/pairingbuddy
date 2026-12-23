@@ -38,7 +38,8 @@ const FAMILY = [
   ["accept", "accept", "Accept"],
   ["adopt", "adopt", "Adopt the run"],
   ["adopt --force", "adopt", "Adopt the run anyway"],
-  ["leak allow 1", "leak", "Allow it"],
+  ["leak allow all", "leak", "Allow all"],
+  ["leak refuse", "leak", "Refuse"],
   ["allow-folder add ../notes", "folder", "Allow the folder"],
 ];
 

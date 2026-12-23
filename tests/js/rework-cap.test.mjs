@@ -7,7 +7,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { FOLLOW_UPS, autoDecide, holdFrom, reworkIsLast, reworkMayOpen } from "../../shared-node/auto-route.mjs";
-import { NOTE_MAX, findingNotes, followUpAtCap, openedFromReview, reviewReworksInRow, reworkRefused, settlesAsNote } from "../../shared-node/rework-cap.mjs";
+import { findingNotes, followUpAtCap, openedFromReview, reviewReworksInRow, reworkRefused, settlesAsNote } from "../../shared-node/rework-cap.mjs";
 
 const ENDED = "2026-12-14T10:00:00.000Z";
 const BEFORE = "2026-12-14T09:00:00.000Z";
@@ -187,11 +187,9 @@ describe("an open note is one line: what it is and where", () => {
     assert.deepEqual(findingNotes(items, "R2"), [{ task: "R2", note: "R2: a final check failed: live-smoke (timed out)." }]);
   });
 
-  test("a note is one line, cut with an ellipsis past its limit", () => {
+  test("a note is one line, kept whole: the ask that shows it is bounded, the page holds it all", () => {
     const [{ note }] = findingNotes([{ findings: [`a ${"very ".repeat(80)}long\nfinding (x.mjs:1)`] }], "R2");
 
-    assert.equal(note.length, NOTE_MAX);
-    assert.ok(note.endsWith("…"));
-    assert.doesNotMatch(note, /\n/);
+    assert.equal(note, `a ${"very ".repeat(80)}long finding (x.mjs:1)`);
   });
 });

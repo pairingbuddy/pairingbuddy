@@ -1,17 +1,11 @@
 import type { EngineInterface } from 'claude-code'
+import { ASK_OPTIONS_MAX, boundedHeader, boundedLabel, boundedText } from '../shared-node/bounded-ask.mjs'
 
-// Every dialog the mod opens goes through ask(), one rule for all: the question and each choice are cut to a fixed length
-// with an ellipsis, the full text on the questions page (/pb-questions see all); at most four choices, a header of 12
-// characters (claude-code.d.ts AskOptions). Live, 2026-12-21: a parked publish ask carrying the PR summary, the drafter
-// note and every earlier answer ran to thousands of characters, its dialog never showed, and the refusal read as Stop.
-export const ASK_TEXT_MAX = 1200
-export const ASK_LABEL_MAX = 60
-const HEADER_MAX = 12
-const OPTIONS_MAX = 4
-const IN_FULL = ' (in full: /pb-questions see all)'
+// Every dialog the mod opens goes through ask(), bounded by the builder of every ask (shared-node/bounded-ask.mjs), its
+// full text on the questions page.
+const IN_FULL = '/pb-questions see all'
 
 const oneLine = (text: unknown) => String(text ?? '').replace(/\s+/g, ' ').trim()
-const cut = (text: string, max: number, more = '') => (text.length <= max ? text : `${text.slice(0, max - 1 - more.length).trimEnd()}…${more}`)
 
 // ui.ask rejects both when the person dismisses the dialog and when it cannot open. Only a dismissal is the person's Esc.
 const DISMISSAL = /dismiss|cancel|abort|interrupt|reject|declin/i
@@ -21,10 +15,10 @@ export type Asked = { ok: true; reply: string } | { ok: false; dismissed: boolea
 // Asks text, then tail (the mod's own short line on how to answer), kept whole after the cut. A chosen label comes back as
 // the choice in full.
 export async function ask($: EngineInterface, text: string, options: readonly string[], header: string, tail = ''): Promise<Asked> {
-  const choices = options.slice(0, OPTIONS_MAX)
-  const labels = choices.map(choice => cut(choice, ASK_LABEL_MAX))
+  const choices = options.slice(0, ASK_OPTIONS_MAX)
+  const labels: string[] = choices.map(choice => boundedLabel(choice))
   try {
-    const reply = await $.ui.ask(`${cut(text, ASK_TEXT_MAX - tail.length, IN_FULL)}${tail}`, { options: labels, header: header.slice(0, HEADER_MAX) })
+    const reply = await $.ui.ask(boundedText(text, { tail, page: IN_FULL }), { options: labels, header: boundedHeader(header) })
     const at = labels.indexOf(reply)
     return { ok: true, reply: at === -1 ? reply : choices[at] }
   } catch (error) {
