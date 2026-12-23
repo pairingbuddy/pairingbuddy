@@ -123,7 +123,7 @@ export const USAGE = {
   "unit park": "pb unit park",
   "unit switch": "pb unit switch <parked id>",
   "git doctor": "pb git doctor",
-  "human watch": "pb human watch --session <session id> [--plugin-dir <dir>] [--hours <n>]",
+  "human watch": "pb human watch (--session <session id> | --plan <plan file>) [--plugin-dir <dir>] [--hours <n>]",
   "human pause": "pb human pause",
   "human resume": "pb human resume",
   "pr lint": "pb pr lint",
@@ -6747,16 +6747,17 @@ const WATCH_DEFAULT_HOURS = 16;
 const STOP_FAILURE_FILE = "stop-failure.json";
 
 function watchArgs(args) {
-  const parsed = { session: null, pluginDir: null, hours: WATCH_DEFAULT_HOURS };
+  const parsed = { session: null, plan: null, pluginDir: null, hours: WATCH_DEFAULT_HOURS };
   for (let i = 0; i < args.length; i += 2) {
     const [flag, value] = [args[i], args[i + 1]];
     if (value === undefined) throw usageError("human watch");
     if (flag === "--session") parsed.session = value;
+    else if (flag === "--plan") parsed.plan = value;
     else if (flag === "--plugin-dir") parsed.pluginDir = value;
     else if (flag === "--hours" && Number(value) > 0) parsed.hours = Number(value);
     else throw usageError("human watch");
   }
-  if (!/^[\w-]+$/.test(parsed.session ?? "")) throw usageError("human watch");
+  if (parsed.plan === null && !/^[\w-]+$/.test(parsed.session ?? "")) throw usageError("human watch");
   return parsed;
 }
 
@@ -6789,9 +6790,17 @@ function readStopFailure(root, since) {
   }
 }
 
+// A new worktree beside the checkout, on a new branch named for the plan, so a night run leaves the checkout alone.
+function addWatchWorktree(checkout, plan) {
+  const slug = basename(plan, ".md").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const path = `${checkout}-solo-${slug}`;
+  runGit(checkout, ["worktree", "add", "-q", "-b", `solo/${slug}`, path]);
+  return path;
+}
+
 function humanWatch(args) {
-  const { session, pluginDir, hours } = watchArgs(args);
-  const root = toplevel();
+  const { session, plan, pluginDir, hours } = watchArgs(args);
+  const root = plan === null ? toplevel() : addWatchWorktree(toplevel(), plan);
   const [command, ...prefix] = (process.env.PB_CLAUDE_BIN ?? "claude").split(" ").filter(Boolean);
   const until = Date.now() + hours * 3600_000;
   let runs = 0;
@@ -6814,8 +6823,8 @@ function humanWatch(args) {
     }
     const before = progressMark(root);
     const started = Date.now();
-    watchLog(`resuming session ${session} (run ${runs + 1})`);
-    spawnSync(command, [...prefix, "-p", "--resume", session, "--permission-mode", "auto", ...(pluginDir === null ? [] : ["--plugin-dir", pluginDir]), "go on"], { cwd: root, env: headlessEnv(), stdio: ["ignore", "inherit", "inherit"] });
+    watchLog(`${session === null ? "starting a session" : `resuming session ${session}`} (run ${runs + 1})`);
+    spawnSync(command, [...prefix, "-p", ...(session === null ? [] : ["--resume", session]), "--permission-mode", "auto",...(pluginDir === null ? [] : ["--plugin-dir", pluginDir]), "go on"], { cwd: root, env: headlessEnv(), stdio: ["ignore", "inherit", "inherit"] });
     runs += 1;
     const failure = readStopFailure(root, started);
     outages = failure !== null && failure.error !== "rate_limit" ? outages + 1 : 0;
