@@ -187,6 +187,10 @@
               "null"
             ]
           }
+        },
+        "exploration": {
+          "description": "A design stage's exploration, as its start named it (name, outputPath, stateDir, openingAnswers). May be absent.",
+          "type": "object"
         }
       }
     },
