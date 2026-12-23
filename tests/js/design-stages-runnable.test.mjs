@@ -86,6 +86,8 @@ test("the run designing-ux opens lets design-domain design-build and design-gall
 });
 
 const SKILL_RUN_AGENTS = ["design-ux-architect", "design-ux-token-generator", "design-ux-validator", "design-ux-critic"];
+// The design agents only a stage runs.
+const STAGE_RUN_AGENTS = ["design-ux-explorer", "design-ux-visual-builder", "design-ux-gallery-generator"];
 
 // A fresh repo with a design run open and no stage started yet; returns the repo's path.
 function openDesignRun(t) {
@@ -144,8 +146,8 @@ test("in an open design run with no stage active the gate allows the design agen
   // Stands in for a run of another kind: the same ledger, holding a coding task type.
   const otherLedger = join(other, ".pairingbuddy", "run", "task", "ledger.json");
   writeLedger(otherLedger, { ...readLedger(otherLedger), taskType: "new_feature" });
-  const assertAllDenied = async (repo, where) => {
-    for (const agent of SKILL_RUN_AGENTS) {
+  const assertAllDenied = async (repo, where, agents = SKILL_RUN_AGENTS) => {
+    for (const agent of agents) {
       const gate = await runGate(mainAgentCall(repo, agent));
 
       const decision = gate.stdout === "" ? "allow" : JSON.parse(gate.stdout).hookSpecificOutput.permissionDecision;
@@ -154,6 +156,7 @@ test("in an open design run with no stage active the gate allows the design agen
   };
 
   for (const agent of SKILL_RUN_AGENTS) assertAllowed(await runGate(mainAgentCall(design, agent)));
+  await assertAllDenied(design, "in a design run with no stage active", STAGE_RUN_AGENTS);
   await assertAllDenied(other, "in a new-feature run");
   assertAllowed(await runGate(stageCall(design, "design-domain", { pluginRoot: PLUGIN_ROOT, attempt: 1, task: { description: "design a booking app" } })));
   await assertAllDenied(design, "while a design stage is running");
