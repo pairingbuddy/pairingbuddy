@@ -882,9 +882,9 @@ function lensReason(root, ledger) {
   return blockingSurvivors(report).length > 0 && !fixed ? "the classification lens has an open finding" : null;
 }
 
-// No human can answer: a Solo run or a claude -p session. A question there waits forever, so a doubt on the type is
+// No human can answer: a claude -p session, which a Solo run is too. A question there waits forever, so a doubt on the type is
 // logged on the gate record and the run goes on with the classifier's type.
-export const noHumanAnswers = () => process.env.PAIRINGBUDDY_SOLO === "true" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
+export const noHumanAnswers = () => process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
 
 // What a G:type auto pass stood on when it was less than certain, for the gate record and the report: the confidence, and
 // noHuman when no human was there to ask; else null.

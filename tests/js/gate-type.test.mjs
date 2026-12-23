@@ -71,7 +71,7 @@ test("gate-type-asks-when-unsure", () => {
 
 // Live S9 run: Solo (no human) stopped at G:type on an unsure type, and nobody could ever answer. With no human, pb takes
 // the classifier's type, and the record keeps that it was unsure and that no human was there.
-for (const [label, noHuman] of [["solo", { PAIRINGBUDDY_SOLO: "true" }], ["claude -p", { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }]]) {
+for (const [label, noHuman] of [["solo", { PAIRINGBUDDY_SOLO: "true", CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }], ["claude -p", { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }]]) {
   test(`gate-type-passes-an-unsure-type-with-a-question-when-no-human-answers: ${label}`, () => {
     const repo = repoAtTypeGate({ confidence: "unsure", ambiguity: "Should the helper change too?" });
 

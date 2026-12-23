@@ -33,7 +33,7 @@ test("skill-silent-carry-over-without-human", () => {
   sentencesSaying("the check reads the SessionStart no-human block", text, /`<pairingbuddy-no-human>`/, /SessionStart/);
   assert.doesNotMatch(text, /echo "\$|\$PAIRINGBUDDY_GATE_POLICY|\$CLAUDE_CODE_ENTRYPOINT/, "the skill prints no environment variable with Bash");
   sentencesSaying("the auto policy means no human", text, /auto/i, /policy/i, /no human/i);
-  sentencesSaying("Solo means no human", text, /`PAIRINGBUDDY_SOLO`/, /no human|Solo/i);
+  sentencesSaying("Solo means no human", text, /\bSolo\b/, /no human/i);
   sentencesSaying("with no human it carries the guidance over silently", text, /no human/i, /silent/i, /carr/i);
   sentencesSaying("it keeps persistent entries", text, /keep/i, /persistent/i);
   sentencesSaying("it drops task-scoped entries", text, /drop/i, /task.scoped/i);

@@ -28,7 +28,7 @@ test("the check counts AskUserQuestion unavailable, claude -p, auto permission m
   sentencesSaying("AskUserQuestion being unavailable means no human", text, /AskUserQuestion/, /(unavailable|not available|no .*tool)/i, /no human/i);
   sentencesSaying("`claude -p` means no human", text, /`claude -p`/, /no human/i);
   sentencesSaying("auto permission mode means no human", text, /auto permission mode/i, /no human/i);
-  sentencesSaying("PAIRINGBUDDY_SOLO=true means no human", text, /PAIRINGBUDDY_SOLO=true/, /no human/i);
+  sentencesSaying("Solo means no human", text, /\bSolo\b/, /no human/i);
 });
 
 test("with no human the skill skips the conversation, never asks in chat, writes the default files and returns to pb spike setup", () => {

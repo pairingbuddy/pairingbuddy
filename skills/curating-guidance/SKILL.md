@@ -24,7 +24,7 @@ Look at files with Read. Find and search with Glob and Grep when they exist, oth
 
 ## Conversation
 
-First, check whether a human can answer. Look in your session context for a `<pairingbuddy-no-human>` block: the SessionStart hook adds it under the auto policy or `claude -p`, since only a hook sees the environment. Run no Bash for this check. If that block is there, or `PAIRINGBUDDY_SOLO` is `true`, follow "When No Human Can Answer" below and skip the rest of this section.
+First, check whether a human can answer. Look in your session context for a `<pairingbuddy-no-human>` block: the SessionStart hook adds it under the auto policy or `claude -p`, since only a hook sees the environment. Run no Bash for this check. If that block is there, as it is under Solo, follow "When No Human Can Answer" below and skip the rest of this section.
 
 Next, classify each entry:
 
@@ -54,7 +54,7 @@ Never go on to the output after feedback: always redo the analysis and ask again
 
 ## When No Human Can Answer
 
-With no human, carry the guidance over silently. There is no human under the auto policy or `claude -p`, which the `<pairingbuddy-no-human>` block from SessionStart says. The same holds if `PAIRINGBUDDY_SOLO` is `true`, or if AskUserQuestion is ever denied with "No human answers", or is not among your tools at all. Then:
+With no human, carry the guidance over silently. There is no human under the auto policy or `claude -p`, which the `<pairingbuddy-no-human>` block from SessionStart says. The same holds under Solo, or if AskUserQuestion is ever denied with "No human answers", or is not among your tools at all. Then:
 
 1. Ask nothing and offer nothing: never ask in chat, and do not offer to bootstrap.
 2. Keep every persistent entry unchanged, field for field. Drop every entry with `task_scoped: true`. If the file is missing, start from `{"guidance": []}`.
