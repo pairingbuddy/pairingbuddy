@@ -53,7 +53,7 @@ JS_TEST_FILES = [
     "tests/js/final-checks.test.mjs",
     "tests/js/code-tdd.test.mjs",
     "tests/js/code-tdd-coverage.test.mjs",
-    "tests/js/code-tdd-refactor.test.mjs",
+    "tests/js/agents-per-task.test.mjs",
     "tests/js/closed-batch.test.mjs",
     "tests/js/deferred-findings.test.mjs",
     "tests/js/code-tdd-real-cli.test.mjs",

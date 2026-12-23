@@ -167,14 +167,16 @@ test("code-tdd-a-coverage-check-that-returns-nothing-is-spawned-again-then-stops
   assert.equal(always.calls.some(({ prompt }) => prompt.includes("stage finish")), false);
 });
 
-test("code-tdd-new-feature-refactors-the-cycles-the-loop-adds", async () => {
+// The safety net reviews the whole task once, at its end: no cycle of a new feature has a review of its own.
+test("code-tdd-new-feature-reviews-no-cycle-on-its-own", async () => {
   const { calls } = await runStage({
     state: { taskType: "new_feature" },
     rows: [[row("t1")], [row("t1"), row("t2")]],
     gaps: [[gap], []],
   });
 
-  assert.deepEqual(callsOf(calls, LENS).map(pbKeyOf), ["code-tdd.lens.t1.r1.a1", "code-tdd.lens.t2.r1.a1"], "one light review per cycle: t1 and t2");
+  assert.deepEqual(callsOf(calls, LENS), []);
+  assert.deepEqual(calls.filter(({ opts }) => /refactor-(code|tests)$/.test(opts.agentType ?? "")), []);
 });
 
 test("code-tdd-the-maxAgents-stop-covers-the-loop", async () => {

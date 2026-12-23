@@ -88,11 +88,10 @@ export function runnerReturn(toolInput, records) {
 }
 
 // The checkpoint step that judges each build agent's return, by stage and role: the hook runs it as the agent returns,
-// so the stage spawns no runner agent for it. A role's return with no test id is a mend. A new feature's GREEN takes its
-// cycle's snapshot in the same call, for the cycle's refactor. Any other return names nothing, and its stage runs its
-// steps through a runner as before.
+// so the stage spawns no runner agent for it. A role's return with no test id is a mend. Any other return names nothing,
+// and its stage runs its steps through a runner as before.
 const JUDGED = {
-  "code-tdd": { "create-test-placeholders": "placeholders", "implement-tests": "red", "implement-code": "green", "refactor-tests": "refactor", "refactor-code": "refactor" },
+  "code-tdd": { "create-test-placeholders": "placeholders", "implement-tests": "red", "implement-code": "green" },
   "code-refactor-apply": { "refactor-tests": "refactor-step", "refactor-code": "refactor-step" },
 };
 const MENDS = ["implement-tests", "implement-code"];
@@ -116,5 +115,5 @@ export function judgingCommands(pbKey, taskType = null) {
   const step = JUDGED[key.stage]?.[key.role];
   if (step === undefined) return [];
   if (key.item === null && MENDS.includes(key.role)) return [`checkpoint --step mend --from ${pbKey}`];
-  return [`checkpoint --step ${step} --from ${pbKey}`, ...(step === "green" && taskType === "new_feature" ? [`snapshot --cycle ${key.item}`] : [])];
+  return [`checkpoint --step ${step} --from ${pbKey}`];
 }

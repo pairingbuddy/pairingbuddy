@@ -117,13 +117,7 @@ test("a build agent's return names the checkpoint that judges it", () => {
   assert.deepEqual(judgingCommands("code-tdd.implement-code.t1.r1.a3"), ["checkpoint --step green --from code-tdd.implement-code.t1.r1.a3"]);
   assert.deepEqual(judgingCommands("code-tdd.implement-tests.-.r1.a1"), ["checkpoint --step mend --from code-tdd.implement-tests.-.r1.a1"]);
   assert.deepEqual(judgingCommands("code-tdd.implement-code.-.r1.a1"), ["checkpoint --step mend --from code-tdd.implement-code.-.r1.a1"]);
-  assert.deepEqual(judgingCommands("code-tdd.refactor-code.t1.r1.a1"), ["checkpoint --step refactor --from code-tdd.refactor-code.t1.r1.a1"]);
   assert.deepEqual(judgingCommands("code-refactor-apply.refactor-tests.s2.r1.a1"), ["checkpoint --step refactor-step --from code-refactor-apply.refactor-tests.s2.r1.a1"]);
-});
-
-test("a new feature's GREEN takes the cycle's snapshot in the same call, for its refactor", () => {
-  assert.deepEqual(judgingCommands("code-tdd.implement-code.t1.r1.a1", "new_feature"), ["checkpoint --step green --from code-tdd.implement-code.t1.r1.a1", "snapshot --cycle t1"]);
-  assert.deepEqual(judgingCommands("code-tdd.implement-tests.t1.r1.a1", "new_feature"), ["checkpoint --step red --from code-tdd.implement-tests.t1.r1.a1"]);
 });
 
 test("a return no checkpoint judges, or a key that is no key, names no command", () => {
