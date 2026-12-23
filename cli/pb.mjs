@@ -88,7 +88,7 @@ import { droppedCaseRowIds, familyRows, finalCheckRows, fixesToSetAside, scenari
 import { failingBlock, failingIdsInTask, failingTestIds, outsideFailures, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
-import { ConfigHashChanged, NoRunnerTakes, TestRunRefused, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, withFileRunner, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, NoRunnerTakes, TestRunRefused, exampleFor, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, withFileRunner, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
 import { pendingFinalChecks, unitFinalChecks, withFinalChecks } from "../shared-node/final-check-results.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
@@ -2240,11 +2240,20 @@ function withRunners(root, ledger, read, Cannot = CheckpointStopped, added = [])
   }
 }
 
+// A runner of the task's tests with no selector whose command pb knows gets one from pb, applied at once as a runner is
+// (withRunners), and the end review lists the change. Only a runner pb cannot work out a selector for is left as it is.
+function withSelectors(root, ledger, { config, rows }) {
+  const missing = [...new Set(rows.filter((row) => !hasSelector(config, row)).map(({ runner_id: id }) => id))].filter((id) => exampleFor(config.runners[id]?.command) !== null);
+  if (missing.length === 0) return { config, rows };
+  for (const id of missing) applyConfigChange(root, "test-config.json", `runners.${id}.selector_template`, exampleFor(config.runners[id].command), `runner ${id} had no selector_template, so RED could not run one test on its own`);
+  return { config: readTestConfig(root, ledger.configHash), rows };
+}
+
 // pb never starts work it already knows will fail. The test list is where pb first learns the task's test paths, and a
 // test no runner takes, or one its runner cannot select, could never pass RED. Only a runner pb cannot work out, or one
 // with no selector, stops the build here, before any RED, for every task alike.
 function configRuns(root, ledger) {
-  const { config, rows } = withRunners(root, ledger, (read) => taskTestRows(read, artifactsDirOf(root), ledger, ledger.stage));
+  const { config, rows } = withSelectors(root, ledger, withRunners(root, ledger, (read) => taskTestRows(read, artifactsDirOf(root), ledger, ledger.stage)));
   const row = rows.find((candidate) => !hasSelector(config, candidate));
   if (row !== undefined) throw new CheckpointStopped(`runner ${row.runner_id} has no selector_template in test-config.json, so RED cannot speak for one test, and the unit is set aside. pb stage fail clears this`);
   return rows;

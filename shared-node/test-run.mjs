@@ -568,7 +568,7 @@ const SELECTOR_EXAMPLES = [
   [/\bnode\b.*--test\b/, ["--test-name-pattern=^{test_function}$", "{test_file}"]],
 ];
 
-const exampleFor = (command) => SELECTOR_EXAMPLES.find(([pattern]) => pattern.test(String(command ?? "")))?.[1] ?? null;
+export const exampleFor = (command) => SELECTOR_EXAMPLES.find(([pattern]) => pattern.test(String(command ?? "")))?.[1] ?? null;
 
 function selectorLine(id, { command }) {
   const example = exampleFor(command);
@@ -578,8 +578,9 @@ function selectorLine(id, { command }) {
 
 // What a human adds to test-config.json so every runner can run one test on its own, in plain words, or null when each
 // already can. RED and GREEN need it, so a bug fix or a feature cannot be built without it.
+// Only runners pb cannot work out a selector for are named: pb writes the others itself (cli/pb.mjs withSelectors).
 export function selectorAdvice(config) {
-  const missing = runnersWithoutSelector(config);
+  const missing = runnersWithoutSelector(config).filter((id) => exampleFor(config.runners[id].command) === null);
   if (missing.length === 0) return null;
   const [noun, verb] = missing.length === 1 ? ["runner", "has"] : ["runners", "have"];
   const lines = missing.map((id) => selectorLine(id, config.runners[id]));
