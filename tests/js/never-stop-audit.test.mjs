@@ -476,8 +476,9 @@ test("pb human watch does not start a session when nothing can go on already", (
 
   const out = spawnSync(process.execPath, [CLI, "human", "watch", "--session", SESSION], { cwd: repo.dir, env: cleanEnv({ PB_CLAUDE_BIN: `${process.execPath} ${bin}`, PB_WATCH_SLEEP_SCALE: "0" }), encoding: "utf8" });
 
-  assert.equal(out.status, 0, out.stderr);
   assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "claude-calls.log")), false);
+  assert.match(out.stdout, /nothing can go on/i, out.stderr);
+  assert.equal(out.status, 1, "the run is unfinished, so the watcher does not report done");
 });
 
 test("pb human watch decides from what ended the run: wait for a reset, back off on an outage, stop on what only the human fixes", async () => {
