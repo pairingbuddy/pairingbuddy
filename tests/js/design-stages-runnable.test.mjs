@@ -140,7 +140,7 @@ test("in a design run the gate lets a finished design stage start again at its n
   }
 });
 
-test("in an open design run with no stage active the gate allows the design agents, and denies them during a stage or in other runs", async (t) => {
+test("in an open design run with no stage active the gate allows only the agents the skill runs itself and denies the stage-run agents, and denies the skill's agents during a stage or in other runs", async (t) => {
   const design = openDesignRun(t);
   const other = openDesignRun(t);
   // Stands in for a run of another kind: the same ledger, holding a coding task type.
