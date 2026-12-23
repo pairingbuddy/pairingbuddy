@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 
 import { env, ROOT } from "./cli-repo-fixture.mjs";
 import { watchSummary } from "../../shared-node/watch.mjs";
@@ -266,5 +267,34 @@ execFileSync(process.execPath, [${JSON.stringify(CLI)}, "human", "pause"]);`,
 });
 
 test("session watch without a plan lists the finished tasks instead of saying none are done", () => {
-  assert.fail("not implemented: the morning summary of a pb human watch --session run with no --plan lists the tasks the run finished, not Done: None");
+  // The session finishes a task in the unit and closes the unit, as keep-local and publish do, then finishes one more with
+  // no unit open, and pauses the run. Each ended run is kept as pb task end keeps it, so no unit.json records either task.
+  const unitFiles = JSON.stringify(pathToFileURL(join(ROOT, "shared-node", "unit-files.mjs")).href);
+  const { dir, watchEnv } = watchedRepo({
+    tasks: ["Say hello"],
+    then: `const { rmSync } = await import("node:fs");
+const { closeUnit, keepRun } = await import(${unitFiles});
+const finish = (runId, task) => {
+  mkdirSync(".pairingbuddy/run/task", { recursive: true });
+  writeFileSync(".pairingbuddy/run/task/ledger.json", JSON.stringify({ runId, task }));
+  keepRun(".pairingbuddy/run");
+  rmSync(".pairingbuddy/run/task", { recursive: true });
+};
+finish("run-greeting", "Add the greeting");
+closeUnit(".pairingbuddy/run");
+finish("run-farewell", "Add the farewell");
+execFileSync(process.execPath, [${JSON.stringify(CLI)}, "human", "pause"]);`,
+  });
+  const git = (...args) => execFileSync("git", args, { cwd: dir, env: env(), encoding: "utf8" }).trim();
+  git("checkout", "-q", "-b", "feat/night");
+  mkdirSync(join(dir, ".pairingbuddy", "run"), { recursive: true });
+  writeFileSync(join(dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ branch: "feat/night", baseSha: git("rev-parse", "HEAD"), commits: [], tasks: [] }));
+
+  const out = spawnSync(process.execPath, [CLI, "human", "watch", "--session", "night-session", "--hours", "1"], { cwd: dir, env: watchEnv, encoding: "utf8", timeout: 30_000 });
+
+  const said = `${out.stderr}${out.stdout}`;
+  assert.match(said, /"result":"paused"/, `the session ran and paused the run: ${said}`);
+  const done = section(printedReport(said), /done/i);
+  assert.match(done, /Add the greeting/, `the task of the unit that closed is listed: ${done}`);
+  assert.match(done, /Add the farewell/, `the task finished with no unit open is listed: ${done}`);
 });
