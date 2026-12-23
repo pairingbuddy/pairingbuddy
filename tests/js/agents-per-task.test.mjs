@@ -83,5 +83,7 @@ test("agents-per-task-of-ten-tests-stay-within-the-speed-budget", async () => {
   const all = Object.values(byStage).reduce((sum, counts) => sum + total(counts), 0);
   const runners = Object.values(byStage).reduce((sum, counts) => sum + (counts.runner ?? 0), 0);
   console.log(JSON.stringify({ N, all, runners, byStage }, null, 1));
-  assert.ok(all <= 999, `one task of ${N} tests spawns ${all} agents`);
+  // Before the speed cuts: 94 agents, 23 of them runners.
+  assert.ok(all <= 57, `one task of ${N} tests spawns ${all} agents`);
+  assert.ok(runners <= 8, `one task of ${N} tests spawns ${runners} runner agents`);
 });

@@ -1214,6 +1214,16 @@ async function coverPieces({ readers, pieces, callPart }) {
 const LINT_LENS = 'lint';
 const FIX_DIFF_PATH = '.pairingbuddy/run/fix.diff';
 const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json`;
+// A step's commands as one call: a runner is spent only when they did not ride on the agent before them (a run that
+// spawned names its key).
+async function runCounted(config, commands, options, spent) {
+  const run = await runCommands(config.stage, commands, options);
+  if (run.pbKey !== undefined) spent.count += 1;
+  return run;
+}
+// The most agents the fix can spawn: the fix, its check and a rollback, and in commit mode its checkpoint, or with a lint
+// its lint run, when they did not ride on the fix's return.
+const attemptAgents = (fix) => (fix.mode === 'artifact' && fix.lint !== true ? 3 : 4);
 const lensesOf = (findings) => [...new Set(findings.map((finding) => lensOfPart(lensOfFinding(finding))))];
 
 // The one fixer's agent type: the type every finding's lens names, else the stage's own.
@@ -1265,14 +1275,14 @@ async function fixOnce(config, group, fixAttempt, spent) {
   let handedToBuild = 0;
   if (!artifactMode) {
     // pb's hook judges the fix as it returns (its pb_call), so no runner is spawned for the checkpoint.
-    const { result: relay } = await runCommands(config.stage, [`checkpoint --step fix --from ${key}`], { item: group.id, round, ranByHook: fixed?.pb_call });
+    const { result: relay } = await runCounted(config, [`checkpoint --step fix --from ${key}`], { item: group.id, round, ranByHook: fixed?.pb_call }, spent);
     // pb never answered, refused it, or committed nothing (fix.diff is stale, so the checker is skipped).
     const judged = fixCheckpointOutcome(relay);
     if (judged !== null) return { ...judged, key, handedToBuild: judged.outcome === 'handed-to-build' ? 1 : (judged.handedToBuild ?? 0) };
     handedToBuild = handedToBuildOf(relay);
   }
   if (fix.lint && artifactMode) {
-    const { result: lintRelay } = await runCommands(config.stage, ['pr lint'], { item: group.id, round, ranByHook: fixed?.pb_call });
+    const { result: lintRelay } = await runCounted(config, ['pr lint'], { item: group.id, round, ranByHook: fixed?.pb_call }, spent);
     const lintReport = lintReportOf(lintRelay);
     if (lintReport === null) return { outcome: 'unjudged', key, why: 'the PR lint printed no verdict' };
     if (!lintReport.ok) return { outcome: 'lint-failed', key };
@@ -1294,8 +1304,7 @@ const partialFix = (verdict, group, artifactMode) => !artifactMode && verdict.mi
 
 // Returns { ok: false } when the rollback was refused (a refusal that only says there is nothing to undo is ok, with nothing printed), else { ok: true, printed } with the JSON pb printed.
 async function rollbackFix(config, { group, fixAttempt, artifactMode }, fixKey, spent, { unjudged = false, ranByHook = null } = {}) {
-  if (ranByHook === null) spent.count += 1;
-  const { result } = await runCommands(config.stage, [`rollback ${artifactMode ? '--artifact ' : ''}${unjudged ? '--unjudged ' : ''}--from ${fixKey}`], { item: `${group.id}-rollback`, round: fixAttemptRound(fixAttempt), ranByHook });
+  const { result } = await runCounted(config, [`rollback ${artifactMode ? '--artifact ' : ''}${unjudged ? '--unjudged ' : ''}--from ${fixKey}`], { item: `${group.id}-rollback`, round: fixAttemptRound(fixAttempt), ranByHook }, spent);
   return rollbackRoute(result);
 }
 
@@ -1316,8 +1325,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
   // the draft before it): it is refused, and the stage stops on it rather than make that fix.
   const unnamed = (config.fix.requiredPaths ?? []).filter((name) => typeof config.fix.paths?.[name] !== 'string' || config.fix.paths[name] === '');
   if (unnamed.length > 0) return done({ lessons: [`the fix was refused: its inputs name no ${unnamed.join(', ')}, and it must work from them`], stopReason: STEP_STOPS.stepFailed });
-  // A fix, its checkpoint, its check and a rollback.
-  if (budget < 3) return done({ stopReason: STEP_STOPS.agentBudget });
+  if (budget < attemptAgents(config.fix)) return done({ stopReason: STEP_STOPS.agentBudget });
   const group = { id: 'g1', lenses: lensesOf(survivors), findings: survivors };
   const { outcome, key, artifact, verdict, checked, final, why, handedToBuild = 0 } = await fixOnce(config, group, attempts, spent);
   if (outcome === 'kept') return done({ keptLenses: checked ? group.lenses : [], ...(artifactMode && artifact !== undefined ? { before: artifact, final } : {}), handedToBuild });
@@ -1414,7 +1422,8 @@ async function lensAttack(config) {
   ].join('\n');
   const verdicts = await Promise.all(attacked.map((finding) => pbAgent(refuterPromptOf(finding), {
     agentType: 'pairingbuddy:refuter',
-    model: finding.severity === 'high' ? 'opus' : 'sonnet',
+    // Only a high finding is sent to a refuter (rankLensReturns), and it is refuted on opus.
+    model: 'opus',
     label: buildLabel({ stage: config.stage, phase: null, role: 'refuter', item: finding.id, round: 1 }),
     ...(config.refuterSchema === undefined ? {} : { schema: config.refuterSchema }),
   })));
@@ -1537,22 +1546,12 @@ async function pbStart(stage) {
   const prompt = ['Run the commands below, in order, exactly as written.', returnKeyLine(pbKey), '', '<commands>', '</commands>'].join('\n');
   const label = buildLabel({ stage, phase: null, role: 'runner', item: STAGE_ARGS_ITEM, round: 1 });
   const relay = await pbAgent(prompt, { agentType: 'pairingbuddy:runner', label, schema: RUNNER_SCHEMA });
-  const first = pbAnswered(relay) ? relay.pb_docs[0] : null;
+  const first = pbFirstDoc(relay);
   const handed = first?.args;
   if (handed === null || handed === undefined || typeof handed !== 'object') return { started: false, reason: 'pb handed no args for this stage: run pb status --action' };
   pbArgs = handed;
   pbOpening = Array.isArray(first.opening) ? rideSlice({ ...relay, commands: ['stage args', ...first.opening] }, 1) : null;
   return null;
-}
-
-// The part of a hook's record (a return's pb_call) for its commands from `from` up to `to`, as a record of those commands
-// alone, to hand one step as its ranByHook; null when pb answered none of them. pb stops at the first command that does
-// not exit 0, so a part that ends before the last command pb answered exited 0.
-function rideSlice(record, from, to = Infinity) {
-  const ran = Math.min(pbRan(record), to) - from;
-  if (!Array.isArray(record?.commands) || ran <= 0) return null;
-  const cut = from + ran < pbRan(record);
-  return { ...record, commands: record.commands.slice(from, to), pb_ran: ran, pb_docs: record.pb_docs.slice(from, from + ran), ...(cut ? { cli_exit_code: 0 } : {}) };
 }
 
 // The serialized task cannot end its block or start a line of its own.
@@ -1695,6 +1694,19 @@ const pbAnswered = (relay) => pbRan(relay) > 0;
 
 // The document the last command pb answered printed, or null: a refusal, or no answer.
 const pbDoc = (relay) => (pbAnswered(relay) ? relay.pb_docs[pbRan(relay) - 1] ?? null : null);
+
+// The document the call's first command printed.
+const pbFirstDoc = (relay) => (pbAnswered(relay) ? relay.pb_docs[0] ?? null : null);
+
+// The part of a hook's record (a return's pb_call) for its commands from `from` up to `to`, as a record of those commands
+// alone, to hand one step as its ranByHook; null when pb answered none of them. pb stops at the first command that does
+// not exit 0, so a part that ends before the last command pb answered exited 0.
+function rideSlice(record, from, to = Infinity) {
+  const ran = Math.min(pbRan(record), to) - from;
+  if (!Array.isArray(record?.commands) || ran <= 0) return null;
+  const cut = from + ran < pbRan(record);
+  return { ...record, commands: record.commands.slice(from, to), pb_ran: ran, pb_docs: record.pb_docs.slice(from, from + ran), ...(cut ? { cli_exit_code: 0 } : {}) };
+}
 
 // Every document the call printed, in order.
 const pbDocs = (relay) => (pbAnswered(relay) ? relay.pb_docs.slice(0, pbRan(relay)).filter((doc) => doc !== null && typeof doc === 'object') : []);

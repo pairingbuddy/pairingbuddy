@@ -78,14 +78,14 @@ const RISK = { rule: "R", severity: "medium", kind: "risk", title: "order_total 
 const STYLE = { rule: "test names state the behaviour", severity: "medium", kind: "fix-here", title: "Usage test depends on CLI usage text", claim: "The test matches the exact usage wording.", where: "tests/js/usage.test.mjs:12" };
 const LOSES = { rule: "R", severity: "medium", kind: "risk", title: "branch -D force-deletes on a missing sha", claim: "git branch -D runs when the view has no head sha, which discards unmerged commits.", where: "cli/pb.mjs:3066", loses_work: true };
 
-// One safety-net round: each lens's findings (all survive their refuters). `fixed` names lenses whose fix group a kept
-// fix answered in round 2.
+// One safety-net round: each lens's findings (all survive their refuters). `fixed` names the lens whose finding the
+// review's one fix's check named when it kept the fix in round 2: a kept fix answers every finding that stands.
 function reviewed(artifacts, findingsByLens, { fixed = [] } = {}) {
   for (const lens of LENSES) writeNet(artifacts, netKey("lens", lens), { findings: findingsByLens[lens] ?? [] });
   for (const lens of LENSES) (findingsByLens[lens] ?? []).forEach((_, i) => writeNet(artifacts, netKey("refuter", `${lens}-${i + 1}`), { finding_id: `${lens}-${i + 1}`, verdict: "survives", reason: "checked" }));
-  fixed.forEach((lens, g) => {
-    writeNet(artifacts, netKey("fix", `g${g + 1}`, 2), { commit_subject: "fix", files_changed: ["x"], approach: "fix" });
-    writeNet(artifacts, netKey("course-checker", `g${g + 1}`, 2), { finding_id: `${lens}-1`, verdict: "better", mistake: "none", what_went_wrong: "" });
+  fixed.forEach((lens) => {
+    writeNet(artifacts, netKey("fix", "g1", 2), { commit_subject: "fix", files_changed: ["x"], approach: "fix" });
+    writeNet(artifacts, netKey("course-checker", "g1", 2), { finding_id: `${lens}-1`, verdict: "better", mistake: "none", what_went_wrong: "" });
   });
 }
 
@@ -133,7 +133,7 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
     assert.deepEqual(repo.unit().acceptedFindings ?? [], [], "the repeat is not a second finding to accept");
   });
 
-  test("a finding that repeats one a kept fix answered at other lines is accepted as a repeat", () => {
+  test("a finding another lens said at other lines is answered by the review's one kept fix too: nothing is left at the gate", () => {
     const repo = makeRepo();
     const fixedOne = { ...RISK, title: "Stale placeholder comment in test file", where: "tests/js/a.test.mjs:5", kind: "fix-here" };
     const repeat = { ...RISK, title: "Stale placeholder comment in new test file", where: "tests/js/a.test.mjs:9" };
@@ -141,7 +141,7 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
 
     assert.equal(gateEval(repo).result, "auto-pass");
     assert.deepEqual(repo.unit().questions ?? [], []);
-    assert.match(repo.unit().acceptedFindings[0].note, /repeats a finding a kept fix answered/);
+    assert.deepEqual(repo.unit().acceptedFindings ?? [], []);
   });
 
   test("the live case: three style or repeated findings end the task with no question", () => {

@@ -120,16 +120,17 @@ function lensFindings(returned, verdicts) {
 }
 
 // The findings the fix is given, as pb settles them: in a round with refuters, a high finding a refuter upheld and any
-// other finding no refuter was sent (only a high finding gets one); in a round without, every finding.
+// other finding no refuter was sent (only a high finding gets one, and a high finding with none is past the cut); in a
+// round without, every finding. The view has no cut for the others, so it takes each as within it.
 const upheldIn = (refuting) => ({ verdict, severity }) => verdict === VERDICTS.stands || (verdict === VERDICTS.unchallenged && (!refuting || severity !== "high"));
 
-// A review has one fix, for every upheld finding: each reads fixed once it was kept, fixing while it is under way, and
-// fix-undone once it was only undone.
+// A review has one fix, for every upheld finding (a stage that mends a red check first has one more before it): each
+// upheld finding reads by the latest fix, fixed once it was kept, fixing while it is under way, fix-undone once undone.
 function answeredByFixes(findings, fixes, refuting) {
   const upheld = upheldIn(refuting);
-  const has = (outcomes) => fixes.some((fix) => outcomes.includes(fix.outcome));
-  const verdict = has([FIX_OUTCOMES.kept]) ? VERDICTS.fixed : has([FIX_OUTCOMES.fixing, FIX_OUTCOMES.checking, FIX_OUTCOMES.undoing]) ? VERDICTS.fixing : has([FIX_OUTCOMES.undone]) ? VERDICTS.fixUndone : null;
-  return findings.map((finding) => (verdict !== null && upheld(finding) ? { ...finding, verdict } : finding));
+  const byOutcome = { [FIX_OUTCOMES.kept]: VERDICTS.fixed, [FIX_OUTCOMES.fixing]: VERDICTS.fixing, [FIX_OUTCOMES.checking]: VERDICTS.fixing, [FIX_OUTCOMES.undoing]: VERDICTS.fixing, [FIX_OUTCOMES.undone]: VERDICTS.fixUndone };
+  const verdict = byOutcome[fixes.at(-1)?.outcome];
+  return findings.map((finding) => (verdict !== undefined && upheld(finding) ? { ...finding, verdict } : finding));
 }
 
 // A finding the round went on with once (rankLensReturns: the same claim at the same place, said again by another lens or

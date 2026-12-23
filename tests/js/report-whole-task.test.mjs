@@ -252,19 +252,17 @@ describe("report-of-a-doubt-a-later-fix-settled", () => {
     assert.ok(section.includes(`${AMBIGUITY} <small>(raised during the safety-net review; settled by a later fix in the safety-net review: order_total returns int 0 for an empty list · ${SHA_FIX.slice(0, 7)})</small>`), `the doubt in full, where it was raised and how it was settled, got ${section}`);
   });
 
-  test("a doubt on a finding another lens said first for the same lines is settled by its own lens's later fix", () => {
+  test("a doubt on a finding another lens said first for the same lines is settled by the review's one later fix", () => {
     const same = { ...finding("order_total returns int 0 for an empty list"), where: "cart.py:11" };
     const calls = [
       net("lens", "code", 1, { ambiguity: null, findings: [{ ...same, title: "Empty order gives an int" }] }),
       net("lens", "tests", 1, { ambiguity: null, findings: [same] }),
       net("refuter", "code-1", 1, { finding_id: "code-1", verdict: "survives" }),
       net("refuter", "tests-1", 1, { finding_id: "tests-1", verdict: "survives", ambiguity: AMBIGUITY }),
-      net("fix", "g1", 2, { ambiguity: "", commit_subject: "fix: the code", no_change_reason: "", files_changed: ["cart.py"] }),
+      net("fix", "g1", 2, { ambiguity: "", commit_subject: "fix: the code and the tests", no_change_reason: "", files_changed: ["cart.py", "tests/test_cart.py"] }),
       net("course-checker", "g1", 2, { finding_id: "code-1", verdict: "better", mistake: "none", what_went_wrong: "" }),
-      net("fix", "g2", 3, { ambiguity: "", commit_subject: "fix: the tests", no_change_reason: "", files_changed: ["tests/test_cart.py"] }),
-      net("course-checker", "g2", 3, { finding_id: "tests-1", verdict: "better", mistake: "none", what_went_wrong: "" }),
     ];
-    const ledger = { ...settledRun, checkpoints: [...CODE_RUN.checkpoints, { step: "fix", key: "code-safety-net.fix.g2.r3.a1", committed: true, sha: SHA_FIX, stage: "code-safety-net", attempt: 1 }] };
+    const ledger = settledRun;
     const html = report({ runs: [{ ...RUNS[0], ledger, calls }, RUNS[1]] });
 
     assert.ok(!sectionOf(html, "NEEDS YOU").includes(AMBIGUITY), "no doubt is open");

@@ -28,6 +28,19 @@ export const pbAnswered = (relay) => pbRan(relay) > 0;
 // The document the last command pb answered printed, or null: a refusal, or no answer.
 export const pbDoc = (relay) => (pbAnswered(relay) ? relay.pb_docs[pbRan(relay) - 1] ?? null : null);
 
+// The document the call's first command printed.
+export const pbFirstDoc = (relay) => (pbAnswered(relay) ? relay.pb_docs[0] ?? null : null);
+
+// The part of a hook's record (a return's pb_call) for its commands from `from` up to `to`, as a record of those commands
+// alone, to hand one step as its ranByHook; null when pb answered none of them. pb stops at the first command that does
+// not exit 0, so a part that ends before the last command pb answered exited 0.
+export function rideSlice(record, from, to = Infinity) {
+  const ran = Math.min(pbRan(record), to) - from;
+  if (!Array.isArray(record?.commands) || ran <= 0) return null;
+  const cut = from + ran < pbRan(record);
+  return { ...record, commands: record.commands.slice(from, to), pb_ran: ran, pb_docs: record.pb_docs.slice(from, from + ran), ...(cut ? { cli_exit_code: 0 } : {}) };
+}
+
 // Every document the call printed, in order.
 export const pbDocs = (relay) => (pbAnswered(relay) ? relay.pb_docs.slice(0, pbRan(relay)).filter((doc) => doc !== null && typeof doc === 'object') : []);
 

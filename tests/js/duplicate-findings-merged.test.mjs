@@ -50,8 +50,10 @@ test("merged-finding-has-single-outcome", () => {
   const calls = [
     // The code lens finds two things; the tests lens finds one of them again, in other words.
     call("lens", "code", 1, { findings: [{ where: "cart.py:11", title: "Empty order returns int 0", claim: "Empty order returns int 0." }, { where: "cart.py:30", title: "Tax is rounded twice", claim: "Tax is rounded twice." }] }),
-    call("lens", "tests", 1, { findings: [{ where: "cart.py:11", title: "No test pins the empty order total", claim: "No test pins the empty order total." }] }),
-    // A kept fix answers the code lens only.
+    // A high finding no refuter was sent is past the cut: the review's fix is not given it.
+    call("lens", "tests", 1, { findings: [{ where: "cart.py:11", title: "No test pins the empty order total", claim: "No test pins the empty order total.", severity: "high" }] }),
+    call("refuter", "code-2", 1, { finding_id: "code-2", verdict: "survives" }),
+    // The kept fix answers every finding that stands.
     call("fix", "g1", 2, { ambiguity: "none", commit_subject: "fix it", approach: "change the code", files_changed: ["cart.py"] }),
     call("course-checker", "g1", 2, { finding_id: "code-1", verdict: "better" }),
   ];

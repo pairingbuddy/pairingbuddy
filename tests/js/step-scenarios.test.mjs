@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { STALL_AFTER } from "../../shared-node/limits.mjs";
 import {
   STEP_STOPS, STILL_RUNNING_EXIT,
-  checkpointRoute, finishedIn, fixCheckpointOutcome, fixRetryRoute, fixStopReason, okDoc, refusalRoute, resumeAt, returnedRoute,
+  checkpointRoute, finishedIn, fixCheckpointOutcome, fixStopReason, okDoc, refusalRoute, resumeAt, returnedRoute,
   rollbackRoute, runStepHalt, sendBackRoute, triesOutRoute, unfinishedRoute,
 } from "../../shared-node/step-recovery.mjs";
 import { CANNOT_GO_ON_STOPS, DECISION_STOPS, TESTS_NOT_BUILT } from "../../shared-node/stop-codes.mjs";
@@ -333,29 +333,12 @@ test("stop family: a call pb never answered halts the step as step-failed; a run
 
 // ---------- the stop family in the review: a fix loop that stumbles still lets the safety net finish ----------
 
-// One fix group's life in the fix loop: each try's checkpoint outcome, rolled back and routed until kept or left.
-function playFixes(outcomes, { maxAttempts = 5, blockers = [] } = {}) {
-  let failedAttempts = 0;
-  let blockedBefore = false;
-  const seen = [];
-  for (const [i, outcome] of outcomes.entries()) {
-    if (outcome === "kept") return { seen, end: "kept" };
-    seen.push(outcome);
-    failedAttempts += 1;
-    const route = fixRetryRoute({ printed: null, failedAttempts, maxAttempts, oneTry: false, blocker: blockers[i] ?? "", blockedBefore, groupLintMisses: 0, lintGroup: false });
-    ({ failedAttempts, blockedBefore } = route);
-    if (route.next !== "retry") return { seen, end: route.next };
-  }
-  return { seen, end: "kept" };
-}
-
-test("review family: a fix that breaks the tests, is refused by the hook or for its return, or by pb otherwise, is rolled back and tried again", () => {
+test("review family: a fix that breaks the tests, is refused by the hook or for its return, or by pb otherwise, is rolled back", () => {
   assert.equal(fixCheckpointOutcome(refused("the tests failed, so nothing was committed")).outcome, "red");
   assert.equal(fixCheckpointOutcome(refused("the commit hook refused the fix, so nothing was committed")).outcome, "hook-refused");
   assert.equal(fixCheckpointOutcome(refused("the fix's return was refused, so nothing was committed")).outcome, "return-refused");
   assert.equal(fixCheckpointOutcome(refused("notes.txt changed and the fix does not list it")).outcome, "unjudged");
   assert.equal(fixCheckpointOutcome(unanswered).outcome, "relay-lost");
-  assert.deepEqual(playFixes(["red", "kept"]), { seen: ["red"], end: "kept" });
 });
 
 test("review family: a fix that changed nothing (empty, or unchanged but listed) is kept unchecked: it answered nothing, and nothing stops", () => {
@@ -367,23 +350,13 @@ test("review family: a fix pb refused as new behaviour goes to the build, and a 
   assert.deepEqual(fixCheckpointOutcome(ok({ ok: true, committed: false, handedToBuild: 2 })), { outcome: "kept", checked: false, handedToBuild: 2 });
 });
 
-test("review family: a fixer that names its blocker twice leaves the group as is", () => {
-  assert.equal(playFixes(["red", "red", "red"], { blockers: ["the test file sets it", "the test file sets it"] }).end, "leave");
-});
-
-test("review family: five tries the checker turns down reach the cap: the finding is left as is and the stage finishes", () => {
-  assert.deepEqual(playFixes(["rejected", "rejected", "rejected", "rejected", "rejected"]), { seen: ["rejected", "rejected", "rejected", "rejected", "rejected"], end: "leave" });
+test("review family: a fix the checker turns down is left as is and the stage finishes", () => {
   assert.equal(fixStopReason({ stopReason: null }), null);
 });
 
 test("review family: a rollback with nothing to undo is fine, and one pb refuses leaves the group for the human, never a stop", () => {
   assert.equal(rollbackRoute(refused("k1 was already rolled back, so nothing was touched")).ok, true);
   assert.equal(rollbackRoute(refused("the tree moved")).ok, false);
-});
-
-test("review family: a lint text that keeps missing the format ends only the lint loop", () => {
-  const route = fixRetryRoute({ printed: null, failedAttempts: 0, maxAttempts: 3, oneTry: false, blocker: "", blockedBefore: false, groupLintMisses: 3, lintGroup: true });
-  assert.equal(route.next, "stop-lint-unfixed");
 });
 
 test("review family: a suite already red when the safety net starts sends the run back to the build; red again after the build reran stops as tests-red", () => {

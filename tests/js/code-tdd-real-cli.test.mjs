@@ -82,7 +82,8 @@ test("a first GREEN that breaks nothing outside costs one full suite, and no GRE
 });
 
 // pb's hook judges each build agent's return as it lands (hooks/runner-return.mjs), so the build spawns no runner agent
-// for a checkpoint: only the stage's own reads and its finish take one.
+// for a checkpoint, and the finish rides on the coverage check that found no gap. Only the first tdd state takes a runner
+// here: the harness answers the stage's first call itself, without the opening commands pb runs on it live.
 test("real CLI: every checkpoint runs in pb's hook as its agent returns, and no runner wraps one", async () => {
   const repo = makeRepo();
   repo.outcomes({ marks: true, byContent: { t0: ["the change"], t1: ["t1 code"] } });
@@ -107,7 +108,7 @@ test("real CLI: every checkpoint runs in pb's hook as its agent returns, and no 
 
   assert.equal(result.stopReason, null, `no stop: ${JSON.stringify(repo.ledger().stop)}`);
   const runners = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner").map(({ prompt }) => /<commands>\n\S+ \S+ (\S+ \S+)/.exec(prompt)[1]);
-  assert.deepEqual(runners, ["tdd state", "stage finish"]);
+  assert.deepEqual(runners, ["tdd state"]);
   assert.deepEqual(Object.keys(repo.ledger().tests.perTest).sort(), ["t0", "t1"]);
   for (const id of ["t0", "t1"]) assert.equal(repo.ledger().tests.perTest[id].green.done, true, id);
 });

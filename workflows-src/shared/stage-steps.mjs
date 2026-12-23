@@ -24,22 +24,12 @@ async function pbStart(stage) {
   const prompt = ['Run the commands below, in order, exactly as written.', returnKeyLine(pbKey), '', '<commands>', '</commands>'].join('\n');
   const label = buildLabel({ stage, phase: null, role: 'runner', item: STAGE_ARGS_ITEM, round: 1 });
   const relay = await pbAgent(prompt, { agentType: 'pairingbuddy:runner', label, schema: RUNNER_SCHEMA });
-  const first = pbAnswered(relay) ? relay.pb_docs[0] : null;
+  const first = pbFirstDoc(relay);
   const handed = first?.args;
   if (handed === null || handed === undefined || typeof handed !== 'object') return { started: false, reason: 'pb handed no args for this stage: run pb status --action' };
   pbArgs = handed;
   pbOpening = Array.isArray(first.opening) ? rideSlice({ ...relay, commands: ['stage args', ...first.opening] }, 1) : null;
   return null;
-}
-
-// The part of a hook's record (a return's pb_call) for its commands from `from` up to `to`, as a record of those commands
-// alone, to hand one step as its ranByHook; null when pb answered none of them. pb stops at the first command that does
-// not exit 0, so a part that ends before the last command pb answered exited 0.
-function rideSlice(record, from, to = Infinity) {
-  const ran = Math.min(pbRan(record), to) - from;
-  if (!Array.isArray(record?.commands) || ran <= 0) return null;
-  const cut = from + ran < pbRan(record);
-  return { ...record, commands: record.commands.slice(from, to), pb_ran: ran, pb_docs: record.pb_docs.slice(from, from + ran), ...(cut ? { cli_exit_code: 0 } : {}) };
 }
 
 // The serialized task cannot end its block or start a line of its own.

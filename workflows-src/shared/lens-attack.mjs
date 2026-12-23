@@ -74,7 +74,8 @@ async function lensAttack(config) {
   ].join('\n');
   const verdicts = await Promise.all(attacked.map((finding) => pbAgent(refuterPromptOf(finding), {
     agentType: 'pairingbuddy:refuter',
-    model: finding.severity === 'high' ? 'opus' : 'sonnet',
+    // Only a high finding is sent to a refuter (rankLensReturns), and it is refuted on opus.
+    model: 'opus',
     label: buildLabel({ stage: config.stage, phase: null, role: 'refuter', item: finding.id, round: 1 }),
     ...(config.refuterSchema === undefined ? {} : { schema: config.refuterSchema }),
   })));

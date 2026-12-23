@@ -472,7 +472,7 @@ function settledBy({ ambiguity }, task) {
       const stage = stagesOf(run.ledger).find((entry) => entry?.name === key.stage);
       const round = stage === undefined ? undefined : lensRound({ ledger: { stage, fixes: run.ledger.fixes, stop: null }, calls: run.calls, ended: true });
       const found = round?.findings.find((finding) => idsOf(finding).includes(key.item) && finding.verdict === "fixed");
-      const fix = found && round.fixes.find((each) => each.outcome === FIX_KEPT && each.round > key.round && each.lens === lensOfPart(lensOfFinding({ id: key.item })));
+      const fix = found && round.fixes.find((each) => each.outcome === FIX_KEPT && each.round > key.round);
       if (!fix) continue;
       const commit = (Array.isArray(run.ledger?.checkpoints) ? run.ledger.checkpoints : []).find((record) => {
         const at = keyOf(record?.key);
@@ -557,7 +557,7 @@ function withClassifiedAgain(round, stage, calls) {
   const keyed = calls.map((call) => ({ key: keyOf(call?.input?.pb_key), input: call?.input })).filter(({ key }) => key?.stage === stage.name && key.attempt === stage.attempt);
   const isClassification = (input) => typeof input?.task_type === "string" && typeof input.confidence === "string";
   const findings = round.findings.map((finding) => {
-    const fix = finding.verdict === "fixed" ? round.fixes.find((each) => each.outcome === FIX_KEPT && each.lens === lensOfPart(lensOfFinding(finding))) : undefined;
+    const fix = finding.verdict === "fixed" ? round.fixes.find((each) => each.outcome === FIX_KEPT) : undefined;
     const after = fix && keyed.find(({ key }) => key.role === "fix" && key.item === fix.group && key.round === fix.round)?.input;
     if (!isClassification(after)) return finding;
     const before = keyed.filter(({ key, input }) => key.round < fix.round && isClassification(input)).sort((a, b) => a.key.round - b.key.round).at(-1)?.input;
@@ -597,15 +597,13 @@ function reviewSection({ task, spawns }) {
 // A finding the review left with the human once its round is over: one still to fix, or one left as is.
 const LEFT_WORDS = [FINDING_WORDS.toFix, FINDING_WORDS.leftAsIs];
 
-// The findings a return's key is about: a refuter's one finding, a lens's own findings, a fix group's lens (the fix loop
-// groups the upheld findings by lens, in finding order, as g1, g2, ...).
+// The findings a return's key is about: a refuter's one finding, a lens's own findings, or the review's one fix's: every
+// finding no refuter knocked down.
 function findingsOfKey(key, findings) {
   if (key.role === "refuter") return findings.filter((finding) => idsOf(finding).includes(key.item));
   if (key.role === "lens") return findings.filter((finding) => lensesOf(finding).includes(key.item));
   if (key.role !== "fix") return [];
-  const lenses = [...new Set(findings.filter((finding) => finding.verdict !== "knocked-down").flatMap(lensesOf))];
-  const lens = lenses[Number(/^g(\d+)$/.exec(key.item)?.[1]) - 1];
-  return lens === undefined ? [] : findings.filter((finding) => lensesOf(finding).includes(lens));
+  return findings.filter((finding) => finding.verdict !== "knocked-down");
 }
 
 // The finding a doubt is about: one left open in a round over whose reviewer, refuter or fix raised that same question.
