@@ -6,7 +6,7 @@
 //   ("publish", "decision", "human-task", "aside"), busy means a task is running in it (never interrupted), and approved
 //   means its own G:publish is answered, so it publishes first.
 // entries: the parked units, oldest first, each { id, unit, kind, waiting, approved, needsWork, parent }: parent is the
-//   parked unit it stacks on locally (null when it stacks on nothing parked).
+//   parked unit it stacks on locally (null when it stacks on nothing parked). settles: in auto mode pb settles it itself.
 //   An entry may also carry work ("mend" or "rework": what its needed work is), dependents (how many later plan units depend
 //   on it), and queued (true for a unit only queued for its first [HUMAN] task, never opened).
 // planNext: the plan's next task past the parked units and the active one, as { unit, chain } (chain: the units it depends
@@ -34,7 +34,8 @@ function actionable(entries) {
   const approved = approvedReady(entries, null);
   const work = (kind) => firstOf(entries, (entry) => entry.needsWork && (kind === null ? !NAMED_WORK.includes(entry.work) : entry.work === kind));
   // A [HUMAN] task that comes after unfinished units (later) waits on nobody now, and is not taken up either.
-  const ready = firstOf(entries, (entry) => entry.kind !== "publish" && !entry.waiting && entry.retryLater !== true && entry.later !== true);
+  // A unit pb settles itself (settles) comes last of all: nothing new can be tried on it.
+  const ready = firstOf(entries, (entry) => entry.kind !== "publish" && !entry.waiting && entry.retryLater !== true && entry.later !== true && entry.settles !== true);
   return approved ?? work("mend") ?? work("rework") ?? work(null) ?? ready ?? null;
 }
 
@@ -55,6 +56,10 @@ export function parkingStep({ active, entries, planNext }) {
   if (canStart) return { do: "plan-next" };
   const retry = firstOf(entries, (entry) => entry.retryLater === true);
   if (retry !== undefined) return { do: "switch", id: retry.id };
+  // In auto mode a unit set aside on a refusal or a loop, with no retry left that brings anything new, is settled by pb once
+  // nothing else can move (parked-view.mjs settlesItself): pb unit switch keeps its green work and goes on.
+  const settle = firstOf(entries, (entry) => entry.settles === true);
+  if (settle !== undefined) return { do: "switch", id: settle.id };
   if (entries.length === 0) return null;
   return { do: "wait", waiting: entries.filter((entry) => entry.waiting).map((entry) => entry.id) };
 }

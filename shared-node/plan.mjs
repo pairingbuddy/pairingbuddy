@@ -29,8 +29,9 @@ import { isHumanTitle } from "./plan-text.mjs";
 
 // The line pb human task done writes under a task's box (plan-boxes.mjs HAND_DONE_LINE), alone on its body line.
 const HAND_DONE = /^Done by hand: accepted$/m;
-// The line pb human task skip writes there (plan-boxes.mjs SKIPPED_LINE), with the reason.
-const SKIPPED = /^Skipped by the human:/m;
+// The line pb human task skip writes there (plan-boxes.mjs SKIPPED_LINE), with the reason, or pb's own when it settled the
+// unit in auto mode (SKIPPED_BY_PB_LINE).
+const SKIPPED = /^Skipped by (the human|pb):/m;
 
 export { isHumanTitle };
 

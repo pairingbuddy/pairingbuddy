@@ -90,6 +90,16 @@ export function rollbackCommitted(root, { key, prefix, sha }) {
   return withBase(root, saved);
 }
 
+// The branch moved back to an earlier commit of its own (to): HEAD is kept reachable under the next rollback ref first, and
+// --keep makes git refuse rather than overwrite work it would lose. Returns { ref, sha } (sha: the commit kept).
+export function rollbackTo(root, { prefix, to }) {
+  const sha = git(root, ["rev-parse", "HEAD"]);
+  const ref = nextRollbackRef(root, prefix);
+  git(root, ["update-ref", ref, sha, ""]);
+  git(root, ["reset", "--keep", to]);
+  return { ref, sha };
+}
+
 // Untracked files a fix created but did not list (a `sed -i -e` backup, say): kept under the next rollback ref on top of
 // HEAD, then deleted, so nothing is lost and the tree is clean. Returns { ref, paths }, or null when there are none.
 export function removeCreated(root, { key, prefix, paths }) {

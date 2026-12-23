@@ -138,7 +138,14 @@ decided never holds a unit (G:publish weighs the unit's questions only outside a
 `run/drafts.json` (`shared-node/drafts.mjs`). The human comes in at the end only, with one approval: "Mark all ready" in
 `/pb-questions` (`pb human ready all`) marks every draft ready for review, parents first. Words typed there as
 `<unit>: what to change` reverse a decision: that draft waits, and `pb status --action` names its fix (`pb unit fix`),
-which goes to the same draft. `/pb-questions` offers each config change to keep or reverse. The secret, credential and
+which goes to the same draft. Genuinely stuck never waits on the human either (Guardrail principle 4): a unit set aside
+on a refusal, a line only the human types or a loop, whose retries brought nothing new (`retryCause`), is settled by pb
+once no other work is left (`settlesItself` in `shared-node/parked-view.mjs`, read through `autoRunOf` only). `pb unit
+switch` ends its stuck run, moves its branch back to its green work (its ended tasks; what the run built past them is
+kept under a rollback ref), records its open tasks as skipped by pb, and names the open part as a decision pb made
+(`decideInUnit`), so it publishes its green part as a draft whose body lists the open part; a unit with no ended task
+publishes nothing, and `pb status` lists it under `settled` for the end review while the plan goes on past it
+(`tests/js/auto-settles-parked.test.mjs`). `/pb-questions` offers each config change to keep or reverse. The secret, credential and
 personal-data safeguards run before the draft push as before any push: a hit holds only that unit. Outside auto the human
 approves each publish at G:publish, which lists what pb decided and changed (`endReviewFacts` in `shared-node/gates.mjs`). Every ask
 fits the question box: one builder (`shared-node/bounded-ask.mjs`) bounds each gate question and every /pb-questions dialog,

@@ -1,0 +1,174 @@
+// In auto mode pb never waits on the human mid-plan (ARCHITECTURE.md, Guardrail principles 2 and 4). A unit set aside on a
+// refusal or a loop whose retries brought nothing new is settled by pb itself once nothing else can move: it keeps the
+// unit's green work (its ended tasks), names the open part as a doubt pb decided, so the draft pull request lists it, and
+// lets the draft publish. A unit with no green work cannot publish: pb records it as a doubt pb status shows and goes on.
+// Outside auto nothing changes: the unit waits for the human.
+import "./isolated-tmpdir.mjs";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { headOf } from "../../shared-node/checkpoint.mjs";
+import { readLedger, updateLedger } from "../../shared-node/ledger.mjs";
+import { parkingStep } from "../../shared-node/parking.mjs";
+import { entryFacts, parkedEntries, parkedLedgerPath, parkedRefusalPath, settledEntries } from "../../shared-node/parked.mjs";
+import { parkedRoute, parkedWait } from "../../shared-node/parked-view.mjs";
+import { parsePlan } from "../../shared-node/plan.mjs";
+import { withSkipped } from "../../shared-node/plan-boxes.mjs";
+import { pb } from "./cli-repo-fixture.mjs";
+import { evalGate, git, readUnitRecord } from "./publish-fixture.mjs";
+import { changeUnit, ledgerFile, planFile, publishRun, statusAction, withPlan } from "./publishable-unit-fixture.mjs";
+
+const AUTO = { mode: "auto", source: "permission_mode" };
+const DEFAULT = { mode: "default", source: "constant" };
+
+// ---------- the rule, pure ----------
+
+// A unit pb set aside on its own refusal, its one retry for that failure already taken (offered).
+const refused = (over = {}) => ({ id: "001-export", unit: "Export", kind: "decision", held: true, selfFault: true, failure: "pb task end refused", failureKey: "refused", offered: ["failure:refused"], head: "abc1234", ...over });
+const REFUSAL = { verb: "task end", message: "a test went missing", lines: ["pb human accept"], at: "2026-12-23T10:00:00.000Z" };
+const ledgerOf = (policy) => ({ policy, stop: null, needsHuman: null });
+
+test("under auto, a unit set aside on a refusal whose retry brought nothing new is pb's to settle, not the human's", () => {
+  assert.equal(parkedRoute(refused(), ledgerOf(AUTO), { refusal: REFUSAL })?.route, "settle");
+  assert.equal(parkedWait(refused(), ledgerOf(AUTO), { refusal: REFUSAL }), null, "nobody is asked");
+});
+
+test("under auto, a unit set aside on a loop whose retry brought nothing new is pb's to settle", () => {
+  const loop = refused({ failure: "pb named the same step on the same state 3 times", failureKey: "loop", offered: ["failure:loop"] });
+  assert.equal(parkedRoute(loop, ledgerOf(AUTO), {})?.route, "settle");
+});
+
+test("a unit whose own retry is still to come is retried first, never settled", () => {
+  assert.equal(parkedRoute(refused({ offered: [] }), ledgerOf(AUTO), { refusal: REFUSAL })?.route, "retry-later");
+});
+
+test("outside auto, a unit set aside on a refusal waits for the human as before", () => {
+  assert.equal(parkedRoute(refused(), ledgerOf(DEFAULT), { refusal: REFUSAL }), null);
+  assert.notEqual(parkedWait(refused(), ledgerOf(DEFAULT), { refusal: REFUSAL }), null);
+});
+
+test("a stopped run and a gate's question are not settled by this rule", () => {
+  assert.equal(parkedRoute(refused(), { ...ledgerOf(AUTO), stop: { code: "tests-red", reason: "red", seq: 1 } }, {}), null);
+  assert.equal(parkedRoute(refused({ stopRecord: { code: "tests-red", reason: "red" } }), ledgerOf(AUTO), {}), null);
+  assert.equal(parkedRoute(refused(), { ...ledgerOf(AUTO), needsHuman: { gate: "G:task-end", reason: "asked" } }, {}), null);
+});
+
+const settling = (over = {}) => ({ id: "001-export", unit: "Export", kind: "decision", waiting: false, approved: false, needsWork: false, parent: null, settles: true, route: "settle", ...over });
+
+test("a unit to settle comes last: the plan's next unit and a unit's own retry go first", () => {
+  assert.deepEqual(parkingStep({ active: null, entries: [settling()], planNext: { unit: "Import", chain: [] } }), { do: "plan-next" });
+  const retry = { ...settling({ id: "002-import", unit: "Import", settles: false, route: "retry-later" }), retryLater: true };
+  assert.deepEqual(parkingStep({ active: null, entries: [settling(), retry], planNext: null }), { do: "switch", id: "002-import" });
+  assert.deepEqual(parkingStep({ active: null, entries: [settling()], planNext: null }), { do: "switch", id: "001-export" });
+});
+
+test("a task pb set aside when it settled its unit reads as skipped, said as pb's, never as the human's", () => {
+  const plan = "## Tasks\n\n### Tracer 1\n\n#### PR: Export\n\n- [ ] **Task A2**\n";
+  const text = withSkipped(plan, { path: "p.md", title: "Task A2" }, "a test went missing", { by: "pb" });
+
+  assert.match(text, /Skipped by pb: a test went missing/);
+  assert.equal(parsePlan(text).units[0].tasks[0].skipped, true);
+});
+
+// ---------- the CLI ----------
+
+const PLAN_PATH = ".pairingbuddy/plan.md";
+const PLAN = ["# Plan", "", "## Tasks", "", "### Tracer 1: Data", "", "#### PR: Export", "", "- [x] **Task A**", "", "  Add the export.", "", "- [ ] **Task A2**", "", "  Add the export's header.", "", "- [ ] **Task A3**", "", "  Add the export's footer.", ""].join("\n");
+
+const json = (result) => {
+  assert.equal(result.code, 0, `exit 0: ${result.stderr}${result.stdout}`);
+  return JSON.parse(result.stdout);
+};
+
+// Export's Task A ended green; its run for Task A2 left a commit and was set aside on a refusal (or a loop) under auto, its
+// one retry for that failure taken. green: false leaves the unit with no ended task, so no green work at all.
+function setAside({ policy = AUTO, green = true, refusal = REFUSAL } = {}) {
+  const unit = publishRun({ approve: false });
+  const { repo } = unit;
+  withPlan(repo, PLAN);
+  changeUnit(repo, { type: "chore", ...(green ? {} : { tasks: [], commits: [] }) });
+  assert.equal(evalGate(repo).result, "needs-human");
+  const greenHead = headOf(repo.dir);
+  writeFileSync(join(repo.dir, "half.txt"), "half done\n");
+  git(repo, "add", "half.txt");
+  git(repo, "commit", "-q", "-m", "wip: half of Task A2");
+  const wip = headOf(repo.dir);
+  updateLedger(ledgerFile(repo), (ledger) => ({ ...ledger, kind: "code", taskType: "new_feature", task: "Task A2", plan: { path: PLAN_PATH, title: "Task A2" }, commits: [wip], needsHuman: { gate: "G:task-end", reason: "parked for the test", seq: ledger.seq + 1, question: { question: "Approve?", header: "Task end", options: [{ label: "approve", description: "" }], multiSelect: false } } }));
+  const { parked: id } = json(pb(repo, "unit", "park"));
+  // What pb unit park leaves under auto for a refusal past its retry: the hold is pb's own, the run has no question.
+  updateLedger(parkedLedgerPath(repo.dir, id), (ledger) => ({ ...ledger, policy, needsHuman: null, stop: null }));
+  const entryPath = join(repo.dir, ".pairingbuddy", "parked", id, "parked.json");
+  const entry = JSON.parse(readFileSync(entryPath, "utf8"));
+  writeFileSync(entryPath, JSON.stringify({ ...entry, held: true, selfFault: true, failure: "pb task end refused: a test went missing", failureKey: "refused", offered: ["failure:refused"], why: "pb task end refused" }));
+  if (refusal !== null) writeFileSync(parkedRefusalPath(repo.dir, id), JSON.stringify(refusal));
+  return { ...unit, id, greenHead, wip };
+}
+
+const planText = (repo) => readFileSync(planFile(repo), "utf8");
+
+test("pb status --action under auto takes a unit set aside on a refusal up to settle it, not to /pb-questions", () => {
+  const { repo, id } = setAside();
+
+  const action = statusAction(repo);
+
+  assert.match(action, new RegExp(`unit switch ${id}\\b`), action);
+  assert.doesNotMatch(action, /pb-questions/);
+});
+
+test("settling keeps the unit's green work, names the open part as a doubt pb decided, and goes on to publish it", () => {
+  const { repo, id, branch, greenHead, wip } = setAside();
+
+  const said = json(pb(repo, "unit", "switch", id));
+
+  assert.equal(said.settled?.as, "publish", JSON.stringify(said));
+  assert.equal(git(repo, "rev-parse", "HEAD"), greenHead, "the branch holds its green work only");
+  assert.equal(git(repo, "branch", "--show-current"), branch);
+  assert.equal(git(repo, "rev-parse", said.settled.keptAt), wip, "the open part is kept under a ref, never lost");
+  assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "task")), false, "the stuck run is ended");
+  const doubt = readUnitRecord(repo).questions.at(-1);
+  assert.equal(doubt.answeredBy, "pb");
+  assert.match(doubt.ambiguity, /Task A2/);
+  assert.match(doubt.ambiguity, /a test went missing|refused/);
+  assert.match(doubt.ambiguity, /pb human ready rework 'Export: /);
+  assert.match(planText(repo), /- \[ \] \*\*Task A2\*\*\n\s+Skipped by pb:/);
+  assert.match(planText(repo), /- \[ \] \*\*Task A3\*\*\n\s+Skipped by pb:/);
+  assert.equal(parkedEntries(repo.dir).length, 0);
+  assert.match(statusAction(repo), /run open --kind publish/);
+});
+
+test("a loop is settled the same way", () => {
+  const { repo, id, greenHead } = setAside({ refusal: null });
+
+  const said = json(pb(repo, "unit", "switch", id));
+
+  assert.equal(said.settled?.as, "publish", JSON.stringify(said));
+  assert.equal(git(repo, "rev-parse", "HEAD"), greenHead);
+});
+
+test("a unit with no green work is recorded as a doubt pb status shows, and the plan goes on past it", () => {
+  const { repo, id, branch, wip } = setAside({ green: false });
+
+  const said = json(pb(repo, "unit", "switch", id));
+
+  assert.equal(said.settled?.as, "unpublished", JSON.stringify(said));
+  assert.equal(git(repo, "rev-parse", `refs/heads/${branch}`), wip, "its branch stays where it was");
+  assert.equal(parkedEntries(repo.dir).length, 0, "it no longer waits in the queue");
+  const [settled] = settledEntries(repo.dir);
+  assert.equal(settled.unit, "Export");
+  assert.match(settled.settled.doubt, /no green work/);
+  assert.match(planText(repo), /- \[ \] \*\*Task A2\*\*\n\s+Skipped by pb:/);
+  const status = json(pb(repo, "status", "--action", "--json"));
+  assert.equal(status.settled?.[0]?.unit, "Export", JSON.stringify(status));
+  assert.doesNotMatch(status.action, /pb-questions/);
+});
+
+test("outside auto the same unit waits for the human, and the switch settles nothing", () => {
+  const { repo, id, wip } = setAside({ policy: DEFAULT });
+
+  assert.match(statusAction(repo), /pb-questions/);
+  assert.equal(entryFacts(repo.dir, parkedEntries(repo.dir)[0], null).waiting, true);
+  assert.equal(readLedger(parkedLedgerPath(repo.dir, id)).policy.mode, "default");
+  assert.equal(git(repo, "rev-parse", "HEAD"), wip);
+});

@@ -19,7 +19,7 @@ import { offeredFor, retryCause } from "./auto-route.mjs";
 import { parsePlan } from "./plan.mjs";
 import { HUMAN_WAIT_FILE } from "./human-wait.mjs";
 import { pbBuild } from "./pb-build.mjs";
-import { firstPendingTask, humanTaskStanding, parkedAnswers, parkedRoute, parkedWait, publishStanding, replyWord } from "./parked-view.mjs";
+import { firstPendingTask, humanTaskStanding, parkedAnswers, parkedRoute, parkedWait, publishStanding, replyWord, settleCause, settlesItself } from "./parked-view.mjs";
 import { humanCommand, taskDoneCommand } from "./verbs.mjs";
 import { staysInRun } from "./parked-paths.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
@@ -68,8 +68,8 @@ const jsonOr = (path, fallback) => {
   }
 };
 
-// The parked units, oldest first: the id starts with its place in the queue.
-export function parkedEntries(root) {
+// Every entry under parked/, oldest first: the id starts with its place in the queue.
+function allEntries(root) {
   const dir = parkedDirOf(root);
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
@@ -77,6 +77,15 @@ export function parkedEntries(root) {
     .sort()
     .map((id) => ({ ...jsonOr(join(dir, id, ENTRY), {}), id }));
 }
+
+// The parked units, oldest first. A unit pb settled with no green work to publish (settled) waits in no queue any more.
+export const parkedEntries = (root) => allEntries(root).filter((entry) => !isSettled(entry));
+
+// The units pb settled in auto mode with no green work to publish: each keeps its parked copy and its branch, and its
+// settled record ({ at, why, doubt }) is the doubt pb status shows for the end review.
+const isSettled = (entry) => entry?.settled !== null && typeof entry?.settled === "object";
+export const settledEntries = (root) => allEntries(root).filter(isSettled);
+export const markSettled = (root, id, settled) => writeEntry(root, id, () => ({ settled }));
 
 export const parkedUnitNames = (root) => parkedEntries(root).map(({ unit }) => unit).filter((name) => typeof name === "string");
 // The parked units waiting on the human for more than their approval: what depends on them waits too (shared-node/plan.mjs).
@@ -263,6 +272,8 @@ export function entryFacts(root, entry, units) {
     // cause, before it counts as the human's decision (auto-route.mjs retryCause, the futility rule); only then does it
     // wait on them.
     const found = retryCause(entry, ledger, { build: pbBuild(), baseMove: () => baseMoveOf(root, entry) });
+    // In auto mode a hold of pb's own with no retry cause left is pb's to settle (parked-view.mjs settlesItself), last of all.
+    if (found === null && settlesItself(entry, ledger, { refusal: jsonOr(parkedRefusalPath(root, entry.id), null) })) return { ...facts, waiting: false, retryLater: false, rebuilt: false, green: entry.green === true, settles: true, cause: settleCause(entry), route: "settle" };
     const later = found?.route === "retry-later";
     const rebuilt = found !== null && !later;
     // It waits exactly when pb unit switch would bring it back still held (movable.mjs, the one predicate).

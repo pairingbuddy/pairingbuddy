@@ -27,6 +27,13 @@ has an automatic route:
 - **Try pb's own failure again later.** A unit set aside for pb's own failure (a stop past its reruns, a crash, a dead
   workflow, a loop, a refusal) is taken up again on its own once no other work is left, with fresh reruns and a note in
   the task on what went wrong, up to `AUTO_RETRIES` (2) times (`retryLater`). Only then is it the human's.
+- **Settle what nothing new can move.** In auto mode a unit set aside on a refusal, a line only the human types or a loop,
+  whose retries brought nothing new (`retryCause` finds no cause), is settled by pb once no other work is left
+  (`settlesItself` in `shared-node/parked-view.mjs`): `pb unit switch` ends its stuck run, moves its branch back to its
+  green work (its ended tasks; what the run built past them is kept under a rollback ref), records its open tasks as
+  skipped by pb, and names the open part as a decision pb made, so the unit publishes its green part as a draft whose body
+  lists it. A unit with no green work cannot publish: pb records the open part as a doubt `pb status` lists (`settled`)
+  and goes on past it. The human's one approval at the end reverses either. Outside auto the unit waits for the human.
 - **Green code holds nothing up.** A unit set aside on a decision whose last task ended on a green suite, with nothing
   after, blocks none of its dependants: they stack on its branch, as on a unit waiting for its approval.
 
@@ -35,8 +42,8 @@ has an automatic route:
 | `step-failed`, `attempt-cap`, `check-failed`, `missing-artifact`, `commit-plan-unusable`, `commit-failed`, `tests-red`, a pb crash, a dead workflow | rerun, then set aside, then tried again later |
 | `tests-not-built`, `blocked`, `pr-label-missing`, `config-cannot-run` | set aside |
 | a gate waiting on the human (G:publish, its open notes from a unit's follow-up rework included, the config gate, any other), an answered gate waiting for the human's line | set aside |
-| a refusal pb handed the human a line for, a finishing verb refused on this same state | set aside |
-| the same step told on the same state `LOOP_LIMIT` (3) times by the Stop hook or `STATUS_LOOP_LIMIT` (6) by status, a state that keeps coming back in a cycle, or `CHAIN_CAP` (60) steps with no commit | set aside, then tried again later |
+| a refusal pb handed the human a line for, a finishing verb refused on this same state | set aside, then tried again later, then settled by pb in auto mode |
+| the same step told on the same state `LOOP_LIMIT` (3) times by the Stop hook or `STATUS_LOOP_LIMIT` (6) by status, a state that keeps coming back in a cycle, or `CHAIN_CAP` (60) steps with no commit | set aside, then tried again later, then settled by pb in auto mode |
 | `human-stopped`, the human's stop answer at a gate, the human's pause, `gate-off`, a ledger that does not read | wait |
 
 `tests/js/auto-route.test.mjs` fails when a stop code or a hold has no route, and when the CLI or a stage script writes a
