@@ -101,6 +101,8 @@ export function replaceFile(file, text) {
 
 export const HAND_DONE_LINE = "Done by hand: accepted";
 export const SKIPPED_LINE = "Skipped by the human:";
+// The same line when pb set the task aside itself, settling its unit in auto mode (cli/pb.mjs settleOpenUnit).
+export const SKIPPED_BY_PB_LINE = "Skipped by pb:";
 
 // The text with line indented directly under the task's box, and the box ticked when tick is set. Pure; refuses
 // (PlanRefused) when no box or more than one has the title.
@@ -118,7 +120,7 @@ function withBoxLine(text, plan, line, { tick }) {
 export const withHandDone = (text, plan) => withBoxLine(text, plan, HAND_DONE_LINE, { tick: true });
 
 // The human's record that the task is held or dropped: the box stays unticked, with the reason under it.
-export const withSkipped = (text, plan, reason) => withBoxLine(text, plan, `${SKIPPED_LINE} ${reason}`, { tick: false });
+export const withSkipped = (text, plan, reason, { by = "the human" } = {}) => withBoxLine(text, plan, `${by === "pb" ? SKIPPED_BY_PB_LINE : SKIPPED_LINE} ${reason}`, { tick: false });
 
 // The text with the task's box ticked, and nothing else changed. Pure; refuses (PlanRefused) as withBoxLine does.
 export function withTicked(text, plan) {

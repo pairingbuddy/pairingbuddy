@@ -182,12 +182,13 @@ test('/pb-questions asks about a stopped parked unit with its evidence, no Go on
 })
 
 // Live, 2026-12-16: a unit set aside on a line only the human types asked "Go on", which answers nothing. The ask is that
-// line's own question, with its real answer wired to it.
+// line's own question, with its real answer wired to it. Outside auto mode only: in auto mode pb settles such a unit itself
+// (shared-node/parked-view.mjs settlesItself), so nobody is asked.
 test('/pb-questions asks the real question behind a unit set aside on a line only the human types, and records its answer', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   serve(rig, {
     [`${PARKED}/parked.json`]: { id: '001-export', unit: 'T9a One exploration', kind: 'decision', branch: 'feat/t9a', held: true, failure: 'pb handed the human a line only they type' },
-    [`${PARKED}/.pairingbuddy/run/task/ledger.json`]: SNAPSHOT_RUNNING,
+    [`${PARKED}/.pairingbuddy/run/task/ledger.json`]: { ...SNAPSHOT_RUNNING, policy: { mode: 'default', source: 'constant' } },
     [`${PARKED}/.pairingbuddy/run/human-wait.json`]: { verb: 'test', message: 'test-config.json changed since the run pinned it: type !pb human accept', lines: ['!pb human accept'], diff: '-  "timeout_seconds": 60\n+  "timeout_seconds": 600' },
   })
   const runs = recordRuns(on)

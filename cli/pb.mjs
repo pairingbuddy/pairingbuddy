@@ -55,7 +55,7 @@ import { dropDrafts, holdDraft, readDrafts, recordDraft } from "../shared-node/d
 import { SPIKE_SETUP_FILE, abandonRun, proposalsPathOf, readProposals, readQueue, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, decideInUnit, deferQuestionsInUnit, queueAtGate, queuePathOf, takePlanQuestions, endRun, keepRun, KEPT_RUNS, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, earlierRoundOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
-import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
+import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackTo, rollbackUncommitted } from "../shared-node/rollback.mjs";
 import { normalizeApproach } from "../shared-node/mistake-check.mjs";
 import { addedSkipMarkers, onlyResolvesConflicts, taskOwnStart } from "../shared-node/skip-markers.mjs";
 import { configDiff } from "../shared-node/config-seen.mjs";
@@ -100,8 +100,8 @@ import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../s
 import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, MISSING_ARTIFACT, CONFIG_CANNOT_RUN, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
 import { failingCount, refusalSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
-import { baseMoveOf, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
-import { answerWord, firstPendingTask, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk } from "../shared-node/parked-view.mjs";
+import { baseMoveOf, markSettled, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, settledEntries, unparkRun, writeEntry } from "../shared-node/parked.mjs";
+import { answerWord, firstPendingTask, greenWorkAt, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk, settlesItself } from "../shared-node/parked-view.mjs";
 import { lineChoices } from "../shared-node/ask-evidence.mjs";
 import { pbBuild } from "../shared-node/pb-build.mjs";
 import { parkedPaths } from "../shared-node/parked-paths.mjs";
@@ -207,7 +207,7 @@ export const EFFECTS = {
   "run end": "Ends the open run with no task record: the task is not done, so its box in the plan stays unticked and pb plan next names it again, for a fresh run from its first stage. Its commits stay on the branch and join the unit's; what it left uncommitted is put away under a rollback ref (named in the output); its records are kept under .pairingbuddy/reports/runs. Refused while a stage runs or the run is stopped.",
   "run retask": "Sets the open code run's task to the unit's pb-named step (a Mend). While only intake and G:type judged the old task they are set aside and the run starts again at intake; past that it is refused, and pb run end is the way out. Commits and the tree are not touched.",
   "unit park": "Sets the open unit aside under .pairingbuddy/parked/: its run moves there and its branch stays where it is; nothing is pushed. What the run left uncommitted is put away under a rollback ref; the human's own changes refuse it. Parks a unit waiting on the human, between tasks, or stopped with no stage running (its stop is kept for the human's ask); refused while a stage runs. pb unit switch takes it up again.",
-  "unit switch": "Takes a parked unit up again: the open unit, if any, is parked first, and the parked unit's run comes back with its branch checked out. Once the human said go on, or pb changed since it stopped, its stop is cleared and its stage runs again, keeping every test done. Refused on a dirty tree.",
+  "unit switch": "Takes a parked unit up again: the open unit, if any, is parked first, and the parked unit's run comes back with its branch checked out. Once the human said go on, or pb changed since it stopped, its stop is cleared and its stage runs again, keeping every test done. In auto mode a unit set aside on a refusal or a loop that no retry can move is settled instead: its stuck run ends, its branch goes back to its ended tasks (the rest kept under a rollback ref), its open tasks are skipped by pb and named as a decision pb made, and it goes on to publish as a draft; with no ended task it publishes nothing and pb status lists it. Refused on a dirty tree.",
   "unit rebase": "Takes the moved base into the unit's branch now: by a merge once the branch was pushed, holds a merge or has commits of its own, so no pushed or recorded commit is rewritten; else by a rebase. Conflicts stay marked for the Mend. Refused on a dirty tree, off the unit's branch, or while the take-in is held.",
   "stage fail": "Clears the run's stop, crash or dead stage and closes the active stage as failed, so it runs again at its next attempt, keeping every test already done. Commits stay; the tree is left as it is, and the next attempt's start puts away what the run left uncommitted. Refused on the human's own stop.",
   "stage release": "Frees a stage start the gate marked but no workflow took up: the stage stays active at its attempt and restarts there. Nothing else changes.",
@@ -568,6 +568,13 @@ function runEnd(args) {
   const ledger = readLedger(path);
   const problem = runEndProblem({ ledger });
   if (problem !== null) throw new Refusal(problem);
+  const { kept, leftovers, putAway } = endOpenRun(root, ledger, "pb run end");
+  return { ok: true, ended: ledger.runId, keptCommits: kept, ...(putAway === null ? {} : { putAway: { paths: leftovers, ref: putAway.ref } }), next: `Run ${pbCommand("status --action")} and go on` };
+}
+
+// The open run ended with no task record: what it left uncommitted is put away under a rollback ref, its commits on HEAD
+// join the unit's, its records are kept under reports/runs, and its task folder goes. pb run end, and pb settling a unit.
+function endOpenRun(root, ledger, because) {
   const unit = readOpenUnit(root);
   const { left: leftovers, sha: rebuilt } = withCurrentOutputsCommitted(root, runLeftovers(root, ledger));
   const putAway = leftovers.length === 0 ? null : rollbackUncommitted(root, { key: "run end", prefix: rollbackPrefix(unit?.branch ?? currentBranch(root), "run-end"), paths: leftovers });
@@ -577,10 +584,10 @@ function runEnd(args) {
     const commits = [...unit.commits, ...kept.filter((sha) => !unit.commits.includes(sha))];
     writeJsonAtomic(unitPathOf(root), { ...unit, commits, ...(human.length > 0 ? { humanCommits: [...new Set([...(unit.humanCommits ?? []), ...human])] } : {}) });
   }
-  keepRun(join(root, ".pairingbuddy", "run"), { endedBecause: "pb run end" });
+  keepRun(join(root, ".pairingbuddy", "run"), { endedBecause: because });
   rmSync(taskDirOf(root), { recursive: true, force: true });
   if (readStateJson(taskJsonPathOf(root))?.run_id === ledger.runId) rmSync(taskJsonPathOf(root), { force: true });
-  return { ok: true, ended: ledger.runId, keptCommits: kept, ...(putAway === null ? {} : { putAway: { paths: leftovers, ref: putAway.ref } }), next: `Run ${pbCommand("status --action")} and go on` };
+  return { kept, leftovers, putAway };
 }
 
 // The light route (unit-end.mjs mendTaskType) when the code run's task is the Mend of the pending merge and that merge's
@@ -1819,13 +1826,19 @@ function humanTask(args) {
   if (action === "skip") {
     if (task.checked) throw new Refusal(`"${task.title}" is already ticked, so there is nothing to skip. Nothing was written`);
     if (task.skipped) return { ...said, skipped: "already recorded" };
-    replaceFile(realPlan, withSkipped(text, { path: plan, title: task.title }, reason));
+    skipInPlan(realPlan, text, plan, [task.title], reason);
     return { ...said, skipped: "recorded", reason, next: "Tell the session to go on: pb plan next passes over this task. To take it back, delete the line under its box" };
   }
   // A [HUMAN] task is the human's by its title: their command ticks its box, with no record line under it.
   if (humanRecorded(task)) return { ...said, done: "already recorded" };
   replaceFile(realPlan, (task.human ? withTicked : withHandDone)(text, { path: plan, title: task.title }));
   return { ...said, done: "recorded", next: "Tell the session to go on: pb plan next counts this task as done" };
+}
+
+// The plan's tasks recorded skipped with the reason under each box, in one write: pb human task skip's record, and pb's own
+// when it settles a unit in auto mode (settleOpenUnit), so pb plan next passes over them.
+function skipInPlan(realPlan, text, plan, titles, reason, by = "the human") {
+  replaceFile(realPlan, titles.reduce((current, title) => withSkipped(current, { path: plan, title }, reason, { by }), text));
 }
 
 // pb final-check <id> --pass|--fail --note <words>: the result of a final check the session ran itself (a live, paid or manual
@@ -4604,13 +4617,20 @@ function unitHasFinishedTask(root) {
 // pb unit open refuses a dirty tree, and the session asks the human about guidance before it gets there. So with no unit
 // open, the dirty files come first: the human is asked nothing only to be stopped after.
 function noRunAnswer() {
-  const answer = noRunAnswerAsIs();
   const root = pauseRoot();
+  const answer = { ...noRunAnswerAsIs(), ...settledOf(root) };
   const pause = root === null ? null : readPause(root);
   if (pause === null) return answer;
   const { ok, run, ...rest } = answer;
   const { running: _running, ...shown } = pausedOver({ ...rest, running: unitStatusRunning(root) }, pause);
   return { ok, run, ...shown };
+}
+
+// The units pb settled in auto mode with no green work to publish, as { settled: [{ unit, branch, doubt }] } for pb status
+// and the end review, or nothing when there are none (parked.mjs settledEntries).
+function settledOf(root) {
+  const settled = root === null ? [] : settledEntries(root).map(({ unit, branch, settled: { doubt } }) => ({ unit, branch, doubt }));
+  return settled.length === 0 ? {} : { settled };
 }
 
 // Where the human's pause lives: the run's root seen from here, else the repo's top. pb status reads it from the same place.
@@ -4780,7 +4800,7 @@ function status(args) {
   const contract = loadStages(PLUGIN_ROOT);
   const ledger = seenRun(readLedger(path), dirname(path));
   const putAway = putAwayAtStart(ledger);
-  const state = { ...withStopStanding(runStatus(contract, ledger, artifactsDirOf(root)), root), ...edgeGapsShown(root, ledger), ...(putAway === null ? {} : { putAway }), ...unitQuestionsOf(root) };
+  const state = { ...withStopStanding(runStatus(contract, ledger, artifactsDirOf(root)), root), ...edgeGapsShown(root, ledger), ...(putAway === null ? {} : { putAway }), ...unitQuestionsOf(root), ...settledOf(root) };
   const result = withAction ? { ok: true, ...state, ...withAnsweredAction(actionOf(contract, ledger, root), answeredStop) } : { ok: true, ...state };
   if (args.includes("--json") || !process.stdout.isTTY) return result;
   return new PlainText(statusText(state, { owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, action: result.action }));
@@ -6864,9 +6884,14 @@ async function unitSwitch(args) {
     unparkRun(root, id);
     return { ok: true, switched: id, unit: entry.unit, next: `Run ${pbCommand(`plan next ${entry.plan}`)} and go on` };
   }
+  // In auto mode a hold of pb's own with no retry cause left is pb's to settle (parked-view.mjs settlesItself), read before
+  // its cause is recorded below.
+  const settling = settlingNow(root, entry);
   // The cause it is taken up for is recorded on it before anything that can fail, so no route offers it again for that
   // cause, whether it comes back parked or the switch fails: status never names the same switch in a loop.
   recordOffer(root, id, offerCause(root, entry));
+  // A unit with no green work has nothing to publish: pb records it as a doubt and goes on, its branch where it is.
+  if (settling !== null && greenWorkAt(settling.unit) === null) return settleUnpublished(root, entry, settling);
   // pb changed since the unit stopped, or its base moved over the unit's files: it is taken up once more, as go-on does
   // (auto-route.mjs retryCause). What it releases is decided on the entry as it was offered.
   const parkedLedger = existsSync(parkedLedgerPath(root, id)) ? readLedger(parkedLedgerPath(root, id)) : null;
@@ -6899,9 +6924,74 @@ async function unitSwitch(args) {
       if (!Array.isArray(back.then)) rmSync(join(root, ".pairingbuddy", "run", HUMAN_WAIT_FILE), { force: true });
     }
   }
+  if (settling !== null) return { ok: true, switched: id, unit: back.unit, branch: back.branch, settled: settleOpenUnit(root, back, settling), ...(setAside === null ? {} : { setAside }), next: `Run ${pbCommand("status --action")} and go on: the unit goes on to publish its green work as a draft` };
   // The line only the human types that they picked from /pb-questions runs now, in the unit's own run.
   const then = back.kind === "decision" && Array.isArray(back.then) ? await runPickedLine(root, back.then) : null;
   return { ok: true, switched: id, unit: back.unit, branch: back.branch, ...(rebuilt ? { rebuilt: true } : {}), ...(then === null ? {} : { then }), ...(setAside === null ? {} : { setAside }), next: `Run ${pbCommand("status --action")} and go on` };
+}
+
+// ---------- pb settles a unit in auto mode ----------
+//
+// Principle 4 (ARCHITECTURE.md, Guardrail principles): genuinely stuck never stops the night. A unit set aside on a refusal
+// or a loop with no retry that brings anything new is settled by pb, once nothing else can move: it takes the decision that
+// keeps the most green work, records it as a decision of its own (unit-files.mjs decideInUnit, which the draft pull
+// request lists), and goes on. The human's one approval at the end (pb human ready rework) reverses it.
+
+// What settling reads of a parked unit, { unit, refusal, plan }, or null when it is not pb's to settle.
+function settlingNow(root, entry) {
+  try {
+    const ledger = existsSync(parkedLedgerPath(root, entry.id)) ? readLedger(parkedLedgerPath(root, entry.id)) : null;
+    const context = parkedContext(root, entry);
+    return settlesItself(entry, ledger, context) ? { unit: context.unit, refusal: context.refusal, plan: context.plan ?? entry.plan ?? null } : null;
+  } catch {
+    return null;
+  }
+}
+
+// The unit's tasks still to do in its plan, recorded skipped with why: the open part pb leaves for the human. Their titles.
+function skipOpenTasks(plan, unitName, why) {
+  if (typeof plan !== "string" || plan === "" || typeof unitName !== "string") return [];
+  const { realPlan, text } = readPlan(plan);
+  const titles = (parsePlan(text).units.find(({ unit }) => unit === unitName)?.tasks ?? []).filter(({ checked, skipped }) => !checked && !skipped).map(({ title }) => title);
+  if (titles.length > 0) skipInPlan(realPlan, text, plan, titles, `it settled the unit in auto mode: ${why}`, "pb");
+  return titles;
+}
+
+// The human reverses it at the end, at "Mark all ready" in /pb-questions, with the line it runs.
+const reverseLine = (unit) => `To reverse it at the end, type "${unit}: <what to change>" at "Mark all ready" in /pb-questions (pb human ready rework '${unit}: <what to change>')`;
+
+// A unit with green work: its stuck run ends, the branch goes back to its green work (what the run built past it kept under
+// a rollback ref), its open tasks are recorded skipped, and the open part is a decision pb made, so the unit goes on to
+// publish its green part as a draft whose body names the open part.
+function settleOpenUnit(root, entry, { refusal, plan }) {
+  const why = openPartOf(entry, refusal);
+  const ledger = existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null;
+  const stuck = ledger === null ? null : taskTitle(ledger.plan?.title ?? ledger.task);
+  if (ledger !== null) endOpenRun(root, ledger, "pb settled the unit in auto mode");
+  const unit = readOpenUnit(root);
+  const at = greenWorkAt(unit);
+  const head = headOf(root);
+  const kept = at !== head && isAncestor(root, at, head) ? rollbackTo(root, { prefix: rollbackPrefix(unit.branch ?? currentBranch(root), "settle"), to: at }) : null;
+  if (kept !== null) writeJsonAtomic(unitPathOf(root), { ...unit, commits: (unit.commits ?? []).filter((sha) => isOnHead(root, sha)) });
+  for (const name of [HUMAN_WAIT_FILE, LOOP_FILE]) rmSync(join(root, ".pairingbuddy", "run", name), { force: true });
+  const skipped = skipOpenTasks(plan ?? unit.plan, unit.unit, why);
+  const name = unit.unit ?? unit.branch;
+  const open = [...new Set([stuck, ...skipped].filter(Boolean))];
+  const ambiguity = `In auto mode pb settled "${name}" itself: ${why}, and no retry brought anything new. It publishes the unit's green work (its ended tasks, up to ${at.slice(0, 12)}) as a draft and leaves the open part: ${open.join(", ") || "what the stuck run was building"}${kept === null ? "" : `, with what that run built kept under ${kept.ref}`}. ${reverseLine(name)}`;
+  const doubt = { step: "pb unit switch", ambiguity, autoAnswer: "Publish the green work as a draft; the open part is left for the human" };
+  writeJsonAtomic(unitPathOf(root), decideInUnit(root, readOpenUnit(root), { gate: PUBLISH_GATE, task: stuck ?? open[0] ?? name, doubts: [doubt] }));
+  return { as: "publish", at, ...(kept === null ? {} : { keptAt: kept.ref }), skipped };
+}
+
+// A unit with no green work cannot publish: pb records the open part as a doubt pb status shows for the end review, sets
+// its open tasks aside so the plan goes on past it, and keeps its parked copy and its branch as they are.
+function settleUnpublished(root, entry, { refusal, plan }) {
+  const why = openPartOf(entry, refusal);
+  const skipped = skipOpenTasks(plan, entry.unit, why);
+  const name = entry.unit ?? entry.branch;
+  const doubt = `In auto mode pb settled "${name}" itself: ${why}, and no retry brought anything new. It has no green work to publish, so no pull request opens; its branch ${entry.branch} keeps what it built, and its open tasks were set aside: ${skipped.join(", ") || "none left"}. ${reverseLine(name)}`;
+  markSettled(root, entry.id, { at: new Date().toISOString(), why, doubt, skipped });
+  return { ok: true, switched: null, unit: entry.unit, settled: { as: "unpublished", unit: entry.unit, branch: entry.branch, doubt }, next: `Run ${pbCommand("status --action")} and go on: nothing was pushed, and pb status lists the unit for the end review` };
 }
 
 // Runs the pb human verb a parked unit's kept refusal handed the human, picked from /pb-questions (pb human parked <id>

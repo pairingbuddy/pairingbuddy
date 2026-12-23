@@ -2,6 +2,7 @@
 // for each. Pure, with no node: imports, so the mod can load it. The CLI's pb human parked records each choice.
 import { composeAsk, goOnHelps, lineChoices, stopEvidence, withoutRecommended } from "./ask-evidence.mjs";
 import { STALL_AFTER, offeredFor, retryCause } from "./auto-route.mjs";
+import { autoRunOf } from "./auto-mode.mjs";
 import { currentCommentWording } from "./pr-comment.mjs";
 import { parkedPaths } from "./parked-paths.mjs";
 import { unitOfBranch } from "./plan-text.mjs";
@@ -143,6 +144,7 @@ export const ROUTES = {
   free: "nothing holds it any more (its run has no stop, no question and no hold), so pb takes it up at the next task boundary",
   ticked: "its [HUMAN] task is no longer its next task in the plan, so pb takes the unit up at the next task boundary",
   aside: "pb set it aside for another unit and takes it up at the next task boundary",
+  settle: "pb set it aside on a refusal or a loop and no retry brings anything new, so in auto mode pb settles it itself: it keeps the unit's green work, names the open part as a doubt in the draft pull request, and goes on",
 };
 const routed = (route, why = ROUTES[route]) => ({ route, why });
 
@@ -196,6 +198,31 @@ export function humanTaskStanding(entry, units, parked = []) {
   return { waiting: later.length === 0, ticked: false, later };
 }
 
+// In auto mode pb never waits on the human mid-plan (ARCHITECTURE.md, Guardrail principles 2 and 4): a unit pb set aside on
+// a hold of its own (a refusal, a line only the human types, a loop), with no stop and no question in its run and no retry
+// cause left (auto-route.mjs retryCause), is pb's to settle, never the human's: pb unit switch keeps its green work and
+// names the open part as a doubt. The human's one approval at the end reverses it. Outside auto (autoRunOf) it waits.
+// It is offered once per head (settleCause), so a settle that fails is never named again in a loop.
+export const settleCause = (entry) => `settle:${entry?.head ?? ""}`;
+export function settlesItself(entry, ledger, context = {}) {
+  if (entry?.kind !== "decision" || entry.goOn === true || !autoRunOf(ledger) || offeredFor(entry, settleCause(entry))) return false;
+  if (ledger.needsHuman || ledger.stop || entry.stopRecord || !setAside(entry, context.refusal)) return false;
+  return retryCause(entry, ledger, context) === null;
+}
+
+// The commit a unit's green work ends at, what settling keeps: its newest ended task's head (a task ends only once pb task
+// end took its checks), or null when no task ended, so there is no green work to publish.
+export function greenWorkAt(unit) {
+  const ended = [...(Array.isArray(unit?.tasks) ? unit.tasks : [])].reverse().find((task) => typeof task?.headSha === "string" && task.headSha !== "");
+  return ended?.headSha ?? null;
+}
+
+// The open part a settled unit leaves, in one line: the refusal it was set aside on, else pb's own words for its hold.
+export function openPartOf(entry, refusal) {
+  const said = typeof refusal?.verb === "string" ? `pb ${refusal.verb} refused: ${oneLine(refusal.message)}` : oneLine(entry?.failure ?? entry?.why ?? "pb set it aside");
+  return said.length > 300 ? `${said.slice(0, 299)}…` : said;
+}
+
 // The route pb owns for a parked unit that waits on nobody, { route, why }, or null when it waits on the human (parkedWait
 // then asks): exactly one of the two holds for every parked unit. context: parkedWait's, with { unit } the parked copy's
 // unit.json and { parked } the names of the units parked now.
@@ -211,6 +238,7 @@ export function parkedRoute(entry, ledger, context = {}) {
     const found = retryCause(entry, ledger, context);
     if (found !== null) return routed(found.route);
     if (entry.goOn === true) return routed("go-on");
+    if (settlesItself(entry, ledger, context)) return routed("settle");
     if (ledger?.stop || entry.stopRecord || setAside(entry, context.refusal)) return null;
     return routed("free");
   }
