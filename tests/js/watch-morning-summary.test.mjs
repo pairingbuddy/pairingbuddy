@@ -1,12 +1,13 @@
 // Scenario: a short plain report is written whenever the watcher ends, and its location is printed.
-// Placeholders: each one fails until its case is built.
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "./pb-in-process.mjs";
+import { spawn as spawnProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { env, ROOT } from "./cli-repo-fixture.mjs";
 import { watchSummary } from "../../shared-node/watch.mjs";
@@ -18,9 +19,9 @@ after(() => {
   for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
 });
 
-// Runs the watcher over a plan of these tasks in a checkout of its own. The fake claude's one run does the first task and
-// then runs the script given, so a case leaves the run as it needs it. Returns the report whose path the watcher printed.
-function watchAndReadSummary({ tasks, then = "", hours = "1", heard = () => {} }) {
+// A checkout of its own with a plan of these tasks, and a fake claude whose one run does the first task and then runs the
+// script given, so a case leaves the run as it needs it.
+function watchedRepo({ tasks, then = "" }) {
   const parent = realpathSync(mkdtempSync(join(tmpdir(), "watch-summary-")));
   tempDirs.push(parent);
   const dir = join(parent, "repo");
@@ -42,14 +43,66 @@ execFileSync("git", ["commit", "-q", "-am", "first task"]);
 ${then}
 `);
 
-  const out = spawnSync(process.execPath, [CLI, "human", "watch", "--plan", "plan.md", "--hours", hours], { cwd: dir, env: env({ PB_CLAUDE_BIN: `${process.execPath} ${claude}`, PB_WATCH_SLEEP_SCALE: "0" }), encoding: "utf8", timeout: 30_000 });
+  return { parent, dir, watchEnv: env({ PB_CLAUDE_BIN: `${process.execPath} ${claude}`, PB_WATCH_SLEEP_SCALE: "0" }) };
+}
 
-  const said = `${out.stderr}${out.stdout}`;
-  heard(said, out.status);
+const watchCommand = (hours) => [CLI, "human", "watch", "--plan", "plan.md", "--hours", hours];
+
+// The report whose path the watcher printed.
+function printedReport(said) {
   const path = said.match(/\/[^\s"']+\.md\b/)?.[0];
   assert.ok(path !== undefined, `the watcher prints where its report is: ${said}`);
   assert.ok(existsSync(path), `the printed report exists: ${path}`);
   return readFileSync(path, "utf8");
+}
+
+// Runs the watcher to its end over such a checkout and returns the report.
+function watchAndReadSummary({ tasks, then = "", hours = "1", heard = () => {} }) {
+  const { dir, watchEnv } = watchedRepo({ tasks, then });
+
+  const out = spawnSync(process.execPath, watchCommand(hours), { cwd: dir, env: watchEnv, encoding: "utf8", timeout: 30_000 });
+
+  const said = `${out.stderr}${out.stdout}`;
+  heard(said, out.status);
+  return printedReport(said);
+}
+
+// Stops a real watcher process while its session is still running, and returns how it ended. The watcher leads a process
+// group of its own, so a signal can reach the whole group, as a terminal's Ctrl-C does, or the watcher alone, as kill does.
+async function interruptWatcher({ signal, wholeGroup }) {
+  const inSession = 'writeFileSync("../in-session", "");\nawait new Promise((done) => setTimeout(done, 20_000));';
+  const { parent, dir, watchEnv } = watchedRepo({ tasks: ["Say hello", "Say goodbye"], then: inSession });
+  const watcher = spawnProcess(process.execPath, watchCommand("1"), { cwd: dir, env: watchEnv, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+  let said = "";
+  for (const stream of [watcher.stdout, watcher.stderr]) stream.on("data", (chunk) => (said += chunk));
+  let ended = null;
+  watcher.on("exit", (status, by) => (ended = { status, by }));
+  const closed = new Promise((done) => watcher.on("close", done));
+  const killGroup = (name) => {
+    try {
+      process.kill(-watcher.pid, name);
+    } catch {
+      // Nothing of the group is left.
+    }
+  };
+  const waitFor = async (ready) => {
+    const until = Date.now() + 4_000;
+    while (!ready() && Date.now() < until) await sleep(20);
+    return ready();
+  };
+
+  try {
+    // The fake claude writes beside the worktree it runs in, so the marker lands in the checkout's parent.
+    assert.ok(await waitFor(() => existsSync(join(parent, "in-session")) || ended !== null), `the session started: ${said}`);
+    assert.equal(ended, null, `the watcher is still running its session: ${said}`);
+    if (wholeGroup) killGroup(signal);
+    else watcher.kill(signal);
+    assert.ok(await waitFor(() => ended !== null), `${signal} ends the watcher without waiting for the session: ${said}`);
+  } finally {
+    killGroup("SIGKILL");
+    await closed;
+  }
+  return { said, ...ended };
 }
 
 // The text under the report's heading that matches, up to the next heading.
@@ -145,6 +198,13 @@ test("summary is written and its path printed when the human pauses the run", ()
   assert.match(section(report, /done/i), /Say hello/, "the printed report is this night's summary");
 });
 
-test("summary is still written and non-zero exit when Ctrl-C or SIGTERM stops the watcher", () => {
-  assert.fail("not implemented: summary-on-interrupt");
+test("summary is still written and non-zero exit when Ctrl-C or SIGTERM stops the watcher", async () => {
+  const stops = [{ signal: "SIGINT", wholeGroup: true }, { signal: "SIGTERM", wholeGroup: false }];
+
+  const ends = await Promise.all(stops.map(interruptWatcher));
+
+  ends.forEach(({ said, status }, i) => {
+    assert.notEqual(status, 0, `a watcher stopped by ${stops[i].signal} does not exit as done`);
+    assert.match(section(printedReport(said), /done/i), /Say hello/, `${stops[i].signal} still leaves this night's summary`);
+  });
 });
