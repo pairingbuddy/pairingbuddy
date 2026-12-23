@@ -141,3 +141,7 @@ test("designing-ux skill re-runs domain and visual iteration through the stages 
   assert.deepEqual(fewestUnsaid, [], "no section says how a re-run goes through the stages; the closest leaves these unsaid");
   assert.deepEqual(oldRoutes, [], "the skill still re-runs a design stage's agent directly");
 });
+
+test("designing-ux skill starts no stage and asks the user when git add or git commit of the artifacts fails", () => {
+  assert.fail("not implemented: a failed git add or git commit of the artifacts starts no stage and asks how to proceed");
+});
