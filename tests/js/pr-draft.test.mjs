@@ -620,8 +620,25 @@ test("the-return-leads-with-the-review-then-the-kept-redraft", async () => {
 
   assert.deepEqual(Object.keys(result).slice(0, 3), ["started", "review", "result"], "the review comes first, then the result");
   assert.deepEqual(result.review.findings, [{ id: "claims-1", claim: CLAIMS_FINDING.claim, where: CLAIMS_FINDING.where, outcome: "fixed" }], "the claims finding reads fixed");
-  assert.equal(result.result.body, REDRAFT.body, "the result is the redraft the stage kept, not the first draft");
+  assert.equal(result.result.title, REDRAFT.title, "the result is the redraft the stage kept");
   assert.ok(!JSON.stringify(result).includes('"body":"body"'), "the first draft is not in the return: nothing reads it there");
+});
+
+// Live: a kept redraft added two Changes bullets, pb lint trimmed them off run/pr-body.md, and the stage's return still showed
+// them. The one PR body is run/pr-body.md: the return names that file and carries no body of its own, kept or first.
+test("the-return-names-run-pr-body-md-and-carries-no-body", async () => {
+  const REDRAFT = { ...DRAFT, body: "body with two more Changes bullets" };
+  const scripted = scriptedStandIn({ claims: [[CLAIMS_FINDING]], verdicts: [BETTER] });
+  const agent = async (prompt, opts) => (opts.label === "pb1 pr-draft - fix g1 r2" ? { pb_key: keyOf(prompt), ...REDRAFT } : scripted(prompt, opts));
+
+  const { result } = await runStage(ARGS, agent);
+  const first = await runStage();
+
+  for (const { result: kept } of [result, first.result]) {
+    assert.equal(kept.body, undefined, "no body rides on the return");
+    assert.equal(kept.bodyAt, ".pairingbuddy/run/pr-body.md", "the return names the one body file");
+  }
+  assert.ok(!JSON.stringify(result).includes(REDRAFT.body), "the kept redraft's body is nowhere in the return");
 });
 
 // A lab run's redraft loaded the PR skill, then read every input path under the skill's plugin folder: the run lives in the

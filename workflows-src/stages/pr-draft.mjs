@@ -66,6 +66,7 @@ const reserved = 4;
 const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const agentBudget = maxAgents - reserved;
 const draftPath = `.pairingbuddy/run/task/artifacts/${pbKey}.json`;
+const PR_BODY = '.pairingbuddy/run/pr-body.md';
 
 // The redraft is the same for lint failures and lens findings: only the draft it starts from differs. It works from the
 // current diff and changed files pb snapshot wrote above, and the unit record, never only the draft before it: a redraft
@@ -139,7 +140,7 @@ if (!lintBudgetEnded) {
   // record told short (pb snapshot's unit summary, under a fixed size), never the whole record of a long unit, and the
   // diff's index (subject_diff), reading only the pieces a claim needs: each lens is one part (piecesOfReview).
   const lensSubject = {
-    pr_body: '.pairingbuddy/run/pr-body.md',
+    pr_body: PR_BODY,
     draft: lastGoodDraft,
     unit_summary: '.pairingbuddy/run/unit-summary.json',
     subject_diff: '.pairingbuddy/run/subject.diff',
@@ -172,4 +173,7 @@ const ended = await endStage(stage, finish, { round: ROUND.finish });
 
 // The draft the stage ends with is the last one a fix kept: the lens loop's, else the lint loop's, else the first.
 const end = endState({ review: reviewOf(lintBudgetEnded ? null : lensResult.review), final: (lintBudgetEnded ? undefined : lensResult.final) ?? lintLoop?.final }, result);
-return { started: true, ...end, pbKey, label, snapshot, lint, lensAttack: lensResult, ...endOutcome(ended) };
+// The one PR body is run/pr-body.md, which pb lint may trim: the return names that file and carries no body of its own.
+const { body: _body, ...kept } = end.result ?? {};
+const { final: _final, ...attack } = lensResult;
+return { started: true, ...end, result: { ...kept, bodyAt: PR_BODY }, pbKey, label, snapshot, lint, lensAttack: attack, ...endOutcome(ended) };
