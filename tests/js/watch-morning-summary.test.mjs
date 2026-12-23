@@ -20,7 +20,7 @@ after(() => {
 
 // Runs the watcher over a plan of these tasks in a checkout of its own. The fake claude's one run does the first task and
 // then runs the script given, so a case leaves the run as it needs it. Returns the report whose path the watcher printed.
-function watchAndReadSummary({ tasks, then = "", heard = () => {} }) {
+function watchAndReadSummary({ tasks, then = "", hours = "1", heard = () => {} }) {
   const parent = realpathSync(mkdtempSync(join(tmpdir(), "watch-summary-")));
   tempDirs.push(parent);
   const dir = join(parent, "repo");
@@ -42,7 +42,7 @@ execFileSync("git", ["commit", "-q", "-am", "first task"]);
 ${then}
 `);
 
-  const out = spawnSync(process.execPath, [CLI, "human", "watch", "--plan", "plan.md", "--hours", "1"], { cwd: dir, env: env({ PB_CLAUDE_BIN: `${process.execPath} ${claude}`, PB_WATCH_SLEEP_SCALE: "0" }), encoding: "utf8", timeout: 30_000 });
+  const out = spawnSync(process.execPath, [CLI, "human", "watch", "--plan", "plan.md", "--hours", hours], { cwd: dir, env: env({ PB_CLAUDE_BIN: `${process.execPath} ${claude}`, PB_WATCH_SLEEP_SCALE: "0" }), encoding: "utf8", timeout: 30_000 });
 
   const said = `${out.stderr}${out.stdout}`;
   heard(said);
@@ -110,7 +110,15 @@ test("summary is written and its path printed when the watcher ends because noth
 });
 
 test("summary says time ran out and its path is printed when the hours limit ends the watcher", () => {
-  assert.fail("not implemented: summary-on-time-up");
+  // A few milliseconds of hours: the limit is up with the plan's second task still to do.
+  let said = "";
+  const timedOut = watchAndReadSummary({ tasks: ["Say hello", "Say goodbye"], hours: "0.000001", heard: (output) => (said = output) });
+  const finished = watchAndReadSummary({ tasks: ["Say hello"] });
+
+  const ranOut = /time ran out|ran out of time|time is up|hours limit/i;
+  assert.match(said, /"result":"time-up"/, "the hours limit ended the watcher");
+  assert.match(timedOut, ranOut, "the report says time ran out");
+  assert.doesNotMatch(finished, ranOut, "a run that finished in time does not say so");
 });
 
 test("summary gives the reason and a non-zero exit when the watcher stops itself", () => {
