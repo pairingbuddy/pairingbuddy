@@ -6852,6 +6852,7 @@ async function humanWatch(args) {
   // The protected list is the checkout's, as the human keeps it: the worktree's copy may be from an earlier night.
   if (branch !== null) assertBranchNotProtected(loadGitConfigOrRefuse(checkout), checkout, branch, "watch");
   const letSleep = keepAwake(root);
+  const since = Date.now();
   let ended = null;
   let stopped = null;
   // Ctrl-C or SIGTERM ends the watch with its summary still written; a second one kills it as usual.
@@ -6868,7 +6869,7 @@ async function humanWatch(args) {
   } finally {
     for (const name of signals) process.removeListener(name, onSignal);
     letSleep();
-    writeWatchSummary(root, plan, { timedOut: ended?.result === "time-up", stopped });
+    writeWatchSummary(root, plan, { since, timedOut: ended?.result === "time-up", stopped });
   }
 }
 
@@ -6886,11 +6887,27 @@ function openQuestionsAcross(root) {
 // The tasks the open unit records as ended.
 const unitTasksIn = (root) => (existsSync(unitPathOf(root)) ? (JSON.parse(readFileSync(unitPathOf(root), "utf8")).tasks ?? []) : []);
 
+// The title of each task whose run ended finished since the given time, from the runs pb keeps: these outlive the unit's
+// record. A publish run finishes no task, and a run ended early says why.
+function keptTaskTitlesSince(root, since) {
+  const runsDir = join(root, ".pairingbuddy", ...KEPT_RUNS);
+  if (!existsSync(runsDir)) return [];
+  return readdirSync(runsDir).flatMap((runId) => {
+    const kept = readStateJson(join(runsDir, runId, "kept.json"));
+    if (kept === null || kept.endedBecause !== undefined || Date.parse(kept.endedAt) < since) return [];
+    const ledger = readStateJson(join(runsDir, runId, "ledger.json"));
+    return ledger === null || ledger.kind === "publish" ? [] : [taskTitleOf(ledger)];
+  });
+}
+
+// Without a plan: the tasks the open unit records and those whose kept run finished during this watch, each once.
+const sessionDone = (root, since) => [...new Set([...unitTasksIn(root).map(({ title }) => String(title).split("\n")[0]), ...keptTaskTitlesSince(root, since)])];
+
 // Written at the watcher's end, with its path printed. A failure here never replaces what ended the watch.
-function writeWatchSummary(root, plan, { timedOut, stopped }) {
+function writeWatchSummary(root, plan, { since, timedOut, stopped }) {
   try {
     const path = join(root, ".pairingbuddy", "reports", "watch-summary.md");
-    const done = (plan === null ? unitTasksIn(root) : planTasksIn(root, plan).filter(({ checked }) => checked)).map(({ title }) => title);
+    const done = plan === null ? sessionDone(root, since) : planTasksIn(root, plan).filter(({ checked }) => checked).map(({ title }) => title);
     const parked = parkedEntries(root).map(({ unit, why }) => `${unit}: ${why}`);
     const questions = openQuestionsAcross(root).map(({ ambiguity }) => ambiguity);
     mkdirSync(dirname(path), { recursive: true });
