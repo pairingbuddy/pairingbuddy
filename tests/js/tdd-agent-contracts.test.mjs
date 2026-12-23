@@ -15,15 +15,15 @@ const REFACTOR_FIELDS = [...FILE_FIELDS, "approach", "no_change_reason"];
 const ISSUE_FIELDS = ["pb_key", "ambiguity", "notes", "issues"];
 const COVERAGE_FIELDS = ["status", "scenarios_covered", "scenarios_total", "test_cases_covered", "test_cases_total", "gaps"];
 const AGENTS = [
-  { name: "enumerate-scenarios-and-test-cases", paths: ["test_config", "human_guidance"], fields: ["pb_key", "ambiguity", "notes", "scenarios"], optional: ["final_checks", "family", "family_none_reason"], legacy: ".pairingbuddy/scenarios.json", legacySchema: "scenarios.schema.json" },
-  { name: "create-test-placeholders", paths: ["scenarios", "test_config", "human_guidance", "tests", "coverage_report"], fields: [...FILE_FIELDS, "tests"], legacy: ".pairingbuddy/tests.json", legacySchema: "tests.schema.json" },
-  { name: "implement-tests", paths: ["tests", "scenarios", "test_config", "human_guidance"], fields: FILE_FIELDS, optional: ["already_covered"], legacy: ".pairingbuddy/test-state.json", legacySchema: "test-state.schema.json" },
-  { name: "implement-code", paths: ["tests", "test_config", "human_guidance"], fields: FILE_FIELDS, legacy: ".pairingbuddy/code-state.json", legacySchema: "code-state.schema.json" },
-  { name: "identify-test-issues", paths: ["tests", "test_config", "human_guidance"], fields: ISSUE_FIELDS, legacy: ".pairingbuddy/test-issues.json", legacySchema: "issues.schema.json" },
-  { name: "identify-code-issues", paths: ["code", "test_config", "human_guidance"], fields: ISSUE_FIELDS, legacy: ".pairingbuddy/code-issues.json", legacySchema: "issues.schema.json" },
-  { name: "refactor-tests", paths: ["issues", "tests", "test_config", "human_guidance"], fields: REFACTOR_FIELDS, optional: ["renamed"], legacy: ".pairingbuddy/files-changed.json", legacySchema: "files-changed.schema.json" },
-  { name: "refactor-code", paths: ["issues", "tests", "test_config", "human_guidance"], fields: REFACTOR_FIELDS, legacy: ".pairingbuddy/files-changed.json", legacySchema: "files-changed.schema.json" },
-  { name: "verify-test-coverage", paths: ["scenarios", "tests", "test_config", "human_guidance"], fields: ["pb_key", "ambiguity", "notes", ...COVERAGE_FIELDS], legacy: ".pairingbuddy/coverage-report.json", legacySchema: "coverage-report.schema.json" },
+  { name: "enumerate-scenarios-and-test-cases", paths: ["test_config", "human_guidance"], fields: ["pb_key", "ambiguity", "notes", "scenarios"], optional: ["final_checks", "family", "family_none_reason"] },
+  { name: "create-test-placeholders", paths: ["scenarios", "test_config", "human_guidance", "tests", "coverage_report"], fields: [...FILE_FIELDS, "tests"] },
+  { name: "implement-tests", paths: ["tests", "scenarios", "test_config", "human_guidance"], fields: FILE_FIELDS, optional: ["already_covered"] },
+  { name: "implement-code", paths: ["tests", "test_config", "human_guidance"], fields: FILE_FIELDS },
+  { name: "identify-test-issues", paths: ["tests", "test_config", "human_guidance"], fields: ISSUE_FIELDS },
+  { name: "identify-code-issues", paths: ["code", "test_config", "human_guidance"], fields: ISSUE_FIELDS },
+  { name: "refactor-tests", paths: ["issues", "tests", "test_config", "human_guidance"], fields: REFACTOR_FIELDS, optional: ["renamed"] },
+  { name: "refactor-code", paths: ["issues", "tests", "test_config", "human_guidance"], fields: REFACTOR_FIELDS },
+  { name: "verify-test-coverage", paths: ["scenarios", "tests", "test_config", "human_guidance"], fields: ["pb_key", "ambiguity", "notes", ...COVERAGE_FIELDS] },
 ];
 
 const resultSchema = ({ name }) => `${name}-result.schema.json`;
@@ -50,15 +50,6 @@ for (const agent of AGENTS) {
     for (const key of agent.paths) assert.ok(input.includes(`\`${key}\``), `the Input section names the path ${key}`);
     assert.match(input, /return your Output as StructuredOutput/);
     assert.match(input, /`pb_key`/);
-  });
-
-  test(`${agent.name}: with no paths it keeps its legacy output`, () => {
-    const text = textOf(agent);
-
-    assert.match(sectionOf(text, "## Input"), /With no `<paths>` block: use the legacy flat files below and write the legacy Output/);
-    assert.ok(sectionOf(text, "## Output").includes(`\`${agent.legacy}\``), "the legacy Output is still documented");
-    assert.ok(configOf(agent.name).includes(`file: ${agent.legacy}`), "the contract still names the legacy file");
-    assert.ok(configOf(agent.name).includes(`schema: ${agent.legacySchema}`));
   });
 
   test(`${agent.name}: the return is exactly the schema, in the agent and in the contract`, () => {
@@ -211,7 +202,7 @@ for (const name of ["identify-test-issues", "identify-code-issues"]) {
   test(`${name}: with paths it finds and never fixes, for the one cycle the test_id names`, () => {
     const text = textOf({ name });
 
-    assert.match(text, /With a `<paths>` block: skip Step 3/);
+    assert.match(text, /no human is reachable from a stage[^\n]*`ambiguity`/i);
     assert.match(text, /`<test_id>` names the cycle/);
     assert.match(text, /An empty `issues` list is a fine result: the refactor step is skipped/);
   });
@@ -254,8 +245,8 @@ test("verify-test-coverage: a coverage row is the legacy report's, so placeholde
 test("verify-test-coverage: with paths it reconciles nothing, because the CLI reads the placeholders' rows", () => {
   const text = textOf({ name: "verify-test-coverage" });
 
-  assert.match(text, /With a `<paths>` block: skip 2a and write no tests file/);
-  assert.match(text, /With a `<paths>` block: skip Step 3/);
+  assert.match(text, /write no tests file/);
+  assert.match(text, /no human is reachable from a stage[^\n]*`ambiguity`/i);
 });
 
 // `pb checkpoint --step fix` stops the run when a fix changed nothing and gives no reason, so a fix with nothing left to
