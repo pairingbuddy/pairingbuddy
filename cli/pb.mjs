@@ -6792,6 +6792,7 @@ function readStopFailure(root, since) {
 
 // A worktree beside the checkout, on a branch named for the plan, so a night run leaves the checkout alone.
 function addWatchWorktree(checkout, plan) {
+  if (!existsSync(join(checkout, plan))) throw new Refusal(`no plan file at ${plan}: name one by its path from ${checkout}`);
   const slug = basename(plan, ".md").toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const path = `${checkout}-solo-${slug}`;
   // A rerun for the same plan goes on in the worktree it made before.
