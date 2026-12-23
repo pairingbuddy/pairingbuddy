@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { readLedger } from "../../shared-node/ledger.mjs";
+import { stageArgs } from "../../shared-node/stage-args.mjs";
+import { assertAllowed, ROOT, runGate } from "./gate-harness.mjs";
 import { keyInPrompt, runScript } from "./harness.mjs";
 import { execFileSync } from "./pb-in-process.mjs";
+import { stageCall } from "./workflow-fixture.mjs";
 
 // Control-flow tests for the built design stages. The agents are recording stand-ins. The bundle paths are resolved
 // lazily inside each real test, so this file loads before workflows/design-*.js exist.
@@ -231,8 +235,28 @@ test("a design agent that returns null on both asks stops the stage with step-fa
   assert.equal(result.result, undefined, "nothing is passed on as the result");
 });
 
-test("the args pb hands a design stage hold the exploration's name, outputPath, stateDir and openingAnswers", async () => {
-  throw new Error("placeholder: not implemented");
+test("the args pb hands a design stage hold the exploration's name, outputPath, stateDir and openingAnswers", async (t) => {
+  const repo = mkdtempSync(join(tmpdir(), "pb-design-args-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
+  git("init", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "start");
+  git("checkout", "-q", "-b", "design/booking");
+  mkdirSync(join(repo, ".pairingbuddy"));
+  writeFileSync(join(repo, ".pairingbuddy", "task.json"), JSON.stringify(TASK));
+  execFileSync(process.execPath, [join(ROOT, "cli", "pb.mjs"), "run", "open", "--kind", "design"], { cwd: repo });
+  const exploration = {
+    name: "horizon",
+    outputPath: "design-system/explorations/horizon",
+    stateDir: ".pairingbuddy/design-ux-booking",
+    openingAnswers: { audience: "physiotherapists", mood: "calm" },
+  };
+
+  assertAllowed(await runGate(stageCall(repo, "design-domain", { ...ARGS, pluginRoot: ROOT, ...exploration })));
+  const handed = stageArgs(readLedger(join(repo, ".pairingbuddy", "run", "task", "ledger.json")), repo, ROOT);
+
+  const { name, outputPath, stateDir, openingAnswers } = handed;
+  assert.deepEqual({ name, outputPath, stateDir, openingAnswers }, exploration, "pb hands the stage the values its start named");
 });
 
 test("the paths block holds pb's exploration values as exploration_name, output_path, state_dir and opening_answers when the session relays different ones", async () => {
