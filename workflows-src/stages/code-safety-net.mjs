@@ -136,11 +136,7 @@ phase('update-documentation');
 const role = 'update-documentation';
 const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
-const paths = {
-  doc_config: '.pairingbuddy/doc-config.json',
-  returns_dir: '.pairingbuddy/run/task/artifacts',
-  human_guidance: '.pairingbuddy/human-guidance.json',
-};
+const paths = { doc_config: '.pairingbuddy/doc-config.json', returns_dir: '.pairingbuddy/run/task/artifacts' };
 
 const prompt = [
   'Update the documentation for the task below. The paths are your inputs.',

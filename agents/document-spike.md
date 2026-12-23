@@ -48,7 +48,7 @@ The `findings` files hold entries of this shape:
 }
 ```
 
-`human_guidance`, which may be missing, has this shape:
+Also reads `.pairingbuddy/human-guidance.json` (if exists):
 
 ```json
 {
@@ -75,7 +75,7 @@ Look at files with Read. Find and search with Glob and Grep when they exist, oth
 
 ### Step 1: Read Inputs
 
-Read your inputs as the Input section says, `human_guidance` included.
+Read all input files listed above, including `.pairingbuddy/human-guidance.json`.
 Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 
 ### Step 2: Main Work
