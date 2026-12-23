@@ -2,8 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 
-// R4 and Section 7: no human is reachable from a stage, so an agent the new path calls never asks when given paths,
-// while its legacy branch (no paths) still reads and writes flat files and asks as before, for the old callers.
+// R4 and Section 7: no human is reachable from a stage, so an agent a stage calls never asks when given paths.
 // This reads what the agents are told, never what a run returned.
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
@@ -20,16 +19,11 @@ const NEW_PATH_AGENTS = [
   ),
 ].sort();
 
-const CONFIG = read("contracts/agent-config.yaml");
-const STEP3 = /\nworkflow_step3_human_review:\n {2}content: \|\n([\s\S]*?)\n\S/.exec(CONFIG)[1].replace(/^ {4}/gm, "").trim();
-
 const PATHS_LINE = /^With a `<paths>` block/;
 const ASKS = /AskUserQuestion|\bask(?:s|ed|ing)?\b/i;
 const ASK_COVER = "where the steps below say to ask the human, do not guess";
 
 const textOf = (name) => read(`agents/${name}.md`);
-const isLegacyAgent = (text) => text.includes("With no `<paths>` block: use the legacy flat files below and write the legacy Output");
-
 // The lines of a document, each with the `## ` section and `### ` step it sits in.
 function placed(text) {
   let section = "";
@@ -81,11 +75,7 @@ for (const name of NEW_PATH_AGENTS) {
       assert.ok(!text.includes("AskUserQuestion"), "AskUserQuestion appears only inside a Human Review step");
       return;
     }
-    const body = stepBody(lines, step3);
-
-    assert.match(firstParagraph(body), /^With a `<paths>` block: skip Step 3\./);
-    assert.ok(body.join("\n").includes(STEP3), "the legacy branch still asks as before");
-    assert.ok(text.includes("\n## Solo Mode\n"), "the legacy branch keeps its Solo Mode");
+    assert.match(firstParagraph(stepBody(lines, step3)), /^With a `<paths>` block: skip Step 3\./);
     const outside = lines.filter((l) => l.step !== step3 && l.line.includes("AskUserQuestion"));
     assert.deepEqual(outside, [], "AskUserQuestion appears only inside the Human Review step");
   });
@@ -94,34 +84,11 @@ for (const name of NEW_PATH_AGENTS) {
     const text = textOf(name);
     const input = text.slice(text.indexOf("\n## Input\n"), text.indexOf("\n## Instructions\n"));
 
-    if (isLegacyAgent(text)) {
-      assert.match(input, /With a `<paths>` block in the prompt: read only what the paths name/);
-      assert.match(input, /`pb_key`/);
+    assert.match(input, /With a `<paths>` block in the prompt: read only what the paths name|The prompt contains:/);
+    if (input.includes("The prompt contains:")) {
+      assert.ok(!text.includes(".pairingbuddy/"), "an agent that reads only its prompt names no flat state file");
     } else {
-      assert.match(input, /The prompt contains:/, "a new-path-only agent reads nothing but its prompt");
-      assert.ok(!text.includes(".pairingbuddy/"), "a new-path-only agent names no flat state file");
+      assert.match(input, /`pb_key`/);
     }
   });
 }
-
-test("every agent that still has a legacy caller keeps its legacy branch", () => {
-  const legacy = NEW_PATH_AGENTS.filter((name) => isLegacyAgent(textOf(name)));
-
-  assert.deepEqual(
-    legacy,
-    [
-      "classify-task",
-      "create-test-placeholders",
-      "document-spike",
-      "enumerate-scenarios-and-test-cases",
-      "explore-spike-unit",
-      "implement-code",
-      "implement-tests",
-      "refactor-code",
-      "refactor-tests",
-      "scope-refactoring",
-      "update-documentation",
-      "verify-test-coverage",
-    ],
-  );
-});
