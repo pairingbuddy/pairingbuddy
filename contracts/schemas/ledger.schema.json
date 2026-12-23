@@ -276,6 +276,9 @@
           "person": {
             "const": true
           },
+          "live": {
+            "const": true
+          },
           "description": {
             "type": "string"
           },

@@ -256,6 +256,7 @@ JS_TEST_FILES = [
     "tests/js/questions.test.mjs",
     "tests/js/answer-any-time.test.mjs",
     "tests/js/stack-rule.test.mjs",
+    "tests/js/scope-stack-smoke.test.mjs",
     "tests/js/pr-body-tap.test.mjs",
     "tests/js/pr-draft-contracts.test.mjs",
     "tests/js/pr-draft.test.mjs",

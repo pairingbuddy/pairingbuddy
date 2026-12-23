@@ -11,6 +11,7 @@ import { pendingEdgeGaps } from "./edge-behaviour.mjs";
 import { parseFixNotes } from "./fix-notes.mjs";
 import { fixKeepProblem, scenariosProblem } from "./handoffs.mjs";
 import { plainName } from "./plain-names.mjs";
+import { isTestPath } from "./related-tests.mjs";
 import { currentVersionKey, newestKeyAmong, scenariosKeyOf } from "./standing-scenarios.mjs";
 import { lensSlug, parseKey } from "./keys.mjs";
 import { acceptVerdict, lensOfPart, mergeLensReturns, pieceCoverage, subjectPiecesAt, wiredLensConfig } from "./lens-merge.mjs";
@@ -87,12 +88,37 @@ export function standingScope(artifactsDir, ledger) {
   return content === null ? null : { key, content };
 }
 
-// The refactor steps the standing scope plans, code issues first, or null when no scope stands.
+// A finding's place as a scope issue's file and line: "tests/x.json:12 (the call)" is file tests/x.json, line 12.
+function placeOf(where) {
+  const text = String(where ?? "").trim().replace(/\s+\(.*\)\s*$/, "");
+  const found = /^(.*?):(\d+)(?:-\d+)?$/.exec(text);
+  return found === null ? { file: text } : { file: found[1], line: Number(found[2]) };
+}
+
+// The scope review's findings that say the scoped change will break a file the scope leaves alone (breaks: true: a
+// caller, test or fixture of what it deletes or renames), each as a scope issue. Such a break is never left as is: it
+// joins the scope, so this refactor fixes it, rather than the safety net catching it later at a higher cost.
+export function scopeBreaks(artifactsDir, ledger, attempt) {
+  const { survivors = [] } = lensRoundAt(artifactsDir, { name: SCOPE_STAGE, attempt }, ledger?.taskType);
+  return survivors.filter(isBreak).map((finding) => ({
+    ...placeOf(finding.where),
+    issue_type: "known break",
+    description: String(finding.claim ?? finding.title ?? ""),
+    suggestion: "Make it work with the scoped change, in this refactor",
+  }));
+}
+
+// A scope review finding that names a file the scoped change will break.
+export const isBreak = (finding) => finding?.breaks === true && String(finding.where ?? "").trim() !== "";
+
+// The refactor steps the standing scope plans, code issues first, then the breaks its review found (scopeBreaks), each a
+// code or a tests step by its file; or null when no scope stands.
 export function refactorSteps(artifactsDir, ledger) {
   const scope = standingScope(artifactsDir, ledger);
   if (scope === null) return null;
   const { code_issues: code = [], test_issues: tests = [] } = scope.content;
-  return [...code.map((issue) => ({ role: REFACTOR_CODE_ROLE, issue })), ...tests.map((issue) => ({ role: REFACTOR_TESTS_ROLE, issue }))].map((step, index) => ({ item: `step${index + 1}`, ...step }));
+  const breaks = scopeBreaks(artifactsDir, ledger, parseKey(scope.key).attempt).map((issue) => ({ role: isTestPath(issue.file) ? REFACTOR_TESTS_ROLE : REFACTOR_CODE_ROLE, issue }));
+  return [...code.map((issue) => ({ role: REFACTOR_CODE_ROLE, issue })), ...tests.map((issue) => ({ role: REFACTOR_TESTS_ROLE, issue })), ...breaks].map((step, index) => ({ item: `step${index + 1}`, ...step }));
 }
 
 // ---------- evidence ----------
@@ -482,7 +508,9 @@ const COURSE_CHECKER_ROLE = "course-checker";
 
 // A survivor whose fix a course checker judged better than before is reported as fixed; any other survivor is left as it was.
 // One whose fix was rolled back is reported as rolled back: its course checker shares the fix's item, and the ledger holds that rollback.
+// A break the scope review found joined the scope (scopeBreaks): the refactor fixes it, so it is to fix, never left as is.
 function withOutcome(survivor, current, returns, ledger) {
+  if (ledger.stage?.name === SCOPE_STAGE && isBreak(survivor)) return { ...survivor, outcome: "to fix" };
   const rolledBackItems = (ledger.fixes?.rollbacks ?? []).map(({ key }) => parseKey(key).item);
   const rolledBack = current.some(({ role, pbKey }, i) => role === COURSE_CHECKER_ROLE && returns[i].finding_id === survivor.id && rolledBackItems.includes(parseKey(pbKey).item));
   if (rolledBack) return { ...survivor, outcome: "rolled back" };

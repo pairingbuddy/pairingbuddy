@@ -228,7 +228,7 @@ const LENSES = {
         {
           "name": "scope-serves-intent",
           "model": "sonnet",
-          "brief": "Check that every issue in the scope serves the refactoring the task states, that the scope leaves out nothing the task asks for, and that no issue would change behaviour."
+          "brief": "Check that every issue in the scope serves the refactoring the task states, that the scope leaves out nothing the task asks for, and that no issue would change behaviour. A file the scoped change will make fail that the scope leaves alone (a caller, test or fixture of something it deletes or renames) is a finding with breaks: true and where naming that file: it joins the scope."
         }
       ],
       "refute": "none",
@@ -626,6 +626,10 @@ const LENS_SCHEMA = {
           "loses_work": {
             "type": "boolean",
             "description": "True when the change can lose the human's work or data (a force delete or overwrite, a discarded commit or file, a safety guard that fails open); such a finding blocks whatever its rule and severity"
+          },
+          "breaks": {
+            "type": "boolean",
+            "description": "True when the planned change will make a file it leaves alone fail (a caller, test or fixture of something it deletes or renames), with where naming that file; such a finding joins the work to fix, never left as is"
           }
         }
       }

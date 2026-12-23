@@ -14,7 +14,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { REDO_STATUS, graphFor, isVoidedAttempt, returnFileKey, withStageStatus } from "./stages.mjs";
 import { buildFindingId, buildKey } from "./keys.mjs";
-import { LENS_MAP, keptIntakeReturn, lensRoundAt, readReturn, refactorSteps, returnsAt } from "./stage-run.mjs";
+import { LENS_MAP, isBreak, keptIntakeReturn, lensRoundAt, readReturn, refactorSteps, returnsAt } from "./stage-run.mjs";
 import { statedOf, statedType } from "./stated-type.mjs";
 import { reviewSkipOf, skippedSteps } from "./skipped-steps.mjs";
 import { typedRule } from "./typed-answer.mjs";
@@ -930,18 +930,21 @@ const SCOPE_REASON = "the scope lens found the scope may not serve the stated in
 // The scope lens may flag that the scope does not serve the stated intent; a blocking survivor asks, unless auto with a
 // unit open sets it aside as a question for the human (deferredAtGate): the tidy-up changes no behaviour, and the human's
 // answer can still rework it.
+// A finding that names a file the scoped change will break is no doubt: it joined the scope (stage-run.mjs scopeBreaks).
+const scopeOpen = (report) => blockingSurvivors(report).filter((finding) => !isBreak(finding));
+
 function scopeReason(root, ledger) {
   const report = standingReport(taskReportPath(root), ledger);
   if (report === null) return null;
-  const blocked = blockingSurvivors(report).length > 0;
+  const blocked = scopeOpen(report).length > 0;
   return blocked ? SCOPE_REASON : null;
 }
 
-// The scope lens's blocking findings as doubts for the unit's questions, one per finding.
+// The scope lens's blocking findings as doubts for the unit's questions, one per finding. A known break joined the scope.
 export function scopeDoubts(root, ledger) {
   const report = standingReport(taskReportPath(root), ledger);
   if (report === null) return [];
-  return blockingSurvivors(report).map((finding) => ({
+  return scopeOpen(report).map((finding) => ({
     step: "checking the tidy-up list",
     ambiguity: `A reviewer doubts the tidy-up fits the goal: ${doubtText(String(finding?.message ?? finding?.claim ?? "no reason given"))}. Is the tidy-up list right?`,
   }));
