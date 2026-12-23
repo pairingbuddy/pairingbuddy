@@ -154,5 +154,15 @@ test("rerunning the entry point for the same plan reuses its worktree and branch
 });
 
 test("a missing plan file is refused with no worktree and no session", () => {
-  assert.fail("not implemented: entry-missing-plan-refused");
+  const checkout = makeCheckout();
+  const claude = fakeClaude(checkout);
+
+  const out = runEntryPoint(checkout, claude, { plan: "no-such-plan.md" });
+
+  assert.notEqual(out.status, 0, `a missing plan exits non-zero: ${out.stderr}${out.stdout}`);
+  assert.match(`${out.stderr}${out.stdout}`, /no-such-plan\.md/, "the refusal names the missing plan");
+  assert.deepEqual(claude.calls(), [], "no session is started");
+  const worktrees = checkout.git("worktree", "list", "--porcelain").split("\n").filter((line) => line.startsWith("worktree "));
+  assert.deepEqual(worktrees, [`worktree ${checkout.dir}`], "no worktree is created");
+  assert.equal(checkout.git("branch", "--format=%(refname:short)"), "main", "no branch is created");
 });
