@@ -198,6 +198,24 @@ test("in a design run the gate lets a finished design-domain or design-build sta
   }
 });
 
-test("in a design run the gate lets a second exploration run all three design stages after the first finished them", () => {
-  assert.fail("placeholder: not implemented");
+test("in a design run the gate lets a second exploration run all three design stages after the first finished them", async (t) => {
+  const repo = openDesignRun(t);
+  const ledgerPath = join(repo, ".pairingbuddy", "run", "task", "ledger.json");
+  const task = { description: "design a booking app" };
+  // One exploration's three stages, each started and then finished, standing in for its run and its pb stage finish.
+  const explore = async (name, attempt) => {
+    for (const stage of ["design-domain", "design-build", "design-gallery"]) {
+      assertAllowed(await runGate(stageCall(repo, stage, { pluginRoot: PLUGIN_ROOT, attempt, task, name })));
+      const ledger = readLedger(ledgerPath);
+      assert.deepEqual([ledger.stage.name, ledger.stage.status, ledger.stage.attempt], [stage, "active", attempt], `the gate marks ${stage} as started for ${name}`);
+      writeLedger(ledgerPath, {
+        ...ledger,
+        stage: { ...ledger.stage, status: "done", runId: `wf_${stage}_${attempt}` },
+        stages: [...ledger.stages.filter((entry) => entry.name !== stage), { name: stage, status: "done", attempt }],
+      });
+    }
+  };
+  await explore("horizon", 1);
+
+  await explore("aurora", 2);
 });
