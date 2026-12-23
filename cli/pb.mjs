@@ -2469,41 +2469,32 @@ const withCycleDone = (step, id, sha) => (ledger) => {
   return withPerTest(ledger, id, { ...entry, [step]: { ...entry[step], done: true, sha: sha ?? entry[step].sha } });
 };
 
-// Only a pass after a GREEN of this task can be one that GREEN covered. Before any GREEN, a pass proves nothing.
-const provesNothing = (step, exitCode) => (step === "red" && exitCode === 0 ? ", and no GREEN in this task came before it, so it proves nothing" : "");
-
 // How much of a run's output a refusal or a rollback note keeps: the tail, where the failure is.
 const EXCERPT_TAIL = 300;
 const excerptTail = (excerpt, chars = EXCERPT_TAIL) => excerpt.slice(-chars);
 
 const noTestCollected = (run) => (collectedNoTest(run) ? ", which is pytest collecting no test: its selector names none" : "");
-const stepNotMet = (step, id, run) => `test ${id} is not ${step.toUpperCase()}: exit ${run.exitCode}${provesNothing(step, run.exitCode)}${noTestCollected(run)}, so nothing was committed. Its output:\n${excerptTail(run.excerpt)}`;
+const stepNotMet = (step, id, run) => `test ${id} is not ${step.toUpperCase()}: exit ${run.exitCode}${noTestCollected(run)}, so nothing was committed. Its output:\n${excerptTail(run.excerpt)}`;
 
-// guard: "no-human" marked a test kept as a regression guard because it passed before any code twice (no longer made:
-// every pass at once now needs pb's proof). taken: how pb's proof took it, { proof } or { doubt } (takenByProofs).
+// guard: "existing" when existing tests stand for it (existingCoveredCheckpoint). taken: how pb's proof took it, { proof }
+// or { doubt } (takenByProofs).
 const withCovered = (id, { exitCodes, timedOut, excerpt, head }, after, guard = null, taken = {}) => (sha) => (ledger) => {
   const entry = perTestOf(ledger, id);
   const covered = { stage: ledger.stage.name, attempt: ledger.stage.attempt, done: true, exitCodes, timedOut, excerpt, head, sha: sha ?? entry.covered?.sha ?? null, after, ...(guard === null ? {} : { guard }), ...taken };
   return withPerTest(ledger, id, { ...entry, covered });
 };
 
-const GUARD_REASONS = {
-  "no-human": "it passed before any code twice, so pb kept it as a regression guard: cut it if it checks nothing new",
-  // Nothing was written: existing tests already check the case, and pb ran them (existingCoveredCheckpoint).
-  existing: "nothing to write: existing tests already cover it",
-};
-
+// Nothing was written: existing tests already check the case, and pb ran them.
 const guardReason = (covered) => {
-  if (covered.guard !== "existing") return GUARD_REASONS[covered.guard];
   const names = (Array.isArray(covered.existing) ? covered.existing : []).map(({ test_function: name, test_file: file }) => `${name} in ${file}`).join(", ");
-  return `${GUARD_REASONS.existing} (${names}), and pb ran them`;
+  return `nothing to write: existing tests already cover it (${names}), and pb ran them`;
 };
 
 // Kept and committed as a test, with its GREEN skipped: the human sees it in the report and pb status.
 // A covered test commits its test file too, so the tests closed before it must still pass, as at any RED.
-async function coveredCheckpoint(context, config, plan, head, id, record, after, guard = null, taken = {}) {
+async function coveredCheckpoint(context, config, plan, head, id, record, after, taken) {
   await requireEarlierTestsPass(context, config, id, "red");
-  const evidence = withCovered(id, record, after, guard, taken);
+  const evidence = withCovered(id, record, after, null, taken);
   // Nothing to commit: the commit it passed on stands as its record, so a covered test always names one.
   const done = plan === null ? noChange(context, evidence(head)) : commitPlan(context, plan, head, evidence);
   return { ...done, outcome: "covered", after };
@@ -2732,7 +2723,7 @@ async function cycleCheckpoint(context) {
     const proofRun = judged.run === undefined ? undefined : () => fileRunOfTest(config, row, root);
     const proof = await provedByMutation(context, { config, plan: test, run: proofRun, testFiles: [row.test_file] });
     const [taken] = takenByProofs(context, id, [{ name: `test ${id}`, proof }]);
-    return coveredCheckpoint(context, config, plan, head, id, record, coveredBy(step, run, ledger), null, taken);
+    return coveredCheckpoint(context, config, plan, head, id, record, coveredBy(step, run, ledger), taken);
   }
   if (!passed) throw new Refusal(stepNotMet(step, id, run));
   await requireEarlierTestsPass(context, config, id, step);
@@ -5289,9 +5280,8 @@ function taskEnd(args) {
   const branch = opened?.unit.branch ?? branchOf(root);
   // Tests the human cut are left to a person: the end names them, with the human's reasons.
   const cut = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id, reason }) => ({ id, reason }));
-  // So are the tests a run from before pb's proof kept as regression guards (each passed before any code twice), and the
-  // ones existing tests stand for.
-  const guards = Object.entries(ledger.tests?.perTest ?? {}).filter(([, record]) => Object.hasOwn(GUARD_REASONS, record?.covered?.guard)).map(([id, record]) => ({ id, reason: guardReason(record.covered) }));
+  // So are the ones existing tests stand for.
+  const guards = Object.entries(ledger.tests?.perTest ?? {}).filter(([, record]) => record?.covered?.guard === "existing").map(([id, record]) => ({ id, reason: guardReason(record.covered) }));
   appendTaskRecord(opened);
   markTaskQuestions(opened, ledger);
   queueGapDoubts(root, ledger, edgeGaps);
