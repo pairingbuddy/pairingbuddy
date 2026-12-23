@@ -6832,11 +6832,13 @@ function humanWatch(args) {
   // The config is the checkout's: a new worktree has no copy of the ignored .pairingbuddy/.
   if (branch !== null) assertBranchNotProtected(loadGitConfigOrRefuse(checkout), checkout, branch, "watch");
   const letSleep = keepAwake();
+  let ended = null;
   try {
-    return watchRuns({ root, session, plan, pluginDir, hours, env: watchSessionEnv(useApiKey) });
+    ended = watchRuns({ root, session, plan, pluginDir, hours, env: watchSessionEnv(useApiKey) });
+    return ended;
   } finally {
     letSleep();
-    writeWatchSummary(root, plan);
+    writeWatchSummary(root, plan, ended?.result === "time-up");
   }
 }
 
@@ -6845,14 +6847,14 @@ const openPlanQuestionsOf = (root) => (readPlanQuestions(root).questions ?? []).
 const planTasksIn = (root, plan) => parsePlan(readFileSync(join(root, plan), "utf8")).units.flatMap((unit) => unit.tasks);
 
 // Written at the watcher's end, with its path printed. A failure here never replaces what ended the watch.
-function writeWatchSummary(root, plan) {
+function writeWatchSummary(root, plan, timedOut) {
   try {
     const path = join(root, ".pairingbuddy", "reports", "watch-summary.md");
     const done = plan === null ? [] : planTasksIn(root, plan).filter(({ checked }) => checked).map(({ title }) => title);
     const parked = parkedEntries(root).map(({ unit, why }) => `${unit}: ${why}`);
     const questions = openPlanQuestionsOf(root).map(({ question }) => question);
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, watchSummary({ done, parked, questions }));
+    writeFileSync(path, watchSummary({ done, parked, questions, timedOut }));
     watchLog(`summary: ${path}`);
   } catch (e) {
     watchLog(`no summary written: ${e.message}`);
