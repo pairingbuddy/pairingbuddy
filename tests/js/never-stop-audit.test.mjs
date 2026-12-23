@@ -460,7 +460,7 @@ test("pb human watch resumes the session after a usage limit resets, and ends wh
 
   const out = spawnSync(process.execPath, [CLI, "human", "watch", "--session", SESSION], { cwd: repo.dir, env: cleanEnv({ PB_CLAUDE_BIN: `${process.execPath} ${bin}`, PB_WATCH_SLEEP_SCALE: "0" }), encoding: "utf8" });
 
-  assert.equal(out.status, 0, out.stderr + out.stdout);
+  assert.notEqual(out.status, 0, "the stop still waits on the human, so the night is not done: " + out.stderr + out.stdout);
   const calls = readFileSync(join(repo.dir, ".pairingbuddy", "claude-calls.log"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
   assert.equal(calls.length, 2, "one run, the usage limit, then one resume");
   for (const call of calls) {
