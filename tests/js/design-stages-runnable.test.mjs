@@ -169,8 +169,33 @@ test("in an open design run with no stage active the gate allows the design agen
   await assertAllDenied(design, "while a design stage is running");
 });
 
-test("in a design run the gate lets a finished design-domain or design-build stage start again after a later stage is done", () => {
-  assert.fail("placeholder: not implemented");
+test("in a design run the gate lets a finished design-domain or design-build stage start again after a later stage is done", async (t) => {
+  const repo = openDesignRun(t);
+  const ledgerPath = join(repo, ".pairingbuddy", "run", "task", "ledger.json");
+  const task = { description: "design a booking app" };
+  const start = (stage, attempt) => runGate(stageCall(repo, stage, { pluginRoot: PLUGIN_ROOT, attempt, task }));
+  // Stands in for the stage's own run and its pb stage finish.
+  const finish = (stage) => {
+    const ledger = readLedger(ledgerPath);
+    writeLedger(ledgerPath, {
+      ...ledger,
+      stage: { ...ledger.stage, status: "done", runId: `wf_${stage}_${ledger.stage.attempt}` },
+      stages: [...ledger.stages.filter(({ name }) => name !== stage), { name: stage, status: "done", attempt: ledger.stage.attempt }],
+    });
+  };
+  for (const stage of ["design-domain", "design-build", "design-gallery"]) {
+    assertAllowed(await start(stage, 1));
+    finish(stage);
+  }
+
+  for (const stage of ["design-domain", "design-build"]) {
+    const again = await start(stage, 2);
+
+    assertAllowed(again);
+    const { name, status, attempt } = readLedger(ledgerPath).stage;
+    assert.deepEqual([name, status, attempt], [stage, "active", 2], `the gate marks ${stage} as started again after design-gallery is done`);
+    finish(stage);
+  }
 });
 
 test("in a design run the gate lets a second exploration run all three design stages after the first finished them", () => {
