@@ -113,6 +113,8 @@ A stage start puts away whatever the run left uncommitted in the repository. Bef
 1. `git add -- {files}`
 2. `git commit -m "design: {name} artifacts" -- {files}`
 
+If either command fails, for example when a commit hook rejects a file, do not start the stage: report the failure to the user and ask how to proceed.
+
 Skip this when `{output_path}` is outside the repository or ignored by git, or when none of those files is uncommitted.
 
 ## Starting the design-domain stage
