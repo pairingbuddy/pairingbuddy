@@ -387,7 +387,7 @@ The spike workflow is for exploratory coding without TDD - answering questions, 
 
 The skill asks the opening questions in the main context (`skills/designing-ux`, "Opening questions") before the first stage, and passes the answers to it as the exploration direction. One exploration then runs through three stages, `design-domain`, `design-build` and `design-gallery` (`workflows-src/stages/`), each running its `design-ux-*` agent under the one input rule (paths in, no Step 3, the agent returns its content as a `design-stage-result` schema result). There is no publish stage.
 
-The design UX workflow creates production-ready design systems with three-tiered token architecture (global → alias → component). It supports parallel explorations with isolated state per exploration, Playwright-based visual feedback, and web-hostable output.
+The design UX workflow creates production-ready design systems with three-tiered token architecture (global → alias → component). It supports multiple explorations, run one at a time with isolated state per exploration, Playwright-based visual feedback, and web-hostable output.
 
 **Plan Flow:**
 ```
