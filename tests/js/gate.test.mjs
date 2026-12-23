@@ -272,7 +272,7 @@ test("an invalid stage contract leaves an Agent call allowed with no run state",
       assertAllowed(await runGate(agentCall(repo.dir, "pairingbuddy:runner"), { pluginRoot: plugin }));
     })));
 
-// ---------- curate-guidance with nobody to ask ----------
+// ---------- the guidance question with nobody to ask ----------
 
 const question = (cwd, over = {}) => ({
   ...fixture("pretooluse-workflow.json"),
@@ -281,35 +281,13 @@ const question = (cwd, over = {}) => ({
   tool_input: { questions: [{ question: "Keep these entries?" }] },
   permission_mode: "auto",
   agent_id: "a1",
-  agent_type: "pairingbuddy:curate-guidance",
+  agent_type: "pairingbuddy:solidify-architecture",
   ...over,
 });
 
-test("curate-guidance asks nobody under the auto permission mode", () =>
-  withRepo({ ledger: null }, async (repo) => {
-    assertDenied(await runGate(question(repo.dir)), MESSAGES.noHumanHere);
-  }));
-
-test("curate-guidance asks nobody under PAIRINGBUDDY_GATE_POLICY=auto", () =>
-  withRepo({ ledger: null }, async (repo) => {
-    assertDenied(await runGate(question(repo.dir, { permission_mode: "default" }), { env: { PAIRINGBUDDY_GATE_POLICY: "auto" } }), MESSAGES.noHumanHere);
-  }));
-
-// A subagent does not get the SessionStart context, and printing the environment with Bash cost a permission prompt, so the
-// gate tells curate-guidance under `claude -p` too.
-test("curate-guidance asks nobody under claude -p", () =>
-  withRepo({ ledger: null }, async (repo) => {
-    assertDenied(await runGate(question(repo.dir, { permission_mode: "default" }), { env: { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" } }), MESSAGES.noHumanHere);
-  }));
-
-test("curate-guidance still asks a human outside the auto policy", () =>
-  withRepo({ ledger: null }, async (repo) => {
-    assertAllowed(await runGate(question(repo.dir, { permission_mode: "default" })));
-  }));
-
 test("under the auto policy, every other question still reaches the human", () =>
   withRepo({ ledger: null }, async (repo) => {
-    assertAllowed(await runGate(question(repo.dir, { agent_type: "pairingbuddy:brainstorm-requirements" })));
+    assertAllowed(await runGate(question(repo.dir)));
     const { agent_id: _id, agent_type: _type, ...fromTheMainContext } = question(repo.dir);
     assertAllowed(await runGate(fromTheMainContext));
   }));
@@ -324,6 +302,17 @@ const guidanceQuestion = (cwd, over = {}) => {
 test("the main context's guidance question asks nobody under the auto permission mode", () =>
   withRepo({ ledger: null }, async (repo) => {
     assertDenied(await runGate(guidanceQuestion(repo.dir)), MESSAGES.noHumanHere);
+  }));
+
+test("the main context's guidance question asks nobody under PAIRINGBUDDY_GATE_POLICY=auto", () =>
+  withRepo({ ledger: null }, async (repo) => {
+    assertDenied(await runGate(guidanceQuestion(repo.dir, { permission_mode: "default" }), { env: { PAIRINGBUDDY_GATE_POLICY: "auto" } }), MESSAGES.noHumanHere);
+  }));
+
+// Printing the environment with Bash cost a permission prompt, so the gate tells the skill under `claude -p` too.
+test("the main context's guidance question asks nobody under claude -p", () =>
+  withRepo({ ledger: null }, async (repo) => {
+    assertDenied(await runGate(guidanceQuestion(repo.dir, { permission_mode: "default" }), { env: { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" } }), MESSAGES.noHumanHere);
   }));
 
 test("between plan tasks, with a unit open, the guidance question still asks nobody under auto mode", () =>
