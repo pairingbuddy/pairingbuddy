@@ -6778,13 +6778,13 @@ const sleepFor = async (ms, signal) => {
 
 // One headless run of the session, to its end; an interrupt stops it. Not spawnSync, which would hold the signal back.
 const runSession = (command, args, options, signal) => new Promise((done) => {
-  const child = spawn(command, args, options);
-  const stop = () => child.kill();
+  const child = spawn(command, args, { ...options, cwd: options.cwd });
+  const interrupt = () => child.kill();
   const ended = () => {
-    signal.removeEventListener("abort", stop);
+    signal.removeEventListener("abort", interrupt);
     done();
   };
-  signal.addEventListener("abort", stop);
+  signal.addEventListener("abort", interrupt);
   child.on("error", ended);
   child.on("exit", ended);
 });
@@ -6830,9 +6830,9 @@ function addWatchWorktree(checkout, plan) {
 }
 
 // Keeps a Mac from idle sleep until the returned function is called; -w ends it too when a signal kills this process.
-function keepAwake() {
+function keepAwake(root) {
   if (process.platform !== "darwin") return () => {};
-  const child = spawn("caffeinate", ["-i", "-w", String(process.pid)], { stdio: "ignore" });
+  const child = spawn("caffeinate", ["-i", "-w", String(process.pid)], { cwd: root, stdio: "ignore" });
   child.on("error", () => watchLog("caffeinate did not start, so the Mac may sleep"));
   child.unref();
   return () => child.kill();
@@ -6846,7 +6846,7 @@ async function humanWatch(args) {
   if (branch === "main" || branch === "master") throw new Refusal(`refusing to watch on protected branch ${branch}`);
   // The config is the checkout's: a new worktree has no copy of the ignored .pairingbuddy/.
   if (branch !== null) assertBranchNotProtected(loadGitConfigOrRefuse(checkout), checkout, branch, "watch");
-  const letSleep = keepAwake();
+  const letSleep = keepAwake(root);
   let ended = null;
   let stopped = null;
   // Ctrl-C or SIGTERM ends the watch with its summary still written; a second one kills it as usual.
