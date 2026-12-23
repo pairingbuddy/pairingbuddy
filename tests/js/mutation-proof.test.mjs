@@ -4,7 +4,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { RestoreFailed, mutatedText, proveByMutation, withFileAs } from "../../shared-node/mutation-proof.mjs";
+import { RestoreFailed, leftChanged, mutatedText, proveByMutation, withFileAs } from "../../shared-node/mutation-proof.mjs";
 
 // An in-memory tree: path -> { bytes, mode }.
 function fakeTree(files) {
@@ -98,4 +98,14 @@ describe("putting the file back", () => {
 
     await assert.rejects(withFileAs({ io: broken, path: "src/a.mjs", bytes: Buffer.from("mutated\n"), run: async () => "ran" }), (error) => error instanceof RestoreFailed && /src\/a\.mjs/.test(error.message));
   });
+});
+
+// What a proof left changed is pb's own to put back (principle 3: pb repairs its own environment, never the human): the
+// tracked paths git shows after the proof that it did not show before. A path already changed before stays the human's.
+test("the paths a proof left changed are those git shows now and did not show before", () => {
+  const before = " M notes.txt";
+  const after = " M notes.txt\n M src/a.mjs\nMM src/b file.mjs";
+  assert.deepEqual(leftChanged(before, after), ["src/a.mjs", "src/b file.mjs"]);
+  assert.deepEqual(leftChanged(before, before), []);
+  assert.deepEqual(leftChanged("", null), []);
 });

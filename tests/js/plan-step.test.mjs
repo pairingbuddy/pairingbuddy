@@ -347,10 +347,9 @@ describe("parked-units-are-stepped-past", () => {
   });
 });
 
-// Chaos soak, 2026-12-13: Import depended on Export, which waited on a decision, so the plan's first open unit was Import and
-// nothing past it was built. A unit that depends on a blocked unit (one waiting on the human for more than its approval) is
-// passed over, and the plan's next independent unit is next.
-test("a unit that depends on a blocked unit is passed over, and the next independent unit is next", () => {
+// Principle 4: no parked unit blocks the plan, whatever it waits on. A unit that depends on one is next in plan order, and
+// opens stacked on the parked unit's last green commit.
+test("a unit that depends on a parked unit is next in plan order, whatever the parked unit waits on", () => {
   const { units } = parsePlan([
     "## Tasks", "", "### Tracer 1: Data", "",
     "#### PR: Export", "", "- [x] **Task A**", "",
@@ -358,8 +357,5 @@ test("a unit that depends on a blocked unit is passed over, and the next indepen
     "#### PR: Report", "", "- [ ] **Task C**", "",
   ].join("\n"));
 
-  const step = planStep(units, { plan: "", openUnit: null, parked: ["Export"], blocked: ["Export"] });
-
-  assert.equal(step.next?.title, "Task C");
-  assert.equal(planStep(units, { plan: "", openUnit: null, parked: ["Export"] }).next?.title, "Task B", "a parent parked only for its approval still lets its child stack on it");
+  assert.equal(planStep(units, { plan: "", openUnit: null, parked: ["Export"] }).next?.title, "Task B");
 });

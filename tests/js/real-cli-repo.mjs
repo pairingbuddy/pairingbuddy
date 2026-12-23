@@ -195,7 +195,7 @@ function seedRepo() {
   return seed;
 }
 
-export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix", runners = {}, config = {} } = {}) {
+export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix", runners = {}, config = {}, policy = { mode: "", source: "" } } = {}) {
   const { dir } = copyDirs(seedRepo());
   const taskDir = join(dir, ".pairingbuddy", "run", "task");
   mkdirSync(join(taskDir, "artifacts"), { recursive: true });
@@ -209,7 +209,7 @@ export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix", runners = {
   writeLedger(ledgerPath, {
     v: 1, seq: 0, sha: "0".repeat(64), kind: "code", taskType,
     owner: { sessionId: null, lastSeen: null }, task: "Task 1", plan: { path: "", title: "" },
-    configHash: createHash("sha256").update(configText).digest("hex"), policy: { mode: "", source: "" },
+    configHash: createHash("sha256").update(configText).digest("hex"), policy,
     stage: { name: "code-tdd", status: "active", runId: "wf_1", attempt: 1, startedAt: null },
     stages: [{ name: "code-scenarios", status: "done", attempt: 1 }], gates: {}, tests: {}, commits: [], retries: {}, spend: { agents: 0, tokens: 0 }, stop: null, needsHuman: null,
   });

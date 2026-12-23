@@ -61,4 +61,5 @@ test("pb's checkpoint routes a refused try by the module's refusalRoute, and kee
   const cli = read("cli/pb.mjs");
   assert.match(cli, /\brefusalRoute\(\{ step, refused: /);
   assert.doesNotMatch(cli, /LEFT_AS_IS_STEPS/);
+  assert.doesNotMatch(cli, /leave-blocked/, "a blocker named again is the one futility rule's repeat, not a route of its own");
 });

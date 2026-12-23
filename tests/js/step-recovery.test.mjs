@@ -202,13 +202,12 @@ test("a part of a hook's record is a record of its own commands, or none when pb
 // pb's own side of a refused try (pb checkpoint): what pb does once it has noted the refusal.
 const refusalAt = (step, { refused = 1 } = {}) => refusalRoute({ step, refused, maxTries: 3 });
 
-test("pb's checkpoint after a refused try: a refusal the next try gets, or a tidy left as is; a blocker is never a stop", () => {
+test("pb's checkpoint after a refused try: a refusal the next try gets, or a tidy left as is", () => {
   assert.equal(refusalAt("red"), "refuse");
   assert.equal(refusalAt("green", { refused: 3 }), "refuse", "a test's step never ends at pb: the stage hands it to the build's end");
-  // A tidy refused on every try the stage gives it is left as is: a refactoring task's step.
+  // A tidy whose tries ended (the cap, or a repeat such as a blocker named again) is left as is: a refactoring task's step.
   assert.equal(refusalAt("refactor-step", { refused: 3 }), "leave-refused");
   assert.equal(refusalAt("refactor-step", { refused: 2 }), "refuse");
-  assert.equal(refusalAt("placeholders", { refused: 3 }), "refuse", "any other step takes its normal tries");
 });
 
 test("resumedRecord keeps what pb answered before a cut and adds the rerun's record of the rest", () => {

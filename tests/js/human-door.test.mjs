@@ -120,19 +120,25 @@ describe("every waiting human action is an item of the door", () => {
 
   const planText = (human) => ["# Plan: Widgets", "", ...(human ? [] : ["Base branch: feature/widgets", ""]), "## Tasks", "", "### TB1: Add widget", "", ...(human ? ["- [ ] **Task 1: [HUMAN] Ask for access**", "", "  Ask the ops team.", ""] : []), "- [ ] **Task 2: Add widget**", "", "  Build it.", "", "  Type: config_change", ""].join("\n");
 
+  // Creating the base is pb's own now (it holds only the trunk's commits); landing it is the one base step that waits.
   test("a base step pb waits on is kept with the verb it runs, and its message names the door", () => {
     const repo = makeRepo({ openTask: false, remote: true });
-    writePlan(repo, planText(false));
+    const git = (cwd, ...args) => execFileSync("git", args, { cwd, env: env(), encoding: "utf8" });
+    writePlan(repo, ["# Plan: Widgets", "", "Base branch: feature/widgets", "", "## Tasks", "", "### TB1: Add widget", "", "PR: https://github.com/example/repo/pull/3", "", "- [x] **Task 2: Add widget**", "", "  Build it.", "", "  Type: config_change", ""].join("\n"));
+    git(repo.dir, "push", "-q", "origin", "main:refs/heads/feature/widgets");
+    const clone = join(repo.dir, "..", `${repo.dir.split("/").pop()}-door`);
+    git(repo.dir, "clone", "-q", "-b", "feature/widgets", repo.remoteDir, clone);
+    git(clone, "-c", "user.name=Other", "-c", "user.email=o@example.com", "commit", "-q", "--allow-empty", "-m", "widget");
+    git(clone, "push", "-q", "origin", "feature/widgets");
 
     const next = pb(repo, "plan", "next", "docs/plan.md");
 
-    assert.notEqual(next.code, 0);
-    assert.match(outputOf(next), /pb creates feature\/widgets from main/);
-    assert.match(outputOf(next), /"Create the base" in \/pb-questions/);
+    assert.match(outputOf(next), /pb opens the pull request from feature\/widgets into main/);
+    assert.match(outputOf(next), /"Land the base" in \/pb-questions/);
     assert.doesNotMatch(outputOf(next), /pb human/);
     const wait = waitOf(repo);
-    assert.deepEqual(wait.actions, [{ label: "Create the base", argv: ["base", "create", "--plan", "docs/plan.md"] }]);
-    assert.match(wait.lines[0], /pb(\.mjs)? human base create --plan docs\/plan\.md$/, "the raw line stays on the record");
+    assert.deepEqual(wait.actions, [{ label: "Land the base", argv: ["base", "land", "--plan", "docs/plan.md"] }]);
+    assert.match(wait.lines[0], /pb(\.mjs)? human base land --plan docs\/plan\.md$/, "the raw line stays on the record");
   });
 
   test("a [HUMAN] task stop is kept with the verb that records it done", () => {

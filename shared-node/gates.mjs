@@ -1,6 +1,7 @@
 // Gates: which gate is due, why it must ask, and what counts as passing it. The policy itself is
 // recorded by the gate hook and read here from the ledger, so no caller can supply it. Node built-ins only.
 import { holdFrom } from "./auto-route.mjs";
+import { autoRunOf } from "./auto-mode.mjs";
 import { handDoneTitles } from "./plan.mjs";
 import { unitPlanTasks } from "./next-unit.mjs";
 import { configFileOf, planFileOf } from "./plan-store.mjs";
@@ -848,8 +849,9 @@ const CLASS_REASONS = {
   conditional: "no classifier reports certain",
 };
 
-export function policyReason({ policy: { mode } }) {
-  if (mode === "auto") return null;
+export function policyReason(ledger) {
+  const { mode } = ledger.policy;
+  if (autoRun(ledger)) return null;
   return mode === "" ? "no gate policy is recorded" : `the gate policy is ${mode}, not auto`;
 }
 
@@ -892,13 +894,11 @@ function selectorReason(root, ledger, contract) {
   return `${advice}. Once the human has added it, the run asks them to accept the changed file at its next test run, and goes on`;
 }
 
-// Under auto, a likely type with no question for the human passes: asking at every plan task cost more than it caught. An
-// unsure type, or one with a question, still asks, since the type picks the whole workflow and cannot wait for G:publish.
+// Outside auto mode a type the classifier is not certain of asks, since the type picks the whole workflow. In auto mode it
+// never gets here: the classifier's type stands and the gate record keeps what it stood on (askReason, typePassedOn).
 function classifierReason(root, ledger) {
   const content = keptIntakeReturn(artifactsDir(root), ledger.stage.attempt)?.content;
-  if (content?.confidence === "certain") return null;
-  const quiet = content?.confidence === "likely" && String(content.ambiguity ?? "").trim() === "";
-  return quiet && ledger.policy.mode === "auto" ? null : "the classifier does not report certain";
+  return content?.confidence === "certain" ? null : "the classifier does not report certain";
 }
 
 function lensReason(root, ledger) {
@@ -911,18 +911,17 @@ function lensReason(root, ledger) {
   return blockingSurvivors(report).length > 0 && !fixed ? "the classification lens has an open finding" : null;
 }
 
-// No human can answer: a Solo run or a claude -p session. A question there waits forever, so a doubt on the type is
-// logged on the gate record and the run goes on with the classifier's type.
-export const noHumanAnswers = () => process.env.PAIRINGBUDDY_SOLO === "true" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
+// In auto mode no human answers (shared-node/auto-mode.mjs): a question waits forever, so pb takes the classifier's type,
+// keeps the doubt on the gate record, and the run goes on.
+const autoRun = autoRunOf;
 
 // What a G:type auto pass stood on when it was less than certain, for the gate record and the report: the confidence, and
-// noHuman when no human was there to ask; else null.
+// noHuman since no human was there to ask; else null.
 export function typePassedOn(root, ledger, gate) {
   if (gate !== TYPE_GATE) return null;
   const confidence = keptIntakeReturn(artifactsDir(root), ledger.stage.attempt)?.content?.confidence;
   if (confidence === "certain") return null;
-  if (noHumanAnswers()) return { confidence: confidence ?? "unknown", noHuman: true };
-  return confidence === "likely" ? { confidence } : null;
+  return autoRun(ledger) ? { confidence: confidence ?? "unknown", noHuman: true } : null;
 }
 
 const typeReason = (root, ledger, contract) => selectorReason(root, ledger, contract) ?? classifierReason(root, ledger) ?? lensReason(root, ledger);
@@ -966,7 +965,7 @@ const statedTypeReason = (contract, ledger, root) => stopReason(contract, ledger
 
 // Why this gate must ask a human, or null when it passes under the recorded policy.
 export const askReason = (contract, ledger, gate, root, voided = null, opts = {}) =>
-  gate.name === TYPE_GATE && (statedTypeOf(contract, ledger) !== null || noHumanAnswers())
+  gate.name === TYPE_GATE && (statedTypeOf(contract, ledger) !== null || autoRun(ledger))
     ? statedTypeReason(contract, ledger, root)
     : stopReason(contract, ledger, root, opts) ?? gateOwnReason(gate, { root, ledger, voided, contract }) ?? policyReason(ledger);
 
@@ -1059,7 +1058,7 @@ function taskEndItems(root, ledger, contract, unit) {
 // G:task-end of a unit's follow-up (shared-node/rework-cap.mjs) sets what its review left down as open notes instead:
 // a question could be settled as yet another rework, a note only goes to the human at G:publish.
 export function deferredAtGate(contract, ledger, gate, root, unit) {
-  if (ledger.policy?.mode !== "auto" || NEVER_DEFERS.includes(gate.name)) return null;
+  if (!autoRun(ledger) || NEVER_DEFERS.includes(gate.name)) return null;
   if (gate.class !== "continue" && gate.name !== SCOPE_GATE) return null;
   if (askingHold(ledger, root) !== null) return null;
   const review = reviewItems(root, ledger);
@@ -1112,7 +1111,7 @@ const handDoneReason = (root) => {
   return titles.length === 0 ? null : `these tasks were done by hand and pb never reviewed them: ${titles.join(", ")}`;
 };
 
-export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && draftUnfixedReason(root, ledger) === null && unitHasLensRecords(readUnit(root)) && queueReason(ledger, root) === null && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && rewrittenBranch(readUnit(root)) === null;
+export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && autoRun(ledger) && draftUnfixedReason(root, ledger) === null && unitHasLensRecords(readUnit(root)) && queueReason(ledger, root) === null && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && rewrittenBranch(readUnit(root)) === null;
 
 // What the human reviews before the pull request goes out, under any policy (ARCHITECTURE.md, "Plan to PRs unattended"):
 // what pb decided for them while the run went on (its answers to the unit's questions, the config changes it applied in
@@ -1152,7 +1151,7 @@ export function endReviewFacts(root) {
 // Why the publish gate asks whatever the policy says, or null. Under auto it passes once autoPublishPasses holds; any other policy is left to policyReason.
 function publishReason(ledger, root, voided) {
   if (voided === null && autoPublishPasses(ledger, root)) return null;
-  return voided ?? draftUnfixedReason(root, ledger) ?? queueReason(ledger, root) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? null : handResolved(readUnit(root)) ?? rewrittenBranch(readUnit(root))) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (ledger.policy.mode === "auto" ? "no lens record yet for the safety net" : null);
+  return voided ?? draftUnfixedReason(root, ledger) ?? queueReason(ledger, root) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? null : handResolved(readUnit(root)) ?? rewrittenBranch(readUnit(root))) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (autoRun(ledger) ? "no lens record yet for the safety net" : null);
 }
 
 const publishRecord = (ledger) => (Object.hasOwn(ledger.gates, PUBLISH_GATE) ? ledger.gates[PUBLISH_GATE] : undefined);

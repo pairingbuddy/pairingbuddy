@@ -211,7 +211,7 @@ for (const name of ["identify-test-issues", "identify-code-issues"]) {
   test(`${name}: with paths it finds and never fixes, for the one cycle the test_id names`, () => {
     const text = textOf({ name });
 
-    assert.match(text, /With a `<paths>` block: skip Step 3/);
+    assert.match(text, /With a `<paths>` block: no human is reachable from a stage/);
     assert.match(text, /`<test_id>` names the cycle/);
     assert.match(text, /An empty `issues` list is a fine result: the refactor step is skipped/);
   });
@@ -245,7 +245,7 @@ test("verify-test-coverage: with paths it reconciles nothing, because the CLI re
   const text = textOf({ name: "verify-test-coverage" });
 
   assert.match(text, /With a `<paths>` block: skip 2a and write no tests file/);
-  assert.match(text, /With a `<paths>` block: skip Step 3/);
+  assert.match(text, /With a `<paths>` block: no human is reachable from a stage/);
 });
 
 // `pb checkpoint --step fix` stops the run when a fix changed nothing and gives no reason, so a fix with nothing left to

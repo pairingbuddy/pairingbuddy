@@ -47,6 +47,18 @@ for (const [name, mayGo] of SERIES) {
   });
 }
 
+// The futility rule is part of the one rule: a retry must bring something new. A try that repeats the one before it (the
+// same refusal on the same inputs, or a blocker named again) ends the step's tries at once, in pb's count and in the
+// stage's loop alike, whatever the step (live, 2026-12-22: the same question came back about 110 times).
+test("one rule: a try that repeats the one before it ends the tries at once", () => {
+  const repeated = stallAfter(stallAfter(undefined, 2), 2, true);
+  assert.equal(repeated.stalled, STALL_AFTER, "pb's count is spent");
+  assert.equal(stalled(repeated.stalled), true);
+  assert.ok(triesAfter(1, `pb: refused${progressLine(repeated)}`) >= STALL_AFTER, "the stage's loop of the step ends too");
+  assert.equal(stallAfter(stallAfter(undefined, 2), 1, true).stalled, 0, "fewer failing is progress, never a repeat");
+  assert.equal(stallAfter(stallAfter(undefined, 2), 2).stalled, 2, "a try that is not a repeat counts one");
+});
+
 // Every round that sends work back is one try of one series, whatever sent it and wherever it went: the review, the
 // task end's suite check, its edge gaps and its done conditions alternating never loop past STALL_AFTER.
 const SENDERS = [

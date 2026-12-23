@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { STALL_AFTER } from "../../shared-node/limits.mjs";
+import { STALL_AFTER, stallAfter } from "../../shared-node/limits.mjs";
 import {
   STEP_STOPS, STILL_RUNNING_EXIT,
   checkpointRoute, finishedIn, fixCheckpointOutcome, fixStopReason, okDoc, refusalRoute, resumeAt, returnedRoute,
@@ -43,15 +43,20 @@ function playStep(step, answers) {
   return { routes, end: triesOutRoute(step).route };
 }
 
-// pb's side: what the checkpoint does with each refused try of one step, counting them as pb's ledger does.
-function playRefusals(step, tries) {
-  return Array.from({ length: tries }, (_, i) => refusalRoute({ step, refused: i + 1, maxTries: STALL_AFTER }));
+// pb's side: what the checkpoint does with each refused try of one step, counting them as pb's ledger does: a blocker
+// named again is a repeat, which ends the tries at once (limits.mjs stallAfter).
+function playRefusals(step, blockers) {
+  let state;
+  return blockers.map((blocker, i) => {
+    state = stallAfter(state, null, blocker && i > 0 && blockers[i - 1]);
+    return refusalRoute({ step, refused: state.stalled, maxTries: STALL_AFTER });
+  });
 }
 
 // ---------- one step: what the soak replayed ----------
 
 test("soak: a task whose agents do their job: every step's checkpoint is accepted and the stage's finish is read as done", () => {
-  for (const step of ["placeholders", "red", "green", "refactor", "mend"]) assert.deepEqual(playStep(step, []), { routes: ["accepted"], end: "accepted", routed: { route: "accepted" } }, step);
+  for (const step of ["placeholders", "red", "green", "mend"]) assert.deepEqual(playStep(step, []), { routes: ["accepted"], end: "accepted", routed: { route: "accepted" } }, step);
   assert.equal(finishedIn(ok({ ok: true, finished: true, stage: "code-tdd" }), "code-tdd"), true);
 });
 
@@ -151,7 +156,7 @@ test("soak: a refactoring step that breaks a test on its first try, then lands",
 });
 
 test("soak: a refactoring step refused on every try is left as is, and the task ends with the step on the unit's questions", () => {
-  assert.deepEqual(playRefusals("refactor-step", 3), ["refuse", "refuse", "leave-refused"]);
+  assert.deepEqual(playRefusals("refactor-step", [false, false, false]), ["refuse", "refuse", "leave-refused"]);
   assert.equal(playStep("refactor-step", [refused("x"), refused("x"), ok({ ok: true, leftAsIs: true })]).end, "accepted");
 });
 
@@ -319,6 +324,13 @@ test("stop family: three stumbles of a test's step hand it to the build's end, n
 
 test("stop family: a test that passed at RED on an earlier GREEN's code ends covered, its GREEN skipped", () => {
   assert.equal(playStep("green", [refused("test t1 is covered: it passed at RED after an earlier GREEN, so its GREEN is skipped")]).end, "covered");
+});
+
+test("stop family: a refactoring step that stumbles (breaks tests, blocked, empty, no return, stray, edits a test file) is never worth a stop", () => {
+  assert.deepEqual(playRefusals("refactor-step", [true, true]), ["refuse", "leave-refused"]);
+  for (const stumble of ["the tests failed", "a refactor-code fixer may not change tests/a.mjs", "the fix changed nothing", "the return is missing", "notes.txt changed and no step lists it"]) {
+    assert.deepEqual(playStep("refactor-step", [refused(stumble), ok()]).routes, ["retry", "accepted"], stumble);
+  }
 });
 
 test("stop family: an agent whose return is its whole step (the coverage check) that comes back with nothing runs again", () => {

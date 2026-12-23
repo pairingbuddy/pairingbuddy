@@ -163,13 +163,6 @@ describe("report-leads-with-what-you-need", () => {
     assert.ok(section.includes(`Check by hand: ${doubt}.`), `got ${section}`);
   });
 
-  test("NEEDS YOU names a test kept as a regression guard with no human to ask as a decision to look at", () => {
-    const perTest = { ...CODE_RUN.tests.perTest, "empty-order-totals-zero": { red: { done: false, passed: false, exitCodes: [0] }, prePasses: 1, covered: { done: true, stage: "code-tdd", after: null, guard: "no-human" } } };
-    const section = sectionOf(renderReport({ ledger: { ...CODE_RUN, tests: { perTest } }, spawns: [] }), "NEEDS YOU");
-
-    assert.ok(section.includes("Decide: the test empty order totals zero passed before any code twice, so with no human to ask it was kept as a regression guard. Cut it, keep it, or say what it should check."), `got ${section}`);
-  });
-
   test("NEEDS YOU names a test covered by existing tests, with them and the reason, as something to look over", () => {
     const existing = [{ test_file: "tests/orders.test.js", test_function: "totals an empty order" }];
     const perTest = { ...CODE_RUN.tests.perTest, "empty-order-totals-zero": { red: { done: false, passed: true, exitCodes: [0] }, covered: { done: true, stage: "code-tdd", after: null, guard: "existing", existing, reason: "the rebase adds no behaviour" } } };

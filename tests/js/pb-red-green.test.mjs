@@ -1723,7 +1723,7 @@ describe("pb tdd recheck: the tests already done run again before the build ends
     assert.equal(assertPasses(pb(repo, "tdd", "state")).recheckFirst, undefined, "the check ran at this attempt");
   });
 
-  test("rechecks that stay red stop the run once they stall, naming the tests, and the stop says to report and wait", () => {
+  test("rechecks that stay red stop the run once they stall, naming the tests, and the stop names the one way on for a red suite", () => {
     const repo = recheckRepo({ "tests/a.mjs::t0": 1, "tests/a.mjs::t1": 0 }, { t0: closed("t0"), t1: closed("t1") });
     for (let n = 1; n < STALL_AFTER; n += 1) {
       assertPasses(pb(repo, "tdd", "recheck"));
@@ -1737,6 +1737,6 @@ describe("pb tdd recheck: the tests already done run again before the build ends
     assert.equal(stop.code, "tests-red");
     assert.match(stop.why, /tests already done fail/);
     assert.match(stop.detail, /t0/);
-    assert.match(stop.options.join(" "), /do not try to fix pb/i);
+    assert.match(stop.options.join(" "), /keeping every test that passes/);
   });
 });

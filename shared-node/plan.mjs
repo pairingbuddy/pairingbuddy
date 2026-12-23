@@ -359,19 +359,14 @@ function unitState(unit, recorded) {
 }
 
 // The state of every unit, in order, under the same records planStep uses. A unit in parked (the names of the units pb
-// set aside while they wait on the human, with their records) is "parked": the plan steps past it.
-// blocked: the units waiting on the human for more than their approval (a decision, a [HUMAN] task). A unit that depends on
-// one, directly or down its chain, is passed over too, so the plan's next independent unit is next.
-export function unitStates(units, { plan, openUnit, parked = [], blocked = [] }) {
-  const dependsOnBlocked = (unit) => {
-    for (let at = unit, seen = 0; at?.dependsOn && seen <= units.length; at = units.find((u) => u.unit === at.dependsOn), seen += 1) if (blocked.includes(at.dependsOn)) return true;
-    return false;
-  };
-  return units.map((unit) => ((parked.includes(unit.unit) || dependsOnBlocked(unit)) && openUnit?.unit !== unit.unit ? "parked" : unitState(unit, recordedTitles(unit, plan, openUnit))));
+// set aside while they wait on the human, with their records) is "parked": the plan steps past it. A parked unit blocks
+// none that depend on it (principle 4): they go on, stacked on its last green commit.
+export function unitStates(units, { plan, openUnit, parked = [] }) {
+  return units.map((unit) => (parked.includes(unit.unit) && openUnit?.unit !== unit.unit ? "parked" : unitState(unit, recordedTitles(unit, plan, openUnit))));
 }
 
-// When the plan stops at a [HUMAN] task in a unit nobody opened yet, the plan's next task past it, in a later unit that
-// depends on none of the units waiting on a [HUMAN] task: what pb builds while those wait for the human. It steps past any
+// When the plan stops at a [HUMAN] task in a unit nobody opened yet, the plan's next task past it, in a later unit: what pb
+// builds while those wait for the human. It steps past any
 // number of such units in a row (audit, 2026-12-13: two [HUMAN] units in a row left nothing found). Null when there is none.
 export const stepPastHuman = (units, context, stop) => stepPastHumans(units, context, stop).next;
 
@@ -382,7 +377,7 @@ export function stepPastHumans(units, context, stop) {
   for (let tries = 0; tries <= units.length && current?.reason === "human" && context.openUnit?.unit !== current.unit; tries += 1) {
     humans.push({ unit: current.unit, title: current.title });
     const names = humans.map(({ unit }) => unit);
-    const stepped = planStep(units, { ...context, parked: [...(context.parked ?? []), ...names], blocked: [...(context.blocked ?? []), ...names] });
+    const stepped = planStep(units, { ...context, parked: [...(context.parked ?? []), ...names] });
     if (stepped.next) return { next: stepped.next, humans };
     current = stepped.stop;
   }

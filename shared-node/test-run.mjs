@@ -10,7 +10,7 @@ import { basename, isAbsolute, join, posix, relative } from "node:path";
 
 import { isOutside } from "./checkpoint.mjs";
 import { RUN_TOKEN_ENV, runTokenEnv, stopTree } from "./process-tree.mjs";
-import { matchesGlob } from "./glob-match.mjs";
+import { alternatives, matchesGlob } from "./glob-match.mjs";
 import { relatedTestFiles } from "./related-tests.mjs";
 import { runsAgain, settleFlaky } from "./flaky.mjs";
 import { returnFileKey } from "./stages.mjs";
@@ -52,10 +52,12 @@ export class TestRunRefused extends Error {}
 // The human changed test-config.json after the run pinned it: a wait on the human, not a broken step.
 export class ConfigHashChanged extends TestRunRefused {}
 // A test file no runner of test-config.json takes: no try of the step mends that, only a runner the config lacks.
+// instead: the file a runner whose folder holds it takes (coveringTestFile), where its tests go; null when none.
 export class NoRunnerTakes extends TestRunRefused {
-  constructor(file) {
+  constructor(file, instead = null) {
     super(`no runner in test-config.json takes the test file ${file} (no runner's test_directory and file_pattern hold it), so its tests could never run`);
     this.file = file;
+    this.instead = instead;
   }
 }
 
@@ -225,9 +227,14 @@ export function parsePlans(config, files) {
 
 // One pass over each word, so a name that holds a field's own spelling stays that name. A row cannot start a word with
 // a flag: checkRow refused it.
-const filledWord = (word, row) => word.replace(SELECTOR_FIELD, (_, field) => row[field]);
+const filledWord = (word, row, pattern) => word.replace(SELECTOR_FIELD, (_, field) => (pattern && field === "test_function" ? escapedPattern(row[field]) : row[field]));
 
-const selectorWords = ({ template }, row) => template.map((word) => filledWord(word, row));
+// Flags whose value a runner reads as a regex (jest/vitest -t, node --test-name-pattern, go -run, mocha --grep): a name
+// there is escaped, or `*` and `()` match nothing (live, 2026-12-22). A bare word or pytest's file::name is literal.
+const PATTERN_FLAG = /^(?:-t|--testNamePattern|--test-name-pattern|-run|--grep|-g|--filter)$/;
+const inPattern = (template, i) => (template[i].includes("=") && PATTERN_FLAG.test(template[i].split("=")[0])) || (i > 0 && PATTERN_FLAG.test(template[i - 1]));
+
+const selectorWords = ({ template }, row) => template.map((word, i) => filledWord(word, row, inPattern(template, i)));
 
 const planFor = (runner, paths) => ({ runner: runner.id, argv: [...runner.command, ...paths, ...runner.runArgs], failureCodes: runner.failureCodes, timeoutMs: runner.timeoutMs });
 
@@ -286,7 +293,7 @@ export function fullSuitePlans(config, root, tier = "full") {
 }
 
 // The usual test file names, for a runner whose config names no file_pattern.
-const USUAL_TEST_FILE = /(?:^|\/)(?:test_[^/]*\.py|[^/]*_test\.(?:py|go)|[^/]*\.(?:test|spec)\.[cm]?[jt]sx?)$/;
+export const USUAL_TEST_FILE = /(?:^|\/)(?:test_[^/]*\.py|[^/]*_test\.(?:py|go)|[^/]*\.(?:test|spec)\.[cm]?[jt]sx?)$/;
 const isGoRunner = ({ command }) => basename(command[0]) === "go";
 const inFolder = (directory, path) => directory === "." || path.startsWith(`${directory.replace(/^\.\/|\/$/g, "")}/`);
 
@@ -294,6 +301,23 @@ function runnerTakes(runner, filePattern, path) {
   if (isGoRunner(runner)) return /_test\.go$/.test(path);
   if (!inFolder(runner.testDirectory, path)) return false;
   return typeof filePattern === "string" && filePattern !== "" ? matchesGlob(filePattern, path) : USUAL_TEST_FILE.test(path);
+}
+
+// Where a test goes whose row names a helper in a runner's folder (live 2026-12-22): the sibling the runner's pattern takes,
+// same extension; null for a file named as a test (it needs a runner of its own), or when no runner's folder holds it.
+export function coveringTestFile(config, path) {
+  if (USUAL_TEST_FILE.test(path)) return null;
+  const ext = posix.extname(path);
+  const stem = posix.basename(path, ext);
+  const at = (name) => posix.join(posix.dirname(path), name);
+  for (const [id, { file_pattern: pattern }] of Object.entries(config.runners)) {
+    const runner = checkedRunner(config, id);
+    if (!inFolder(runner.testDirectory, path)) continue;
+    const forms = typeof pattern === "string" && pattern !== "" ? alternatives(pattern.split("/").at(-1)) : [`*.test${ext}`, `test_*${ext}`];
+    const name = forms.map((form) => form.replace("*", stem)).find((one) => one.endsWith(ext) && runnerTakes(runner, pattern, at(one)));
+    if (name !== undefined) return at(name);
+  }
+  return null;
 }
 
 export function isTestFileOf(config) {
@@ -513,7 +537,7 @@ function testRows(config, artifactsDir, stage, tests = {}) {
 // that takes its file, test-config.json's fact (runnerIdOfTestFile), whatever runner the row names. A file in the repo
 // no runner takes is NoRunnerTakes, for pb to add one (cli/pb.mjs withRunners). An unknown runner is refused as before.
 export function withFileRunner(config, row) {
-  if (noRunnerTakes(config, row.test_file)) throw new NoRunnerTakes(row.test_file);
+  if (noRunnerTakes(config, row.test_file)) throw new NoRunnerTakes(row.test_file, coveringTestFile(config, posix.normalize(row.test_file)));
   if (!Object.hasOwn(config.runners, row.runner_id) || runnerTakes(checkedRunner(config, row.runner_id), config.runners[row.runner_id].file_pattern, row.test_file)) return row;
   const own = runnerIdOfTestFile(config, row.test_file);
   return own === null ? row : { ...row, runner_id: own };
@@ -568,7 +592,7 @@ const SELECTOR_EXAMPLES = [
   [/\bnode\b.*--test\b/, ["--test-name-pattern=^{test_function}$", "{test_file}"]],
 ];
 
-const exampleFor = (command) => SELECTOR_EXAMPLES.find(([pattern]) => pattern.test(String(command ?? "")))?.[1] ?? null;
+export const exampleFor = (command) => SELECTOR_EXAMPLES.find(([pattern]) => pattern.test(String(command ?? "")))?.[1] ?? null;
 
 function selectorLine(id, { command }) {
   const example = exampleFor(command);
@@ -578,8 +602,9 @@ function selectorLine(id, { command }) {
 
 // What a human adds to test-config.json so every runner can run one test on its own, in plain words, or null when each
 // already can. RED and GREEN need it, so a bug fix or a feature cannot be built without it.
+// Only runners pb cannot work out a selector for are named: pb writes the others itself (cli/pb.mjs withSelectors).
 export function selectorAdvice(config) {
-  const missing = runnersWithoutSelector(config);
+  const missing = runnersWithoutSelector(config).filter((id) => exampleFor(config.runners[id].command) === null);
   if (missing.length === 0) return null;
   const [noun, verb] = missing.length === 1 ? ["runner", "has"] : ["runners", "have"];
   const lines = missing.map((id) => selectorLine(id, config.runners[id]));

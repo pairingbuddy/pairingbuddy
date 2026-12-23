@@ -71,10 +71,18 @@ export function stackFor({ units, unit, prs, parked = {}, stackDepth }) {
   if (!dependency) return { base: true };
   const depth = 1 + depthOf(units, prs, parked, dependency);
   const local = parked[dependency.unit];
-  const stackOn = local ? { unit: dependency.unit, branch: local.branch, local: true, depth } : { unit: dependency.unit, pr: dependency.pr, branch: prOf(prs, dependency).headRefName, depth };
+  // A parked dependency that is not green is stacked on at its last green commit (at), never at its red tip.
+  const stackOn = local ? { unit: dependency.unit, branch: local.branch, local: true, depth, ...(local.at ? { at: local.at } : {}) } : { unit: dependency.unit, pr: dependency.pr, branch: prOf(prs, dependency).headRefName, depth };
   if (depth > stackDepth) {
     if (stackDepth > 0 && holdsParked(units, prs, parked, current)) return { stackOn, overCap: { depth, cap: stackDepth } };
     return { stop: { gate: NEXT_UNIT_GATE, reason: STACK_DEPTH_REASON, unit, depth, cap: stackDepth } };
   }
   return { stackOn };
 }
+
+// Principle 4: a unit that could not get fully green blocks nothing. A unit stacked on it at its last green commit (stackOn.at)
+// carries this doubt, decided by pb, so the end review says what the unit was built without. Null for any other stack.
+export const partParentDoubt = (stackOn) =>
+  typeof stackOn?.at === "string"
+    ? { step: "opening the unit", ambiguity: `${stackOn.unit} did not get fully green, so this unit was built on its last green commit ${stackOn.at.slice(0, 12)}, without its open part. Does this unit need that part?`, options: ["Go on: the unit stands without it", "Rework this unit once that part is green"] }
+    : null;
