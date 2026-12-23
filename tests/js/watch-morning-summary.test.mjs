@@ -20,7 +20,7 @@ after(() => {
 
 // Runs the watcher over a plan of these tasks in a checkout of its own. The fake claude's one run does the first task and
 // then runs the script given, so a case leaves the run as it needs it. Returns the report whose path the watcher printed.
-function watchAndReadSummary({ tasks, then = "" }) {
+function watchAndReadSummary({ tasks, then = "", heard = () => {} }) {
   const parent = realpathSync(mkdtempSync(join(tmpdir(), "watch-summary-")));
   tempDirs.push(parent);
   const dir = join(parent, "repo");
@@ -45,6 +45,7 @@ ${then}
   const out = spawnSync(process.execPath, [CLI, "human", "watch", "--plan", "plan.md", "--hours", "1"], { cwd: dir, env: env({ PB_CLAUDE_BIN: `${process.execPath} ${claude}`, PB_WATCH_SLEEP_SCALE: "0" }), encoding: "utf8", timeout: 30_000 });
 
   const said = `${out.stderr}${out.stdout}`;
+  heard(said);
   const path = said.match(/\/[^\s"']+\.md\b/)?.[0];
   assert.ok(path !== undefined, `the watcher prints where its report is: ${said}`);
   assert.ok(existsSync(path), `the printed report exists: ${path}`);
@@ -100,7 +101,12 @@ test("summary caps each list and line and says how many more there are", () => {
 });
 
 test("summary is written and its path printed when the watcher ends because nothing can go on", () => {
-  assert.fail("not implemented: summary-on-done");
+  // A file pb did not make is left uncommitted with a task still to do: only the human can move it, so nothing can go on.
+  let said = "";
+  const report = watchAndReadSummary({ tasks: ["Say hello", "Say goodbye"], then: 'writeFileSync("notes.txt", "mine\\n");', heard: (output) => (said = output) });
+
+  assert.match(said, /nothing can go on/i, "the watcher ended because nothing can go on");
+  assert.match(section(report, /done/i), /Say hello/, "the printed report is this night's summary");
 });
 
 test("summary says time ran out and its path is printed when the hours limit ends the watcher", () => {
