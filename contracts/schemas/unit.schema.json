@@ -51,7 +51,9 @@
           "asked": { "description": "How often the doubt was raised: a later doubt from the same gate and task that names the same code, or is in nearly the same words, joins it instead of adding a question. Absent means once.", "type": "integer", "minimum": 2 },
           "notes": { "description": "The words each repeat of the doubt was raised in, its step first, at most 5.", "type": "array", "maxItems": 5, "items": { "type": "string" } },
           "answeredBy": { "description": "Who answered: absent for the human; pb for a problem that can lose work, which pb sends to rework once on its own (the next answer is the human's).", "enum": ["pb"] },
-          "likelySettled": { "description": "The task that raised it ended with its full suite passing, so the question is probably settled. It is still open: the human closes it, at once with the others (pb human dismiss). Absent means not known.", "const": true }
+          "likelySettled": { "description": "The task that raised it ended with its full suite passing, so the question is probably settled. It is still open: the human closes it, at once with the others (pb human dismiss). Absent means not known.", "const": true },
+          "places": { "description": "Where each review finding the question is about points, and the commit it was judged at (shared-node/stale-findings.mjs). Before pb settles answers, weighs a gate or drafts the pull request it judges them again against HEAD: once every one changed since and the full suite is green on HEAD, pb answers the question as fixed and keeps it. Absent when a finding names no file.", "type": "array", "minItems": 1, "items": { "type": "object", "required": ["where", "since"], "properties": { "where": { "type": "string", "minLength": 1 }, "since": { "type": "string", "minLength": 1 } } } },
+          "fixedAt": { "description": "The HEAD at which pb found every finding of the question fixed by a later commit and answered it so (questions.mjs rejudgeQuestions). Absent otherwise.", "type": "string", "minLength": 1 }
         }
       }
     },
@@ -114,7 +116,7 @@
     },
     "humanCommits": { "description": "Commits a human made between runs, adopted into commits by pb unit status or a cleared stop. May be absent.", "type": "array", "items": { "type": "string" } },
     "acceptedFindings": {
-      "description": "The unfixed review findings an auto gate accepted with a note instead of asking: a local quality point with no behaviour risk, or a repeat of a finding a kept fix answered. G:publish and /pb-questions list them. May be absent (none).",
+      "description": "The unfixed review findings an auto gate accepted with a note instead of asking: a local quality point with no behaviour risk, a repeat of a finding a kept fix answered, or one a later commit fixed (its place changed since the review, the full suite green on HEAD). G:publish and /pb-questions list them. May be absent (none).",
       "type": "array",
       "items": { "type": "object", "required": ["gate", "task", "finding", "note"], "properties": { "gate": { "type": "string" }, "task": { "type": "string" }, "finding": { "type": "string", "minLength": 1 }, "note": { "type": "string", "minLength": 1 } } }
     },

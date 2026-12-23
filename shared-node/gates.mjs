@@ -14,11 +14,11 @@ import { isDeepStrictEqual } from "node:util";
 
 import { REDO_STATUS, graphFor, isVoidedAttempt, returnFileKey, withStageStatus } from "./stages.mjs";
 import { buildFindingId, buildKey } from "./keys.mjs";
-import { LENS_MAP, keptIntakeReturn, lensRoundAt, readReturn, returnsAt } from "./stage-run.mjs";
+import { LENS_MAP, keptIntakeReturn, lensRoundAt, readReturn, refactorSteps, returnsAt } from "./stage-run.mjs";
 import { statedOf, statedType } from "./stated-type.mjs";
 import { reviewSkipOf, skippedSteps } from "./skipped-steps.mjs";
 import { typedRule } from "./typed-answer.mjs";
-import { acceptVerdict, findingOutcomes, lensOfFinding } from "./lens-merge.mjs";
+import { acceptVerdict, findingOutcomes, lensOfFinding, lensOfPart } from "./lens-merge.mjs";
 import { isPassed } from "./gate-passed.mjs";
 import { flakyTestName } from "./flaky.mjs";
 import { forYou, plainName } from "./plain-names.mjs";
@@ -30,7 +30,9 @@ import { ARTIFACT_PRODUCERS, currentVersionKey } from "./standing-scenarios.mjs"
 import { cycleDoubtSettled } from "./build-pass.mjs";
 import { readTestConfig, selectorAdvice } from "./test-run.mjs";
 import { targetBranch, unitHasLensRecords, handResolved, rewrittenBranch } from "./publish.mjs";
-import { headOf } from "./checkpoint.mjs";
+import { headOf, treeOfCommit } from "./checkpoint.mjs";
+import { fullRunStanding } from "./full-suite.mjs";
+import { laterFixJudge, placeOf } from "./stale-findings.mjs";
 import { baseRefOf, changeIdOf, changeMoveReason } from "./approval-carry.mjs";
 import { handledQuestions, likelySettledQuestions, pbDecisions, publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
 import { failedFinalChecks } from "./final-check-results.mjs";
@@ -571,22 +573,61 @@ function findingIdOf(lens, index) {
   }
 }
 
-// A fix was kept when its course check said better and nothing rolled it back. Returns the check, or null.
+// A fix was kept when nothing rolled it back and its course check said better, or named the one finding of several the
+// fix missed (a partial fix, fix-loop.mjs: its commit stands). Returns the check, or null.
 function keptCheckOf({ pbKey, stage, item, round, attempt }, dir, ledger) {
   if ((ledger.fixes?.rollbacks ?? []).some((rollback) => rollback?.key === pbKey)) return null;
   const check = readReturn(dir, buildKey({ stage, role: "course-checker", item, round, attempt }));
-  return check?.verdict === "better" && typeof check.finding_id === "string" ? check : null;
+  if (typeof check?.finding_id !== "string") return null;
+  return check.verdict === "better" || check.mistake === "missed-finding" ? check : null;
 }
 
-// The kept fixes at this stage attempt, each as { round }: a review has one fix, for every finding that stands.
+// The kept fixes at this stage attempt, each as { round, key, missed }: a review has one fix, for every finding that
+// stands; missed is the finding a partial fix's check named, else null.
 function keptFixes(dir, stage, ledger) {
   const fixes = returnsAt(dir, stage).filter(({ role }) => role === "fix");
-  return fixes.flatMap((fix) => (keptCheckOf(fix, dir, ledger) === null ? [] : [{ round: fix.round }]));
+  return fixes.flatMap((fix) => {
+    const check = keptCheckOf(fix, dir, ledger);
+    return check === null ? [] : [{ round: fix.round, key: fix.pbKey, missed: check.verdict === "better" ? null : check.finding_id }];
+  });
 }
 
-// The lenses a kept fix answered at this stage attempt: every lens of the round's survivors once its one fix was kept.
+// The lenses a kept fix answered at this stage attempt: every lens of the round's survivors once its one fix was kept, or
+// all but the missed finding's for a partial fix, the rule the fix loop returns (fix-loop.mjs keptLenses).
 export function keptFixLenses(dir, stage, ledger, round) {
-  return new Set(keptFixes(dir, stage, ledger).length === 0 ? [] : round.survivors.map(lensOfFinding));
+  const kept = keptFixes(dir, stage, ledger);
+  const lenses = round.survivors.map((finding) => lensOfPart(lensOfFinding(finding)));
+  if (kept.length === 0) return new Set();
+  if (kept.some(({ missed }) => missed === null)) return new Set(lenses);
+  const missed = new Set(round.survivors.filter(({ id }) => kept.some((fix) => fix.missed === id)).map((finding) => lensOfPart(lensOfFinding(finding))));
+  return new Set(lenses.filter((lens) => !missed.has(lens)));
+}
+
+// The commit a finding left as is was last judged at: the commit a partial fix's check judged when it named this finding
+// missed, else the HEAD the stage's review read (subjects[].head). Null when the record names none.
+function judgedAt(dir, stage, ledger, finding) {
+  const partial = keptFixes(dir, stage, ledger).find(({ missed }) => missed === finding.id);
+  const fixSha = partial === undefined ? null : (ledger.checkpoints ?? []).find(({ step, key }) => step === "fix" && key === partial.key)?.sha;
+  if (typeof fixSha === "string" && fixSha !== "") return fixSha;
+  const subject = (Array.isArray(ledger.subjects) ? ledger.subjects : []).find((one) => one?.stage === stage.name && one.attempt === stage.attempt);
+  return typeof subject?.head === "string" ? subject.head : null;
+}
+
+// Whether the full suite is green on HEAD's content (full-suite.mjs, the one reader): what lets a later commit count as a fix.
+export function suiteGreenAtHead(root, ledger) {
+  const head = headOf(root);
+  return head !== null && fullRunStanding(ledger?.tests?.full, head, treeOfCommit(root, head)) === "green";
+}
+
+// The judge of a run against HEAD (stale-findings.mjs): (where, since) => fixed by a later commit. A judge that never
+// says so with no root to read.
+export const runLaterFixJudge = (root, ledger) => (root === null || root === undefined ? () => false : laterFixJudge(root, suiteGreenAtHead(root, ledger)));
+
+// The places of findings, as a question keeps them so the end can judge it again ({ where, since }): none unless every
+// finding names a file and the commit it was judged at, since a question is closed only when all of them were fixed.
+export function placesOf(findings) {
+  const places = findings.map(({ where, since }) => ({ where, since }));
+  return places.length > 0 && places.every(({ where, since }) => placeOf(where) !== null && typeof since === "string") ? { places } : {};
 }
 
 // The real problems a stage attempt's review found that no kept fix answered: the blocking survivors left as is (a fix
@@ -598,7 +639,8 @@ export function unfixedRealFindings(dir, stage, ledger) {
   return survivorsWithOutcome(dir, stage, ledger, "left as is");
 }
 
-// A stage attempt's blocking survivors whose outcome is the one given ("left as is" or "fixed").
+// A stage attempt's blocking survivors whose outcome is the one given ("left as is" or "fixed"). A survivor left as is
+// carries since: the commit it was last judged at (judgedAt), which the judge against HEAD reads.
 function survivorsWithOutcome(dir, stage, ledger, wanted) {
   if (!returnsAt(dir, stage).some(({ role }) => role === "lens")) return [];
   let round;
@@ -608,7 +650,8 @@ function survivorsWithOutcome(dir, stage, ledger, wanted) {
     return [];
   }
   const ids = new Set(findingOutcomes(round, keptFixLenses(dir, stage, ledger, round)).filter(({ outcome }) => outcome === wanted).map(({ id }) => id));
-  return blockingSurvivors(round).filter(({ id }) => ids.has(id));
+  const found = blockingSurvivors(round).filter(({ id }) => ids.has(id));
+  return wanted === "left as is" ? found.map((finding) => ({ ...finding, since: judgedAt(dir, stage, ledger, finding) })) : found;
 }
 
 // A finding told on one line: its title, or its claim's first sentence, with where it is.
@@ -647,6 +690,7 @@ export const losesWorkFinding = (finding) => finding?.losesWork === true || find
 
 const ACCEPTED_STYLE = "a local quality point with no behaviour risk, accepted as it is";
 const ACCEPTED_REPEAT = "repeats a finding a kept fix answered";
+const ACCEPTED_LATER = "fixed by a later commit: the code it points at changed after the review, and the full suite is green on HEAD";
 const titleWords = (finding) => new Set(String(finding?.title ?? finding?.claim ?? "").toLowerCase().match(/[a-z0-9_]+/g) ?? []);
 const whereFile = (finding) => String(finding?.where ?? "").trim().split(/[:\s]/)[0];
 
@@ -662,14 +706,17 @@ function answeredByFix(a, b) {
   return all > 0 && shared / all >= 0.5;
 }
 
-// The run's unfixed findings split: queued (the human decides them) and accepted (each with its note).
-export function triageUnfixed(dir, ledger, contract) {
+// The run's unfixed findings split: queued (the human decides them) and accepted (each with its note). Each is judged
+// against HEAD first (laterFixed: (where, since) => fixed by a later commit, stale-findings.mjs): the review judged it
+// before the safety net's own fix and the commits after it landed, so one they fixed is accepted, never queued.
+export function triageUnfixed(dir, ledger, contract, laterFixed = () => false) {
   const stages = reviewedStages(ledger, contract);
   const fixed = stages.flatMap((stage) => survivorsWithOutcome(dir, stage, ledger, "fixed"));
   const queued = [];
   const accepted = [];
   for (const finding of stages.flatMap((stage) => unfixedRealFindings(dir, stage, ledger))) {
-    if (fixed.some((fix) => answeredByFix(fix, finding))) accepted.push({ finding, note: ACCEPTED_REPEAT });
+    if (laterFixed(finding.where, finding.since)) accepted.push({ finding, note: ACCEPTED_LATER });
+    else if (fixed.some((fix) => answeredByFix(fix, finding))) accepted.push({ finding, note: ACCEPTED_REPEAT });
     else if (isDecisionFinding(finding)) queued.push(finding);
     else accepted.push({ finding, note: ACCEPTED_STYLE });
   }
@@ -685,17 +732,19 @@ export const reviewQueuedAtTaskEnd = (ledger) => {
 };
 
 // The unit question a ticked task's unfixed review problems become (pb status carries them; the question recovery rebuilds it).
+// It keeps the findings' places (placesOf), so the end judges it again against HEAD before it is settled or asked.
 export const carriedReviewDoubt = (ledger, left) => ({
   step: "the final review",
   ambiguity: `${taskTitle(ledger.task) || "A task"} was ticked done while its review had found ${left.length === 1 ? "a real problem" : `${left.length} real problems`} that no fix answered: ${left.map(findingGist).join("; ")}. Should they be reworked?`,
   ...REWORK_THEM,
+  ...placesOf(left),
 });
 
 const UNFIXED_PREFIX = "the review left";
 const unfixedText = (left, where = "") => `${UNFIXED_PREFIX} ${counted(left.length, "real problem")} unfixed${where}: ${left.map(findingGist).join("; ")}`;
 
 function unfixedReason(root, ledger, contract) {
-  const { queued } = triageUnfixed(artifactsDir(root), ledger, contract);
+  const { queued } = triageUnfixed(artifactsDir(root), ledger, contract, runLaterFixJudge(root, ledger));
   return queued.length === 0 ? null : unfixedText(queued);
 }
 
@@ -930,10 +979,19 @@ const TASK_END_GATE = "G:task-end";
 
 // A refactoring step refused on every try is left as is, and the run goes on (a check inside a step never stops it): the
 // task's end is where the human decides whether the task stands without it (docs/design/strict-at-the-edges.md).
-function undoneRefactorReason(ledger) {
+// A step left undone that a later commit did (its issue's place changed since the step was left, at leftAsIs.head, with
+// the full suite green on HEAD: stale-findings.mjs) is no longer undone.
+function undoneRefactorReason(ledger, root = null) {
   const steps = (ledger.checkpoints ?? []).filter(({ step, stage }) => step === "refactor-step" && stage === "code-refactor-apply");
   const newest = Math.max(0, ...steps.map(({ attempt }) => attempt ?? 0));
-  const undone = steps.filter(({ leftAsIs, attempt }) => leftAsIs !== undefined && (attempt ?? 0) === newest);
+  const left = steps.filter(({ leftAsIs, attempt }) => leftAsIs !== undefined && (attempt ?? 0) === newest);
+  const laterFixed = left.some(({ leftAsIs }) => typeof leftAsIs?.head === "string") ? runLaterFixJudge(root, ledger) : () => false;
+  const issues = left.length === 0 || root === null ? new Map() : new Map((refactorSteps(artifactsDir(root), ledger) ?? []).map(({ item, issue }) => [item, issue]));
+  const doneLater = ({ key, leftAsIs }) => {
+    const issue = issues.get(String(key).split(".")[2]);
+    return issue !== undefined && laterFixed(Number.isInteger(issue.line) ? `${issue.file}:${issue.line}` : issue.file, leftAsIs?.head);
+  };
+  const undone = left.filter((step) => !doneLater(step));
   if (undone.length === 0) return null;
   const items = [...new Set(undone.map(({ key }) => String(key).split(".")[2]))];
   return `the refactoring left ${counted(items.length, "refactoring step")} undone: ${items.join(", ")}`;
@@ -947,7 +1005,7 @@ function finalCheckReason(ledger) {
 
 // The reasons only one gate has, by gate name.
 const GATE_REASONS = {
-  [TASK_END_GATE]: ({ root, ledger, contract }) => finalCheckReason(ledger) ?? unfixedReason(root, ledger, contract) ?? undoneRefactorReason(ledger),
+  [TASK_END_GATE]: ({ root, ledger, contract }) => finalCheckReason(ledger) ?? unfixedReason(root, ledger, contract) ?? undoneRefactorReason(ledger, root),
   [SCOPE_GATE]: ({ root, ledger }) => scopeReason(root, ledger),
   [TYPE_GATE]: ({ root, ledger, contract }) => typeReason(root, ledger, contract),
   [PUBLISH_GATE]: ({ root, ledger, voided }) => publishReason(ledger, root, voided),
@@ -1027,6 +1085,7 @@ export function losingDoubts(losing, reworkedOnce, title) {
       ...REWORK_THEM,
       distinct: true,
       findings: [gist],
+      ...placesOf([finding]),
       ...(first ? { autoAnswer: AUTO_REWORK_ANSWER } : {}),
     });
   }
@@ -1037,7 +1096,7 @@ export function losingDoubts(losing, reworkedOnce, title) {
 // question, which pb answers rework the first time), failed final checks and refactoring steps left undone.
 function taskEndItems(root, ledger, contract, unit) {
   const title = taskTitle(ledger.task) || "A task";
-  const { queued, accepted } = triageUnfixed(artifactsDir(root), ledger, contract);
+  const { queued, accepted } = triageUnfixed(artifactsDir(root), ledger, contract, runLaterFixJudge(root, ledger));
   const reworkedOnce = new Set(Array.isArray(unit?.autoReworked) ? unit.autoReworked : []);
   const rest = queued.filter((finding) => !losesWorkFinding(finding));
   const items = [];
@@ -1047,7 +1106,7 @@ function taskEndItems(root, ledger, contract, unit) {
   const autoReworked = losing.autoReworked;
   const failed = failedFinalChecks(ledger);
   if (failed.length > 0) items.push({ step: "final checks", ambiguity: `${title}: ${failed.length === 1 ? "a final check failed" : `${failed.length} final checks failed`}: ${failed.map(({ id, note }) => `${id} (${String(note ?? "").trim() || "no note"})`).join("; ")}. Should the task be reworked so they pass?`, ...REWORK_THEM });
-  const undone = undoneRefactorReason(ledger);
+  const undone = undoneRefactorReason(ledger, root);
   if (undone !== null) items.push({ step: "the refactoring", ambiguity: `${title}: ${undone}. Should they be done in this unit?`, ...REWORK_THEM });
   return { items, accepted: accepted.map(({ finding, note }) => ({ finding: findingGist(finding), note })), autoReworked };
 }

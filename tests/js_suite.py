@@ -112,6 +112,7 @@ JS_TEST_FILES = [
     "tests/js/build-pass-cli.test.mjs",
     "tests/js/unfixed-findings.test.mjs",
     "tests/js/task-end-queues.test.mjs",
+    "tests/js/stale-findings.test.mjs",
     "tests/js/rework-cap.test.mjs",
     "tests/js/rework-cap-cli.test.mjs",
     "tests/js/auto-never-waits.test.mjs",
