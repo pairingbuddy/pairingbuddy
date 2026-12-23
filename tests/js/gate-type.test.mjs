@@ -177,11 +177,11 @@ test("gate-type-names-the-missing-selector-before-the-classifier", () => {
 });
 
 test("gate-type-gives-a-stop-before-its-own-reason", () => {
-  const repo = repoAtTypeGate({ confidence: "likely", stop: { reason: "agent-budget", seq: 0, code: "agent-budget" } });
+  const repo = repoAtTypeGate({ confidence: "likely", stop: { reason: "step-failed", seq: 0, code: "step-failed" } });
 
   const out = evalNeedsHuman(repo);
 
-  assert.match(out.reason, /^the run stopped: agent-budget/, "the stop is the reason, not the classifier");
+  assert.match(out.reason, /^the run stopped: step-failed/, "the stop is the reason, not the classifier");
 });
 
 test("certain-kept-fix-after-likely-first-passes", () => {

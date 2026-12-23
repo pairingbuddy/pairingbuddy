@@ -4,10 +4,10 @@ import { KEY_TOKEN } from "./keys.mjs";
 const MODEL_ALIASES = ["sonnet", "opus"];
 
 const KEY_RULE = 'does not fit the key rule (lowercase letters, digits, "-" or "_", at most 64)';
-const CAPS = ["maxRefuters", "maxFindingsPerLens"];
+const CAPS = ["maxFindingsPerLens"];
 const isPositiveInt = (n) => Number.isInteger(n) && n > 0;
 
-// A refuting row must name both caps. Any cap a row does name, refuting or not, must be a positive integer, so a 0 cannot drop every finding.
+// A refuting row must name its findings cap. Any cap a row does name, refuting or not, must be a positive integer, so a 0 cannot drop every finding.
 function capProblems(row) {
   const refutes = row.refute !== undefined && row.refute !== "none";
   return CAPS.filter((cap) => (refutes || row[cap] !== undefined) && !isPositiveInt(row[cap])).map((cap) => `${row.row}: ${cap} must be a positive integer${refutes ? " (a refuting row needs it)" : ""}`);

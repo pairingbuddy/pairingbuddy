@@ -1123,7 +1123,7 @@ export function deferredAtGate(contract, ledger, gate, root, unit) {
   const review = reviewItems(root, ledger);
   const own = gate.name === TASK_END_GATE ? taskEndItems(root, ledger, contract, unit) : { items: [], accepted: [], autoReworked: [] };
   const items = [...review, ...own.items];
-  if (gate.name === TASK_END_GATE && followUpAtCap(unit)) return { items: [], accepted: own.accepted, autoReworked: [], notes: findingNotes(items, ledger.task) };
+  if (gate.name === TASK_END_GATE && followUpAtCap(unit, items.length)) return { items: [], accepted: own.accepted, autoReworked: [], notes: findingNotes(items, ledger.task) };
   return { items, accepted: own.accepted, autoReworked: own.autoReworked, notes: [] };
 }
 

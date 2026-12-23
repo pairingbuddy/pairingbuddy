@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import { buildKey } from "../../shared-node/keys.mjs";
 import { buildLabel } from "../../shared-node/labels.mjs";
 import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
-import { withStageMaxAgents } from "./stage-cap-fixture.mjs";
 
 const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "add a retry to the uploader" } };
 // Resolved only inside a test, so this file loads before the built bundle exists.
@@ -198,19 +197,6 @@ test("result-is-the-kept-reclassification-behind-the-review", async () => {
   assert.deepEqual(result.review.findings.map(({ outcome }) => outcome), ["fixed"], "the finding the kept fix answered reads fixed");
   assert.equal(result.result.task_type, "bug_fix", "the result is the classification the fix kept, not the first one");
 });
-test("agent-cap-counts-classifier-snapshot-and-finishing-runner", async (t) => {
-  // maxAgents 6: the classifier, the snapshot runner and the finishing runner reserve 3 and the lens takes one, leaving 2,
-  // one short of the 3 a fix needs (the fix, its check and a rollback); one reserve fewer would let the fixer run.
-  const CAP = 6;
-  const cappedPath = withStageMaxAgents(stagePath(), "intake", CAP, t);
-
-  const { calls, result } = await runScript(cappedPath, { args: ARGS, agent: fixLoopAgent() });
-
-  assert.ok(calls.length <= CAP, `the stage never exceeds its cap of ${CAP}, spawned ${calls.map(({ opts }) => opts.agentType).join(" | ")}`);
-  assert.equal(fixersOf(calls).length, 0, "no fixer fits the budget");
-  assert.equal(result.lensAttack.stopReason, "agent-budget");
-});
-
 // pb runs the baseline on the stage's first call (its opening commands), and the snapshot on the classifier's return
 // (its pb_call): the only runner left is the stage's finish.
 test("intake-runs-its-baseline-on-the-first-call-and-its-snapshot-on-the-classifier", async () => {

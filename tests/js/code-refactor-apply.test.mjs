@@ -199,20 +199,6 @@ for (const [name, [reply, stop]] of Object.entries(UNUSABLE_STATE_REPLIES)) {
   });
 }
 
-test("apply-stops-agent-budget-at-cap", async () => {
-  const stages = JSON.parse(readFileSync(new URL("../../contracts/stages.json", import.meta.url), "utf8"));
-  const cap = stages.stageMaxAgents["code-refactor-apply"] ?? stages.maxAgents;
-  const manySteps = Array.from({ length: cap }, (_, i) => ({ item: `step${i}`, role: "refactor-code", issue: { ...ISSUE_1, description: `d${i}` } }));
-
-  const { calls, result } = await runStage({ steps: manySteps });
-
-  assert.equal(calls.length, cap, "the stop itself is the last spawn the cap allows");
-  assert.equal(result.spawned, cap, "spawned counts every spawn up to the cap");
-  assert.deepEqual(commandsOf(calls.at(-1).prompt), ["stage stop agent-budget"], "the last spawn is the stop runner");
-  assert.equal(result.stopReason, "agent-budget", "the stage stops with agent-budget");
-  assert.equal(calls.some(({ prompt }) => prompt.includes("stage finish")), false, "the stage does not finish");
-});
-
 test("apply-reruns-a-lost-checkpoint-runner-with-the-same-commands-at-the-next-round", async () => {
   const key1 = "code-refactor-apply.refactor-code.step1.r1.a1";
   const command = `checkpoint --step refactor-step --from ${key1}`;

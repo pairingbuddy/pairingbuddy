@@ -259,8 +259,8 @@ describe("evidence entries are machine-checked", () => {
     });
   }
 
-  test("the contract states maxAgents", () => {
-    assert.ok(Number.isInteger(loadStages(ROOT).maxAgents));
+  test("the contract caps no agents (the one stall rule)", () => {
+    assert.equal(loadStages(ROOT).maxAgents, undefined);
   });
 });
 
@@ -1093,12 +1093,12 @@ describe("spend", IN_PARALLEL, () => {
 });
 
 describe("status", IN_PARALLEL, () => {
-  test("prints stage and task spend against maxAgents, labelled as output tokens and unknown", () => {
+  test("prints stage and task spend, labelled as output tokens and unknown", () => {
     const repo = finishedConfig();
 
     const { spend } = ok(repo, "status");
 
-    assert.equal(spend.maxAgents, loadStages(ROOT).maxAgents);
+    assert.equal(spend.maxAgents, undefined);
     assert.deepEqual(spend.stage, { name: CONFIG, agents: 1, tokens: 0, tokensKnown: false });
     assert.deepEqual(spend.task, { agents: 1, tokens: 0, tokensKnown: false });
     assert.match(spend.label, /output tokens/);

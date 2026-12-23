@@ -13,7 +13,6 @@
 export const STEP_STOPS = {
   stepFailed: 'step-failed',
   testsRed: 'tests-red',
-  agentBudget: 'agent-budget',
   runStopped: 'run-stopped',
   lintUnfixed: 'lint-unfixed',
 };

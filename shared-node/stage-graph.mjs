@@ -37,8 +37,6 @@ export function evidenceFor(contract, taskType, stage) {
   return node.evidence;
 }
 
-export const maxAgentsOf = ({ maxAgents, stageMaxAgents = {} }, stage) => (Object.hasOwn(stageMaxAgents, stage) ? stageMaxAgents[stage] : maxAgents);
-
 // Tolerates a ledger that has no stage yet.
 export const isStageActive = (ledger) => ledger?.stage?.status === "active";
 

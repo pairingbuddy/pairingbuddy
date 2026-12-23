@@ -28,7 +28,7 @@ function findingsOf(row) {
 }
 
 function refutedFindings(row) {
-  return row.refute === "none" ? [] : findingsOf(row).slice(0, row.maxRefuters);
+  return row.refute === "none" ? [] : findingsOf(row);
 }
 
 // One fix group takes two attempts, since a rejected fix retries within its group.

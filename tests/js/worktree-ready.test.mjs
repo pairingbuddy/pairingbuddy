@@ -36,6 +36,8 @@ function freshCheckout(config = {}, files = {}) {
 }
 
 const unitOpened = (repo) => existsSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"));
+// The doubt pb decided at the open of a unit whose checkout cannot run its tests (principle 4: the plan goes on).
+const readyDoubt = (repo) => JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8")).questions.find((q) => q.gate === "G:next-unit" && q.answeredBy === "pb")?.ambiguity ?? "";
 
 test("a fresh checkout is made ready at pb unit open: the setup commands run, then the runner resolves and the unit opens", () => {
   const repo = freshCheckout({ setup_commands: [STUB_SETUP] });
@@ -47,19 +49,14 @@ test("a fresh checkout is made ready at pb unit open: the setup commands run, th
   assert.ok(unitOpened(repo));
 });
 
-test("a checkout whose runner cannot start opens no unit: the refusal says the exact error, and a rerun adopts the branch", () => {
+test("a checkout whose runner cannot start opens its unit all the same, with the exact error as a doubt pb decided", () => {
   const repo = freshCheckout();
 
-  const refused = pb(repo, "unit", "open", "--type", "feat", "--slug", "ready");
+  const opened = pb(repo, "unit", "open", "--type", "feat", "--slug", "ready");
 
-  assert.notEqual(refused.code, 0);
-  assert.match(refused.stderr, new RegExp(`${RUNNER.replaceAll(".", "\\.")} is not found`));
-  assert.match(refused.stderr, /Ask the human/);
-  assert.ok(!unitOpened(repo), "no unit opens on a checkout its tests cannot start in");
-  mkdirSync(join(repo.dir, "node_modules", ".bin"), { recursive: true });
-  writeFileSync(join(repo.dir, RUNNER), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-  const again = pb(repo, "unit", "open", "--type", "feat", "--slug", "ready");
-  assert.equal(again.code, 0, `${again.stderr}${again.stdout}`);
+  assert.equal(opened.code, 0, `${opened.stderr}${opened.stdout}`);
+  assert.ok(unitOpened(repo), "the unit opens, so the plan goes on");
+  assert.match(readyDoubt(repo), new RegExp(`${RUNNER.replaceAll(".", "\\.")} is not found`));
 });
 
 const UNIT_RUNNER = { runners: { unit: { name: "unit", command: "node fake.mjs", test_directory: "tests", file_pattern: "*.test.mjs", run_args: [] } } };
@@ -78,28 +75,26 @@ test("with no setup_commands and a lock file but no installed packages, pb runs 
   assert.deepEqual(proposals.map(({ key, new: value, status }) => ({ key, value, status })), [{ key: "setup_commands", value: ["npm ci"], status: "applied" }]);
 });
 
-test("an install pb ran that does not make the checkout ready opens no unit, and asks with the exact error", () => {
+test("an install pb ran that does not make the checkout ready opens the unit, with the exact error as a doubt pb decided", () => {
   const repo = freshCheckout(UNIT_RUNNER, { "package-lock.json": "{}\n" });
   const bin = join(repo.dir, "..", `bin-${Date.now()}-fail`);
   mkdirSync(bin, { recursive: true });
   writeFileSync(join(bin, "npm"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
 
-  const refused = pbWithEnv(repo, { PATH: `${bin}:${process.env.PATH}` }, "unit", "open", "--type", "feat", "--slug", "ready");
+  const opened = pbWithEnv(repo, { PATH: `${bin}:${process.env.PATH}` }, "unit", "open", "--type", "feat", "--slug", "ready");
 
-  assert.notEqual(refused.code, 0);
-  assert.match(refused.stderr, /node_modules is missing/);
-  assert.match(refused.stderr, /pb's own npm ci did not make it ready/);
-  assert.ok(!unitOpened(repo));
+  assert.equal(opened.code, 0, `${opened.stderr}${opened.stdout}`);
+  assert.match(readyDoubt(repo), /node_modules is missing/);
+  assert.match(readyDoubt(repo), /pb's own npm ci did not make it ready/);
 });
 
-test("a setup command that fails opens no unit, and the refusal carries its own error", () => {
+test("a setup command that fails opens the unit, and the doubt pb decided carries its own error", () => {
   const repo = freshCheckout({ setup_commands: [`node -e "console.error('registry unreachable');process.exit(3)"`] });
 
-  const refused = pb(repo, "unit", "open", "--type", "feat", "--slug", "ready");
+  const opened = pb(repo, "unit", "open", "--type", "feat", "--slug", "ready");
 
-  assert.notEqual(refused.code, 0);
-  assert.match(refused.stderr, /registry unreachable/);
-  assert.ok(!unitOpened(repo));
+  assert.equal(opened.code, 0, `${opened.stderr}${opened.stdout}`);
+  assert.match(readyDoubt(repo), /registry unreachable/);
 });
 
 test("a rerun after the environment changed (packages installed, nothing tracked moved) is never judged futile", () => {

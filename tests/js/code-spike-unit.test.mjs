@@ -214,20 +214,3 @@ test("stage-explore-safeguards", async (t) => {
     assert.ok(runnerCommands(calls).includes("stage stop step-failed"), "the stop is recorded");
   });
 });
-
-test("stage-agent-budget-stops-and-still-records-the-stop", async (t) => {
-  const built = readFileSync(stagePath(), "utf8");
-  const original = "const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;";
-  assert.ok(built.includes(original), "the built stage reads its cap from the inlined contract");
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pb-spike-budget-")));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const path = join(dir, "code-spike-unit.js");
-  writeFileSync(path, built.replace(original, "const maxAgents = 3;"));
-
-  const { calls, result } = await runScript(path, { args: ARGS, agent: standIn() });
-
-  assert.equal(result.stopReason, "agent-budget");
-  assert.deepEqual(stepsOf(calls).slice(0, 2), ["runner [spike state]", `${EXPLORER} ${unitKey(1)}`], "the cap is hit after the explorer, before the checkpoint");
-  assert.deepEqual(commandsOf(calls.at(-1).prompt), ["stage stop agent-budget"], "the reserved last spawn records the stop");
-  assert.equal(calls.length, 3, "the stage never overruns its cap");
-});

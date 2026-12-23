@@ -33,9 +33,6 @@ async function runCounted(config, commands, options, spent) {
   if (run.pbKey !== undefined) spent.count += 1;
   return run;
 }
-// The most agents the fix can spawn: the fix, its check and a rollback, and in commit mode its checkpoint, or with a lint
-// its lint run, when they did not ride on the fix's return.
-const attemptAgents = (fix) => (fix.mode === 'artifact' && fix.lint !== true ? 3 : 4);
 const lensesOf = (findings) => [...new Set(findings.map((finding) => lensOfPart(lensOfFinding(finding))))];
 
 // The one fixer's agent type: the type every finding's lens names, else the stage's own.
@@ -127,7 +124,7 @@ const UNJUDGED = new Set(['unjudged', 'relay-lost', 'handed-to-build']);
 // mode), or undefined when none was kept. attempts counts this fix after priorAttempts, so a caller can pass it on. before
 // is the kept artifact's path, or the starting fix.before. lessons says why a fix was set aside, for the report.
 // stopReason is set only when the fix could not be asked at all (step-failed), or a redraft missed the lint (lint-unfixed).
-async function fixLoop(config, survivors, budget = Infinity) {
+async function fixLoop(config, survivors) {
   const spent = { count: 0 };
   const artifactMode = config.fix.mode === 'artifact';
   const attempts = (config.priorAttempts ?? 0) + (survivors.length > 0 ? 1 : 0);
@@ -137,7 +134,6 @@ async function fixLoop(config, survivors, budget = Infinity) {
   // the draft before it): it is refused, and the stage stops on it rather than make that fix.
   const unnamed = (config.fix.requiredPaths ?? []).filter((name) => typeof config.fix.paths?.[name] !== 'string' || config.fix.paths[name] === '');
   if (unnamed.length > 0) return done({ lessons: [`the fix was refused: its inputs name no ${unnamed.join(', ')}, and it must work from them`], stopReason: STEP_STOPS.stepFailed });
-  if (budget < attemptAgents(config.fix)) return done({ stopReason: STEP_STOPS.agentBudget });
   const group = { id: 'g1', lenses: lensesOf(survivors), findings: survivors };
   const { outcome, key, artifact, verdict, checked, final, why, handedToBuild = 0 } = await fixOnce(config, group, attempts, spent);
   if (outcome === 'kept') return done({ keptLenses: checked ? group.lenses : [], ...(artifactMode && artifact !== undefined ? { before: artifact, final } : {}), handedToBuild });

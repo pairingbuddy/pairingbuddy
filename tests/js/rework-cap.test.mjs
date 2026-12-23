@@ -1,12 +1,12 @@
-// Scenario: rework-cap. A rework opened from a review of a rework is a follow-up, and a unit has at most FOLLOW_UPS of
-// them in a row: the follow-up's review leaves open notes, never another rework, and the unit goes to the human at
-// G:publish with the notes listed. Live case: one unit went Rework 3e to 3j over a day, each opened from the last one's
-// review, until the human capped it by hand. Pure tests of the rule in shared-node/rework-cap.mjs and its caps in
-// shared-node/auto-route.mjs.
+// Scenario: rework-cap. Reworks born of a review are a row of tries under the one stall rule (shared-node/limits.mjs):
+// the row goes on while its reviews leave fewer findings, and once it stalls the last review leaves open notes, never
+// another rework, and the unit goes to the human at G:publish with the notes listed. Live case: one unit went Rework 3e
+// to 3j over a day, each opened from the last one's review, until the human capped it by hand. Pure tests of the rule in
+// shared-node/rework-cap.mjs.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { FOLLOW_UPS, autoDecide, holdFrom, reworkIsLast, reworkMayOpen } from "../../shared-node/auto-route.mjs";
+import { autoDecide, holdFrom } from "../../shared-node/auto-route.mjs";
 import { findingNotes, followUpAtCap, openedFromReview, reviewReworksInRow, reworkRefused, settlesAsNote } from "../../shared-node/rework-cap.mjs";
 
 const ENDED = "2026-12-14T10:00:00.000Z";
@@ -16,16 +16,7 @@ const AFTER = "2026-12-14T11:00:00.000Z";
 const task = (title, over = {}) => ({ title, endedAt: ENDED, ...over });
 const reviewQuestion = (title, over = {}) => ({ gate: "G:task-end", task: title, step: "the final review", ambiguity: `${title} was ticked done while its review had found a real problem. Should they be reworked?`, ...over });
 
-describe("the cap is the one failure pattern's", () => {
-  test("a unit has one follow-up in a row: a rework, then its follow-up", () => {
-    assert.equal(FOLLOW_UPS, 1);
-  });
-
-  test("the first and second review-born task may open, the third may not; the second is the last", () => {
-    assert.deepEqual([1, 2, 3].map(reworkMayOpen), [true, true, false]);
-    assert.deepEqual([1, 2, 3].map(reworkIsLast), [false, true, true]);
-  });
-
+describe("the row's end is the one failure pattern's", () => {
   test("the hold the cap leaves is G:publish waiting on the human, which sets the unit aside", () => {
     const hold = holdFrom({ needsHuman: { gate: "G:publish", reason: "the unit's follow-up rework left open notes: 2" } });
 

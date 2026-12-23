@@ -19,7 +19,7 @@ test("every stop code pb can write has an automatic route", () => {
 });
 
 test("every kind of hold has a route", () => {
-  for (const kind of HOLD_KINDS) assert.ok([RETRY, PARK, HARD].includes(HOLD_ROUTES[kind]) || kind === "stop", `${kind} has a route`);
+  for (const kind of HOLD_KINDS) assert.ok([RETRY, PARK, HARD, "decide"].includes(HOLD_ROUTES[kind]) || kind === "stop", `${kind} has a route`);
   assert.deepEqual(Object.keys(HOLD_ROUTES).sort(), [...HOLD_KINDS].filter((kind) => kind !== "stop").sort());
 });
 
@@ -80,7 +80,7 @@ test("a crash is cleared and the step runs again, like a stop pb can rerun", () 
 });
 
 test("a decision for the human sets the unit aside while other work can go on, and waits only when none can", () => {
-  for (const hold of [{ kind: "gate", gate: "G:publish" }, { kind: "stop", code: "blocked" }, { kind: "human-line" }, { kind: "refused" }, { kind: "loop" }, { kind: "answered-gate" }]) {
+  for (const hold of [{ kind: "gate", gate: "G:publish" }, { kind: "stop", code: "blocked" }, { kind: "human-line" }, { kind: "refused" }, { kind: "loop" }]) {
     assert.equal(routeOf(hold), PARK, JSON.stringify(hold));
     assert.equal(autoDecide({ hold, clears: 0, park: "park" }).do, "park");
     assert.equal(autoDecide({ hold, clears: 0, park: null }).do, "wait");

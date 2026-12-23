@@ -35,7 +35,7 @@ const HUMAN_VERBS = ["human approve", "human watch", "human pause", "human resum
 const RUNNER_LINES = {
   test: "test --full",
   checkpoint: "checkpoint --step red --from code-tdd.implement-tests.t1.r1.a1",
-  "stage stop": "stage stop agent-budget",
+  "stage stop": "stage stop tests-red",
   "tdd carry": "tdd carry code-tdd.create-test-placeholders.-.r1.a2",
   "tdd skip": "tdd skip t1",
   "artifact check": "artifact check code-tdd.implement-tests.t1.r1.a1",
@@ -718,19 +718,19 @@ describe("runner auto-allow is for the exact command only", IN_PARALLEL, () => {
     });
   }
 
-  for (const args of ["tdd state", "stage stop agent-budget", "stage stop step-failed"]) {
+  for (const args of ["tdd state", "stage stop tests-red", "stage stop step-failed"]) {
     test(`the runner's pb ${args} is auto-allowed`, async () => {
       assertAutoAllowed(await runGate(bashCall(`${PB} ${args}`, { agentType: RUNNER_AGENT })));
     });
   }
 
-  for (const args of ["tdd state t1", "tdd state --tests t1", "tdd  state", "stage stop", "stage stop why-not", "stage stop agent-budget extra", "stage stop  agent-budget", "stage stop constructor"]) {
+  for (const args of ["tdd state t1", "tdd state --tests t1", "tdd  state", "stage stop", "stage stop why-not", "stage stop tests-red extra", "stage stop  tests-red", "stage stop constructor"]) {
     test(`pb ${args} loses the auto-allow`, async () => {
       assertNotAutoAllowed(await runGate(bashCall(`${PB} ${args}`, { agentType: RUNNER_AGENT })));
     });
   }
 
-  for (const verb of ["tdd state", "stage stop agent-budget"]) {
+  for (const verb of ["tdd state", "stage stop tests-red"]) {
     test(`pb ${verb} from the main context is denied, not allowed`, async () => {
       assertWrongCallerDenied(await runGate(bashCall(`${PB} ${verb}`)), verb.split(" ").slice(0, 2).join(" "), OWNER.runner);
     });

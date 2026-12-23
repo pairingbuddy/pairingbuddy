@@ -28,7 +28,7 @@ import { COMMIT_FAILED } from "../../shared-node/verbs.mjs";
 import { fixture, recordedAnswer, sha256, SESSION } from "./tap-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
 
-const AGENT_BUDGET = "agent-budget";
+const AGENT_BUDGET = "step-failed";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
@@ -422,7 +422,7 @@ const ALWAYS_STOP = [
   { condition: "a non-null ambiguity", reason: /ambiguity/, arrange: (repo) => writeReturn(repo, "Which file did the task mean?") },
   { condition: "a config hash change", reason: /config hash/, arrange: (repo) => writeFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), '{"runners":{"x":{}}}\n') },
   { condition: "a failed publish", reason: /publish/, ledger: { stop: { reason: "publish-failed", seq: 0, code: COMMIT_FAILED } } },
-  { condition: "a stop", reason: /agent-budget/, ledger: { stop: { reason: AGENT_BUDGET, seq: 0, code: AGENT_BUDGET } } },
+  { condition: "a stop", reason: /step-failed/, ledger: { stop: { reason: AGENT_BUDGET, seq: 0, code: AGENT_BUDGET } } },
 ];
 
 // Each condition asks under auto. That the hook reads Solo's env var as auto is "Solo's env var, seen by the hook, passes a
@@ -444,7 +444,7 @@ describe("always-stop conditions", () => {
   test("under default mode the stop condition is the reason given, not the mode", () => {
     const repo = makeRepo({ ledger: { stop: { reason: AGENT_BUDGET, seq: 0, code: AGENT_BUDGET } } });
 
-    assert.match(gateEval(repo, "default").reason, /agent-budget/);
+    assert.match(gateEval(repo, "default").reason, /step-failed/);
   });
 
   const CLEAR = [

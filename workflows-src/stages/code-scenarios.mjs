@@ -12,7 +12,6 @@ export const meta = { name: 'code-scenarios', description: 'Internal stage, star
 // pb-inline LENSES contracts/lenses.json
 // pb-inline LENS_SCHEMA contracts/schemas/lens-result.schema.json
 // pb-inline REFUTER_SCHEMA contracts/schemas/refuter-verdict.schema.json
-// pb-inline STAGES contracts/stages.json
 // pb-inline COURSE_VERDICT_SCHEMA contracts/schemas/course-verdict.schema.json
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
 
@@ -108,12 +107,9 @@ if (stillShort !== null) {
 }
 
 // Spawns that are not lens agents: each enumerator try and the snapshot runner (already spawned) and the finishing runner (still to come).
-const reserved = tries + 2;
-const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
-const agentBudget = maxAgents - reserved;
 
 const lensResult = await lensAttack({
-  stage, attempt: pbArgs.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus, subject: result, schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
+  stage, attempt: pbArgs.attempt, ...wiredLensConfig(LENSES, stage), corpus, subject: result, schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
   checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack,
   fix: {
     mode: 'artifact',

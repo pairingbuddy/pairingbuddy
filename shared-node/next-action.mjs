@@ -73,7 +73,7 @@ function nextStep(contract, ledger) {
 export function runStatus(contract, ledger, artifactsDir) {
   const { stage, stop, needsHuman } = ledger;
   const fixes = fixesOf(ledger, artifactsDir);
-  return { stage, next: nextStep(contract, ledger), stop, needsHuman, covered: coveredTests(ledger), spend: spendTotals(ledger, artifactsDir, contract), fixes, say: sayRun(stage, fixes) };
+  return { stage, next: nextStep(contract, ledger), stop, needsHuman, covered: coveredTests(ledger), spend: spendTotals(ledger, artifactsDir), fixes, say: sayRun(stage, fixes) };
 }
 
 // "safety-net review: run 6 (restarted 5 times) · fixes: 4 tried, undone: 1 of 5 allowed"; the fixes part only once one was tried.
@@ -345,6 +345,7 @@ function autoRun(base, contract, ledger, root, pluginRoot) {
   if (decided.do === "retry") {
     return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${what}. Run ${pbCommand("stage fail")} to clear it, and the stage runs again (${clears + 1} of its ${STALL_AFTER} runs with no progress spent), then run ${pbCommand("status --action")} and do what it says.` };
   }
+  if (decided.do === "decide") return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${hold.why}. Run ${pbCommand("gate eval")}: pb takes the human's words there as their guidance, passes the gate and records the decision for the end review. Then run ${pbCommand("status --action")} and do what it says.` };
   if (decided.do === "park") return { ...base, humanHolds: false, nothingCanGoOn: false, action: `${RECOMMEND_FIRST} ${parked.action}` };
   return { ...base, humanHolds: true, nothingCanGoOn: true, action: waitAction(root, decided.why) };
 }

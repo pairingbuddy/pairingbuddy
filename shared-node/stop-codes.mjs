@@ -1,7 +1,6 @@
 // Every stop code the CLI can write, with no imports, so the mod can load it too.
 // Why a stage's own script may stop the run. A script has no shell, so this is how a stop reaches the ledger.
 export const STAGE_STOP_REASONS = {
-  "agent-budget": "agent-budget: the stage spawned its maxAgents, and a re-run keeps every test already done",
   "tests-red": "tests-red: the full suite fails, and the build's mends of it stopped making progress",
   "step-failed": "step-failed: a step of the stage failed past its retries, or pb had no usable answer to it, and a re-run keeps every test already done",
 };
@@ -37,4 +36,4 @@ export const STOP_CODES = [PB_CRASH, MISSING_ARTIFACT, CHECK_FAILED, COMMIT_FAIL
 // to the step's next try, never a stop. Every code is in exactly one list (tests/js/failure-scenarios.test.mjs). What pb
 // does first with a stop (retry, park, or hold) is another question: auto-route.mjs STOP_ROUTES.
 export const DECISION_STOPS = [HUMAN_STOPPED, "tests-red", TESTS_NOT_BUILT, BLOCKED];
-export const CANNOT_GO_ON_STOPS = [PB_CRASH, GATE_OFF, PB_CHANGED, MISSING_ARTIFACT, COMMIT_FAILED, CONFIG_CANNOT_RUN, CHECK_FAILED, "agent-budget", ATTEMPT_CAP, "step-failed"];
+export const CANNOT_GO_ON_STOPS = [PB_CRASH, GATE_OFF, PB_CHANGED, MISSING_ARTIFACT, COMMIT_FAILED, CONFIG_CANNOT_RUN, CHECK_FAILED, ATTEMPT_CAP, "step-failed"];

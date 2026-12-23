@@ -48,7 +48,7 @@ test("a first GREEN that breaks an outside test is caught by one full suite, and
   assert.equal(result.stopReason, null, `no stop: ${JSON.stringify(repo.ledger().stop)}`);
   assert.doesNotMatch(greenPrompts.t0, /orders_v2_report/);
   assert.match(greenPrompts.t1, /<outside_failing>\n\["tests\/b\.mjs::orders_v2_report"\]\n/, "the second test's GREEN learns of the outside failure, and only of it: the task's own unbuilt t1 is no outside failure");
-  assert.deepEqual(repo.ledger().tests.early, { runs: 2, outside: [] }, "one run after the first GREEN, one after the claimed fix");
+  assert.deepEqual(repo.ledger().tests.early, { counts: [1, 0], outside: [] }, "one run after the first GREEN, one after the claimed fix");
 });
 
 test("a first GREEN that breaks nothing outside costs one full suite, and no GREEN is told anything", async () => {
@@ -78,7 +78,7 @@ test("a first GREEN that breaks nothing outside costs one full suite, and no GRE
 
   assert.equal(result.stopReason, null, `no stop: ${JSON.stringify(repo.ledger().stop)}`);
   assert.doesNotMatch(greenPrompts.t1, /outside this task/);
-  assert.deepEqual(repo.ledger().tests.early, { runs: 1, outside: [] });
+  assert.deepEqual(repo.ledger().tests.early, { counts: [0], outside: [] });
 });
 
 // pb's hook judges each build agent's return as it lands (hooks/runner-return.mjs), so the build spawns no runner agent

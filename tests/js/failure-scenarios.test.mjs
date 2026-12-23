@@ -41,7 +41,6 @@ for (const [fault, facts] of [
   ["a stage that crashes (pb-crash)", { crashed: "stage finish", crashDetail: "boom", held: { code: "pb-crash", text: "boom" } }],
   ["a runner whose reply pb cannot read (step-failed)", { held: { code: "step-failed", text: "the runner's reply did not read" } }],
   ["a step that fails (step-failed)", { held: { code: "step-failed", text: "a step failed" } }],
-  ["a stage out of agents (agent-budget)", { held: { code: "agent-budget", text: "out of agents" } }],
   ["a check pb could not run (check-failed)", { held: { code: "check-failed", text: "the check failed" } }],
 ]) {
   test(`chaos: ${fault} is rerun ${STALL_AFTER - 1} times, then its unit is set aside as pb's own failure and taken up again later`, () => {

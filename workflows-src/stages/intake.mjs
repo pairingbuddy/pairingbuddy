@@ -64,12 +64,9 @@ if (read.stopped) return read.stopped;
 const { run: snapshot, paths: corpus, rolledBack } = read;
 
 // Spawns that are not lens agents: the classifier and the snapshot runner (already spawned) and the finishing runner (still to come).
-const reserved = 3;
-const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
-const agentBudget = maxAgents - reserved;
 
 const lensResult = await lensAttack({
-  stage, attempt: pbArgs.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus, subject: result, schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
+  stage, attempt: pbArgs.attempt, ...wiredLensConfig(LENSES, stage), corpus, subject: result, schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
   checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack,
   fix: {
     mode: 'artifact',

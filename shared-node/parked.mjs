@@ -15,7 +15,7 @@ import { conflictsPastTasks, isConflictMendTitle, mendRouteFor, nothingToMendAt,
 import { statedType } from "./stated-type.mjs";
 import STAGES from "./stages-contract.mjs";
 import { answeredQuestions } from "./questions.mjs";
-import { baseCause, buildCause, failureCause, offeredFor, retryLater, retryOnNewBase, retryOnNewBuild } from "./auto-route.mjs";
+import { offeredFor, retryCause } from "./auto-route.mjs";
 import { parsePlan } from "./plan.mjs";
 import { HUMAN_WAIT_FILE } from "./human-wait.mjs";
 import { pbBuild } from "./pb-build.mjs";
@@ -259,22 +259,17 @@ export function entryFacts(root, entry, units) {
     return { ...facts, waiting: standing.waiting, approved: standing.approved, needsWork: standing.needsWork, ...(standing.work !== null ? { work: standing.work } : {}), ...(standing.cause !== null ? { cause: standing.cause } : {}), ...(route !== null ? { route } : {}) };
   }
   if (entry.kind === "decision") {
-    // pb's own failure (a stop past its reruns, a crash, a dead stage, a loop, a refusal) is tried again on its own, once per
-    // kind of failure (shared-node/auto-route.mjs retryLater), before it counts as the human's
-    // decision; only then does it wait on them.
-    const later = retryLater(entry);
-    // pb changed since the unit stopped, or its base moved over the unit's own files: it is taken up once more, once per
-    // build, and once for a moved base, at the next boundary, before the human is asked (auto-route.mjs retryOnNewBuild, retryOnNewBase).
-    const build = pbBuild();
-    const onBuild = !later && retryOnNewBuild(entry, ledger, build);
-    const move = later || onBuild ? null : baseMoveOf(root, entry);
-    const onBase = move !== null && retryOnNewBase(entry, ledger, move);
-    const rebuilt = onBuild || onBase;
+    // pb's own failure, a new pb build or a base moved over the unit's own files takes it up again on its own, once per
+    // cause, before it counts as the human's decision (auto-route.mjs retryCause, the futility rule); only then does it
+    // wait on them.
+    const found = retryCause(entry, ledger, { build: pbBuild(), baseMove: () => baseMoveOf(root, entry) });
+    const later = found?.route === "retry-later";
+    const rebuilt = found !== null && !later;
     // It waits exactly when pb unit switch would bring it back still held (movable.mjs, the one predicate).
     const waiting = !movableNow(parkedMoveState(root, entry, ledger, rebuilt));
-    const cause = later ? failureCause(entry) : onBuild ? buildCause(build) : onBase ? baseCause(move.tip) : null;
+    const cause = found?.cause ?? null;
     // The route pb takes it up on, named for pb status (parked-view.mjs ROUTES).
-    const route = waiting ? null : later ? "retry-later" : onBuild ? "new-build" : onBase ? "new-base" : entry.goOn === true ? "go-on" : "free";
+    const route = waiting ? null : found?.route ?? (entry.goOn === true ? "go-on" : "free");
     return { ...facts, waiting, retryLater: later, rebuilt, green: entry.green === true, ...(cause !== null && !waiting ? { cause } : {}), ...(route !== null ? { route } : {}) };
   }
   if (entry.kind === "human-task") {

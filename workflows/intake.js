@@ -97,7 +97,6 @@ const LENSES = {
       "bias": true,
       "synth": true,
       "refute": "one",
-      "maxRefuters": 10,
       "maxFindingsPerLens": 10,
       "fix": "course-checker"
     },
@@ -130,7 +129,6 @@ const LENSES = {
       "bias": true,
       "synth": true,
       "refute": "one",
-      "maxRefuters": 10,
       "maxFindingsPerLens": 10,
       "fix": "course-checker"
     },
@@ -162,7 +160,6 @@ const LENSES = {
       ],
       "synth": true,
       "refute": "one",
-      "maxRefuters": 10,
       "maxFindingsPerLens": 10,
       "fix": "course-checker"
     },
@@ -189,7 +186,6 @@ const LENSES = {
         }
       ],
       "refute": "one",
-      "maxRefuters": 6,
       "maxFindingsPerLens": 10,
       "fix": "course-checker"
     },
@@ -216,7 +212,6 @@ const LENSES = {
         }
       ],
       "refute": "one",
-      "maxRefuters": 6,
       "maxFindingsPerLens": 10,
       "fix": "course-checker"
     },
@@ -291,7 +286,6 @@ const LENSES = {
         }
       ],
       "refute": "one",
-      "maxRefuters": 6,
       "maxFindingsPerLens": 10,
       "fix": "course-checker"
     },
@@ -332,7 +326,6 @@ const LENSES = {
         }
       ],
       "refute": "one",
-      "maxRefuters": 6,
       "maxFindingsPerLens": 10,
       "fix": "course-checker"
     },
@@ -363,7 +356,6 @@ const LENSES = {
         }
       ],
       "refute": "one",
-      "maxRefuters": 6,
       "maxFindingsPerLens": 10,
       "fix": "course-checker"
     },
@@ -390,7 +382,6 @@ const LENSES = {
         }
       ],
       "refute": "one",
-      "maxRefuters": 2,
       "maxFindingsPerLens": 10,
       "fix": "course-checker"
     },
@@ -422,7 +413,6 @@ const LENSES = {
         }
       ],
       "refute": "one",
-      "maxRefuters": 4,
       "maxFindingsPerLens": 10,
       "fix": "course-checker"
     },
@@ -702,11 +692,6 @@ const REFUTER_SCHEMA = {
 const STAGES = {
   "v": 1,
   "defaultTaskType": "config_change",
-  "maxAgents": 1000,
-  "stageMaxAgents": {
-    "code-tdd": 600,
-    "pr-draft": 40
-  },
   "migratedTypes": [
     "config_change",
     "bug_fix",
@@ -1219,9 +1204,6 @@ async function runCounted(config, commands, options, spent) {
   if (run.pbKey !== undefined) spent.count += 1;
   return run;
 }
-// The most agents the fix can spawn: the fix, its check and a rollback, and in commit mode its checkpoint, or with a lint
-// its lint run, when they did not ride on the fix's return.
-const attemptAgents = (fix) => (fix.mode === 'artifact' && fix.lint !== true ? 3 : 4);
 const lensesOf = (findings) => [...new Set(findings.map((finding) => lensOfPart(lensOfFinding(finding))))];
 
 // The one fixer's agent type: the type every finding's lens names, else the stage's own.
@@ -1313,7 +1295,7 @@ const UNJUDGED = new Set(['unjudged', 'relay-lost', 'handed-to-build']);
 // mode), or undefined when none was kept. attempts counts this fix after priorAttempts, so a caller can pass it on. before
 // is the kept artifact's path, or the starting fix.before. lessons says why a fix was set aside, for the report.
 // stopReason is set only when the fix could not be asked at all (step-failed), or a redraft missed the lint (lint-unfixed).
-async function fixLoop(config, survivors, budget = Infinity) {
+async function fixLoop(config, survivors) {
   const spent = { count: 0 };
   const artifactMode = config.fix.mode === 'artifact';
   const attempts = (config.priorAttempts ?? 0) + (survivors.length > 0 ? 1 : 0);
@@ -1323,7 +1305,6 @@ async function fixLoop(config, survivors, budget = Infinity) {
   // the draft before it): it is refused, and the stage stops on it rather than make that fix.
   const unnamed = (config.fix.requiredPaths ?? []).filter((name) => typeof config.fix.paths?.[name] !== 'string' || config.fix.paths[name] === '');
   if (unnamed.length > 0) return done({ lessons: [`the fix was refused: its inputs name no ${unnamed.join(', ')}, and it must work from them`], stopReason: STEP_STOPS.stepFailed });
-  if (budget < attemptAgents(config.fix)) return done({ stopReason: STEP_STOPS.agentBudget });
   const group = { id: 'g1', lenses: lensesOf(survivors), findings: survivors };
   const { outcome, key, artifact, verdict, checked, final, why, handedToBuild = 0 } = await fixOnce(config, group, attempts, spent);
   if (outcome === 'kept') return done({ keptLenses: checked ? group.lenses : [], ...(artifactMode && artifact !== undefined ? { before: artifact, final } : {}), handedToBuild });
@@ -1346,7 +1327,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
 
 // One read-only lens agent per lens, each at its own model. rankLensReturns, settleLensRound and acceptVerdict come from the stage's pb-inline-module line.
 // Outside names: buildKey, buildLabel, lensSlug, findingOutcomes (the stage's pb-inline-module lines), asPromptData, corpusBlock, taskBlock (the other shared sources), fixLoop (fix-loop.mjs), agent and log (the workflow runtime).
-// Config fields read: stage, attempt, lenses (each { name, model }), subject, pieces (optional: the paths of the subject's pieces, from pb snapshot, read through coverPieces), corpus, agentBudget (optional: what is left of the stage's maxAgents), priorRollbacks (optional, passed to fixLoop) and fix (optional: turns the fix loop on; fixLoop reads the rest). config.schema is the lens-result schema and config.refuterSchema the refuter-verdict schema; each call pins its own key into its schema, so the tap files the return. The tests' wrapper stage passes no schema, so the call then runs unpinned.
+// Config fields read: stage, attempt, lenses (each { name, model }), subject, pieces (optional: the paths of the subject's pieces, from pb snapshot, read through coverPieces), corpus, priorRollbacks (optional, passed to fixLoop) and fix (optional: turns the fix loop on; fixLoop reads the rest). config.schema is the lens-result schema and config.refuterSchema the refuter-verdict schema; each call pins its own key into its schema, so the tap files the return. The tests' wrapper stage passes no schema, so the call then runs unpinned.
 
 async function lensAttack(config) {
   const keyOf = (lens) => buildKey({ stage: config.stage, role: 'lens', item: lensSlug(lens.name), round: 1, attempt: config.attempt });
@@ -1387,13 +1368,8 @@ async function lensAttack(config) {
   const plan = { ...ranked, uncovered: ranked.uncovered.filter((name) => !healed.has(name)) };
   plan.trimmed.forEach(({ lens, dropped }) => log(`lens ${lens} trimmed ${dropped} finding(s) past its cap`));
   if (plan.duplicates.length > 0) log(`${plan.duplicates.length} finding(s) said again by another lens or part go on once`);
-  // config.agentBudget is what is left of the stage's maxAgents for this call; the lenses are already spawned and count
-  // against it, and they are never capped. Findings the budget leaves no refuter for stay unrefuted.
-  const budget = config.agentBudget ?? Infinity;
-  const refuterRoom = Math.max(0, budget - results.length);
-  const toAttack = plan.refuting ? plan.sent : [];
-  const attacked = toAttack.slice(0, refuterRoom);
-  const skipped = new Set(toAttack.slice(refuterRoom).map(({ id }) => id));
+  // Every high finding gets a refuter: no count of agents cuts one.
+  const attacked = plan.refuting ? plan.sent : [];
   const refuterKeyOf = (finding) => buildKey({ stage: config.stage, role: 'refuter', item: finding.id, round: 1, attempt: config.attempt });
   // The input of agents/refuter.md: pb_key, the finding id, the finding (claim, where, rule), the subject, the task and the corpus, as data.
   // The task lets a refuter check a finding about a scenario's facts against the task text. The corpus is the lens's file list, so a
@@ -1428,9 +1404,8 @@ async function lensAttack(config) {
   // A verdict counts only for the finding its refuter was sent; a refuter that returned none, or another finding's id, files nothing.
   const accepted = verdicts.map((verdict, i) => acceptVerdict(attacked[i].id, verdict)).filter((verdict) => verdict !== null);
   const settled = settleLensRound(plan, accepted);
-  settled.unrefuted.forEach(({ id }) => log(`finding ${id} left unrefuted ${skipped.has(id) ? 'for the agent budget' : plan.pastCut.some((cut) => cut.id === id) ? 'past maxRefuters' : 'with no refuter verdict'}`));
-  // A refuter the budget cut leaves its finding unrefuted, which the review lists: no stop.
-  const fixed = config.fix !== undefined ? await fixLoop(config, settled.survivors, budget - results.length - attacked.length) : null;
+  settled.unrefuted.forEach(({ id }) => log(`finding ${id} left unrefuted with no refuter verdict`));
+  const fixed = config.fix !== undefined ? await fixLoop(config, settled.survivors) : null;
   const stopReason = fixed?.stopReason ?? null;
   // review is what the session reports from: each finding's end, by the rule the gate reads too. survivors and the other lists are the round before any fix.
   // What a lens or refuter said it could not read or check is a gap in the review, never a doubt for the human.
@@ -1678,7 +1653,6 @@ const endOutcome = (end) => ({ runner: end.runner, ...(end.stopReason === null ?
 const STEP_STOPS = {
   stepFailed: 'step-failed',
   testsRed: 'tests-red',
-  agentBudget: 'agent-budget',
   runStopped: 'run-stopped',
   lintUnfixed: 'lint-unfixed',
 };
@@ -2442,8 +2416,8 @@ function wiredLensConfig(lensMap, stage, taskType) {
   const rows = lensMap.rows.filter((candidate) => candidate.stage === stage || `code-${candidate.stage}` === stage);
   const row = rows.find((candidate) => candidate.taskTypes?.includes(taskType)) ?? rows.find((candidate) => candidate.taskTypes === undefined);
   if (row === undefined) return { lenses: [] };
-  const { refute, maxRefuters, maxFindingsPerLens } = row;
-  return { lenses: row.taskTypes === undefined && row.wiresAll !== true ? row.lenses.slice(0, 1) : row.lenses, refute, maxRefuters, maxFindingsPerLens };
+  const { refute, maxFindingsPerLens } = row;
+  return { lenses: row.taskTypes === undefined && row.wiresAll !== true ? row.lenses.slice(0, 1) : row.lenses, refute, maxFindingsPerLens };
 }
 
 // What makes two findings one: the same place and the same claim, whichever lens or part said them. A place is a file and
@@ -2509,19 +2483,15 @@ function namesOnlyIgnoredFields(lens, finding) {
   return named.length > 0 && named.every((field) => (lens.ignoreFields ?? []).includes(field));
 }
 
-// config: { refute, maxRefuters, maxFindingsPerLens }, as in wiredLensConfig. How many top-ranked findings get a refuter;
-// null when the stage does not refute.
-function refuterCountOf({ refute, maxRefuters }) {
-  return refute === undefined || refute === 'none' ? null : maxRefuters;
-}
+// config: { refute, maxFindingsPerLens }, as in wiredLensConfig. Whether the stage refutes at all.
+const refutesOf = ({ refute }) => refute !== undefined && refute !== 'none';
 
 // returns: one { lens: { name }, result } per configured lens, in lens order. A null or missing result means that lens is uncovered.
 // Each lens's findings are tagged and ranked and cut to config.maxFindingsPerLens (no cap keeps all), then all are ranked
-// together. The top maxRefuters are the ones the fix takes (everything when the stage does not refute), and pastCut the
-// rest, which nobody attacks or fixes. Of the top, only a high finding is worth a refuter, as it blocks and a wrong one
-// costs a fix: sent goes to a refuter, and standing (every other top finding) stands as said.
+// together, and the fix takes them all: no count of refuters cuts one (the one stall rule). Only a high finding is worth a
+// refuter, as it blocks and a wrong one costs a fix: sent goes to a refuter, and standing (every other finding) stands as said.
 function rankLensReturns(returns, config) {
-  const refuterCount = refuterCountOf(config);
+  const refuting = refutesOf(config);
   const perLens = returns.map(({ lens, result }) => {
     const covered = hasFindings(result) && !(lens.needsCorpus === true && Array.isArray(config.corpus) && config.corpus.length === 0);
     const inScope = covered ? result.findings.filter((finding) => !namesOnlyIgnoredFields(lens, finding)) : [];
@@ -2534,17 +2504,14 @@ function rankLensReturns(returns, config) {
   const groups = sameFindingGroups(perLens.flatMap(({ kept }) => kept).sort(byRank));
   const ranked = groups.map(([first]) => first);
   const duplicates = groups.flatMap(([first, ...rest]) => rest.map(({ id }) => ({ id, of: first.id })));
-  const cut = refuterCount === null ? ranked.length : refuterCount;
-  const top = ranked.slice(0, cut);
-  const isHigh = ({ severity }) => refuterCount === null || severity === 'high';
+  const isHigh = ({ severity }) => !refuting || severity === 'high';
   return {
-    refuting: refuterCount !== null,
+    refuting,
     uncovered: perLens.filter(({ covered }) => !covered).map(({ lens }) => lens),
     trimmed: perLens.filter(({ dropped }) => dropped > 0).map(({ lens, dropped }) => ({ lens, dropped })),
     duplicates,
-    sent: top.filter(isHigh),
-    standing: top.filter((finding) => !isHigh(finding)),
-    pastCut: ranked.slice(cut),
+    sent: ranked.filter(isHigh),
+    standing: ranked.filter((finding) => !isHigh(finding)),
   };
 }
 
@@ -2552,10 +2519,10 @@ function rankLensReturns(returns, config) {
 const withReason = (finding, verdict) => (typeof verdict?.reason === 'string' ? { ...finding, reason: verdict.reason } : finding);
 
 // verdicts: the verdicts acceptVerdict let through, one per finding at most. They count only when the plan refutes. A sent
-// finding with a "refuted" verdict moves from survivors to refuted; a sent finding with no verdict is unrefuted, like every
-// finding past the cut, and unrefuted findings never block. A standing finding (not high) survives as said.
+// finding with a "refuted" verdict moves from survivors to refuted; a sent finding with no verdict is unrefuted, and
+// unrefuted findings never block. A standing finding (not high) survives as said.
 // stopReason, attempts and lessons are neutral: lensAttack sets stopReason, and later tasks fill the rest.
-function settleLensRound({ refuting, uncovered, sent, pastCut, standing = [] }, verdicts = []) {
+function settleLensRound({ refuting, uncovered, sent, standing = [] }, verdicts = []) {
   const byId = new Map(refuting ? verdicts.map((verdict) => [verdict.finding_id, verdict]) : []);
   const answered = refuting ? sent.filter(({ id }) => byId.has(id)) : sent;
   const unanswered = refuting ? sent.filter(({ id }) => !byId.has(id)) : [];
@@ -2563,7 +2530,7 @@ function settleLensRound({ refuting, uncovered, sent, pastCut, standing = [] }, 
   return {
     uncovered,
     refuted: answered.filter(isRefuted).map((finding) => withReason(finding, byId.get(finding.id))),
-    unrefuted: [...unanswered, ...pastCut].map((finding) => ({ ...finding, blocking: false })),
+    unrefuted: unanswered.map((finding) => ({ ...finding, blocking: false })),
     attempts: 0,
     lessons: [],
     stopReason: null,
@@ -2722,12 +2689,9 @@ if (read.stopped) return read.stopped;
 const { run: snapshot, paths: corpus, rolledBack } = read;
 
 // Spawns that are not lens agents: the classifier and the snapshot runner (already spawned) and the finishing runner (still to come).
-const reserved = 3;
-const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
-const agentBudget = maxAgents - reserved;
 
 const lensResult = await lensAttack({
-  stage, attempt: pbArgs.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus, subject: result, schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
+  stage, attempt: pbArgs.attempt, ...wiredLensConfig(LENSES, stage), corpus, subject: result, schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
   checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack,
   fix: {
     mode: 'artifact',

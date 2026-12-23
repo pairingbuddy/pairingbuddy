@@ -45,10 +45,8 @@ test("lenses-json-rows-with-refute-name-caps", () => {
 
   assert.ok(refuteRows.length > 0, "the real lens map has rows that refute");
   assert.deepEqual(problems, [], "the real lens map reports no cap problems");
-  assert.match(lensMapProblems(noCaps).join("\n"), /scenarios: .*maxRefuters/, "a refuting row without maxRefuters is reported");
   assert.match(lensMapProblems(noCaps).join("\n"), /scenarios: .*maxFindingsPerLens/, "a refuting row without maxFindingsPerLens is reported");
   for (const row of refuteRows) {
-    assert.ok(isPositiveInt(row.maxRefuters), `${row.row} names maxRefuters as a positive integer`);
     assert.ok(isPositiveInt(row.maxFindingsPerLens), `${row.row} names maxFindingsPerLens as a positive integer`);
   }
 });
@@ -56,7 +54,7 @@ test("lenses-json-rows-with-refute-name-caps", () => {
 test("A cap of 0 is reported, on a refuting row or a row that only names a cap", () => {
   const zeroCap = (row) => ({ rows: [{ row: "scenarios", stage: "scenarios", lenses: [{ name: "necessity", model: "sonnet" }], ...row }] });
 
-  const refuting = lensMapProblems(zeroCap({ refute: "one", maxRefuters: 3, maxFindingsPerLens: 0 })).join("\n");
+  const refuting = lensMapProblems(zeroCap({ refute: "one", maxFindingsPerLens: 0 })).join("\n");
   const named = lensMapProblems(zeroCap({ refute: "none", maxFindingsPerLens: 0 })).join("\n");
 
   assert.match(refuting, /scenarios: maxFindingsPerLens must be a positive integer/);

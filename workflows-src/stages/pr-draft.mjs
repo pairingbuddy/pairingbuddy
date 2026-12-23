@@ -12,7 +12,6 @@ export const meta = { name: 'pr-draft', description: 'Internal stage, started by
 // pb-inline LENSES contracts/lenses.json
 // pb-inline LENS_SCHEMA contracts/schemas/lens-result.schema.json
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
-// pb-inline STAGES contracts/stages.json
 // pb-inline COURSE_VERDICT_SCHEMA contracts/schemas/course-verdict.schema.json
 
 const stage = 'pr-draft';
@@ -61,10 +60,6 @@ const read = await snapshotOrStop(stage, ['snapshot'], { round: ROUND.snapshot, 
 if (read.stopped) return read.stopped;
 const { run: snapshot, paths: corpus, rolledBack, suiteMissing } = read;
 
-// Spawns that are not fix-loop or lens agents: the draft, the snapshot runner and the first lint runner (the last one is spawned just below) and the finishing runner (still to come).
-const reserved = 4;
-const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
-const agentBudget = maxAgents - reserved;
 const draftPath = `.pairingbuddy/run/task/artifacts/${pbKey}.json`;
 const PR_BODY = '.pairingbuddy/run/pr-body.md';
 
@@ -112,29 +107,29 @@ if (!lintReport.ok) {
     checkSchema: COURSE_VERDICT_SCHEMA,
     priorRollbacks: rolledBack,
     fix: redraftFix(draftPath),
-  }, lintFindings, agentBudget);
+  }, lintFindings);
 }
 
 // The lint's findings end like a lens group's: fixed when the redraft that answered them passed the lint, else left as is.
 const lintReview = lintLoop === null ? [] : findingOutcomes({ survivors: lintFindings }, lintLoop.keptLenses);
 const reviewOf = (lensReview) => ({ findings: [...lintReview, ...(lensReview?.findings ?? [])], notCovered: lensReview?.notCovered ?? [] });
 
-// An agent-budget or lint-unfixed end of the lint loop is not a stop: the lint still fails, no lens gets to run, and the stage goes on to the final runner, so the human sees the miss at G:publish.
-const lintBudgetEnded = lintLoop?.stopReason === STEP_STOPS.agentBudget || lintLoop?.stopReason === STEP_STOPS.lintUnfixed;
-if (lintLoop !== null && !lintBudgetEnded) {
+// A lint-unfixed end of the lint loop is not a stop: the lint still fails, no lens gets to run, and the stage goes on to the final runner, so the human sees the miss at G:publish.
+const lintUnfixed = lintLoop?.stopReason === STEP_STOPS.lintUnfixed;
+if (lintLoop !== null && !lintUnfixed) {
   const stopped = await fixStop(stage, { ...lintLoop, review: reviewOf(null) }, ROUND.finish);
   if (stopped !== null) return stopped;
 }
 
-// The field of the return that holds the loop's result: the lint loop's when the budget ended it, else the lens attack's.
+// The field of the return that holds the loop's result: the lint loop's when the lint stayed unfixed, else the lens attack's.
 let lensResult = lintLoop;
-if (!lintBudgetEnded) {
+if (!lintUnfixed) {
   // The draft the lenses and the lens redraft start from: the last one the lint loop kept, else the first.
   const lastGoodDraft = lintLoop === null ? draftPath : lintLoop.before;
   // The lens redraft is the group's next round after the lint loop's, so its fix keys carry on from there (the attempts it reports count from this).
   const carried = lintLoop === null
-    ? { spawned: 0, priorRollbacks: rolledBack }
-    : { spawned: lintLoop.spawned, priorRollbacks: lintLoop.failedAttempts, priorAttempts: lintLoop.attempts };
+    ? { priorRollbacks: rolledBack }
+    : { priorRollbacks: lintLoop.failedAttempts, priorAttempts: lintLoop.attempts };
   // The lenses get the files' paths, not the draft's contents, so each lens reads what it needs itself. They read the unit
   // record told short (pb snapshot's unit summary, under a fixed size), never the whole record of a long unit, and the
   // diff's index (subject_diff), reading only the pieces a claim needs: each lens is one part (piecesOfReview).
@@ -150,7 +145,6 @@ if (!lintBudgetEnded) {
     stage,
     attempt: pbArgs.attempt,
     ...wiredLensConfig(LENSES, stage),
-    agentBudget: agentBudget - carried.spawned,
     corpus,
     subject: lensSubject,
     schema: LENS_SCHEMA,
@@ -168,7 +162,7 @@ const finish = suiteMissing ? ['pr lint', 'test --full', 'stage finish'] : ['pr 
 const ended = await endStage(stage, finish, { round: ROUND.finish });
 
 // The draft the stage ends with is the last one a fix kept: the lens loop's, else the lint loop's, else the first.
-const end = endState({ review: reviewOf(lintBudgetEnded ? null : lensResult.review), final: (lintBudgetEnded ? undefined : lensResult.final) ?? lintLoop?.final }, result);
+const end = endState({ review: reviewOf(lintUnfixed ? null : lensResult.review), final: (lintUnfixed ? undefined : lensResult.final) ?? lintLoop?.final }, result);
 // The one PR body is run/pr-body.md, which pb lint may trim: the return names that file and carries no body of its own.
 const { body: _body, ...kept } = end.result ?? {};
 const { final: _final, ...attack } = lensResult;

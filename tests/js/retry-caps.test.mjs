@@ -148,14 +148,12 @@ const sourceFiles = (dir) => readdirSync(dir).flatMap((name) => {
 const SOURCES = SOURCE_DIRS.flatMap((dir) => sourceFiles(join(ROOT, dir))).map((path) => ({ file: relative(ROOT, path), text: readFileSync(path, "utf8") }));
 
 // A numeric constant named like a try count or a loop cap.
-const COUNTER = /^(?:export )?const ([A-Z_]*(?:_TRIES|_ASKS|_MENDS|_RETRIES|_LOOPS|SEND_BACKS|LOOP_LIMIT|CYCLE_LIMIT|CHAIN_CAP|MAX_CHAIN|_BLOCKS|_FINISHES|_CUT_OFFS|_UNDOS|CONFLICT_TASKS|_MISSES|STALLED_RUNS|_IN_ROW|FOLLOW_UPS)) = \d/m;
-// A cap that is no try count: how much new work pb opens on its own from a review is scope, the human's call.
-const SCOPE_CAPS = new Set(["FOLLOW_UPS"]);
+const COUNTER = /^(?:export )?const ([A-Z_]*(?:_TRIES|_ASKS|_MENDS|_RETRIES|_LOOPS|SEND_BACKS|LOOP_LIMIT|CYCLE_LIMIT|CHAIN_CAP|MAX_CHAIN|_BLOCKS|_FINISHES|_CUT_OFFS|_UNDOS|CONFLICT_TASKS|_MISSES|STALLED_RUNS|_IN_ROW|FOLLOW_UPS|EARLY_RUNS|MAX_AGENTS)) = \d/m;
 // The once-only and per-attempt markers the series replaced.
 const ONCE_MARKERS = /\b(?:mendAsked|mendTry|doneAsked|doneConditionAsks|rebuildAsked|sentBackToRed|ownFileRefused|autoRetries)\b|tests\??\.reopened\b|checkRed\??\.mends\b/;
 
 test("grep: no try counter, loop cap or once-only marker is left but STALL_AFTER", () => {
-  const counters = SOURCES.flatMap(({ file, text }) => text.split("\n").map((line) => line.match(COUNTER)?.[1]).filter((name) => name && !SCOPE_CAPS.has(name)).map((name) => `${file}: ${name}`));
+  const counters = SOURCES.flatMap(({ file, text }) => text.split("\n").map((line) => line.match(COUNTER)?.[1]).filter(Boolean).map((name) => `${file}: ${name}`));
   assert.deepEqual(counters, []);
   const markers = SOURCES.flatMap(({ file, text }) => text.split("\n").filter((line) => ONCE_MARKERS.test(line)).map((line) => `${file}: ${line.trim().slice(0, 120)}`));
   assert.deepEqual(markers, []);

@@ -98,7 +98,7 @@ const OWN_LIMITS = [
   ["snapshot: no suite on record right after pb ran it", "fix: the snapshot reads the run pb made", () => gone("workflows-src/stages/code-safety-net.mjs", "suite-stop")],
   ["refactor-step: a refactoring step refused on every try", "doubt: left as is, listed at the task's end", () => gone("workflows-src/stages/code-refactor-apply.mjs", "triesOutRoute('refactor-step')")],
   ["refactor scope: tests-red at a refactor's start", "fix: the one red-suite route every stage end takes", () => gone("workflows-src/stages/code-refactor-scope.mjs", "STEP_STOPS.testsRed")],
-  ["agent-budget: a stage out of agents counted as a failed try", "fix: a checkpoint, rerun with no try counted", () => src("cli/pb.mjs").includes('current.stop?.code !== "agent-budget"')],
+  ["agent-budget: a stage out of agents counted as a failed try", "fix: no agent count stops a stage (the one stall rule)", () => !STOP_CODES.includes("agent-budget")],
   ["relay-unread: a reply pb could not read, its own stop code", "fix: one pb-own failure kind, step-failed, rerun", () => !STOP_CODES.includes("relay-unread")],
   ["stall: the session ended its turn on its own step, shown as WAITING FOR YOU", "fix: pb's own loop hold; the turn ends and the watcher resumes", () => autoTurnEnd({ run: { running: false, action: "x", owner: null, humanHolds: false }, sessionId: "s", count: 2 * STALL_AFTER }) === "end" && !existsSync(join(ROOT, "shared-node", "stall.mjs"))],
   ["config-changed: the legacy accept-your-config wait", "fix: no reader is left; typed words take the plain redo", () => !existsSync(join(ROOT, "shared-node", "config-wait.mjs")) && typedRule({ gate: "config-changed" }, "x").answer === "redo"],

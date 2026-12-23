@@ -15,7 +15,6 @@ export const meta = { name: 'code-safety-net', description: 'Internal stage, sta
 // pb-inline REFACTOR_CODE_SCHEMA contracts/schemas/refactor-code-result.schema.json
 // pb-inline REFACTOR_TESTS_SCHEMA contracts/schemas/refactor-tests-result.schema.json
 // pb-inline COURSE_VERDICT_SCHEMA contracts/schemas/course-verdict.schema.json
-// pb-inline STAGES contracts/stages.json
 
 const stage = 'code-safety-net';
 const unstarted = await pbStart(stage);
@@ -54,7 +53,6 @@ async function removeCutTests(cutPresent) {
     phase(role);
     await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: REFACTOR_TESTS_SCHEMA });
     const { result } = await runCommands(stage, [`checkpoint --step cut --from ${pbKey}`], { round: CUT_ROUNDS[round - 1] });
-    cutSpawns += 2;
     if (pbOk(result)) return true;
     refusal = refusalOf(result);
   }
@@ -67,14 +65,12 @@ const suiteThenSnapshot = (round, ranByHook = null) => snapshotOrStop(stage, STA
 
 let snapshot = await suiteThenSnapshot(1, pbOpening);
 if (snapshot.stopped) return snapshot.stopped;
-let cutSpawns = 0;
 const { cutPresent } = snapshot;
 // A cut test no remover could take out is pb's own leftover, never a stop: the stage goes on, and its full suite at the
 // end judges the tree as it is.
 if (cutPresent.length > 0 && await removeCutTests(cutPresent)) {
   snapshot = await suiteThenSnapshot(RESNAPSHOT_ROUND);
   if (snapshot.stopped) return snapshot.stopped;
-  cutSpawns += 1;
 }
 // The fixer the review's findings go to, and a check red at the start when pb's own commit turned it red.
 const FIX = {
@@ -92,24 +88,19 @@ let { paths: corpus, taskType, rolledBack, suiteRed, pieces } = snapshot;
 // reverts pb's lone review fix, or hands the check's error to a fixer as the stage's first work, and the suite runs again.
 // The fix's attempts and rollbacks carry on into the review's.
 let redFix = null;
-// The agents spent on it: the send-back runner, the fixer's loop, and the suite and snapshot after the mend.
-let redSpawns = 0;
 let back = null;
 if (suiteRed) {
   back = await runCommands(stage, ['stage back'], { round: SUITE_RED_ROUND });
   const routed = sendBackRoute(back.result);
   if (routed.route === 'reverted' || routed.route === 'fix-first') {
-    redSpawns += 1;
     if (routed.route === 'fix-first') {
       const finding = { id: 'check-red-1', rule: 'every final check passes', severity: 'high', kind: 'fix-here', title: 'a check is red at the start', claim: `${routed.why} Make it pass again, and keep what the commit meant to do. Its output:\n${routed.output}`, where: routed.checks.join(', ') };
-      redFix = await fixLoop({ stage, attempt: pbArgs.attempt, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack, fix: FIX }, [finding], (STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents) - 3 - cutSpawns);
-      redSpawns += redFix.spawned;
+      redFix = await fixLoop({ stage, attempt: pbArgs.attempt, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack, fix: FIX }, [finding]);
       const fixStopped = await fixStop(stage, { ...redFix, review: { findings: [], notCovered: [] } }, 2);
       if (fixStopped !== null) return fixStopped;
     }
     snapshot = await suiteThenSnapshot(MENDED_ROUND);
     if (snapshot.stopped) return snapshot.stopped;
-    redSpawns += 1;
     ({ paths: corpus, taskType, rolledBack, suiteRed, pieces } = snapshot);
     // Still red: pb is asked once more, and holds the stop it raises (its own mend did not turn the check green).
     if (suiteRed) back = await runCommands(stage, ['stage back'], { round: SUITE_RED_ROUND, item: 'mended' });
@@ -121,17 +112,10 @@ if (suiteRed) {
 const red = suiteRed ? await suiteRedEnd(stage, { round: 2, back }) : null;
 if (red !== null) return { started: true, stopReason: red.stopReason, ...endOutcome(red) };
 
-// Spawns that are not lens agents: the suite and snapshot runner (already spawned), the docs agent and the finishing
-// runner (still to come), any spent taking out a cut test, and any spent mending a check red at the start.
-const reserved = 3 + cutSpawns + redSpawns;
-const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
-const agentBudget = maxAgents - reserved;
-
 const lensResult = await lensAttack({
   stage,
   attempt: pbArgs.attempt,
   ...wiredLensConfig(LENSES, stage, taskType),
-  agentBudget,
   priorRollbacks: redFix === null ? rolledBack : redFix.failedAttempts,
   ...(redFix === null ? {} : { priorAttempts: redFix.attempts }),
   corpus,

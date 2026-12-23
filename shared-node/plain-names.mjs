@@ -60,7 +60,6 @@ const PLAIN_NAMES = {
   "config-cannot-run": "the test config can't run these tests",
   "human-stopped": "you asked it to stop",
   "attempt-cap": "it ran out of fix attempts",
-  "agent-budget": "the agent budget ran out",
   "step-failed": "a step kept failing",
   "tests-red": "the tests were not green",
   "gate-off": "safety checks are off",

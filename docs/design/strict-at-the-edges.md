@@ -32,7 +32,7 @@ has an automatic route:
 
 | Hold | Route |
 |---|---|
-| `step-failed`, `agent-budget`, `attempt-cap`, `check-failed`, `missing-artifact`, `commit-plan-unusable`, `commit-failed`, `tests-red`, a pb crash, a dead workflow | rerun, then set aside, then tried again later |
+| `step-failed`, `attempt-cap`, `check-failed`, `missing-artifact`, `commit-plan-unusable`, `commit-failed`, `tests-red`, a pb crash, a dead workflow | rerun, then set aside, then tried again later |
 | `tests-not-built`, `blocked`, `pr-label-missing`, `config-cannot-run` | set aside |
 | a gate waiting on the human (G:publish, its open notes from a unit's follow-up rework included, the config gate, any other), an answered gate waiting for the human's line | set aside |
 | a refusal pb handed the human a line for, a finishing verb refused on this same state | set aside |
@@ -169,7 +169,7 @@ own build each check caused, by the PR that fixed them.
 | `config-cannot-run` | S (the test config cannot run the tests) | S | — | kept, cannot go on |
 | `missing-artifact`, `commit-plan-unusable` | S | S | — | kept, cannot go on |
 | `relay-unread` | S (pb never got an answer) | S | #136, #138 | folded into `step-failed`, rerun |
-| `agent-budget`, `attempt-cap` | S (cost) | S | — | `agent-budget` rerun with no try counted; `attempt-cap` kept for `pb publish` only (no stage writes it) |
+| `attempt-cap` | S (cost) | S | — | kept for `pb publish` only (no stage writes it); the `agent-budget` stop is gone: no count of agents stops a stage |
 | a runner pb cannot start (`check-failed`) | S | S | #142 | kept, cannot go on |
 | `human-stopped` | the human's own stop | S | — | kept, decision |
 | a step that names the same blocker twice | the human's word | S | #123 | kept, now `blocked` (decision) |
@@ -274,13 +274,13 @@ approval with open questions shown is the human accepting them as they are.
 - **Loss of work**: a finding that can lose the human's work is queued already answered "Rework" by pb (`answeredBy:
   pb`), so the next task boundary turns it into a rework task with no human; pb does this once per finding (its gist is
   kept in `autoReworked`), and the same finding left again waits for the human.
-- **Reworks born of a review are capped**: a task opened from the findings the task before it left (pb's own rework
-  answer, or a task the session opened with no plan while the last task's review left findings and the human said nothing
-  since) is born of a review, and a rework opened from a review of a rework is a follow-up. A unit has `FOLLOW_UPS` (1)
-  follow-up in a row (`shared-node/auto-route.mjs` owns the cap, `shared-node/rework-cap.mjs` counts the row). G:task-end
-  of the follow-up sets what its review left down as open notes on the unit (queue entries of kind `note`, one line each: what and where),
+- **Reworks born of a review end by the one stall rule**: a task opened from the findings the task before it left (pb's
+  own rework answer, or a task the session opened with no plan while the last task's review left findings and the human
+  said nothing since) is born of a review. The reworks in a row are tries of one series: each is what its review left, and
+  the row goes on while that gets fewer (`shared-node/rework-cap.mjs`). G:task-end of the rework whose review stalls the
+  row sets what that review left down as open notes on the unit (queue entries of kind `note`, one line each: what and where),
   never as questions a rework could settle; `pb run open` refuses a task born of its review, and `pb question settle
-  --rework` of pb's own answer past the cap settles it as a note. G:publish never passes on its own over open notes: it
+  --rework` of pb's own answer once the row stalled settles it as a note. G:publish never passes on its own over open notes: it
   lists them, and the unit waits there for the human (a gate, so set aside), who can still ask for another rework. Live
   case: one unit went from Rework 3e to 3j over a day, each opened from the last one's review, until the human capped it
   by hand.

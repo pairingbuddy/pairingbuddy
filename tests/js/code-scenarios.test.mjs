@@ -9,7 +9,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
-import { withStageMaxAgents } from "./stage-cap-fixture.mjs";
 import { lensSlug } from "../../shared-node/keys.mjs";
 import { readLabel } from "../../shared-node/labels.mjs";
 import { writeLedger } from "../../shared-node/ledger.mjs";
@@ -319,7 +318,7 @@ test("report-lists-finding-without-verdict-as-unrefuted", async () => {
   assert.deepEqual(report.survivors.map(({ id }) => id), [], "report.survivors does not hold it");
 });
 
-// Wiring: the stage fills lensAttack's caps from its lenses.json row, and its agent budget from stages.json.
+// Wiring: the stage fills lensAttack's findings cap from its lenses.json row; no count of refuters or agents cuts one.
 const SCENARIOS_ROW = contractOf(LENSES_CONTRACT).rows.find(({ row }) => row === "scenarios");
 const SCENARIOS_LENS = SCENARIOS_ROW.lenses[0].name;
 const manyFindings = (n, severity = "high") => Array.from({ length: n }, (_, i) => ({ ...finding(`claim ${i + 1}`), severity }));
@@ -328,14 +327,14 @@ const answering = (findings) => async (prompt, { agentType }) => (agentType === 
   : agentType === "pairingbuddy:refuter" ? { pb_key: "k", finding_id: sentIdOf(prompt), verdict: "survives", ambiguity: null } : agentType === "pairingbuddy:runner" ? relayed() : {});
 const countOf = (calls, agentType) => calls.filter(({ opts }) => opts.agentType === agentType).length;
 
-test("The built scenarios stage applies the row's maxFindingsPerLens and maxRefuters", async () => {
+test("The built scenarios stage applies the row's maxFindingsPerLens and refutes every high finding it keeps", async () => {
   const total = SCENARIOS_ROW.maxFindingsPerLens + 5;
 
   const { calls, result, logs } = await runStage(ARGS, answering(manyFindings(total)));
 
-  assert.equal(countOf(calls, "pairingbuddy:refuter"), SCENARIOS_ROW.maxRefuters, "one refuter per finding up to maxRefuters");
-  assert.equal(result.lensAttack.survivors.length, SCENARIOS_ROW.maxRefuters, "the refuted-nothing top findings survive");
-  assert.equal(result.lensAttack.unrefuted.length, SCENARIOS_ROW.maxFindingsPerLens - SCENARIOS_ROW.maxRefuters, "the findings kept past the refuter cut are unrefuted");
+  assert.equal(countOf(calls, "pairingbuddy:refuter"), SCENARIOS_ROW.maxFindingsPerLens, "one refuter per high finding kept");
+  assert.equal(result.lensAttack.survivors.length, SCENARIOS_ROW.maxFindingsPerLens, "the findings no refuter refuted survive");
+  assert.equal(result.lensAttack.unrefuted.length, 0, "no finding is past a refuter cut");
   assert.ok(logs.some((message) => message.includes("trimmed 5 finding(s)")), "the findings past maxFindingsPerLens are trimmed and logged");
 });
 
@@ -344,20 +343,8 @@ test("The built scenarios stage sends no refuter for a finding that is not high"
   const { calls, result } = await runStage(ARGS, answering(manyFindings(SCENARIOS_ROW.maxFindingsPerLens, "medium")));
 
   assert.equal(countOf(calls, "pairingbuddy:refuter"), 0, "no refuter for a medium finding");
-  assert.equal(result.lensAttack.survivors.length, SCENARIOS_ROW.maxRefuters, "the top findings stand");
-  assert.equal(result.lensAttack.unrefuted.length, SCENARIOS_ROW.maxFindingsPerLens - SCENARIOS_ROW.maxRefuters, "the rest are left as is");
-});
-
-test("The built scenarios stage gives lensAttack the stage's maxAgents less the enumerator, the lens and the runner's reserve", async (t) => {
-  // maxAgents 5: the enumerator, the snapshot runner and the finishing runner's reserve leave 2 for lensAttack, so one lens and one refuter.
-  const cappedPath = withStageMaxAgents(STAGE, "code-scenarios", 5, t);
-
-  const { calls, result } = await runScript(cappedPath, { args: ARGS, agent: answering(manyFindings(4)) });
-
-  assert.equal(countOf(calls, "pairingbuddy:refuter"), 1, "one refuter fits the budget");
-  assert.equal(result.lensAttack.stopReason, "agent-budget");
-  assert.equal(result.lensAttack.unrefuted.length, 3, "the three findings left without a refuter are unrefuted");
-  assert.equal(countOf(calls, "pairingbuddy:runner"), 2, "the snapshot and the finishing runner both run");
+  assert.equal(result.lensAttack.survivors.length, SCENARIOS_ROW.maxFindingsPerLens, "every finding kept stands and goes to the fix");
+  assert.equal(result.lensAttack.unrefuted.length, 0, "none is left unrefuted past a cut");
 });
 
 const keyOf = (prompt) => /Return pb_key exactly as: (\S+)/.exec(prompt)[1];

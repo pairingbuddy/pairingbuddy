@@ -1222,7 +1222,7 @@ describe("pb tdd state", IN_PARALLEL, () => {
 });
 
 describe("pb stage stop", IN_PARALLEL, () => {
-  for (const reason of ["agent-budget", "step-failed"]) {
+  for (const reason of ["tests-red", "step-failed"]) {
     test(`${reason} stops the run, and stage fail clears it`, () => {
       const repo = makeRepo();
 
@@ -1285,12 +1285,12 @@ describe("pb stage stop", IN_PARALLEL, () => {
     // Guards that a second pb stage stop does not replace an existing stop (checked by its reason).
     const repo = makeRepo({ ledger: { stop: { reason: "the first one", seq: 1, code: "step-failed" } } });
 
-    assertPasses(pb(repo, "stage", "stop", "agent-budget"));
+    assertPasses(pb(repo, "stage", "stop", "tests-red"));
 
     assert.equal(repo.ledger().stop.reason, "the first one");
   });
 
-  for (const args of [[], ["why not"], ["agent-budget", "extra"], ["constructor"]]) {
+  for (const args of [[], ["why not"], ["tests-red", "extra"], ["constructor"]]) {
     test(`stage stop ${JSON.stringify(args)} is a usage error`, () => {
       const repo = makeRepo();
 
@@ -1302,7 +1302,7 @@ describe("pb stage stop", IN_PARALLEL, () => {
   test("with no active stage it changes nothing", () => {
     const repo = makeRepo({ ledger: { stage: { name: STAGE, status: "done", runId: "wf_1", attempt: 1, startedAt: null } } });
 
-    assertRefused(repo, repo.head(), pb(repo, "stage", "stop", "agent-budget"), /no stage is active/);
+    assertRefused(repo, repo.head(), pb(repo, "stage", "stop", "tests-red"), /no stage is active/);
     assert.equal(repo.ledger().stop, null);
   });
 });
