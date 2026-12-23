@@ -57,8 +57,17 @@ export function watchGate(status) {
   return "run";
 }
 
-// The morning summary: what got done, what is parked and the open questions, an empty section saying so.
+const MAX_SUMMARY_ITEMS = 20;
+const MAX_SUMMARY_LINE = 200;
+
+// The morning summary: what got done, what is parked and the open questions, an empty section saying so. Each list and
+// line is capped.
 export function watchSummary({ done, parked, questions }) {
-  const section = (heading, lines) => [`## ${heading}`, "", ...(lines.length === 0 ? ["None."] : lines.map((line) => `- ${line}`)), ""];
+  const clip = (line) => (line.length <= MAX_SUMMARY_LINE ? line : `${line.slice(0, MAX_SUMMARY_LINE - 1)}…`);
+  const bullets = (lines) => [
+    ...lines.slice(0, MAX_SUMMARY_ITEMS).map((line) => `- ${clip(line)}`),
+    ...(lines.length > MAX_SUMMARY_ITEMS ? [`- … and ${lines.length - MAX_SUMMARY_ITEMS} more`] : []),
+  ];
+  const section = (heading, lines) => [`## ${heading}`, "", ...(lines.length === 0 ? ["None."] : bullets(lines)), ""];
   return ["# Watch summary", "", ...section("Done", done), ...section("Parked", parked), ...section("Open questions", questions)].join("\n");
 }
