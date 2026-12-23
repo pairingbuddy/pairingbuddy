@@ -17,7 +17,6 @@ import { fileURLToPath } from "node:url";
 const TARGET_KEYS = { Write: "file_path", Edit: "file_path", NotebookEdit: "notebook_path" };
 const MAX_SYMLINKS = 40;
 const PLUGIN_PREFIX = "pairingbuddy:";
-const CURATOR = `${PLUGIN_PREFIX}curate-guidance`;
 const POLICY_ENV = "PAIRINGBUDDY_GATE_POLICY";
 const ABSENT_CODES = ["ENOENT", "ENOTDIR"];
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -298,7 +297,7 @@ async function denyConfinedCallWithNoRun(payload, cwd, reads) {
 // The curating-guidance skill, in the main context, marks its question with this header.
 const GUIDANCE_HEADER = "Guidance";
 const isGuidanceQuestion = ({ agent_type: agentType, tool_input: input }) =>
-  agentType === CURATOR || (agentType === undefined && Array.isArray(input?.questions) && input.questions.some((q) => q?.header === GUIDANCE_HEADER));
+  agentType === undefined && Array.isArray(input?.questions) && input.questions.some((q) => q?.header === GUIDANCE_HEADER);
 
 const noHumanAnswers = ({ permission_mode: mode }) =>
   mode === "auto" || process.env[POLICY_ENV] === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";

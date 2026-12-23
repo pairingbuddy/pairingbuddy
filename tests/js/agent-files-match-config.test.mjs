@@ -49,7 +49,7 @@ test("retired-agents-are-not-configured", () => {
 test("no-orchestration-file-names-a-retired-agent", () => {
   // Whole hyphenated names only: _brainstorm_requirements() and curating-guidance are live.
   const retiredName = new RegExp(`(?<![\\w-])(${RETIRED_AGENTS.join("|")})(?![\\w-])`, "g");
-  const files = ["skills", "commands", "workflows-src", "workflows"].flatMap((folder) =>
+  const files = ["agents", "contracts", "hooks", "skills", "commands", "workflows-src", "workflows"].flatMap((folder) =>
     readdirSync(join(ROOT, folder), { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile())
       .map((entry) => join(entry.parentPath, entry.name)),
