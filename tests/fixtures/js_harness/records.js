@@ -5,9 +5,9 @@ export const meta = {
 
 phase("Plan");
 log("planning started");
-const first = await agent("first prompt", { agentType: "pairingbuddy:curate-guidance" });
+const first = await agent("first prompt", { agentType: "pairingbuddy:classify-task" });
 phase("Build");
 log("building " + first);
-const second = await agent("second prompt", { agentType: "pairingbuddy:curate-guidance" });
+const second = await agent("second prompt", { agentType: "pairingbuddy:classify-task" });
 
 return { first, second };

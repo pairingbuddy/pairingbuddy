@@ -154,7 +154,7 @@ test("unknown-agent-type-fails-before-the-responder-runs", async () => {
 });
 
 const REJECTED_AGENT_TYPES = {
-  "bare plugin agent name": "curate-guidance",
+  "bare plugin agent name": "classify-task",
   "built-in agent": "general-purpose",
   "unknown name under the plugin namespace": "pairingbuddy:no-such-agent",
   "a key of another section of the config": "pairingbuddy:scenarios",
@@ -209,7 +209,7 @@ test("lens-call-with-wrong-agent-type-rejected", async () => {
   const schema = { type: "object", properties: { pb_key: { type: "string", enum: ["code-review.lens.-.r1.a1"] } } };
 
   await assert.rejects(
-    run(`await agent("p", { agentType: "pairingbuddy:curate-guidance", schema: ${JSON.stringify(schema)} });`, { agent }),
+    run(`await agent("p", { agentType: "pairingbuddy:classify-task", schema: ${JSON.stringify(schema)} });`, { agent }),
     /lens.*agentType/i,
   );
 
@@ -235,7 +235,7 @@ for (const role of ["refuter", "synthesizer"]) {
     const agent = async (prompt) => (seen.push(prompt), {});
 
     await assert.rejects(run(callWith(undefined), { agent }), new RegExp(`${role}.*agentType`, "i"));
-    await assert.rejects(run(callWith("pairingbuddy:curate-guidance"), { agent }), new RegExp(`${role}.*agentType`, "i"));
+    await assert.rejects(run(callWith("pairingbuddy:classify-task"), { agent }), new RegExp(`${role}.*agentType`, "i"));
     assert.deepEqual(seen, [], "the responder is never called for a rejected call");
 
     await run(callWith(`pairingbuddy:${role}`), { agent });
@@ -256,7 +256,7 @@ test("known-agent-type-recorded", async () => {
   assert.deepEqual(
     sut.calls.map((c) => [c.prompt, c.opts.agentType]),
     [
-      ["namespaced prompt", "pairingbuddy:curate-guidance"],
+      ["namespaced prompt", "pairingbuddy:classify-task"],
       ["untyped prompt", undefined],
     ],
     "the plugin-namespaced and an absent agentType are allowed and recorded with prompt and opts",
@@ -470,7 +470,7 @@ test("stand-ins-record-calls-phases-logs", async () => {
     ["first prompt", "second prompt"],
     "calls are recorded in call order",
   );
-  assert.equal(sut.calls[0].opts.agentType, "pairingbuddy:curate-guidance", "opts are recorded");
+  assert.equal(sut.calls[0].opts.agentType, "pairingbuddy:classify-task", "opts are recorded");
   assert.deepEqual(sut.phases, ["Plan", "Build"], "phases are recorded in order");
   assert.deepEqual(
     sut.logs,
@@ -678,7 +678,7 @@ test("harness-rejects-course-checker-without-agent-type", async () => {
   const agent = async (prompt) => (seen.push(prompt), {});
   const schema = JSON.stringify({ type: "object", properties: { pb_key: { type: "string", enum: ["code-review.course-checker.g1.r2.a1"] } } });
   const noAgentType = `await agent("p", { schema: ${schema} });`;
-  const wrongAgentType = `await agent("p", { agentType: "pairingbuddy:curate-guidance", schema: ${schema} });`;
+  const wrongAgentType = `await agent("p", { agentType: "pairingbuddy:classify-task", schema: ${schema} });`;
   const rightAgentType = `await agent("p", { agentType: "pairingbuddy:course-checker", schema: ${schema} });`;
   const expectedMessage = /A course-checker call must name agentType "pairingbuddy:course-checker"/;
 

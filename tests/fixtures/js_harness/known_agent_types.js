@@ -3,7 +3,7 @@ export const meta = {
   description: "Fixture that calls agents by plugin-namespaced name and with no agentType",
 };
 
-await agent("namespaced prompt", { agentType: "pairingbuddy:curate-guidance" });
+await agent("namespaced prompt", { agentType: "pairingbuddy:classify-task" });
 await agent("untyped prompt");
 
 return "done";
