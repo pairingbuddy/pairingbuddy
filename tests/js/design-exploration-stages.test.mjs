@@ -285,6 +285,30 @@ test("the paths block holds pb's exploration values as exploration_name, output_
   );
 });
 
-test("a restart of a design stage that names no exploration keeps the previous attempt's name, outputPath, stateDir and openingAnswers", () => {
-  assert.fail("placeholder: not implemented");
+test("a restart of a design stage that names no exploration keeps the previous attempt's name, outputPath, stateDir and openingAnswers", async (t) => {
+  const repo = mkdtempSync(join(tmpdir(), "pb-design-restart-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
+  git("init", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "start");
+  git("checkout", "-q", "-b", "design/booking");
+  mkdirSync(join(repo, ".pairingbuddy"));
+  writeFileSync(join(repo, ".pairingbuddy", "task.json"), JSON.stringify(TASK));
+  const pb = (...args) => execFileSync(process.execPath, [join(ROOT, "cli", "pb.mjs"), ...args], { cwd: repo });
+  pb("run", "open", "--kind", "design");
+  const exploration = {
+    name: "horizon",
+    outputPath: "design-system/explorations/horizon",
+    stateDir: ".pairingbuddy/design-ux-booking",
+    openingAnswers: { audience: "physiotherapists", mood: "calm" },
+  };
+  assertAllowed(await runGate(stageCall(repo, "design-domain", { ...ARGS, pluginRoot: ROOT, ...exploration })));
+  pb("stage", "fail");
+
+  assertAllowed(await runGate(stageCall(repo, "design-domain", { ...ARGS, pluginRoot: ROOT })));
+  const handed = stageArgs(readLedger(join(repo, ".pairingbuddy", "run", "task", "ledger.json")), repo, ROOT);
+
+  const { attempt, name, outputPath, stateDir, openingAnswers } = handed;
+  assert.equal(attempt, 2, "the restart is the stage's next attempt");
+  assert.deepEqual({ name, outputPath, stateDir, openingAnswers }, exploration, "pb hands the restart the values the previous attempt's start named");
 });
