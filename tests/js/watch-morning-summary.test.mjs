@@ -45,7 +45,7 @@ ${then}
   const out = spawnSync(process.execPath, [CLI, "human", "watch", "--plan", "plan.md", "--hours", hours], { cwd: dir, env: env({ PB_CLAUDE_BIN: `${process.execPath} ${claude}`, PB_WATCH_SLEEP_SCALE: "0" }), encoding: "utf8", timeout: 30_000 });
 
   const said = `${out.stderr}${out.stdout}`;
-  heard(said);
+  heard(said, out.status);
   const path = said.match(/\/[^\s"']+\.md\b/)?.[0];
   assert.ok(path !== undefined, `the watcher prints where its report is: ${said}`);
   assert.ok(existsSync(path), `the printed report exists: ${path}`);
@@ -122,7 +122,16 @@ test("summary says time ran out and its path is printed when the hours limit end
 });
 
 test("summary gives the reason and a non-zero exit when the watcher stops itself", () => {
-  assert.fail("not implemented: summary-on-stop");
+  // The session ends on an API error that only the human fixes, as the StopFailure hook keeps it: the watcher stops itself.
+  const failureFile = ".pairingbuddy/run/stop-failure.json";
+  const loseLogin = `mkdirSync(".pairingbuddy/run", { recursive: true });
+writeFileSync(${JSON.stringify(failureFile)}, JSON.stringify({ error: "authentication_failed", at: new Date().toISOString() }));`;
+  let exit = null;
+
+  const report = watchAndReadSummary({ tasks: ["Say hello", "Say goodbye"], then: loseLogin, heard: (said, status) => (exit = status) });
+
+  assert.notEqual(exit, 0, "a watcher that stopped itself does not exit as done");
+  assert.match(report, /authentication_failed/, "the report gives why the watcher stopped");
 });
 
 test("summary is written and its path printed when the human pauses the run", () => {
