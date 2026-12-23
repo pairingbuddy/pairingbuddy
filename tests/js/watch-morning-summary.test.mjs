@@ -245,7 +245,24 @@ execFileSync(process.execPath, [${JSON.stringify(CLI)}, "human", "pause"]);`;
 });
 
 test("session watch without a plan lists the done work from the unit or run records", () => {
-  assert.fail("not implemented: a watch started with --session and no --plan lists the done work in its summary, taken from the unit or run records");
+  // A unit is open with no task ended yet; the session ends one, as pb task end records it, and pauses the run.
+  const { dir, watchEnv } = watchedRepo({
+    tasks: ["Say hello"],
+    then: `const unit = JSON.parse(readFileSync(".pairingbuddy/run/unit.json", "utf8"));
+unit.tasks.push({ title: "Add the greeting", headSha: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim() });
+writeFileSync(".pairingbuddy/run/unit.json", JSON.stringify(unit));
+execFileSync(process.execPath, [${JSON.stringify(CLI)}, "human", "pause"]);`,
+  });
+  const git = (...args) => execFileSync("git", args, { cwd: dir, env: env(), encoding: "utf8" }).trim();
+  git("checkout", "-q", "-b", "feat/night");
+  mkdirSync(join(dir, ".pairingbuddy", "run"), { recursive: true });
+  writeFileSync(join(dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ branch: "feat/night", baseSha: git("rev-parse", "HEAD"), commits: [], tasks: [] }));
+
+  const out = spawnSync(process.execPath, [CLI, "human", "watch", "--session", "night-session", "--hours", "1"], { cwd: dir, env: watchEnv, encoding: "utf8", timeout: 30_000 });
+
+  const said = `${out.stderr}${out.stdout}`;
+  assert.match(said, /"result":"paused"/, `the session ran and paused the run: ${said}`);
+  assert.match(section(printedReport(said), /done/i), /Add the greeting/, "the task the unit records as ended is what got done");
 });
 
 test("session watch without a plan lists the finished tasks instead of saying none are done", () => {
