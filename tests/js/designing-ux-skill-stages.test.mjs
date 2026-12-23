@@ -143,5 +143,18 @@ test("designing-ux skill re-runs domain and visual iteration through the stages 
 });
 
 test("designing-ux skill starts no stage and asks the user when git add or git commit of the artifacts fails", () => {
-  assert.fail("not implemented: a failed git add or git commit of the artifacts starts no stage and asks how to proceed");
+  const skill = readFileSync(new URL("../../skills/designing-ux/SKILL.md", import.meta.url), "utf8");
+  const rules = {
+    "covers a failure of git add and of git commit": /\beither (?:command )?fails\b|\bgit add\b[^.]*\bor\b[^.]*\bgit commit\b[^.]*\bfails\b/i,
+    "starts no stage": /\bdo not start the stage\b/i,
+    "asks the user how to proceed": /\bask\b[^.]*\bhow to proceed\b/i,
+  };
+
+  const sections = skill.split(/^(?=#{2,3} )/m).filter((section) => /`git add\b/.test(section) && /`git commit\b/.test(section));
+  const failureSentences = sections.flatMap((section) => section.replace(/\s+/g, " ").split(/(?<=\.)\s+/)).filter((sentence) => /\bfails\b/i.test(sentence));
+  const unsaid = (sentence) => Object.keys(rules).filter((rule) => !rules[rule].test(sentence));
+  const fewestUnsaid = failureSentences.map(unsaid).sort((a, b) => a.length - b.length)[0];
+
+  assert.notEqual(failureSentences.length, 0, "the section that commits the artifacts does not say what a failed command does");
+  assert.deepEqual(fewestUnsaid, [], "the sentence on a failed git add or git commit leaves these unsaid");
 });
