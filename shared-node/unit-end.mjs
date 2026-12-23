@@ -72,7 +72,7 @@ export const baseTakeInDue = (root, unit) => baseMoved(root, unit) && publishTak
 // A suite record's failing runs: a unit record keeps them (failing), a ledger's full run keeps every run (runs).
 export function failingOf(suite) {
   if (Array.isArray(suite?.failing)) return suite.failing;
-  return (suite?.runs ?? []).filter((run) => run.exitCode !== 0 || run.timedOut).map((run) => ({ runner: run.runner, exitCode: run.exitCode ?? null, timedOut: run.timedOut === true, ...limitOf(run), durationMs: run.durationMs ?? null, failures: run.failures ?? [], ...nestedOf(run), excerpt: String(run.excerpt ?? "").slice(-1500) }));
+  return (suite?.runs ?? []).filter((run) => run.exitCode !== 0 || run.timedOut || run.ranNone === true).map((run) => ({ runner: run.runner, exitCode: run.exitCode ?? null, timedOut: run.timedOut === true, ...limitOf(run), durationMs: run.durationMs ?? null, failures: run.failures ?? [], ...nestedOf(run), excerpt: String(run.excerpt ?? "").slice(-1500) }));
 }
 
 // Every failing run was stopped at its limit: the suite did not finish, a hang on the code or a limit too low.

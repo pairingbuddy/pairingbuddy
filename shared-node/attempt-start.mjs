@@ -75,18 +75,30 @@ function mendPendingIn(root) {
 // writes it, with the stage marked, in its one ledger write. A run whose ledger kept no tree record (too many dirty paths at
 // pb run open) cannot tell its own changes from the human's, so nothing is put away there.
 export function cleanAttemptLedger(root, ledger, { stage, attempt }) {
+  const put = putAwayRunChanges(root, ledger, { stage, attempt, key: `${stage} attempt ${attempt} start` });
+  return { ...put, tests: carriedTests(root, ledger.tests, { stage, attempt, seq: ledger.seq + 1 }) };
+}
+
+// The ledger with the run's uncommitted changes put away (attemptPutAway's rule, never the human's from before the run),
+// kept under the stage's next rollback ref and recorded as leftovers for { stage, attempt }: the attempt that starts on the
+// clean tree. The caller writes it under its ledger lock.
+export function putAwayRunChanges(root, ledger, { stage, attempt, key }) {
   const at = ledger.tree === undefined ? (treeRecord(dirtyOids(root)) ?? { at: null }).at : ledger.tree.at;
   const changed = at === null ? [] : changedSince(dirtyOids(root), at).filter((path) => !Object.hasOwn(at, path));
   const paths = attemptPutAway({ changed, isGenerated: isGeneratedOf(declaredGenerators(root)), mendPending: mendPendingIn(root) });
-  const saved = paths.length === 0 ? null : rollbackUncommitted(root, { key: `${stage} attempt ${attempt} start`, prefix: rollbackPrefix(root, stage), paths });
-  const seq = ledger.seq + 1;
+  const saved = paths.length === 0 ? null : rollbackUncommitted(root, { key, prefix: rollbackPrefix(root, stage), paths });
   return {
     ...ledger,
     ...(ledger.tree === undefined ? { tree: { at } } : {}),
-    tests: carriedTests(root, ledger.tests, { stage, attempt, seq }),
-    ...(saved === null ? {} : { leftovers: [...(ledger.leftovers ?? []), { stage, attempt, ref: saved.ref, paths, seq }] }),
+    ...(saved === null ? {} : { leftovers: [...(ledger.leftovers ?? []), { stage, attempt, ref: saved.ref, paths, seq: ledger.seq + 1 }] }),
   };
 }
+
+// A stage stopped mid-way (a stop, an interrupt, a session gone) leaves its step's edits uncommitted. When pb fails or takes
+// over that stage (pb stage fail, pb human adopt, the night watch), it puts them away itself at once, for the attempt that
+// reruns the stage, so no session finds a dirty tree of pb's own and asks the human what to do with it (live, an older pb:
+// a fixer's half-done test edit). Nothing is lost: git diff HEAD <ref> shows it.
+export const putAwayStopped = (root, ledger, { stage, attempt }) => putAwayRunChanges(root, ledger, { stage, attempt: attempt + 1, key: `${stage} attempt ${attempt} stopped` });
 
 // What pb status says of the active attempt's clean start, or null when it put nothing away.
 export function putAwayAtStart(ledger) {

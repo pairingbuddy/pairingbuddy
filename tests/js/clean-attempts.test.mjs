@@ -145,12 +145,41 @@ test("real gate: a generator's outputs the run left alone are never put away; wi
 
 test("real gate: a start the gate refuses puts nothing away", () => {
   const repo = failedBuild();
-  repo.write("helper.mjs", "left by the run\n");
   stopAndFail(repo);
+  // Left after the stopped stage was failed (whose own leftovers pb stage fail put away), before any start.
+  repo.write("helper.mjs", "left by the run\n");
 
   const refused = gateStart(repo, "code-safety-net", 1);
 
   assert.equal(refused.decision, "deny", refused.text);
   assert.ok(existsSync(join(repo.dir, "helper.mjs")));
   assert.equal(repo.ledger().leftovers, undefined);
+});
+
+// Live (an older pb): a session stopped a stage mid-way and a fixer's uncommitted edit to a test file (a large diff) stayed
+// in the worktree until the next attempt's start, so the session found a dirty tree and asked the human what to do. pb puts
+// its own leftovers away itself the moment a stopped stage is failed or taken over, kept under a rollback ref so nothing is
+// lost, and the rerun redoes the work. The human's own changes from before the run are never touched.
+test("pb stage fail puts away at once what the stopped stage left uncommitted, under a rollback ref, the human's files untouched", () => {
+  const repo = failedBuild({ before: (r) => r.write("notes.txt", "the human's notes\n") });
+  repo.write("tests/a.mjs", `${"a fixer's half-done edit\n".repeat(200)}`);
+
+  stopAndFail(repo);
+
+  assert.deepEqual(status(repo), ["?? notes.txt"], "only the human's own file is left");
+  const kept = repo.ledger().leftovers.at(-1);
+  assert.deepEqual(kept.paths, ["tests/a.mjs"]);
+  assert.match(kept.ref, /^refs\/pairingbuddy\/feature\/rollback\/code-tdd\/\d+$/);
+  assert.match(git(repo.dir, "diff", "HEAD", kept.ref, "--", "tests/a.mjs"), /\+a fixer's half-done edit/, "the edit stays reachable at the ref");
+});
+
+test("a stage whose session was interrupted (no stop, no verb) is put away when the run is taken over", () => {
+  const repo = failedBuild();
+  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, owner: { sessionId: "gone", lastSeen: "2026-01-01T00:00:00.000Z" } }));
+  repo.write("helper.mjs", "an edit the interrupted step made\n");
+
+  pb(repo, "human", "adopt", "--force");
+
+  assert.deepEqual(status(repo), []);
+  assert.deepEqual(repo.ledger().leftovers.at(-1).paths, ["helper.mjs"]);
 });

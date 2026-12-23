@@ -1,6 +1,6 @@
 // Closing a unit on disk (D19): the I/O half of the unit rules in unit.mjs, which stays pure. Node built-ins, and the pure questions list.
 import { planFileOf } from "./plan-store.mjs";
-import { appendGuidance } from "./gates.mjs";
+import { appendGuidance, guidanceIn } from "./gates.mjs";
 import { addQuestions, taskTitle, answerQuestion, answerAct, closeLikelySettled, isHumanAnswer, openQuestions, QuestionRefused, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { writeDecision } from "./task-decision.mjs";
@@ -92,10 +92,32 @@ function keptTasks(runsDir) {
   return [...tasks.values()].sort((a, b) => b.endedAt - a.endedAt);
 }
 
+// The human's decisions on record outside a unit's own questions, as { source, said, answer }: each "The human decided"
+// line in the plan's text (task-decision.mjs decisionLine; every unit's tasks, so an answer given in an earlier unit
+// counts), and each persistent guidance entry (an answer kept as guidance reads "Question: ...\nAnswer: ...").
+const DECIDED_LINE = /The human decided: (.+?) → (.+)$/gm;
+export function humanRecordOf(root, unit) {
+  const record = [];
+  try {
+    const ref = typeof unit?.plan === "string" && unit.plan !== "" ? unit.plan : JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8")).plan;
+    for (const [, said, answer] of readFileSync(planFileOf(root, ref), "utf8").matchAll(DECIDED_LINE)) record.push({ source: "plan", said: said.trim(), answer: answer.trim() });
+  } catch {}
+  try {
+    for (const { feedback } of guidanceIn(root)) {
+      if (typeof feedback !== "string" || feedback.trim() === "") continue;
+      const asked = /^Question: ([\s\S]+?)\nAnswer: ([\s\S]+)$/.exec(feedback.trim());
+      record.push(asked === null ? { source: "guidance", said: feedback.trim(), answer: feedback.trim() } : { source: "guidance", said: asked[1].trim(), answer: asked[2].trim() });
+    }
+  } catch {}
+  return record;
+}
+
 // The unit with the doubts added as pb decided them (questions.mjs addQuestions), each decision also written into its task
 // (task-decision.mjs), so every step after it reads the decision. G:publish lists them for the human's end review.
+// The human's decisions on record come first (questions.mjs humanDecisionFor): beside the unit's own answered questions,
+// those written into the plan's text and the persistent guidance.
 export function decideInUnit(root, unit, { gate, task, doubts }) {
-  const next = addQuestions(unit, { gate, task, doubts });
+  const next = addQuestions(unit, { gate, task, doubts }, { human: humanRecordOf(root, unit) });
   for (const question of next.questions.slice(next.questions.length - doubts.length)) writeDecision(root, question);
   return next;
 }
