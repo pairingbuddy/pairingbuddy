@@ -259,6 +259,28 @@ test("the args pb hands a design stage hold the exploration's name, outputPath, 
   assert.deepEqual({ name, outputPath, stateDir, openingAnswers }, exploration, "pb hands the stage the values its start named");
 });
 
-test("the paths block holds pb's exploration values as exploration_name, output_path, state_dir and opening_answers when the session relays different ones", async () => {
-  throw new Error("placeholder: not implemented");
+test("the paths block holds pb's exploration values as exploration_name, output_path, state_dir and opening_answers when the session relays different ones", async (t) => {
+  const handed = {
+    name: "horizon",
+    outputPath: "design-system/explorations/horizon",
+    stateDir: ".pairingbuddy/design-ux-booking",
+    openingAnswers: { audience: "physiotherapists", mood: "calm" },
+  };
+  const relayed = {
+    name: "relayed",
+    outputPath: "design-system/explorations/relayed",
+    stateDir: ".pairingbuddy/design-ux-relayed",
+    openingAnswers: { audience: "nobody", mood: "loud" },
+  };
+  const built = builtFromSources(t, ["design-domain"]);
+
+  const { calls } = await runScript(join(built, "design-domain.js"), { args: { ...ARGS, ...relayed }, pbArgs: { ...ARGS, ...handed }, agent: standIn() });
+
+  const { prompt } = calls.find(({ opts }) => opts.agentType === STAGE_AGENTS["design-domain"]);
+  const { exploration_name, output_path, state_dir, opening_answers } = JSON.parse(prompt.match(/<paths>\n(.*)\n<\/paths>/)[1]);
+  assert.deepEqual(
+    { exploration_name, output_path, state_dir, opening_answers },
+    { exploration_name: handed.name, output_path: handed.outputPath, state_dir: handed.stateDir, opening_answers: handed.openingAnswers },
+    "the agent reads what pb handed, not what the session relayed",
+  );
 });
