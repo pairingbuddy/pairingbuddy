@@ -1,10 +1,85 @@
 // Scenario: a short plain report is written whenever the watcher ends, and its location is printed.
 // Placeholders: each one fails until its case is built.
-import { test } from "node:test";
+import "./isolated-tmpdir.mjs";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "./pb-in-process.mjs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { env, ROOT } from "./cli-repo-fixture.mjs";
+
+const CLI = join(ROOT, "cli", "pb.mjs");
+
+const tempDirs = [];
+after(() => {
+  for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+});
+
+// Runs the watcher over a plan of these tasks in a checkout of its own. The fake claude's one run does the first task and
+// then runs the script given, so a case leaves the run as it needs it. Returns the report whose path the watcher printed.
+function watchAndReadSummary({ tasks, then = "" }) {
+  const parent = realpathSync(mkdtempSync(join(tmpdir(), "watch-summary-")));
+  tempDirs.push(parent);
+  const dir = join(parent, "repo");
+  mkdirSync(dir);
+  const git = (...args) => execFileSync("git", args, { cwd: dir, env: env(), encoding: "utf8" });
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "Test");
+  git("config", "user.email", "test@example.com");
+  writeFileSync(join(dir, ".gitignore"), ".pairingbuddy/\n");
+  writeFileSync(join(dir, "plan.md"), `# Plan\n\n## Tasks\n\n### Tracer 1: Greeting\n\n${tasks.map((title, i) => `- [ ] Task ${i + 1}: ${title}\n`).join("")}`);
+  git("add", ".");
+  git("commit", "-q", "-m", "seed");
+
+  const claude = join(parent, "fake-claude.mjs");
+  writeFileSync(claude, `import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+writeFileSync("plan.md", readFileSync("plan.md", "utf8").replace("- [ ]", "- [x]"));
+execFileSync("git", ["commit", "-q", "-am", "first task"]);
+${then}
+`);
+
+  const out = spawnSync(process.execPath, [CLI, "human", "watch", "--plan", "plan.md", "--hours", "1"], { cwd: dir, env: env({ PB_CLAUDE_BIN: `${process.execPath} ${claude}`, PB_WATCH_SLEEP_SCALE: "0" }), encoding: "utf8", timeout: 30_000 });
+
+  const said = `${out.stderr}${out.stdout}`;
+  const path = said.match(/\/[^\s"']+\.md\b/)?.[0];
+  assert.ok(path !== undefined, `the watcher prints where its report is: ${said}`);
+  assert.ok(existsSync(path), `the printed report exists: ${path}`);
+  return readFileSync(path, "utf8");
+}
+
+// The text under the report's heading that matches, up to the next heading.
+function section(report, heading) {
+  const found = report.split(/^(?=#{1,6} )/m).find((part) => heading.test(part.split("\n")[0]));
+  assert.ok(found !== undefined, `the report has a heading matching ${heading}: ${report}`);
+  return found.slice(found.indexOf("\n") + 1);
+}
 
 test("summary states what got done, what is parked and the open questions, with empty sections said", () => {
-  assert.fail("not implemented: summary-content");
+  const runDir = ".pairingbuddy/run";
+  const parkedDir = ".pairingbuddy/parked/001-farewell";
+  const entry = { id: "001-farewell", place: 1, unit: "T2 Farewell", plan: "plan.md", branch: null, kind: "human-task", why: "the sign-off wording needs you" };
+  const questions = [{ gate: "plan", question: "Should the farewell be formal?" }, { gate: "plan", question: "Is English enough?", answer: "yes" }];
+  const leaveWaiting = `mkdirSync(${JSON.stringify(parkedDir)}, { recursive: true });
+writeFileSync(${JSON.stringify(`${parkedDir}/parked.json`)}, ${JSON.stringify(JSON.stringify(entry))});
+mkdirSync(${JSON.stringify(runDir)}, { recursive: true });
+writeFileSync(${JSON.stringify(`${runDir}/plan-questions.json`)}, ${JSON.stringify(JSON.stringify({ questions }))});
+execFileSync(process.execPath, [${JSON.stringify(CLI)}, "human", "pause"]);`;
+
+  const waiting = watchAndReadSummary({ tasks: ["Say hello", "Say goodbye"], then: leaveWaiting });
+  const finished = watchAndReadSummary({ tasks: ["Say hello"] });
+
+  assert.match(section(waiting, /done/i), /Say hello/, "the ticked task is what got done");
+  assert.doesNotMatch(section(waiting, /done/i), /Say goodbye/, "an unticked task is not done");
+  assert.match(section(waiting, /parked/i), /T2 Farewell/, "the parked unit is named");
+  assert.match(section(waiting, /parked/i), /the sign-off wording needs you/, "with why it is parked");
+  assert.match(section(waiting, /question/i), /Should the farewell be formal\?/, "the open question is stated");
+  assert.doesNotMatch(section(waiting, /question/i), /Is English enough/, "an answered question is not open");
+  assert.match(section(finished, /done/i), /Say hello/, "the finished run says what got done");
+  assert.match(section(finished, /parked/i), /nothing|none/i, "an empty parked section says so");
+  assert.match(section(finished, /question/i), /nothing|none|no open/i, "an empty questions section says so");
 });
 
 test("summary caps each list and line and says how many more there are", () => {
