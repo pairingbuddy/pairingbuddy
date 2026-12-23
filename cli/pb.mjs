@@ -124,7 +124,7 @@ export const USAGE = {
   "unit park": "pb unit park",
   "unit switch": "pb unit switch <parked id>",
   "git doctor": "pb git doctor",
-  "human watch": "pb human watch (--session <session id> | --plan <plan file>) [--plugin-dir <dir>] [--hours <n>]",
+  "human watch": "pb human watch (--session <session id> | --plan <plan file>) [--plugin-dir <dir>] [--hours <n>] [--use-api-key]",
   "human pause": "pb human pause",
   "human resume": "pb human resume",
   "pr lint": "pb pr lint",
@@ -6739,7 +6739,8 @@ function humanResume(args) {
 }
 
 // pb human watch: the supervisor the human starts for the night (shared-node/watch.mjs). It runs the session headless, with
-// claude -p --resume <session> --permission-mode auto "go on", from the repo root, and after each run decides from what
+// claude -p --permission-mode auto: --resume <session> "go on" from the repo root, or with --plan a first run with a new
+// --session-id and /pairingbuddy:code <plan> in a worktree of its own, then resumes. After each run it decides from what
 // ended it: pb says nothing can go on (done), a usage limit (wait for its reset), an outage (back off), an error only the
 // human fixes (stop), or a plain end with work left (resume). The session gets headlessEnv(): claude -p otherwise stops a
 // background stage 10 minutes after the turn ends. The interactive session must be closed first: two processes on
@@ -6877,15 +6878,25 @@ const openPlanQuestionsOf = (root) => (readPlanQuestions(root).questions ?? []).
 
 const planTasksIn = (root, plan) => parsePlan(readFileSync(join(root, plan), "utf8")).units.flatMap((unit) => unit.tasks);
 
+// A state file as the summary reads it: null when missing, and when unreadable, which is logged and left out alone.
+function summaryRecord(path) {
+  try {
+    return readStateJson(path, "so the summary leaves it out");
+  } catch (e) {
+    watchLog(e.message);
+    return null;
+  }
+}
+
 // Every question still open: the plan's own, the open unit's and each parked unit's.
 function openQuestionsAcross(root) {
   const unitPaths = [unitPathOf(root), ...parkedEntries(root).map(({ id }) => parkedUnitPath(root, id))];
-  const units = unitPaths.filter((path) => existsSync(path)).map((path) => JSON.parse(readFileSync(path, "utf8")));
-  return [readPlanQuestions(root), ...units].flatMap((record) => openQuestions(record).kept);
+  const records = [planQuestionsPathOf(root), ...unitPaths].map(summaryRecord).filter((record) => record !== null);
+  return records.flatMap((record) => openQuestions(record).kept);
 }
 
 // The tasks the open unit records as ended.
-const unitTasksIn = (root) => (existsSync(unitPathOf(root)) ? (JSON.parse(readFileSync(unitPathOf(root), "utf8")).tasks ?? []) : []);
+const unitTasksIn = (root) => summaryRecord(unitPathOf(root))?.tasks ?? [];
 
 // The title of each task whose run ended finished since the given time, from the runs pb keeps: these outlive the unit's
 // record. A publish run finishes no task, and a run ended early says why.
@@ -6893,9 +6904,9 @@ function keptTaskTitlesSince(root, since) {
   const runsDir = join(root, ".pairingbuddy", ...KEPT_RUNS);
   if (!existsSync(runsDir)) return [];
   return readdirSync(runsDir).flatMap((runId) => {
-    const kept = readStateJson(join(runsDir, runId, "kept.json"));
+    const kept = summaryRecord(join(runsDir, runId, "kept.json"));
     if (kept === null || kept.endedBecause !== undefined || Date.parse(kept.endedAt) < since) return [];
-    const ledger = readStateJson(join(runsDir, runId, "ledger.json"));
+    const ledger = summaryRecord(join(runsDir, runId, "ledger.json"));
     return ledger === null || ledger.kind === "publish" ? [] : [taskTitleOf(ledger)];
   });
 }
