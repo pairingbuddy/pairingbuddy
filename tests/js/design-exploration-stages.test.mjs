@@ -154,13 +154,15 @@ test("a stage return that does not match the schema is asked again and is not pa
   assert.deepEqual(result.result, matching, "the stage result is the matching return of the second ask");
 });
 
-test("a design-domain second invalid return stops the stage with step-failed and no stage finish", async () => {
+test("a design-domain second invalid return stops the stage with step-failed and no stage finish", async (t) => {
   const mismatch = { pb_key: "design-domain.explorer.wrong-key", ambiguity: "", notes: "", commit_subject: "", files_changed: "none" };
   const finished = JSON.stringify({ ok: true, finished: true, committed: true });
   const agent = async (prompt, opts) =>
     opts.agentType === RUNNER ? { pb_key: keyInPrompt(prompt), cli_exit_code: 0, cli_output: finished } : { ...mismatch };
 
-  const { calls, result } = await runScript(stagePath("design-domain"), { args: ARGS, agent });
+  const built = builtFromSources(t, ["design-domain"]);
+
+  const { calls, result } = await runScript(join(built, "design-domain.js"), { args: ARGS, agent });
 
   const explorerCalls = calls.filter(({ opts }) => opts.agentType === STAGE_AGENTS["design-domain"]);
   const commands = calls.filter(({ opts }) => opts.agentType === RUNNER).map(({ prompt }) => prompt).join("\n");
