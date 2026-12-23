@@ -57,13 +57,12 @@ test("classify-task-result-is-return-only-in-agent-config", () => {
 });
 
 test("classify-task-states-the-one-input-rule-and-never-waits-for-a-human", () => {
-  // With a paths block the agent reads only the named paths, returns StructuredOutput, asks no human and writes no files.
+  // The agent reads only the named paths, returns StructuredOutput, asks no human and writes no files.
   const agent = readRepoFile("agents/classify-task.md");
 
   assert.match(agent, /With a `<paths>` block in the prompt: read only what the paths name for your inputs, and return your Output as StructuredOutput/, "Input states the paths-block rule");
-  assert.match(agent, /With no `<paths>` block: use the legacy flat files below and write the legacy Output/, "Input keeps the legacy rule");
-  assert.match(agent, /With a `<paths>` block: where the steps below say to ask the human, do not guess and do not ask\. No human is reachable from a stage/, "the agent asks no human under a paths block");
-  assert.match(agent, /With a `<paths>` block: write no files/, "File Creation Restrictions say a paths block writes no files");
+  assert.match(agent, /where the steps below say to ask the human, do not guess and do not ask\. No human is reachable from a stage/i, "the agent asks no human");
+  assert.match(agent, /write no files/i, "File Creation Restrictions say the agent writes no files");
 });
 
 test("intake-row-classification-sonnet-brief-refute-none", () => {
