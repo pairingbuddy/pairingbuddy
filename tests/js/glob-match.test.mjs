@@ -126,7 +126,9 @@ describe("the test file a covering runner takes", () => {
     assert.equal(coveringTestFile(config, "app/lib/util.js"), "app/lib/util.test.js", "a runner with no pattern takes the usual names");
   });
 
-  test("a file no runner's folder holds has none: pb works out a new runner for it", () => {
+  test("a file no runner's folder holds, or a test file of another kind, has none: pb works out a new runner for it", () => {
     assert.equal(coveringTestFile(config, "other/helpers.ts"), null);
+    assert.equal(coveringTestFile(config, "tests/js/b.test.mjs"), null, "a node test in a pytest runner's folder");
+    assert.equal(coveringTestFile(config, "web/src/helpers.js"), null, "no name of the pattern keeps its extension");
   });
 });

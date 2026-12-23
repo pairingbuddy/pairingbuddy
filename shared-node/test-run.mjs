@@ -305,9 +305,10 @@ function runnerTakes(runner, filePattern, path) {
 }
 
 // The test file pb puts a test in when its row names a file in a runner's folder that the runner does not take (a helper,
-// live 2026-12-22): the sibling its pattern takes, the file's extension kept where the pattern allows; null when no
-// runner's folder holds the file, or no name of its pattern fits.
+// live 2026-12-22): the sibling its pattern takes, with the file's own extension; null for a file named as a test (one of
+// another kind needs a runner of its own), when no runner's folder holds it, or when no name of its pattern fits.
 export function coveringTestFile(config, path) {
+  if (USUAL_TEST_FILE.test(path)) return null;
   const ext = posix.extname(path);
   const stem = posix.basename(path, ext);
   const at = (name) => posix.join(posix.dirname(path), name);
@@ -315,8 +316,7 @@ export function coveringTestFile(config, path) {
     const runner = checkedRunner(config, id);
     if (!inFolder(runner.testDirectory, path)) continue;
     const forms = typeof pattern === "string" && pattern !== "" ? alternatives(pattern.split("/").at(-1)) : [`*.test${ext}`, `test_*${ext}`];
-    const names = forms.map((form) => form.replace("*", stem)).sort((a, b) => Number(b.endsWith(ext)) - Number(a.endsWith(ext)));
-    const name = names.find((one) => runnerTakes(runner, pattern, at(one)));
+    const name = forms.map((form) => form.replace("*", stem)).find((one) => one.endsWith(ext) && runnerTakes(runner, pattern, at(one)));
     if (name !== undefined) return at(name);
   }
   return null;
