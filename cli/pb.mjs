@@ -6831,12 +6831,17 @@ function humanWatch(args) {
   }
 }
 
-// The plan's work is done: every task ticked, with no unit or run open, nothing parked and no question left unanswered.
+// A unit or run still open, something parked or a question left unanswered.
+function watchedWorkLeft(root) {
+  if (existsSync(unitPathOf(root)) || openRunOf(root) !== null || parkedEntries(root).length > 0) return true;
+  return (readPlanQuestions(root).questions ?? []).some(({ answer }) => answer === undefined);
+}
+
+// The plan's work is done: every task ticked and no work left beside it.
 function watchedPlanFinished(root, plan) {
-  if (plan === null || existsSync(unitPathOf(root)) || openRunOf(root) !== null) return false;
+  if (plan === null || watchedWorkLeft(root)) return false;
   const tasks = parsePlan(readFileSync(join(root, plan), "utf8")).units.flatMap((unit) => unit.tasks);
-  const unanswered = (readPlanQuestions(root).questions ?? []).some(({ answer }) => answer === undefined);
-  return tasks.length > 0 && tasks.every(({ checked }) => checked) && parkedEntries(root).length === 0 && !unanswered;
+  return tasks.length > 0 && tasks.every(({ checked }) => checked);
 }
 
 // Runs the session until the plan is finished or nothing can go on, the human pauses, or the hours are up.
@@ -6864,6 +6869,9 @@ function watchRuns({ root, session: given, plan, pluginDir, hours }) {
     }
     if (gate === "done") {
       watchLog("nothing can go on without the human");
+      // The session ran and ended on the human: a plan that got here is not finished, and a session is done only with no
+      // work left.
+      if (runs > 0 && (plan !== null || watchedWorkLeft(root))) process.exitCode = 1;
       return { ok: true, result: "done", runs, queue: now.action };
     }
     const before = progressMark(root);
