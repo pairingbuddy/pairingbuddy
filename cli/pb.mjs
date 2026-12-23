@@ -2,7 +2,8 @@
 // pb: deterministic workflow CLI. Verbs live in the VERBS table; later tasks add more.
 import { postableComment, postedLine } from "../shared-node/pr-comment.mjs";
 import { changeMoveReason } from "../shared-node/approval-carry.mjs";
-import { fullRunStanding, fullSuiteStage, lastGreenSha, lastTaskGreen, reusableFull, suiteSummary, unitSuites } from "../shared-node/full-suite.mjs";
+import { fullRunStanding, fullSuiteStage, lastGreenSha, lastTaskGreen, reusableFull, suiteAtHead, suiteSummary, unitSuites } from "../shared-node/full-suite.mjs";
+import { laterFixJudge } from "../shared-node/stale-findings.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -21,7 +22,7 @@ import { judgedShrink, shrankDoubt, shrinkText, suiteReach } from "../shared-nod
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, leftChanged, proofDoubtText, proveByMutation, sendBackText } from "../shared-node/mutation-proof.mjs";
 import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
-import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
+import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, runLaterFixJudge, suiteGreenAtHead, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
 import { writeDecision } from "../shared-node/task-decision.mjs";
@@ -48,7 +49,7 @@ import { openedFromReview, reworkCapRefusal, reworkRefused } from "../shared-nod
 import { notesOf, pbConfigChanges } from "../shared-node/human-queue.mjs";
 import { approvalSummary } from "../shared-node/approval-summary.mjs";
 import { ANSWERED, linkedToStop, questionCounts, stopLink, stopStanding } from "../shared-node/needs-you.mjs";
-import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, settleVerb, markLikelySettled } from "../shared-node/questions.mjs";
+import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, rejudgeQuestions, settleVerb, markLikelySettled } from "../shared-node/questions.mjs";
 import { isKnownConfig, putBack, recordConfigChange } from "../shared-node/config-known.mjs";
 import { dropDrafts, holdDraft, readDrafts, recordDraft } from "../shared-node/drafts.mjs";
 import { SPIKE_SETUP_FILE, abandonRun, proposalsPathOf, readProposals, readQueue, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, decideInUnit, deferQuestionsInUnit, queueAtGate, queuePathOf, takePlanQuestions, endRun, keepRun, KEPT_RUNS, unitIsOpen } from "../shared-node/unit-files.mjs";
@@ -838,6 +839,7 @@ function gateEval(args) {
     return { ok: true, result: "needs-human-command", gate, reason, humanCommand: approveCommand(root, gate) };
   }
   const contract = loadStages(PLUGIN_ROOT);
+  rejudgeUnitAtHead(root);
   const answered = answeredGate(gatesFor(contract, current.taskType), current);
   if (answered !== undefined && answered.answer === "stop") return askGoOn(path, answered, root);
   if (answered !== undefined) return answeredResult(answered, current, root);
@@ -891,7 +893,7 @@ function gateEval(args) {
     }
     if (deferred !== null) {
       reason = null;
-      return repeatedAfter(contract, recordDeferred(open, gate, deferred.map(({ autoAnswer: _pb, distinct: _own, findings: _gists, ...doubt }) => doubt), aside.notes.length), gate, root);
+      return repeatedAfter(contract, recordDeferred(open, gate, deferred.map(({ autoAnswer: _pb, distinct: _own, findings: _gists, places: _places, ...doubt }) => doubt), aside.notes.length), gate, root);
     }
     const facts = gate === PUBLISH_GATE ? { shown: { headSha: shown.headSha, changeId: shown.changeId, base: shown.base, target: shown.target } } : {};
     // The facts go into the stored text, so the session cannot change or misreport what the human judges by.
@@ -3456,7 +3458,9 @@ function leaveRefusedRefactor(context, refusal, blocker = "") {
   noteRefusal(context, null);
   const reason = `the refactor was refused with no progress, last: ${refusal}`.slice(0, REFUSAL_TEXT);
   const said = blocker === "" ? {} : { blocker };
-  const done = noChange({ ...context, record: { leftAsIs: { refused: reason, ...said, ...undoneRecord(undone) } } });
+  // The HEAD it was left at: the task's end judges the step again against HEAD (shared-node/stale-findings.mjs).
+  const head = headOf(context.root);
+  const done = noChange({ ...context, record: { leftAsIs: { refused: reason, ...said, ...undoneRecord(undone), ...(head === null ? {} : { head }) } } });
   return { ...done, leftAsIs: true, refused: reason, ...said, ...undoneRecord(undone) };
 }
 
@@ -4648,7 +4652,7 @@ function carryUnfixedReviews(root) {
     if (ledger?.stage === undefined || ledger.stage === null || typeof ledger.gates !== "object") continue;
     looked.push(runId);
     if (isHumanApproved(ledger, "G:task-end") || reviewQueuedAtTaskEnd(ledger)) continue;
-    const left = triageUnfixed(join(runsDir, runId, "artifacts"), ledger, contract).queued;
+    const left = triageUnfixed(join(runsDir, runId, "artifacts"), ledger, contract, runLaterFixJudge(root, ledger)).queued;
     if (left.length === 0) continue;
     next = addQuestions(next, { gate: "G:task-end", task: ledger.task, doubts: [carriedReviewDoubt(ledger, left)] });
   }
@@ -4841,10 +4845,32 @@ function assertOpenRunTakes(open, next, planPath) {
 // Reads the plan under the repo toplevel and reports its units, next task and format problems. Writes nothing.
 const SETTLE_WORDS = "The human answered questions set aside for them. Before the next task, settle each answer: run pb question settle <n> --rework when the answer means work already done must change (pb adds a rework task that runs next), else pb question settle <n> --keep (the answer already guides the steps from now on). An answer that names its settle asks pb to act: settle it with that line. Then run pb plan next again.";
 
+// The one judge at the end (shared-node/stale-findings.mjs): before pb settles answers (pb plan next), weighs a gate (pb gate
+// eval) or drafts the pull request (a publish run's snapshot), each question about review findings is judged again
+// against HEAD. One whose every finding a later commit fixed (its place changed since it was judged, the full suite green
+// on HEAD) is answered by pb as fixed and kept: no rework, no question at G:publish, no doubt in the pull request.
+// Returns how many it closed.
+function rejudgeUnitAtHead(root) {
+  if (!unitIsOpen(root)) return 0;
+  const path = unitPathOf(root);
+  const unit = JSON.parse(readFileSync(path, "utf8"));
+  if (!(unit.questions ?? []).some((question) => Array.isArray(question?.places))) return 0;
+  const head = headOf(root);
+  if (head === null) return 0;
+  const ledger = existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null;
+  const tree = treeOfCommit(root, head);
+  const green = (ledger !== null && suiteGreenAtHead(root, ledger)) || fullRunStanding(suiteAtHead(unitSuites(unit), head, tree), head, tree) === "green";
+  const judge = laterFixJudge(root, green);
+  const { unit: next, closed } = rejudgeQuestions(unit, ({ where, since }) => judge(where, since), { head });
+  if (closed > 0) writeJsonAtomic(path, next);
+  return closed;
+}
+
 // The human's answers the session has not settled yet, at a task boundary with a unit open: what pb plan next asks it to
 // settle before the next task.
 function answersToSettle(root) {
   if (!unitIsOpen(root)) return [];
+  rejudgeUnitAtHead(root);
   // An answer that asks pb to act names the one settle that carries it out, never a choice of --keep.
   return answeredQuestions(readUnit(root)).map((q) => ({ n: q.n, task: q.task, question: q.ambiguity, answer: q.answer, ...(settleVerb(q) === null ? {} : { settle: `pb question settle ${q.n} --${settleVerb(q)}` }) }));
 }
@@ -7175,6 +7201,7 @@ function snapshot(args) {
   replaceFiles([[join(runDir, SUBJECT_DIFF_FILE), diff], [join(runDir, CHANGED_FILE), jsonText(changed)], [join(runDir, CORPUS_FILE), jsonText({ paths })]]);
   // The task's done conditions as pb judges them, for the review's done-conditions lens: a code run's stage review only.
   if (ledger !== null && !isPublishRun(ledger) && !isRefreshRun(ledger)) writeFileSync(join(runDir, DONE_CONDITIONS_FILE), jsonText({ conditions: doneConditionRows(root, ledger).map(shownRow), ...acceptanceRowsOf(ledger) }));
+  if (ledger !== null && isPublishRun(ledger)) rejudgeUnitAtHead(root);
   writeUnitSummary(runDir, ledger !== null && isPublishRun(ledger) ? readUnitOrRefuse(root) : null);
   if (ledger !== null && ledger.stage.name !== "") recordUntrackedAtStart(ledgerPath, root, ledger.stage);
   if (ledger !== null && readsPieces(ledger.stage.name)) recordStageSubject(ledgerPath, ledger.stage, pieces, headOf(root));

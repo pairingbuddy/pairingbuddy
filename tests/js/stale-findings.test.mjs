@@ -1,0 +1,313 @@
+// Scenario: stale-findings. A review's findings, the refactor's outcome and the questions they raise are judged once, when
+// the review or step ran, and later commits (the safety net's own fix, a later task) can fix them. Seen live: three rework
+// questions pointed at findings that later commits had already fixed. pb judges each again against HEAD before it raises
+// a rework or a question: a finding whose own lines changed since it was judged, with the full suite green on HEAD, was
+// fixed by a later commit.
+import "./isolated-tmpdir.mjs";
+import { after, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "./pb-in-process.mjs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
+import { placeChanged, placeOf } from "../../shared-node/stale-findings.mjs";
+import { FIXED_LATER_ANSWER, rejudgeQuestions } from "../../shared-node/questions.mjs";
+import { unitSummary } from "../../shared-node/unit-summary.mjs";
+import { sha256 } from "./tap-fixture.mjs";
+import { pbJson } from "./pb-json.mjs";
+import { violations } from "./schema-check.mjs";
+import { recordGreenFullSuite } from "./ledger-fixture.mjs";
+
+const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
+const CLI = join(ROOT, "cli", "pb.mjs");
+const SAFETY_NET = "code-safety-net";
+const CONFIG_TEXT = '{"runners":{}}\n';
+const TASK = "Task 7: Totals count quantity";
+
+const tempDirs = [];
+after(() => {
+  for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+});
+
+describe("where a finding points", () => {
+  test("a file and one line", () => {
+    assert.deepEqual(placeOf("cart.py:3"), { file: "cart.py", from: 3, to: 3 });
+  });
+
+  test("a file and a line range", () => {
+    assert.deepEqual(placeOf("src/a/b.mjs:10-20"), { file: "src/a/b.mjs", from: 10, to: 20 });
+  });
+
+  test("a file alone", () => {
+    assert.deepEqual(placeOf("cart.py"), { file: "cart.py", from: null, to: null });
+  });
+
+  test("nothing to go by", () => {
+    assert.equal(placeOf(""), null);
+    assert.equal(placeOf(undefined), null);
+    assert.equal(placeOf("the whole task"), null);
+  });
+});
+
+describe("whether a later change reached that place", () => {
+  const diff = (hunks) => ["diff --git a/cart.py b/cart.py", "--- a/cart.py", "+++ b/cart.py", ...hunks].join("\n");
+
+  test("a change on the finding's line reached it", () => {
+    assert.equal(placeChanged({ file: "cart.py", from: 3, to: 3 }, diff(["@@ -3 +3 @@", "-a", "+b"])), true);
+  });
+
+  test("a change a few lines off still reached it", () => {
+    assert.equal(placeChanged({ file: "cart.py", from: 3, to: 3 }, diff(["@@ -5,2 +5,2 @@"])), true);
+  });
+
+  test("a change far from the finding's lines did not", () => {
+    assert.equal(placeChanged({ file: "cart.py", from: 3, to: 3 }, diff(["@@ -40,2 +40,3 @@"])), false);
+  });
+
+  test("any change reaches a finding that names no lines", () => {
+    assert.equal(placeChanged({ file: "cart.py", from: null, to: null }, diff(["@@ -40,2 +40,3 @@"])), true);
+  });
+
+  test("no change at all reached nothing", () => {
+    assert.equal(placeChanged({ file: "cart.py", from: null, to: null }, ""), false);
+  });
+
+  test("a deleted file reached every finding in it", () => {
+    assert.equal(placeChanged({ file: "cart.py", from: 3, to: 3 }, "diff --git a/cart.py b/cart.py\ndeleted file mode 100644\n@@ -1,12 +0,0 @@"), true);
+  });
+});
+
+// ---------- G:task-end under auto, a unit open ----------
+
+function makeLedger(over = {}) {
+  return {
+    v: 1, seq: 0, sha: "0".repeat(64), kind: "code", taskType: "bug_fix",
+    owner: { sessionId: null, lastSeen: null }, task: TASK,
+    plan: { path: "", title: "" }, configHash: sha256(CONFIG_TEXT),
+    policy: { mode: "auto", source: "permission_mode" },
+    stage: { name: SAFETY_NET, status: "done", runId: "wf_1", attempt: 1, startedAt: null },
+    stages: [{ name: "code-scenarios", status: "done", attempt: 1 }, { name: "code-tdd", status: "done", attempt: 1 }, { name: SAFETY_NET, status: "done", attempt: 1 }],
+    gates: { "G:scenarios": { source: "auto" } }, tests: {}, commits: [], retries: {}, spend: { agents: 0, tokens: 0 },
+    stop: null, needsHuman: null,
+    ...over,
+  };
+}
+
+const git = (dir, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8" }).trim();
+const LINES = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`);
+const cartWith = (changes) => `${LINES.map((line, i) => changes[i + 1] ?? line).join("\n")}\n`;
+
+// A repo with the reviewed code at one commit (the review's head) and a later commit that changed the lines given.
+function makeRepo({ ledger = {}, unit = { unit: "T1a", tasks: [], commits: [] }, laterChange = { 3: "fixed line 3" }, green = true } = {}) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "stale-findings-")));
+  tempDirs.push(dir);
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  writeFileSync(join(dir, ".gitignore"), ".pairingbuddy/\n");
+  writeFileSync(join(dir, "cart.py"), cartWith({}));
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "reviewed");
+  const reviewedHead = git(dir, "rev-parse", "HEAD");
+  if (laterChange !== null) {
+    writeFileSync(join(dir, "cart.py"), cartWith(laterChange));
+    git(dir, "commit", "-q", "-am", "later fix");
+  }
+  const taskDir = join(dir, ".pairingbuddy", "run", "task");
+  mkdirSync(join(taskDir, "artifacts"), { recursive: true });
+  writeFileSync(join(dir, ".pairingbuddy", "test-config.json"), CONFIG_TEXT);
+  const ledgerPath = join(taskDir, "ledger.json");
+  writeLedger(ledgerPath, makeLedger({ subjects: [{ stage: SAFETY_NET, attempt: 1, pieces: [], head: reviewedHead }], ...ledger }));
+  if (green) recordGreenFullSuite(dir, ledgerPath);
+  const unitPath = join(dir, ".pairingbuddy", "run", "unit.json");
+  if (unit !== null) writeFileSync(unitPath, JSON.stringify(unit));
+  return { dir, taskDir, ledgerPath, reviewedHead, ledger: () => readLedger(ledgerPath), unit: () => JSON.parse(readFileSync(unitPath, "utf8")) };
+}
+
+function gateEval(repo) {
+  const { PAIRINGBUDDY_GATE_POLICY: _inherited, ...env } = process.env;
+  const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, "gate", "eval"], { cwd: repo.dir, env: { ...env, CLAUDE_PLUGIN_ROOT: ROOT, PAIRINGBUDDY_SOLO: "", CLAUDE_CODE_ENTRYPOINT: "" }, encoding: "utf8" });
+  assert.equal(status, 0, `pb gate eval exits 0: ${stdout} ${stderr}`);
+  return pbJson(stdout);
+}
+
+const netKey = (role, item, round = 1) => `${SAFETY_NET}.${role}.${item}.r${round}.a1`;
+const writeNet = (artifacts, key, body) => writeFileSync(join(artifacts, `${key}.json`), JSON.stringify({ pb_key: key, ambiguity: "", ...body }));
+const LENSES = ["code", "tests", "existing-behaviour", "corpus-misalignment", "family"];
+
+const RISK = { rule: "R", severity: "medium", kind: "risk", title: "order_total ignores quantity", claim: "order_total sums prices and never multiplies by quantity.", where: "cart.py:3" };
+const OTHER = { rule: "R", severity: "medium", kind: "risk", title: "discount applies twice", claim: "The discount is taken off twice.", where: "cart.py:20" };
+
+// One safety-net round whose findings all survive; check is the review's one fix's course check, in round 2.
+function reviewed(artifacts, findingsByLens, check = null) {
+  for (const lens of LENSES) writeNet(artifacts, netKey("lens", lens), { findings: findingsByLens[lens] ?? [] });
+  if (check === null) return;
+  writeNet(artifacts, netKey("fix", "g1", 2), { commit_subject: "fix", files_changed: ["cart.py"], approach: "fix" });
+  writeNet(artifacts, netKey("course-checker", "g1", 2), check);
+}
+
+// A fix its check did not find better, which pb rolled back: every finding was left as is.
+const rolledBack = { ledger: { fixes: { rollbacks: [{ key: netKey("fix", "g1", 2), kind: "commit", ref: null, sha: null, base: null }] } } };
+const REJECTED = { finding_id: "code-1", verdict: "wrong-direction", mistake: "changed-behaviour", what_went_wrong: "it moved away" };
+
+describe("the review's findings are judged against HEAD before a rework or a question", () => {
+  test("a partial fix answered every finding but the one its check named: only that one is queued", () => {
+    const repo = makeRepo({ laterChange: null });
+    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK], tests: [OTHER] }, { finding_id: "tests-1", verdict: "wrong-direction", mistake: "missed-finding", what_went_wrong: "it missed the discount" });
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+
+    const texts = (repo.unit().questions ?? []).map(({ ambiguity }) => ambiguity).join(" | ");
+    assert.match(texts, /discount applies twice/, "the missed finding is queued");
+    assert.doesNotMatch(texts, /order_total ignores quantity/, "the finding the kept fix answered is not");
+  });
+
+  test("a finding left as is whose lines a later commit changed, with the suite green on HEAD, raises nothing", () => {
+    const repo = makeRepo({ ...rolledBack });
+    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK] }, REJECTED);
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+
+    assert.deepEqual(repo.unit().questions ?? [], [], "no rework question for a finding already fixed");
+    const [accepted] = repo.unit().acceptedFindings;
+    assert.match(accepted.finding, /order_total ignores quantity/);
+    assert.match(accepted.note, /fixed by a later commit/);
+  });
+
+  test("a later commit that changed other lines leaves the finding standing", () => {
+    const repo = makeRepo({ ...rolledBack, laterChange: { 28: "unrelated" } });
+    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK] }, REJECTED);
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+
+    assert.match(repo.unit().questions[0].ambiguity, /order_total ignores quantity/);
+  });
+
+  test("with no green suite on HEAD the finding stands, whatever changed", () => {
+    const repo = makeRepo({ ...rolledBack, green: false });
+    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK] }, REJECTED);
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+
+    assert.match(repo.unit().questions[0].ambiguity, /order_total ignores quantity/);
+  });
+
+  test("outside auto the human is not asked about a finding a later commit fixed", () => {
+    const repo = makeRepo({ ...rolledBack, ledger: { ...rolledBack.ledger, policy: { mode: "default", source: "permission_mode" } } });
+    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK] }, REJECTED);
+
+    const asked = gateEval(repo);
+
+    assert.doesNotMatch(asked.reason ?? "", /order_total ignores quantity/);
+  });
+
+  test("a queued finding carries where it points and the HEAD it was judged at, so the end can judge it again", () => {
+    const unit = { unit: "T1a", plan: "docs/plans/p.md", tracer: "T1a", gitConfigHash: "d".repeat(64), branch: "feat/x", base: "main", baseSha: "b".repeat(40), configHash: "c".repeat(64), tasks: [], commits: [] };
+    const repo = makeRepo({ ...rolledBack, unit, laterChange: { 28: "unrelated" } });
+    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK] }, REJECTED);
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+
+    const [question] = repo.unit().questions;
+    assert.deepEqual(question.places, [{ where: "cart.py:3", since: repo.reviewedHead }]);
+    const schema = JSON.parse(readFileSync(new URL("../../contracts/schemas/unit.schema.json", import.meta.url), "utf8"));
+    assert.deepEqual(violations(schema, repo.unit()), [], "the record validates against the unit schema");
+  });
+});
+
+describe("the refactor's outcome is judged against HEAD", () => {
+  const scope = (artifacts) => writeFileSync(join(artifacts, "code-refactor-scope.scope-refactoring.-.r1.a1.json"), JSON.stringify({ pb_key: "code-refactor-scope.scope-refactoring.-.r1.a1", ambiguity: "", code_issues: [{ file: "cart.py", line: 3, issue_type: "duplication", description: "the total is worked out twice" }], test_issues: [] }));
+  const leftAt = (head) => ({ checkpoints: [{ step: "refactor-step", stage: "code-refactor-apply", key: "code-refactor-apply.refactor-code.step1.r1.a1", attempt: 1, leftAsIs: { refused: "refused 3 times", head } }] });
+  const stagesWithRefactor = [{ name: "code-refactor-scope", status: "done", attempt: 1 }, { name: "code-refactor-apply", status: "done", attempt: 1 }, ...makeLedger().stages];
+
+  test("a step left undone whose lines a later commit changed, with the suite green on HEAD, is no longer undone", () => {
+    const repo = makeRepo({ laterChange: { 3: "one total" } });
+    writeLedger(repo.ledgerPath, { ...repo.ledger(), stages: stagesWithRefactor, ...leftAt(repo.reviewedHead) });
+    const artifacts = join(repo.taskDir, "artifacts");
+    scope(artifacts);
+    reviewed(artifacts, {});
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+
+    assert.deepEqual(repo.unit().questions ?? [], [], "no question for a refactoring step already done");
+  });
+
+  test("a step left undone that nothing since reached is still asked about", () => {
+    const repo = makeRepo({ laterChange: { 28: "unrelated" } });
+    writeLedger(repo.ledgerPath, { ...repo.ledger(), stages: stagesWithRefactor, ...leftAt(repo.reviewedHead) });
+    const artifacts = join(repo.taskDir, "artifacts");
+    scope(artifacts);
+    reviewed(artifacts, {});
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+
+    assert.match(repo.unit().questions[0].ambiguity, /step1/);
+  });
+});
+
+// ---------- the unit's questions, judged again at the end ----------
+
+describe("a question about a finding a later commit fixed is closed before it is settled or asked", () => {
+  const question = (over = {}) => ({ gate: "G:task-end", task: TASK, step: "the final review", ambiguity: "order_total ignores quantity (cart.py:3). Should it be reworked?", places: [{ where: "cart.py:3", since: "a".repeat(40) }], ...over });
+  const fixedEverywhere = () => true;
+
+  test("an open question whose every place changed is answered by pb as fixed, and kept", () => {
+    const { unit, closed } = rejudgeQuestions({ questions: [question()] }, fixedEverywhere, { head: "b".repeat(40), at: "2026-12-23T00:00:00.000Z" });
+
+    assert.equal(closed, 1);
+    assert.equal(unit.questions[0].answer, FIXED_LATER_ANSWER);
+    assert.equal(unit.questions[0].answeredBy, "pb");
+    assert.equal(unit.questions[0].settled, "keep", "a kept answer is never a rework");
+    assert.equal(unit.questions[0].fixedAt, "b".repeat(40));
+  });
+
+  test("a question pb answered rework, not settled yet, is closed too: no rework is raised for it", () => {
+    const { unit } = rejudgeQuestions({ questions: [question({ answer: "Rework them in this unit", answeredBy: "pb" })] }, fixedEverywhere, { head: "b".repeat(40) });
+
+    assert.equal(unit.questions[0].answer, FIXED_LATER_ANSWER);
+    assert.equal(unit.questions[0].settled, "keep");
+  });
+
+  test("the human's own answer, or a rework already settled, is never touched", () => {
+    const human = question({ answer: "Rework it, and add a test" });
+    const settled = question({ answer: "Rework them in this unit", answeredBy: "pb", settled: "rework", rework: "Rework 1" });
+
+    const { unit, closed } = rejudgeQuestions({ questions: [human, settled] }, fixedEverywhere, { head: "b".repeat(40) });
+
+    assert.equal(closed, 0);
+    assert.deepEqual(unit.questions, [human, settled]);
+  });
+
+  test("a question with one place still standing stays open", () => {
+    const two = question({ places: [{ where: "cart.py:3", since: "a".repeat(40) }, { where: "cart.py:20", since: "a".repeat(40) }] });
+
+    const { closed } = rejudgeQuestions({ questions: [two] }, ({ where }) => where === "cart.py:3", { head: "b".repeat(40) });
+
+    assert.equal(closed, 0);
+  });
+
+  test("a question that names no place is never judged fixed", () => {
+    const { closed } = rejudgeQuestions({ questions: [question({ places: undefined })] }, fixedEverywhere, { head: "b".repeat(40) });
+
+    assert.equal(closed, 0);
+  });
+
+  test("the pull request's lenses never read a question a later commit closed as a doubt", () => {
+    const { unit } = rejudgeQuestions({ unit: "T1a", tasks: [], questions: [question()] }, fixedEverywhere, { head: "b".repeat(40) });
+
+    assert.deepEqual(unitSummary(unit).questions, []);
+  });
+
+  test("gate eval closes an earlier task's question whose finding a later commit fixed", () => {
+    const repo = makeRepo({ unit: { unit: "T1a", tasks: [], commits: [], questions: [] } });
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "T1a", tasks: [], commits: [], questions: [question({ task: "Task 6: an earlier task", places: [{ where: "cart.py:3", since: repo.reviewedHead }] })] }));
+    reviewed(join(repo.taskDir, "artifacts"), {});
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+
+    const [closedOne] = repo.unit().questions;
+    assert.equal(closedOne.answer, FIXED_LATER_ANSWER);
+    assert.equal(closedOne.settled, "keep");
+  });
+});
