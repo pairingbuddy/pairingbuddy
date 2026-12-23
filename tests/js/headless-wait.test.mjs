@@ -76,7 +76,8 @@ const calls = (repo) => readFileSync(join(repo.dir, ".pairingbuddy", "claude-cal
 function watch(repo, extra = {}) {
   const bin = fakeClaude(repo);
   const out = spawnSync(process.execPath, [CLI, "human", "watch", "--session", SESSION], { cwd: repo.dir, env: cleanEnv({ PB_CLAUDE_BIN: `${process.execPath} ${bin}`, PB_WATCH_SLEEP_SCALE: "0", ...extra }), encoding: "utf8" });
-  assert.equal(out.status, 0, out.stderr + out.stdout);
+  // The run ends still stopped, waiting on the human, so the watcher says not done.
+  assert.equal(out.status, 1, out.stderr + out.stdout);
   return calls(repo);
 }
 

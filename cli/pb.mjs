@@ -6747,9 +6747,10 @@ const WATCH_DEFAULT_HOURS = 16;
 const STOP_FAILURE_FILE = "stop-failure.json";
 
 function watchArgs(args) {
-  const parsed = { session: null, plan: null, pluginDir: null, hours: WATCH_DEFAULT_HOURS };
-  for (let i = 0; i < args.length; i += 2) {
-    const [flag, value] = [args[i], args[i + 1]];
+  const parsed = { session: null, plan: null, pluginDir: null, hours: WATCH_DEFAULT_HOURS, useApiKey: args.includes("--use-api-key") };
+  const valued = args.filter((arg) => arg !== "--use-api-key");
+  for (let i = 0; i < valued.length; i += 2) {
+    const [flag, value] = [valued[i], valued[i + 1]];
     if (value === undefined) throw usageError("human watch");
     if (flag === "--session") parsed.session = value;
     else if (flag === "--plan") parsed.plan = value;
@@ -6759,6 +6760,13 @@ function watchArgs(args) {
   }
   if (parsed.plan === null && !/^[\w-]+$/.test(parsed.session ?? "")) throw usageError("human watch");
   return parsed;
+}
+
+// The session bills the subscription: an API key in the env would silently bill the API, so only --use-api-key keeps it.
+function watchSessionEnv(useApiKey) {
+  const env = headlessEnv();
+  if (!useApiKey) delete env.ANTHROPIC_API_KEY;
+  return env;
 }
 
 const sleepFor = (ms) => {
@@ -6816,7 +6824,7 @@ function keepAwake() {
 }
 
 function humanWatch(args) {
-  const { session, plan, pluginDir, hours } = watchArgs(args);
+  const { session, plan, pluginDir, hours, useApiKey } = watchArgs(args);
   const checkout = toplevel();
   const root = plan === null ? checkout : addWatchWorktree(checkout, plan);
   const branch = branchOf(root);
@@ -6825,7 +6833,7 @@ function humanWatch(args) {
   if (branch !== null) assertBranchNotProtected(loadGitConfigOrRefuse(checkout), checkout, branch, "watch");
   const letSleep = keepAwake();
   try {
-    return watchRuns({ root, session, plan, pluginDir, hours });
+    return watchRuns({ root, session, plan, pluginDir, hours, env: watchSessionEnv(useApiKey) });
   } finally {
     letSleep();
   }
@@ -6845,7 +6853,7 @@ function watchedPlanFinished(root, plan) {
 }
 
 // Runs the session until the plan is finished or nothing can go on, the human pauses, or the hours are up.
-function watchRuns({ root, session: given, plan, pluginDir, hours }) {
+function watchRuns({ root, session: given, plan, pluginDir, hours, env }) {
   let session = given;
   const [command, ...prefix] = (process.env.PB_CLAUDE_BIN ?? "claude").split(" ").filter(Boolean);
   const until = Date.now() + hours * 3600_000;
@@ -6879,7 +6887,7 @@ function watchRuns({ root, session: given, plan, pluginDir, hours }) {
     const starting = session === null;
     if (starting) session = randomUUID();
     watchLog(`${starting ? "starting" : "resuming"} session ${session} (run ${runs + 1})`);
-    spawnSync(command, [...prefix, "-p", starting ? "--session-id" : "--resume", session, "--permission-mode", "auto", ...(pluginDir === null ? [] : ["--plugin-dir", pluginDir]), starting ? `/pairingbuddy:code ${plan}` : "go on"], { cwd: root, env: headlessEnv(), stdio: ["ignore", "inherit", "inherit"] });
+    spawnSync(command, [...prefix, "-p", starting ? "--session-id" : "--resume", session, "--permission-mode", "auto", ...(pluginDir === null ? [] : ["--plugin-dir", pluginDir]), starting ? `/pairingbuddy:code ${plan}` : "go on"], { cwd: root, env, stdio: ["ignore", "inherit", "inherit"] });
     runs += 1;
     const failure = readStopFailure(root, started);
     outages = failure !== null && failure.error !== "rate_limit" ? outages + 1 : 0;
