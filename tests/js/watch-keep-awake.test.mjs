@@ -108,7 +108,7 @@ if (${JSON.stringify(end)} === "pause") {
 
 test("on macOS the watcher runs caffeinate -i while it runs and stops it at every end", () => {
   const ends = [
-    { end: "pause", succeeds: true, message: /paused by the human/ },
+    { end: "pause", succeeds: false, message: /paused by the human/ },
     { end: "stop", succeeds: false, message: /pb human watch stopped after 1 runs/ },
   ];
   for (const { end, succeeds, message } of ends) {
@@ -132,7 +132,7 @@ test("off macOS no caffeinate is started and the watcher runs normally", () => {
   const { out, seen, caffeinate } = runWatch({ platform: "linux", end: "pause" });
 
   const said = `${out.stderr}${out.stdout}`;
-  assert.equal(out.status, 0, `the watcher ends normally off macOS: ${said}`);
+  assert.equal(out.status, 1, `the watcher ends normally off macOS, not done: ${said}`);
   assert.match(said, /paused by the human/, "the watcher ended by the pause");
   assert.ok(seen, `the watcher ran a session: ${said}`);
   assert.deepEqual(caffeinate, [], "no caffeinate is started off macOS");

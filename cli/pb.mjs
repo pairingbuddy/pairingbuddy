@@ -6861,6 +6861,7 @@ function watchRuns({ root, session: given, plan, pluginDir, hours }) {
     const gate = watchGate(now);
     if (gate === "paused") {
       watchLog("paused by the human (pb human pause)");
+      process.exitCode = 1;
       return { ok: true, result: "paused", runs };
     }
     if (watchedPlanFinished(root, plan)) {
