@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sentencesMatching, sentencesOf, sentencesSaying } from "./skill-router.mjs";
@@ -28,7 +28,12 @@ test("the check counts AskUserQuestion unavailable, claude -p, auto permission m
   sentencesSaying("AskUserQuestion being unavailable means no human", text, /AskUserQuestion/, /(unavailable|not available|no .*tool)/i, /no human/i);
   sentencesSaying("`claude -p` means no human", text, /`claude -p`/, /no human/i);
   sentencesSaying("auto permission mode means no human", text, /auto permission mode/i, /no human/i);
-  sentencesSaying("Solo means no human", text, /\bSolo\b/, /no human/i);
+
+  const skills = join(ROOT, "skills");
+  const namingSolo = readdirSync(skills, { recursive: true })
+    .filter((path) => path.endsWith(".md"))
+    .filter((path) => /\bsolo\b/i.test(readFileSync(join(skills, path), "utf8")));
+  assert.deepEqual(namingSolo.sort(), [], "skills still have a Solo mode, check or report instruction");
 });
 
 test("with no human the skill skips the conversation, never asks in chat, writes the default files and returns to pb spike setup", () => {
