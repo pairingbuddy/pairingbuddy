@@ -79,8 +79,23 @@ The system includes human review points to prevent:
 **One stall rule.** pb stops only when tries make no progress: `STALL_AFTER` tries in a row that left no fewer failing
 (`stallAfter` in `shared-node/limits.mjs`), and futile-rerun (identical inputs are never rerun) is the only other rule.
 
+**Auto mode has one definition.** Auto mode means no human answers in this session: Claude Code's auto permission mode, the
+auto gate policy, `claude -p`, or a Solo run (`isAutoMode` in `shared-node/auto-mode.mjs`). The hooks read the session's
+permission mode through it; the gate hook records the verdict on the ledger, and the CLI reads only that (`autoRunOf`), so
+an env var set on a Bash call is no one's word. In auto mode pb keeps going as far as it can; outside it a stop is fine,
+since Claude Code asks the human anyway.
+
+**A unit that cannot get fully green never blocks the plan.** No parked unit blocks the units that depend on it: a unit
+that is not green keeps its green part, `pb unit park` records its last green commit (`lastGreenSha`,
+`shared-node/full-suite.mjs`), and a dependant opens there, never on the red tip, with a doubt pb decided that names what
+it was built without (`partParentDoubt`, `shared-node/stack.mjs`), for the end review.
+
 **Plan to PRs unattended: the human comes in at the end.** From plan to a list of pull requests (or a stack) pb never waits
-on the human. Every decision pb would ask is decided by pb and recorded: a question takes its recommended answer (what pb
+on the human. In auto mode G:type takes the classifier's type and the gate record keeps what it stood on; a test whose
+rebuilds stopped making progress is cut by pb (recorded, listed as a check a person still runs, reversible at the end);
+a runner with no selector whose command pb knows gets one, applied as a recorded config change; what pb's own proof left
+changed pb puts back from git; and pb creates a plan's base branch itself (it holds only the trunk's commits), while a
+moved trunk never holds the plan between units. Every decision pb would ask is decided by pb and recorded: a question takes its recommended answer (what pb
 was handed, else the first option, else to go on as the task says: `pbAnswer` in `shared-node/questions.mjs`), written into
 the task (`writeDecision`, `shared-node/task-decision.mjs`); a config change pb derives (a runner for a test file no runner
 takes, setup or fix commands, generated entries, any `pb config propose`) is applied at once and known to every pin. Its
@@ -991,21 +1006,12 @@ Tests validate that implementations match these contracts.
 
 **Focus Warning:** All 36 agents include a "laser-focused" warning in their Instructions section to prevent agents from anticipating next steps or doing work that belongs to other agents. This warning is defined canonically in `agent-config.yaml` and tested for verbatim presence.
 
-**Human Review Checkpoints:** Fourteen TDD/spike/planning agents pause for human review before proceeding (design-ux agents use orchestrator-level human interaction instead):
-1. curate-guidance
-2. enumerate-scenarios-and-test-cases
-3. create-test-placeholders
-4. identify-test-issues
-5. identify-code-issues
-6. verify-test-coverage
-7. scope-refactoring
-8. update-documentation
-9. setup-spike
-10. explore-spike-unit
-11. brainstorm-requirements
-12. solidify-architecture
-13. decompose-tracer-bullets
-14. sequence-tasks
+**Human Review Checkpoints:** Only the agents that really talk with the human pause for human review: curate-guidance,
+setup-spike, brainstorm-requirements, solidify-architecture, decompose-tracer-bullets and sequence-tasks (design-ux agents
+use orchestrator-level human interaction instead). The agents pb drives in path mode (enumerate-scenarios-and-test-cases,
+create-test-placeholders, identify-test-issues, identify-code-issues, verify-test-coverage, scope-refactoring,
+update-documentation, document-spike, explore-spike-unit) reach no human: their doubts go in `ambiguity`, and their
+Step 3 is Open Questions.
 
 **Workflow Pattern (Step 1-4):**
 
@@ -1219,7 +1225,7 @@ Four components are Solo-aware:
 
 1. **Shell script** (`scripts/solo-buddy.sh`) — Sets env var, invokes `claude -p --dangerously-skip-permissions --output-format stream-json --verbose`, with stdout captured to `.pairingbuddy/solo-stream.jsonl`. The script does not push or create pull requests: the publish stages own both, open every Solo PR as a draft, and retry a failed publish once before stopping. A stop pushes nothing, and units already published stand
 2. **Guardian hook** (`hooks/guardian.mjs`) — Detects `PAIRINGBUDDY_SOLO`, injects Solo constraint prompt on SessionStart, uses halved injection interval (2.5 min) and short Solo reminder for PostToolUse
-3. **15 agents** — Agents with AskUserQuestion (Step 3 Human Review) check `PAIRINGBUDDY_SOLO` and skip review, assuming approval
+3. **Agents** — The agents that still have a Step 3 Human Review check `PAIRINGBUDDY_SOLO` and skip it, assuming approval; the path-mode agents have none
 4. **Coding orchestrator** (`skills/coding/SKILL.md`) — `_ask_human` auto-returns `true` in Solo mode. Solo Mode section defines strict scope, sequential execution, resource exhaustion before stopping, bug handling, quality compliance and report generation
 
 ### Report
