@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { graphFor, loadStages } from "../../shared-node/stages.mjs";
-import { assertAllowed, runGate } from "./gate-harness.mjs";
+import { assertAllowed, fixture, runGate } from "./gate-harness.mjs";
 import { keyInPrompt, runScript } from "./harness.mjs";
 import { execFileSync, spawnSync } from "./pb-in-process.mjs";
 import { stageCall } from "./workflow-fixture.mjs";
@@ -85,8 +85,39 @@ test("the run designing-ux opens lets design-domain design-build and design-gall
   }
 });
 
-test("in a design run with no stage running the gate denies the design agents the skill runs itself", () => {
-  assert.fail("placeholder: not implemented");
+const SKILL_RUN_AGENTS = ["design-ux-architect", "design-ux-token-generator", "design-ux-validator", "design-ux-critic"];
+
+// A fresh repo with a design run open and no stage started yet; returns the repo's path.
+function openDesignRun(t) {
+  const repo = mkdtempSync(join(tmpdir(), "pb-design-gate-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
+  git("init", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "start");
+  git("checkout", "-q", "-b", "design/booking");
+  mkdirSync(join(repo, ".pairingbuddy"));
+  writeFileSync(join(repo, ".pairingbuddy", "task.json"), JSON.stringify({ description: "design a booking app" }));
+  const opened = spawnSync(process.execPath, [join(PLUGIN_ROOT, "cli", "pb.mjs"), "run", "open", "--kind", "design"], { cwd: repo, encoding: "utf8" });
+  assert.equal(opened.status, 0, `pb opens a design run: ${opened.stdout}${opened.stderr}`);
+  return repo;
+}
+
+// The main session's own Agent call: the payload carries no agent_id.
+const mainAgentCall = (cwd, agent) => ({
+  ...fixture("pretooluse-workflow.json"),
+  cwd,
+  tool_name: "Agent",
+  tool_input: { subagent_type: `pairingbuddy:${agent}`, description: "design step", prompt: "do it" },
+});
+
+test("in a design run with no stage running the gate denies the design agents the skill runs itself", async (t) => {
+  const repo = openDesignRun(t);
+
+  for (const agent of SKILL_RUN_AGENTS) {
+    const gate = await runGate(mainAgentCall(repo, agent));
+
+    assertAllowed(gate);
+  }
 });
 
 test("in a design run the gate lets a finished design stage start again at its next attempt", () => {
