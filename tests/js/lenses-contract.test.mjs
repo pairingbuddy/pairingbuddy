@@ -80,19 +80,15 @@ test("A lens name that fails the key rule is reported, and every real lens name 
   for (const { lenses } of REAL_LENS_MAP.rows) for (const { name } of lenses) assert.ok(KEY_TOKEN.test(name), `${name} fits the key rule`);
 });
 
-// Scenario: attempt-cap-contract. The lenses contract carries the hard cap of fix attempts per stage (node tests, shared-node)
-// Test case: lenses-max-attempts-is-5
-test("contracts/lenses.json caps fix attempts at the one stall rule's STALL_AFTER", async () => {
-  const { STALL_AFTER } = await import("../../shared-node/limits.mjs");
-  assert.equal(REAL_LENS_MAP.maxAttempts, STALL_AFTER);
+// Scenario: attempt-cap-contract. The fixes' limit is the one stall rule (shared-node/limits.mjs), never a cap of the lens map.
+test("contracts/lenses.json names no fix cap of its own", () => {
+  assert.equal(REAL_LENS_MAP.maxAttempts, undefined);
+  assert.deepEqual(lensMapProblems(REAL_LENS_MAP), []);
 });
-// Test case: lens-map-refuses-bad-max-attempts
-test("lensMapProblems reports a problem when maxAttempts is not a positive integer (e.g. 0 or 2.5)", () => {
+test("lensMapProblems refuses any maxAttempts, whatever its value", () => {
   const withCap = (maxAttempts) => ({ ...REAL_LENS_MAP, maxAttempts });
 
-  assert.match(lensMapProblems(withCap(0)).join("\n"), /maxAttempts/, "a zero cap is reported");
-  assert.match(lensMapProblems(withCap(2.5)).join("\n"), /maxAttempts/, "a fractional cap is reported");
-  assert.deepEqual(lensMapProblems(withCap(5)), [], "a positive integer cap passes");
+  for (const cap of [0, 2.5, 3, 5]) assert.match(lensMapProblems(withCap(cap)).join("\n"), /maxAttempts is retired/, `a cap of ${cap} is refused`);
 });
 
 // Scenario: lens-map-wires-pr-draft

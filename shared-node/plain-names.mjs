@@ -130,6 +130,7 @@ export function stageRun(attempt) {
   return `run ${attempt} (restarted ${restarts === 1 ? "once" : `${restarts} times`})`;
 }
 
-// A stage's fixes: how many were tried, kept or undone, and how many were undone of the most the stage allows before it
-// stops. Told as fixes, never "attempt", so it is not taken for a run of the stage.
-export const fixesLine = ({ attempts, rolledBack, maxAttempts }) => `fixes: ${attempts} tried, undone: ${rolledBack} of ${maxAttempts} allowed`;
+// A stage's fixes: how many its run tried, kept or undone, and how many were undone in a row (since its last kept fix),
+// which is what the one stall rule stops fixing on (stallAfter, shared-node/limits.mjs). The tries are never set against
+// the limit: a kept fix is progress, so the tries may pass it. Told as fixes, never "attempt", so it is not taken for a run.
+export const fixesLine = ({ attempts, rolledBack, stallAfter }) => `fixes: ${attempts} tried, ${rolledBack} undone in a row (pb stops fixing at ${stallAfter})`;

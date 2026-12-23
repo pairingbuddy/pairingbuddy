@@ -17,6 +17,7 @@ import { acceptVerdict, lensOfPart, mergeLensReturns, pieceCoverage, subjectPiec
 import { TOKENS_UNIT, isFinishCommand, returnKeyOf, spentTokensOf } from "./spent-line.mjs";
 import { evidenceFor, isVoidedAttempt, returnFileKey } from "./stages.mjs";
 import { reviewSkipOf, skippedStepOf, skippedSteps } from "./skipped-steps.mjs";
+import { STALL_AFTER } from "./limits.mjs";
 import { statedOf } from "./stated-type.mjs";
 import { shrinkText } from "./suite-shrink.mjs";
 
@@ -462,15 +463,19 @@ export function rolledBackCount(ledger, stage, { sinceKept = false, artifactsDir
   return rollbacks.filter((r) => parseKey(r.key).round > lastKept).length;
 }
 
-export function fixesOf(ledger, artifactsDir, lensMap = LENS_MAP) {
-  const { name } = ledger.stage;
-  // pb rollback refuses any non-fix key, so every rollback key is a fix key. attempts counts every fix attempt, kept or
-  // rolled back; the rollback cap counts only the rolled-back ones.
-  const keys = [...(ledger.checkpoints ?? []).filter(({ step, stage }) => step === "fix" && stage === name).map(({ key }) => key),
-    ...(ledger.fixes?.rollbacks ?? []).map(({ key }) => key).filter((key) => parseKey(key).stage === name),
-    ...fixReturnKeys(artifactsDir, name)];
+// The fixes of the stage's standing run, in the one stall rule's terms (shared-node/limits.mjs): how many it tried, kept or
+// undone; how many were undone since its last kept fix, the count pb rollback stops fixing on; and that limit, STALL_AFTER.
+// A run that starts over (a send-back, a redo, a restart after a stop) puts the earlier runs' fixes away, so they count
+// neither here nor toward the stall. Live: "fixes: 4 tried" beside a limit of 3, counting the fixes of every run.
+export function fixesOf(ledger, artifactsDir) {
+  const { name, attempt } = ledger.stage;
+  const ofRun = (key) => parseKey(key).stage === name && parseKey(key).attempt === attempt;
+  // pb rollback refuses any non-fix key, so every rollback key is a fix key.
+  const keys = [...(ledger.checkpoints ?? []).filter(({ step }) => step === "fix").map(({ key }) => key),
+    ...(ledger.fixes?.rollbacks ?? []).map(({ key }) => key),
+    ...fixReturnKeys(artifactsDir, name)].filter(ofRun);
   const notes = join(dirname(artifactsDir), "notes", `${name}.md`);
-  return { attempts: new Set(keys).size, rolledBack: rolledBackCount(ledger, name), maxAttempts: lensMap.maxAttempts, lessons: existsSync(notes) ? parseFixNotes(readFileSync(notes, "utf8")) : [] };
+  return { attempts: new Set(keys).size, rolledBack: rolledBackCount(ledger, name, { sinceKept: true, artifactsDir }), stallAfter: STALL_AFTER, lessons: existsSync(notes) ? parseFixNotes(readFileSync(notes, "utf8")) : [] };
 }
 
 const COURSE_CHECKER_ROLE = "course-checker";
@@ -525,7 +530,7 @@ export function buildReport(ledger, artifactsDir, lensMap = LENS_MAP) {
     },
     ...lists,
     ambiguities,
-    fixes: fixesOf(ledger, artifactsDir, lensMap),
+    fixes: fixesOf(ledger, artifactsDir),
     redEvidence: red,
     greenEvidence: greenEvidence(ledger),
     covered: coveredEvidence(ledger),

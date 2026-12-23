@@ -654,6 +654,22 @@ function survivorsWithOutcome(dir, stage, ledger, wanted) {
   return wanted === "left as is" ? found.map((finding) => ({ ...finding, since: judgedAt(dir, stage, ledger, finding) })) : found;
 }
 
+// Every finding a kept fix of the run's reviews answered (outcome "fixed"), blocking or not, whoever settled the review's
+// gate: an edge gap that makes one's claim is no work for the build (edge-behaviour.mjs edgeGapStates). A review that
+// cannot be read names none.
+export function fixedReviewFindings(dir, ledger) {
+  if (!existsSync(dir)) return [];
+  return reviewedStages(ledger, undefined).flatMap((stage) => {
+    if (!returnsAt(dir, stage).some(({ role }) => role === "lens")) return [];
+    try {
+      const round = lensRoundAt(dir, stage, ledger.taskType, undefined, ledger);
+      return findingOutcomes(round, keptFixLenses(dir, stage, ledger, round)).filter(({ outcome }) => outcome === "fixed");
+    } catch {
+      return [];
+    }
+  });
+}
+
 // A finding told on one line: its title, or its claim's first sentence, with where it is.
 export function findingGist({ title, claim, where }) {
   const gist = typeof title === "string" && title.trim() !== "" ? title.trim() : firstSentence(String(claim ?? ""));

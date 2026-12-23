@@ -992,7 +992,7 @@
           }
         },
         "capped": {
-          "description": "Each stage whose fix attempts reached the cap (contracts/lenses.json maxAttempts): its stage, attempt and a plain reason naming the count. The fix loop stops fixing there and leaves the findings left as is; the run goes on.",
+          "description": "Each stage whose fixes were undone STALL_AFTER times in a row, since its last kept fix (the one stall rule, shared-node/limits.mjs): its stage, attempt and a plain reason naming the count. The fix loop stops fixing there and leaves the findings left as is; the run goes on.",
           "type": "array",
           "items": {
             "type": "object",

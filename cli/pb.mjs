@@ -22,7 +22,7 @@ import { judgedShrink, shrankDoubt, shrinkText, suiteReach } from "../shared-nod
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, leftChanged, proofDoubtText, proveByMutation, sendBackText } from "../shared-node/mutation-proof.mjs";
 import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
-import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, runLaterFixJudge, suiteGreenAtHead, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
+import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, fixedReviewFindings, runLaterFixJudge, suiteGreenAtHead, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
 import { writeDecision } from "../shared-node/task-decision.mjs";
@@ -3351,8 +3351,9 @@ function edgeGapRows(root, ledger) {
 }
 
 // What the one rule for a built gap reads (edgeGapStates): the ledger's tests, the build's test rows, and whether a row's
-// test only reads source text, from its body in its file now. The build's hand-off, pb status and the task's end all read
-// it, so none of them calls a gap built that another calls open.
+// test only reads source text, from its body in its file now, and the review findings a kept fix answered (a gap making
+// one's claim is built by that fix). The build's hand-off, pb status and the task's end all read it, so none of them
+// calls a gap built that another calls open.
 function edgeGapFacts(root, ledger) {
   const textOnly = (row) => {
     try {
@@ -3361,13 +3362,14 @@ function edgeGapFacts(root, ledger) {
       return null;
     }
   };
-  return { tests: ledger.tests, rows: edgeGapRows(root, ledger), textOnly, docs: inRepoDocs(root) };
+  const gaps = Array.isArray(ledger.tests?.edgeGaps) && ledger.tests.edgeGaps.length > 0;
+  return { tests: ledger.tests, rows: edgeGapRows(root, ledger), textOnly, docs: inRepoDocs(root), fixed: gaps ? fixedReviewFindings(artifactsDirOf(root), ledger) : [] };
 }
 
 // Each edge gap with whether it is built, for pb status; none on a run with no gaps.
 function edgeGapsShown(root, ledger) {
   if (!Array.isArray(ledger.tests?.edgeGaps) || ledger.tests.edgeGaps.length === 0) return {};
-  return { edgeGaps: edgeGapStates(edgeGapFacts(root, ledger)).map(({ id, text, built, by, doubt }) => ({ id, text, built, ...(by === undefined ? {} : { by }), ...(doubt === undefined ? {} : { doubt }) })) };
+  return { edgeGaps: edgeGapStates(edgeGapFacts(root, ledger)).map(({ id, text, built, by, doubt, duplicateOf }) => ({ id, text, built, ...(by === undefined ? {} : { by }), ...(duplicateOf === undefined ? {} : { duplicateOf }), ...(doubt === undefined ? {} : { doubt }) })) };
 }
 
 const EDGE_SENDER = "task end: edge gaps";
@@ -3396,7 +3398,7 @@ function assertEdgeGapsBuilt(root, path, ledger) {
   }
   const left = withGapsLeft(ledger.tests, unbuilt.map(({ id }) => id), hasBuild ? GAPS_SPENT : GAPS_NO_BUILD);
   if (unbuilt.length > 0) updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, edgeGaps: left.edgeGaps } }));
-  return edgeGapStates({ ...facts, tests: left }).map(({ id, text, from, built, doubt }) => ({ id, text, from, built, ...(doubt === undefined || built ? {} : { doubt }) }));
+  return edgeGapStates({ ...facts, tests: left }).map(({ id, text, from, built, doubt, duplicateOf }) => ({ id, text, from, built, ...(duplicateOf === undefined ? {} : { duplicateOf }), ...(doubt === undefined || built ? {} : { doubt }) }));
 }
 
 // pb's own limit is never a stop or a question (docs/design/strict-at-the-edges.md): what pb could not settle itself goes
@@ -7790,14 +7792,13 @@ function rollback(args) {
   const entry = { key, kind, ref: done.ref, sha: done.sha, base: done.base, ...(removed ? { removed } : {}) };
   const wrong = removed ? `${account}\n\nThe fix also left files it did not list, now removed (kept under ${removed.ref}): ${removed.paths.join(", ")}. Edit files with the Edit tool, never sed -i.` : account;
   appendRollbackNote(root, parts.stage, noteNumber, key, wrong);
-  // The lenses contract test pins maxAttempts at STALL_AFTER (shared-node/limits.mjs), so it is always present here.
-  const maxAttempts = LENS_MAP.maxAttempts;
-  const capped = !formatMiss && failedAttempts >= maxAttempts;
-  const capReason = capped ? { stage: parts.stage, attempt: parts.attempt, reason: `stage ${parts.stage} rolled back ${failedAttempts} fix attempts, its cap of ${maxAttempts}, so the findings left are left as is` } : null;
+  // The one stall rule (shared-node/limits.mjs): STALL_AFTER undos in a row, since the last kept fix, and pb fixes no more.
+  const capped = !formatMiss && failedAttempts >= STALL_AFTER;
+  const capReason = capped ? { stage: parts.stage, attempt: parts.attempt, reason: `stage ${parts.stage} rolled back ${failedAttempts} fix attempts in a row, the stall limit of ${STALL_AFTER}, so the findings left are left as is` } : null;
   const restored = parts.stage === "intake" ? { restoredType: keptTypeOf(root, parts.attempt, ledger.task) } : {};
   recordRollback(path, entry, { droppedSha: record?.sha, capReason, ...restored });
   if (capped) writeReport(reportPathOf(root), buildReport(readLedger(path), artifactsDirOf(root)));
-  return { ok: true, key, note: wrong, failedAttempts, maxAttempts, capped, stopped: false };
+  return { ok: true, key, note: wrong, failedAttempts, stallAfter: STALL_AFTER, capped, stopped: false };
 }
 
 // The untracked files that appeared since this stage attempt's snapshot (created: the fix's, removed on rollback) and the

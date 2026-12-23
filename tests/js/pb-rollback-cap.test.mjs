@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
+import { STALL_AFTER } from "../../shared-node/limits.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const CLI = join(ROOT, "cli", "pb.mjs");
@@ -18,7 +19,8 @@ const STAGE = "code-safety-net";
 const ATTEMPT = 1;
 const FIX_KEY = `${STAGE}.fix.g1.r2.a${ATTEMPT}`;
 const ISOLATED_GIT = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
-const MAX_ATTEMPTS = JSON.parse(readFileSync(join(ROOT, "contracts", "lenses.json"), "utf8")).maxAttempts;
+// The one stall rule is the fixes' limit (shared-node/limits.mjs).
+const MAX_ATTEMPTS = STALL_AFTER;
 const WHAT_WENT_WRONG = "the fix renamed the helper instead of removing the duplication";
 
 const tempDirs = [];
@@ -113,7 +115,7 @@ const notePath = (repo) => join(repo.taskDir, "notes", `${STAGE}.md`);
 
 describe("pb rollback attempt cap", () => {
   // Test case: rollback-output-includes-note-and-attempt-counts
-  test("Rollback output includes note, failedAttempts and maxAttempts", () => {
+  test("Rollback output includes note, failedAttempts and the stall limit", () => {
     const repo = makeRepo();
     landFixGroup(repo, { whatWentWrong: WHAT_WENT_WRONG });
 
@@ -123,7 +125,8 @@ describe("pb rollback attempt cap", () => {
     const printed = JSON.parse(result.stdout);
     assert.equal(printed.note, WHAT_WENT_WRONG, "note is the checker's what_went_wrong");
     assert.equal(printed.failedAttempts, 1, "one rollback is held for the stage");
-    assert.equal(printed.maxAttempts, MAX_ATTEMPTS, "maxAttempts is the cap from the lens contract");
+    assert.equal(printed.stallAfter, STALL_AFTER, "the limit printed is the one stall rule's");
+    assert.equal("maxAttempts" in printed, false, "no second name for it");
     assert.equal(existsSync(notePath(repo)), true, "the note file exists");
     assert.ok(readFileSync(notePath(repo), "utf8").includes(printed.note), "the printed note is the body appended to the notes file");
   });
