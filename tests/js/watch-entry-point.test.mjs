@@ -137,7 +137,20 @@ test("a gitignored plan file is readable from the worktree at the prompt path", 
 });
 
 test("rerunning the entry point for the same plan reuses its worktree and branch", () => {
-  assert.fail("not implemented: entry-rerun-reuses-worktree");
+  const checkout = makeCheckout();
+  const claude = fakeClaude(checkout);
+  runEntryPoint(checkout, claude);
+
+  const out = runEntryPoint(checkout, claude);
+
+  const [first, second] = claude.calls();
+  assert.ok(second, `the rerun started no session: ${out.stderr}${out.stdout}`);
+  assert.equal(second.cwd, first.cwd, "the rerun runs in the same worktree");
+  assert.equal(second.branch, first.branch, "the rerun runs on the same branch");
+  const worktrees = checkout.git("worktree", "list", "--porcelain").split("\n").filter((line) => line.startsWith("worktree "));
+  assert.equal(worktrees.length, 2, "the repo has the main checkout and one worktree");
+  const branches = checkout.git("branch", "--format=%(refname:short)").split("\n").sort();
+  assert.deepEqual(branches, ["main", first.branch].sort(), "no second branch is created");
 });
 
 test("a missing plan file is refused with no worktree and no session", () => {
