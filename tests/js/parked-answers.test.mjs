@@ -56,15 +56,16 @@ for (const { name, entry, ledger } of CASES) {
 
     const wait = parkedWait(full, ledger);
 
-    if (wait === null || (wait.options.length === 0 && wait.typed === undefined)) return;
+    // A wait with no typed answer (a human task: done once they did it) takes no words: the dialog skips them.
+    if (wait === null || wait.typed === undefined) return;
     assert.ok(parkedAnswers(full, ledger).includes(wait.typed.word), `${wait.typed.word} is not an answer it takes`);
     assert.ok(wait.typed.does.length > 0, "the help line says what typed words do");
   });
 }
 
 // Go on would replay the loop pb already ran again on its own: the human is asked for guidance, with what pb tried.
-test("a unit pb held with no stop and no question asks the human for guidance once its retries are spent, never Go on", () => {
-  const entry = { id: "002-x", unit: "X", kind: "decision", held: true, selfFault: true, autoRetries: 2, why: LOOP_WHY };
+test("a unit pb held with no stop and no question asks the human for guidance once it was taken up again for that failure, never Go on", () => {
+  const entry = { id: "002-x", unit: "X", kind: "decision", held: true, selfFault: true, failureKey: "loop", offered: ["failure:loop"], why: LOOP_WHY };
 
   const wait = parkedWait(entry, ledgerWith());
 
@@ -72,11 +73,11 @@ test("a unit pb held with no stop and no question asks the human for guidance on
   assert.deepEqual(wait.options, []);
   assert.equal(wait.typed.word, "go-on");
   assert.match(wait.ask, /did not move/);
-  assert.match(wait.ask, /Tried: .*pb took the unit up again 2 times on its own/);
+  assert.match(wait.ask, /Tried: .*made no progress/);
 });
 
 test("a unit pb takes up again on its own, its retries left, asks nobody", () => {
-  assert.equal(parkedWait({ id: "002-x", unit: "X", kind: "decision", held: true, selfFault: true, autoRetries: 0, why: LOOP_WHY }, ledgerWith()), null);
+  assert.equal(parkedWait({ id: "002-x", unit: "X", kind: "decision", held: true, selfFault: true, failureKey: "loop", why: LOOP_WHY }, ledgerWith()), null);
 });
 
 test("go-on applies to pb's own failure whatever its run holds", () => {
@@ -155,7 +156,7 @@ test("pb human parked <id> go-on on a unit waiting at a gate question refuses an
   const said = pb(repo, "human", "parked", id, "go-on");
 
   assert.notEqual(said.code, 0);
-  assert.match(`${said.stderr}${said.stdout}`, /approve/);
+  assert.match(`${said.stderr}${said.stdout}`, /approve/i);
 });
 
 // A parked unit's answers are the words pb human parked takes, typed as they stand: a wait's labels ("Go on", "Stay

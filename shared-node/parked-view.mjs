@@ -1,11 +1,12 @@
 // What the pane, the band and /pb-questions show of the parked units that wait on the human, and the choices the human has
 // for each. Pure, with no node: imports, so the mod can load it. The CLI's pb human parked records each choice.
 import { ASK_LIMITS, bounded, composeAsk, goOnHelps, lineChoices, stopEvidence, withoutRecommended } from "./ask-evidence.mjs";
-import { AUTO_RETRIES, STAGE_TRIES, retryLater, retryOnNewBase, retryOnNewBuild } from "./auto-route.mjs";
+import { STALL_AFTER, offeredFor, retryLater, retryOnNewBase, retryOnNewBuild } from "./auto-route.mjs";
 import { currentCommentWording } from "./pr-comment.mjs";
 import { parkedPaths } from "./parked-paths.mjs";
 import { unitOfBranch } from "./plan-text.mjs";
 import { parsePlan } from "./plan.mjs";
+import { answeredQuestions } from "./questions.mjs";
 import { dependencyChainOf } from "./stack.mjs";
 import { typedRule } from "./typed-answer.mjs";
 
@@ -14,15 +15,17 @@ export const KEEP_LOCAL_CHOICE = "Keep it local";
 export const GO_ON_CHOICE = "Go on";
 
 // The word pb human parked takes for a choice shown here; typed words for a unit waiting to publish are a rework.
-export const CHOICE_WORDS = { [PUBLISH_CHOICE]: "publish", [KEEP_LOCAL_CHOICE]: "keep-local", [GO_ON_CHOICE]: "go-on" };
+// A human task's one choice, once the person did it: pb records it done, which ticks its box.
+export const DID_IT_CHOICE = "I did it";
+export const CHOICE_WORDS = { [PUBLISH_CHOICE]: "publish", [KEEP_LOCAL_CHOICE]: "keep-local", [GO_ON_CHOICE]: "go-on", [DID_IT_CHOICE]: "done" };
 
 const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
 
-// The human task's answer is theirs to do, not a pb word: they do it and tick its box in the plan.
-export const TICK_ANSWER = "tick its box";
+// The human task's answer, once they did it: pb records its first pending task done, which ticks its box (cli/pb.mjs).
+export const TASK_DONE_ANSWER = "done";
 
 // How the ask names each answer: a choice's label, or the words the ask says it in.
-export const ANSWER_NAMES = { publish: PUBLISH_CHOICE, "keep-local": KEEP_LOCAL_CHOICE, "go-on": GO_ON_CHOICE, rework: "type what should change" };
+export const ANSWER_NAMES = { publish: PUBLISH_CHOICE, "keep-local": KEEP_LOCAL_CHOICE, "go-on": GO_ON_CHOICE, done: DID_IT_CHOICE, rework: "type what should change" };
 
 // The word pb human parked takes for a question's choice: its label in lower case, one word ("Go on" is go-on).
 export const answerWord = (label) => String(label).trim().toLowerCase().replace(/\s+/g, "-");
@@ -35,28 +38,33 @@ export function replyWord(wait, reply) {
   return Object.hasOwn(CHOICE_WORDS, label) ? CHOICE_WORDS[label] : answerWord(label);
 }
 
-// The answers that apply to a parked unit: the pb human parked words, or TICK_ANSWER for a human task. Every parked unit has
+// The answers that apply to a parked unit: the pb human parked words, or TASK_DONE_ANSWER for a human task. Every parked unit has
 // at least one. go-on applies to every unit that waits on no question of its own (a stop, a hold pb set, pb's own failure
 // with or without retries left, a unit set aside): it clears the hold and puts the unit back in the queue. A question's
 // choices are its labels as words (answerWord), so "Go on" at a wait after the human's stop is go-on there too.
 // context: { refusal } the parked copy's kept refusal (run/human-wait.json), whose lines are the answers of a unit set
 // aside on a line only the human types.
 export function parkedAnswers(entry, ledger, context = {}) {
-  if (entry?.kind === "publish" && ledger?.needsHuman?.gate === "G:publish") return ["publish", "keep-local", "rework"];
+  if (entry?.kind === "publish" && parkedRoute(entry, ledger, context) === null) return ["publish", "keep-local", "rework"];
   if (entry?.kind === "decision" && ledger?.needsHuman) {
     const labels = (ledger.needsHuman.question?.options ?? []).map(({ label }) => label).filter((label) => typeof label === "string");
     const words = labels.length > 0 ? labels.map(answerWord) : ["approve", "redo", "stop"];
     const typed = typedWord(ledger.needsHuman);
     return words.includes(typed) ? words : [...words, typed];
   }
-  if (entry?.kind === "human-task" && typeof entry.why === "string") return [TICK_ANSWER];
+  if (entry?.kind === "human-task" && typeof entry.why === "string") return [TASK_DONE_ANSWER];
   const lines = heldOnLine(entry, ledger, context.refusal) ? lineChoices(context.refusal).map(({ word }) => word) : [];
   return [...lines, "go-on"];
 }
 
 // A unit pb set aside, with no stop and no question in its run, on a refusal whose way through is a line only the human
 // types: the question is that line's, not Go on (live, 2026-12-16: a config accept hid behind "Go on").
-const heldOnLine = (entry, ledger, refusal) => entry?.kind === "decision" && (entry.held === true || entry.selfFault === true) && !ledger?.stop && !ledger?.needsHuman && lineChoices(refusal).length > 0;
+const heldOnLine = (entry, ledger, refusal) => entry?.kind === "decision" && setAside(entry, refusal) && !ledger?.stop && !ledger?.needsHuman && lineChoices(refusal).length > 0;
+
+// A hold pb set with no stop and no question in the run: the entry's own (a loop, a crash, pb's own failure), or a refusal
+// kept in the parked copy (run/human-wait.json), which holds the unit whatever the entry says (movable.mjs holdFacts).
+const keptRefusal = (refusal) => (Array.isArray(refusal?.lines) && refusal.lines.length > 0) || typeof refusal?.verb === "string";
+const setAside = (entry, refusal) => entry?.held === true || entry?.selfFault === true || keptRefusal(refusal);
 
 // The parked unit's name as the plan has it: a unit opened from its pull request knows only its branch, and the plan's
 // PR: line names that branch under the unit's heading (live, 2026-12-16: "feat/worktrees-by-default" for T11w).
@@ -96,10 +104,13 @@ export function parkedWait(entry, ledger, context = {}) {
 }
 
 function waitOf(entry, ledger, context) {
+  if (parkedRoute(entry, ledger, context) !== null) return null;
   const base = { id: entry?.id, unit: parkedUnitName(entry, context.planText), kind: entry?.kind };
-  if (entry?.kind === "decision" && !ledger?.needsHuman && (retryLater(entry) || retryOnNewBuild(entry, ledger, context.build) || retryOnNewBase(entry, ledger, context.baseMove))) return null;
-  if (entry?.kind === "publish" && ledger?.needsHuman?.gate === "G:publish") {
-    const asked = parkedQuestionText(oneLine(currentCommentWording(ownLines(ledger.needsHuman.question?.question ?? entry.question?.question ?? ""))), entry, "G:publish");
+  // A publish unit pb does not take up on its own waits for the human's approval, asked from its ledger's question or,
+  // with none there, from the question its parked entry kept (live, 2026-12-17: two finished pull requests showed nowhere).
+  if (entry?.kind === "publish") {
+    const stored = ledger?.needsHuman?.gate === "G:publish" ? ledger.needsHuman.question?.question : undefined;
+    const asked = parkedQuestionText(oneLine(currentCommentWording(ownLines(stored ?? entry.question?.question ?? ""))), entry, "G:publish");
     return { ...base, what: "its pull request waits for your approval", ask: `"${base.unit}" is ready and waits for your approval to publish it. ${asked}\n\nPick ${PUBLISH_CHOICE} or ${KEEP_LOCAL_CHOICE}, or type what should change first: pb reworks it, then asks again.`, options: [PUBLISH_CHOICE, KEEP_LOCAL_CHOICE], typed: PUBLISH_TYPED };
   }
   if (entry?.kind === "decision" && ledger?.needsHuman) {
@@ -108,21 +119,123 @@ function waitOf(entry, ledger, context) {
   }
   // The run's stop, or the one pb unit park recorded for a run parked once its stop was cleared (a stage failed, no rerun).
   const stopped = ledger?.stop ?? entry?.stopRecord;
-  if (entry?.kind === "decision" && stopped && entry.goOn !== true) return { ...base, what: "its run stopped", ...stopAsk(base, entry, stopped, context) };
+  if (entry?.kind === "decision" && stopped) return { ...base, what: "its run stopped", ...stopAsk(base, entry, stopped, context) };
   // A hold pb set with no stop and no question in the run: a line only the human types, else a loop, a crash, a refusal.
-  if (entry?.kind === "decision" && (entry.held === true || entry.selfFault === true) && entry.goOn !== true) {
+  if (entry?.kind === "decision" && setAside(entry, context.refusal)) {
     if (heldOnLine(entry, ledger, context.refusal)) return { ...base, what: "it waits on a line only you type", ...lineAsk(base, entry, context.refusal) };
     return { ...base, what: "pb set it aside", ...heldAsk(base, entry) };
   }
-  if (entry?.kind === "human-task" && typeof entry.why === "string") return { ...base, what: entry.why, ask: `"${base.unit}" waits for you: ${entry.why}. Do it and tick its box in the plan; pb takes the unit up again at the next task boundary.`, options: [] };
+  if (entry?.kind === "human-task") {
+    const why = typeof entry.why === "string" ? entry.why : "its next task is a human task";
+    return { ...base, what: why, ask: `"${base.unit}" waits for you: ${why}. Do it, then pick ${DID_IT_CHOICE}; pb takes the unit up again at the next task boundary.`, options: [DID_IT_CHOICE] };
+  }
   return null;
 }
 
-// What pb already did on its own before asking, for the ask's Tried line.
-function retriesText(entry) {
-  const n = entry?.autoRetries ?? 0;
-  return n > 0 ? `pb took the unit up again ${n === 1 ? "once" : `${n} times`} on its own (of ${AUTO_RETRIES})` : "";
+// The routes pb owns for a parked unit that waits on nobody, each named for pb status and pb human parked list.
+export const ROUTES = {
+  approved: "the human answered its G:publish, so pb takes it up at the next task boundary to publish it or keep it local",
+  work: "it needs work first (an answer to act on, or a task added to it), which pb takes up at the next task boundary",
+  "retry-later": "pb set it aside for its own failure and tries it once more, with a note on what went wrong, once no other work is left",
+  "new-build": "pb itself changed since it stopped, so pb takes it up once more on the new build before asking the human",
+  "new-base": "its base moved over the unit's own files, so pb takes it up once more on that base before asking the human",
+  "go-on": "the human said go on, so pb takes it up at the next task boundary",
+  free: "nothing holds it any more (its run has no stop, no question and no hold), so pb takes it up at the next task boundary",
+  ticked: "its [HUMAN] task is no longer its next task in the plan, so pb takes the unit up at the next task boundary",
+  aside: "pb set it aside for another unit and takes it up at the next task boundary",
+};
+const routed = (route, why = ROUTES[route]) => ({ route, why });
+
+const HUMAN_SOURCES = ["human", "human-cli"];
+const APPROVALS = ["approve", "keep-local"];
+const pendingTasks = (planUnit) => (planUnit?.tasks ?? []).filter(({ checked, skipped }) => !checked && !skipped);
+const unitsOf = (planText) => {
+  try {
+    return planText ? parsePlan(planText).units : null;
+  } catch {
+    return null;
+  }
+};
+// The plan unit's first task still to do, or undefined (no plan, no such unit, nothing left).
+export const firstPendingTask = (units, name) => pendingTasks(units?.find((unit) => unit.unit === name))[0];
+
+// The work a unit's next task is, by its title: a mend (its suite or its base merge's conflicts), a rework (an answer that
+// changes done work), else null.
+export const workOf = (task) => (task === undefined ? null : /^Mend \d+ in /.test(task.title) ? "mend" : /^Rework \d+ in /.test(task.title) ? "rework" : null);
+
+// How a parked publish unit stands, the one rule pb status (parked.mjs entryFacts) and what the human sees both read:
+// approved (the human answered its G:publish: publish or keep it local), needsWork (an answer to act on, a task added to
+// it, a parent that moved) and its work, and waiting: only the human's approval moves it. A cause pb already took it up
+// for at this head, back unchanged, is spent (auto-route.mjs offeredFor), so it waits on the human again.
+// answered: the unit has an answered question to act on; first: its plan's next task; parentMoved: its local parent moved.
+export function publishStanding(entry, ledger, { answered = false, first, parentMoved = false } = {}) {
+  const record = ledger?.gates?.["G:publish"];
+  const approvedNow = HUMAN_SOURCES.includes(record?.source) && APPROVALS.includes(record.answer);
+  const needsWorkNow = answered || (first !== undefined && first.human !== true) || parentMoved;
+  const work = workOf(first) ?? (answered ? "rework" : null);
+  const cause = needsWorkNow ? `work:${work ?? "other"}:${entry?.head ?? ""}` : approvedNow ? `approved:${entry?.head ?? ""}` : null;
+  const spent = cause !== null && offeredFor(entry, cause);
+  const needsWork = needsWorkNow && !spent;
+  const approved = approvedNow && !spent;
+  return { waiting: spent || (!needsWork && !approved), approved, needsWork, work: needsWork ? work : null, cause: spent ? null : cause };
 }
+
+// The units a [HUMAN] task's unit depends on, down its Depends on chain, that are not done: a task left in the plan, or
+// parked (not merged). Until they are, its task is later, not the human's now (live, 2026-12-17: the last unit's "Create
+// the release branch" asked while most units before it were unfinished).
+export function unfinishedDependencies(units, name, parked = []) {
+  if (!Array.isArray(units)) return [];
+  return dependencyChainOf(units, name).filter((dependency) => pendingTasks(dependency).length > 0 || parked.includes(dependency.unit)).map(({ unit }) => unit);
+}
+
+// How a parked [HUMAN] task stands: ticked when the plan reads and its unit's next task is not a human one any more, later
+// with the unfinished units it depends on, else waiting for the human.
+export function humanTaskStanding(entry, units, parked = []) {
+  if (Array.isArray(units) && firstPendingTask(units, entry?.unit)?.human !== true) return { waiting: false, ticked: true, later: [] };
+  const later = unfinishedDependencies(units, entry?.unit, parked.filter((name) => name !== entry?.unit));
+  return { waiting: later.length === 0, ticked: false, later };
+}
+
+// The route pb owns for a parked unit that waits on nobody, { route, why }, or null when it waits on the human (parkedWait
+// then asks): exactly one of the two holds for every parked unit. context: parkedWait's, with { unit } the parked copy's
+// unit.json and { parked } the names of the units parked now.
+export function parkedRoute(entry, ledger, context = {}) {
+  if (entry?.kind === "publish") {
+    const first = firstPendingTask(unitsOf(context.planText), entry.unit);
+    const standing = publishStanding(entry, ledger, { answered: answeredQuestions(context.unit).length > 0, first });
+    if (standing.needsWork) return routed("work");
+    return standing.approved ? routed("approved") : null;
+  }
+  if (entry?.kind === "decision") {
+    if (ledger?.needsHuman) return null;
+    if (retryLater(entry)) return routed("retry-later");
+    if (retryOnNewBuild(entry, ledger, context.build)) return routed("new-build");
+    if (retryOnNewBase(entry, ledger, context.baseMove)) return routed("new-base");
+    if (entry.goOn === true) return routed("go-on");
+    if (ledger?.stop || entry.stopRecord || setAside(entry, context.refusal)) return null;
+    return routed("free");
+  }
+  if (entry?.kind === "human-task") {
+    const standing = humanTaskStanding(entry, unitsOf(context.planText), context.parked ?? []);
+    if (standing.ticked) return routed("ticked");
+    if (standing.later.length === 0) return null;
+    return routed("later", `it comes after ${standing.later.join(", ")}, not done yet, so pb asks it once ${standing.later.length === 1 ? "that unit is" : "those units are"} done`);
+  }
+  return entry?.kind === "aside" ? routed("aside") : null;
+}
+
+// A G:type question the current rules answer on their own (a Mend whose type pb pins, a task that states its type), settled
+// in the ledger: its type set, the question and any G:type record gone, so G:type judges again on that type and asks
+// nobody. Null when nothing settles it or the run is past intake (live, 2026-12-17: a Mend parked at G:type before Mend
+// types were pinned still asked the human).
+export function settledTypeAsk(ledger, type) {
+  if (typeof type !== "string" || ledger?.needsHuman?.gate !== "G:type") return null;
+  const done = (ledger.stages ?? []).filter(({ status }) => status === "done" || status === "skipped").map(({ name }) => name);
+  if (!done.every((name) => name === "intake") || ledger.stage?.status === "active") return null;
+  const { "G:type": _asked, ...gates } = ledger.gates ?? {};
+  return { ...ledger, taskType: type, gates, needsHuman: null };
+}
+
 const joined = (...parts) => parts.filter(Boolean).join("; ");
 
 // The stage a stop names ("build test by test: the same tests still fail"), or the stage.
@@ -138,7 +251,7 @@ function stopAsk(base, entry, stop, { build }) {
   const choices = [...(goOn.helps ? [{ label: GO_ON_CHOICE, does: `pb clears the stop and runs "${stage}" again at the next task boundary, keeping every test that passes`, recommended: goOn.recommended, why: goOn.why }] : []), typed];
   const lead = `"${base.unit}" stopped at ${oneLine(stop.why ?? stop.reason ?? "its run")}.`;
   const futile = entry?.futile?.why ? `pb did not run it again: ${oneLine(entry.futile.why)}` : "";
-  const asked = composeAsk({ lead, evidence: { ...evidence, tried: joined(evidence.tried, futile, retriesText(entry)) }, choices, more: "Full runs: /pb-report." });
+  const asked = composeAsk({ lead, evidence: { ...evidence, tried: joined(evidence.tried, futile) }, choices, more: "Full runs: /pb-report." });
   return { ...asked, typed: { word: typedWord(null), does: typed.does } };
 }
 
@@ -146,7 +259,7 @@ function stopAsk(base, entry, stop, { build }) {
 // the human's guidance; pb took it up again on its own already when its build changed.
 function heldAsk(base, entry) {
   const why = oneLine(entry.failure ?? entry.why ?? "pb set it aside");
-  const tried = joined(`pb ran the stage up to ${STAGE_TRIES} times before it set the unit aside`, retriesText(entry));
+  const tried = `pb ran the stage until its tries made no progress (${STALL_AFTER} in a row) before it set the unit aside`;
   const typed = { label: "Type what should change", typed: true, does: "pb takes the unit up again with your words as its guidance", recommended: true, why: "the same step on the same pb did not move, so only your guidance can change it" };
   const asked = composeAsk({ lead: `pb set "${base.unit}" aside.`, evidence: { failed: [why], where: [], excerpt: "", tried }, choices: [typed] });
   return { ...asked, typed: { word: typedWord(null), does: typed.does } };
@@ -156,7 +269,7 @@ function heldAsk(base, entry) {
 // the choices, each run for this unit when pb takes it up again.
 function lineAsk(base, entry, refusal) {
   const typed = { label: "Type something else", typed: true, does: "pb keeps your words as guidance and takes the unit up again; the line stays unanswered, so pb may ask it again" };
-  const evidence = { failed: [bounded(refusal.message, ASK_LIMITS.excerpt)], where: [], excerpt: "", diff: refusal.diff, tried: joined(`pb ${refusal.verb ?? "a verb"} refused, and only your line goes past it`, retriesText(entry)) };
+  const evidence = { failed: [bounded(refusal.message, ASK_LIMITS.excerpt)], where: [], excerpt: "", diff: refusal.diff, tried: joined(`pb ${refusal.verb ?? "a verb"} refused, and only your line goes past it`) };
   const asked = composeAsk({ lead: `"${base.unit}" waits on a line only you type.`, evidence, choices: [...lineChoices(refusal).map(({ label, does }) => ({ label, does })), typed] });
   return { ...asked, typed: { word: typedWord(null), does: typed.does } };
 }

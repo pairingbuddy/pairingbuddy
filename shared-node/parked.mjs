@@ -7,19 +7,20 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, u
 import { join } from "node:path";
 
 import { planFileOf } from "./plan-store.mjs";
-import { PUBLISH_GATE, answeredGate, appendGuidance, gatesFor, guidanceIn, publishApproval } from "./gates.mjs";
+import { remoteOf } from "./git-files.mjs";
+import { answeredGate, appendGuidance, gatesFor, guidanceIn } from "./gates.mjs";
 import { CRASH_FILE } from "./crash.mjs";
 import { movableNow } from "./movable.mjs";
 import { conflictsPastTasks, isConflictMendTitle, mendRouteFor, nothingToMendAt, pendingMendMerge, tasksForConflicts } from "./unit-end.mjs";
 import { statedType } from "./stated-type.mjs";
 import STAGES from "./stages-contract.mjs";
 import { answeredQuestions } from "./questions.mjs";
-import { baseCause, buildCause, failureCause, offeredFor, retryLater, retryOnNewBase, retryOnNewBuild } from "./auto-route.mjs";
+import { baseCause, buildCause, failureCause, retryLater, retryOnNewBase, retryOnNewBuild } from "./auto-route.mjs";
 import { parsePlan } from "./plan.mjs";
 import { HUMAN_WAIT_FILE } from "./human-wait.mjs";
 import { pbBuild } from "./pb-build.mjs";
-import { TICK_ANSWER, parkedAnswers, parkedWait, replyWord } from "./parked-view.mjs";
-import { humanCommand } from "./verbs.mjs";
+import { firstPendingTask, humanTaskStanding, parkedAnswers, parkedRoute, parkedWait, publishStanding, replyWord } from "./parked-view.mjs";
+import { humanCommand, taskDoneCommand } from "./verbs.mjs";
 import { staysInRun } from "./parked-paths.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 
@@ -51,7 +52,8 @@ export function parkedContext(root, entry) {
   } catch {
     planText = null;
   }
-  return { build: pbBuild(), baseMove: baseMoveOf(root, entry), refusal: typeof entry.id === "string" ? jsonOr(parkedRefusalPath(root, entry.id), null) : null, planText };
+  const own = typeof entry.id === "string";
+  return { build: pbBuild(), baseMove: baseMoveOf(root, entry), refusal: own ? jsonOr(parkedRefusalPath(root, entry.id), null) : null, plan, planText, unit: own ? jsonOr(parkedUnitPath(root, entry.id), null) : null, parked: parkedUnitNames(root) };
 }
 
 // What stays in the root's run/ when a unit is parked: the repo's own files and the session's, not the unit's. The same rule
@@ -203,11 +205,6 @@ function parentMoved(root, entry) {
 
 const lines = (text) => (text ?? "").split("\n").filter(Boolean);
 
-const remoteOf = (root) => {
-  const remote = jsonOr(join(root, ".pairingbuddy", "git-config.json"), null)?.remote;
-  return typeof remote === "string" && remote !== "" ? remote : "origin";
-};
-
 // The base's move since the unit was parked on entry.baseTip: { tip, touched } (touched: the base's change holds a file the
 // unit changed), or null when the base did not move or the entry kept no tip. Read from the last fetch, never fetched here.
 export function baseMoveOf(root, entry) {
@@ -247,10 +244,6 @@ function dependentsOf(units, name) {
   return count;
 }
 
-// The work a unit's next task is, by its title: a mend (its suite or its base merge's conflicts), a rework (an answer that
-// changes done work), else null.
-const workOf = (task) => (task === undefined ? null : /^Mend \d+ in /.test(task.title) ? "mend" : /^Rework \d+ in /.test(task.title) ? "rework" : null);
-
 // What the parking rule (parking.mjs) reads of a parked entry: whether it waits on the human, whether its G:publish was
 // answered, whether it needs work (an answer to settle, a task added to it, a parent that moved) and which (work), its
 // local parent, how many later units depend on it (dependents), and queued for a unit never opened, only queued for its
@@ -263,25 +256,20 @@ export function entryFacts(root, entry, units) {
   const queued = entry.kind === "human-task" && typeof entry.branch !== "string" ? { queued: true } : {};
   const facts = { id: entry.id, unit: entry.unit, kind: entry.kind, parent, waiting: false, approved: false, needsWork: false, dependents: dependentsOf(units, entry.unit), ...queued };
   if (entry.kind === "publish") {
-    const answered = answeredQuestions(unitFile).length > 0;
-    const needsWorkNow = answered || (first !== undefined && !first.human) || parentMoved(root, entry);
-    const work = workOf(first) ?? (answered ? "rework" : null);
-    const approval = ledger === null ? "none" : publishApproval(ledger);
-    const approvedNow = approval === "human" || approval === "keep-local";
-    // Taken up for this work, or to go out, at this very head already, and back unchanged: no route offers it again for the
-    // same cause (auto-route.mjs offeredFor), so it waits on the human.
-    const cause = needsWorkNow ? `work:${work ?? "other"}:${entry.head ?? ""}` : approvedNow ? `approved:${entry.head ?? ""}` : null;
-    const spent = cause !== null && offeredFor(entry, cause);
-    const needsWork = needsWorkNow && !spent;
-    return { ...facts, waiting: spent || ledger?.needsHuman?.gate === PUBLISH_GATE, approved: approvedNow && !spent, needsWork, ...(needsWork && work !== null ? { work } : {}), ...(cause !== null && !spent ? { cause } : {}) };
+    // The one rule the human's view reads too (parked-view.mjs publishStanding): a unit pb does not take up for its
+    // approval or for work waits on the human, whether or not its ledger still holds the G:publish question. Taken up for
+    // this work, or to go out, at this very head already, and back unchanged, it waits on the human too (offeredFor).
+    const standing = publishStanding(entry, ledger, { answered: answeredQuestions(unitFile).length > 0, first, parentMoved: parentMoved(root, entry) });
+    const route = standing.needsWork ? "work" : standing.approved ? "approved" : null;
+    return { ...facts, waiting: standing.waiting, approved: standing.approved, needsWork: standing.needsWork, ...(standing.work !== null ? { work: standing.work } : {}), ...(standing.cause !== null ? { cause: standing.cause } : {}), ...(route !== null ? { route } : {}) };
   }
   if (entry.kind === "decision") {
     // pb's own failure (a stop past its reruns, a crash, a dead stage, a loop, a refusal) is tried again on its own, once per
-    // kind of failure and up to AUTO_RETRIES times (shared-node/auto-route.mjs retryLater), before it counts as the human's
+    // kind of failure (shared-node/auto-route.mjs retryLater), before it counts as the human's
     // decision; only then does it wait on them.
     const later = retryLater(entry);
     // pb changed since the unit stopped, or its base moved over the unit's own files: it is taken up once more, once per
-    // build or base tip, at the next boundary, before the human is asked (auto-route.mjs retryOnNewBuild, retryOnNewBase).
+    // build, and once for a moved base, at the next boundary, before the human is asked (auto-route.mjs retryOnNewBuild, retryOnNewBase).
     const build = pbBuild();
     const onBuild = !later && retryOnNewBuild(entry, ledger, build);
     const move = later || onBuild ? null : baseMoveOf(root, entry);
@@ -290,10 +278,17 @@ export function entryFacts(root, entry, units) {
     // It waits exactly when pb unit switch would bring it back still held (movable.mjs, the one predicate).
     const waiting = !movableNow(parkedMoveState(root, entry, ledger, rebuilt));
     const cause = later ? failureCause(entry) : onBuild ? buildCause(build) : onBase ? baseCause(move.tip) : null;
-    return { ...facts, waiting, retryLater: later, rebuilt, green: entry.green === true, ...(cause !== null && !waiting ? { cause } : {}) };
+    // The route pb takes it up on, named for pb status (parked-view.mjs ROUTES).
+    const route = waiting ? null : later ? "retry-later" : onBuild ? "new-build" : onBase ? "new-base" : entry.goOn === true ? "go-on" : "free";
+    return { ...facts, waiting, retryLater: later, rebuilt, green: entry.green === true, ...(cause !== null && !waiting ? { cause } : {}), ...(route !== null ? { route } : {}) };
   }
-  if (entry.kind === "human-task") return { ...facts, waiting: first?.human === true };
-  return { ...facts, waiting: !movableNow(parkedMoveState(root, entry, ledger, false)) };
+  if (entry.kind === "human-task") {
+    // A [HUMAN] task whose unit depends on units not done yet is later: not the human's now, and not taken up either.
+    const standing = humanTaskStanding(entry, units, parkedUnitNames(root));
+    return { ...facts, waiting: standing.waiting, ...(standing.later.length > 0 ? { later: true } : {}), ...(standing.ticked ? { route: "ticked" } : {}) };
+  }
+  const waiting = !movableNow(parkedMoveState(root, entry, ledger, false));
+  return { ...facts, waiting, ...(waiting || entry.kind !== "aside" ? {} : { route: "aside" }) };
 }
 
 // What the one predicate (movable.mjs) reads of a parked unit: its entry, its run's ledger, the gate the human answered
@@ -314,8 +309,8 @@ function parkedMoveState(root, entry, ledger, rebuilt) {
   return { entry, ledger, answered: answered === undefined ? undefined : { answer: answered.answer, gate: answered.name }, refusal: jsonOr(parkedRefusalPath(root, entry.id), null), crashed, rebuilt, conflictsLeft, typePinned };
 }
 
-// The lines the human types to answer a parked unit, each whole as it stands: none while it waits on nobody, none for a
-// [HUMAN] task (they do it and tick its box), and none for a rework, whose words are theirs (/pb-questions takes them).
+// The lines the human types to answer a parked unit, each whole as it stands: none while it waits on nobody, a [HUMAN]
+// task's pb human task done once they did it, and none for a rework, whose words are theirs (/pb-questions takes them).
 // Only the answers the ask offers are lines: one that would replay the same failure (go-on on a stop a rerun repeats) is
 // none, and what the human types in their own words goes through /pb-questions.
 export function parkedAnswerLines(root, entry) {
@@ -323,15 +318,10 @@ export function parkedAnswerLines(root, entry) {
   const context = parkedContext(root, entry);
   const wait = parkedWait(entry, ledger, context);
   if (wait === null) return [];
+  if (entry.kind === "human-task") {
+    const task = context.planText === null ? undefined : firstPendingTask(parsePlan(context.planText).units, entry.unit);
+    return task?.human === true ? [taskDoneCommand(root, context.plan, task.title)] : [];
+  }
   const shown = new Set(wait.options.map((option) => replyWord(wait, option)));
-  return parkedAnswers(entry, ledger, context).filter((answer) => answer !== TICK_ANSWER && answer !== "rework" && (entry.kind !== "decision" || shown.has(answer))).map((answer) => humanCommand(root, `parked ${entry.id} ${answer}`));
-}
-
-// The lines that answer the parked units with these ids, for the session to pass on: each unit's name, then its lines one
-// per line, so each pastes as it stands. "" when none of them has a line to type.
-export function parkedAnswerBlock(root, ids) {
-  const groups = ids.map((id) => readEntry(root, id)).filter((entry) => entry !== null).map((entry) => ({ entry, lines: parkedAnswerLines(root, entry) })).filter(({ lines }) => lines.length > 0);
-  if (groups.length === 0) return "";
-  const rework = groups.some(({ entry }) => entry.kind === "publish") ? " (to have a unit waiting to publish reworked, they type what should change in /pb-questions)" : "";
-  return `\nOr the human answers a parked unit by typing one of its lines${rework}:\n${groups.map(({ entry, lines }) => `${entry.unit ?? entry.id}:\n${lines.join("\n")}`).join("\n")}`;
+  return parkedAnswers(entry, ledger, context).filter((answer) => answer !== "rework" && (entry.kind !== "decision" || shown.has(answer))).map((answer) => humanCommand(root, `parked ${entry.id} ${answer}`));
 }

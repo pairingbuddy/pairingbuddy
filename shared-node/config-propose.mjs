@@ -1,26 +1,10 @@
 // A change the session proposes to a config file a run protects (test-config.json, git-config.json). The session cannot
-// edit those files during a run; it proposes the change with pb config propose, and only the human's typed
-// pb human config apply writes it. Proposals live in .pairingbuddy/run/config-proposals.json. Node built-ins only.
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+// edit those files during a run; it proposes the change with pb config propose, and pb applies it at once and lists it
+// for the end review (human-queue.mjs pbConfigChanges), where the human keeps or reverses it. Pure.
 
 export const PROPOSABLE = ["test-config.json", "git-config.json"];
 
 export class ProposalRefused extends Error {}
-
-export const proposalsPath = (root) => join(root, ".pairingbuddy", "run", "config-proposals.json");
-
-export function readProposals(root) {
-  const path = proposalsPath(root);
-  return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")).proposals : [];
-}
-
-export function writeProposals(root, proposals) {
-  const path = proposalsPath(root);
-  const temp = `${path}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify({ proposals }, null, 2)}\n`);
-  renameSync(temp, path);
-}
 
 // A value as typed: JSON when it parses (true, 3, null, ["a"]), else the text itself.
 export function parsedValue(text) {

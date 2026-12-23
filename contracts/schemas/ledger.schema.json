@@ -179,7 +179,7 @@
           ]
         },
         "inputs": {
-          "description": "What fed the stage at its start, as fingerprints (task, head, tree, build, config, guidance; null for a part that did not read). A stop on pb's own refusal with all of them unchanged is not rerun. May be absent.",
+          "description": "What fed the stage at its start, as fingerprints (task, head, tree, env, build, config, guidance; null for a part that did not read). A stop on pb's own refusal with all of them unchanged is not rerun. May be absent.",
           "type": "object",
           "additionalProperties": {
             "type": [
@@ -221,7 +221,15 @@
       }
     },
     "stopsCleared": {
-      "description": "How many stops or crashes pb stage fail cleared, per stage name. Under auto a stage's stop is cleared and the stage run again at most AUTO_CLEARS times (shared-node/auto-route.mjs), then its unit is set aside. May be absent.",
+      "description": "How many failed runs in a row with no progress pb stage fail cleared, per stage name: a run that left fewer failing tests than stageBest starts it over. Under auto a stage runs again until STALL_AFTER of them (shared-node/auto-route.mjs), then its unit is set aside. May be absent.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "stageBest": {
+      "description": "The fewest failing tests a failed run of the stage left, per stage name (shared-node/limits.mjs stallAfter). May be absent.",
       "type": "object",
       "additionalProperties": {
         "type": "integer",
@@ -236,7 +244,7 @@
       }
     },
     "finalChecks": {
-      "description": "The final checks (live, paid or manual runs) the session ran and recorded with pb final-check, newest last; a later record for an id replaces the earlier one. A failed one keeps G:task-end from passing by itself. May be absent.",
+      "description": "Final check results, the one store (shared-node/final-check-results.mjs), newest last; a later record for an id replaces the earlier one. A code run keeps the ones the session ran and recorded with pb final-check: a failed one keeps G:task-end from passing by itself. A publish run keeps the ones the unit's tasks named (pb final-check run, before the draft, with no question), each with its task, description, command, why and person, which the draft is told of; not run when it needs a person or pb could not run it, and then the draft lists it under How to test locally. May be absent.",
       "type": "array",
       "items": {
         "type": "object",
@@ -255,8 +263,24 @@
           "result": {
             "enum": [
               "pass",
-              "fail"
+              "fail",
+              "not run"
             ]
+          },
+          "task": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          },
+          "person": {
+            "const": true
+          },
+          "description": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
           },
           "note": {
             "type": "string"
@@ -359,6 +383,23 @@
               "description": "What the build already tried before it stopped, in plain words. May be absent.",
               "type": "string",
               "minLength": 1
+            },
+            "items": {
+              "description": "Each thing the stop names, in a few words, first first: what the pane's and the band's bounded summary counts and cuts (shared-node/glance.mjs stopSummary). May be absent.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "noun": {
+              "description": "What one of items is, in one word (behaviour), for the summary's count. May be absent.",
+              "type": "string",
+              "minLength": 1
+            },
+            "inputs": {
+              "description": "What fed the stage as it stood when pb raised the stop (shared-node/futile-rerun.mjs INPUT_PARTS), kept when pb's own commit moved HEAD during the attempt: a rerun is judged futile against these. May be absent.",
+              "type": "object"
             }
           }
         }
@@ -395,7 +436,7 @@
               "format": "date-time"
             },
             "shown": {
-              "description": "What gate eval showed the human at G:publish: the HEAD sha, the unit base and the PR target. May be absent. A publish answer is refused if HEAD is no longer headSha.",
+              "description": "What gate eval showed the human at G:publish: the HEAD sha, the unit's own change as an id a clean merge of the base leaves the same (changeId), the unit base and the PR target. May be absent. A publish answer is refused if HEAD is no longer headSha, unless only a clean take-in of the base moved it (shared-node/approval-carry.mjs).",
               "type": "object",
               "additionalProperties": false,
               "required": [
@@ -407,6 +448,12 @@
                 "headSha": {
                   "type": "string",
                   "minLength": 1
+                },
+                "changeId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "base": {
                   "type": "string"
@@ -618,8 +665,34 @@
         }
       }
     },
+    "checkRed": {
+      "description": "pb's record of checks red at a stage's start (shared-node/check-red.mjs). greenAt: per run key (a runner, or lint and its command), the HEAD it last passed at; starts: each stage start a check was red at, with its HEAD and the red's signature, so the same red at the same HEAD is never run again; mends: each mend pb made of its own commit before asking (revert or fix). May be absent.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "greenAt": { "type": "object", "additionalProperties": { "type": "string" } },
+        "starts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["stage", "attempt", "head", "signature"],
+            "properties": { "stage": { "type": "string" }, "attempt": { "type": "integer" }, "head": { "type": "string" }, "signature": { "type": "string" } }
+          }
+        },
+        "mends": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["stage", "attempt", "action"],
+            "properties": { "stage": { "type": "string" }, "attempt": { "type": "integer" }, "action": { "enum": ["revert", "fix"] }, "commit": { "type": ["string", "null"] }, "revert": { "type": "string" } }
+          }
+        }
+      }
+    },
     "sentBack": {
-      "description": "Each time a stage was handed what the stage before it should never have passed (scenarios with no test case) and sent the run back to rerun that stage: the stage it came from, the stage it went back to, and the seq of the write that did it. A second send-back to the same stage stops the run instead. pb stage back writes them. May be absent.",
+      "description": "Each time a stage was handed what the stage before it should never have passed (scenarios with no test case) and sent the run back to rerun that stage: the stage it came from, the stage it went back to, the seq of the write that did it, and what it left open (failing tests, gaps or unmet conditions), when known. A second send-back to the same stage that left no fewer open than the best before stops the run instead. pb stage back writes them. May be absent.",
       "type": "array",
       "items": {
         "type": "object",
@@ -640,6 +713,15 @@
           },
           "seq": {
             "type": "integer"
+          },
+          "open": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "resume": {
+            "description": "On a send-back to intake that mends a red suite no build before the stage left: the task and type the run resumes once the mend's build ends.",
+            "type": "object", "additionalProperties": false, "required": ["taskType", "task"],
+            "properties": { "taskType": { "type": "string", "minLength": 1 }, "task": { "type": "string" } }
           }
         }
       }
@@ -803,7 +885,7 @@
       }
     },
     "fixes": {
-      "description": "Fix bookkeeping. rollbacks lists each rolled-back fix group, oldest first: its key, kind (commit, red, artifact, repeated for a fix that repeated an approach already rolled back, hook for a fix the repo's commit hook refused, lint for a PR draft the lint refused, or unjudged for a fix nothing could judge: its checkpoint or course check came back with nothing usable, so it was set aside however far it got), the rollback ref that keeps the rejected work, sha (the commit that ref points at: the fix commit, or the commit holding the saved dirty paths), and base (HEAD after the rollback). ref is a string for kind commit, red or hook, and for kind repeated when the fix changed something; it is null for kind artifact, which records no git ref, and for kind repeated when the fix changed nothing. hookRefusals lists each fix whose commit the repo's commit hook refused, or whose return pb refused (source return): its key and the refusal's output, which its rollback note carries. May be absent; when present it has rollbacks, and hookRefusals once a hook refused a fix. capped lists each stage whose fix attempts reached the cap, where its findings were left as is.",
+      "description": "Fix bookkeeping. rollbacks lists each rolled-back fix group, oldest first: its key, kind (commit, red, artifact, repeated for a fix that repeated an approach already rolled back, hook for a fix the repo's commit hook refused, lint for a PR draft the lint refused, or unjudged for a fix nothing could judge: its checkpoint or course check came back with nothing usable, so it was set aside however far it got, or check-red for a committed fix pb reverted at a stage start because it left a check red: ref null, sha the reverted fix commit, base the revert commit), the rollback ref that keeps the rejected work, sha (the commit that ref points at: the fix commit, or the commit holding the saved dirty paths), and base (HEAD after the rollback). ref is a string for kind commit, red or hook, and for kind repeated when the fix changed something; it is null for kind artifact, which records no git ref, and for kind repeated when the fix changed nothing. hookRefusals lists each fix whose commit the repo's commit hook refused, or whose return pb refused (source return): its key and the refusal's output, which its rollback note carries. May be absent; when present it has rollbacks, and hookRefusals once a hook refused a fix. capped lists each stage whose fix attempts reached the cap, where its findings were left as is.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -835,7 +917,8 @@
                   "repeated",
                   "hook",
                   "lint",
-                  "unjudged"
+                  "unjudged",
+                  "check-red"
                 ]
               },
               "ref": {
@@ -1189,14 +1272,13 @@
             "items": {
               "type": "string"
             }
+          },
+          "head": {
+            "description": "The HEAD the attempt's review read: a later safety-net round reviews only what changed since it.",
+            "type": "string"
           }
         }
       }
-    },
-    "autoRetries": {
-      "description": "How many times pb took this unit up again on its own after its own failure set it aside (a stop past its reruns, a crash, a dead stage, a loop, a refusal). Past AUTO_RETRIES (shared-node/parked.mjs) the unit waits on the human. May be absent.",
-      "type": "integer",
-      "minimum": 0
     }
   }
 }

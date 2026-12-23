@@ -2,9 +2,10 @@
 // conflicts split between pb (generated outputs, rebuilt by their generator) and the Mend (everything else), and which
 // changed files a Mend's commit takes. Pure: no repo. The wiring over real git is generated-files-cli.test.mjs.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 
-import { GeneratedRefused, generatorsOf, isGeneratedOf, mendSweep, mergeSplit } from "../../shared-node/generated-files.mjs";
+import { GeneratedRefused, generatorFailedSuite, generatorsOf, isGeneratedOf, mendSweep, mergeSplit, rebuildDue } from "../../shared-node/generated-files.mjs";
 
 const BUILD = { command: "node scripts/build.mjs", check: "node scripts/build.mjs --check", outputs: ["workflows/*.js"] };
 const entry = (path, index = " ", worktree = "M") => ({ index, worktree, path });
@@ -102,4 +103,58 @@ describe("mendSweep", () => {
   test("a clean tree: nothing to commit and nothing left", () => {
     assert.deepEqual(mendSweep({ entries: [], isGenerated, resolving: true }), { commit: [], left: [] });
   });
+});
+
+// After any take-in of the base (live, 2026-12-18: T8b, T9a and T9b each took the base in clean, git merged workflows/*.js
+// as text, nothing rebuilt them, and every next task started on a red suite it never caused), and before any full suite
+// (live, 2026-12-18: T8c's safety net, mid-task with no take-in, failed the sync check three times and parked).
+describe("rebuildDue", () => {
+  const ready = { generators: [BUILD], marked: 0, clean: true, onBranch: true, tookIn: true, settling: false };
+
+  test("a take-in just made, on a clean tree on the unit's branch: the generators rebuild", () => {
+    assert.equal(rebuildDue(ready), true);
+  });
+
+  test("a full suite about to run, mid-task with no take-in: the generators rebuild first", () => {
+    assert.equal(rebuildDue({ ...ready, tookIn: false, settling: true }), true);
+  });
+
+  test("neither a take-in nor a full suite: nothing rebuilds", () => {
+    assert.equal(rebuildDue({ ...ready, tookIn: false }), false);
+  });
+
+  for (const [why, over] of [
+    ["no generator declared", { generators: [] }],
+    ["conflict markers left: the Mend's commit rebuilds once the sources are resolved", { marked: 2 }],
+    ["a dirty tree: the outputs may follow sources not committed yet", { clean: false }],
+    ["HEAD off the unit's branch", { onBranch: false }],
+  ]) {
+    test(`not now: ${why}`, () => {
+      assert.equal(rebuildDue({ ...ready, ...over }), false);
+      assert.equal(rebuildDue({ ...ready, ...over, tookIn: false, settling: true }), false);
+    });
+  }
+});
+
+describe("generatorFailedSuite", () => {
+  test("a failed generator is a failed suite at HEAD that names it, so the unit's next step is a Mend", () => {
+    const failed = [{ command: "node scripts/build.mjs", exitCode: 1, excerpt: "build: workflows-src/a.mjs: SyntaxError" }];
+    assert.deepEqual(generatorFailedSuite({ failed, head: "abc1234" }), {
+      passed: false,
+      head: "abc1234",
+      generator: true,
+      failing: [{ runner: "generator", exitCode: 1, timedOut: false, durationMs: null, failures: ["node scripts/build.mjs"], excerpt: "build: workflows-src/a.mjs: SyntaxError" }],
+    });
+  });
+});
+
+// A unit can live in its own worktree while the root checkout keeps the run state (unit-git-cwd.mjs). Its generators must
+// run there, where its outputs are read and staged, never in the root checkout. Static: every generator or check pb
+// spawns runs in unitGitCwd(root).
+test("every generator pb runs runs in the unit's own worktree", () => {
+  const source = readFileSync(new URL("../../cli/pb.mjs", import.meta.url), "utf8");
+  const spawns = [...source.matchAll(/spawnSync\((?:check|command)\[0\][^\n]*?cwd: ([^,}]+)/g)].map((match) => match[1].trim());
+
+  assert.ok(spawns.length >= 3, `the generator spawns are found (${spawns.length})`);
+  assert.deepEqual(spawns.filter((cwd) => cwd !== "unitGitCwd(root)"), []);
 });

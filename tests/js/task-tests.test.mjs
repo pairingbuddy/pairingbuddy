@@ -99,6 +99,16 @@ test("a test no listed case names still shows, under other tests; with no scenar
   assert.deepEqual(bare.groups.map((group) => [group.description, group.rows.map((r) => [r.id, r.state])]), [["Tests", [["a", "done"], ["b", "proposed"]]]]);
 });
 
+// "already passed" means pb saw the test fail under a tiny change to its code (shared-node/mutation-proof.mjs); a record from
+// before that proof says only that it passed.
+test("an already passed test says pb saw it fail under a tiny change to its code only when pb proved it", () => {
+  const proof = { files: ["src/a.mjs"], ref: "b".repeat(40), what: "before the task", mutation: "before", exitCode: 1, excerpt: "1 failed" };
+  const whyOf = (covered) => taskTests({ tests: { perTest: { a: { covered } } }, order: ["a"] }).groups[0].rows[0].why;
+
+  assert.match(whyOf({ done: true, proof }), /pb saw it fail under a tiny change to the code it tests/);
+  assert.equal(whyOf({ done: true }), "it passed before any new code, so no new code was needed");
+});
+
 // A sample page read "1 of 5 done · 1 already passed · 3 to go" in its header, "2 of 5 test cases done" on its bar and
 // "2 of 3 finished" on a scenario: three counts of one thing. Every place counts the tests the pane counts (testCounts over
 // the test list, cut tests off, a case with no test yet not counted) and says it in the pane's sentence.
@@ -106,8 +116,8 @@ test("the counts are the pane's: its tests, the cut ones off, a case with no tes
   const model = taskTests({ tree, rows: ROWS, tests: TESTS, current: { item: "adds-tax", phase: "GREEN" } });
   const list = testListOf(ROWS.map((r) => r.test_id), TESTS).tests;
 
-  assert.deepEqual(model.counts, testCounts({ tests: list.map((test_id) => ({ test_id })), perTest: PER_TEST }));
-  assert.deepEqual(model.counts, { total: 4, done: 1, covered: 1 });
+  assert.deepEqual(model.counts, { ...testCounts({ tests: list.map((test_id) => ({ test_id })), perTest: PER_TEST }), cut: 1 });
+  assert.deepEqual(model.counts, { total: 4, done: 1, covered: 1, cut: 1 });
 });
 
 test("each scenario box says its own count in the same sentence as the header", () => {
@@ -115,10 +125,10 @@ test("each scenario box says its own count in the same sentence as the header", 
   const html = testGroupsHtml(model);
   const counts = [...html.matchAll(/<span class="tt-count">([^<]*)<\/span>/g)].map(([, text]) => text);
 
-  assert.deepEqual(counts, ["1 of 3 done · 1 already passed · 1 to go", "0 of 1 done · 1 to go"]);
-  assert.deepEqual(model.groups.map((group) => group.counts), [{ total: 3, done: 1, covered: 1 }, { total: 1, done: 0, covered: 0 }]);
+  assert.deepEqual(counts, ["2 of 3 pass · 1 to go (1 needed no new code)", "0 of 1 pass · 1 to go · 1 cut"]);
+  assert.deepEqual(model.groups.map((group) => group.counts), [{ total: 3, done: 1, covered: 1, cut: 0 }, { total: 1, done: 0, covered: 0, cut: 1 }]);
   const after = testGroupsHtml(model, { settled: true });
-  assert.ok(after.includes('<span class="tt-count">2 of 3 pass (1 already passed) · 1 not passing</span>'), "after the build, the settled sentence");
+  assert.ok(after.includes('<span class="tt-count">2 of 3 pass · 1 not passing (1 needed no new code)</span>'), "after the build, the settled sentence");
 });
 
 test("a rename or split reads after the test's name, in its own quiet style", () => {
@@ -133,7 +143,7 @@ test("the groups render as folds: scenarios as groups, test cases as rows with a
   const html = testGroupsHtml(model);
 
   assert.match(html, /<details open>\s*<summary><h3>An order sums its lines<\/h3>/, "a group with work left starts open");
-  assert.ok(html.includes('<span class="pill is-done">✓ already passed</span>'), "an already passed case is a passing pill");
+  assert.ok(html.includes('<span class="pill is-done">✓ needed no new code</span>'), "an already passed case is a passing pill");
   assert.ok(html.includes('<article class="is-running" id="now">'), "the case worked on now is the anchor the header links to");
   assert.ok(!/covered/.test(html), "no word covered");
   const done = testGroupsHtml(taskTests({ tree: [{ ...tree[0], cases: tree[0].cases.slice(0, 2) }], rows: ROWS.slice(0, 2), tests: { perTest: { "sums-two": { red, green }, "sums-none": { red, green } } } }));

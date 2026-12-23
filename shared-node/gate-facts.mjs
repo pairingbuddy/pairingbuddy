@@ -6,13 +6,16 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { REVIEWER, findingGist, firstSentence, keptFixLenses, openDoubts, triageUnfixed } from "./gates.mjs";
-import { findingOutcomes, lensOfFinding } from "./lens-merge.mjs";
+import { findingOutcomes, lensOfFinding, lensOfPart } from "./lens-merge.mjs";
 import { mostOpen, samePlaceGroups } from "./lens-round.mjs";
 import { plainName } from "./plain-names.mjs";
-import { suiteGreen } from "./baseline.mjs";
+import { headOf, treeOfCommit } from "./checkpoint.mjs";
+import { fullRunStanding } from "./full-suite.mjs";
 import { flakyRows } from "./flaky.mjs";
+import { finalCheckResults } from "./final-check-results.mjs";
+import { isClosedCycle } from "./cycle-route.mjs";
 import { returnFileKey } from "./stages.mjs";
-import { keptIntakeReturn, lensRoundAt, readReturn, returnsAt, standingScenariosKey } from "./stage-run.mjs";
+import { keptIntakeReturn, lensRoundAt, readReturn, returnsAt, scenariosKey } from "./stage-run.mjs";
 import { familyRows, finalCheckRows, scenarioRows } from "./standing-scenarios.mjs";
 
 const artifactsDirOf = (root) => join(root, ".pairingbuddy", "run", "task", "artifacts");
@@ -25,19 +28,9 @@ function typeFacts(root, ledger) {
   return Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined));
 }
 
-// The final checks of the scenarios that stand in a run's artifacts folder, as G:scenarios shows them; undefined when none.
-export function standingFinalChecks(artifactsDir, ledger) {
-  try {
-    const key = standingScenariosKey(artifactsDir, ledger);
-    return key === null ? undefined : finalCheckRows(readReturn(artifactsDir, key)?.final_checks);
-  } catch {
-    return undefined;
-  }
-}
-
 function scenarioFacts(root, ledger) {
   const dir = artifactsDirOf(root);
-  const key = standingScenariosKey(dir, ledger);
+  const key = scenariosKey(dir, ledger);
   const standing = key === null ? undefined : readReturn(dir, key);
   const scenarios = scenarioRows(standing?.scenarios);
   const finalChecks = finalCheckRows(standing?.final_checks);
@@ -71,11 +64,15 @@ function changedFiles(root) {
 // The tests the TDD cycle closed: RED and GREEN, or a covered pass. The CLI wrote these, so no model can add one.
 function closedTests({ tests: { perTest } }) {
   if (perTest === null || typeof perTest !== "object") return undefined;
-  const closed = Object.values(perTest).filter(({ red, green, covered }) => covered?.done === true || (red?.done === true && green?.done === true));
+  const closed = Object.values(perTest).filter(isClosedCycle);
   return closed.length;
 }
 
-const fullSuitePassed = ({ tests: { full } }) => (suiteGreen(full) ? true : undefined);
+// The full suite passed on HEAD's content (full-suite.mjs), the one reading every end and gate shares.
+const fullSuitePassed = (root, { tests: { full } }) => {
+  const head = headOf(root);
+  return fullRunStanding(full, head, treeOfCommit(root, head)) === "green" ? true : undefined;
+};
 const lintNoteOf = ({ tests: { full } }) => (typeof full?.lint === "string" ? full.lint : undefined);
 // The failures the task's baseline already had, which the full run was excused (judgedRecord in test-run.mjs).
 const preexistingOf = ({ tests: { full } }) => (Array.isArray(full?.preexisting) && full.preexisting.length > 0 ? full.preexisting : undefined);
@@ -83,8 +80,8 @@ const preexistingOf = ({ tests: { full } }) => (Array.isArray(full?.preexisting)
 // The tests of the full run that failed and then passed on the same tree (shared-node/flaky.mjs), which it did not count.
 const flakyOf = ({ tests: { full } }) => { const rows = flakyRows(full); return rows.length > 0 ? rows : undefined; };
 
-// The final checks the session ran and recorded with pb final-check, as the ledger keeps them.
-const ranFinalChecksOf = ({ finalChecks }) => (Array.isArray(finalChecks) && finalChecks.length > 0 ? finalChecks : undefined);
+// The final checks the session ran and recorded with pb final-check, newest per check.
+const ranFinalChecksOf = (ledger) => { const results = finalCheckResults(ledger); return results.length > 0 ? results : undefined; };
 
 // The lens that reads the change against the repo's docs and plan: the safety net's goal check.
 const GOAL_LENS = "corpus-misalignment";
@@ -101,7 +98,7 @@ function reviewOf(root, ledger) {
   const outcomes = findingOutcomes(round, keptFixLenses(dir, ledger.stage, ledger));
   const byId = new Map([...round.survivors, ...round.refuted, ...round.unrefuted].map((finding) => [finding.id, finding]));
   const goalCheck = outcomes
-    .filter(({ id, outcome }) => lensOfFinding({ id }) === GOAL_LENS && outcome !== "not a real problem")
+    .filter(({ id, outcome }) => lensOfPart(lensOfFinding({ id })) === GOAL_LENS && outcome !== "not a real problem")
     .map(({ id, outcome }) => ({ gist: gistOf(byId.get(id)), outcome }))
     .filter(({ gist }) => gist !== null);
   // Counted as the pane and the report show them: findings told once for the same lines are one issue, at its most open outcome.
@@ -127,7 +124,7 @@ function taskEndFacts(root, ledger, contract) {
     goal: fact(() => goalOf(ledger)),
     files: fact(() => changedFiles(root)),
     tests: fact(() => closedTests(ledger)),
-    passing: fact(() => fullSuitePassed(ledger)),
+    passing: fact(() => fullSuitePassed(root, ledger)),
     lint: fact(() => lintNoteOf(ledger)),
     preexisting: fact(() => preexistingOf(ledger)),
     flaky: fact(() => flakyOf(ledger)),
@@ -139,7 +136,7 @@ function taskEndFacts(root, ledger, contract) {
   return Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined));
 }
 
-const READERS = { "G:type": typeFacts, "G:scenarios": scenarioFacts, "G:task-end": taskEndFacts };
+const READERS = { "G:type": typeFacts, "G:scenarios": scenarioFacts, "G:task-end": taskEndFacts, "G:publish": (_root, ledger) => ({ finalChecks: ranFinalChecksOf(ledger) }) };
 
 const REVIEW_ROLES = ["lens", "refuter"];
 

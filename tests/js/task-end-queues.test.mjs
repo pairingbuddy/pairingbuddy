@@ -102,7 +102,8 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
     assert.equal(questions.length, 1, `one question: ${JSON.stringify(questions)}`);
     assert.match(questions[0].ambiguity, /order_total ignores quantity \(cart\.py:3\)/);
     assert.deepEqual(questions[0].options, ["Rework them in this unit", "Leave them as they are"]);
-    assert.equal(questions[0].answer, undefined, "the human decides it");
+    assert.equal(questions[0].answer, "Rework them in this unit", "pb decides it with the recommended option, and the end review lists it");
+    assert.equal(questions[0].answeredBy, "pb");
     assert.equal(repo.ledger().gates[TASK_END].source, "auto");
   });
 
@@ -121,10 +122,21 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
     assert.equal(accepted[0].task, TASK);
   });
 
-  test("a finding that repeats one a kept fix answered is accepted as a repeat", () => {
+  test("a finding that repeats one a kept fix answered is that one finding, fixed: nothing is left at the gate", () => {
     const repo = makeRepo();
     const fixedOne = { ...RISK, title: "Stale placeholder comment in test file", where: "tests/js/a.test.mjs:5", kind: "fix-here" };
     const repeat = { ...RISK, title: "Stale placeholder comment in new test file", where: "tests/js/a.test.mjs:5" };
+    reviewed(join(repo.taskDir, "artifacts"), { code: [fixedOne], tests: [repeat] }, { fixed: ["code"] });
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+    assert.deepEqual(repo.unit().questions ?? [], []);
+    assert.deepEqual(repo.unit().acceptedFindings ?? [], [], "the repeat is not a second finding to accept");
+  });
+
+  test("a finding that repeats one a kept fix answered at other lines is accepted as a repeat", () => {
+    const repo = makeRepo();
+    const fixedOne = { ...RISK, title: "Stale placeholder comment in test file", where: "tests/js/a.test.mjs:5", kind: "fix-here" };
+    const repeat = { ...RISK, title: "Stale placeholder comment in new test file", where: "tests/js/a.test.mjs:9" };
     reviewed(join(repo.taskDir, "artifacts"), { code: [fixedOne], tests: [repeat] }, { fixed: ["code"] });
 
     assert.equal(gateEval(repo).result, "auto-pass");
@@ -154,13 +166,14 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
     assert.equal(question.answeredBy, "pb");
   });
 
-  test("a loss-of-work finding pb already sent to rework once waits for the human the second time", () => {
+  test("a loss-of-work finding pb already sent to rework once is decided by pb again, bounded by the follow-up cap", () => {
     const repo = makeRepo({ unit: { unit: "T1a", tasks: [], commits: [], autoReworked: ["branch -D force-deletes on a missing sha (cli/pb.mjs:3066)"] } });
     reviewed(join(repo.taskDir, "artifacts"), { code: [LOSES] });
 
     assert.equal(gateEval(repo).result, "auto-pass");
     const [question] = repo.unit().questions;
-    assert.equal(question.answer, undefined, "the human decides it now");
+    assert.equal(question.answer, "Rework them in this unit", "nobody is asked mid-run");
+    assert.equal(question.answeredBy, "pb");
   });
 
   test("a failed final check is queued, and the gate passes", () => {
@@ -226,16 +239,6 @@ describe("what still stops at G:task-end", () => {
     assert.doesNotMatch(asked.reason, /Usage test depends/);
     assert.match(asked.question.question, /Accepted without asking: Usage test depends on CLI usage text/, "the question still shows the accepted one");
     assert.doesNotMatch(asked.question.question, /- Usage test depends/, "it is not listed as not fixed");
-  });
-
-  test("exhausted retries are pb unable to go on, not a decision to queue", () => {
-    const repo = makeRepo({ ledger: { retries: { [SAFETY_NET]: { used: 3, max: 3 } } } });
-    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK] });
-
-    const asked = gateEval(repo);
-    assert.equal(asked.result, "needs-human");
-    assert.match(asked.reason, /retries are exhausted/);
-    assert.equal(repo.unit().questions, undefined, "nothing queued");
   });
 });
 

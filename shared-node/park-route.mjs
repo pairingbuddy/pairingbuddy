@@ -12,14 +12,14 @@ import { capHolds, capOf, capReason, capWaitWords, unfinishedCount } from "./unf
 import { PUBLISH_GATE, isPublishApproved, publishApproval } from "./gates.mjs";
 import { isPublishRun } from "./ledger.mjs";
 import { parkingStep } from "./parking.mjs";
-import { entryFacts, parkedAnswerBlock, parkedEntries } from "./parked.mjs";
+import { entryFacts, parkedEntries } from "./parked.mjs";
 import { parkedPaths } from "./parked-paths.mjs";
+import { ROUTES } from "./parked-view.mjs";
 import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
 import { dependencyChainOf } from "./stack.mjs";
 import { isStageActive } from "./stages.mjs";
 import { unitPlanTasks } from "./next-unit.mjs";
-import { CONFLICT_TASKS, baseTakeInMoves, conflictsPastTasks, suiteMendsSpent, tasksForConflicts } from "./unit-end.mjs";
-import { SUITE_MENDS } from "./auto-route.mjs";
+import { baseTakeInMoves, conflictsPastTasks, suiteMendsSpent, tasksForConflicts } from "./unit-end.mjs";
 import { pbCommand } from "./verbs.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 
@@ -99,7 +99,7 @@ export function parkingFacts(root, ledger, forced = null) {
   const unresolved = waited !== null && waited.busy !== true && unitFile !== null && conflictsPastTasks(root, unitFile, tasksForConflicts(root, unitFile)).length > 0;
   // So is a full suite still red at HEAD after the cap of Mend tasks.
   const redPastMends = !unresolved && waited !== null && waited.busy !== true && unitFile !== null && suiteMendsSpent(root, unitFile, ledger?.tests?.full);
-  const wait = unresolved ? { kind: "decision", why: `its base merge left conflicts marked that ${CONFLICT_TASKS} tasks could not resolve` } : redPastMends ? { kind: "decision", why: `its full suite still fails at HEAD after ${SUITE_MENDS} Mend tasks` } : waited;
+  const wait = unresolved ? { kind: "decision", why: "its base merge left conflicts marked that the tasks which tried could not resolve" } : redPastMends ? { kind: "decision", why: "its full suite still fails at HEAD after its Mend tasks made no progress" } : waited;
   // A decision on a unit whose last task ended green, with nothing after it, holds up none of its dependants.
   const green = wait?.kind === "decision" && unitFile !== null && greenAtLastTask(root, unitFile, ledger);
   const active = wait === null ? null : { unit: unitFile?.unit ?? null, kind: wait.kind, busy: wait.busy === true, waiting: wait.why !== undefined, why: wait.why, approved: wait.approved === true, green };
@@ -175,7 +175,8 @@ function stepAction(root, ledger, step, { active, entries, planNext, plan, planP
   if (step.do === "switch") {
     if (!cleanTree(root)) return null;
     const entry = entries.find(({ id }) => id === step.id);
-    const why = entry.rebuilt ? "pb itself changed since it stopped, so pb takes it up once more on the new build before asking the human" : entry.retryLater ?"pb set it aside for its own failure and tries it once more, with a note on what went wrong, now that no other work is left" : entry.approved ? "the human answered its G:publish" : entry.needsWork ? "it needs work: an answer to act on, a task added to it, or the unit it stacks on moved" : entry.kind === "aside" ? "it was set aside for another unit" : "the human answered what it waited on";
+    // The route it is on, by its one name (parked-view.mjs ROUTES), so status never guesses why a unit can go on.
+    const why = ROUTES[entry.route] ?? "the human answered what it waited on";
     return { holds: false, action: `Parked unit "${entry.unit}" can go on now: ${why}. Run ${pbCommand(`unit switch ${step.id}`)}: it sets the open unit aside, if one is open, and brings "${entry.unit}" back with its branch checked out; ${goOn}` };
   }
   if (step.do === "plan-next") {
@@ -184,9 +185,8 @@ function stepAction(root, ledger, step, { active, entries, planNext, plan, planP
   const waiting = entries.filter(({ waiting: waits }) => waits);
   const each = waiting.map(({ unit, why }) => `"${unit}"${why ? ` (${why})` : ""}`).join(", ");
   // Finish before starting: the plan has a unit to start, but the cap on unfinished units holds it.
-  if (step.capped) return { holds: true, action: `${capWaitWords(waiting.length)}: ${each}. ${capReason(step.capped)}. Nothing was pushed. Tell the human in plain words that ${capWaitWords(waiting.length)}, and to type /pb-questions to answer them, then end the turn.${parkedAnswerBlock(root, waiting.map(({ id }) => id))}` };
+  if (step.capped) return { holds: true, action: `${capWaitWords(waiting.length)}: ${each}. ${capReason(step.capped)}. Nothing was pushed. Tell the human in plain words that ${capWaitWords(waiting.length)}, and to type /pb-questions to answer them, then end the turn.` };
   // A plan that does not read is why nothing else is found: the human hears that too, not only the units that wait.
   const broken = planProblems.length === 0 ? "" : ` The plan ${plan} reads with problems, so pb cannot look past them for other work: ${planProblems.slice(0, 3).join("; ")}.`;
-  // Each waiting unit's own lines go with it, so no one guesses pb human approve, which answers only the open unit.
-  return { holds: true, action: `${unitsWord(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} on the human, and nothing else in the plan can go on without them: ${each}.${broken} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer them, then end the turn.${parkedAnswerBlock(root, waiting.map(({ id }) => id))}` };
+  return { holds: true, action: `${unitsWord(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} on the human, and nothing else in the plan can go on without them: ${each}.${broken} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer them, then end the turn.` };
 }

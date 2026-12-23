@@ -8,7 +8,8 @@ import { draftBinding, staleBindingReason, voidPublish } from "../../shared-node
 const HEAD = "a".repeat(40);
 const OTHER = "b".repeat(40);
 const draft = { title: "feat: add export button", labels: ["a"], coordination: null };
-const binding = (over = {}) => ({ headSha: HEAD, base: "main", target: "main", bodyHash: "body-1", ...draftBinding(draft), ...over });
+const CHANGE = "change-1";
+const binding = (over = {}) => ({ headSha: HEAD, changeId: CHANGE, base: "main", target: "main", bodyHash: "body-1", ...draftBinding(draft), ...over });
 
 describe("publish-approval-binding", () => {
   test("an approval of the current HEAD, body, draft, base and target stands", () => {
@@ -17,7 +18,7 @@ describe("publish-approval-binding", () => {
 
   test("refuses-approval-bound-to-other-head-body-base-or-target, title, labels or coordination: each change is named", () => {
     const cases = [
-      [{ headSha: OTHER }, /HEAD moved from bbbbbbb to aaaaaaa/],
+      [{ headSha: OTHER, changeId: "change-0" }, /HEAD moved from bbbbbbb to aaaaaaa: the unit's own change is not the one approved/],
       [{ bodyHash: "body-0" }, /run\/pr-body\.md changed/],
       [{ base: "elsewhere" }, /base changed from elsewhere to main/],
       [{ target: "integration" }, /target changed from integration to main/],
@@ -34,13 +35,28 @@ describe("publish-approval-binding", () => {
   });
 
   test("every change is listed, joined", () => {
-    const stale = staleBindingReason(binding({ headSha: OTHER, bodyHash: "body-0" }), binding());
+    const stale = staleBindingReason(binding({ headSha: OTHER, changeId: "change-0", bodyHash: "body-0" }), binding());
 
     assert.match(stale, /HEAD moved .* and run\/pr-body\.md changed/);
   });
 
-  test("a record with no binding to HEAD or the body does not stand", () => {
-    assert.match(staleBindingReason({ source: "auto" }, binding()), /carries no binding to HEAD or run\/pr-body\.md/);
+  test("a record with no binding to the unit's change or the body does not stand", () => {
+    assert.match(staleBindingReason({ source: "auto" }, binding()), /carries no binding to the unit's change or run\/pr-body\.md/);
+  });
+
+  // Live, 2026-12-17: a clean take-in of the base moved HEAD under an approved unit, and the human was asked to approve
+  // the same pull request again. What they approved is the title, the body and the unit's own change.
+  test("a HEAD that moved with the unit's change the same keeps the approval", () => {
+    assert.equal(staleBindingReason(binding({ headSha: OTHER }), binding()), null);
+  });
+
+  test("an approval made before the change was bound lapses", () => {
+    const { changeId: _none, ...unbound } = binding({ bodyHash: undefined });
+    assert.match(staleBindingReason({ ...unbound, bodyHash: "body-1" }, binding()), /binds no change of the unit/);
+  });
+
+  test("a body redrafted after the merge voids it however the change stands", () => {
+    assert.match(staleBindingReason(binding({ headSha: OTHER }), binding({ bodyHash: "body-2" })), /run\/pr-body\.md changed/);
   });
 
   test("a voided approval leaves the gates and is kept in voidedGates with its reason", () => {

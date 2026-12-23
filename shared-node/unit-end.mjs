@@ -4,21 +4,25 @@
 // names pb publish while publish would refuse (T11w, 2026-12-12: a Rework answer, a failed suite after a base merge and a
 // stale approval, each with no way on). pb plan next and pb publish share the rules. Node built-ins and git only.
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { CONFLICT_TASKS, PARK, SUITE_MENDS, baselineBehind, conflictRoute, conflictTaskMayOpen, mendStep, mendsInRun, suiteMendMayOpen, takesBaseFirst } from "./auto-route.mjs";
-import { suiteGreen, suiteRed } from "./baseline.mjs";
+import { PARK, baselineBehind, conflictRoute, conflictTaskMayOpen, mendStep, mendsInRun, takesBaseFirst } from "./auto-route.mjs";
+import { STALL_AFTER, stalled } from "./limits.mjs";
+import { fullRunStanding, suiteAtHead, unitSuites } from "./full-suite.mjs";
 import { remainingFiles } from "./checkpoint.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
+import { pendingFinalChecks, unitFinalChecks } from "./final-check-results.mjs";
 import { declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
 import { unitPlanStep, unitPlanTasks } from "./next-unit.mjs";
-import { FINAL_CHECK_CRITERION, answeredQuestions } from "./questions.mjs";
+import { FINAL_CHECK_CRITERION, answeredQuestions, pendingRework, settleVerb } from "./questions.mjs";
 import { pbTypeLine } from "./stated-type.mjs";
 import { publishTakeIn } from "./publish-take-in.mjs";
-import { limitOf, timedOutText } from "./test-run.mjs";
-import { pbCommand } from "./verbs.mjs";
+import { limitOf, nestedOf, timedOutText } from "./test-run.mjs";
+import { failingBlock, failingTestIds } from "./handoffs.mjs";
+import { pbCommand, taskDoneCommand } from "./verbs.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
+import { remoteOf } from "./git-files.mjs";
 
 const gitOr = (root, args) => {
   try {
@@ -29,15 +33,6 @@ const gitOr = (root, args) => {
 };
 
 const short = (sha) => String(sha).slice(0, 7);
-
-function remoteOf(root) {
-  try {
-    const remote = JSON.parse(readFileSync(join(root, ".pairingbuddy", "git-config.json"), "utf8")).remote;
-    return typeof remote === "string" && remote !== "" ? remote : "origin";
-  } catch {
-    return "origin";
-  }
-}
 
 // The base's tip as the last fetch left it has moved past the base the unit last took in. Read from the local remote-tracking
 // ref, never fetched here: pb unit status fetches, and pb publish refuses a base it finds moved after its own fetch.
@@ -73,17 +68,11 @@ export function publishTakeInOf(root, unit, now = Date.now()) {
 // Mend past the cap (publish-take-in.mjs), so a Mend never opens on a merge of a base that moved again since the last one.
 export const baseTakeInDue = (root, unit) => baseMoved(root, unit) && publishTakeInOf(root, unit).why !== "capped";
 
-// The newest full-suite result recorded at `head`: a task's at its end, the one after a base merge, then the publish run's
-// own. Null when none ran there.
-export function suiteAtHead(unit, runSuite, head) {
-  const suites = [...(unit?.tasks ?? []).map((task) => task.fullSuite), unit?.rebaseSuite, runSuite].filter((suite) => suite?.head === head);
-  return suites.at(-1) ?? null;
-}
 
 // A suite record's failing runs: a unit record keeps them (failing), a ledger's full run keeps every run (runs).
 export function failingOf(suite) {
   if (Array.isArray(suite?.failing)) return suite.failing;
-  return (suite?.runs ?? []).filter((run) => run.exitCode !== 0 || run.timedOut).map((run) => ({ runner: run.runner, exitCode: run.exitCode ?? null, timedOut: run.timedOut === true, ...limitOf(run), durationMs: run.durationMs ?? null, failures: run.failures ?? [], excerpt: String(run.excerpt ?? "").slice(-1500) }));
+  return (suite?.runs ?? []).filter((run) => run.exitCode !== 0 || run.timedOut).map((run) => ({ runner: run.runner, exitCode: run.exitCode ?? null, timedOut: run.timedOut === true, ...limitOf(run), durationMs: run.durationMs ?? null, failures: run.failures ?? [], ...nestedOf(run), excerpt: String(run.excerpt ?? "").slice(-1500) }));
 }
 
 // Every failing run was stopped at its limit: the suite did not finish, a hang on the code or a limit too low.
@@ -101,11 +90,14 @@ export function failingText(failing) {
 // The full suite failed at HEAD: { head, failing } for the task that makes it pass, else null. A runner stopped at its
 // limit is a red suite like any: most often it hung on the code (2026-12-16), and the task says how to raise the limit
 // when the runner only needs longer.
-export function failedSuiteNeedingTask(unit, runSuite, head) {
-  const suite = suiteAtHead(unit, runSuite, head);
-  if (suite === null || suiteGreen(suite)) return null;
+export function failedSuiteNeedingTask(unit, runSuite, head, headTree = null) {
+  const suite = head === null ? null : suiteAtHead(unitSuites(unit, runSuite), head, headTree);
+  if (suite === null || fullRunStanding(suite, head, headTree) === "green") return null;
   return { head, failing: failingOf(suite) };
 }
+
+// HEAD and its tree, which a suite on a reworded commit still stands for (full-suite.mjs fullRunStanding).
+const headOf = (root) => ({ head: gitOr(root, ["rev-parse", "HEAD"]), headTree: gitOr(root, ["rev-parse", "HEAD^{tree}"]) });
 
 // The pb config propose line that raises a runner's limit, for a run stopped at it: twice how long it ran.
 export const higherLimitCommand = (run) => pbCommand(`config propose test-config.json runners.${run.runner}.timeout_seconds ${Math.max(60, Math.round((run.durationMs ?? 0) / 1000) * 2)} --reason 'the full suite needs longer than ${Math.round((run.durationMs ?? 0) / 1000)}s'`);
@@ -117,6 +109,7 @@ const MEND_TITLE = /^Mend (\d+) in /;
 export function mendTask(unitName, k, { head, failing }) {
   const title = `Mend ${k} in ${String(unitName).replace(/\s+/g, " ").trim()}: the full suite fails at HEAD ${short(head)}`;
   const excerpt = failing.map((run) => run.excerpt).filter(Boolean).join("\n").split("\n").slice(-20).map((line) => `    ${line}`).join("\n");
+  const handed = failingBlock(failingTestIds(failing));
   const text = [
     `- [ ] **${title}**`,
     "",
@@ -124,6 +117,7 @@ export function mendTask(unitName, k, { head, failing }) {
     "",
     `  **What failed:** ${failingText(failing)}.`,
     ...failing.filter((run) => run.timedOut).map((run) => `\n  **Runner ${run.runner} did not finish:** a test that hangs on the changed code is the usual cause; mend that. Only if it passes when given longer, propose a higher limit with ${higherLimitCommand(run)} and show the human the line it gives them.`),
+    ...(handed === "" ? [] : ["", ...handed.split("\n").map((line) => `  ${line}`)]),
     ...(excerpt === "" ? [] : ["", "  **Its output (the end):**", "", excerpt]),
     "",
     "",
@@ -144,7 +138,6 @@ export const mendCount = (titles) => titles.filter((title) => MEND_TITLE.test(ti
 // { sha, target, files }. The unit's next task resolves them, and pb publish refuses while any marker is left.
 
 const CONFLICT_MARKER = /^(?:<<<<<<< |>>>>>>> )/m;
-export { CONFLICT_TASKS };
 
 // In the tree, or with ref in that commit (a parked unit's branch, which is not checked out).
 function stillMarked(root, file, ref = null) {
@@ -156,12 +149,32 @@ function stillMarked(root, file, ref = null) {
   }
 }
 
-// Each recorded merge HEAD (or ref) still holds whose files still hold a conflict marker, with only those files; [] when
-// every one is resolved. A merge HEAD lost (the branch was reset past it) is no longer the unit's.
+// A file the unit deleted that the base changed (git's modify/delete conflict, "DU"): git leaves the base's copy in the
+// tree and no marker in it, so pb's merge commit kept that copy. It stays open for the Mend while it is still there, so
+// the unit's deletion is never undone silently (live, T12c1, 2026-12-17: the merge brought back hooks/solo-progress.mjs,
+// which the unit had deleted, and its Mend named only ARCHITECTURE.md).
+function stillThere(root, file, ref = null) {
+  if (ref !== null) return gitOr(root, ["cat-file", "-e", `${ref}:${file}`]) !== null;
+  return existsSync(join(root, file));
+}
+
+// Whether a merge's file is still to mend: a marker in it, or the unit's deletion of it undone.
+const stillOpen = (root, merge, file, ref = null) => stillMarked(root, file, ref) || ((merge.deleted ?? []).includes(file) && stillThere(root, file, ref));
+
+// The files of `git status --porcelain` lines (XY path) the unit deleted and the base changed in a stopped merge: "DU",
+// deleted by us. Pure.
+export const unitDeletedIn = (lines) => (lines ?? []).map((line) => /^DU (.+)$/.exec(String(line))).filter((found) => found !== null).map((found) => found[1]);
+
+// Each recorded merge HEAD (or ref) still holds whose files are still open (a conflict marker, or the unit's deletion
+// undone), with only those files; [] when every one is resolved. A merge HEAD lost (the branch was reset past it) is no
+// longer the unit's.
 export function conflictsLeft(root, unit, { ref = null } = {}) {
   return (Array.isArray(unit?.mergeConflicts) ? unit.mergeConflicts : [])
     .filter(({ sha }) => typeof sha !== "string" || gitOr(root, ["merge-base", "--is-ancestor", sha, ref ?? "HEAD"]) !== null)
-    .map((merge) => ({ ...merge, files: (merge.files ?? []).filter((file) => stillMarked(root, file, ref)) }))
+    .map((merge) => {
+      const files = (merge.files ?? []).filter((file) => stillOpen(root, merge, file, ref));
+      return { ...merge, files, ...(Array.isArray(merge.deleted) ? { deleted: merge.deleted.filter((file) => files.includes(file)) } : {}) };
+    })
     .filter((merge) => merge.files.length > 0);
 }
 
@@ -172,20 +185,27 @@ const conflictSuffix = (merge) => `left at ${short(merge.sha)}`;
 // The task that resolves a merge's marked conflicts, as the suite's mend task is written.
 export function conflictMendTask(unitName, k, merge) {
   const title = `Mend ${k} in ${String(unitName).replace(/\s+/g, " ").trim()}: resolve the conflicts the merge of ${merge.target} ${conflictSuffix(merge)}`;
+  const deleted = merge.deleted ?? [];
+  const marked = (merge.files ?? []).filter((file) => !deleted.includes(file));
   const text = [
     `- [ ] **${title}**`,
     "",
     `  **Goal:** The merge of ${merge.target} into the unit (${short(merge.sha)}) left conflicts git could not settle, marked in their files. Resolve each one so the unit keeps both its own change and what ${merge.target} brought in.`,
     "",
-    `  **Files with conflict markers:** ${merge.files.join(", ")}.`,
-    "",
+    ...(marked.length === 0 ? [] : [`  **Files with conflict markers:** ${marked.join(", ")}.`, ""]),
+    ...(deleted.length === 0 ? [] : [`  ${deletedText(merge.target, deleted)}`, ""]),
     "  **Acceptance criteria:**",
-    "  - No conflict marker (<<<<<<<, =======, >>>>>>>) is left in those files.",
+    ...(marked.length === 0 ? [] : ["  - No conflict marker (<<<<<<<, =======, >>>>>>>) is left in those files."]),
+    ...(deleted.length === 0 ? [] : [`  - ${deleted.join(", ")} ${deleted.length === 1 ? "is" : "are"} deleted again, as the unit had ${deleted.length === 1 ? "it" : "them"}.`]),
     `  - ${FINAL_CHECK_CRITERION}`,
     "",
   ].join("\n");
   return { title, text };
 }
+
+// What the mend is told of the files the unit deleted that the base changed: the merge kept the base's copy, and the unit's
+// deletion stands; a change the base made in them that is still needed goes where the unit moved that code.
+export const deletedText = (target, deleted) => `**Files this unit deleted that ${target} changed:** ${deleted.join(", ")}. git could not merge a deletion with a change, so the merge kept ${target}'s copy. Delete ${deleted.length === 1 ? "it" : "them"} again, as the unit did; if ${target}'s change in ${deleted.length === 1 ? "it" : "them"} is still needed, carry it to where the unit moved that code.`;
 
 const CONFLICT_MEND_TITLE = /^Mend (\d+) in (.+): resolve the conflicts the merge of \S+ left at [0-9a-f]{7,40}$/;
 
@@ -213,7 +233,6 @@ export const textOnlyConflict = (files, isTestFile = () => false) => files.lengt
 // sign-off. pb knows the type of the task it wrote, so no classifier is asked and G:type never asks the human (live,
 // 2026-12-17: a code conflict's Mend was classified "refactoring, unsure: no test to write" and parked at G:type).
 export const CODE_MEND_TYPE = "code_mend";
-export const MEND_TYPES = [LIGHT_MEND_TYPE, CODE_MEND_TYPE];
 
 // The task type a code run opens with when its task is the Mend of the merge pending now: the light route when that
 // merge's files are prose only, else the code mend route; null for any other task, whose intake decides the type.
@@ -277,16 +296,16 @@ export function freshSuiteMendTask(title, failed) {
 // The red-suite Mend tasks the unit has done, one after another (tasks: { title, checked }).
 export const suiteMendsDone = (tasks) => (tasks ?? []).filter(({ title, checked }) => checked && SUITE_MEND_TITLE.test(String(title ?? ""))).length;
 
-// Whether the full suite still fails at HEAD after the unit's cap of red-suite Mend tasks: then no Mend is added, and the
-// unit is the human's decision.
+// Whether the full suite still fails at HEAD after the unit's red-suite Mend tasks stalled (limits.mjs: each one that left
+// it red made no progress): then no Mend is added, and the unit is the human's decision.
 export function suiteMendsSpent(root, unit, runSuite) {
-  const head = gitOr(root, ["rev-parse", "HEAD"]);
-  if (head === null || failedSuiteNeedingTask(unit, runSuite, head) === null) return false;
-  return !suiteMendMayOpen(suiteMendsDone(tasksForConflicts(root, unit)));
+  const { head, headTree } = headOf(root);
+  if (failedSuiteNeedingTask(unit, runSuite, head, headTree) === null) return false;
+  return stalled(suiteMendsDone(tasksForConflicts(root, unit)));
 }
 
-// The merge whose conflicts need a task now: the first still marked with no open task for it and fewer than
-// CONFLICT_TASKS tasks tried, or null. `titles` are the unit's task titles; `ticked` says whether one is done.
+// The merge whose conflicts need a task now: the first still marked with no open task for it and its tasks not stalled,
+// or null. `titles` are the unit's task titles; `ticked` says whether one is done.
 export const conflictNeedingTask = (root, unit, tasks) => mergeNeedingTask(conflictsLeft(root, unit), tasks);
 
 // The same rule over the merges still marked: pure.
@@ -299,7 +318,7 @@ export function mergeNeedingTask(merges, tasks) {
   return null;
 }
 
-// Conflicts still marked after CONFLICT_TASKS tasks tried them: the human's to resolve.
+// Conflicts still marked after the tasks that tried them stalled: the human's to resolve.
 export function conflictsPastTasks(root, unit, tasks, { ref = null } = {}) {
   return conflictsLeft(root, unit, { ref }).filter((merge) => !conflictTaskMayOpen(tasks.filter(({ title, checked }) => checked && title.endsWith(conflictSuffix(merge))).length));
 }
@@ -320,17 +339,20 @@ function conflictRouteOf(root, unit, inPublishRun) {
   const hold = conflictHold(root, unit);
   if (hold === null) return null;
   const tasks = tasksForConflicts(root, unit);
-  return { hold, tasks, route: conflictRoute({ inPublishRun, hasPlan: planNextOf(unit) !== null, tried: conflictsPastTasks(root, unit, tasks).length > 0 ? CONFLICT_TASKS : 0 }) };
+  return { hold, tasks, route: conflictRoute({ inPublishRun, hasPlan: planNextOf(unit) !== null, tried: conflictsPastTasks(root, unit, tasks).length > 0 ? STALL_AFTER : 0 }) };
 }
 
+// The unit's own step before it publishes: the conflicts' route, else with no plan its pending rework's code run.
 export function conflictMendAction(root, unit, { inPublishRun = false } = {}) {
   const found = conflictRouteOf(root, unit, inPublishRun);
+  const rework = found === null && planNextOf(unit) === null ? pendingRework(unit) : null;
+  if (rework !== null) return `The unit has a rework to run first, so it is not ready to publish. Open its code run with ${pbCommand("run open --kind code")}: pb takes that task from the unit's record ("${rework.description}"), so write no task.json for it.`;
   if (found === null) return null;
   const { hold, tasks, route } = found;
   const files = hold.files.join(", ");
   const planNext = planNextOf(unit);
   const lead = `The unit's merge of its base left conflicts marked in ${files}`;
-  if (route.do === PARK) return `${lead}, after ${CONFLICT_TASKS} tasks tried to resolve them, so the unit is not ready to publish and the human decides. Tell the human in plain words and end the turn; once the markers are gone, run ${pbCommand("status --action")} again.`;
+  if (route.do === PARK) return `${lead}, after the tasks that tried to resolve them made no progress, so the unit is not ready to publish and the human decides. Tell the human in plain words and end the turn; once the markers are gone, run ${pbCommand("status --action")} again.`;
   if (route.do === "plan-next") return `${lead}, so the unit is not ready to publish. Run ${planNext}: it adds a task to the unit that resolves them${inPublishRun ? ", ends this publish run" : ""} and names that task; open its run as it says.`;
   if (route.do === "unit-status") return `${lead}, so the unit is not ready to publish. Run ${pbCommand("unit status")}: it ends this publish run (pb's own: nothing was pushed) and names the task that resolves them; open its run as it says.`;
   // The merge the unit's record names (conflictMendStep: the pending one), else the newest still marked: an older one whose
@@ -409,7 +431,11 @@ function takenInRoute(root, ledger, unit) {
   if (run?.kind !== "code" || run.stageActive) return null;
   const marked = conflictFilesLeft(root, unit);
   const again = `run ${pbCommand("unit status")}: it commits the resolution if it is not committed yet (pb makes that commit itself, as the run's agents cannot commit), records it as this task's commit and the task's baseline again on the merged code, and only then looks at the base. Then run ${pbCommand("status --action")} again.`;
-  if (mendsInRun({ run, marked })) return `The base merged into this task's branch left conflicts marked in ${marked.join(", ")}. Mend them inside this run before its next stage: resolve every marker, keeping both the task's change and what the base brought in, then ${again}`;
+  if (mendsInRun({ run, marked })) {
+    const deleted = conflictsLeft(root, unit).flatMap((merge) => (merge.deleted ?? []).map((file) => ({ file, target: merge.target })));
+    const told = deleted.length === 0 ? "" : ` ${deletedText(deleted[0].target, [...new Set(deleted.map(({ file }) => file))])}`;
+    return `The base merged into this task's branch left conflicts marked in ${marked.join(", ")}. Mend them inside this run before its next stage: resolve every marker, keeping both the task's change and what the base brought in.${told} Then ${again}`;
+  }
   if (marked.length > 0) return null;
   const step = mendStep({ marked, resolvedUncommitted: [...mendResolvedUncommitted(root, unit), ...mendOutputsUncommitted(root, unit)], unrecorded: mendCommitsOf(root, ledger, unit) });
   if (step === "commit") return `The base merge's conflicts are resolved and not committed yet. Before the next stage, ${again}`;
@@ -432,7 +458,7 @@ export function mendCommitsOf(root, ledger, unit) {
 // The files of the pending conflict merge that hold no marker any more and differ from HEAD: a resolution not committed yet.
 export function mendResolvedUncommitted(root, unit) {
   const merge = pendingMendMerge(root, unit);
-  const files = (merge?.files ?? []).filter((file) => !stillMarked(root, file));
+  const files = (merge?.files ?? []).filter((file) => merge !== null && !stillOpen(root, merge, file));
   if (files.length === 0) return [];
   const changed = (gitOr(root, ["diff", "--name-only", "HEAD", "--", ...files]) ?? "").split("\n").filter(Boolean);
   return files.filter((file) => changed.includes(file));
@@ -465,12 +491,12 @@ export function pendingMendMerge(root, unit, { ref = "HEAD" } = {}) {
 
 export const MEND_CONTEXT = `Keep both the unit's change and what the base brought in, and leave no marker. ${FINAL_CHECK_CRITERION}`;
 
-// A unit's pb-named next step with no plan to hold it: the Mend of its pending conflict merge, as a run's task
-// ({ description, context }), or null. A plan unit's Mend is a task in its plan (pb plan next adds it).
+// A unit's pb-named next step with no plan to hold it: the Mend of its pending conflict merge, else its settled rework no
+// task has run yet, as a run's task ({ description, context }), or null. A plan unit's are tasks in its plan.
 export function conflictMendStep(root, unit) {
   if (unit === null || planNextOf(unit) !== null) return null;
   const merge = pendingMendMerge(root, unit);
-  if (merge === null) return null;
+  if (merge === null) return pendingRework(unit);
   const titles = (unit.tasks ?? []).map(({ title }) => String(title ?? ""));
   return { description: conflictMendTask(unit.unit ?? unit.branch, mendCount(titles) + 1, merge).title, context: MEND_CONTEXT };
 }
@@ -494,22 +520,24 @@ export function unitEndRoute(root, ledger) {
   if (takeIn !== null) return takeIn;
   const answered = answeredQuestions(unit);
   if (answered.length > 0) {
-    const how = planNext === null ? `settle each with ${pbCommand("question settle <n> --keep")}` : `run ${planNext}: it lists the answers to settle (${pbCommand("question settle <n> --rework")} when the answer means work already done must change, else --keep), and once they are settled it ends this publish run and names the next task, if there is one`;
+    const how = planNext === null ? `settle each: ${answered.map((question) => pbCommand(`question settle ${question.n} --${settleVerb(question) ?? "keep"}`)).join("; ")}` : `run ${planNext}: it lists the answers to settle (${pbCommand("question settle <n> --rework")} when the answer means work already done must change, else --keep), and once they are settled it ends this publish run and names the next task, if there is one`;
     return `The human answered ${answered.length === 1 ? "a question" : `${answered.length} questions`} set aside for them, and pb never publishes past an answer: ${how}. Then run ${pbCommand("status --action")} again.`;
   }
   const step = unitPlanStep(root, unit);
-  if (step?.stop?.reason === "human") return `The unit's next task, "${step.stop.title}", is a human task: only a person does it and ticks its box, so the unit is not ready to publish. Tell the human in plain words and end the turn; once they have ticked it, run ${pbCommand("status --action")} again.`;
+  if (step?.stop?.reason === "human") return `The unit's next task, "${step.stop.title}", is a human task: only a person does it, so the unit is not ready to publish. Tell the human in plain words to do it, then pick ${taskDoneCommand(root, unit.plan, step.stop.title)}, and end the turn; once they have, run ${pbCommand("status --action")} again.`;
   if (step?.next != null && planNext !== null) return `The unit's plan has a task left, "${step.next.title}", so the unit is not ready to publish. Run ${planNext}: it ends this publish run (a new one drafts the pull request once the unit is done) and names the task, then open its run as it says.`;
-  const head = gitOr(root, ["rev-parse", "HEAD"]);
-  const suite = head === null ? null : suiteAtHead(unit, ledger.tests?.full, head);
-  if (suiteRed(suite)) {
-    const failing = failingOf(suite);
-    if (planNext !== null && suiteMendsSpent(root, unit, ledger.tests?.full)) return `The full suite still fails at HEAD ${short(head)} after ${SUITE_MENDS} Mend tasks, pb's cap, so pb adds no further Mend: ${failingText(failing)}. Run ${pbCommand("unit park")}: it sets the unit aside with nothing pushed, and the human answers it from /pb-questions. Then run ${pbCommand("status --action")} and go on.`;
+  const { head, headTree } = headOf(root);
+  const failed = failedSuiteNeedingTask(unit, ledger.tests?.full, head, headTree);
+  if (failed !== null) {
+    const { failing } = failed;
+    if (planNext !== null && suiteMendsSpent(root, unit, ledger.tests?.full)) return `The full suite still fails at HEAD ${short(head)} after its Mend tasks made no progress, so pb adds no further Mend: ${failingText(failing)}. Run ${pbCommand("unit park")}: it sets the unit aside with nothing pushed, and the human answers it from /pb-questions. Then run ${pbCommand("status --action")} and go on.`;
     if (planNext !== null) return `The full suite failed at HEAD ${short(head)}: ${failingText(failing)}. Run ${planNext}: it adds a task to the unit that makes the suite pass, ends this publish run and names that task; open its run as it says.`;
     if (onlyTimedOut(failing)) {
       return `The full suite at HEAD ${short(head)} did not finish: ${failingText(failing)}. A test that hangs on the code is the usual cause: find and mend it, then run ${pbCommand("test --full")}. Only if the suite passes when given longer, propose a higher limit with ${higherLimitCommand(failing[0])}, show the human the line it gives them to apply, and once they have, run ${pbCommand("test --full")}, then ${pbCommand("status --action")} again.`;
     }
   }
+  const checks = pendingFinalChecks(unitFinalChecks(unit), ledger).length;
+  if (checks > 0) return `The unit's tasks named ${checks === 1 ? "a final check" : `${checks} final checks`} no test covers, which go before the draft. Run ${pbCommand("final-check run")}: pb runs each it can and records its result for the draft; one that needs a person goes in the draft's How to test locally. Ask the human nothing about them. Then run ${pbCommand("status --action")} again.`;
   let stale = null;
   try {
     stale = publishVoidReason(ledger, root);

@@ -18,7 +18,8 @@ export const KINDS = ["code", "plan", "publish", "refresh"];
 // Kinds whose taskType must equal the kind.
 const PR_KINDS = ["publish", "refresh"];
 // How a rolled-back fix group was kept: a fix commit, uncommitted work (red), a saved artifact with no git ref, or uncommitted work that repeated an approach already rolled back (repeated).
-export const ROLLBACK_KINDS = ["commit", "red", "artifact", "repeated", "hook", "lint", "unjudged"];
+// check-red: pb's own review fix, reverted at a stage start because it left a check red (shared-node/check-red.mjs).
+export const ROLLBACK_KINDS = ["commit", "red", "artifact", "repeated", "hook", "lint", "unjudged", "check-red"];
 
 // The one predicate for a publish run: kind and taskType agree (the validator holds them to it), so either says it.
 export const isPublishRun = (ledger) => ledger.kind === "publish";
@@ -38,7 +39,7 @@ export const ADOPT_RECENT_MS = 10 * 60_000;
 
 // Whether the owner was seen within ADOPT_RECENT_MS.
 export const seenRecently = (lastSeen) => ownerAgeMs(lastSeen) < ADOPT_RECENT_MS;
-const TOP_KEYS = ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "gitConfigHash", "policy", "stage", "stages", "gates", "tests", "commits", "humanCommits", "stopsCleared", "finalChecks", "retries", "spend", "stop", "needsHuman", "acceptances", "configAcceptances", "checkpoints", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects", "autoRetries"];
+const TOP_KEYS = ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "gitConfigHash", "policy", "stage", "stages", "gates", "tests", "commits", "checkRed", "humanCommits", "stopsCleared", "stageBest", "finalChecks", "retries", "spend", "stop", "needsHuman", "acceptances", "configAcceptances", "checkpoints", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects"];
 
 // A ledger the CLI reports as a refusal rather than a crash.
 export class LedgerRefused extends Error {}
@@ -126,7 +127,7 @@ function checkNullableObject(value, path, shape, errors, options) {
 }
 
 // One final check's result as the session recorded it with pb final-check: a live, paid or manual run it did itself.
-const isFinalCheck = (x) => isObject(x) && isString(x.id) && x.id !== "" && ["pass", "fail"].includes(x.result) && isString(x.note) && isString(x.at);
+const isFinalCheck = (x) => isObject(x) && isString(x.id) && x.id !== "" && ["pass", "fail", "not run"].includes(x.result) && isString(x.note) && isString(x.at);
 
 // A turn a session with no human ended while the next step was its own to take, after the Stop hook told it again.
 // A comment pb publish held back after an auto pass (cli/pb.mjs holdComment).
@@ -134,8 +135,17 @@ const isHeldComment = (x) => x !== null && typeof x === "object" && !Array.isArr
 
 const isStall = (x) => isObject(x) && isNonEmptyString(x.action) && isString(x.at) && isNonEmptyString(x.session) && (x.seq === undefined || Number.isInteger(x.seq)) && Object.keys(x).length === (x.seq === undefined ? 3 : 4);
 
-// A stage that sent the run back to the stage before it: from, to, and the seq of the write that did it.
-const isSentBack = (x) => isObject(x) && isNonEmptyString(x.from) && isNonEmptyString(x.to) && Number.isInteger(x.seq) && Object.keys(x).length === 3;
+const isRedStart = (x) => isObject(x) && isNonEmptyString(x.stage) && Number.isInteger(x.attempt) && isNonEmptyString(x.head) && isString(x.signature) && Object.keys(x).length === 4;
+const isMend = (x) => isObject(x) && isNonEmptyString(x.stage) && Number.isInteger(x.attempt) && ["revert", "fix"].includes(x.action) && (x.commit === undefined || x.commit === null || isNonEmptyString(x.commit)) && (x.revert === undefined || isNonEmptyString(x.revert));
+const isCheckRed = (x) => isObject(x) && Object.keys(x).every((key) => ["greenAt", "starts", "mends"].includes(key))
+  && (x.greenAt === undefined || (isObject(x.greenAt) && Object.values(x.greenAt).every(isNonEmptyString)))
+  && (x.starts === undefined || (Array.isArray(x.starts) && x.starts.every(isRedStart)))
+  && (x.mends === undefined || (Array.isArray(x.mends) && x.mends.every(isMend)));
+
+// A stage that sent the run back to the stage before it: from, to, the seq of the write that did it, and what it left open.
+const isResume = (x) => isObject(x) && isNonEmptyString(x.taskType) && isString(x.task) && Object.keys(x).length === 2;
+const isSentBack = (x) => isObject(x) && isNonEmptyString(x.from) && isNonEmptyString(x.to) && Number.isInteger(x.seq) && (x.open === undefined || isCount(x.open)) && (x.resume === undefined || isResume(x.resume)) && Object.keys(x).every((k) => ["from", "to", "seq", "open", "resume"].includes(k));
+const isCounts = (x) => isObject(x) && Object.values(x).every(isCount);
 
 export function validateLedger(ledger) {
   const errors = [];
@@ -157,8 +167,9 @@ export function validateLedger(ledger) {
     tests: [isObject, "an object"],
     commits: [(x) => Array.isArray(x) && x.every(isString), "an array of strings"],
     humanCommits: [(x) => Array.isArray(x) && x.every(isString), "an array of strings"],
-    stopsCleared: [(x) => x !== null && typeof x === "object" && !Array.isArray(x) && Object.values(x).every((n) => Number.isInteger(n) && n >= 0), "an object of counts per stage"],
-    finalChecks: [(x) => Array.isArray(x) && x.every(isFinalCheck), "an array of { id, result pass|fail, note, at }"],
+    stopsCleared: [isCounts, "an object of counts per stage"],
+    stageBest: [isCounts, "an object of counts per stage"],
+    finalChecks: [(x) => Array.isArray(x) && x.every(isFinalCheck), "an array of { id, result pass|fail|not run, note, at }"],
     retries: [isObject, "an object"],
     spend: [() => true, ""],
     stop: [() => true, ""],
@@ -166,7 +177,6 @@ export function validateLedger(ledger) {
     acceptances: [Array.isArray, "an array"],
     configAcceptances: [Array.isArray, "an array"],
     checkpoints: [Array.isArray, "an array"],
-    configApproval: [() => true, ""],
     lenses: [isObject, "an object"], // pb stage finish writes "safety-net" (counts and lens names, no finding content); the schema documents it
     fixes: [isObject, "an object"],
     voidedGates: [Array.isArray, "an array"],
@@ -187,9 +197,10 @@ export function validateLedger(ledger) {
     // What a check inside a step said on the step's last try, recorded instead of refused (docs/design/strict-at-the-edges.md).
     advice: [(x) => Array.isArray(x) && x.every((entry) => isObject(entry) && isNonEmptyString(entry.stage) && Number.isInteger(entry.attempt) && isNonEmptyString(entry.step) && (entry.item === null || isString(entry.item)) && isString(entry.text) && Number.isInteger(entry.seq)), "an array of { stage, attempt, step, item, text, seq }"],
     // The subject pieces each stage attempt's review read (pb snapshot), from which every surface rebuilds its coverage record.
-    autoRetries: [(x) => Number.isInteger(x) && x >= 0, "a whole number, 0 or more"],
+    // Checks red at a stage's start (shared-node/check-red.mjs): where each check last passed, and each red start.
+    checkRed: [isCheckRed, "{ greenAt: run key to HEAD, starts: [{ stage, attempt, head, signature }], mends: [{ stage, attempt, action revert|fix, commit?, revert? }] }"],
     subjects: [(x) => Array.isArray(x) && x.every((entry) => isObject(entry) && isNonEmptyString(entry.stage) && Number.isInteger(entry.attempt) && Array.isArray(entry.pieces) && entry.pieces.every(isString)), "an array of { stage, attempt, pieces }"],
-  }, errors, { optional: ["humanCommits", "stopsCleared", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects", "autoRetries"] });
+  }, errors, { optional: ["humanCommits", "stopsCleared", "stageBest", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects", "checkRed"] });
   if (!isObject(ledger)) return { valid: false, errors };
 
   for (const key of TOP_KEYS) {
@@ -223,7 +234,7 @@ export function validateLedger(ledger) {
         checkObject(ledger.spend, "spend", { agents: [isCount, "a non-negative integer"], tokens: [isCount, "a non-negative integer"] }, errors, { closed: false });
         break;
       case "stop":
-        checkNullableObject(ledger.stop, "stop", { reason: [isNonEmptyString, "a non-empty string"], seq: [isCount, "a non-negative integer"], code: [isNonEmptyString, "a non-empty string"], why: [isNonEmptyString, "a non-empty string"], detail: [isNonEmptyString, "a non-empty string"], options: [(x) => Array.isArray(x) && x.every(isNonEmptyString), "an array of non-empty strings"], output: [(x) => typeof x === "string", "a string"], failing: [(x) => Array.isArray(x) && x.every(isNonEmptyString), "an array of non-empty strings"], tried: [isNonEmptyString, "a non-empty string"] }, errors, { optional: ["why", "detail", "options", "output", "failing", "tried"] });
+        checkNullableObject(ledger.stop, "stop", { reason: [isNonEmptyString, "a non-empty string"], seq: [isCount, "a non-negative integer"], code: [isNonEmptyString, "a non-empty string"], why: [isNonEmptyString, "a non-empty string"], detail: [isNonEmptyString, "a non-empty string"], options: [(x) => Array.isArray(x) && x.every(isNonEmptyString), "an array of non-empty strings"], output: [(x) => typeof x === "string", "a string"], failing: [(x) => Array.isArray(x) && x.every(isNonEmptyString), "an array of non-empty strings"], tried: [isNonEmptyString, "a non-empty string"], items: [(x) => Array.isArray(x) && x.every(isNonEmptyString), "an array of non-empty strings"], noun: [isNonEmptyString, "a non-empty string"], inputs: [isObject, "an object"] }, errors, { optional: ["why", "detail", "options", "output", "failing", "tried", "items", "noun", "inputs"] });
         break;
       case "needsHuman":
         checkNullableObject(ledger.needsHuman, "needsHuman", { gate: [isNonEmptyString, "a non-empty string"], reason: [isString, "a string"], seq: [isCount, "a non-negative integer"], askedAt: [isTimestamp, "an ISO 8601 timestamp"], shown: [isObject, "an object"], question: [isObject, "an object"], doubts: [isDoubts, "a non-empty array of { step, ambiguity } non-empty strings"], fix: [isNonEmptyString, "a non-empty string"], wait: [isNonEmptyString, "a non-empty string"] }, errors, { optional: ["askedAt", "shown", "question", "doubts", "fix", "wait"] });
@@ -272,9 +283,6 @@ export function validateLedger(ledger) {
             oldSha: [isSha, "64 lowercase hex characters"], newSha: [isSha, "64 lowercase hex characters"], seq: [isCount, "a non-negative integer"],
           }, errors));
         }
-        break;
-      case "configApproval":
-        checkObject(ledger.configApproval, "configApproval", { source: [(x) => x === "human-cli" || x === "human", "human-cli or human"] }, errors);
         break;
       case "guidance":
         checkObject(ledger.guidance, "guidance", {

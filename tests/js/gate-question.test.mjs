@@ -36,15 +36,15 @@ describe("each gate asks in plain words", () => {
     ].join("\n"));
   });
 
-  test("G:scenarios lists the final checks after the tests: run live at the end, never built as a test", () => {
+  test("G:scenarios lists the final checks after the tests: pb runs them before the pull request, or a person does, never built as a test", () => {
     const scenarios = [{ description: "order total sums the lines", tests: ["two lines add up"] }];
-    const finalChecks = [{ description: "S1 to S6 pass live within their caps", command: "node tests/smoke/run.mjs S1-S6", why: "about $21" }, { description: "the human's verdict" }];
+    const finalChecks = [{ description: "the app boots", command: "make up" }, { description: "S1 to S6 pass live within their caps", command: "node tests/smoke/run.mjs S1-S6", why: "about $21", person: true }];
     const { question } = gateQuestion("G:scenarios", { reason: POLICY, facts: { scenarios, finalChecks } });
 
     assert.deepEqual(question.split("\n").slice(3), [
-      "Final checks, run live at the end, not built as tests (2):",
-      "- S1 to S6 pass live within their caps: node tests/smoke/run.mjs S1-S6 (about $21)",
-      "- the human's verdict",
+      "Final checks, not built as tests (2): pb runs each before the pull request, and one that needs a person goes in its How to test locally:",
+      "- the app boots: make up",
+      "- S1 to S6 pass live within their caps: node tests/smoke/run.mjs S1-S6 (needs a person: about $21)",
       "Start building these?",
     ]);
   });
@@ -320,18 +320,17 @@ const WHYS = [
   ["runners unit, e2e have no selector_template, so pb cannot run one test on its own", "Runners unit, e2e can't run one test on their own: add a selector_template to each in .pairingbuddy/test-config.json, and the run asks you to accept the change."],
   ["the scope lens found the scope may not serve the stated intent", "A reviewer doubts the tidy-up fits the goal."],
   ["the run stopped: the human answered stop at G:type", "The run stopped and needs you."],
-  ["retries are exhausted for code-tdd", "A step ran out of retries."],
   ["the config hash changed during the run", "A config file changed during the run."],
   ["the git-config hash changed during the run", "A config file changed during the run."],
   ["the return pb1-x.json carries an open ambiguity", "A step was unsure about something."],
   ["these returns carry an open ambiguity: a.json, b.json", "A step was unsure about something."],
-  ["coverage gaps remain: 2", "Some scenarios have no test yet."],
-  ["coverage gaps remain: 2, in pb1-y.json", "Some scenarios have no test yet."],
   ["a decide finding survived", "A review found something only you can decide."],
   ["a lens is uncovered: necessity", "One review did not get done."],
   ["an unrefuted high-severity finding is past the cap", "A serious review finding is still open."],
   ["the return pb1-z.json cannot be read", "A step's result could not be read."],
-  ["the G:publish approval no longer holds: HEAD moved from abc1234 to def5678", "Something changed since your last OK."],
+  ["the G:publish approval no longer holds: HEAD moved from abc1234 to def5678", "Something changed since your last OK: HEAD moved from abc1234 to def5678."],
+  ["the G:publish approval no longer holds: HEAD moved from abc1234 to def5678: the base merge def5678 left conflicts for a Mend", "Something changed since your last OK: HEAD moved from abc1234 to def5678: the base merge def5678 left conflicts for a Mend."],
+  [`the G:publish approval no longer holds: ${"x".repeat(300)}`, `Something changed since your last OK: ${"x".repeat(239)}….`],
   ["the PR lint has not run", "The pull request text has not passed its checks."],
   ["the PR lint is stale: it was run for another body than run/pr-body.md", "The pull request text has not passed its checks."],
   ["the PR lint failed: title-length", "The pull request text has not passed its checks."],

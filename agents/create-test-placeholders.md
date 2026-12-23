@@ -26,7 +26,7 @@ Create test files with placeholder tests from scenarios and test cases.
 
 The one input rule decides what you read and write:
 
-- With a `<paths>` block in the prompt: read only what the paths name, and return your Output as StructuredOutput. `scenarios` is the scenarios artifact, whose `scenarios` list has the shape below. `test_config` is the test config. `human_guidance` is the human guidance, which may be missing. `tests` and `coverage_report` are optional: `tests` holds the rows already made, so keep each row in `tests` exactly as it is, and `coverage_report` limits the work to its gaps. The prompt also gives `pb_key`, which you copy exactly into your return. Do not read the legacy files below.
+- With a `<paths>` block in the prompt: read only what the paths name, and return your Output as StructuredOutput. `scenarios` is the scenarios artifact, whose `scenarios` list has the shape below. `test_config` is the test config. `human_guidance` is the human guidance, which may be missing. `tests` and `coverage_report` are optional: `tests` holds the rows already made, so keep each row in `tests` exactly as it is, and `coverage_report` limits the work to its gaps. Write a new row and placeholder for every gap in it, its `test_case_id` and `scenario_id` the gap's id: a gap is never settled by deciding existing tests already check it, and pb refuses a test list that leaves one out. The prompt also gives `pb_key`, which you copy exactly into your return. Do not read the legacy files below.
 - With no `<paths>` block: use the legacy flat files below and write the legacy Output.
 
 Reads from `.pairingbuddy/scenarios.json`:
@@ -66,11 +66,14 @@ Also reads `.pairingbuddy/test-config.json`:
       "files_form": "optional string: list, file or suite (how the runner takes several test files; read from selector_template when omitted)",
       "timeout_seconds": "optional number (seconds; pb kills the whole process tree of every run of this runner after this long; its runs in one pass share it, default 900)",
       "max_test_seconds": "optional number (seconds one new test may take on its own at its RED, its runner's start included; over it, the test goes back to be a fast unit test; default 5)",
+      "parse_command": "optional string (a cheap check, no shell, that this runner's test files parse: pb adds the test files a test step changed and refuses the try on a non-zero exit; omitted, pb checks JS, TS and Python brackets itself)",
       "full_env": "optional object (variable names to string values, set only on the full suite: task end, publish, pb test --full; never on the tests run at each step)"
     }
   },
   "default_runner": "string (runner ID to use when not specified)",
+  "setup_commands": ["optional array of strings (commands that make a fresh checkout ready to run its tests, such as a package install; pb unit open runs them)"],
   "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"],
+  "fix_commands": ["optional array of strings (commands that fix what lint_commands finds, such as a formatter in write mode; pb runs them before the full suite and commits what they change)"],
   "acceptance_commands": ["optional array of strings (the project's mechanical acceptance checks, such as rendered output compared with a reference, which pb runs at the build's start and end)"],
   "lint_changed_commands": ["optional array of strings (check-only lint, format and type checks a step runs on the files it changed: pb adds the files)"],
   "related_tests": [{"source": "string (optional entries: a glob of source files)", "tests": ["strings (globs of the test files a step runs for such a source, beyond those named for it; {stem} and {dir} filled in)"]}]
@@ -259,6 +262,7 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
 ```json
 {
   "pb_key": "string (copied exactly from the prompt)",
+  "pb_call": "object (leave it out: pb's hook sets it, its record of the checkpoint that judged this return)",
   "ambiguity": "string (only a question a human must answer before the work can be trusted, phrased as a question, or empty string)",
   "notes": "string (explanations of your choices, or empty string; no gate reads it)",
   "commit_subject": "string (proposed commit subject line, or empty string when nothing changed)",

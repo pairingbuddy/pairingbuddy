@@ -3,9 +3,8 @@
 import { parseKey, buildFindingId } from "./keys.mjs";
 import { readLabel } from "./labels.mjs";
 import { plainName } from "./plain-names.mjs";
-import { MAX_FIX_UNDOS } from "./limits.mjs";
-import { acceptVerdict, lensOfFinding, lensOfPart, pieceCoverage, subjectPiecesAt } from "./lens-merge.mjs";
-import { ATTEMPT_CAP } from "./stop-codes.mjs";
+import { STALL_AFTER } from "./limits.mjs";
+import { acceptVerdict, lensOfFinding, lensOfPart, pieceCoverage, rankLensReturns, subjectPiecesAt } from "./lens-merge.mjs";
 import { plural } from "./glance.mjs";
 
 // The plain name for an id, or the id with its dashes as spaces when there is none.
@@ -124,9 +123,12 @@ function lensFindings(returned, verdicts) {
 // without, every finding. A finding no refuter was sent is never fixed, so it is left as is once the round is over.
 const upheldIn = (refuting) => ({ verdict }) => verdict === VERDICTS.stands || (!refuting && verdict === VERDICTS.unchallenged);
 
+// The lens a finding's fix group is for: its lens, whatever part of it said the finding (fixGroupsOf in lens-merge.mjs).
+const fixLensOf = (finding) => lensOfPart(lensOfFinding(finding));
+
 // The fix loop groups the upheld findings by lens, in finding order, as g1, g2, ...; so a fix group names the lens at its place.
 function groupLenses(findings, upheld) {
-  const lenses = [...new Set(findings.filter(upheld).map(lensOfFinding))];
+  const lenses = [...new Set(findings.filter(upheld).map(fixLensOf))];
   return new Map(lenses.map((lens, i) => [`g${i + 1}`, lens]));
 }
 
@@ -140,11 +142,26 @@ function answeredByFixes(findings, fixes, refuting) {
   const inProgress = [FIX_OUTCOMES.fixing, FIX_OUTCOMES.checking, FIX_OUTCOMES.undoing];
   const [kept, fixing, undone] = [lensesOf([FIX_OUTCOMES.kept]), lensesOf(inProgress), lensesOf([FIX_OUTCOMES.undone])];
   return findings.map((finding) => {
-    const lens = lensOfFinding(finding);
+    const lens = fixLensOf(finding);
     if (!upheld(finding)) return finding;
     if (kept.has(lens)) return { ...finding, verdict: VERDICTS.fixed };
     if (fixing.has(lens)) return { ...finding, verdict: VERDICTS.fixing };
     return undone.has(lens) ? { ...finding, verdict: VERDICTS.fixUndone } : finding;
+  });
+}
+
+// A finding the round went on with once (rankLensReturns: the same claim at the same place, said again by another lens or
+// part) got no refuter or fix of its own: it ends as the finding it repeats, as the gate counts it.
+function followingTheirFirst(findings, returned) {
+  // An odd entry stands in as an empty finding, which names no place and so repeats nothing, keeping every id at its index.
+  const asFindings = (findings) => (Array.isArray(findings) ? findings.map((finding) => (finding !== null && typeof finding === "object" ? finding : {})) : findings);
+  const { duplicates } = rankLensReturns(returned.map((one) => ({ lens: { name: one.key.item }, result: { findings: asFindings(one.findings) } })), {});
+  if (duplicates.length === 0) return findings;
+  const firstOf = new Map(duplicates.map(({ id, of }) => [id, of]));
+  const byId = new Map(findings.map((finding) => [finding.id, finding]));
+  return findings.map((finding) => {
+    const first = byId.get(firstOf.get(finding.id));
+    return first === undefined ? finding : { ...finding, verdict: first.verdict };
   });
 }
 
@@ -194,7 +211,7 @@ function fixOutcome({ item, round }, { checkerReturns, returnedFixes, checkers, 
   const verdict = checkerReturns.find(({ key, input }) => sameFix(key) && Object.hasOwn(CHECKER_VERDICTS, input.verdict));
   const rollback = rollbacks.find(({ key }) => sameFix(key));
   // The lens the fix answered: a group is one lens's findings, and the check names one of them (as the gate reads it).
-  const lens = typeof verdict?.input.finding_id === "string" ? { lens: lensOfFinding({ id: verdict.input.finding_id }) } : {};
+  const lens = typeof verdict?.input.finding_id === "string" ? { lens: fixLensOf({ id: verdict.input.finding_id }) } : {};
   if (rollback) return { outcome: FIX_OUTCOMES.undone, why: undoReason(rollback, verdict), ...lens };
   if (verdict) return { ...CHECKER_VERDICTS[verdict.input.verdict], ...lens };
   if (returnedFixes.some(sameFix) && ordered.some((other) => other.round > round)) return { outcome: FIX_OUTCOMES.kept };
@@ -353,7 +370,7 @@ function findingWord(verdict, ended) {
 
 /**
  * @typedef {{ stage: string, lenses: { name: string, state: string, found?: number }[], findings: { id: string, lens: string, where?: string, title?: string, claim?: string, verdict: string, word: string }[],
- *   counts: Record<string, number>, fixes: { group: string, round: number, outcome: string, why?: string, lens?: string }[], undone: number, cap: number, stopped: boolean, capped: boolean }} LensRound
+ *   counts: Record<string, number>, fixes: { group: string, round: number, outcome: string, why?: string, lens?: string }[], undone: number, cap: number, capped: boolean }} LensRound
  */
 
 /**
@@ -368,17 +385,16 @@ export function lensRound({ ledger, calls: allCalls = [], spawns: allSpawns = []
   const calls = sinceStart(allCalls, (call) => call.at, current.startedAt);
   const stage = ledger.stage.name;
   const attempt = ledger.stage.attempt;
-  const stopped = ledger.stop?.code === ATTEMPT_CAP;
   // The stage's fixes reached the cap: its findings were left as is and the run went on (fixes.capped in the ledger).
   const capped = (ledger.fixes?.capped ?? []).some((entry) => entry?.stage === stage && entry?.attempt === attempt);
   const { spawned, returned, nameOf, light } = reviewScope(roleSpawns(spawns, stage, "lens"), lensReturns(calls, stage, attempt));
-  if (!spawned.length && !returned.length && !stopped && !capped) return undefined;
+  if (!spawned.length && !returned.length && !capped) return undefined;
   const sources = { calls, spawns, stage, attempt, stageRollbacks: stageRollbacksOf(ledger, stage) };
   const fixes = fixOutcomes(sources);
   const labels = stageLabels(spawns, stage);
   const ended = runEnded || current.status !== "active" || (light !== null && movedOn(labels, light.item));
   const verdicts = refuterVerdicts(sources);
-  const answered = answeredByFixes(lensFindings(returned, verdicts), fixes, verdicts.size > 0);
+  const answered = followingTheirFirst(answeredByFixes(lensFindings(returned, verdicts), fixes, verdicts.size > 0), returned);
   const shown = light ? distinctFindings(answeredByFixers(answered, labels, light.item)) : answered;
   const worded = shown.map((finding) => ({ ...finding, word: findingWord(finding.verdict, ended) }));
   const findings = light ? worded : samePlaceFindings(worded, ended);
@@ -389,8 +405,7 @@ export function lensRound({ ledger, calls: allCalls = [], spawns: allSpawns = []
     counts: verdictCounts(findings),
     fixes,
     undone: sources.stageRollbacks.length,
-    cap: MAX_FIX_UNDOS,
-    stopped,
+    cap: STALL_AFTER,
     capped,
   };
 }

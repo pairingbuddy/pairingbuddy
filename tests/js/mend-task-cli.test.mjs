@@ -102,6 +102,31 @@ test("a pushed unit's mend is committed and recorded by pb unit status, and the 
   assert.doesNotMatch(action(), /unit status|rebase/);
 });
 
+// Live: the unit deleted a file the base changed, the session resolved the modify/delete conflict with git rm, and pb's
+// commit of the resolution failed on git add of the path the deletion had already staged.
+test("a modify/delete conflict resolved by git rm is committed by pb unit status, the file gone in the commit", () => {
+  const repo = makeRepo({ openTask: false, remote: true });
+  ok(pb(repo, "unit", "open", "--type", "chore", "--slug", "x"));
+  writeFileSync(join(repo.dir, "fake.mjs"), "process.exit(0);\n");
+  git(repo, "add", "fake.mjs");
+  git(repo, "rm", "-q", "a.txt");
+  git(repo, "commit", "-q", "-m", "first task");
+  const own = git(repo, "rev-parse", "HEAD");
+  const task = { title: "first", stages: [], gateSources: {}, lenses: {}, headSha: own, reportSummary: null, blocking: [], attempts: {}, lessons: [], spend: null, fullSuite: { passed: true, head: own } };
+  writeUnit(repo, { ...readUnit(repo), tasks: [task], commits: [own] });
+  pushFromSecondClone(repo, "a.txt", "theirs\n");
+  assert.deepEqual(ok(pb(repo, "unit", "status")).conflictsLeft, ["a.txt"]);
+  ok(pb(repo, "run", "open", "--kind", "code"));
+  git(repo, "rm", "-q", "a.txt");
+
+  const status = pb(repo, "unit", "status");
+
+  assert.equal(status.code, 0, outputOf(status));
+  assert.match(git(repo, "log", "-1", "--format=%s"), /^fix: Resolve the conflicts the base merge left at /);
+  assert.equal(git(repo, "ls-tree", "--name-only", "HEAD", "--", "a.txt"), "", "the file is gone in the commit");
+  assert.equal(git(repo, "status", "--porcelain"), "");
+});
+
 // Live, 2026-12-16 (unit #159): a mend run that opened on a stale text, had its mend committed by pb unit status, and
 // finished intake on the stale text, sat at G:type asking the human, and pb run retask refused with no way out it could run.
 function staleRunAtGType() {

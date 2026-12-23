@@ -2,17 +2,20 @@
 // surface shows an entry another has already let go. An entry stops being current once it is answered, cleared,
 // superseded by a later event, or ended with its task; the report then lists it under a short "resolved" list instead.
 // Pure, with no node: imports, so the mod can load it.
+import { kindOf } from "./human-queue.mjs";
 import { holdsDoubt } from "./questions.mjs";
 import { cutAtWord } from "./lens-round.mjs";
 import { capHolds, capWaitWords } from "./unfinished-cap.mjs";
+import { DECISION_STOPS, HUMAN_STOPPED } from "./stop-codes.mjs";
+import { ANSWERED_NEXT } from "./glance.mjs";
 
 const listed = (unit) => (Array.isArray(unit?.questions) ? unit.questions : []);
 const isAnswered = (question) => typeof question?.answer === "string";
 
 // The unit's questions as what they ask of the human: the open ones to ask one by one, the open ones a task that ended
-// green probably settled (closed at once from /pb-questions), and the answered ones, which need nothing more.
+// green probably settled (closed at once from /pb-questions), and the answered ones, which need nothing more. Only questions.
 export function unitNeeds(unit) {
-  const questions = listed(unit);
+  const questions = listed(unit).filter((entry) => kindOf(entry) === "question");
   const open = questions.filter((question) => !isAnswered(question));
   return {
     ask: open.filter((question) => question.likelySettled !== true),
@@ -39,12 +42,49 @@ export function questionCounts(unit) {
 // unitName: the open unit's name, which a question raised between tasks is named by.
 // unfinished: { count, cap } of the cap on unfinished units (unfinished-cap.mjs); capped, the number of parked units that
 // wait, is set only while the cap holds and every unfinished unit waits on the human, so no new unit opens until one finishes.
-export function forYou({ questions = [], parked = [], unitName, unfinished } = {}) {
+// stop: the open run's stop, when one stands; then stopState says where it stands (stopStanding) and, once answered, what
+// comes next, so no surface calls an answered stop "waiting for you".
+export function forYou({ questions = [], parked = [], unitName, unfinished, stop = null } = {}) {
   const { ask, settled } = unitNeeds({ questions });
   const waits = Array.isArray(parked) ? parked : [];
   const names = counted([...waits.map((wait) => oneLine(wait?.unit)), ...ask.map((question) => questionLabel(question, unitName))].filter(Boolean));
   const capped = waits.length > 0 && capHolds(unfinished ?? {}) && waits.length >= unfinished.count;
-  return { need: waits.length + ask.length, settled: settled.length, names, ...(capped ? { capped: waits.length } : {}) };
+  const standing = stopStanding(stop, questions);
+  return { need: waits.length + ask.length, settled: settled.length, names, ...(capped ? { capped: waits.length } : {}), ...(standing === null ? {} : { stopState: { standing, ...(standing === ANSWERED ? { next: ANSWERED_NEXT } : {}) } }) };
+}
+
+// ---------- a stop the human answered ----------
+// Live (2026-12-18): a task stopped as tests-not-built, the session asked the human about it, and the human answered every
+// question in /pb-questions; the pane, the band and the status line still said WAITING FOR YOU, since that came from the
+// run's stop, which no answer touched. A question the session asks while a stop stands is linked to it (question.forStop:
+// { code, seq }), so the stop is answered once every question it raised is: the answers are in, and the session goes on
+// (pb status --action clears the stop and the task goes back, as pb stage fail and pb task end would).
+
+// The stops that ask the human: every decision stop (stop-codes.mjs DECISION_STOPS) but the human's own, which they lift.
+const ASKING_STOPS = DECISION_STOPS.filter((code) => code !== HUMAN_STOPPED);
+export const ANSWERED = "answered";
+const WAITING = "waiting";
+export { ANSWERED_NEXT };
+
+// The link a question raised at this stop carries.
+export const stopLink = (stop) => ({ code: stop.code, seq: stop.seq });
+
+// The questions raised at this stop: linked to its code and seq, so an answer to an earlier stop answers nothing here.
+export const linkedToStop = (stop, questions) => (Array.isArray(questions) ? questions : []).filter((question) => question?.forStop?.code === stop?.code && question?.forStop?.seq === stop?.seq);
+
+// Where a stop stands: "answered" once it asks the human and every question it raised has an answer; else "waiting"; null
+// with no stop.
+export function stopStanding(stop, questions) {
+  if (!stop || typeof stop !== "object") return null;
+  if (!ASKING_STOPS.includes(stop.code)) return WAITING;
+  const linked = linkedToStop(stop, questions);
+  return linked.length > 0 && linked.every(isAnswered) ? ANSWERED : WAITING;
+}
+
+// The ledger the views read: one whose stop is answered marked stopAnswered (glance.mjs reads the mark), any other as it is.
+export function withAnsweredStop(ledger, questions) {
+  if (!ledger?.stop || stopStanding(ledger.stop, questions) !== ANSWERED) return ledger;
+  return { ...ledger, stopAnswered: true };
 }
 
 const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
@@ -146,7 +186,6 @@ const NO_HUMAN_GUARD = "no-human";
 export const RESOLVED_WHY = {
   reviewedAgain: "the review ran again later",
   answered: "you answered it",
-  wentOn: "the run went on after it",
 };
 
 // The latest round of each review, by stage: a finding of an earlier round of the same review was looked at again.
@@ -182,7 +221,6 @@ export function needsYou(entries = [], { unit = null } = {}) {
     const standing = entry.kind === "deferred" ? deferredStanding(entry, unit) : null;
     if (standing === "answered") resolved.push({ ...entry, why: RESOLVED_WHY.answered });
     else if (standing === "settled") continue;
-    else if (entry.kind === "stall" && entry.standing === false) resolved.push({ ...entry, why: RESOLVED_WHY.wentOn });
     else if (entry.kind === "finding" && entry.round < latest.get(entry.stage)) resolved.push({ ...entry, why: RESOLVED_WHY.reviewedAgain });
     else items.push(entry);
   }

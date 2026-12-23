@@ -27,7 +27,7 @@ after(() => {
 
 const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@e", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@e" } }).trim();
 
-const UNUSABLE = { reason: "commit-plan-unusable: the config change changed nothing", seq: 1, code: "commit-plan-unusable" };
+const UNUSABLE = { reason: "step-failed: the config change changed nothing", seq: 1, code: "step-failed" };
 
 // A repo with one commit, an open unit and a run under auto whose code-config stage started on the inputs as they stand.
 function makeRepo(over = {}) {
@@ -82,16 +82,26 @@ test("a stage stopped on pb's own refusal with nothing changed gets no other att
 
   assert.doesNotMatch(said, /stage fail/, "no rerun is offered");
   assert.match(said, /unit park/);
-  assert.match(said, /nothing that feeds the stage changed/);
+  assert.match(said, /nothing changed since the last try/);
   const parked = pb(repo, "unit", "park");
   assert.equal(parked.code, 0, `${parked.stderr}${parked.stdout}`);
   const entry = parkedEntry(repo);
   assert.equal(entry.kind, "decision");
-  assert.equal(entry.futile.code, "commit-plan-unusable");
+  assert.equal(entry.futile.code, "step-failed");
   assert.notEqual(entry.selfFault, true, "pb does not take it up again on its own on the same inputs");
   const listed = JSON.parse(pb(repo, "human", "parked", "list").stdout).parked[0];
   assert.ok(!listed.answers.some((line) => /go-on\b/.test(line)), "Go on is not offered: it would replay the refusal");
   assert.match(action(repo), /\/pb-questions/);
+});
+
+test("a stage stopped tests-red at the same HEAD and tree gets no other try: the rule holds whatever the stop code", () => {
+  const repo = makeRepo({ stop: { reason: "tests-red: the full suite fails", seq: 1, code: "tests-red", why: "final check: the suite shrank" } });
+
+  const said = action(repo);
+
+  assert.doesNotMatch(said, /stage fail/, "no rerun is offered");
+  assert.match(said, /nothing changed since the last try: final check: the suite shrank/);
+  assert.match(said, /unit park/);
 });
 
 test("the same stop is rerun once an input changed (here the human's guidance)", () => {
@@ -101,12 +111,21 @@ test("the same stop is rerun once an input changed (here the human's guidance)",
   assert.match(action(repo), /stage fail/);
 });
 
+test("the same stop is rerun once the environment changed: packages installed, which git ignores", () => {
+  const repo = makeRepo();
+  writeFileSync(join(repo.dir, ".git", "info", "exclude"), "node_modules/\n");
+  mkdirSync(join(repo.dir, "node_modules", ".bin"), { recursive: true });
+  writeFileSync(join(repo.dir, "node_modules", ".bin", "runner"), "");
+
+  assert.match(action(repo), /stage fail/);
+});
+
 test("without auto, the stop names that a rerun is futile and how to set the unit aside", () => {
   const repo = makeRepo({ policy: { mode: "default", source: "constant" } });
 
   const said = action(repo);
 
-  assert.match(said, /nothing that feeds the stage changed/);
+  assert.match(said, /nothing changed since the last try/);
   assert.match(said, /unit park/);
 });
 
@@ -121,7 +140,7 @@ test("a stopped run is parkable once its stop was cleared and no stage runs, and
   assert.equal(parked.code, 0, `${parked.stderr}${parked.stdout}`);
   const entry = parkedEntry(repo);
   assert.equal(entry.kind, "decision");
-  assert.equal(entry.stopRecord.code, "commit-plan-unusable");
+  assert.equal(entry.stopRecord.code, "step-failed");
   assert.equal(entry.held, true);
 });
 

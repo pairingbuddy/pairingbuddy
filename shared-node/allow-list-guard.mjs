@@ -5,7 +5,7 @@ import { disguisesPb, pbInvocations } from "./shell-calls.mjs";
 import { writtenPaths } from "./shell-writes.mjs";
 
 const DENIAL =
-  "The folders a session may write to outside its repo are the human's to choose: their list cannot be written by an agent, and only the human runs pb human allow-folder. Ask them to type it, with its leading !, at the prompt.";
+  "The folders a session may write to outside its repo are the human's to choose: their list cannot be written by an agent, and only the human allows one. Ask them to type /pb-questions allow <folder>.";
 
 // The verb as a word of its own, not part of a path.
 const VERB_WORD = /(?<![\w./-])allow-folder(?![\w./-])/;

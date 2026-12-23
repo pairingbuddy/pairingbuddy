@@ -334,6 +334,17 @@ test("a fix the ledger rolled back keeps its doubt, even with a better check", (
   assert.equal(out.reason, `the return ${FIX_FILE} carries an open ambiguity`);
 });
 
+// Live: classify-task returned spike with an open doubt, a kept fix made it bug_fix with none, and G:type still asked
+// the superseded question. The gate judges the current version, the kept fix.
+test("a kept fix that replaced the classification clears the original's doubt", () => {
+  const repo = repoAtTypeGate({ confidence: "likely", ambiguity: "Spike or bug fix?", extraReturns: [fixReturn(""), checkerReturn()] });
+
+  const result = pb(repo, "gate", "eval");
+
+  assert.equal(result.code, 0, `pb gate eval exits 0, stderr ${result.stderr}`);
+  assert.deepEqual(pbJson(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto" }, "the fix replaced the return that asked");
+});
+
 test("gate-type-passes-under-auto-when-the-task-states-its-type-and-the-classifier-is-unsure", () => {
   const repo = repoAtTypeGate({ confidence: "unsure", returnedType: "refactoring", task: "Task 4: Cache the build\n\nType: config_change. Only CI files change.\n" });
 
@@ -399,12 +410,3 @@ test("gate-type-passes-a-stated-type-whose-classification-review-never-ran-with-
   }
 });
 
-test("gate-type-still-asks-when-the-classification-pb-made-itself-went-unreviewed", () => {
-  const repo = repoAtTypeGate({ confidence: "certain", task: "Move the build cache." });
-  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "report.json"), JSON.stringify({ stage: "intake", attempt: 1, survivors: [], refuted: [], unrefuted: [], uncovered: ["classification"], gaps: [] }));
-
-  const out = evalNeedsHuman(repo);
-
-  assert.equal(out.result, "needs-human");
-  assert.match(out.reason, /a lens is uncovered: classification/);
-});

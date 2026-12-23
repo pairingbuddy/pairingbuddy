@@ -71,7 +71,9 @@ test("every other whole-suite run is the full tier, named or by default", () => 
   const full = calls.filter((call) => tierOf(call) === '"full"');
 
   assert.equal(full.length, calls.length - STEP_TIER_CALLERS.length,`each run but the step's commit check is full: ${JSON.stringify(calls)}`);
-  for (const owner of ["runTests", "fullSuiteNow", "rebaseSuiteOf"]) assert.ok(full.some((call) => call.owner === owner || (owner === "runTests" && call.owner === "testPlans")), `${owner} runs the full tier`);
+  // Each runs it through fullSuiteFresh, which rebuilds stale generated outputs first.
+  assert.ok(full.some((call) => call.owner === "fullSuiteFresh"), "fullSuiteFresh runs the full tier");
+  for (const owner of ["testPlans", "fullSuiteNow", "rebaseSuiteOf"]) assert.match(bodyOf("cli/pb.mjs", owner), /fullSuiteFresh\(/, `${owner} runs the full tier`);
 });
 
 test("the step tier's record is tests.checkpoint, never tests.full or the baseline", () => {

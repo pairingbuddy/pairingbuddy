@@ -156,7 +156,7 @@ test("lens-subject-carries-paths", async () => {
     assert.deepEqual(JSON.parse(blockOf(prompt, "subject")), {
       pr_body: ".pairingbuddy/run/pr-body.md",
       draft: ".pairingbuddy/run/task/artifacts/pr-draft.draft-pull-request.-.r1.a1.json",
-      unit: ".pairingbuddy/run/unit.json",
+      unit_summary: ".pairingbuddy/run/unit-summary.json",
       subject_diff: ".pairingbuddy/run/subject.diff",
       refresh: ".pairingbuddy/run/refresh.json",
       old_body: ".pairingbuddy/run/refresh-body.md",
@@ -193,7 +193,7 @@ const LINT_FAILED = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, 
 const LINT_PASSED = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, failures: [], bodyHash: "h" }) };
 const BETTER = { verdict: "better", mistake: "none", what_went_wrong: "" };
 const wrongDirection = (note) => ({ verdict: "wrong-direction", mistake: "missed-finding", what_went_wrong: note });
-const rollbackRelay = ({ note, failedAttempts }) => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, note, failedAttempts, maxAttempts: 5, stopped: false }) });
+const rollbackRelay = ({ note, failedAttempts }) => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, note, failedAttempts, maxAttempts: 3, stopped: false }) });
 const checkerReply = (prompt, verdict) => ({ pb_key: keyOf(prompt), finding_id: "claims-1", ...verdict });
 const isRollbackRunner = (prompt, opts) => isRunner(opts) && commandsOf(prompt).some((command) => command.includes(" rollback"));
 
@@ -240,14 +240,14 @@ const assertRanToFinal = (calls) => {
 // What a lint runner relays when the lint itself could not run, or ran and said nothing usable. Both lint loops must stop on these.
 // Both the stage's first lint and a redraft's lint read the relay the same way, so each case stops either one.
 // pb refusing the lint (any non-zero exit pb recorded) is a step that failed; a lint pb printed no verdict for, or never
-// answered after every rerun, stops as relay-unread.
+// answered after every rerun, stops as step-failed.
 const runnerFailures = [
   ["a refusal with exit 1", { cli_exit_code: 1, cli_output: "pb: refused, no run in progress" }, "step-failed"],
   ["exit 1 with JSON that says ok true", { cli_exit_code: 1, cli_output: JSON.stringify({ ok: true, failures: [], bodyHash: "h" }) }, "step-failed"],
-  ["exit 0 with output that is not JSON", { cli_exit_code: 0, cli_output: "lint ran fine, trust me" }, "relay-unread"],
-  ["exit 0 with JSON that has no ok", { cli_exit_code: 0, cli_output: JSON.stringify({ bodyHash: "h" }) }, "relay-unread"],
-  ["exit 0 with ok that is not a boolean", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: "yes", failures: [], bodyHash: "h" }) }, "relay-unread"],
-  ["exit 0 with ok false and no failures list", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, bodyHash: "h" }) }, "relay-unread"],
+  ["exit 0 with output that is not JSON", { cli_exit_code: 0, cli_output: "lint ran fine, trust me" }, "step-failed"],
+  ["exit 0 with JSON that has no ok", { cli_exit_code: 0, cli_output: JSON.stringify({ bodyHash: "h" }) }, "step-failed"],
+  ["exit 0 with ok that is not a boolean", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: "yes", failures: [], bodyHash: "h" }) }, "step-failed"],
+  ["exit 0 with ok false and no failures list", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, bodyHash: "h" }) }, "step-failed"],
 ];
 for (const [name, relay, stop] of runnerFailures) {
   test(`lint-runner-failure-stops-${stop}: ${name}`, async () => {
@@ -457,7 +457,7 @@ test("lens-loop-fix-keys-continue-after-lint-loop", async () => {
   assert.equal(JSON.parse(blockOf(lensFix.prompt, "paths")).draft, lintRedraft, "the lens redraft starts from the lint redraft");
   assert.equal(JSON.parse(blockOf(checker.prompt, "diff")).before, lintRedraft, "the checker compares against the lint redraft");
 });
-test("fifth-failed-attempt-caps-the-fixes: across the lint loop and the lens loop", async () => {
+test("the-last-failed-attempt-caps-the-fixes: across the lint loop and the lens loop", async () => {
   // Lint runs 1 to 3 fail (the first lint and redrafts 1 and 2), run 4 passes (redraft 3 is kept). The claims lens then finds one thing, its redrafts pass lint, and every checker says wrong-direction.
   // The relays count every rollback and never say stopped, so only the loop's own cap can stop the stage.
   const agent = scriptedStandIn({
@@ -471,16 +471,16 @@ test("fifth-failed-attempt-caps-the-fixes: across the lint loop and the lens loo
 
   const rollbackCalls = rollbacksOf(calls);
   const lastRollbackIndex = calls.lastIndexOf(rollbackCalls.at(-1));
-  // Fix calls: the lint loop makes 3 (redrafts 1 and 2 rolled back, redraft 3 kept) and the lens loop makes 3 (rolled back), so 6. The 5th rollback is the lens loop's 3rd.
-  assert.equal(rollbackCalls.length, 5, "exactly five rollbacks, no sixth");
-  assert.equal(fixCallsOf(calls).length, 6, "3 lint-loop redrafts plus 3 lens-loop redrafts");
-  assert.equal(callsOfType(calls.slice(lastRollbackIndex + 1), AGENT).length, 0, "no fix call after the fifth rollback");
+  // Fix calls: the lint loop makes 3 (redrafts 1 and 2 rolled back, redraft 3 kept) and the lens loop makes 1 (rolled back), so 4. The 3rd rollback, the cap, is the lens loop's 1st.
+  assert.equal(rollbackCalls.length, 3, "exactly maxAttempts rollbacks, no more");
+  assert.equal(fixCallsOf(calls).length, 4, "3 lint-loop redrafts plus 1 lens-loop redraft");
+  assert.equal(callsOfType(calls.slice(lastRollbackIndex + 1), AGENT).length, 0, "no fix call after the last rollback");
   // The cap leaves the finding as is and stops no run: the draft goes to its final runner (2026-12-02).
   assertRanToFinal(calls);
   assert.equal(result.stopReason ?? null, null, "the cap stops no run");
-  assert.deepEqual(result.lensAttack.lessons, ["n1", "n2", "n3", "n4", "n5"], "the stage's note holds the lint loop's notes and the lens loop's");
+  assert.deepEqual(result.lensAttack.lessons, ["n1", "n2", "n3"], "the stage's note holds the lint loop's notes and the lens loop's");
 });
-test("fifth-failed-attempt-caps-the-fixes: a re-run's earlier rollbacks count toward the cap", async () => {
+test("the-last-failed-attempt-caps-the-fixes: a re-run's earlier rollbacks count toward the cap", async () => {
   // The snapshot says 4 rollbacks already happened, so the first rollback of this run is the fifth and must stop it.
   const agent = scriptedStandIn({ lints: [LINT_FAILED, LINT_FAILED], rollbackNotes: ["n5"], snapshot: { rolledBack: 4 } });
 
@@ -589,7 +589,7 @@ test("the lens loop gets only the budget the lint loop left", async (t) => {
   const LENSES_SPAWNED = 2;
   // A rejected lens redraft spawns fix, lint runner, checker and rollback runner.
   const PER_REJECTED_REDRAFT = 4;
-  const MAX_AGENTS = 19;
+  const MAX_AGENTS = 15;
   const lensLoopBudget = MAX_AGENTS - PRE_LOOP - RESERVED_FINAL - LINT_LOOP_SPAWNED - LENSES_SPAWNED;
   const lensRedraftsAllowed = Math.floor((lensLoopBudget - PER_REJECTED_REDRAFT) / PER_REJECTED_REDRAFT) + 1;
   const lensRedraftsWithFullBudget = Math.floor((MAX_AGENTS - PRE_LOOP - RESERVED_FINAL - LENSES_SPAWNED - PER_REJECTED_REDRAFT) / PER_REJECTED_REDRAFT) + 1;
@@ -686,4 +686,37 @@ test("the drafter is told a redraft always works from the current diff and check
 
   assert.ok(text.includes("A redraft always works from the current diff: `<paths>` names it as `subject_diff`"), "the redraft input is named");
   assert.ok(text.includes("check every claim in the title and body against the current diff and the unit record"), "the claims are checked against it");
+});
+
+// Stage agent budget (live, unit 002: 210 agents to draft one body). A unit of 40 tasks has a diff in about 48 pieces; every
+// lens says the same two things about the body, and every redraft is turned down. The draft, snapshot, lint and final
+// runner (4), the two lenses (2), one redraft group per lens with five tries for the first and one for the second, each
+// a fix, a lint, a checker and a rollback (24), and a second checker on each of those six tries (6) make 36 at worst.
+// The stage's cap in contracts/stages.json is 40, so the stage never gets near it whatever the unit's length.
+const PR_DRAFT_MAX_AGENTS = JSON.parse(readFileSync(new URL("../../contracts/stages.json", import.meta.url), "utf8")).stageMaxAgents["pr-draft"];
+test("pr-draft-of-a-40-task-unit-stays-under-its-agent-budget", async () => {
+  const pieces = Array.from({ length: 48 }, (_, i) => `.pairingbuddy/run/subject/piece-${String(i + 1).padStart(2, "0")}.diff`);
+  const said = (title, where) => ({ rule: "permanent-text", severity: "medium", kind: "fix-here", title, claim: `${title}.`, where });
+  const agent = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:lens") {
+      const read = JSON.parse(blockOf(prompt, "subject")).pieces ?? [];
+      const own = / lens claims[-\w]* r\d+$/.test(opts.label) ? said("Verification overstates the record", ".pairingbuddy/run/pr-body.md:21") : said("Verification holds only for this head", ".pairingbuddy/run/pr-body.md:21");
+      // Both lenses also say the same thing, in other words.
+      return { findings: [own, said("Impact repeats the Summary", ".pairingbuddy/run/pr-body.md:5-7"), said("Impact section repeats the Summary", "pr-body.md lines 5-7")], pieces_read: read };
+    }
+    if (opts.agentType === "pairingbuddy:course-checker") return { pb_key: keyOf(prompt), finding_id: JSON.parse(blockOf(prompt, "findings"))[0].id, ...wrongDirection("still there") };
+    if (isRollbackRunner(prompt, opts)) return rollbackRelay({ note: "set aside" });
+    if (isRunner(opts) && commandsOf(prompt).some((command) => command.endsWith(" snapshot"))) return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"], pieces }) };
+    return standIn(prompt, opts);
+  };
+
+  const { calls } = await runStage(ARGS, agent);
+
+  assert.equal(PR_DRAFT_MAX_AGENTS, 40, "the stage has its own cap");
+  assert.ok(calls.length <= PR_DRAFT_MAX_AGENTS, `at most ${PR_DRAFT_MAX_AGENTS} agents, got ${calls.length}`);
+  assert.equal(callsOfType(calls, "lens").length, 2, "one part per lens: the body is read whole, never once per diff piece");
+  assert.deepEqual([...new Set(fixCallsOf(calls).map(({ opts }) => opts.label.split(" ")[4]))], ["g1", "g2"], "one redraft group per lens");
+  const firstFix = fixCallsOf(calls).filter(({ opts }) => opts.label.split(" ")[4] === "g1")[0];
+  const redrafted = [firstFix, fixCallsOf(calls).find(({ opts }) => opts.label.split(" ")[4] === "g2")].flatMap(({ prompt }) => JSON.parse(blockOf(prompt, "findings")));
+  assert.equal(redrafted.filter(({ title }) => /^Impact/.test(title)).length, 1, "the same finding said four times is fixed once");
 });

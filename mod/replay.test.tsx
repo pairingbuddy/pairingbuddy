@@ -10,7 +10,7 @@ import { ACCENT_COLOUR, PHASE_COLOURS } from './pane'
 import { POLL_MS } from './poll'
 import { repeatedFact } from './testing/no-repeat'
 import { fitBand, glance, runStart } from '../shared-node/glance.mjs'
-import { MAX_FIX_UNDOS } from '../shared-node/limits.mjs'
+import { STALL_AFTER } from '../shared-node/limits.mjs'
 import { PHASES, ROLES } from '../shared-node/labels.mjs'
 import { plainName } from '../shared-node/plain-names.mjs'
 import { HEAVY } from './testing/time'
@@ -146,7 +146,7 @@ test('with the pane open, every row in order, the step list in plain names with 
   expect(review[0], 'SPENT leaves out what is not measured: the 14 agents the closed stages recorded, and the review\'s one').toMatch(/^SPENT {4}15 agents · \d+:\d\d$/)
   expect(review.filter(line => /^(LEFT|OFF TRACK|NOW|DONE|LOOPING)\b/.test(line)), 'LEFT, OFF TRACK, NOW, DONE and LOOPING are gone').toEqual([])
   expect(review.slice(1, 5), 'steps done, then current, in plain names').toEqual(['STEPS    ○ work out the task type', '         ✓ write test scenarios', '         ✓ build test by test', '         ▸ safety-net review'])
-  expect(review, 'the tests stay listed, and no test is current in the review').toEqual(expect.arrayContaining(['TESTS    ✓ 4 of 4 pass (3 already passed)']))
+  expect(review, 'the tests stay listed, and no test is current in the review').toEqual(expect.arrayContaining(['TESTS    ✓ 4 of 4 pass (3 needed no new code)']))
 
   const building = at(steps, 49.891).lines
   expect(building, 'steps at tdd: done, current, to come').toEqual(expect.arrayContaining(['         ✓ write test scenarios', '         ▸ build test by test', '         ○ safety-net review']))
@@ -155,7 +155,7 @@ test('with the pane open, every row in order, the step list in plain names with 
   expect(lastPane.some(text => /only watches/.test(text)), 'no "only watches" footer').toBe(false)
 })
 
-test('replaying probe-2, STATUS tells the 2nd try and the 3rd as the last before it asks, and the band says nothing of looping', HEAVY, async ($, on) => {
+test('replaying probe-2, STATUS counts the 2nd try and the 3rd with no cap, as nothing says they stall, and the band says nothing of looping', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const steps = await drawn($, rig, probe2, TESTS['probe-2'])
 
@@ -163,8 +163,8 @@ test('replaying probe-2, STATUS tells the 2nd try and the 3rd as the last before
   const second = at(steps, 121.827)
   const pane = third.lines
   expect(third.band, 'band at the 3rd RED try').toEqual(expect.arrayContaining(['● RED · zero percent keeps full price · 2/2']))
-  expect(pane, `pane STATUS row in ${JSON.stringify(pane)}`).toEqual(expect.arrayContaining(['STATUS   ● working · test 2 of 2 · try 3 of 3 · last try before it asks you']))
-  expect(second.lines, `STATUS at the 2nd try: ${JSON.stringify(second.lines)}`).toEqual(expect.arrayContaining(['STATUS   ● working · test 2 of 2 · try 2 of 3']))
+  expect(pane, `pane STATUS row in ${JSON.stringify(pane)}`).toEqual(expect.arrayContaining(['STATUS   ● working · test 2 of 2 · try 3']))
+  expect(second.lines, `STATUS at the 2nd try: ${JSON.stringify(second.lines)}`).toEqual(expect.arrayContaining(['STATUS   ● working · test 2 of 2 · try 2']))
   expect(steps.flatMap(step => [...step.lines, ...step.band]).some(line => /looping|LOOPING/.test(line)), 'neither the pane nor the band speaks of looping').toBe(false)
   expect(steps.flatMap(step => step.lines).some(line => line.includes('try 1 of')), 'a first try is never spelled out').toBe(false)
 })
@@ -423,7 +423,7 @@ test('replay-end-state-after-the-publish-says-done-goal-and-pr', HEAVY, async ($
   expect(publishing.slice(2, 5), `while the publish run waits on G:publish: ${JSON.stringify(publishing)}`).toEqual([
     'STATUS   ● working · writing the pull request',
     'PR       drafted · fix: apply_discount returns price after discount',
-    'BUILT    README.md, discount.py, tests/test_discount.py · 1 test passing',
+    'BUILT    README.md, discount.py, tests/test_discount.py',
   ])
 
   rig.toolResults.set('Bash', { stdout: '{"ok":true,"result":"published","url":"https://github.com/o/r/pull/12","warnings":[]}\n', stderr: '' })
@@ -437,7 +437,7 @@ test('replay-end-state-after-the-publish-says-done-goal-and-pr', HEAVY, async ($
     '         should return 90.',
     'STATUS   ✓ DONE · goal met · PR #12 opened · ready for your next task',
     'PR       opened · #12 fix: apply_discount returns price after discount',
-    'BUILT    README.md, discount.py, tests/test_discount.py · 1 test passing',
+    'BUILT    README.md, discount.py, tests/test_discount.py',
     expect.stringMatching(/^SPENT /),
   ])
   const review = ended.slice(ended.findIndex(line => line.startsWith('REVIEW')))

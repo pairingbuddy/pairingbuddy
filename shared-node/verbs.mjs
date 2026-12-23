@@ -5,16 +5,20 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { shellWord } from "./shell-word.mjs";
+import { doorChoice, doorLine, shellSplit } from "./human-door.mjs";
 
 const CLI_PATH = fileURLToPath(new URL("../cli/pb.mjs", import.meta.url));
 
 export const VERB_CLASSES = {
   runner: ["test", "checkpoint", "stage finish", "stage stop", "stage back", "tdd state", "tdd carry", "tdd recheck", "tdd skip", "refactor state", "spike state", "spike write", "snapshot", "artifact check", "pr lint", "rollback"],
   main: ["unit open", "unit fix", "unit status", "unit rebase", "unit park", "unit switch", "run open", "run retask", "run end", "stage report", "stage fail", "stage release", "gate eval", "task end", "spike setup", "plan next", "plan new", "plan list", "plan slices", "question settle", "question add", "config propose", "checks", "final-check", "guidance record", "publish", "pr refresh", "status", "git doctor"],
-  human: ["human approve", "human watch", "human pause", "human resume", "human parked", "human abandon", "human approve-config", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human task", "human allow-folder", "human take-base"],
+  // A planning agent asks the human itself, so it refreshes the plan's draft page before it asks. The main context may run
+  // these too (gate-rules.mjs callerMayRun), to open the plan when the human asks.
+  subagent: ["plan draft"],
+  human: ["human approve", "human watch", "human pause", "human resume", "human parked", "human abandon", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human task", "human allow-folder", "human take-base", "human base"],
 };
 
-export { STAGE_STOP_REASONS, MISSING_ARTIFACT, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, ATTEMPT_CAP, PR_LABEL_MISSING, GATE_OFF, PB_CRASH, CHECK_FAILED, TESTS_NOT_BUILT, BLOCKED, STOP_CODES } from "./stop-codes.mjs";
+export { STAGE_STOP_REASONS, MISSING_ARTIFACT, COMMIT_FAILED, CONFIG_CANNOT_RUN, HUMAN_STOPPED, ATTEMPT_CAP, GATE_OFF, PB_CHANGED, PB_CRASH, CHECK_FAILED, TESTS_NOT_BUILT, BLOCKED, STOP_CODES } from "./stop-codes.mjs";
 
 const ALL_VERBS = Object.values(VERB_CLASSES).flat();
 
@@ -79,6 +83,22 @@ export const typedCommand = (root, words) => (holdsShim(root) ? `!${SHIM} ${word
 // What a model runs: `pb` is on no PATH.
 export const pbCommand = (words) => `node ${shellWord(CLI_PATH)} ${words}`;
 
-export const humanCommand = (root, verb) => typedCommand(root, `human ${verb}`);
+// The raw line a human could type for a pb human verb: kept on records and in the report only, as the fallback.
+export const humanLine = (root, verb) => typedCommand(root, `human ${verb}`);
 
-export const shaMismatchRemedy = (message, root) => `${message}. Check the edit, then type ${humanCommand(root, "accept")}`;
+// Every pb human verb this process named to the human through the door, { text, line, label, argv }: pb keeps those its
+// refusal names as the wait /pb-questions offers (cli/pb.mjs keepHumanWait).
+export const handedLines = [];
+
+// What pb's messages say for a pb human verb: the choice in /pb-questions that runs it (human-door.mjs), never the line.
+export function humanCommand(root, verb) {
+  const { label, argv } = doorChoice(shellSplit(verb));
+  const text = doorLine(label, argv);
+  handedLines.push({ text, line: humanLine(root, verb), label, argv });
+  return text;
+}
+
+// The choice that records plan task title as done once the human did it themselves: it ticks the task's box.
+export const taskDoneCommand = (root, plan, title) => humanCommand(root, `task done ${shellWord(/^Task\s+(\d+[a-z]?)\b/i.exec(title)?.[1] ?? title)} --plan ${shellWord(plan)}`);
+
+export const shaMismatchRemedy = (message, root) => `${message}. Check the edit, then pick ${humanCommand(root, "accept")}`;

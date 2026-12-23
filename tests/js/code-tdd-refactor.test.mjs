@@ -110,13 +110,13 @@ test("code-tdd-the-cycle-snapshot-rides-in-the-green-checkpoint-call: the same c
   assert.equal(readLabel(green.opts.label).item, "t1");
 });
 
-test("code-tdd-a-snapshot-pb-refused-after-an-accepted-green-stops-the-step: no review, no second GREEN", async () => {
+test("code-tdd-a-snapshot-pb-refused-after-an-accepted-green-skips-the-review: no review, no second GREEN, no stop", async () => {
   const { calls, result } = await runStage({ runner: (commands) => (takesSnapshot(commands) ? { cli_exit_code: 1, cli_output: "{\"ok\":true}\npb: no open unit, so there is no subject to snapshot" } : undefined) });
 
-  assert.equal(result.stopReason, "step-failed");
+  assert.equal(result.stopReason, null);
   assert.equal(callsOf(calls, LENS).length, 0, "no review without its snapshot");
   assert.equal(callsOf(calls, "pairingbuddy:implement-code").length, 1, "the accepted GREEN is not tried again");
-  assert.deepEqual(commandsOf(calls.at(-1)), ["stage stop step-failed"]);
+  assert.deepEqual(commandsOf(calls.at(-1)), ["stage finish"]);
 });
 
 test("code-tdd-a-green-call-cut-off-before-its-snapshot-runs-the-snapshot-again-and-the-review-reads-it", async () => {
@@ -239,7 +239,8 @@ for (const [name, schemaFile, agentType] of [
 
 // ---------- low findings wait for the safety net ----------
 
-const graded = (pb_key, ...pairs) => ({ pb_key, ambiguity: null, focus_changes: [], findings: pairs.map(([focus, severity]) => ({ ...lensFinding(focus), severity, claim: `a ${severity} ${focus} claim` })) });
+// Each finding at its own line, so no two are the same finding said twice.
+const graded = (pb_key, ...pairs) => ({ pb_key, ambiguity: null, focus_changes: [], findings: pairs.map(([focus, severity], i) => ({ ...lensFinding(focus), where: lensFinding(focus).where.replace(/:1$/, `:${i + 1}`), severity, claim: `a ${severity} ${focus} claim` })) });
 
 test("code-tdd-a-review-whose-findings-are-all-low-runs-no-fixer-and-records-them-as-deferred", async () => {
   const { calls, result } = await runStage({ worker: (agentType, pb_key) => (agentType === LENS ? graded(pb_key, ["test-quality", "low"], ["code-smell", "low"]) : undefined) });
@@ -375,7 +376,9 @@ test("code-tdd-light-review-changed-files-union-red-green", async () => {
   assert.deepEqual(subjectOf(rerun), ["shared-node/a.mjs"]);
 });
 
-test("code-tdd-light-review-uncovered-reviewer-retried-then-stops", async () => {
+// A cycle's light review is pb's own extra look: one that never covers its cycle leaves the cycle unreviewed, and the
+// safety net reviews the whole task anyway, so the build goes on.
+test("code-tdd-light-review-uncovered-reviewer-retried-then-goes-on", async () => {
   let spawned = 0;
   const once = await runStage({ worker: (agentType) => (agentType === LENS && ++spawned === 1 ? null : undefined) });
   const always = await runStage({ worker: (agentType) => (agentType === LENS ? null : undefined) });
@@ -383,18 +386,18 @@ test("code-tdd-light-review-uncovered-reviewer-retried-then-stops", async () => 
   assert.deepEqual(callsOf(once.calls, LENS).map(pbKeyOf), ["code-tdd.lens.t1.r1.a1", "code-tdd.lens.t1.r2.a1"]);
   assert.equal(once.result.stopReason, null);
   assert.equal(callsOf(always.calls, LENS).length, 3);
-  assert.equal(always.result.stopReason, "step-failed");
-  assert.deepEqual(commandsOf(always.calls.at(-1)), ["stage stop step-failed"]);
+  assert.equal(always.result.stopReason, null);
+  assert.deepEqual(commandsOf(always.calls.at(-1)), ["stage finish"]);
 });
 
-// pb's own snapshot answer with no usable path list is a step that failed: asking pb again gives the same answer.
-test("code-tdd-light-review-snapshot-with-no-usable-paths-stops-step-failed", async () => {
+// pb's own snapshot answer with no usable path list skips that cycle's light review: asking pb again gives the same answer.
+test("code-tdd-light-review-snapshot-with-no-usable-paths-skips-the-review", async () => {
   for (const answer of [{ ok: true, paths: [1] }, { ok: true }]) {
     const { calls, result } = await runStage({ runner: (commands) => (takesSnapshot(commands) ? snapshotAnswer(answer) : undefined) });
 
     assert.equal(calls.filter((call) => isRunner(call) && commandsOf(call).some((command) => command.startsWith("snapshot"))).length, 1, "pb is not asked again");
     assert.equal(callsOf(calls, LENS).length, 0, "no lens runs without a corpus");
-    assert.equal(result.stopReason, "step-failed");
+    assert.equal(result.stopReason, null);
   }
 });
 

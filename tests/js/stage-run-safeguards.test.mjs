@@ -1,5 +1,4 @@
-// Safeguards for shared-node/stage-run.mjs: tests:cycle reports tests it cannot read as a problem (other errors still throw),
-// and a return that cannot be read counts in the report as an empty return.
+// Safeguards for shared-node/stage-run.mjs: tests:cycle is the build end's fact, and a return that cannot be read counts in the report as an empty return.
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,18 +13,12 @@ const contract = loadStages(fileURLToPath(new URL("../..", import.meta.url)));
 const artifactsDir = () => mkdtempSync(join(tmpdir(), "stage-run-safeguards-"));
 const tddLedger = () => ({ taskType: "bug_fix", stage: { name: "code-tdd", status: "active", runId: "wf_1", attempt: 1 }, stages: [], tests: {}, checkpoints: [] });
 
-test("tests-cycle-names-tests-it-cannot-read", () => {
-  const problems = finishProblems(contract, tddLedger(), artifactsDir(), "abc", () => ({}));
+// Which tests stand through RED and GREEN is the build end's own fact (pb's testsToRebuild, which rebuilds or stops on
+// them before the finish): the finish reads no test list of its own for tests:cycle, so it never stops on one.
+test("tests-cycle-is-the-build-ends-own-fact", () => {
+  const problems = finishProblems(contract, tddLedger(), artifactsDir(), "abc");
 
-  assert.ok(problems.includes("tests:cycle cannot read the tests: no tests artifact for stage code-tdd at attempt 1, so there is nothing to select"), problems.join("\n"));
-});
-
-test("tests-cycle-rethrows-an-error-that-is-no-refusal", () => {
-  const broken = () => {
-    throw new TypeError("config exploded");
-  };
-
-  assert.throws(() => finishProblems(contract, tddLedger(), artifactsDir(), "abc", broken), { name: "TypeError", message: "config exploded" });
+  assert.ok(problems.every((problem) => !problem.startsWith("tests:cycle")), problems.join("\n"));
 });
 
 test("unreadable-return-counts-as-an-empty-return", () => {

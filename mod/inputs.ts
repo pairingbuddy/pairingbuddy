@@ -1,18 +1,19 @@
 import type { AgentSpawnInput, EngineInterface } from 'claude-code'
 import { testListOf } from '../shared-node/test-list.mjs'
-import { isStandingScenarios, isStandingTests, newestKeyAmong, scenarioRows, scenarioTree } from '../shared-node/standing-scenarios.mjs'
+import { isStandingTests, newestKeyAmong, scenarioRows, scenarioTree, scenariosKeyOf } from '../shared-node/standing-scenarios.mjs'
 import { withPermissionAsk } from '../shared-node/permission-wait.mjs'
 import { standingGateOff, withGateOff } from '../shared-node/gate-off.mjs'
+import { withBuildDrift } from '../shared-node/build-drift.mjs'
 import { ownerProbePid, withStranded } from '../shared-node/stranded.mjs'
-import { pendingProposals, withHumanWait } from '../shared-node/human-wait.mjs'
+import { withHumanWait } from '../shared-node/human-wait.mjs'
+import { humanQueue, withProposals } from '../shared-node/human-queue.mjs'
 import { withCrash } from '../shared-node/crash.mjs'
-import { UNIT_STALL_FILE, standingUnitStall, withStall } from '../shared-node/stall.mjs'
 import { readLabel } from '../shared-node/labels.mjs'
 import { boxesUnder, humanTasksLeft } from '../shared-node/plan-text.mjs'
-import { gitDirFrom, mainCheckoutFrom } from '../shared-node/plan-home.mjs'
+import { gitDirFrom, mainCheckoutFrom, sessionCheckout } from '../shared-node/plan-home.mjs'
 import { parsePlan } from '../shared-node/plan.mjs'
 import { openQuestions } from '../shared-node/questions.mjs'
-import { questionCounts } from '../shared-node/needs-you.mjs'
+import { questionCounts, withAnsweredStop } from '../shared-node/needs-you.mjs'
 import { byUnblocking, parkedWait } from '../shared-node/parked-view.mjs'
 import { capOf, unfinishedCount } from '../shared-node/unfinished-cap.mjs'
 
@@ -22,14 +23,15 @@ const UNIT = '.pairingbuddy/run/unit.json'
 const CHANGED = '.pairingbuddy/run/changed.json'
 const ARTIFACTS = '.pairingbuddy/run/task/artifacts'
 const GATE_OFF = '.pairingbuddy/run/gate-off.json'
-// A wait on a line only the human types (shared-node/human-wait.mjs): the session's config proposals, and the last pb
-// refusal whose only way through is a pb human verb.
-const PROPOSALS = '.pairingbuddy/run/config-proposals.json'
+// The session runs another pb build than the CLI it calls (shared-node/session-build.mjs): a stop until a restart.
+const PB_CHANGED = '.pairingbuddy/pb-changed.json'
+// A wait on a line only the human types (shared-node/human-wait.mjs): the last pb refusal whose only way through is a pb
+// human verb.
 const HUMAN_WAIT = '.pairingbuddy/run/human-wait.json'
-// A stall kept for a unit open with no run (shared-node/stall.mjs); a run's own stalls are in its ledger.
-const UNIT_STALL = `.pairingbuddy/run/${UNIT_STALL_FILE}`
 // A pb verb that failed with a bug in pb (shared-node/crash.mjs).
 const CRASH = '.pairingbuddy/run/task/crash.json'
+// The stage's newest refused try, with pb's count of the step's tries that made no progress (shared-node/limits.mjs).
+const LAST_REFUSAL = '.pairingbuddy/run/task/last-refusal.json'
 // The project's shim for pb (shared-node/verbs.mjs SHIM), which the take-over line names.
 const SHIM = '.pairingbuddy/bin/pb'
 
@@ -40,8 +42,6 @@ type StageEntry = { name: string; status?: string; attempt?: number; startedAt?:
 // The ledger as the mod reads it: every field is optional, since the file may be partial.
 export type Ledger = {
   seq?: number
-  // A wait read with no run open (a unit's stall, shared-node/stall.mjs): no run, so never the last run's snapshot.
-  noRun?: boolean
   runId?: string
   kind?: string
   taskType?: string | null
@@ -54,12 +54,14 @@ export type Ledger = {
   plan?: { path?: string; title?: string }
   // The pb verb that crashed (shared-node/crash.mjs); set by the mod, never by pb.
   crashed?: string
-  stop?: { code?: string; reason?: string; seq?: number; fix?: string; why?: string; detail?: string; options?: string[] }
+  stop?: { code?: string; reason?: string; seq?: number; head?: string; fix?: string; why?: string; detail?: string; options?: string[]; items?: string[]; noun?: string; failing?: string[] }
+  // Set by the mod, never by pb: every question the stop raised has the human's answer (shared-node/needs-you.mjs).
+  stopAnswered?: boolean
   needsHuman?: { gate?: string | null; seq?: number; fix?: string; askedAt?: string; why?: string; detail?: string; options?: string[] }
   // When the run stopped working, which SPENT's clock stops at (glance's pausedAtOf); set by the mod, never by pb.
   pausedAt?: number
-  // The config changes the session proposed that wait on the human's line (pendingProposals); set by the mod, never by pb.
-  configWaits?: { n?: number; change: string; apply: string | null; refuse: string | null }[]
+  // pb's count of the current step's refused tries (cli/pb.mjs noteRefusal), which NOW reads; set by the mod, never by pb.
+  lastRefusal?: { item?: string | null; count?: number; progressed?: boolean }
 } | undefined
 
 export type Call = { agentId?: unknown; at?: string; input: Record<string, unknown> }
@@ -72,7 +74,7 @@ export type OpenUnit = { unit?: string; plan?: string; tracer?: string; tasks: {
 // asked: every question the unit was ever given, answered or not, with the text of those kept in full, for the quiet notice.
 export type Unit = { key: string; taskStages: string[]; prUrl?: string; humanLeft?: string[]; open?: OpenUnit; questions?: number; likelySettled?: number; asked?: { count: number; texts: string[] } }
 // What the pane keeps of the unit's last code run (shared-node/end-state.mjs codeRunOf), so the end state outlives its ledger.
-export type CodeRun = { runId?: string; task?: string; taskEndPassed: boolean; testsPassing: number; perTest?: Record<string, { green?: { passed: boolean }; covered?: { done: boolean } }>; renamed?: Record<string, unknown>; cut?: { id: string }[]; safetyNet: { attempt?: number; startedAt?: string } | null; rollbacks: unknown[] }
+export type CodeRun = { runId?: string; task?: string; taskEndPassed: boolean; perTest?: Record<string, { green?: { passed: boolean }; covered?: { done: boolean } }>; renamed?: Record<string, unknown>; cut?: { id: string }[]; safetyNet: { attempt?: number; startedAt?: string } | null; rollbacks: unknown[] }
 // What the last pb publish printed: the url it opened, or the result when it opened none; codeRunId ties it to the code run it
 // published, and unitKey to the unit that was open, for a publish whose code run the pane did not know.
 // heldComment: the text of a comment pb publish held back, not posted, because nobody saw it at the gate.
@@ -88,19 +90,27 @@ export type TaskFacts = { spend: Spend; startedAt: string | null; endedAt: strin
 // What a live run's task spent in its earlier runs pb kept: agents and tokens summed, when the first began, the seconds they
 // ran (each its own span, NaN when unknown), their waits, and the returns they kept.
 export type EarlierSpend = { agents: number; tokens: number; tokensKnown: boolean; startedAt: string | null; ran?: number; waited: number; calls: Call[] }
-// unitStall: the stall the Stop hook kept for a unit open with no run (shared-node/stall.mjs), while it stands.
-export type UnitStall = { action: string; at?: string; session?: string; unit?: string }
 // parked: the units pb set aside while they wait on the human (shared-node/parked-view.mjs), oldest first.
 // typed: what words typed in place of a choice land as (pb human parked <id> <word> <words>) and the help line's account of it.
 export type ParkedWait = { id: string; unit: string; kind: string; what: string; ask: string; options: string[]; typed?: { word: string; does: string }; choices?: { label: string; does: string; typed?: boolean }[] }
 // planQuestions: with no unit open, the open questions the session raised about the plan (run/plan-questions.json).
 // unfinished: the cap on unfinished units as it stands (readUnfinished).
-export type Inputs = { parked?: ParkedWait[]; planQuestions?: unknown[]; unfinished?: Unfinished; unitStall?: UnitStall; earlierAgents?: number; earlier?: EarlierSpend | null; plan?: PlanRead | null; planPath?: string | null; planUnit?: Unit | null; task?: TaskFacts | null; unitOpen?: boolean; ledger: Ledger; spawns: Spawn[]; calls?: Call[]; tests: string[]; testsComplete: boolean; now: number | undefined; unit?: Unit | null; since?: string; ranFor?: number; waited?: number; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; published?: Published | null }
+export type Inputs = { parked?: ParkedWait[]; planQuestions?: unknown[]; unfinished?: Unfinished; earlierAgents?: number; earlier?: EarlierSpend | null; plan?: PlanRead | null; planPath?: string | null; planUnit?: Unit | null; task?: TaskFacts | null; unitOpen?: boolean; ledger: Ledger; spawns: Spawn[]; calls?: Call[]; tests: string[]; testsComplete: boolean; now: number | undefined; unit?: Unit | null; since?: string; ranFor?: number; waited?: number; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; published?: Published | null }
+
+// Where the mod reads and writes everything: the checkout the session is in now (sessionCheckout), once per cwd and root.
+const homes = new Map<string, Promise<string>>()
+export async function sessionHome($: EngineInterface): Promise<string> {
+  const root = await $.session.root()
+  const cwd = await $.session.cwd().catch(() => root)
+  const key = `${cwd}\n${root}`
+  if (!homes.has(key)) homes.set(key, sessionCheckout({ cwd, root, dotGitAt: (dir: string) => $.fs.read(`${dir}/.git`).catch(() => null) }))
+  return homes.get(key)!
+}
 
 // Never throws: an absent, empty, truncated or unreadable file reads as undefined.
 async function readJson($: EngineInterface, relative: string): Promise<unknown> {
   try {
-    return JSON.parse(await $.fs.read(`${await $.session.root()}/${relative}`))
+    return JSON.parse(await $.fs.read(`${await sessionHome($)}/${relative}`))
   } catch {
     return undefined
   }
@@ -146,10 +156,13 @@ export async function readInputs($: EngineInterface, spawns: Spawn[]): Promise<I
 const PARKED_DIR = '.pairingbuddy/parked'
 // The questions the session raised with no unit open (shared-node/unit-files.mjs PLAN_QUESTIONS_FILE).
 const PLAN_QUESTIONS = '.pairingbuddy/run/plan-questions.json'
+// The project's config proposals (shared-node/unit-files.mjs proposalsPathOf), which no run's or unit's end removes.
+const PROPOSALS = '.pairingbuddy/run/proposals.json'
 
-// pb's build now, as the CLI tells it (shared-node/pb-build.mjs): the plugin folder's own commit. A parked unit that stopped
-// on another build is pb's to take up again, so it is asked of nobody. Read at most once a minute, and only when a parked
-// unit records the build it stopped on. Null when it cannot be told.
+// pb's build now, as the CLI tells it (shared-node/pb-build.mjs, run on its own, so one rule names it): the plugin folder's
+// own commit, else a hash of pb's own files. A parked unit that stopped on another build is pb's to take up again, so it is
+// asked of nobody. Read at most once a minute, and only when a parked unit records the build it stopped on. Null when it
+// cannot be told.
 const BUILD_TTL_MS = 60_000
 let buildRead: { at: number; build: string | null } | null = null
 async function pbBuildOf($: EngineInterface): Promise<string | null> {
@@ -157,9 +170,9 @@ async function pbBuildOf($: EngineInterface): Promise<string | null> {
   if (buildRead !== null && now - buildRead.at < BUILD_TTL_MS) return buildRead.build
   let build: string | null = null
   try {
-    const ran = await $.process.run(['git', 'rev-parse', '--show-toplevel', 'HEAD'], { cwd: $.plugin.root })
-    const [top, head] = ran.stdout.trim().split('\n')
-    build = ran.exitCode === 0 && top === $.plugin.root.replace(/\/$/, '') && head ? head : null
+    const ran = await $.process.run(['node', `${$.plugin.root.replace(/\/$/, '')}/shared-node/pb-build.mjs`], { cwd: $.plugin.root })
+    const printed = ran.stdout.trim()
+    build = ran.exitCode === 0 && printed !== '' ? printed : null
   } catch {
     build = null
   }
@@ -187,10 +200,10 @@ async function mainCheckout($: EngineInterface, root: string): Promise<string | 
   return mainCheckoutFrom({ root, dotGit, commondir })
 }
 
-// A plan's text (path relative to a checkout): the session checkout's own copy, else the main checkout's, since a linked
-// worktree has no copy of a plan git ignores (.pairingbuddy/plans/<id>/). Null when neither reads. Never throws.
-export async function readPlanText($: EngineInterface, path: string): Promise<string | null> {
-  const root = await $.session.root()
+// A plan's or a persistent .pairingbuddy file's text (path relative to a checkout): the checkout's own copy, else the main
+// checkout's, which a linked worktree with none of its own shares (plan-store.mjs). Null when neither reads. Never throws.
+export async function readHomeText($: EngineInterface, path: string): Promise<string | null> {
+  const root = await sessionHome($)
   try {
     return await $.fs.read(`${root}/${path}`)
   } catch {
@@ -213,7 +226,7 @@ const inRepoPath = (path: unknown): path is string => typeof path === 'string' &
 export async function readParked($: EngineInterface): Promise<ParkedWait[]> {
   let ids: string[]
   try {
-    ids = (await $.fs.list(`${await $.session.root()}/${PARKED_DIR}`)).filter(entry => entry.kind === 'dir').map(entry => entry.name).sort()
+    ids = (await $.fs.list(`${await sessionHome($)}/${PARKED_DIR}`)).filter(entry => entry.kind === 'dir').map(entry => entry.name).sort()
   } catch {
     return []
   }
@@ -223,12 +236,14 @@ export async function readParked($: EngineInterface): Promise<ParkedWait[]> {
   }))).filter((entry): entry is Record<string, unknown> & { id: string } => entry !== null)
   // A unit opened from its pull request has no plan of its own: the plan another unit or the open one names is the one.
   const plan = [...entries.map(entry => entry.plan), ((await readJson($, UNIT)) as { plan?: unknown } | undefined)?.plan].find(inRepoPath)
-  const planText = plan === undefined ? null : await readPlanText($, plan)
+  const planText = plan === undefined ? null : await readHomeText($, plan)
   const build = entries.some(entry => entry.kind === 'decision' && typeof entry.pbBuild === 'string') ? await pbBuildOf($) : null
+  // The names of the units parked now: a [HUMAN] task that depends on one of them is later, not the human's now.
+  const parked = entries.map(entry => entry.unit).filter((name): name is string => typeof name === 'string')
   const waits = await Promise.all(entries.map(async entry => {
-    const ledger = await readJson($, `${PARKED_DIR}/${entry.id}/.pairingbuddy/run/task/ledger.json`)
-    const refusal = entry.held === true || entry.selfFault === true ? await readJson($, `${PARKED_DIR}/${entry.id}/.pairingbuddy/run/human-wait.json`) : undefined
-    return parkedWait(entry, ledger ?? null, { build, refusal: refusal ?? null, planText }) as ParkedWait | null
+    const run = `${PARKED_DIR}/${entry.id}/.pairingbuddy/run`
+    const [ledger, refusal, unit] = await Promise.all([readJson($, `${run}/task/ledger.json`), readJson($, `${run}/human-wait.json`), readJson($, `${run}/unit.json`)])
+    return parkedWait(entry, ledger ?? null, { build, refusal: refusal ?? null, planText, unit: unit ?? null, parked }) as ParkedWait | null
   }))
   return byUnblocking(waits.filter((wait): wait is ParkedWait => wait !== null), planText) as ParkedWait[]
 }
@@ -236,18 +251,17 @@ export async function readParked($: EngineInterface): Promise<ParkedWait[]> {
 // The cap on unfinished units as it stands (shared-node/unfinished-cap.mjs): how many units are open or parked, but those
 // only queued for their [HUMAN] task, and the cap git-config.json sets. Never throws: what does not read counts as absent.
 export type Unfinished = { count: number; cap: number }
-const GIT_CONFIG = '.pairingbuddy/git-config.json'
 type ParkedEntry = { kind?: unknown; branch?: unknown; plan?: unknown }
 export async function readUnfinished($: EngineInterface, unitOpen: boolean, entries: ParkedEntry[]): Promise<Unfinished> {
   const counted = entries.map(entry => (entry.kind === 'human-task' && typeof entry.branch !== 'string' ? { queued: true } : {}))
-  return { count: unfinishedCount({ open: unitOpen, entries: counted }), cap: capOf(await readJson($, GIT_CONFIG)) }
+  return { count: unfinishedCount({ open: unitOpen, entries: counted }), cap: capOf(await readHomeText($, '.pairingbuddy/git-config.json').then(text => JSON.parse(text ?? '')).catch(() => undefined)) }
 }
 
 // Every parked unit's parked.json, oldest first, whether it waits or not. Never throws.
 async function readParkedEntries($: EngineInterface): Promise<ParkedEntry[]> {
   let ids: string[] = []
   try {
-    ids = (await $.fs.list(`${await $.session.root()}/${PARKED_DIR}`)).filter(entry => entry.kind === 'dir').map(entry => entry.name).sort()
+    ids = (await $.fs.list(`${await sessionHome($)}/${PARKED_DIR}`)).filter(entry => entry.kind === 'dir').map(entry => entry.name).sort()
   } catch {
     ids = []
   }
@@ -255,11 +269,14 @@ async function readParkedEntries($: EngineInterface): Promise<ParkedEntry[]> {
   return entries.filter((entry): entry is ParkedEntry => Boolean(entry) && typeof entry === 'object')
 }
 
-// The newest standing return of a role in the task's artifacts, or undefined when none reads. Never throws.
-async function readStandingReturn($: EngineInterface, ledger: Ledger, match: (ledger: unknown) => (key: unknown) => boolean): Promise<unknown> {
+// The tests that stand: the newest placeholders return of an attempt that is not void.
+const standingTestsKey = (names: string[], ledger: Ledger) => newestKeyAmong(names, isStandingTests(ledger))
+
+// The return pick names among the task's artifacts, or undefined when none reads. Never throws.
+async function readStandingReturn($: EngineInterface, ledger: Ledger, pick: (names: string[], ledger: Ledger) => string | null): Promise<unknown> {
   try {
-    const entries = await $.fs.list(`${await $.session.root()}/${ARTIFACTS}`)
-    const key = newestKeyAmong(entries.filter(entry => entry.kind === 'file').map(entry => entry.name), match(ledger))
+    const entries = await $.fs.list(`${await sessionHome($)}/${ARTIFACTS}`)
+    const key = pick(entries.filter(entry => entry.kind === 'file').map(entry => entry.name), ledger)
     if (key === null) return undefined
     const artifact = (await readJson($, `${ARTIFACTS}/${key}.json`)) as { pb_key?: unknown } | undefined
     return artifact?.pb_key === key ? artifact : undefined
@@ -278,7 +295,7 @@ function pausedAtLastWrite(ledger: Ledger, writtenMs: number | undefined): Ledge
 // Whether a file under the root is there. Never throws.
 async function exists($: EngineInterface, relative: string): Promise<boolean> {
   try {
-    return await $.fs.exists(`${await $.session.root()}/${relative}`)
+    return await $.fs.exists(`${await sessionHome($)}/${relative}`)
   } catch {
     return false
   }
@@ -321,7 +338,7 @@ async function readSelf($: EngineInterface): Promise<string | undefined> {
 // When a file under the root was last written, or undefined when it does not stat. Never throws.
 async function writtenMs($: EngineInterface, relative: string): Promise<number | undefined> {
   try {
-    return (await $.fs.stat(`${await $.session.root()}/${relative}`)).mtimeMs
+    return (await $.fs.stat(`${await sessionHome($)}/${relative}`)).mtimeMs
   } catch {
     return undefined
   }
@@ -346,25 +363,29 @@ async function readGateOff($: EngineInterface): Promise<unknown> {
 // Claude Code's permission prompt, while it stands, reads as the question waiting on the human (withPermissionAsk), so STATUS,
 // the band and the alert treat it as any NEEDS YOU.
 async function readInputsAndTests($: EngineInterface, spawns: Spawn[]): Promise<Inputs> {
-  const [read, legacyFile, now, gateOff, ledgerWrittenMs, shim, proposalsFile, refusal, crash, unitStall, self] = await Promise.all([readJson($, LEDGER) as Promise<Ledger>, readJson($, TESTS), readClock($), readGateOff($), writtenMs($, LEDGER), exists($, SHIM), readJson($, PROPOSALS), readJson($, HUMAN_WAIT), readJson($, CRASH), readJson($, UNIT_STALL), readSelf($)])
-  // The unit record is read only for a kept stall, which stands while the unit is where it stopped.
-  const unitFile = unitStall === undefined ? undefined : await readJson($, UNIT)
+  const [read, legacyFile, now, gateOff, ledgerWrittenMs, shim, refusal, crash, self, pbChanged, lastRefusal] = await Promise.all([readJson($, LEDGER) as Promise<Ledger>, readJson($, TESTS), readClock($), readGateOff($), writtenMs($, LEDGER), exists($, SHIM), readJson($, HUMAN_WAIT), readJson($, CRASH), readSelf($), readJson($, PB_CHANGED), readJson($, LAST_REFUSAL)])
   const last = spawns.at(-1)
   const stageRanHere = spawns.some(spawn => readLabel(spawn.name).stage === read?.stage?.name)
   // self: this session's id, so a run it owns never reads as its session gone (shared-node/stranded.mjs, the gone rule).
   const quietSeen = { now, ledgerWrittenMs, spawnAt: last?.startedAt, spawnRunning: spawns.some(spawn => !spawn.finished), shim, stageRanHere, self }
   // ownerProbe: what this machine says of the owner's recorded process, asked only when the gone rule would claim it gone.
   const seen = { ...quietSeen, ownerProbe: await probeOwner($, ownerProbePid(read, quietSeen)) }
-  const ledger = withConfigWaits(pausedAtLastWrite(withGateOff(withStranded(withHumanWait(withStall(withCrash(withPermissionAsk(read), crash), { unitStall, unitFile }) as Ledger, { refusal }), seen), gateOff) as Ledger, ledgerWrittenMs), proposalsFile)
-  const testsFile = (await readStandingReturn($, ledger, isStandingTests)) ?? legacyFile
-  const standing = standingUnitStall(unitStall, unitFile) as UnitStall | undefined
-  return { ...inputsOf({ ledger, testsFile, now, spawns }), ...(standing ? { unitStall: standing } : {}) }
+  const ledger = withLastRefusal(pausedAtLastWrite(withBuildDrift(withGateOff(withStranded(withHumanWait(withCrash(withPermissionAsk(read), crash) as Ledger, { refusal }), seen), gateOff), pbChanged) as Ledger, ledgerWrittenMs), lastRefusal)
+  const testsFile = (await readStandingReturn($, ledger, standingTestsKey)) ?? legacyFile
+  return inputsOf({ ledger, testsFile, now, spawns })
 }
 
-// A run's ledger with the config changes still waiting on the human's line, which STATUS names while the run goes on.
-function withConfigWaits(ledger: Ledger, file: unknown): Ledger {
-  const waiting = pendingProposals((file as { proposals?: unknown } | undefined)?.proposals)
-  return ledger && waiting.length > 0 ? { ...ledger, configWaits: waiting } : ledger
+// A run's ledger with its stage's newest refused try, when that is of the stage attempt running now.
+function withLastRefusal(ledger: Ledger, file: unknown): Ledger {
+  const last = file as { stage?: string; attempt?: number } | undefined
+  return ledger && typeof last?.stage === 'string' && last.stage === ledger.stage?.name && last.attempt === ledger.stage?.attempt ?{ ...ledger, lastRefusal: last as NonNullable<Ledger>['lastRefusal'] } : ledger
+}
+
+// The human's queue: on the open unit, else on the plan-level list (shared-node/unit-files.mjs queuePathOf), with the
+// project's config proposals (shared-node/human-queue.mjs withProposals).
+export async function readQueue($: EngineInterface): Promise<unknown> {
+  const [record, store] = await Promise.all([readJson($, UNIT).then(unit => unit ?? readJson($, PLAN_QUESTIONS)), readJson($, PROPOSALS)])
+  return withProposals(record, store)
 }
 
 // The test list as pb runs it (shared-node/test-list.mjs): renames and splits applied, cut tests off. Whole when it holds
@@ -392,15 +413,18 @@ export function unitOf(file: unknown): Unit | null {
     unit: text(unit), plan: text(plan), tracer: text(tracer), tasks: named,
     branch, base: text(base), commits: Array.isArray(commits) ? commits.filter((sha): sha is string => typeof sha === 'string') : [],
   }
-  const { kept, count } = openQuestions(file)
-  // The questions ride on the open unit too, so the /pb-plan page lists them under it (the page bounds what it shows).
-  if (count > 0) Object.assign(open, { questions: kept })
-  const listed = Array.isArray((file as { questions?: unknown }).questions) ? ((file as { questions: { ambiguity?: unknown }[] }).questions) : []
+  const { count } = openQuestions(file)
+  // The questions ride on the open unit too, so the /pb-plan page lists them under it (the page bounds what it shows), and
+  // FOR YOU asks them.
+  const waiting = openQuestions(file).kept
+  if (waiting.length > 0) Object.assign(open, { questions: waiting })
+  const listed = humanQueue(file).filter(({ kind }) => kind === 'question')
   const asked = { count: listed.length, texts: listed.map(question => String(question?.ambiguity ?? '')) }
   // The open ones a task that ended green probably settled, which the human can close at once.
   const likelySettled = questionCounts(file).settled
   return { key: `${branch} ${String(baseSha)}`, taskStages: [...new Set(stages)], ...(typeof url === 'string' && url !== '' ? { prUrl: url } : {}), open, ...(count > 0 ? { questions: count } : {}), ...(likelySettled > 0 ? { likelySettled } : {}), ...(asked.count > 0 ? { asked } : {}) }
 }
+
 
 // A plan path the unit record names is read only inside the repo: relative, with no ".." part.
 const inRepo = (path: unknown): path is string => typeof path === 'string' && path !== '' && !path.startsWith('/') && !path.split(/[\\/]/).includes('..')
@@ -410,7 +434,7 @@ const inRepo = (path: unknown): path is string => typeof path === 'string' && pa
 async function withHumanLeft($: EngineInterface, unit: Unit | null, file: unknown): Promise<Unit | null> {
   const { plan, unit: name } = (file ?? {}) as { plan?: unknown; unit?: unknown }
   if (!unit || !inRepo(plan) || typeof name !== 'string' || name === '') return unit
-  const text = await readPlanText($, plan)
+  const text = await readHomeText($, plan)
   if (text === null) return unit
   const left = humanTasksLeft(boxesUnder(text, name))
   return left.length > 0 ? { ...unit, humanLeft: left } : unit
@@ -438,7 +462,7 @@ async function planPathOf($: EngineInterface, ledger: Ledger | null, unitFile: u
 // The plan MD at `path`, parsed, or null when there is no path or the file is missing, empty or unreadable. Never throws.
 async function readPlan($: EngineInterface, path: string | null): Promise<PlanRead | null> {
   if (path === null) return null
-  const text = await readPlanText($, path)
+  const text = await readHomeText($, path)
   return text === null || text.trim() === '' ? null : parsePlan(text)
 }
 
@@ -449,15 +473,18 @@ export type Polled = { parked?: ParkedWait[]; planQuestions?: unknown[]; unfinis
 // kept: the kept runs read before, by folder (readKeptRuns).
 export async function pollInputs($: EngineInterface, spawns: Spawn[] = [], kept?: Map<string, KeptRun>): Promise<Polled> {
   const { ledger, tests, testsComplete, now } = await readInputsAndTests($, spawns)
-  const [unitFile, changedFile, parked, parkedEntries] = await Promise.all([readJson($, UNIT), readJson($, CHANGED), readParked($), readParkedEntries($)])
+  const [queue, changedFile, parked, parkedEntries] = await Promise.all([readQueue($), readJson($, CHANGED), readParked($), readParkedEntries($)])
+  const unit = unitOf(queue)
+  const unitFile = unit === null ? undefined : queue
   // The plan is named by the ledger, the unit record, a kept run or a parked unit, so it is read once they are.
   const planPath = await planPathOf($, ledger ?? null, unitFile, kept, parkedEntries)
   const plan = await readPlan($, planPath)
-  const unit = unitOf(unitFile)
   // With no unit open, /pb-questions asks the plan's questions, so they are counted as the unit's would be.
-  const planQuestions = unit === null ? openQuestions(await readJson($, PLAN_QUESTIONS)).kept : []
+  const planQuestions = unit === null ? openQuestions(queue).kept : []
   const unfinished = await readUnfinished($, unit !== null, parkedEntries)
-  return { ledger: ledger ?? null, tests, testsComplete, now: now ?? null, unit: await withHumanLeft($, unit, unitFile), changed: changedOf(changedFile), plan, planPath: plan ? planPath : null, unfinished, ...(parked.length > 0 ? { parked } : {}), ...(planQuestions.length > 0 ? { planQuestions } : {}) }
+  // A stop whose every question the human answered reads as answered on every view (shared-node/needs-you.mjs stopStanding).
+  const questions = (unitFile as { questions?: unknown[] } | undefined)?.questions ?? []
+  return { ledger: (withAnsweredStop(ledger, questions) as Ledger) ?? null, tests, testsComplete, now: now ?? null, unit: await withHumanLeft($, unit, unitFile), changed: changedOf(changedFile), plan, planPath: plan ? planPath : null, unfinished, ...(parked.length > 0 ? { parked } : {}), ...(planQuestions.length > 0 ? { planQuestions } : {}) }
 }
 
 type PolledState = { parked?: ParkedWait[]; planQuestions?: unknown[]; unfinished?: Unfinished; plan?: PlanRead | null; planPath?: string | null; ledger: unknown; tests: string[]; testsComplete?: boolean; now: number | null; unit?: Unit | null; since?: string | null; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null } | null
@@ -489,13 +516,13 @@ async function readKeptRun($: EngineInterface, dir: string): Promise<KeptRun | n
   if (!ledger || typeof ledger !== 'object') return null
   let names: string[] = []
   try {
-    names = (await $.fs.list(`${await $.session.root()}/${dir}/artifacts`)).filter(entry => entry.kind === 'file').map(entry => entry.name)
+    names = (await $.fs.list(`${await sessionHome($)}/${dir}/artifacts`)).filter(entry => entry.kind === 'file').map(entry => entry.name)
   } catch {
     // A run with no returns kept still reports its ledger.
   }
   const returns = await Promise.all(names.filter(name => name.endsWith('.json') && !name.startsWith('.')).map(async name => ({ key: name.slice(0, -'.json'.length), input: await readJson($, `${dir}/artifacts/${name}`) as Record<string, unknown> | undefined })))
   const calls = returns.filter(({ key, input }) => input?.pb_key === key).map(({ input }) => ({ input: input as Record<string, unknown> }))
-  const scenariosKey = newestKeyAmong(names, isStandingScenarios(ledger))
+  const scenariosKey = scenariosKeyOf(names, ledger)
   const raw = scenariosKey === null ? undefined : calls.find(call => call.input.pb_key === scenariosKey)?.input.scenarios
   const scenarios = scenariosKey === null ? undefined : scenarioRows(raw)
   const tree = scenariosKey === null ? undefined : scenarioTree(raw)
@@ -510,7 +537,7 @@ async function readKeptRun($: EngineInterface, dir: string): Promise<KeptRun | n
 // end is read once; one read before its end is read again.
 export async function readKeptRuns($: EngineInterface, cache?: Map<string, KeptRun>): Promise<KeptRun[]> {
   try {
-    const entries = await $.fs.list(`${await $.session.root()}/${KEPT_RUNS}`)
+    const entries = await $.fs.list(`${await sessionHome($)}/${KEPT_RUNS}`)
     const read = async (name: string) => {
       const known = cache?.get(name)
       if (known) return known
@@ -529,7 +556,7 @@ export async function readKeptRuns($: EngineInterface, cache?: Map<string, KeptR
 // scenarios with their ids and the placeholders' test rows, which tie each test to its test case, so the report and the task
 // page group the tests under their scenarios. Never throws.
 export async function readReportLists($: EngineInterface, ledger: Ledger): Promise<{ scenarios?: ScenarioRow[]; scenarioTree?: ScenarioNode[]; testRows?: TestRow[]; changed: string[] | null }> {
-  const [artifact, testsFile, changedFile] = await Promise.all([readStandingReturn($, ledger, isStandingScenarios), readStandingReturn($, ledger, isStandingTests), readJson($, CHANGED)])
+  const [artifact, testsFile, changedFile] = await Promise.all([readStandingReturn($, ledger, scenariosKeyOf), readStandingReturn($, ledger, standingTestsKey), readJson($, CHANGED)])
   const raw = (artifact as { scenarios?: unknown } | undefined)?.scenarios
   const scenarios = artifact ? scenarioRows(raw) : undefined
   const tree = artifact ? scenarioTree(raw) : undefined

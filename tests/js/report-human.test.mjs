@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 
 import { renderReport } from "../../shared-node/report.mjs";
 import { taskRuns } from "../../shared-node/task-runs.mjs";
-import { withStall } from "../../shared-node/stall.mjs";
 import { CHANGED, CODE_RUN, KEPT_FILES } from "../../mod/fixtures/ended-task/index.ts";
 import { cardsOf, headerOf, recordedReportInput, sectionOf, spentOf, textOf } from "./report-fixture.mjs";
 
@@ -120,23 +119,14 @@ describe("report-leads-with-what-you-need", () => {
     assert.ok(resolved.includes("<li>and 3 more</li>"), resolved);
   });
 
-  test("an earlier stall is resolved once the run went on after it", () => {
-    const stalls = [{ action: "Run pb publish.", at: "2026-11-30T01:00:00.000Z", session: "s-1", seq: 3 }];
-    const html = renderReport({ ledger: { ...CODE_RUN, seq: 9, stalls }, spawns: [] });
+  test("NEEDS YOU lists a config change pb made, with the line that reverses it", () => {
+    const reverse = "!.pairingbuddy/bin/pb human config reverse 4";
+    const unit = { questions: [{ kind: "proposal", n: 4, file: "test-config.json", key: "lint_commands", old: [], new: ["npm run lint"], reason: "run the checks", status: "applied", by: "pb", lines: { reverse } }] };
 
-    assert.ok(!sectionOf(html, "NEEDS YOU").includes("Run pb publish."), sectionOf(html, "NEEDS YOU"));
-    assert.ok(sectionOf(html, "RESOLVED DURING THE TASK").includes("The session stopped at: Run pb publish. · the run went on after it"), html);
-  });
+    const section = sectionOf(renderReport({ ledger: CODE_RUN, unit, spawns: [] }), "NEEDS YOU");
 
-  test("NEEDS YOU names a config change waiting on the human's line, with the lines that apply and refuse it", () => {
-    const apply = "!.pairingbuddy/bin/pb human config apply 4";
-    const refuse = "!.pairingbuddy/bin/pb human config refuse 4";
-    const going = { ...CODE_RUN, configWaits: [{ n: 4, change: "the lint_commands change in test-config.json", apply, refuse }] };
-
-    const section = sectionOf(renderReport({ ledger: going, spawns: [] }), "NEEDS YOU");
-
-    assert.ok(section.includes("the lint_commands change in test-config.json"), `the change, got ${section}`);
-    assert.ok(section.includes(apply) && section.includes(refuse), "both lines");
+    assert.ok(section.includes("pb changed the config: test-config.json › lint_commands: none → npm run lint. Why: run the checks"), `the change, got ${section}`);
+    assert.ok(section.includes(reverse), "the line that reverses it");
   });
 
   test("NEEDS YOU asks for a check by hand of a test that never failed first", () => {
@@ -156,6 +146,23 @@ describe("report-leads-with-what-you-need", () => {
     assert.ok(section.includes("Check by hand: 7 tests passed before any new code was written, so they never failed first: t one, t two, t three, t four, t five and 2 more."), `got ${section}`);
   });
 
+  // A pass at once that pb proved can fail needs no check by hand: pb saw it fail under a tiny change to its code.
+  test("NEEDS YOU leaves out a test that passed at once once pb proved it fails under a tiny change to its code", () => {
+    const proof = { files: ["src/orders.js"], ref: "b".repeat(40), what: "before the task", mutation: "before", exitCode: 1, excerpt: "1 failed" };
+    const perTest = { ...CODE_RUN.tests.perTest, "empty-order-totals-zero": { red: { done: false, passed: false, exitCodes: [0] }, covered: { done: true, stage: "code-tdd", after: "order-total-sums-two-lines", proof } } };
+    const section = sectionOf(renderReport({ ledger: { ...CODE_RUN, tests: { perTest } }, spawns: [] }), "NEEDS YOU");
+
+    assert.ok(!section.includes("empty order totals zero"), `got ${section}`);
+  });
+
+  test("NEEDS YOU asks for a check by hand of a test pb could not see fail", () => {
+    const doubt = "test empty-order-totals-zero passes at once and still passes with src/orders.js changed by its mutation: it may not check the code it claims to";
+    const perTest = { ...CODE_RUN.tests.perTest, "empty-order-totals-zero": { red: { done: false, passed: false, exitCodes: [0] }, covered: { done: true, stage: "code-tdd", after: null, doubt } } };
+    const section = sectionOf(renderReport({ ledger: { ...CODE_RUN, tests: { perTest } }, spawns: [] }), "NEEDS YOU");
+
+    assert.ok(section.includes(`Check by hand: ${doubt}.`), `got ${section}`);
+  });
+
   test("NEEDS YOU names a test kept as a regression guard with no human to ask as a decision to look at", () => {
     const perTest = { ...CODE_RUN.tests.perTest, "empty-order-totals-zero": { red: { done: false, passed: false, exitCodes: [0] }, prePasses: 1, covered: { done: true, stage: "code-tdd", after: null, guard: "no-human" } } };
     const section = sectionOf(renderReport({ ledger: { ...CODE_RUN, tests: { perTest } }, spawns: [] }), "NEEDS YOU");
@@ -171,26 +178,12 @@ describe("report-leads-with-what-you-need", () => {
     assert.ok(section.includes("Look over: nothing was written for the test empty order totals zero, because existing tests already cover it (totals an empty order in tests/orders.test.js): the rebase adds no behaviour. pb ran them and they pass."), `got ${section}`);
   });
 
-  test("NEEDS YOU names a turn a session with no human ended while its next step was its own to take", () => {
-    const stalls = [{ action: "Every stage and gate is done. Run pb publish.", at: "2026-11-30T01:00:00.000Z", session: "s-1" }];
+  // A session that ended its turn on its own step is pb's own fault (the loop hold sets the unit aside), never the human's.
+  test("NEEDS YOU never names a stall an older ledger kept", () => {
+    const stalls = [{ action: "Every stage and gate is done. Run pb publish.", at: "2026-11-30T01:00:00.000Z", session: "s-1", seq: CODE_RUN.seq }];
     const section = sectionOf(renderReport({ ledger: { ...CODE_RUN, stalls }, spawns: [] }), "NEEDS YOU");
 
-    assert.ok(section.includes("The session stopped with no human to answer while its next step was its own: Every stage and gate is done. Run pb publish. Tell it to go on, or say why it should not."), `got ${section}`);
-  });
-
-  test("a stall the views read as the wait is named once, as the stall, never as a question to answer", () => {
-    const stalls = [{ action: "Every stage and gate is done. Run pb publish.", at: "2026-11-30T01:00:00.000Z", session: "s-1", seq: CODE_RUN.seq }];
-    const section = sectionOf(renderReport({ ledger: withStall({ ...CODE_RUN, stalls }), spawns: [] }), "NEEDS YOU");
-
-    assert.doesNotMatch(section, /Answer the question waiting for you/);
-    assert.equal(section.split("Tell it to go on").length - 1, 1, `got ${section}`);
-  });
-
-  test("NEEDS YOU names a stall kept for the open unit when no run was open, beside the last run's own items", () => {
-    const unitStall = { action: "A unit is open with no run. Run pb status --action.", at: "2026-11-30T02:00:00.000Z", session: "s-1", unit: "feat/x 1" };
-    const section = sectionOf(renderReport({ ledger: CODE_RUN, spawns: [], unitStall }), "NEEDS YOU");
-
-    assert.ok(section.includes("The session stopped with no human to answer while its next step was its own: A unit is open with no run. Run pb status --action. Tell it to go on, or say why it should not."), `got ${section}`);
+    assert.doesNotMatch(section, /Tell it to go on|The session stopped/);
   });
 
   test("NEEDS YOU names the open unit's probably-settled questions and where to close them at once", () => {

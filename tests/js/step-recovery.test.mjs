@@ -6,10 +6,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  LAST_REFUSAL_PATH, MAX_CUT_OFFS, MAX_LINT_MISSES, STEP_STOPS, STILL_RUNNING_EXIT,
+  LAST_REFUSAL_PATH, STEP_STOPS, STILL_RUNNING_EXIT,
   checkpointRoute, configRoute, finishedIn, firstAndRest, resumedRecord, fixCheckpointOutcome, fixRetryRoute, fixStopReason, lintReportOf, okDoc, okDocs,
   pbAnswered, pbDoc, pbDocs, pbOk, pbRan, pbRefused, refusalOf, refusalRoute, refusalText, refusalWords, resumeAt, returnedRoute,
-  rollbackRoute, runStepHalt, sendBackRoute, triesOutRoute, unfinishedRoute, unusableReplyStop,
+  rollbackRoute, runStepHalt, sendBackRoute, triesOutRoute, unfinishedRoute,
 } from "../../shared-node/step-recovery.mjs";
 
 // pb's record of a call: each command's printed document (null for a refusal), its last exit and words.
@@ -41,15 +41,9 @@ test("a document is read only from an answer pb did not refuse", () => {
   assert.deepEqual(okDocs(relay({ docs: [{ ok: true, x: 1 }, null] })), [{ ok: true, x: 1 }]);
 });
 
-test("a reply the stage cannot go on with is pb's refusal (step-failed) or no answer at all (relay-unread)", () => {
-  assert.equal(unusableReplyStop(refused("pb: no")), STEP_STOPS.stepFailed);
-  assert.equal(unusableReplyStop(unanswered), STEP_STOPS.relayUnread);
-  assert.equal(unusableReplyStop(undefined), STEP_STOPS.relayUnread);
-});
-
 test("the stop codes a stage names are the CLI's own stage stop reasons", async () => {
   const { STAGE_STOP_REASONS } = await import("../../shared-node/stop-codes.mjs");
-  for (const code of [STEP_STOPS.stepFailed, STEP_STOPS.relayUnread, STEP_STOPS.testsRed, STEP_STOPS.agentBudget]) assert.ok(code in STAGE_STOP_REASONS, code);
+  for (const code of [STEP_STOPS.stepFailed, STEP_STOPS.stepFailed, STEP_STOPS.testsRed, STEP_STOPS.agentBudget]) assert.ok(code in STAGE_STOP_REASONS, code);
   assert.equal(STEP_STOPS.runStopped, "run-stopped");
   assert.equal(STEP_STOPS.lintUnfixed, "lint-unfixed");
 });
@@ -86,7 +80,6 @@ test("a call pb's long job outlived runs its last answered command again, never 
   // Live T8a (2026-12-12): the same words waited on twice count once, so an empty call is never sent.
   assert.equal(resumeAt(still([null, null, null]), 1), 0);
   assert.equal(resumeAt(relay({ docs: [null], exit: STILL_RUNNING_EXIT, output: "other words" }), 2), -1);
-  assert.ok(MAX_CUT_OFFS >= 8);
 });
 
 test("a call pb stopped the run on, or never answered, halts the stage's step", () => {
@@ -96,22 +89,20 @@ test("a call pb stopped the run on, or never answered, halts the stage's step", 
   assert.equal(runStepHalt(refused("pb: the run has stopped")), STEP_STOPS.runStopped);
   // Only pb's own first words count: a test's output quoted later can say anything.
   assert.equal(runStepHalt(refused("pb: refused\nthe run stopped")), null);
-  assert.equal(runStepHalt(unanswered), STEP_STOPS.relayUnread);
+  assert.equal(runStepHalt(unanswered), STEP_STOPS.stepFailed);
 });
 
 test("a step's checkpoint: accepted, the run stopped, a retry with pb's words", () => {
   assert.deepEqual(checkpointRoute(relay(), "red"), { route: "accepted" });
   assert.deepEqual(checkpointRoute(refused("pb: list notes.txt or put it back"), "red"), { route: "retry", refusal: "pb: list notes.txt or put it back" });
   assert.deepEqual(checkpointRoute(refused("pb: the run stopped: x"), "refactor-step"), { route: "halt", reason: STEP_STOPS.runStopped });
-  assert.deepEqual(checkpointRoute(unanswered, "spike-unit"), { route: "halt", reason: STEP_STOPS.relayUnread });
+  assert.deepEqual(checkpointRoute(unanswered, "spike-unit"), { route: "halt", reason: STEP_STOPS.stepFailed });
   assert.match(checkpointRoute(refused(""), "green").refusal, /printed no words/);
 });
 
-test("a GREEN pb sent back to RED, or found already covered, ends the GREEN step; other steps only retry on those words", () => {
-  const back = refused("pb: send the test back to RED: it may be wrong");
-  assert.deepEqual(checkpointRoute(back, "green"), { route: "sent-back", refusal: "pb: send the test back to RED: it may be wrong" });
+test("a GREEN found already covered ends the GREEN step; any other refusal is a retry, and other steps only retry on those words", () => {
   assert.deepEqual(checkpointRoute(refused("pb: test t1 is covered: it passed at RED"), "green"), { route: "covered" });
-  assert.equal(checkpointRoute(back, "red").route, "retry");
+  assert.equal(checkpointRoute(refused("pb: test t1 is not GREEN"), "green").route, "retry");
   assert.equal(checkpointRoute(refused("pb: test t1 is covered: x"), "mend").route, "retry");
 });
 
@@ -149,23 +140,30 @@ test("an end with no finish in it: the run stopped, a red suite, or a stop of pb
   assert.deepEqual(unfinishedRoute(refused("pb: the tests failed, so nothing was committed")), { route: "suite-red" });
   assert.deepEqual(unfinishedRoute(refused("pb: the tests failed, so the stage cannot finish")), { route: "suite-red" });
   assert.deepEqual(unfinishedRoute(refused("pb: something else")), { route: "stop", reason: STEP_STOPS.stepFailed });
-  assert.deepEqual(unfinishedRoute(unanswered), { route: "stop", reason: STEP_STOPS.relayUnread });
+  assert.deepEqual(unfinishedRoute(unanswered), { route: "stop", reason: STEP_STOPS.stepFailed });
   // The tests-failed words only count from pb, not from an answer pb did not refuse.
-  assert.deepEqual(unfinishedRoute(relay({ docs: [{ ok: true }], output: "pb: the tests failed, so nothing was committed" })), { route: "stop", reason: STEP_STOPS.relayUnread });
+  assert.deepEqual(unfinishedRoute(relay({ docs: [{ ok: true }], output: "pb: the tests failed, so nothing was committed" })), { route: "stop", reason: STEP_STOPS.stepFailed });
 });
 
 test("a send-back for a red suite: the stage it goes to, a stop pb already holds, or the stage's own stop", () => {
   assert.deepEqual(sendBackRoute(relay({ docs: [{ ok: true, to: "code-tdd" }] })), { route: "sent-back", to: "code-tdd" });
   assert.deepEqual(sendBackRoute(relay({ docs: [{ ok: true, stop: "tests-not-built" }] })), { route: "held", reason: STEP_STOPS.stepFailed });
   // A reply that names neither says nothing of the suite.
-  assert.deepEqual(sendBackRoute(relay({ docs: [{ ok: true }] })), { route: "stop", reason: STEP_STOPS.relayUnread });
+  assert.deepEqual(sendBackRoute(relay({ docs: [{ ok: true }] })), { route: "stop", reason: STEP_STOPS.stepFailed });
   assert.deepEqual(sendBackRoute(refused("pb: nothing to send back to")), { route: "stop", reason: STEP_STOPS.testsRed });
-  assert.deepEqual(sendBackRoute(unanswered), { route: "stop", reason: STEP_STOPS.relayUnread });
+  assert.deepEqual(sendBackRoute(unanswered), { route: "stop", reason: STEP_STOPS.stepFailed });
+});
+
+test("a red check at the start that pb's own commit caused: pb reverted it, or hands its error to a fixer first", () => {
+  assert.deepEqual(sendBackRoute(relay({ docs: [{ ok: true, route: "reverted", commit: "abc" }] })), { route: "reverted" });
+  assert.deepEqual(sendBackRoute(relay({ docs: [{ ok: true, route: "fix-first", checks: ["npm run typecheck"], why: "`npm run typecheck` fails", output: "TS2322" }] })), { route: "fix-first", checks: ["npm run typecheck"], why: "`npm run typecheck` fails", output: "TS2322" });
+  // A fix-first reply that names no check says nothing a fixer could work from.
+  assert.deepEqual(sendBackRoute(relay({ docs: [{ ok: true, route: "fix-first" }] })), { route: "stop", reason: STEP_STOPS.stepFailed });
 });
 
 test("a lens round ends the stage only on a failed step or an unread reply; a capped fix loop goes on", () => {
   assert.equal(fixStopReason({ stopReason: STEP_STOPS.stepFailed }), STEP_STOPS.stepFailed);
-  assert.equal(fixStopReason({ stopReason: STEP_STOPS.relayUnread }), STEP_STOPS.relayUnread);
+  assert.equal(fixStopReason({ stopReason: STEP_STOPS.stepFailed }), STEP_STOPS.stepFailed);
   assert.equal(fixStopReason({ stopReason: "attempt-cap" }), null);
   assert.equal(fixStopReason({ stopReason: null }), null);
 });
@@ -206,15 +204,15 @@ test("pb's own count and cap win over the loop's", () => {
 });
 
 test("a text that keeps missing the format: the lint group ends the loop, any other group is left", () => {
-  assert.equal(retry({ groupLintMisses: MAX_LINT_MISSES, lintGroup: true }).next, "stop-lint-unfixed");
-  assert.equal(retry({ groupLintMisses: MAX_LINT_MISSES }).next, "leave");
-  assert.equal(retry({ groupLintMisses: MAX_LINT_MISSES - 1, lintGroup: true }).next, "retry");
+  assert.equal(retry({ groupLintMisses: 3, maxAttempts: 3, lintGroup: true }).next, "stop-lint-unfixed");
+  assert.equal(retry({ groupLintMisses: 3, maxAttempts: 3 }).next, "leave");
+  assert.equal(retry({ groupLintMisses: 2, maxAttempts: 3, lintGroup: true }).next, "retry");
 });
 
 // pb's own side of a refused try (pb checkpoint): what pb does once it has noted the refusal.
 const refusalAt = (step, { blocked = false, refused = 1 } = {}) => refusalRoute({ step, blocked, refused, maxTries: 3 });
 
-test("pb's checkpoint after a refused try: a refusal the next try gets, a tidy left as is, or a stop on a blocker said twice", () => {
+test("pb's checkpoint after a refused try: a refusal the next try gets, or a tidy left as is; a blocker is never a stop", () => {
   assert.equal(refusalAt("red"), "refuse");
   assert.equal(refusalAt("green", { refused: 3 }), "refuse", "a test's step never ends at pb: the stage hands it to the build's end");
   // A cycle's refactor whose fixer twice names what blocks it is a tidy left as is, never a stop.
@@ -223,10 +221,10 @@ test("pb's checkpoint after a refused try: a refusal the next try gets, a tidy l
   assert.equal(refusalAt("refactor", { refused: 3 }), "leave-refused");
   assert.equal(refusalAt("refactor-step", { refused: 3 }), "leave-refused");
   assert.equal(refusalAt("refactor-step", { refused: 2 }), "refuse");
-  // Any other step that twice names its blocker stops: no third try clears what only another step or the human can.
-  assert.equal(refusalAt("red", { blocked: true }), "stop-blocked");
-  assert.equal(refusalAt("placeholders", { blocked: true }), "stop-blocked");
-  assert.equal(refusalAt("refactor-step", { blocked: true, refused: 1 }), "stop-blocked");
+  // Any other step that twice names its blocker takes its normal tries: a blocker is never a stop.
+  assert.equal(refusalAt("red", { blocked: true }), "refuse");
+  assert.equal(refusalAt("placeholders", { blocked: true }), "refuse");
+  assert.equal(refusalAt("refactor-step", { blocked: true, refused: 1 }), "refuse");
 });
 
 // A step's command and the commands that ride with it (a cycle's snapshot after its GREEN checkpoint) are read apart.

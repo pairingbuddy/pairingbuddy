@@ -1,6 +1,6 @@
 // The human's pause and each session's latest start, as files. Hooks import this, so it uses only built-ins.
-// - .pairingbuddy/paused.json: written by pb human pause, removed by pb human resume or the human saying go on. Outside
-//   run/, so it outlives the unit's run folder.
+// - .pairingbuddy/paused.json: written by pb human pause (or pb stage fail on a usage limit), removed by pb human resume
+//   or the human saying go on. Outside run/, so it outlives the unit's run folder.
 // - .pairingbuddy/run/session-starts.json: { <session id>: <ISO time> } of the latest Claude Code process start of each
 //   session (SessionStart, startup or resume). A stage started before it ran in a process that is gone.
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -24,13 +24,21 @@ function writeJson(path, value) {
   renameSync(temp, path);
 }
 
-// { at } while the human's pause stands, else null.
-export function readPause(root) {
-  const pause = readJson(pausePath(root));
-  return pause !== null && typeof pause === "object" ? pause : existsSync(pausePath(root)) ? { at: null } : null;
+// A pause stands until it is lifted, or, for a hold with a set end (a usage limit's reset), until that end has passed.
+export const pauseStands = (pause, now) => pause !== null && !(Date.parse(pause.until ?? "") <= now);
+
+// { at, why?, until? } while the pause stands, else null.
+export function readPause(root, now = Date.now()) {
+  const json = readJson(pausePath(root));
+  const pause = json !== null && typeof json === "object" ? json : existsSync(pausePath(root)) ? { at: null } : null;
+  return pauseStands(pause, now) ? pause : null;
 }
 
-export const writePause = (root, at = new Date().toISOString()) => writeJson(pausePath(root), { at });
+export const writePause = (root, at = new Date().toISOString(), hold = {}) => writeJson(pausePath(root), { at, ...hold });
+
+// The hold a usage limit puts on the run ({ resetAt } of shared-node/watch.mjs limitIn): it ends on its own at the reset,
+// or, with no reset time given, when the human resumes it.
+export const limitHold = ({ resetAt }) => ({ why: `usage limit reached; ${resetAt === null ? "say go on to go on" : `resumes after ${resetAt}`}`, ...(resetAt === null ? {} : { until: resetAt }) });
 export const clearPause = (root) => rmSync(pausePath(root), { force: true });
 
 // The session's latest process start (ISO), or null.

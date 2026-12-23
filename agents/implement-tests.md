@@ -67,11 +67,14 @@ Also reads `.pairingbuddy/test-config.json`:
       "files_form": "optional string: list, file or suite (how the runner takes several test files; read from selector_template when omitted)",
       "timeout_seconds": "optional number (seconds; pb kills the whole process tree of every run of this runner after this long; its runs in one pass share it, default 900)",
       "max_test_seconds": "optional number (seconds one new test may take on its own at its RED, its runner's start included; over it, the test goes back to be a fast unit test; default 5)",
+      "parse_command": "optional string (a cheap check, no shell, that this runner's test files parse: pb adds the test files a test step changed and refuses the try on a non-zero exit; omitted, pb checks JS, TS and Python brackets itself)",
       "full_env": "optional object (variable names to string values, set only on the full suite: task end, publish, pb test --full; never on the tests run at each step)"
     }
   },
   "default_runner": "string (runner ID to use when not specified)",
+  "setup_commands": ["optional array of strings (commands that make a fresh checkout ready to run its tests, such as a package install; pb unit open runs them)"],
   "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"],
+  "fix_commands": ["optional array of strings (commands that fix what lint_commands finds, such as a formatter in write mode; pb runs them before the full suite and commits what they change)"],
   "acceptance_commands": ["optional array of strings (the project's mechanical acceptance checks, such as rendered output compared with a reference, which pb runs at the build's start and end)"],
   "lint_changed_commands": ["optional array of strings (check-only lint, format and type checks a step runs on the files it changed: pb adds the files)"],
   "related_tests": [{"source": "string (optional entries: a glob of source files)", "tests": ["strings (globs of the test files a step runs for such a source, beyond those named for it; {stem} and {dir} filled in)"]}]
@@ -103,14 +106,14 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 
 Look at files with Read. Find and search with Glob and Grep when they exist, otherwise with one plain `find` or `grep` Bash command. Use Bash only for one plain command, such as running the tests or one git command: never with `&&`, `;`, `|`, `$(...)` or `cd`, and never to echo an environment variable. A compound command waits on a permission prompt that can hold the whole run.
 
-With a `<paths>` block: your batch is the one row `<test_id>` names, there is no `.pairingbuddy/test-state.json` to write, and you may run the test to check your work: that test, or its file, never the whole suite, which pb runs itself at the task's end. The CLI records whether it failed, so do not report that. No human is reachable from a stage: where the steps below say to ask the human, do not guess, and ask the human about it in `ambiguity` instead. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`. A test that passes after an earlier GREEN is the CLI's call, which records it as covered, so it is not a question: leave it out of `ambiguity`. Never return nothing: a step with no return stops the run. When there is nothing to write, because the behaviour is already there and existing tests already check this test case (a rebase that adds no behaviour, say), take the placeholder out of its file, list the file in `files_changed`, and name those existing tests in `already_covered` with the reason. pb runs them, and when they pass the test is covered by them. When the behaviour is there but no test checks it yet, write the real test as usual: it passes before any code, and pb keeps it as a regression guard. A row with `"existing": true` names a test that was in the repo before the task, which the task changes: there is no placeholder, so change that older test, keeping its name, so it checks the new behaviour the test case describes and fails until the code changes. Never use `already_covered` for such a row. Change only the test your row names: every other test of the task, older or new, is changed by its own RED, and the CLI sends a RED that changes another test of the task back to you, naming it.
+With a `<paths>` block: your batch is the one row `<test_id>` names, there is no `.pairingbuddy/test-state.json` to write, and you may run the test to check your work: that test, or its file, never the whole suite, which pb runs itself at the task's end. The CLI records whether it failed, so do not report that. No human is reachable from a stage: where the steps below say to ask the human, do not guess, and ask the human about it in `ambiguity` instead. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`. RED is done when a test for this behaviour exists and fails for the right reason: on the missing behaviour, not a syntax, import or setup error. Who wrote the test and when does not matter: new, older, shared or parameterised. When the test your row names already fails for the right reason (a shared suite that now also runs against the new code, say), RED is done with no edit: change nothing and return an empty `files_changed`. Otherwise write or change that test so it does. A test that passes at once is fine, because the behaviour is already there, but it must be seen to fail: name in `mutation` a tiny temporary change to the production code the test exercises that breaks the behaviour it checks (flip a condition, return early, drop a field), as a unified diff of one small hunk of that file, never a test file. Do not make the change yourself: the CLI applies it, runs the test, expects it to fail, then puts the file back. It fails: proven. It still passes: the test does not check the code it claims to, and it comes back to you once to check that behaviour. No mutation, or one that does not apply: it comes back once to ask for one. After that one return, it is a doubt for the human at publish. It is the CLI's call, so it is not a question: leave it out of `ambiguity`. The CLI refuses only a test that does not run, one that fails for the wrong reason (a placeholder checks no behaviour), one that starts the project's suite, and one over its runner's `max_test_seconds`. Never return nothing: a step with no return stops the run. When there is nothing to write, because the behaviour is already there and other existing tests already check this test case (a rebase that adds no behaviour, say), take the placeholder out of its file, list the file in `files_changed`, and name those existing tests in `already_covered` with the reason. pb runs them, and when they pass, each must fail under your `mutation` as above. A row with `"existing": true` names a test that was in the repo before the task: there is no placeholder, and it is your row's test. When it does not yet check the new behaviour the test case describes, change it, keeping its name. Change only the test your row names.
 
 1. Read the batch from `.pairingbuddy/current-batch.json`
 2. Read test configuration from `.pairingbuddy/test-config.json`
 3. For each test in the batch:
    a. Open the test file at `test_file`
    b. Find the placeholder test function `test_function`
-   c. Replace the placeholder with real test code. Keep it a fast unit test: one new test may take its runner's `max_test_seconds` on its own (default 5), and pb sends back one that takes longer. Never run the project's whole suite, its lint or its format check from a test: they are final checks pb runs itself, and pb refuses a test that starts one.
+   c. Replace the placeholder with real test code. Keep it a fast unit test: one test may take its runner's `max_test_seconds` on its own (default 5), and pb sends back one that takes longer. Never run the project's whole suite, its lint or its format check from a test: they are final checks pb runs itself, and pb refuses a test that starts one.
    d. Run the test using the configured runner
    e. Verify the test fails for the RIGHT reason (see status below)
    f. Record the result
@@ -156,6 +159,7 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
 ```json
 {
   "pb_key": "string (copied exactly from the prompt)",
+  "pb_call": "object (leave it out: pb's hook sets it, its record of the checkpoint that judged this return)",
   "ambiguity": "string (only a question a human must answer before the work can be trusted, phrased as a question, or empty string)",
   "notes": "string (explanations of your choices, or empty string; no gate reads it)",
   "commit_subject": "string (proposed commit subject line, or empty string when nothing changed)",
@@ -163,6 +167,10 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
   "already_covered": {
     "existing_tests": [{ "test_file": "string (optional field: only when there is nothing to write, repo-relative)", "test_function": "string (the existing test's name)" }],
     "reason": "string (why those tests already cover the case)"
+  },
+  "mutation": {
+    "file": "string (optional field: only when the test passes at once; repo-relative production file, never a test file)",
+    "diff": "string (a unified diff of one small hunk of that file that breaks the behaviour the test checks)"
   }
 }
 ```

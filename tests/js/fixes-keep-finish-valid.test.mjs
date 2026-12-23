@@ -92,6 +92,7 @@ test("the finish sets aside only this attempt's fixes above the newest version t
 const WRAPPER_STAGE = [
   "export const meta = { name: 'keep-fix-wrapper', description: 'test wrapper' };",
   "// pb-inline-module shared-node/step-recovery.mjs",
+  "// pb-inline-module shared-node/limits.mjs",
   "// pb-inline-module shared-node/handoffs.mjs",
   "// pb-inline-module shared-node/keys.mjs",
   "// pb-inline-module shared-node/labels.mjs",
@@ -101,6 +102,7 @@ const WRAPPER_STAGE = [
   "// pb-inline-module shared-node/spent-line.mjs",
   "// pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json",
   "",
+  "pbArgs = args;",
   "return await fixLoop(args.config, args.survivors);",
   "",
 ].join("\n");

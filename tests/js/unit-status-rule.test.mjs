@@ -133,19 +133,11 @@ describe("unit-status-rule", () => {
     });
   });
 
-  test("rule-refuses-on-unknown-dependency-state", async (t) => {
+  // A PR state gh did not give is pb's own read to make again at the next status, never the human's decision: the unit
+  // stays where it is for now.
+  test("rule-leaves-the-unit-as-it-is-on-an-unknown-dependency-state", () => {
     for (const dependencyState of ["DRAFT", undefined]) {
-      await t.test(`a stacked unit whose dependency state is ${String(dependencyState)} refuses, naming the dependency and the unknown state`, () => {
-        assertRefused(
-          () => unitStatus(input({ unit: stackedUnit, baseTip: "bbb222", dependencyState })),
-          [
-            [/Dep/, "names the dependency unit"],
-            [/unknown/i, "says the dependency state is unknown"],
-            [new RegExp(String(dependencyState)), "names the unknown state value"],
-          ],
-          "an unknown dependency state is refused",
-        );
-      });
+      assert.deepEqual(unitStatus(input({ unit: stackedUnit, baseTip: "bbb222", dependencyState })), { status: "current" }, String(dependencyState));
     }
   });
 

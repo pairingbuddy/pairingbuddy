@@ -18,12 +18,14 @@ const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const WRAPPER_STAGE = [
   "export const meta = { name: 'lens-wrapper', description: 'test wrapper' };",
   "// pb-inline-module shared-node/step-recovery.mjs",
+  "// pb-inline-module shared-node/limits.mjs",
   "// pb-inline-module shared-node/keys.mjs",
   "// pb-inline-module shared-node/labels.mjs",
   "// pb-inline-module shared-node/lens-merge.mjs",
   "// pb-inline-module shared-node/shell-word.mjs",
   "// pb-inline-module shared-node/spent-line.mjs",
   "",
+  "pbArgs = args;",
   "return await lensAttack(args);",
   "",
 ].join("\n");
@@ -585,12 +587,12 @@ test("spawn-past-agent-budget-not-made", async () => {
   assert.ok(result.unrefuted.every(({ id }) => logs.some((message) => message.includes(id))), "the budget-skipped finding is logged");
 });
 
-test("budget-stop-records-stop-reason", async () => {
+test("a-refuter-the-budget-cut-leaves-its-finding-unrefuted-and-is-no-stop", async () => {
   const config = { ...TWO_LENSES, refute: "one", maxRefuters: 2, agentBudget: 3 };
 
   const { result, logs } = await runLensAttack(config, budgetStandIn);
 
-  assert.equal(result.stopReason, "agent-budget", "the budget prevented a refuter spawn");
+  assert.equal(result.stopReason, null, "a budget cut is no stop");
   assert.deepEqual(result.unrefuted.map(({ id }) => id), ["patterns-1"], "the finding whose refuter was not spawned is unrefuted");
   assert.match(logs.join("\n"), /patterns-1.*agent budget/, "the log names the budget as the reason");
 });
@@ -654,7 +656,6 @@ test("report-and-workflow-agree-on-survivors-refuted-unrefuted-and-uncovered", a
   // maxRefuters is 6 and one lens call counts against the budget of 4, so three findings are sent and the rest are not.
   const { result, report } = await workflowAndReport(() => eight, refuterFor, 4);
 
-  assert.equal(result.stopReason, "agent-budget", "the budget cut a refuter");
   assert.ok(result.refuted.length > 0 && result.unrefuted.length > 0 && result.survivors.length > 0, "the case covers refuted, unrefuted and surviving findings");
   assert.deepEqual(idsOf(report.survivors), idsOf(result.survivors), "survivors match");
   assert.deepEqual(idsOf(report.refuted), idsOf(result.refuted), "refuted match");
@@ -746,12 +747,14 @@ test("A lens with a brief gets a <brief> block after its </lens> line holding th
 });
 
 // lens-pieces: a subject cut into pieces is read whole, by parts of each lens, and unread pieces are read again.
+// Only a piece stage splits its review over pieces (piecesOfReview).
+const PIECE_STAGE = "code-safety-net";
 const piecesOf = (n) => Array.from({ length: n }, (_, i) => `.pairingbuddy/run/subject/piece-${String(i + 1).padStart(2, "0")}.diff`);
 const piecesIn = (prompt) => piecesOf(20).filter((piece) => prompt.includes(piece));
 const readAll = async (prompt) => ({ pb_key: "k", ambiguity: null, not_checked: null, findings: [], pieces_read: piecesIn(prompt) });
 
 test("a subject in a few pieces goes whole to each lens, which is told to read every piece", async () => {
-  const config = { ...TWO_LENSES, pieces: piecesOf(3) };
+  const config = { ...TWO_LENSES, stage: PIECE_STAGE, pieces: piecesOf(3) };
 
   const { calls } = await runLensAttack(config, readAll);
 
@@ -763,18 +766,18 @@ test("a subject in a few pieces goes whole to each lens, which is told to read e
 });
 
 test("a subject in many pieces is split across parts of each lens, and every piece goes to one part of each lens", async () => {
-  const config = { ...ONE_LENS, pieces: piecesOf(9) };
+  const config = { ...ONE_LENS, stage: PIECE_STAGE, pieces: piecesOf(9) };
 
   const { calls, result } = await runLensAttack(config, readAll);
 
   assert.equal(calls.length, 3, "nine pieces at four per part: three parts");
   assert.deepEqual(calls.flatMap(({ prompt }) => piecesIn(prompt)).sort(), piecesOf(9).sort(), "each piece once");
-  assert.deepEqual(calls.map(({ opts }) => opts.label), ["pb1 scenarios - lens necessity r1", "pb1 scenarios - lens necessity-part2 r1", "pb1 scenarios - lens necessity-part3 r1"]);
+  assert.deepEqual(calls.map(({ opts }) => opts.label), ["pb1 code-safety-net - lens necessity r1", "pb1 code-safety-net - lens necessity-part2 r1", "pb1 code-safety-net - lens necessity-part3 r1"]);
   assert.deepEqual(result.review.notCovered, [], "all read, nothing left uncovered");
 });
 
 test("a lens that did not read some pieces is run again on only those, and its findings count", async () => {
-  const config = { ...ONE_LENS, pieces: piecesOf(3) };
+  const config = { ...ONE_LENS, stage: PIECE_STAGE, pieces: piecesOf(3) };
   let first = true;
   const agent = async (prompt) => {
     if (first) {
@@ -793,7 +796,7 @@ test("a lens that did not read some pieces is run again on only those, and its f
 });
 
 test("pieces still unread after the rerun are named in what the review did not cover", async () => {
-  const config = { ...ONE_LENS, pieces: piecesOf(2) };
+  const config = { ...ONE_LENS, stage: PIECE_STAGE, pieces: piecesOf(2) };
   const agent = async () => ({ pb_key: "k", ambiguity: null, not_checked: null, findings: [], pieces_read: [] });
 
   const { calls, result } = await runLensAttack(config, agent);

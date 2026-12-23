@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
+import { stagePaths } from "./stage-paths.mjs";
 
 // A git failure the caller reports as an expected refusal, not a crash.
 export class RollbackRefused extends Error {}
@@ -18,7 +19,8 @@ function git(root, args, env = {}) {
     const why = String(result.stderr ?? "").trim() || result.error?.message || `exit ${result.status}`;
     throw new RollbackRefused(`git ${args.join(" ")} failed: ${why}`);
   }
-  return result.stdout.trim();
+  // trimEnd: a status line may start with a space that is part of it.
+  return result.stdout.trimEnd();
 }
 
 // Commits the listed paths, as they are on disk now, as a commit on top of HEAD without touching the real index or HEAD:
@@ -30,7 +32,7 @@ function commitDirtyPaths(root, paths, message) {
   try {
     const env = { GIT_INDEX_FILE: join(dir, "index") };
     git(root, ["read-tree", "HEAD"], env);
-    git(root, ["--literal-pathspecs", "add", "-A", "--", ...paths], env);
+    stagePaths((args) => git(root, args, env), paths);
     const tree = git(root, ["write-tree"], env);
     return git(root, ["commit-tree", tree, "-p", "HEAD", "-m", message]);
   } finally {

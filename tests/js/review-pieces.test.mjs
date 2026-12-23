@@ -10,10 +10,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { runScript } from "./harness.mjs";
+import { readsPieces } from "../../shared-node/lens-merge.mjs";
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const MODULES = ["keys", "labels", "lens-merge", "shell-word", "spent-line", "glob-match", "light-review"].map((name) => `// pb-inline-module shared-node/${name}.mjs`);
-const wrapper = (name, call) => [`export const meta = { name: '${name}', description: 'test wrapper' };`, ...MODULES, "", `return await ${call}(args);`, ""].join("\n");
+const wrapper = (name, call) => [`export const meta = { name: '${name}', description: 'test wrapper' };`, ...MODULES, "", "pbArgs = args;", `return await ${call}(args);`, ""].join("\n");
 
 let root;
 const built = {};
@@ -127,8 +128,10 @@ test("guard: only coverPieces tells a reviewer how to read pieces", () => {
   assert.deepEqual(hand.map(({ name }) => name), [], "a path reading pieces_read itself skips the shared retry");
 });
 
-test("guard: every stage that reviews the subject diff hands its pieces to the review", () => {
-  const reviewsDiff = SOURCES.filter(({ name, text }) => name.startsWith("stages/") && /subject_diff/.test(code(text)) && /(lensAttack|lightReview)\(/.test(code(text)));
-  assert.ok(reviewsDiff.length >= 3, `the safety net, the PR review and the build review the diff; got ${reviewsDiff.map(({ name }) => name)}`);
+// A lens round reads pieces only in a piece stage (PIECE_STAGES): the PR review reads its body whole, one part per lens.
+test("guard: every stage that reviews the subject diff in pieces hands its pieces to the review", () => {
+  const inPieces = (name, text) => readsPieces(name.replace(/^stages\//, "").replace(/\.mjs$/, "")) || /lightReview\(/.test(code(text));
+  const reviewsDiff = SOURCES.filter(({ name, text }) => name.startsWith("stages/") && /subject_diff/.test(code(text)) && /(lensAttack|lightReview)\(/.test(code(text)) && inPieces(name, text));
+  assert.ok(reviewsDiff.length >= 2, `the safety net and the build review the diff in pieces; got ${reviewsDiff.map(({ name }) => name)}`);
   for (const { name, text } of reviewsDiff) assert.match(code(text), /^\s*pieces[,}]|[{,]\s*pieces[,}\s]/m, `${name} reviews the subject diff but does not pass its pieces`);
 });

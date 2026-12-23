@@ -1,11 +1,12 @@
 // The end state the pane leads with once the unit's work is finished: is it done, what was done, does it meet the goal, and
 // the pull request. Built from what the run recorded only; what cannot be known is never inferred. Pure; no node: imports.
 import { plural } from "./glance.mjs";
-import { lensOfFinding } from "./lens-merge.mjs";
+import { lensOfFinding, lensOfPart } from "./lens-merge.mjs";
 import { FINDING_WORDS, cutAtWord, findingGist, findingLines, fit, lensRound, wrapAtWords } from "./lens-round.mjs";
 
 export { wrapAtWords };
 import { isPassed } from "./gate-passed.mjs";
+import { taskDone } from "./plan.mjs";
 
 const DASH = "—";
 const PART_BREAK = " · ";
@@ -24,19 +25,16 @@ const PUBLISH_KIND = "publish";
 const testMarks = (record) => ({ ...(record?.green?.passed === true && { green: { passed: true } }), ...(record?.covered?.done === true && { covered: { done: true } }) });
 
 // What the pane keeps of a code run's ledger once the publish run has replaced it: the task, whether its task-end gate
-// passed, its tests' marks, renames and cuts, and how many pass (a covered test passes), and where its safety-net round ran. Null for a publish run or no ledger.
+// passed, its tests' marks, renames and cuts, and where its safety-net round ran. Null for a publish run or no ledger.
 export function codeRunOf(ledger) {
   if (!ledger || typeof ledger !== "object" || ledger.kind === PUBLISH_KIND) return null;
   const records = ledger.tests?.perTest && typeof ledger.tests.perTest === "object" ? ledger.tests.perTest : {};
-  const perTest = Object.values(records);
   const stages = [...(Array.isArray(ledger.stages) ? ledger.stages : []), ledger.stage].filter((stage) => stage?.name === SAFETY_NET);
   const safetyNet = stages.at(-1);
   return {
     runId: ledger.runId,
     task: ledger.task,
     taskEndPassed: ledger.gates && typeof ledger.gates === "object" ? isPassed(ledger, TASK_END) : false,
-    // A test an earlier one already covered passes too, as the TESTS row counts it.
-    testsPassing: perTest.filter((record) => record?.green?.passed === true || record?.covered?.done === true).length,
     perTest: Object.fromEntries(Object.entries(records).map(([id, record]) => [id, testMarks(record)])),
     // The renames and cuts the code run declared, so the publish run reads its test list as the code run did (test-list.mjs).
     ...(ledger.tests?.renamed && typeof ledger.tests.renamed === "object" && { renamed: ledger.tests.renamed }),
@@ -58,7 +56,7 @@ export function safetyNetRound({ codeRun, calls = [], spawns = [] }) {
 // pr: what the publish result or the unit record said ({ url?, title?, result? }), or undefined before the publish.
 export function endRows({ codeRun, changed, pr } = {}) {
   if (codeRun?.taskEndPassed !== true) return { done: DASH, pr: DASH };
-  return { done: doneText(codeRun, changed), pr: prText(pr) };
+  return { done: filesText(changed) ?? DASH, pr: prText(pr) };
 }
 
 // What pb publish says when it opened nothing, in plain words.
@@ -104,11 +102,6 @@ function filesText(changed) {
   if (!Array.isArray(changed) || !changed.length) return undefined;
   if (changed.length <= SHOWN_FILES + 1) return changed.join(", ");
   return `${changed.slice(0, SHOWN_FILES).join(", ")} + ${plural(changed.length - SHOWN_FILES, "more file")}`;
-}
-
-function doneText(codeRun, changed) {
-  const tests = `${plural(codeRun.testsPassing ?? 0, "test")} passing`;
-  return [filesText(changed), tests].filter(Boolean).join(PART_BREAK);
 }
 
 // The task's first sentence, the goal it was given.
@@ -194,7 +187,7 @@ export function goalLines(goal, room, most = 2) {
 function goalText(codeRun, round) {
   const lens = round?.lenses?.find(({ id }) => isGoalLens(id));
   if (lens?.state !== "returned") return undefined;
-  const open = round.findings.find((finding) => (Array.isArray(finding.ids) ? finding.ids : [finding.id]).some((id) => isGoalLens(lensOfFinding({ id }))) && OPEN_WORDS.includes(finding.word));
+  const open = round.findings.find((finding) => (Array.isArray(finding.ids) ? finding.ids : [finding.id]).some((id) => isGoalLens(lensOfPart(lensOfFinding({ id })))) && OPEN_WORDS.includes(finding.word));
   return open ? `${IN_DOUBT}: ${findingGist(open)}` : MET;
 }
 
@@ -214,7 +207,7 @@ function prOutcome(pr) {
 export const READY = "ready for your next task";
 
 // The plan's next unit to build: the first with boxes left; undefined when the plan has none left, or there is no plan.
-export const nextUnitOf = (plan) => plan?.units?.find((unit) => unit.tasks.some((task) => !task.checked))?.unit;
+export const nextUnitOf = (plan) => plan?.units?.find((unit) => unit.tasks.some((task) => !taskDone(task)))?.unit;
 
 // What comes once the unit is done: the plan's next unit when it has one left (nextUnit), else that it is ready for the next
 // task. STATUS, the band and the native notice all say it so.

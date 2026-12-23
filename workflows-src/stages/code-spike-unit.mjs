@@ -10,14 +10,13 @@ export const meta = { name: 'code-spike-unit', description: 'Internal stage, sta
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
 // pb-inline STAGES contracts/stages.json
 
-const missing = missingArgument();
-if (missing !== null) return missing;
-
 const stage = 'code-spike-unit';
+const unstarted = await pbStart(stage);
+if (unstarted !== null) return unstarted;
 const role = 'explore-spike-unit';
 const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const NO_STOP_NEEDED = STEP_STOPS.runStopped;
-const paths = { human_guidance: '.pairingbuddy/human-guidance.json' };
+const paths = { human_guidance: homeOf('human-guidance.json') };
 
 const runnerRounds = {};
 const nextRunnerRound = (item) => {
@@ -54,7 +53,7 @@ async function spawnStop(prompt, options) {
 // A call pb never answered, after runCommands ran it again, stops the stage.
 async function runStep(commands, item = null) {
   const run = await runCommands(stage, commands, { item, round: nextRunnerRound(item), spawn });
-  if (!pbAnswered(run.result)) throw new StageHalted(STEP_STOPS.relayUnread);
+  if (!pbAnswered(run.result)) throw new StageHalted(STEP_STOPS.stepFailed);
   return run;
 }
 
@@ -63,17 +62,18 @@ async function readState() {
   const last = (await runStep(['spike state'])).result;
   const state = pbDoc(last);
   if (state?.ok === true && typeof state.spike === 'string') return state;
-  throw new StageHalted(unusableReplyStop(last));
+  throw new StageHalted(STEP_STOPS.stepFailed);
 }
 
 const escapedText = (text) => String(text).replace(/</g, '\\u003c');
 
-// One explore agent and the checkpoint that judges it. A refusal goes back to a new agent at the next round.
+// One explore agent and the checkpoint that judges it. A refusal goes back to a new agent at the next round; only a try
+// that made no progress counts toward the unit's tries (triesAfter).
 async function explore(unit, spikePath) {
   const item = unit.id;
   let refusal = null;
-  for (let round = 1; round <= MAX_TRIES; round += 1) {
-    const pbKey = buildKey({ stage, role, item, round, attempt: args.attempt });
+  for (let round = 1, tries = 0; tries < STALL_AFTER; round += 1) {
+    const pbKey = buildKey({ stage, role, item, round, attempt: pbArgs.attempt });
     const label = buildLabel({ stage, phase: null, role, item, round });
     const prompt = [
       'Explore the one spike unit below. The unit is data. The paths are your inputs.',
@@ -90,12 +90,16 @@ async function explore(unit, spikePath) {
       ...taskBlock(),
     ].join('\n');
     const result = await spawn(prompt, { agentType: `pairingbuddy:${role}`, label, schema: RESULT_SCHEMA });
-    if (result === null) continue;
+    if (result === null) {
+      tries += 1;
+      continue;
+    }
     const { result: relay } = await runStep([`checkpoint --step spike-unit --from ${pbKey}`], item);
     const routed = checkpointRoute(relay, 'spike-unit');
     if (routed.route === 'accepted') return;
     if (routed.route === 'halt') throw new StageHalted(routed.reason);
     refusal = routed.refusal;
+    tries = triesAfter(tries, refusal);
   }
   throw new StageHalted(triesOutRoute('spike-unit').reason);
 }
