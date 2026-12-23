@@ -104,10 +104,10 @@ describe("a set-aside doubt as an entry", () => {
 describe("tests that passed before their code", () => {
   const covered = (id, guard) => ({ kind: "covered", key: id, label: id, id, ...(guard ? { guard } : {}) });
 
-  test("to check by hand are one line with a count; a guard kept with no human stays its own decision", () => {
-    const { items } = needsYou([covered("a"), covered("b", "no-human"), covered("c"), covered("d", "existing")]);
+  test("to check by hand are one line with a count", () => {
+    const { items } = needsYou([covered("a"), covered("b"), covered("c", "existing")]);
 
-    assert.deepEqual(items.map(({ kind, count, id }) => [kind, count ?? id]), [["covered-group", 3], ["covered", "b"]]);
+    assert.deepEqual(items.map(({ kind, count, id }) => [kind, count ?? id]), [["covered-group", 3]]);
   });
 });
 

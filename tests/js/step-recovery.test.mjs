@@ -210,21 +210,16 @@ test("a text that keeps missing the format: the lint group ends the loop, any ot
 });
 
 // pb's own side of a refused try (pb checkpoint): what pb does once it has noted the refusal.
-const refusalAt = (step, { blocked = false, refused = 1 } = {}) => refusalRoute({ step, blocked, refused, maxTries: 3 });
+const refusalAt = (step, { refused = 1 } = {}) => refusalRoute({ step, refused, maxTries: 3 });
 
-test("pb's checkpoint after a refused try: a refusal the next try gets, or a tidy left as is; a blocker is never a stop", () => {
+test("pb's checkpoint after a refused try: a refusal the next try gets, or a tidy left as is", () => {
   assert.equal(refusalAt("red"), "refuse");
   assert.equal(refusalAt("green", { refused: 3 }), "refuse", "a test's step never ends at pb: the stage hands it to the build's end");
-  // A cycle's refactor whose fixer twice names what blocks it is a tidy left as is, never a stop.
-  assert.equal(refusalAt("refactor", { blocked: true }), "leave-blocked");
-  // A tidy refused on every try the stage gives it is left as is: a cycle's refactor, and a refactoring task's step.
+  // A tidy whose tries ended (the cap, or a repeat such as a blocker named again) is left as is: a cycle's refactor, and a
+  // refactoring task's step.
   assert.equal(refusalAt("refactor", { refused: 3 }), "leave-refused");
   assert.equal(refusalAt("refactor-step", { refused: 3 }), "leave-refused");
   assert.equal(refusalAt("refactor-step", { refused: 2 }), "refuse");
-  // Any other step that twice names its blocker takes its normal tries: a blocker is never a stop.
-  assert.equal(refusalAt("red", { blocked: true }), "refuse");
-  assert.equal(refusalAt("placeholders", { blocked: true }), "refuse");
-  assert.equal(refusalAt("refactor-step", { blocked: true, refused: 1 }), "refuse");
 });
 
 // A step's command and the commands that ride with it (a cycle's snapshot after its GREEN checkpoint) are read apart.

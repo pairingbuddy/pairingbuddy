@@ -2233,6 +2233,8 @@ function withRunners(root, ledger, read, Cannot = CheckpointStopped, added = [])
     return { config, rows: read(config) };
   } catch (e) {
     if (!(e instanceof NoRunnerTakes)) throw e;
+    // A file in a runner's folder that it does not take is a helper, not a place for tests: pb names the file it takes.
+    if (e.instead !== null) throw new Refusal(`${e.file} is not a test file: the runner whose folder holds it does not take it. Put its tests in ${e.instead}, and leave ${e.file} as it was`);
     const proposed = runnerFor(root, config, e.file);
     if (proposed === null || added.includes(proposed.id)) throw new Cannot(`${e.message}, and pb could not work out a runner for it from the file and its package manifest`);
     applyConfigChange(root, "test-config.json", `runners.${proposed.id}`, proposed.runner, `no runner took the test file ${e.file}, so its tests could never run`);
@@ -2479,41 +2481,32 @@ const withCycleDone = (step, id, sha) => (ledger) => {
   return withPerTest(ledger, id, { ...entry, [step]: { ...entry[step], done: true, sha: sha ?? entry[step].sha } });
 };
 
-// Only a pass after a GREEN of this task can be one that GREEN covered. Before any GREEN, a pass proves nothing.
-const provesNothing = (step, exitCode) => (step === "red" && exitCode === 0 ? ", and no GREEN in this task came before it, so it proves nothing" : "");
-
 // How much of a run's output a refusal or a rollback note keeps: the tail, where the failure is.
 const EXCERPT_TAIL = 300;
 const excerptTail = (excerpt, chars = EXCERPT_TAIL) => excerpt.slice(-chars);
 
 const noTestCollected = (run) => (collectedNoTest(run) ? ", which is pytest collecting no test: its selector names none" : "");
-const stepNotMet = (step, id, run) => `test ${id} is not ${step.toUpperCase()}: exit ${run.exitCode}${provesNothing(step, run.exitCode)}${noTestCollected(run)}, so nothing was committed. Its output:\n${excerptTail(run.excerpt)}`;
+const stepNotMet = (step, id, run) => `test ${id} is not ${step.toUpperCase()}: exit ${run.exitCode}${noTestCollected(run)}, so nothing was committed. Its output:\n${excerptTail(run.excerpt)}`;
 
-// guard: "no-human" marked a test kept as a regression guard because it passed before any code twice (no longer made:
-// every pass at once now needs pb's proof). taken: how pb's proof took it, { proof } or { doubt } (takenByProofs).
+// guard: "existing" when existing tests stand for it (existingCoveredCheckpoint). taken: how pb's proof took it, { proof }
+// or { doubt } (takenByProofs).
 const withCovered = (id, { exitCodes, timedOut, excerpt, head }, after, guard = null, taken = {}) => (sha) => (ledger) => {
   const entry = perTestOf(ledger, id);
   const covered = { stage: ledger.stage.name, attempt: ledger.stage.attempt, done: true, exitCodes, timedOut, excerpt, head, sha: sha ?? entry.covered?.sha ?? null, after, ...(guard === null ? {} : { guard }), ...taken };
   return withPerTest(ledger, id, { ...entry, covered });
 };
 
-const GUARD_REASONS = {
-  "no-human": "it passed before any code twice, so pb kept it as a regression guard: cut it if it checks nothing new",
-  // Nothing was written: existing tests already check the case, and pb ran them (existingCoveredCheckpoint).
-  existing: "nothing to write: existing tests already cover it",
-};
-
+// Nothing was written: existing tests already check the case, and pb ran them.
 const guardReason = (covered) => {
-  if (covered.guard !== "existing") return GUARD_REASONS[covered.guard];
   const names = (Array.isArray(covered.existing) ? covered.existing : []).map(({ test_function: name, test_file: file }) => `${name} in ${file}`).join(", ");
-  return `${GUARD_REASONS.existing} (${names}), and pb ran them`;
+  return `nothing to write: existing tests already cover it (${names}), and pb ran them`;
 };
 
 // Kept and committed as a test, with its GREEN skipped: the human sees it in the report and pb status.
 // A covered test commits its test file too, so the tests closed before it must still pass, as at any RED.
-async function coveredCheckpoint(context, config, plan, head, id, record, after, guard = null, taken = {}) {
+async function coveredCheckpoint(context, config, plan, head, id, record, after, taken) {
   await requireEarlierTestsPass(context, config, id, "red");
-  const evidence = withCovered(id, record, after, guard, taken);
+  const evidence = withCovered(id, record, after, null, taken);
   // Nothing to commit: the commit it passed on stands as its record, so a covered test always names one.
   const done = plan === null ? noChange(context, evidence(head)) : commitPlan(context, plan, head, evidence);
   return { ...done, outcome: "covered", after };
@@ -2751,7 +2744,7 @@ async function cycleCheckpoint(context) {
     const proofRun = judged.run === undefined ? undefined : () => fileRunOfTest(config, row, root);
     const proof = await provedByMutation(context, { config, plan: test, run: proofRun, testFiles: [row.test_file] });
     const [taken] = takenByProofs(context, id, [{ name: `test ${id}`, proof }]);
-    return coveredCheckpoint(context, config, plan, head, id, record, coveredBy(step, run, ledger), null, taken);
+    return coveredCheckpoint(context, config, plan, head, id, record, coveredBy(step, run, ledger), taken);
   }
   if (!passed) throw new Refusal(stepNotMet(step, id, run));
   await requireEarlierTestsPass(context, config, id, step);
@@ -3413,18 +3406,17 @@ async function checkpoint(args) {
   try {
     if (PARSE_CHECKED_STEPS.has(step)) await assertTestFilesParse({ root, ledger, key });
     const done = await CHECKPOINT_FLOWS[step]({ step, key, root, path, ledger, branch, lastTry: isLastTry(path, ledger, step, key) });
-    noteRefusal(path, step, key, null);
+    noteRefusal({ step, key, root, path }, null);
     const handed = handNewBehaviour({ step, key, root, path });
     return handed > 0 ? { ...done, handedToBuild: handed } : done;
   } catch (e) {
     if (!(e instanceof Refusal || e instanceof CheckpointRefused)) throw e;
     if (e instanceof OutsideStepScope && SCOPED_STEPS.has(step)) e.message += undoneText(putAwayTries({ step, key, root, path, ledger, branch }, e.paths));
     if (PUT_AWAY_WHEN_REFUSED.has(step)) e.message += undoneText(putAwayTries({ step, key, root, path, ledger, branch }, pathsOfArtifact(root, key)));
-    const blocked = noteRefusal(path, step, key, e.message, step === "refactor" ? returnAmbiguity(root, key) : "");
+    noteRefusal({ step, key, root, path }, e.message, returnAmbiguity(root, key));
     const noted = readLastRefusal(path, ledger.stage);
-    const route = refusalRoute({ step, blocked: blocked !== null, refused: noted?.count ?? 0, maxTries: STALL_AFTER });
-    if (route === "leave-blocked") return leaveRefactorAsIs({ step, key, root, path, branch, ledger }, blocked);
-    if (route === "leave-refused") return leaveRefusedRefactor({ step, key, root, path, branch, ledger }, e.message);
+    const route = refusalRoute({ step, refused: noted?.count ?? 0, maxTries: STALL_AFTER });
+    if (route === "leave-refused") return leaveRefusedRefactor({ step, key, root, path, branch, ledger }, e.message, noted?.ambiguity);
     if (noted?.key === key) e.message += progressLine(noted);
     throw e;
   }
@@ -3464,32 +3456,18 @@ const SCOPED_STEPS = new Set(["placeholders", "red", "spike-unit"]);
 // stage's next attempt, where every commit would trip on them (live safety net, 2026-12-04).
 const PUT_AWAY_WHEN_REFUSED = new Set(["docs"]);
 
-// A cycle's refactor is a tidy, not the task: findings a fixer twice says it cannot fix are left as is rather than
-// stopping the run. Both tries' changes are undone (kept under a rollback ref) and the blocker stays in the fixer's
-// return, an open doubt the human sees at the gate.
-function leaveRefactorAsIs(context, { firstKey, then }) {
-  const { step, key, root, path, branch, ledger } = context;
-  const listed = [...new Set([firstKey, key].flatMap((k) => { try { return pathsOfArtifact(root, k); } catch { return []; } }))];
-  const dirty = remainingFiles(root).filter((p) => listed.includes(p));
-  if (dirty.length > 0) rollbackUncommitted(root, { key, prefix: rollbackPrefix(branch, ledger.stage.name), paths: dirty });
-  noteRefusal(path, step, key, null);
-  const done = noChange({ step, key, path, record: { leftAsIs: { blocker: then, undone: dirty } } });
-  return { ...done, leftAsIs: true, blocker: then, undone: dirty };
-}
-
-// A cycle's refactor refused on every try the stage gives it is a tidy that did not work out, not a stop: its tries are
-// put away (kept under a rollback ref), the findings are left as is, and the run goes on to the next test.
-function leaveRefusedRefactor(context, refusal) {
-  const { step, key, path } = context;
+// A cycle's refactor whose tries ended (the cap, or a repeat) is a tidy that did not work out, not a stop: its tries are put
+// away (kept under a rollback ref), the findings left as is with any blocker a doubt at the gate, and the run goes on.
+function leaveRefusedRefactor(context, refusal, blocker = "") {
   const undone = putAwayTries(context);
-  noteRefusal(path, step, key, null);
-  const reason = `the refactor was refused ${STALL_AFTER} times in a row with no progress, last: ${refusal}`.slice(0, REFUSAL_TEXT);
-  const done = noChange({ ...context, record: { leftAsIs: { refused: reason, ...undoneRecord(undone) } } });
-  return { ...done, leftAsIs: true, refused: reason, ...undoneRecord(undone) };
+  noteRefusal(context, null);
+  const reason = `the refactor was refused with no progress, last: ${refusal}`.slice(0, REFUSAL_TEXT);
+  const said = blocker === "" ? {} : { blocker };
+  const done = noChange({ ...context, record: { leftAsIs: { refused: reason, ...said, ...undoneRecord(undone) } } });
+  return { ...done, leftAsIs: true, refused: reason, ...said, ...undoneRecord(undone) };
 }
 
-// A blocker a step names rides with its refusal: a cycle's refactor that names one twice is left as is, and any other
-// step takes its normal tries, its blocker the doubt the human sees.
+// A blocker a step names rides with its refusal, the doubt the human sees; named again, the step's tries end (repeatsLast).
 
 // What a step's return says blocks it, or "" when it says nothing or cannot be read.
 function returnAmbiguity(root, key) {
@@ -3516,8 +3494,9 @@ function isLastTry(path, ledger, step, key) {
   return last?.step === step && last?.item === parseKey(key).item && last.count >= STALL_AFTER - 1;
 }
 
+// Feedback lets the step through on its last try, or on a try that would repeat it: a retry must bring something new.
 function advise(context, text) {
-  if (!context.lastTry) throw new Refusal(text);
+  if (!context.lastTry && !repeatsLast(context, readLastRefusal(context.path, context.ledger.stage), text, "").repeat) throw new Refusal(text);
   note(context, text);
 }
 
@@ -3537,32 +3516,35 @@ function readLastRefusal(ledgerPath, { name, attempt }) {
   }
 }
 
+// The futility rule, for every step (limits.mjs stallAfter): a refused try of the same step and item that names a blocker
+// again, or is refused the same way while nothing that feeds the step changed (futile-rerun's inputs), brought nothing new.
+// pb fixes its own seeing (runner, covering file, escaped name) before it refuses, so what reaches here is the step's own.
+function repeatsLast({ step, key, root, ledger }, last, text, said) {
+  const seen = JSON.stringify(readStageInputs(root, ledger.task));
+  const same = last?.step === step && last?.item === parseKey(key).item;
+  const blockedAgain = said !== "" && typeof last?.ambiguity === "string" && last.ambiguity !== "";
+  return { same, seen, repeat: same && (blockedAgain || (last.summary === refusalSummary(text) && last.seen === seen)) };
+}
+
 // Counted per step and item, or cleared by an accepted step. A key no longer current, or a run already stopped, notes
 // nothing: the stop it would explain is someone else's. said is the blocker the refused return named in ambiguity, or "".
-// Returns { stage, item, first, then } when the refused try before it, of the same step and item, named one too; else null.
-function noteRefusal(path, step, key, text, said = "") {
+function noteRefusal({ step, key, root, path }, text, said = "") {
   const ledger = readLedger(path);
-  if (ledger.stop !== null || !isStageActive(ledger)) return null;
+  if (ledger.stop !== null || !isStageActive(ledger)) return;
   try {
     assertCurrentKey(step, key, ledger);
   } catch {
-    return null;
+    return;
   }
-  if (text === null) {
-    rmSync(lastRefusalPath(path), { force: true });
-    return null;
-  }
-  const item = parseKey(key).item;
+  if (text === null) return rmSync(lastRefusalPath(path), { force: true });
   const last = readLastRefusal(path, ledger.stage);
-  const same = last?.step === step && last?.item === item;
-  // count: the step's tries in a row that made no progress (shared-node/limits.mjs stallAfter); best: the fewest failing
-  // tests a try of it left. A try that left fewer starts the count over, and says so to the stage (progressLine).
-  const stall = stallAfter(same ? { stalled: last.count, best: last.best } : undefined, failingCount(text));
+  const { same, seen, repeat } = repeatsLast({ step, key, root, ledger }, last, text, said);
+  // count: the step's tries in a row that made no progress; best: the fewest failing tests a try of it left. A try that
+  // left fewer starts the count over, and one that repeats the last ends it; each says so to the stage (progressLine).
+  const stall = stallAfter(same ? { stalled: last.count, best: last.best } : undefined, failingCount(text), repeat);
   // The summary reads the whole text, since a run's failing tests come at the end of its output, past what text keeps.
-  const record = { stage: ledger.stage.name, attempt: ledger.stage.attempt, step, item, key, count: stall.stalled, best: stall.best, progressed: stall.progressed, text: text.slice(0, REFUSAL_TEXT), summary: refusalSummary(text), ...(said === "" ? {} : { ambiguity: said }) };
+  const record = { stage: ledger.stage.name, attempt: ledger.stage.attempt, step, item: parseKey(key).item, key, count: stall.stalled, best: stall.best, progressed: stall.progressed, ...(stall.repeated ? { repeated: true } : {}), seen, text: text.slice(0, REFUSAL_TEXT), summary: refusalSummary(text), ...(said === "" ? {} : { ambiguity: said }) };
   writeFileSync(lastRefusalPath(path), `${JSON.stringify(record, null, 2)}\n`);
-  const blocked = same && said !== "" && typeof last.ambiguity === "string" && last.ambiguity !== "";
-  return blocked ? { stage: ledger.stage.name, item, firstKey: last.key, first: last.ambiguity, then: said } : null;
 }
 
 function assertNoArgs(args, verb) {
@@ -5302,9 +5284,8 @@ function taskEnd(args) {
   const branch = opened?.unit.branch ?? branchOf(root);
   // Tests the human cut are left to a person: the end names them, with the human's reasons.
   const cut = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id, reason }) => ({ id, reason }));
-  // So are the tests a run from before pb's proof kept as regression guards (each passed before any code twice), and the
-  // ones existing tests stand for.
-  const guards = Object.entries(ledger.tests?.perTest ?? {}).filter(([, record]) => Object.hasOwn(GUARD_REASONS, record?.covered?.guard)).map(([id, record]) => ({ id, reason: guardReason(record.covered) }));
+  // So are the ones existing tests stand for.
+  const guards = Object.entries(ledger.tests?.perTest ?? {}).filter(([, record]) => record?.covered?.guard === "existing").map(([id, record]) => ({ id, reason: guardReason(record.covered) }));
   appendTaskRecord(opened);
   markTaskQuestions(opened, ledger);
   queueGapDoubts(root, ledger, edgeGaps);
