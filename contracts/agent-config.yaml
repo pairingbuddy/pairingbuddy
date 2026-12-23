@@ -19,10 +19,7 @@ schemas:
   - test-state.schema.json
   - code-state.schema.json
   - issues.schema.json
-  - files-changed.schema.json
   - coverage-report.schema.json
-  - all-tests-results.schema.json
-  - commit-result.schema.json
   - human-guidance.schema.json
   - spike-config.schema.json
   - spike-questions.schema.json
@@ -52,8 +49,6 @@ schemas:
   - create-test-placeholders-result.schema.json
   - implement-tests-result.schema.json
   - implement-code-result.schema.json
-  - identify-test-issues-result.schema.json
-  - identify-code-issues-result.schema.json
   - refactor-tests-result.schema.json
   - refactor-code-result.schema.json
   - verify-test-coverage-result.schema.json
@@ -190,37 +185,6 @@ agents:
       - heading: "## Input"
       - heading: "## Instructions"
         content: focus_warning
-      - heading: "## Output"
-
-  curate-guidance:
-    color: cyan
-    model: sonnet
-    skills: []
-    inputs:
-      human_guidance:
-        schema: human-guidance.schema.json
-        file: .pairingbuddy/human-guidance.json
-        optional: true
-      task:
-        schema: task.schema.json
-        file: .pairingbuddy/task.json
-        optional: true
-    outputs:
-      human_guidance:
-        schema: human-guidance.schema.json
-        file: .pairingbuddy/human-guidance.json
-    sections:
-      - heading: "## Purpose"
-      - heading: "## Input"
-      - heading: "## Instructions"
-        content: focus_warning
-      - heading: "### Step 1: Read Inputs"
-        content: workflow_read_inputs
-      - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
-      - heading: "### Step 4: Output"
-        content: workflow_step4_output
       - heading: "## Output"
 
   classify-task:
@@ -367,36 +331,6 @@ agents:
         content: [focus_warning, existing_behaviour_rule]
       - heading: "## Output"
 
-  identify-test-issues:
-    color: yellow
-    model: opus
-    skills: [writing-tests]
-    inputs:
-      tests:
-        schema: tests.schema.json
-        file: .pairingbuddy/tests.json
-      test_config:
-        schema: test-config.schema.json
-        file: .pairingbuddy/test-config.json
-      human_guidance:
-        schema: human-guidance.schema.json
-        file: .pairingbuddy/human-guidance.json
-        optional: true
-    outputs:
-      test_issues_result:
-        schema: identify-test-issues-result.schema.json
-        return_only: true
-    sections:
-      - heading: "## Purpose"
-      - heading: "## Definitions"
-      - heading: "## Input"
-      - heading: "## Instructions"
-        content: focus_warning
-      - heading: "### Step 1: Read Inputs"
-        content: workflow_read_paths_inputs
-      - heading: "### Step 2: Main Work"
-      - heading: "## Output"
-
   refactor-tests:
     color: magenta
     model: sonnet
@@ -422,32 +356,6 @@ agents:
       - heading: "## Input"
       - heading: "## Instructions"
         content: focus_warning
-      - heading: "## Output"
-
-  identify-code-issues:
-    color: yellow
-    model: opus
-    skills: [refactoring-code]
-    inputs:
-      test_config:
-        schema: test-config.schema.json
-        file: .pairingbuddy/test-config.json
-      human_guidance:
-        schema: human-guidance.schema.json
-        file: .pairingbuddy/human-guidance.json
-        optional: true
-    outputs:
-      code_issues_result:
-        schema: identify-code-issues-result.schema.json
-        return_only: true
-    sections:
-      - heading: "## Purpose"
-      - heading: "## Input"
-      - heading: "## Instructions"
-        content: focus_warning
-      - heading: "### Step 1: Read Inputs"
-        content: workflow_read_paths_inputs
-      - heading: "### Step 2: Main Work"
       - heading: "## Output"
 
   refactor-code:
@@ -509,29 +417,6 @@ agents:
       - heading: "### Step 2: Main Work"
       - heading: "## Output"
 
-  run-all-tests:
-    color: green
-    model: haiku
-    skills: []
-    inputs:
-      test_config:
-        schema: test-config.schema.json
-        file: .pairingbuddy/test-config.json
-      human_guidance:
-        schema: human-guidance.schema.json
-        file: .pairingbuddy/human-guidance.json
-        optional: true
-    outputs:
-      all_tests_results:
-        schema: all-tests-results.schema.json
-        file: .pairingbuddy/all-tests-results.json
-    sections:
-      - heading: "## Purpose"
-      - heading: "## Input"
-      - heading: "## Instructions"
-        content: focus_warning
-      - heading: "## Output"
-
   update-documentation:
     color: cyan
     model: sonnet
@@ -556,29 +441,6 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_paths_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "## Output"
-
-  commit-changes:
-    color: magenta
-    model: haiku
-    skills: [committing-changes]
-    inputs:
-      files_changed:
-        schema: files-changed.schema.json
-        file: .pairingbuddy/files-changed.json
-      human_guidance:
-        schema: human-guidance.schema.json
-        file: .pairingbuddy/human-guidance.json
-        optional: true
-    outputs:
-      commit_result:
-        schema: commit-result.schema.json
-        file: .pairingbuddy/commit-result.json
-    sections:
-      - heading: "## Purpose"
-      - heading: "## Input"
-      - heading: "## Instructions"
-        content: focus_warning
       - heading: "## Output"
 
   scope-refactoring:
@@ -608,39 +470,6 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_paths_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "## Output"
-
-  setup-spike:
-    color: cyan
-    model: sonnet
-    skills: []
-    inputs:
-      task:
-        schema: task.schema.json
-        file: .pairingbuddy/task.json
-      human_guidance:
-        schema: human-guidance.schema.json
-        file: .pairingbuddy/human-guidance.json
-        optional: true
-    outputs:
-      spike_config:
-        schema: spike-config.schema.json
-        file: .pairingbuddy/spike-config.json
-      spike_questions:
-        schema: spike-questions.schema.json
-        file: .pairingbuddy/spike-questions.json
-    sections:
-      - heading: "## Purpose"
-      - heading: "## Input"
-      - heading: "## Instructions"
-        content: focus_warning
-      - heading: "### Step 1: Read Inputs"
-        content: workflow_read_inputs
-      - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
-      - heading: "### Step 4: Output"
-        content: workflow_step4_output
       - heading: "## Output"
 
   explore-spike-unit:
@@ -708,36 +537,6 @@ agents:
   # State files live in: .pairingbuddy/plan/
   # Plan MD output goes to: {output_path} (user-specified, stored in plan-config.json)
   # ---------------------------------------------------------------------------
-
-  brainstorm-requirements:
-    color: cyan
-    model: opus
-    skills: [decomposing-tracer-bullets]
-    inputs:
-      plan_config:
-        schema: plan-config.schema.json
-        file: .pairingbuddy/plan/plan-config.json
-      human_guidance:
-        schema: human-guidance.schema.json
-        file: .pairingbuddy/human-guidance.json
-        optional: true
-    outputs:
-      plan_requirements:
-        schema: plan-requirements.schema.json
-        file: .pairingbuddy/plan/plan-requirements.json
-    sections:
-      - heading: "## Purpose"
-      - heading: "## Input"
-      - heading: "## Instructions"
-        content: focus_warning
-      - heading: "### Step 1: Read Inputs"
-        content: workflow_read_inputs
-      - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
-      - heading: "### Step 4: Output"
-        content: workflow_step4_output
-      - heading: "## Output"
 
   solidify-architecture:
     color: magenta
