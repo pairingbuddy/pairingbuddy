@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { env, ROOT } from "./cli-repo-fixture.mjs";
+import { watchSummary } from "../../shared-node/watch.mjs";
 
 const CLI = join(ROOT, "cli", "pb.mjs");
 
@@ -83,7 +84,19 @@ execFileSync(process.execPath, [${JSON.stringify(CLI)}, "human", "pause"]);`;
 });
 
 test("summary caps each list and line and says how many more there are", () => {
-  assert.fail("not implemented: summary-is-bounded");
+  const total = 500;
+  const many = (kind) => [`${kind}-0 ${"long ".repeat(1000)}`, ...Array.from({ length: total - 1 }, (_, i) => `${kind}-${i + 1}`)];
+
+  const report = watchSummary({ done: many("done"), parked: many("parked"), questions: many("question") });
+
+  for (const [heading, kind] of [[/done/i, "done"], [/parked/i, "parked"], [/question/i, "question"]]) {
+    const lines = section(report, heading).split("\n").filter((line) => line !== "");
+    const shown = lines.filter((line) => line.includes(`${kind}-`));
+    assert.ok(shown.length >= 1 && shown.length <= 50, `the ${kind} list is capped: ${shown.length} of ${total} shown`);
+    assert.match(shown[0], new RegExp(`${kind}-0 long`), `the long ${kind} item is still listed`);
+    assert.ok(shown[0].length <= 500, `the long ${kind} line is capped: ${shown[0].length} characters`);
+    assert.match(lines.join("\n"), new RegExp(`\\b${total - shown.length} more\\b`), `the ${kind} list says how many more there are`);
+  }
 });
 
 test("summary is written and its path printed when the watcher ends because nothing can go on", () => {
