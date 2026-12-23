@@ -1,10 +1,80 @@
 // Scenario: the Solo entry point takes a plan file, sets up a worktree and drives a normal session under the auto
 // policy through the watcher. Placeholders: each one fails until its case is built.
-import { test } from "node:test";
+import "./isolated-tmpdir.mjs";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "./pb-in-process.mjs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { env, ROOT } from "./cli-repo-fixture.mjs";
+
+const CLI = join(ROOT, "cli", "pb.mjs");
+
+const tempDirs = [];
+after(() => {
+  for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+});
+
+// A checkout on main holding a committed plan.md, inside a temp dir of its own, so a worktree made beside it goes too.
+function makeCheckout() {
+  const parent = realpathSync(mkdtempSync(join(tmpdir(), "watch-entry-")));
+  tempDirs.push(parent);
+  const dir = join(parent, "repo");
+  mkdirSync(dir);
+  const git = (...args) => execFileSync("git", args, { cwd: dir, env: env(), encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "Test");
+  git("config", "user.email", "test@example.com");
+  writeFileSync(join(dir, ".gitignore"), ".pairingbuddy/\n");
+  writeFileSync(join(dir, "plan.md"), "# Plan\n\n- [ ] Task 1: Say hello\n");
+  git("add", ".");
+  git("commit", "-q", "-m", "seed");
+  return { parent, dir, git };
+}
+
+// A claude that records where it was started, then ends on an error only the human fixes, so the watcher stops after it.
+function fakeClaude(checkout) {
+  const bin = join(checkout.parent, "fake-claude.mjs");
+  const log = join(checkout.parent, "claude-calls.log");
+  writeFileSync(bin, `import { execFileSync } from "node:child_process";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+const branch = execFileSync("git", ["branch", "--show-current"], { encoding: "utf8" }).trim();
+appendFileSync(${JSON.stringify(log)}, JSON.stringify({ cwd: process.cwd(), branch }) + "\\n");
+const runDir = join(".pairingbuddy", "run");
+mkdirSync(runDir, { recursive: true });
+writeFileSync(join(runDir, "stop-failure.json"), JSON.stringify({ error: "billing_error", at: new Date().toISOString() }));
+`);
+  const calls = () => {
+    try {
+      return readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    } catch {
+      return [];
+    }
+  };
+  return { command: `${process.execPath} ${bin}`, calls };
+}
+
+// The Solo entry point, as the human types it.
+function runEntryPoint(checkout, claude, plan = "plan.md") {
+  return spawnSync(process.execPath, [CLI, "human", "watch", "--plan", plan, "--hours", "1"], { cwd: checkout.dir, env: env({ PB_CLAUDE_BIN: claude.command, PB_WATCH_SLEEP_SCALE: "0" }), encoding: "utf8", timeout: 30_000 });
+}
 
 test("entry point creates a worktree on a new branch and runs the session there", () => {
-  assert.fail("not implemented: entry-creates-worktree-and-runs-there");
+  const checkout = makeCheckout();
+  const claude = fakeClaude(checkout);
+
+  const out = runEntryPoint(checkout, claude);
+
+  const [call] = claude.calls();
+  assert.ok(call, `the entry point started no session: ${out.stderr}${out.stdout}`);
+  const worktrees = checkout.git("worktree", "list", "--porcelain").split("\n").filter((line) => line.startsWith("worktree ")).map((line) => line.slice("worktree ".length));
+  assert.notEqual(call.cwd, checkout.dir, "the session does not run in the main checkout");
+  assert.ok(worktrees.includes(call.cwd), `the session's folder ${call.cwd} is a git worktree of the repo`);
+  assert.ok(!["", "main", "master"].includes(call.branch), `the session runs on a new branch, not "${call.branch}"`);
+  assert.equal(checkout.git("branch", "--show-current"), "main", "the main checkout stays on its branch");
 });
 
 test("first claude launch is headless auto with the code command and no skip flag", () => {
