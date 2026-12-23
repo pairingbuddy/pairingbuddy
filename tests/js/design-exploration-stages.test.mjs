@@ -221,3 +221,11 @@ test("a design agent that returns null on both asks stops the stage with step-fa
   assert.equal(result.stopReason, "step-failed", "the stage reports the stop");
   assert.equal(result.result, undefined, "nothing is passed on as the result");
 });
+
+test("the args pb hands a design stage hold the exploration's name, outputPath, stateDir and openingAnswers", async () => {
+  throw new Error("placeholder: not implemented");
+});
+
+test("the paths block holds pb's exploration values as exploration_name, output_path, state_dir and opening_answers when the session relays different ones", async () => {
+  throw new Error("placeholder: not implemented");
+});
