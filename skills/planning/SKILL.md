@@ -34,7 +34,7 @@ The Workflow section below is prose. This section explains how to read and carry
 - **Function calls** map to agent invocations
 - **Variable names** map to JSON file paths (see State File Mappings)
 - **Underscores** in function names become **hyphens** in agent names
-  - `brainstorm_requirements()` → agent `brainstorm-requirements`
+  - `solidify_architecture()` → agent `solidify-architecture`
 
 ### Agent Invocation
 
@@ -61,6 +61,8 @@ Functions prefixed with `_` are **orchestrator logic**, not agent calls. The orc
 | Function | Behavior |
 |----------|----------|
 | `_cleanup_plan_state_files()` | **MANDATORY.** Delete all `.pairingbuddy/plan/*.json` files EXCEPT `plan-config.json`. This persists across plans. All other plan state files (plan-requirements.json, plan-architecture.json, plan-tracer-bullets.json) MUST be deleted to start fresh. |
+| `_curating_guidance()` | Run the `curating-guidance` skill with the human in the main context |
+| `_brainstorm_requirements()` | Run the `brainstorming` skill with the human in the main context; it writes `plan-requirements.json` |
 | `_ask_human(question)` | Present question to human, return response |
 | `_stop(message)` | Stop workflow execution and report message to human |
 | `_plan_exists()` | Check if plan-config.json exists AND the output_path MD file exists on disk |
@@ -78,7 +80,7 @@ First, before any question or state change, check for the Workflow tool. If the 
 
 If a plan already exists, show how many tasks are done and ask the human to resume, re-plan the remaining work, or start fresh. Resume stops with the plan unchanged. Re-plan runs solidify_architecture, decompose_tracer_bullets and sequence_tasks again, then stops. Start fresh continues below.
 
-For a fresh plan: curate guidance, clean up the stale plan state files, then run the agents in order: brainstorm_requirements, solidify_architecture, decompose_tracer_bullets, sequence_tasks. Stop with the path of the finished plan.
+For a fresh plan: curate guidance (the curating-guidance skill in the main context), clean up the stale plan state files, run _brainstorm_requirements (the brainstorming skill in the main context), then run the agents in order: solidify_architecture, decompose_tracer_bullets, sequence_tasks. Stop with the path of the finished plan.
 
 ## Orchestrator Behavior
 
@@ -99,7 +101,7 @@ For a fresh plan: curate guidance, clean up the stale plan state files, then run
 
 1. At workflow start, verify `.pairingbuddy/` is in `.gitignore`
 1. The plan MD `output_path` must be a path git does not track (in `.gitignore`, as `docs/plans/` is): pb ticks its boxes and writes PR lines into it as the work goes, and `pb run open`, `pb plan next`, `pb task end` and `pb publish` refuse a tracked plan. Suggest an ignored folder and check it with `git check-ignore`
-2. Invoke `curate_guidance` agent (before cleanup):
+2. Curate guidance (before cleanup), with the curating-guidance skill in the main context:
    - If `human-guidance.json` has entries: review/curate existing guidance
    - If empty or missing: offer to add new persistent guidance
 3. Delete all `.pairingbuddy/plan/*.json` EXCEPT `plan-config.json`
