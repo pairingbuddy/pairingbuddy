@@ -19,7 +19,7 @@ import { backToRedRecord, cycleRefusal, rebuildStop, reopenedRecord } from "../s
 import { baselineFailures, excusedByBaseline, failed, greenBefore, judgedRecord, runKey, suiteGreen, suiteRed, testsOnly } from "../shared-node/baseline.mjs";
 import { judgedShrink, shrankDoubt, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
-import { RestoreFailed, proofDoubtText, proveByMutation, sendBackText } from "../shared-node/mutation-proof.mjs";
+import { RestoreFailed, leftChanged, proofDoubtText, proveByMutation, sendBackText } from "../shared-node/mutation-proof.mjs";
 import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
@@ -2622,10 +2622,19 @@ const bytesAt = (root) => (sha, path) => {
 // The tracked files' state: the proof must leave it as it found it.
 const trackedStatus = (root) => tryGit(root, ["status", "--porcelain=v1", "--untracked-files=no"]);
 
-// The proof left the tree changed: pb's own failure, never the step's. The run stops with the files named.
+// What the proof left changed is pb's own to put back: it restores those tracked files from git itself, never the human.
+// True when the tracked files are as the proof found them again.
+function putBackAfterProof(root, before) {
+  const paths = leftChanged(before, trackedStatus(root));
+  if (paths.length > 0) tryGit(root, ["checkout", "--", ...paths]);
+  return trackedStatus(root) === before;
+}
+
+// The proof left the tree changed and git could not put it back: pb's own failure, never the step's. The run stops with
+// the files named, and its route runs the stage again.
 function proofBroke(path, text) {
-  const why = "pb's proof that a passing test can fail left the tree changed";
-  if (path !== null) updateLedger(path, (ledger) => ({ ...ledger, stop: ledger.stop ?? { reason: `${CHECK_FAILED}: ${why}`, seq: ledger.seq + 1, code: CHECK_FAILED, why, detail: text, options: ["Restore the files named with git, report it with /pb-report, then tell the session to run pb stage fail. Do not try to fix pb from this session."] } }));
+  const why = "pb's proof that a passing test can fail left the tree changed, and pb could not put it back";
+  if (path !== null) updateLedger(path, (ledger) => ({ ...ledger, stop: ledger.stop ?? { reason: `${CHECK_FAILED}: ${why}`, seq: ledger.seq + 1, code: CHECK_FAILED, why, detail: text, options: ["Report it with /pb-report. pb stage fail runs the stage again once the files named are as they were."] } }));
   throw new Refusal(`the run stopped: ${why}. ${text}`);
 }
 
@@ -2666,10 +2675,10 @@ async function provedByMutation({ root, key, path = null }, { config, plan, run 
   try {
     proof = await proveByMutation({ mutation: readReturnOf(root, key).mutation, io: treeIo(root), run, isProduction });
   } catch (e) {
-    if (e instanceof RestoreFailed) proofBroke(path, e.message);
-    proof = { proven: false, missing: `its run under the mutation failed to start: ${e.message}` };
+    if (e instanceof RestoreFailed && !putBackAfterProof(root, tracked)) proofBroke(path, e.message);
+    proof = { proven: false, missing: e instanceof RestoreFailed ? `pb's proof could not put the file back itself, so pb restored it from git: ${e.message}` : `its run under the mutation failed to start: ${e.message}` };
   }
-  if (trackedStatus(root) !== tracked) proofBroke(path, `git's view of the tracked files differs after the proof: it was\n${tracked}\nand is now\n${trackedStatus(root)}`);
+  if (trackedStatus(root) !== tracked && !putBackAfterProof(root, tracked)) proofBroke(path, `git's view of the tracked files differs after the proof: it was\n${tracked}\nand is now\n${trackedStatus(root)}`);
   return proof;
 }
 
@@ -3968,7 +3977,10 @@ function sentBackWords(stage, problem, redWords = null) {
   return { why, detail, options };
 }
 
-const SUITE_RED_OPTION = "Read the failing runs in /pb-report and tell the session what to change, or which test is wrong. pb stage fail clears the stop and the stage runs again. Do not try to fix pb from this session: report and wait.";
+// The one way on every red-suite stop names (the stage's own, a stalled send-back, the end-of-build recheck, the same failures
+// after a mend): in auto mode the route reruns it while that makes progress, then sets the unit aside with its green part
+// kept, and the plan goes on (principle 4); a human reads the runs.
+const SUITE_RED_OPTION = "Read the failing runs in /pb-report and tell the session what to change, or which test is wrong. pb stage fail clears the stop and the stage runs again, keeping every test that passes.";
 const SUITE_SENT_BACK_OPTIONS = { "code-tdd": [SUITE_RED_OPTION] };
 
 const TEST_MAY_BE_WRONG = /^test \S+ is not GREEN, and the test may be wrong/;
@@ -4205,13 +4217,10 @@ async function recheckForFinish() {
 }
 
 // The stop when the tests already done fail at the end of the build and opening them again did not help. pb's own
-// steps had their chance, so the human decides: the session reports and waits, and does not try to fix pb.
+// steps had their chance: the route sets the unit aside with its green part kept, and a human reads the runs.
 function recheckWords(failing, text, why) {
   const detail = `The tests already done fail at the end of the build (${failing.join(", ")}), and ${why}.`;
-  const options = [
-    "Read the failures in /pb-report and tell the session what to change, or that the test is wrong. pb stage fail clears the stop and the build runs again, keeping every test that passes. Do not try to fix pb from this session: report and wait.",
-  ];
-  return { why: `${plainName("code-tdd")}: tests already done fail`, detail, options, output: text };
+  return { why: `${plainName("code-tdd")}: tests already done fail`, detail, options: [SUITE_RED_OPTION], output: text };
 }
 
 // The tests of this build whose cycle is not closed as it would finish: a record that no longer held was dropped (pb tdd
@@ -4233,7 +4242,13 @@ function testsToRebuild(root, path) {
   const rebuilds = withTry(ledger.tests?.rebuilds, ids.length);
   if (stalled(rebuilds)) {
     const { why, detail } = rebuildStop(ids, ledger.tests?.perTest);
-    const options = ["Read the runs of those tests in /pb-report and tell the session what to change, or cut the test. pb stage fail clears the stop and the build runs again, keeping every test that passes. Do not try to fix pb from this session: report and wait."];
+    // In auto mode no human answers: pb cuts the tests itself, as the human's cut would, and the build goes on. The report
+    // lists each cut as a check a person still runs, and the human can bring a test back at the end review.
+    if (autoRun(ledger)) {
+      updateLedger(path, withTestsCut(cutEntries(ledger.tests?.perTest ?? {}, plannedRows(root), ids, { reason: `pb cut it in auto mode: ${detail}`, by: "pb" })));
+      return [];
+    }
+    const options = ["Read the runs of those tests in /pb-report and tell the session what to change, or cut the test. pb stage fail clears the stop and the build runs again, keeping every test that passes."];
     updateLedger(path, (current) => ({ ...current, stop: { reason: `${TESTS_NOT_BUILT}: ${detail}`, seq: current.seq + 1, code: TESTS_NOT_BUILT, why: `${plainName(TDD_STAGE)}: ${why}`, detail, options, failing: ids, tried: "each was sent back to its RED and GREEN until that stopped making progress, after its own tries" } }));
     throw new Refusal(`the run stopped: ${detail}`);
   }
@@ -4352,11 +4367,8 @@ function stopSameFailures(root, path, failing, why, shrink = "") {
   const names = failing.flatMap((run) => ((run.failures ?? []).length > 0 ? failingTestIds([run]) : [`runner ${runKey(run)} (exit ${run.exitCode})`]));
   const shown = names.slice(0, 10).join(", ") + (names.length > 10 ? `, and ${names.length - 10} more` : "");
   const detail = `The build was sent back because the full suite fails, and ${why}${shown === "" ? "." : `: ${shown}.`}${shrink}${redRunsWords(root, readLedger(path), failing)}`;
-  const options = [
-    "Read the failing runs in /pb-report and tell the session what to change, or which test is wrong. pb stage fail clears the stop and the build runs again, keeping every test that passes. Do not try to fix pb from this session: report and wait.",
-  ];
   // The failing tests and what was tried are kept on their own too, so every ask about the stop names them (ask-evidence.mjs).
-  updateLedger(path, (current) => ({ ...current, stop: { reason: `tests-red: ${detail}`, seq: current.seq + 1, code: "tests-red", why: `${plainName(TDD_STAGE)}: the same tests still fail`, detail, options, output: failedRunsText(failing).slice(-4000), failing: names, tried: why } }));
+  updateLedger(path, (current) => ({ ...current, stop: { reason: `tests-red: ${detail}`, seq: current.seq + 1, code: "tests-red", why: `${plainName(TDD_STAGE)}: the same tests still fail`, detail, options: [SUITE_RED_OPTION], output: failedRunsText(failing).slice(-4000), failing: names, tried: why } }));
   throw new Refusal(`the run stopped: ${detail}`);
 }
 

@@ -23,9 +23,9 @@ test("every kind of hold has a route", () => {
   assert.deepEqual(Object.keys(HOLD_ROUTES).sort(), [...HOLD_KINDS].filter((kind) => kind !== "stop").sort());
 });
 
-test("only the human's own word (a stop or a pause), a guard that is off, pb changed under the session, an unreadable run or their own changes hold the run outright", () => {
+test("only the human's own word (a stop or a pause), a guard that is off, pb changed under the session or an unreadable run hold the run outright", () => {
   const hard = [...Object.entries(STOP_ROUTES), ...Object.entries(HOLD_ROUTES)].filter(([, route]) => route === HARD).map(([name]) => name).sort();
-  assert.deepEqual(hard, ["answered-stop", "gate-off", "human-stopped", "human-stopped-question", "own-changes", "paused", "pb-changed", "pb-changed", "unreadable"]);
+  assert.deepEqual(hard, ["answered-stop", "gate-off", "human-stopped", "human-stopped-question", "paused", "pb-changed", "pb-changed", "unreadable"]);
 });
 
 // Every way a source names a stop code: a ledger stop's code, a stage stop command, and the reason a stage halts with (which
@@ -88,7 +88,7 @@ test("a decision for the human sets the unit aside while other work can go on, a
 });
 
 test("a hard hold waits on the human whatever else could go on", () => {
-  for (const hold of [{ kind: "stop", code: "human-stopped" }, { kind: "stop", code: "gate-off" }, { kind: "unreadable" }, { kind: "own-changes" }]) {
+  for (const hold of [{ kind: "stop", code: "human-stopped" }, { kind: "stop", code: "gate-off" }, { kind: "unreadable" }]) {
     assert.equal(autoDecide({ hold, clears: 0, park: "park" }).do, "wait", JSON.stringify(hold));
   }
 });
