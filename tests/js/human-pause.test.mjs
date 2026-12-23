@@ -198,7 +198,7 @@ test("pb human watch starts no session while paused and ends saying so", () => {
 
   const out = spawnSync(process.execPath, [CLI, "human", "watch", "--session", SESSION], { cwd: repo.dir, env: cleanEnv({ PB_CLAUDE_BIN: `${process.execPath} ${bin}`, PB_WATCH_SLEEP_SCALE: "0" }), encoding: "utf8" });
 
-  assert.equal(out.status, 0, out.stderr);
+  assert.equal(out.status, 1, `a paused run is not done: ${out.stderr}`);
   assert.equal(existsSync(join(repo.dir, "calls.log")), false);
   assert.equal(pbJson(out.stdout).result, "paused");
 });
