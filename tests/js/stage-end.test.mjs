@@ -87,7 +87,10 @@ const CASES = {
 };
 
 // The cases that run their stage as the real bundler builds it from today's sources, not as the committed bundle.
-const FROM_SOURCES = new Set(["design-build: pb finished the stage", "design-build: a refusal pb did not plan for", "design-build: a finish pb never answered, then the finish", "design-build: a finish pb never answers", "design-build: a run pb has already stopped", "design-build: a finish pb refused for a change left uncommitted"]);
+const FROM_SOURCES = new Set(["design-build: pb finished the stage", "design-build: a refusal pb did not plan for", "design-build: a finish pb never answered, then the finish", "design-build: a finish pb never answers", "design-build: a run pb has already stopped", "design-build: a finish pb refused for a change left uncommitted", "design-build: a red suite at the last commit, with no stage to send back to"]);
+
+// The cases that also say which stop: a red suite pb cannot send back is tests-red, not just any stop.
+const STOPS_AS = new Map([["design-build: a red suite at the last commit, with no stage to send back to", "tests-red"]]);
 
 // The stage built in a temp root that links only what it inlines, so nothing in the repo is written.
 function builtFromSources(t, stage) {
@@ -114,6 +117,7 @@ for (const name of STAGES) {
       assert.equal(ended[ends], true, `ends ${ends}: ${JSON.stringify(ended)} ${JSON.stringify(result.stopReason)}`);
       if (ends === "finished") assert.equal(result.stopReason ?? null, null, "a finished stage reports no stop");
       else assert.notEqual(result.stopReason ?? null, null, "a stopped stage says why");
+      if (STOPS_AS.has(`${name}: ${label}`)) assert.equal(result.stopReason, STOPS_AS.get(`${name}: ${label}`), "a stopped stage says which stop");
     });
   }
 
