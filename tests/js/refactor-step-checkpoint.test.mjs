@@ -388,3 +388,20 @@ test("refactor-step-a-try-refused-the-same-way-on-the-same-tree-ends-the-step-s-
   assert.equal(repo.head(), repo.seed, "nothing was committed");
   assert.equal(repo.ledger().stop, null, "the run goes on");
 });
+
+// A step left as is keeps the HEAD it was left at, so the task's end can judge it again against HEAD: a later commit that
+// changed the step's code did it (shared-node/stale-findings.mjs).
+test("refactor-step-left-as-is-keeps-the-head-it-was-left-at", () => {
+  const repo = makeRepo({ runnerPasses: false });
+  const key = (round) => `${STAGE}.refactor-code.step1.r${round}.a${ATTEMPT}`;
+  const sameFix = (round) => {
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "artifacts", `${key(round)}.json`), JSON.stringify({ pb_key: key(round), ambiguity: "", commit_subject: "extract the duplicated helper", files_changed: ["src.mjs"], approach: "pulled the repeated lines into one helper" }));
+    return checkpointStep(repo, key(round));
+  };
+  sameFix(1);
+  assert.equal(JSON.parse(sameFix(2).stdout).leftAsIs, true);
+
+  const left = repo.ledger().checkpoints.find(({ leftAsIs }) => leftAsIs !== undefined);
+
+  assert.equal(left.leftAsIs.head, repo.seed);
+});

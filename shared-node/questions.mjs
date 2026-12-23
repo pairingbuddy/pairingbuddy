@@ -31,9 +31,10 @@ export const pbAnswer = ({ autoAnswer, options }) => (typeof autoAnswer === "str
 // The unit with the doubts added, each with the gate and the task that raised it, decided by pb (pbAnswer). An answer that
 // asks pb to act (answerAct: a rework) is settled at the next task boundary; any other is kept at once: it only guides.
 export function addQuestions(unit, { gate, task, doubts }, { at: answeredAt = new Date().toISOString() } = {}) {
-  const added = doubts.map(({ step, ambiguity, options, act, autoAnswer }) => {
+  const added = doubts.map(({ step, ambiguity, options, act, autoAnswer, places }) => {
     const suggested = suggestedAnswers(options);
-    const question = { gate, task: taskTitle(task), step, ambiguity, ...(suggested.length > 0 ? { options: suggested } : {}), ...(act === undefined ? {} : { act }), answer: pbAnswer({ autoAnswer, options }), answeredBy: "pb", answeredAt };
+    const where = Array.isArray(places) && places.length > 0 ? { places } : {};
+    const question = { gate, task: taskTitle(task), step, ambiguity, ...(suggested.length > 0 ? { options: suggested } : {}), ...(act === undefined ? {} : { act }), ...where, answer: pbAnswer({ autoAnswer, options }), answeredBy: "pb", answeredAt };
     return answerAct(question) === null ? { ...question, settled: "keep" } : question;
   });
   return { ...unit, questions: [...listed(unit), ...added] };
@@ -79,6 +80,24 @@ export function closeLikelySettled(unit, at) {
   const closing = new Set(likelySettledQuestions(unit).map(({ n }) => n - 1));
   const questions = listed(unit).map((q, i) => (closing.has(i) ? { ...q, answer: SETTLED_ANSWER, answeredAt: at, settled: "keep" } : q));
   return { unit: { ...unit, questions }, closed: closing.size };
+}
+
+export const FIXED_LATER_ANSWER = "Settled: a later commit changed the code it points at, and the full suite is green on HEAD.";
+
+// A question still waiting to be settled (open, or answered by pb and not settled yet) whose every place (a review
+// finding's { where, since }, shared-node/stale-findings.mjs) a later commit fixed: judge(place) says so. Such a question
+// is answered by pb as fixed and kept, so it never becomes a rework and G:publish never asks it. The human's own answer
+// and a settled one are never touched. Returns the unit and how many closed. Pure.
+export function rejudgeQuestions(unit, judge, { head = null, at = new Date().toISOString() } = {}) {
+  let closed = 0;
+  const waiting = (q) => kindOf(q) === "question" && q.settled === undefined && (!isAnswered(q) || q.answeredBy === "pb");
+  const questions = listed(unit).map((q) => {
+    if (!waiting(q) || !Array.isArray(q.places) || q.places.length === 0 || !q.places.every((place) => judge(place) === true)) return q;
+    closed += 1;
+    const { likelySettled: _likely, ...rest } = q;
+    return { ...rest, answer: FIXED_LATER_ANSWER, answeredBy: "pb", answeredAt: at, settled: "keep", ...(typeof head === "string" ? { fixedAt: head } : {}) };
+  });
+  return { unit: closed === 0 ? unit : { ...unit, questions }, closed };
 }
 
 // The open questions G:publish asks: a question about the plan (gate "plan", carried from between units) is not about
