@@ -28,6 +28,10 @@ A unit that opens on the base after a parked, unpublished earlier letter of its 
 - The dependency has no PR line yet: the unit also branches from the base, without the dependency's code. Publish the dependency first.
 - The dependency's PR was closed without merging, or its state is unknown: stop; a human decides.
 
+### Moving an open unit onto another unit
+
+A unit that finds mid-way it needs another unit's work, built on that unit's own branch (parked, or with an open PR), is moved onto it rather than building the work again: `pb unit rebase --onto <unit>`, between tasks, on a clean tree, in the unit's worktree. pb rebases the unit's own commits onto that branch's head, records the new base, pushes a branch it pushed before with a lease on the sha it read, and retargets an open PR to the new base. A conflict aborts the rebase and leaves the unit as it was, with a doubt for the end review. In auto mode pb does this itself when a doubt names that unit's work or the plan gains a `Depends on` line naming it; otherwise the human is asked. Never run the rebase by hand.
+
 ### Depth
 
 Depth is the number of open PRs down the chain. The cap is `pr.stack_depth` (default 100: bounded, never what stops a night's plan). `0` means a unit never stacks: with an open dependency it stops at `G:next-unit` and waits until the dependency merges; it does not fall back to the base. Past the cap the unit stops at `G:next-unit` with reason `stack-depth` and waits until a base merges.

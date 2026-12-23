@@ -49,7 +49,7 @@ import { openedFromReview, reworkCapRefusal, reworkRefused } from "../shared-nod
 import { notesOf, pbConfigChanges } from "../shared-node/human-queue.mjs";
 import { approvalSummary } from "../shared-node/approval-summary.mjs";
 import { ANSWERED, linkedToStop, questionCounts, stopLink, stopStanding } from "../shared-node/needs-you.mjs";
-import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, rejudgeQuestions, settleVerb, markLikelySettled } from "../shared-node/questions.mjs";
+import { QuestionRefused, addQuestions, taskTitle, answerAct, answeredQuestions, rejudgeQuestions, settleQuestion, settleVerb, markLikelySettled } from "../shared-node/questions.mjs";
 import { isKnownConfig, putBack, recordConfigChange } from "../shared-node/config-known.mjs";
 import { dropDrafts, holdDraft, readDrafts, recordDraft } from "../shared-node/drafts.mjs";
 import { SPIKE_SETUP_FILE, abandonRun, proposalsPathOf, readProposals, readQueue, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, decideInUnit, deferQuestionsInUnit, queueAtGate, queuePathOf, takePlanQuestions, endRun, keepRun, KEPT_RUNS, unitIsOpen } from "../shared-node/unit-files.mjs";
@@ -60,7 +60,7 @@ import { normalizeApproach } from "../shared-node/mistake-check.mjs";
 import { addedSkipMarkers, onlyResolvesConflicts, taskOwnStart } from "../shared-node/skip-markers.mjs";
 import { configDiff } from "../shared-node/config-seen.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
-import { StackRefused, dependencyChainOf, inferredDependency, inferredStackDoubt, partParentDoubt, stackFor } from "../shared-node/stack.mjs";
+import { StackRefused, closedParentReason, dependencyChainOf, inferredDependency, inferredStackDoubt, partParentDoubt, restackAct, stackFor } from "../shared-node/stack.mjs";
 import { handDoneTitles, humanRecorded, humanTaskProblems, isHumanTitle, letterChainNotices, parsePlan, planStep, stepPastHumans, taskDone, unitStates } from "../shared-node/plan.mjs";
 import { readsPieces } from "../shared-node/lens-merge.mjs";
 import { unitSummary as unitSummaryForLenses } from "../shared-node/unit-summary.mjs";
@@ -140,7 +140,7 @@ export const USAGE = {
   "unit open": "pb unit open --type <type> --slug <slug> [--branch <name>] [--plan <plan.md>]",
   "unit fix": "pb unit fix (with the pull request's branch checked out)",
   "unit status": "pb unit status",
-  "unit rebase": "pb unit rebase",
+  "unit rebase": "pb unit rebase [--onto <unit>]",
   "unit park": "pb unit park",
   "unit switch": "pb unit switch <parked id>",
   "git doctor": "pb git doctor",
@@ -175,7 +175,7 @@ export const USAGE = {
   "plan list": "pb plan list",
   "plan slices": "pb plan slices [<plan id>]",
   "plan draft": "pb plan draft [<plan id>] [--no-open]",
-  "question settle": "pb question settle <n> --rework | --run | --keep",
+  "question settle": "pb question settle <n> --rework | --run | --restack | --keep",
   "question add": "pb question add [--recommend '<what you would do, which pb takes as its answer>'] --text <one plain line on what is decided and why it matters, then the details> | --text-file <path|->",
   "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> | --value-file <path|-> --reason <words> | --reason-file <path|->   (a file under .pairingbuddy/run/input/, written with the Write tool, holds a value the Bash guard refuses inline)",
   checks: "pb checks",
@@ -209,7 +209,7 @@ export const EFFECTS = {
   "run retask": "Sets the open code run's task to the unit's pb-named step (a Mend). While only intake and G:type judged the old task they are set aside and the run starts again at intake; past that it is refused, and pb run end is the way out. Commits and the tree are not touched.",
   "unit park": "Sets the open unit aside under .pairingbuddy/parked/: its run moves there and its branch stays where it is; nothing is pushed. What the run left uncommitted is put away under a rollback ref; the human's own changes refuse it. Parks a unit waiting on the human, between tasks, or stopped with no stage running (its stop is kept for the human's ask); refused while a stage runs. pb unit switch takes it up again.",
   "unit switch": "Takes a parked unit up again: the open unit, if any, is parked first, and the parked unit's run comes back with its branch checked out. Once the human said go on, or pb changed since it stopped, its stop is cleared and its stage runs again, keeping every test done. In auto mode a unit set aside on a refusal or a loop that no retry can move is settled instead: its stuck run ends, its branch goes back to its ended tasks (the rest kept under a rollback ref), its open tasks are skipped by pb and named as a decision pb made, and it goes on to publish as a draft; with no ended task it publishes nothing and pb status lists it. Refused on a dirty tree.",
-  "unit rebase": "Takes the moved base into the unit's branch now: by a merge once the branch was pushed, holds a merge or has commits of its own, so no pushed or recorded commit is rewritten; else by a rebase. Conflicts stay marked for the Mend. Refused on a dirty tree, off the unit's branch, or while the take-in is held.",
+  "unit rebase": "Takes the moved base into the unit's branch now: by a merge once the branch was pushed, holds a merge or has commits of its own, so no pushed or recorded commit is rewritten; else by a rebase. Conflicts stay marked for the Mend. Refused on a dirty tree, off the unit's branch, or while the take-in is held. With --onto <unit>, moves the unit onto another unit's branch instead (a restack): its own commits are rebased onto that branch's head, its record and pull request base name the new base, and a branch pb pushed before is pushed again with a lease on the sha pb read. A conflict aborts the rebase, leaves the unit as it was and records a doubt. Refused while a task's run is open, on a dirty tree, or off the unit's branch.",
   "stage fail": "Clears the run's stop, crash or dead stage and closes the active stage as failed, so it runs again at its next attempt, keeping every test already done. Commits stay; the tree is left as it is, and the next attempt's start puts away what the run left uncommitted. Refused on the human's own stop.",
   "stage release": "Frees a stage start the gate marked but no workflow took up: the stage stays active at its attempt and restarts there. Nothing else changes.",
   "stage back": "Sends the run back to rerun the stage upstream once: this stage's attempt is void, the upstream stage runs again past its last attempt, and its gate comes due again. A red suite no build before the stage left goes to intake as a bug fix, and the task resumes its own type at this stage once that build ends; once those mends stall, the stage goes on with the suite a doubt at G:publish. Commits stay; what the attempt left uncommitted is put away under a rollback ref.",
@@ -1542,11 +1542,13 @@ function humanAnswer(args) {
 // can before the draft). An answer that asks pb to act is carried out whatever the flag (answerAct).
 function questionSettle(args) {
   const [number, flag] = args;
-  if (!/^\d+$/.test(number ?? "") || !["--rework", "--run", "--keep"].includes(flag) || args.length !== 2) throw usageError("question settle");
+  if (!/^\d+$/.test(number ?? "") || !["--rework", "--run", "--restack", "--keep"].includes(flag) || args.length !== 2) throw usageError("question settle");
   const root = toplevel();
   // A publish run nothing runs in waits on the unit, so an answer is settled there too (pb plan next then ends that run).
   if (branchHoldingRun(root) !== null) throw new Refusal("a task's run is open, so the answer waits: answers are settled between tasks, when pb plan next asks. Nothing was touched");
   const n = Number(number);
+  const restack = restackSettle(root, n);
+  if (restack !== null) return restack;
   try {
     const settled = settleQuestionInUnit(root, n, flag.slice(2));
     // With no plan, no pb plan next ends the publish run the rework outgrew, so the settle does.
@@ -1555,6 +1557,37 @@ function questionSettle(args) {
     if (e instanceof QuestionRefused) throw new Refusal(`${e.message}. Nothing was touched`);
     throw e;
   }
+}
+
+// An answer that asks pb to restack the unit (stack.mjs restackAct), settled between tasks: in auto mode, or when the
+// human gave it, pb moves the unit onto the other unit's branch now (restackUnit) and settles it as restack; a restack
+// git could not make is settled as keep beside the doubt that says why. Outside auto mode pb's own answer moves nothing:
+// it rewrites the unit's branch, so the question is opened again for the human, as Claude Code asks before such a step.
+// Null for any other answer.
+function restackSettle(root, n) {
+  if (!existsSync(unitPathOf(root))) return null;
+  const question = readUnitOrRefuse(root).questions?.[n - 1];
+  const act = question === undefined || typeof question.answer !== "string" || question.settled !== undefined ? null : answerAct(question);
+  if (act?.does !== "restack" || typeof act.onto !== "string") return null;
+  const auto = isAutoMode(undefined) || autoRunOf(existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null);
+  if (question.answeredBy === "pb" && !auto) {
+    const { answer: _answer, answeredBy: _by, answeredAt: _at, ...open } = question;
+    const unit = readUnitOrRefuse(root);
+    writeJsonAtomic(unitPathOf(root), { ...unit, questions: unit.questions.map((q, i) => (i === n - 1 ? open : q)) });
+    return { ok: true, n, settled: null, asks: `pb would move this unit onto ${act.onto}'s branch, since its work is needed here and is not on this branch. That rewrites the unit's branch, so the human decides: question ${n} is open in /pb-questions; answer it "${act.answer}" to move it, or "Leave it on this branch". Run pb plan next and go on.` };
+  }
+  // A restack pb refuses (the other unit merged or closed since, the tree is dirty) is settled too, beside a doubt that
+  // says why: an answer that can never be carried out must not hold the plan.
+  let done;
+  try {
+    done = restackUnit(root, act.onto);
+  } catch (e) {
+    if (!(e instanceof Refusal)) throw e;
+    done = restackLeft(root, readUnitOrRefuse(root), act.onto, e.message.replace(/[.\s]*Nothing was touched\.?$/, ""), []);
+  }
+  const unit = readUnitOrRefuse(root);
+  writeJsonAtomic(unitPathOf(root), settleQuestion(unit, n, done.restacked || done.already ? "restack" : "keep"));
+  return { ok: true, n, settled: done.restacked || done.already ? "restack" : "keep", restack: done };
 }
 
 // pb question add [--recommend '<what you would do>'] --text <words>: a doubt the session has, inside or between tasks. The
@@ -4950,6 +4983,21 @@ function answersToSettle(root) {
   return answeredQuestions(readUnit(root)).map((q) => ({ n: q.n, task: q.task, question: q.ambiguity, answer: q.answer, ...(settleVerb(q) === null ? {} : { settle: `pb question settle ${q.n} --${settleVerb(q)}` }) }));
 }
 
+// A Depends on line the plan gained after the open unit opened, naming a unit built on its own branch that is not under
+// this one: pb raises a restack onto it once (stack.mjs restackAct), decided by pb, which pb plan next then hands on to
+// settle like any answer that asks pb to act (in auto mode it moves the unit; else the human is asked).
+function askDependsOnRestack(root, units) {
+  const unit = readOpenUnit(root);
+  const dependsOn = unit === null ? null : units.find(({ unit: name }) => name === unit.unit)?.dependsOn;
+  if (typeof dependsOn !== "string" || unit.stackedOn?.unit === dependsOn || (unit.under ?? []).some(({ unit: name }) => name === dependsOn)) return;
+  if ((unit.questions ?? []).some((q) => q.act?.does === "restack" && q.act.onto === dependsOn)) return;
+  const built = (unit.otherUnits ?? []).some((entry) => entry.unit === dependsOn && entry.built === true) || parkedEntries(root).some((entry) => entry.unit === dependsOn && typeof entry.branch === "string");
+  if (!built) return;
+  const act = restackAct(dependsOn);
+  const doubt = { step: "reading the plan", ambiguity: `The plan now says this unit Depends on ${dependsOn}, but the unit was opened on ${unit.base}, without ${dependsOn}'s work, which is built on its own branch. Move the unit onto that branch?`, options: [act.answer, "Leave it on this branch"], act, autoAnswer: `${act.answer}: the plan's Depends on line says this unit builds on its work` };
+  writeJsonAtomic(unitPathOf(root), decideInUnit(root, unit, { gate: "G:next-unit", task: "between tasks", doubts: [doubt] }));
+}
+
 // The answers waiting to be settled, as a stop lists them after itself; empty when there are none.
 function answeredAtStop(answered) {
   if (answered.length === 0) return "";
@@ -4973,6 +5021,7 @@ function planNext(args) {
     const idlePublish = open?.kind === "publish" && branchHoldingRun(root) === null;
     // Conflicts a base merge left marked get the unit's next task, before anything else the unit has to do.
     if ((open === null || idlePublish) && addConflictMendTask(root)) ({ context, next, stop } = planStepOf(plan));
+    if (open === null || idlePublish) askDependsOnRestack(root, planStepOf(plan).units);
     const answered = open === null || idlePublish ? answersToSettle(root) : [];
     // A unit nobody opened yet whose first task is a [HUMAN] task waits in the human's queue while a later unit that does
     // not depend on it is built: waiting on the human never stops the work.
@@ -6384,7 +6433,9 @@ function adoptHumanCommits(root, unit) {
 // (auto-route.mjs takeInStep: conflicts left marked, a stage running, or a rebase under a task's commits; pb unit status
 // then records what it can and says when the base comes in), on a dirty tree, or off the unit's branch; a take-in that
 // stops on a conflict is merged in with the conflicts left marked.
-async function unitRebase() {
+async function unitRebase(args = []) {
+  if (args.includes("--onto")) return unitRestack(args);
+  if (args.length > 0) throw usageError("unit rebase");
   const root = toplevel();
   const unit = readUnitOrRefuse(root);
   const gitConfig = loadGitConfigOrRefuse(root);
@@ -6397,6 +6448,125 @@ async function unitRebase() {
   if (held !== null) throw new Refusal(held);
   if (step.do === "take-in") rebaseOntoBase(root, unit, gitConfig, result);
   return unitStatus();
+}
+
+// pb unit rebase --onto <unit>: the open unit moves onto another unit's branch (restackUnit).
+function unitRestack(args) {
+  const onto = flagValue(args, "--onto");
+  if (args.length !== 2 || typeof onto !== "string" || onto === "" || onto.startsWith("--")) throw usageError("unit rebase");
+  return restackUnit(toplevel(), onto);
+}
+
+// ---------- restack: an open unit moves onto another unit's branch ----------
+// A unit can find mid-way that its task needs another unit's work, built on that unit's own branch (parked, or with an
+// open pull request) and not on this one. Building it again here duplicates it and conflicts at merge, so pb moves the
+// unit onto that branch: the unit's own commits (those past its recorded base) are rebased onto the branch's head, in the
+// unit's worktree, and the unit records the new base (base, baseSha, stackedOn, under) as pb unit open would have. A
+// branch pb pushed before is pushed again with a lease on the sha pb read (the one force push pb makes, and only of the
+// unit's own branch), and its open pull request goes to the new base (the stacked-PR rule). A rebase git cannot settle
+// is aborted, the unit is left exactly as it was, and a doubt pb decided records it for the end review. Between tasks
+// only: a task's run holds shas this rebase would rewrite. When the lower unit merges later, pb unit status moves the unit
+// back onto the plan base (unit-status.mjs), as any stacked unit.
+function restackUnit(root, onto) {
+  const unit = readUnitOrRefuse(root);
+  if (unit.fixOf) throw new Refusal(`the open unit fixes the pull request ${unit.fixOf}, whose base is that pull request's own, so it is not restacked. Nothing was touched`);
+  if (onto === unit.unit) throw new Refusal(`"${onto}" is the open unit itself. Nothing was touched`);
+  if (unit.stackedOn?.unit === onto) return { ok: true, restacked: false, already: true, base: unit.base, baseSha: unit.baseSha };
+  if (branchHoldingRun(root) !== null) throw new Refusal(`a task's run is open, and its record holds the shas a restack rewrites: the unit moves onto ${onto} between tasks. Nothing was touched`);
+  const branch = currentBranch(root);
+  if (branch !== unit.branch) throw new Refusal(`HEAD is on ${branch ?? "a detached HEAD"}, not the unit's branch ${unit.branch}. Nothing was touched`);
+  const held = dirtyHold(remainingFiles(root), "restacked", `then run pb unit rebase --onto ${shellWord(onto)} again`);
+  if (held !== null) throw new Refusal(held);
+  const marked = conflictFilesLeft(root, unit);
+  if (marked.length > 0) throw new Refusal(`conflicts an earlier merge left are still marked in ${marked.join(", ")}, so the unit was not restacked: mend them first. Nothing was touched`);
+  const gitConfig = loadGitConfigOrRefuse(root);
+  fetchOrRefuse(root, gitConfig.remote);
+  const target = restackTargetOf(root, unit, onto, gitConfig);
+  if ((tryGit(root, ["rev-list", "--merges", `${unit.baseSha}..HEAD`]) ?? "") !== "") throw new Refusal(`the unit's branch holds a merge since its base, which a rebase would flatten, so it was not restacked onto ${onto}. Nothing was touched`);
+  const before = headOf(root);
+  const remoteSha = tryGit(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/${gitConfig.remote}/${unit.branch}`]);
+  const rebased = spawnSync("git", ["rebase", "--onto", target.sha, unit.baseSha, unit.branch], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  if (rebased.status !== 0) {
+    const conflicts = (tryGit(root, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n").filter(Boolean);
+    spawnSync("git", ["rebase", "--abort"], { cwd: unitGitCwd(root), stdio: "ignore" });
+    if (headOf(root) !== before) runGit(root, ["reset", "-q", "--keep", before], { context: "the unit's branch is left where the rebase stopped" });
+    const why = conflicts.length > 0 ? `the rebase conflicted in ${conflicts.join(", ")}` : `git rebase failed: ${(rebased.stderr || rebased.stdout).trim().split("\n").at(-1)}`;
+    return restackLeft(root, unit, onto, why, conflicts);
+  }
+  let moved;
+  try {
+    moved = unit.commits.length > 0 || unit.tasks.length > 0 ? remappedUnit(root, unit, { base: target.base, baseSha: target.sha }, gitConfig).unit : unit;
+  } catch (e) {
+    // remappedUnit gives the rule's refusal as a Refusal (refusingAs).
+    if (!(e instanceof Refusal || e instanceof UnitStatusRefused)) throw e;
+    runGit(root, ["reset", "-q", "--keep", before], { context: "the rebased branch is left as it is" });
+    return restackLeft(root, unit, onto, `a recorded commit had no match after the rebase (${e.message})`, []);
+  }
+  const entry = (unit.otherUnits ?? []).find(({ unit: name }) => name === onto);
+  const under = [{ unit: onto, files: entry?.files ?? [] }, ...(unit.under ?? []).filter(({ unit: name }) => name !== onto)];
+  const record = { ...moved, base: target.base, baseSha: target.sha, stackedOn: target.stackedOn, under, ...(unit.otherUnits ? { otherUnits: unit.otherUnits.filter(({ unit: name }) => name !== onto) } : {}) };
+  const doubt = { step: "restacking the unit", ambiguity: `The unit needed ${onto}'s work, which was on ${onto}'s own branch, so pb moved this unit onto ${target.base} (its own commits rebased onto ${target.sha.slice(0, 12)}) instead of building that work again. Is that the order?`, autoAnswer: `Restacked on ${onto}: this unit builds on its work` };
+  // The other branch came in under the unit's commits, as any take-in: generated files git left stale are rebuilt.
+  const rebuilt = rebuildAfterTakeIn(root, record, { tookIn: true });
+  writeJsonAtomic(unitPathOf(root), decideInUnit(root, withRebuild(record, rebuilt), { gate: "G:next-unit", task: "restacking the unit", doubts: [doubt] }));
+  const head = headOf(root);
+  const published = remoteSha === null ? {} : republishRestacked(root, unit, gitConfig, { head, lease: remoteSha, base: target.base });
+  return { ok: true, restacked: true, onto, base: target.base, baseSha: target.sha, head, ...rebuilt.notes, ...published };
+}
+
+// Where a unit restacks onto <onto>: a parked unit's local branch (at its last green commit when it is not green), else
+// the plan unit's open pull request's head branch. A unit merged already, closed, unknown or not built is refused.
+function restackTargetOf(root, unit, onto, gitConfig) {
+  const parked = parkedEntries(root).find((entry) => entry.unit === onto && typeof entry.branch === "string");
+  if (parked !== undefined) {
+    const sha = typeof parked.greenSha === "string" ? parked.greenSha : tryGit(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${parked.branch}`]);
+    if (sha === null) throw new Refusal(`${onto}'s branch ${parked.branch} is gone, so the unit was not restacked. Nothing was touched`);
+    return { base: parked.branch, sha, stackedOn: { unit: onto, branch: parked.branch, local: true, ...(typeof parked.greenSha === "string" ? { at: parked.greenSha } : {}) } };
+  }
+  const planned = typeof unit.plan === "string" && unit.plan !== "" ? readPlanContext(unit.plan).units.find(({ unit: name }) => name === onto) : undefined;
+  if (planned === undefined) throw new Refusal(`"${onto}" is no parked unit and no unit of the open unit's plan, so there is no branch to restack onto. Nothing was touched`);
+  if (!planned.pr) throw new Refusal(`"${onto}" is not built yet: it has no branch to restack onto, so the unit does only what stands without it. Nothing was touched`);
+  const view = prViewOf(root, planned, "so the unit was not restacked");
+  if (view?.state === "MERGED") throw new Refusal(`${onto}'s pull request merged, so its work is on the base already: pb unit rebase takes the base in. Nothing was touched`);
+  if (view?.state !== "OPEN" || typeof view.headRefName !== "string") throw new Refusal(`${closedParentReason(onto, view?.state) ?? `${onto}'s pull request state is unknown`}, so the unit was not restacked. Nothing was touched`);
+  const sha = tryGit(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/${gitConfig.remote}/${view.headRefName}`]);
+  if (sha === null) throw new Refusal(`${onto}'s branch ${view.headRefName} is not on ${gitConfig.remote}, so the unit was not restacked. Nothing was touched`);
+  return { base: view.headRefName, sha, stackedOn: { unit: onto, pr: planned.pr, branch: view.headRefName } };
+}
+
+// A restack that could not be made leaves the unit as it was, with a doubt pb decided: the unit goes on without the
+// other unit's work, and the end review shows why.
+function restackLeft(root, unit, onto, why, conflicts) {
+  const doubt = { step: "restacking the unit", ambiguity: `pb could not move this unit onto ${onto}'s branch: ${why}. Nothing was rewritten: the unit stays on ${unit.base} as it was. Does it need ${onto}'s work?`, autoAnswer: `Left on ${unit.base}: do only what stands without ${onto}'s work, and name the part that needs it in the draft` };
+  writeJsonAtomic(unitPathOf(root), decideInUnit(root, readUnitOrRefuse(root), { gate: "G:next-unit", task: "restacking the unit", doubts: [doubt] }));
+  return { ok: true, restacked: false, onto, why, conflicts };
+}
+
+// A restacked unit whose branch pb pushed before: the rebased branch replaces it with a lease on the sha pb read, so
+// nothing anyone else pushed is lost, and its open pull request goes to the new base. A push or edit that fails is a
+// warning: the local unit is restacked, and pb publish pushes again.
+function republishRestacked(root, unit, gitConfig, { head, lease, base }) {
+  const warnings = [];
+  try {
+    runGit(root, pushArgv(gitConfig.remote, head, unit.branch, lease), { context: "the unit is restacked locally; pb publish pushes it" });
+  } catch (e) {
+    return { pushed: false, warnings: [e.message] };
+  }
+  let view = null;
+  try {
+    view = JSON.parse(gh(root, ["pr", "view", "--json", "url,state,baseRefName", "--", unit.branch]));
+  } catch {
+    // no pull request for the branch yet
+  }
+  if (view?.state === "OPEN" && typeof view.url === "string" && view.baseRefName !== base) {
+    try {
+      gh(root, ["pr", "edit", view.url, "--base", base]);
+      return { pushed: true, prBase: { url: view.url, base } };
+    } catch (e) {
+      warnings.push(`the pull request ${view.url} still goes to ${view.baseRefName}: ${e.message}`);
+    }
+  }
+  return { pushed: true, ...(warnings.length > 0 ? { warnings } : {}) };
 }
 
 // The take-in rule (auto-route.mjs takeInStep) on the unit's state: a moved or merged base comes in at once when nothing

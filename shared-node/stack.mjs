@@ -135,20 +135,28 @@ export function inferredStackDoubt(inferred, stackOn) {
 // Whether a doubt's words name a unit: by its name, or by a file only its branch has.
 const namesUnit = (text, { unit, files = [] }) => says(text, unit) || files.some((path) => namesFile(text, path));
 
+// What picking "Restack on <unit>" asks pb to do (questions.mjs answerAct): move the open unit onto that unit's branch
+// (pb unit rebase --onto), carried out when the answer is settled between tasks.
+export const restackAct = (unit) => ({ answer: `Restack on ${unit}`, does: "restack", onto: unit });
+
 // pb's answer to a doubt about another unit's work, read from the plan's graph and the branches the unit opened with
 // (unit.stackedOn and unit.under: the units under it; unit.otherUnits: every other unit, built or not, with the files only
-// its branch has), as { answer, under }, or null when the doubt names no other unit. Work under the unit is there, so pb
-// goes on (under: true). Work on another branch, or not built yet, is not: pb never does the part that needs it, so
-// nothing breaks, and the draft names that part for the human's end review. Pure.
+// its branch has), as { answer, under, act? }, or null when the doubt names no other unit. Work under the unit is there, so
+// pb goes on (under: true). Work built on another unit's own branch is moved under this one: the answer restacks the unit
+// onto that branch (act: restackAct), so nothing is built twice. Work not built yet is not there: pb never does the part
+// that needs it, so nothing breaks, and the draft names that part for the human's end review. Pure.
 export function dependencyAnswer(ambiguity, unit) {
   const text = String(ambiguity ?? "");
   if (text.trim() === "" || unit === null || typeof unit !== "object") return null;
   const listed = Array.isArray(unit.under) ? unit.under : [];
   const stacked = typeof unit.stackedOn?.unit === "string" && !listed.some(({ unit: name }) => name === unit.stackedOn.unit) ? [{ unit: unit.stackedOn.unit }] : [];
   const elsewhere = (Array.isArray(unit.otherUnits) ? unit.otherUnits : []).find((entry) => namesUnit(text, entry));
+  if (elsewhere?.built === true) {
+    const act = restackAct(elsewhere.unit);
+    return { answer: `${act.answer}: its work is not on this branch (built on its own branch), so pb moves this unit onto that branch before the next task and builds on it`, under: false, act };
+  }
   if (elsewhere !== undefined) {
-    const where = elsewhere.built ? "built on its own branch" : "not built yet";
-    return { answer: `${elsewhere.unit}'s work is not on this branch (${where}): do only what stands without it, leave the part that needs it undone and name it in the draft`, under: false };
+    return { answer: `${elsewhere.unit}'s work is not on this branch (not built yet): do only what stands without it, leave the part that needs it undone and name it in the draft`, under: false };
   }
   const below = [...listed, ...stacked].find((entry) => namesUnit(text, entry));
   return below === undefined ? null : { answer: `Go on: ${below.unit}'s work is under this unit (it is stacked on its branch)`, under: true };

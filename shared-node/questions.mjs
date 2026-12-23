@@ -33,9 +33,10 @@ export const GO_ON_ANSWER = "Go on as the task says";
 const firstOption = (options) => (Array.isArray(options) ? options.find((option) => typeof option === "string" && option.trim() !== "") : undefined);
 export const pbAnswer = ({ autoAnswer, options, dependency = null }) => (typeof autoAnswer === "string" ? autoAnswer : dependency ?? firstOption(options) ?? GO_ON_ANSWER);
 
+// The graph's answer, with the act it asks for (a restack onto the unit whose branch has the work), or null.
 const graphAnswer = (ambiguity, unit, suggested) => {
   const found = dependencyAnswer(ambiguity, unit);
-  return found === null || (found.under && suggested.length > 0) ? null : found.answer;
+  return found === null || (found.under && suggested.length > 0) ? null : found;
 };
 
 // The unit with the doubts added, each with the gate and the task that raised it, decided by pb (pbAnswer). An answer that
@@ -44,7 +45,10 @@ export function addQuestions(unit, { gate, task, doubts }, { at: answeredAt = ne
   const added = doubts.map(({ step, ambiguity, options, act, autoAnswer, places }) => {
     const suggested = suggestedAnswers(options);
     const where = Array.isArray(places) && places.length > 0 ? { places } : {};
-    const question = { gate, task: taskTitle(task), step, ambiguity, ...(suggested.length > 0 ? { options: suggested } : {}), ...(act === undefined ? {} : { act }), ...where, answer: pbAnswer({ autoAnswer, options, dependency: graphAnswer(ambiguity, unit, suggested) }), answeredBy: "pb", answeredAt };
+    const graph = graphAnswer(ambiguity, unit, suggested);
+    // A restack the graph asks for goes with its answer, unless the doubt brought an act or an answer of its own.
+    const acts = act ?? (typeof autoAnswer === "string" ? undefined : graph?.act);
+    const question = { gate, task: taskTitle(task), step, ambiguity, ...(suggested.length > 0 ? { options: suggested } : {}), ...(acts === undefined ? {} : { act: acts }), ...where, answer: pbAnswer({ autoAnswer, options, dependency: graph?.answer ?? null }), answeredBy: "pb", answeredAt };
     return answerAct(question) === null ? { ...question, settled: "keep" } : question;
   });
   return { ...unit, questions: [...listed(unit), ...added] };
@@ -147,7 +151,7 @@ export const handledQuestions = (unit) => listed(unit)
 // the session settles each as rework (the answer changes work already done) or keep (it only guides what comes next).
 export const answeredQuestions = (unit) => listed(unit).map((question, i) => ({ ...question, n: i + 1 })).filter((question) => isAnswered(question) && question.settled === undefined);
 
-// The one rule at every gate: what the human's answer asks pb to do ({ does: "rework" | "run", ... }), or null when it only
+// The one rule at every gate: what the human's answer asks pb to do ({ does: "rework" | "run" | "restack", ... }), or null when it only
 // guides. Picking the option a question offers with an act (its `act`, in data) asks for that act; words that say Rework
 // ask for a rework. Settling carries it out whatever verb the session gives, so an answer that asks is never kept only.
 export function answerAct({ answer, act } = {}) {
@@ -193,7 +197,7 @@ export function pendingRework(unit) {
   return question === undefined ? null : { description: question.rework, context: reworkTask("", 0, question).context };
 }
 
-// The settle verb an answer that asks pb to act names (rework or run), or null when the session judges it.
+// The settle verb an answer that asks pb to act names (rework, run or restack), or null when the session judges it.
 export const settleVerb = (question) => answerAct(question)?.does ?? null;
 
 export class QuestionRefused extends Error {}
