@@ -211,6 +211,7 @@ JS_TEST_FILES = [
     "tests/js/plan-questions.test.mjs",
     "tests/js/plan-to-prs-unattended.test.mjs",
     "tests/js/one-stall-rule.test.mjs",
+    "tests/js/auto-decides.test.mjs",
     "tests/js/pb-unit-fix.test.mjs",
     "tests/js/check-detect.test.mjs",
     "tests/js/pb-human.test.mjs",

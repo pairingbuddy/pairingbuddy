@@ -7,6 +7,7 @@
 //   set aside instead.
 // - PARK: the unit is set aside (pb unit park, nothing pushed) so the next independent unit goes on; with none, the run
 //   waits on the human with one queue.
+// - DECIDE: pb decides it and records the decision (pb gate eval), and the run goes on.
 // - HARD: only the human moves the run on: their own stop or pause, a guard that is off, a run pb cannot read.
 import {
   ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, GATE_OFF, PB_CHANGED, HUMAN_STOPPED, MISSING_ARTIFACT, CONFIG_CANNOT_RUN, PB_CRASH,
@@ -17,6 +18,7 @@ import { STALL_AFTER, stallAfter, stalled, stalledTries, withTry } from "./limit
 export { STALL_AFTER };
 export const RETRY = "retry";
 export const PARK = "park";
+export const DECIDE = "decide";
 export const HARD = "hard";
 
 // A stage that keeps failing (a stop, a crash, a dead workflow, or pb stage fail on its own) runs again while its failed
@@ -70,8 +72,8 @@ export const HOLD_ROUTES = {
   // The question whether to go on past the human's own stop, and their stop answer at a gate: their word, kept.
   "human-stopped-question": HARD,
   "answered-stop": HARD,
-  // The human answered a gate in a way only their typed line finishes (approve after redo, a changed config).
-  "answered-gate": PARK,
+  // The human answered a gate with words of their own: pb takes them as their guidance, passes the gate and records it.
+  "answered-gate": DECIDE,
   // A gate waiting for the human's answer, the config gate among them.
   gate: PARK,
   // A refusal pb handed the human a line for, and a finishing verb pb refused on this same state.
@@ -202,7 +204,7 @@ export const routeOf = (hold) => (hold.kind === "stop" ? (STOP_ROUTES[hold.code]
 // hold: { kind, code?, why? } or null; clears: how many times this stage's stop was cleared already; park: "park" when
 // setting the unit aside lets other work go on (the parking rule), else null. The human's own uncommitted changes are no
 // reason to wait: setting a unit aside never touches them.
-// Returns null (the normal next action stands), { do: "retry" }, { do: "park" } or { do: "wait", why }.
+// Returns null (the normal next action stands), { do: "retry" }, { do: "decide" }, { do: "park" } or { do: "wait", why }.
 // A futile stop (shared-node/futile-rerun.mjs: any stop with nothing that feeds the stage changed) is never rerun:
 // another attempt would refuse the same way, so it is set aside for the human's evidence ask at once ({ do: "park",
 // futile: true }), whether or not other work goes on meanwhile.
@@ -212,6 +214,7 @@ export function autoDecide({ hold, clears = 0, park = null }) {
   if (hold === null || hold === undefined) return null;
   const route = routeOf(hold);
   if (route === HARD) return { do: "wait", why: hold.why ?? hold.kind };
+  if (route === DECIDE) return { do: "decide" };
   if (hold.futile === true) return { do: "park", futile: true };
   if (hold.kind === "tries-spent") return { do: "park", spent: true };
   if (route === RETRY) return stageTriesLeft({ failed: clears, standing: true }) > 0 ? { do: "retry" } : { do: "park", spent: true };

@@ -840,7 +840,7 @@ function gateEval(args) {
   const contract = loadStages(PLUGIN_ROOT);
   const answered = answeredGate(gatesFor(contract, current.taskType), current);
   if (answered !== undefined && answered.answer === "stop") return askGoOn(path, answered, root);
-  if (answered !== undefined) return answeredResult(answered, current, root);
+  if (answered !== undefined) return autoRun(current) ? takeAnswered(path, answered, root) : answeredResult(answered, current, root);
   const rebase = pureRebaseAsk(contract, path, current, root);
   if (rebase !== null) return rebase;
   const voided = refusing(() => publishVoidReason(current, root));
@@ -1014,6 +1014,20 @@ function askGoOn(path, { name }, root) {
   });
   return { ok: true, result: "needs-human", gate: name, reason, question, humanCommand: approveCommand(root, name) };
 }
+
+// Under auto nobody types the line that finishes a gate the human answered with words of their own: pb decides it. Their
+// words become guidance the next agents read, the gate passes as the policy passes it (the record keeps what they said),
+// and the decision is listed for the end review, where answering it again reverses it.
+function takeAnswered(path, { name, answer }, root) {
+  const ledger = readLedger(path);
+  appendGuidance(root, [{ agent: gateStageOf(ledger, name), timestamp: new Date().toISOString(), context: `the human's answer at ${name}`, feedback: answer }]);
+  updateLedger(path, (current) => ({ ...current, gates: { ...current.gates, [name]: { source: "auto", answer: "approve", humanAnswer: answer } } }));
+  const doubt = { step: name, ambiguity: `The human answered "${answer}" at ${name}. Under auto nobody types the line that finishes it, so pb took their words as guidance and went on.` };
+  if (unitIsOpen(root)) deferQuestionsInUnit(root, { gate: name, task: ledger.task, doubts: [doubt] });
+  return { ok: true, result: "auto-pass", gate: name, source: "auto", humanAnswer: answer };
+}
+
+const gateStageOf = (ledger, name) => gatesFor(loadStages(PLUGIN_ROOT), ledger.taskType).find((gate) => gate.name === name)?.stage ?? ledger.stage.name;
 
 function answeredResult({ name, answer }, { stop }, root) {
   return { ok: true, result: "answered", gate: name, answer, reason: stop?.reason ?? `the human answered ${answer}`, humanCommand: approveCommand(root, name) };
@@ -1301,13 +1315,30 @@ function humanAdopt(args) {
     const unit = minutesAgo === 1 ? "minute" : "minutes";
     throw new Refusal(`the run's owner session ${owner.sessionId} was active ${minutesAgo} ${unit} ago (at ${owner.lastSeen}); if that session is still working, close it first; then pick ${humanCommand(root, "adopt --force")}`);
   }
+  return { ok: true, adopted: true, previousOwner: owner.sessionId, failedStage: takeOver(root, path) };
+}
+
+// The run with no owner, its running stage failed so the next session starts it again; the failed stage, or null.
+function takeOver(root, path) {
   let failedStage = null;
   updateLedger(path, (ledger) => {
     const result = isStageActive(ledger) ? failActiveStage(root, ledger, { keepStop: true }) : null;
     if (result) failedStage = { stage: result.failed.stage, attempt: result.failed.attempt, nextAttempt: result.failed.nextAttempt };
     return { ...(result?.ledger ?? ledger), owner: UNOWNED };
   });
-  return { ok: true, adopted: true, previousOwner: owner.sessionId, failedStage };
+  return failedStage;
+}
+
+// The night watch takes over a run another session owns once that session's process is gone from this host: the human
+// started the watch, and a dead process is positive evidence nobody drives the run (shared-node/stranded.mjs
+// ownerProcessAlive). A process that runs, or one this host cannot tell about, keeps the run where it is.
+function adoptGoneOwner(root, session) {
+  const path = ledgerPathOf(root);
+  if (!existsSync(path)) return;
+  const { owner } = readLedger(path);
+  if (owner?.sessionId == null || owner.sessionId === session || ownerProcessAlive(owner, ownerProbe(owner)) !== false) return;
+  watchLog(`taking the run over from session ${owner.sessionId}: its process is gone`);
+  takeOver(root, path);
 }
 
 function acceptedEdit(path) {
@@ -6656,28 +6687,31 @@ function unitOpen(args) {
     rmSync(unitPathOf(root), { force: true });
     throw e;
   }
-  assertReady(root, configHash, branch);
+  const notReady = readyDoubt(root, configHash);
   recordHomeRepo(root);
   takePlanQuestions(root);
   const headsUp = stacked?.overCap ? { headsUp: `unit "${unit.unit}" stacks at depth ${stacked.overCap.depth}, past the cap ${stacked.overCap.cap} (pr.stack_depth), because the units below it are parked waiting for the human's approval: their pull requests open as a stack that deep` } : {};
-  return { ok: true, branch, base: parent, baseSha, ...headsUp, ...noticesField(planned ? openingNotices(planned) : []), doctor: doctorReport(root) };
+  return { ok: true, branch, base: parent, baseSha, ...headsUp, ...(notReady === null ? {} : { notReady }), ...noticesField(planned ? openingNotices(planned) : []), doctor: doctorReport(root) };
 }
 
-// The unit's checkout made ready before its first step (shared-node/ready.mjs). One that cannot run its tests opens no unit:
-// its record goes, the branch stays checked out, so pb unit open adopts it once the human made the checkout ready.
-function assertReady(root, configHash, branch) {
+// The unit's checkout made ready before its first step (shared-node/ready.mjs). One pb cannot make ready opens its unit all
+// the same, with the problem as a doubt pb decided (principle 4): its first test run stops on it and sets the unit aside,
+// the units that do not depend on it go on, and the end review lists it. Returns the problem's words, or null when ready.
+function readyDoubt(root, configHash) {
   const config = readTestConfig(root, configHash);
   const problem = readyProblem(root, config);
-  if (problem === null) return;
+  if (problem === null) return null;
   // pb runs the install it detected itself; once it makes the checkout ready, the unit opens and the setup_commands it ran
   // are applied at once, as pb decides every config change it derives, and the end review lists them. Only a checkout pb
   // cannot make ready is the human's.
   if (problem.install !== undefined && readyProblem(root, { ...config, setup_commands: [problem.install] }) === null) {
     applyConfigChange(root, "test-config.json", "setup_commands", [problem.install], "a fresh checkout has no installed packages, so its tests cannot start");
-    return;
+    return null;
   }
-  rmSync(unitPathOf(root), { force: true });
-  throw new Refusal(`the checkout cannot run its tests, so no unit was opened (branch ${branch} stays checked out, and pb unit open adopts it): ${problem.error}${problem.install === undefined ? "" : `, and pb's own ${problem.install} did not make it ready`}. Ask the human one question with this error as it stands: set setup_commands in .pairingbuddy/test-config.json, or make the checkout ready by hand. Then run pb unit open again`);
+  const said = `the checkout cannot run its tests: ${problem.error}${problem.install === undefined ? "" : `, and pb's own ${problem.install} did not make it ready`}`;
+  const doubt = { step: "pb unit open", ambiguity: `${said[0].toUpperCase()}${said.slice(1)}. pb opened the unit all the same, so the units that do not depend on it go on; set setup_commands in .pairingbuddy/test-config.json, or make the checkout ready by hand.` };
+  writeJsonAtomic(unitPathOf(root), decideInUnit(root, JSON.parse(readFileSync(unitPathOf(root), "utf8")), { gate: "G:next-unit", task: "opening the unit", doubts: [doubt] }));
+  return said;
 }
 
 // pb unit fix: a unit on a published branch whose pull request is still open, for a fix the PR needs (its CI failed, a
@@ -7773,6 +7807,7 @@ function humanWatch(args) {
       watchLog("nothing can go on without the human");
       return { ok: true, result: "done", runs, queue: now.action };
     }
+    adoptGoneOwner(root, session);
     const before = progressMark(root);
     const started = Date.now();
     watchLog(`resuming session ${session} (run ${runs + 1})`);
