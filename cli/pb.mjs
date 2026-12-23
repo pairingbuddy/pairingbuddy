@@ -6818,6 +6818,8 @@ function keepAwake() {
 function humanWatch(args) {
   const { session, plan, pluginDir, hours } = watchArgs(args);
   const root = plan === null ? toplevel() : addWatchWorktree(toplevel(), plan);
+  const branch = branchOf(root);
+  if (branch === "main" || branch === "master") throw new Refusal(`refusing to watch on protected branch ${branch}`);
   const letSleep = keepAwake();
   try {
     return watchRuns({ root, session, plan, pluginDir, hours });
