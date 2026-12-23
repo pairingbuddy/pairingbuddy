@@ -83,27 +83,20 @@ The system includes human review points to prevent:
 ```
 pairingbuddy/
 ├── .claude-plugin/plugin.json    # Register agents and skills
-├── agents/                        # Plugin agents (36 total: TDD/spike, design-ux, planning and PR drafting)
-│   ├── curate-guidance.md
+├── agents/                        # Plugin agents (29 total: TDD/spike, design-ux, planning and PR drafting)
 │   ├── classify-task.md
 │   ├── enumerate-scenarios-and-test-cases.md
 │   ├── create-test-placeholders.md
 │   ├── implement-tests.md
 │   ├── implement-code.md
-│   ├── identify-test-issues.md
 │   ├── refactor-tests.md
-│   ├── identify-code-issues.md
 │   ├── refactor-code.md
 │   ├── verify-test-coverage.md
 │   ├── scope-refactoring.md
-│   ├── run-all-tests.md
 │   ├── update-documentation.md
-│   ├── commit-changes.md
 │   ├── draft-pull-request.md      # Sonnet; writes the PR body
-│   ├── setup-spike.md
 │   ├── explore-spike-unit.md
 │   ├── document-spike.md
-│   ├── brainstorm-requirements.md
 │   ├── solidify-architecture.md
 │   ├── decompose-tracer-bullets.md
 │   ├── sequence-tasks.md
@@ -321,15 +314,13 @@ task → classify_task → enumerate_scenarios_and_test_cases
                               ↓
                           implement_code (GREEN)
                               ↓
-                          identify_test_issues → refactor_tests
-                              ↓
-                          identify_code_issues → refactor_code
+                          light review → refactor_tests, refactor_code
                               ↓
                        verify_test_coverage
                               ↓ (loop if gaps found)
-                       run_all_tests
+                       full test suite (run by pb)
                               ↓
-                       commit_changes
+                       commit (made by pb)
 ```
 
 **Task Types:**
@@ -345,7 +336,7 @@ task → classify_task → enumerate_scenarios_and_test_cases
 
 **Spike Flow:**
 ```
-task → classify_task → setup_spike
+task → classify_task → setting-up-spike skill
                             ↓
                      [for each unit]
                         explore_spike_unit
@@ -382,7 +373,7 @@ The design UX workflow creates production-ready design systems with three-tiered
 ```
 /pairingbuddy:plan → planning orchestrator
                           ↓
-                   brainstorm_requirements (adaptive Socratic exploration)
+                   brainstorming skill (adaptive Socratic exploration)
                           ↓ [human checkpoint]
                    solidify_architecture (create/update arch docs)
                           ↓ [human checkpoint]
@@ -447,7 +438,7 @@ The cycle:
 - No gold-plating, no refactoring (that comes later)
 - If test seems impossible to satisfy, ask human operator
 
-**REFACTOR Phase (identify-*-issues + refactor-* agents):**
+**REFACTOR Phase (light review + refactor-* agents):**
 - Improve code quality while keeping tests green
 - Apply Clean Code principles, SOLID, remove smells
 - Human checkpoint: continue, skip remaining, or stop
@@ -690,25 +681,18 @@ implement-tests:
 
 | Agent | Phase | Purpose | Skills |
 |-------|-------|---------|--------|
-| curate-guidance | Pre | Curate human guidance for carry-over between tasks | - |
 | classify-task | Pre | Determine task type (new feature, bug fix, refactoring, config) | - |
 | enumerate-scenarios-and-test-cases | Pre | Analyze requirements, output scenario/test case tree | enumerating-tests |
 | create-test-placeholders | Pre | Create test files with placeholder tests | writing-tests |
 | implement-tests | RED | Replace placeholders with real failing tests | writing-tests |
 | implement-code | GREEN | Write minimal code to pass tests | writing-code |
-| identify-test-issues | REFACTOR | Find test quality issues | writing-tests |
 | refactor-tests | REFACTOR | Fix test issues | writing-tests, refactoring-code |
-| identify-code-issues | REFACTOR | Find code quality issues | refactoring-code |
 | refactor-code | REFACTOR | Fix code issues | refactoring-code |
 | verify-test-coverage | VERIFY | Check coverage against scenarios | writing-tests |
 | scope-refactoring | REFACTOR | Translate refactoring intent to issues | refactoring-code |
-| run-all-tests | VERIFY | Final verification of test suite | - |
 | update-documentation | DOCS | Analyze changes, update docs | - |
-| commit-changes | COMMIT | Create git commit with changes | committing-changes |
-| setup-spike | SPIKE | Clarify goal, determine exploration units | - |
 | explore-spike-unit | SPIKE | Explore one unit, capture findings | - |
 | document-spike | SPIKE | Document all findings, persist to human-specified location | - |
-| brainstorm-requirements | PLAN | Adaptive Socratic exploration of requirements | decomposing-tracer-bullets |
 | solidify-architecture | PLAN | Analyze/create/update architecture documents | - |
 | decompose-tracer-bullets | PLAN | Decompose into thin E2E tracer bullet slices | decomposing-tracer-bullets |
 | sequence-tasks | PLAN | Sequence tasks within TBs, write plan MD | sequencing-tasks |
@@ -721,9 +705,9 @@ implement-tests:
 | design-ux-gallery-generator | DESIGN | Create web-hostable gallery for comparing explorations | generating-exploration-gallery |
 
 **Color coding follows workflow phases:**
-- Cyan: Setup/classification (classify-task, brainstorm-requirements, design-ux-explorer, design-ux-gallery-generator)
+- Cyan: Setup/classification (classify-task, design-ux-explorer, design-ux-gallery-generator)
 - Magenta: Analysis/verification (enumerate-scenarios, verify-coverage, solidify-architecture, design-ux-architect)
-- Yellow: Issue identification/decomposition (identify-*-issues, decompose-tracer-bullets, design-ux-critic)
+- Yellow: Critique/decomposition (decompose-tracer-bullets, design-ux-critic)
 - Red: Failing tests (RED phase)
 - Green: Passing tests/output (GREEN phase, sequence-tasks, design-ux-token-generator, design-ux-validator)
 - Blue: Refactoring (refactor-*, design-ux-visual-builder)
@@ -871,7 +855,7 @@ To add support for a new language (e.g., Java):
 
 **Solution:** Self-contained agents that exchange structured data. Each agent reads its inputs, performs one atomic operation, and hands its output on.
 
-**One input rule:** an agent that a stage runs reads only what the `<paths>` block in its prompt names, takes any other input from the prompt's own blocks, and returns its output as StructuredOutput. It has no flat-file fallback. Agents run outside the stages (planning, spike setup, guidance curation, design UX) still read and write their own files. No agent is Solo-aware.
+**One input rule:** an agent that a stage runs reads only what the `<paths>` block in its prompt names, takes any other input from the prompt's own blocks, and returns its output as StructuredOutput. It has no flat-file fallback. Agents run outside the stages (planning, design UX) still read and write their own files. No agent is Solo-aware.
 
 ### 2. Prose Orchestrator, Workflow Scripts for Control Flow
 
@@ -894,15 +878,12 @@ Tests validate that implementations match these contracts.
 
 ### 5. Agent Focus and Human Review
 
-**Focus Warning:** All 36 agents include a "laser-focused" warning in their Instructions section to prevent agents from anticipating next steps or doing work that belongs to other agents. This warning is defined canonically in `agent-config.yaml` and tested for verbatim presence.
+**Focus Warning:** All 29 agents include a "laser-focused" warning in their Instructions section to prevent agents from anticipating next steps or doing work that belongs to other agents. This warning is defined canonically in `agent-config.yaml` and tested for verbatim presence.
 
-**Human Review Checkpoints:** Six agents run outside the stages and pause for human review before proceeding (design-ux agents use orchestrator-level human interaction instead):
-1. curate-guidance
-2. setup-spike
-3. brainstorm-requirements
-4. solidify-architecture
-5. decompose-tracer-bullets
-6. sequence-tasks
+**Human Review Checkpoints:** Three agents run outside the stages and pause for human review before proceeding (design-ux agents use orchestrator-level human interaction instead):
+1. solidify-architecture
+2. decompose-tracer-bullets
+3. sequence-tasks
 
 Agents that a stage runs never ask a human: they put an open question in `ambiguity`, and the human reviews at a gate.
 
@@ -931,7 +912,7 @@ All agents with human review follow an explicit 4-step workflow in their Instruc
 
 ### 6. State File Cleanup and Persistence
 
-At the start of each task, the orchestrator runs `_cleanup_state_files()` to delete stale state from previous tasks. pb does not rely on it (`shared-node/run-task.mjs`): every `pb run open` writes the run's own task to `task.json` stamped with its `run_id` (a plan task, a publish run and a refresh run too), a code run refuses a `task.json` that already carries a stamp, and the claim clears a spike setup another run left. This happens after `curate_guidance`, which reads the just-completed task from `task.json`, and before the new task is written and `classify_task` reads it. None of it happens when a run is already open: the coding skill reports the run's next action instead.
+At the start of each task, the orchestrator runs `_cleanup_state_files()` to delete stale state from previous tasks. pb does not rely on it (`shared-node/run-task.mjs`): every `pb run open` writes the run's own task to `task.json` stamped with its `run_id` (a plan task, a publish run and a refresh run too), a code run refuses a `task.json` that already carries a stamp, and the claim clears a spike setup another run left. This happens after the `curating-guidance` skill, which reads the just-completed task from `task.json`, and before the new task is written and `classify_task` reads it. None of it happens when a run is already open: the coding skill reports the run's next action instead.
 
 **Files that persist across tasks:**
 | File | Why It Persists |
@@ -989,7 +970,7 @@ At the start of each task, the orchestrator runs `_cleanup_state_files()` to del
 
 **Refactor-apply stage (Task 89).** `workflows-src/stages/code-refactor-apply.mjs` (built to `workflows/code-refactor-apply.js`) applies the scope one step at a time. `pb refactor state` (refactoring tasks only, needs an active stage) reads the standing scope return and lists its issues as numbered steps (`step1`, `step2`, ...), code issues first, then test issues, each with its role (`refactor-code` or `refactor-tests`). Each step runs its fixer, then `pb checkpoint --step refactor-step`: one fix group, typed by its paths (`refactor` or `test`, never `feat` or `fix`), committed only when the full suite is green; a `refactor-tests` step may touch only test directories. `refactor-step` is a checkpoint step for `refactoring` tasks, beside `refactor` (per-cycle, new_feature only). Smoke S5 (`tests/smoke/s5.mjs`) covers the run. A checkpoint commit's subject is `<type>: <subject>`, the type the step's own; in a repo where most of the last 20 non-merge subjects lead with an issue key (`KEY-12: …`), a subject that names one keeps it first, as `KEY-12: <type>: <rest>` (`issueKeyLeads` in `shared-node/checkpoint.mjs`).
 
-**Spike-unit stage (Task 90).** The `setting-up-spike` skill guides `setup-spike`; `pb spike setup` (Task 92) records the spike setup in `run/task/spike.json` (goal, units, code location) and refuses a setup that is missing or malformed; it runs only after `G:type` has passed. `pb spike state` (spike tasks only, needs an active stage) lists the units and the next one to run. `workflows-src/stages/code-spike-unit.mjs` (built to `workflows/code-spike-unit.js`) explores one unit with `explore-spike-unit` under the one input rule (result schema `contracts/schemas/explore-spike-unit-result.schema.json`), then `pb checkpoint --step spike-unit` commits that unit's changes. The spike graph repeats `G:unit` per unit (`shared-node/repeat.mjs`). Spike is now in `migratedTypes` (Task 91), so a spike task runs `setting-up-spike` in main, `code-spike-unit` (repeating `G:unit`), `code-spike-document`, then `G:task-end`.
+**Spike-unit stage (Task 90).** The `setting-up-spike` skill sets the spike up with the human; `pb spike setup` (Task 92) records the spike setup in `run/task/spike.json` (goal, units, code location) and refuses a setup that is missing or malformed; it runs only after `G:type` has passed. `pb spike state` (spike tasks only, needs an active stage) lists the units and the next one to run. `workflows-src/stages/code-spike-unit.mjs` (built to `workflows/code-spike-unit.js`) explores one unit with `explore-spike-unit` under the one input rule (result schema `contracts/schemas/explore-spike-unit-result.schema.json`), then `pb checkpoint --step spike-unit` commits that unit's changes. The spike graph repeats `G:unit` per unit (`shared-node/repeat.mjs`). Spike is now in `migratedTypes` (Task 91), so a spike task runs `setting-up-spike` in main, `code-spike-unit` (repeating `G:unit`), `code-spike-document`, then `G:task-end`.
 
 **Intake stage and conditional G:type (Task 92).** Every task path in `contracts/stages.json` now starts with `intake` (gate `G:type`, class `conditional`, evidence `artifact:classify-task`); a run opened with no task type takes the default type's graph, so it starts there too. `workflows-src/stages/intake.mjs` (built to `workflows/intake.js`) runs `classify-task` under the one input rule (result schema `contracts/schemas/classify-task-result.schema.json`: task type, confidence `certain | likely | unsure`, rationale). The tap sets the ledger's `taskType` from a filed intake return whose type is in `migratedTypes`. `pb run open` no longer reads `task-classification.json`: `taskType` is null at open and the next action is `intake`. `G:type` passes under `auto` when the standing intake return says `certain`, or `likely` with an empty `ambiguity`, and a `taskType` is set; otherwise it asks (a likely pass keeps `confidence: "likely"` in its gate record, and the report's task type reads "likely, not certain"). A question on the type is never set aside for `G:publish`: the type picks the workflow. A type the task states on a `Type:` line is settled while planning instead: the sequencer writes one in every plan task and asks an unclear one at the plan review. At run time that line is the run's type (`shared-node/stated-type.mjs`, `runTypeOf` in `stages.mjs`, used by the tap and the intake rollback), and `G:type` passes with no human under any policy, recording `stated`; only a stop or a missing `selector_template` still asks. A stated type settles the classification: the human's answer at G:type (`Type: <type> (your answer at G:type)`), the approved plan's line, or the line pb writes into a task it makes itself (`pbTypeLine`: a suite Mend, or a Mend route sent on with a red suite, is `bug_fix`). Intake then runs no classifier and no lens, only the baseline and its finish, which types the run (`finishProblems` asks no `artifact:classify-task` of it), and `G:type` records `statedBy` (`human`, `pb` or `plan`). Every lens, refuter and fixer prompt says the human's answers are settled (`SETTLED_ANSWERS_RULE` in `workflows-src/shared/prompt-data.mjs`): their type line, a rework's "The human's answer:" line and their words in `human-guidance.json` are never a finding. It also asks, under every policy, when the classified type needs test selection and a runner has no `selector_template` (the check moved here from `pb run open`). For a spike, `nextAction` then names the `setting-up-spike` skill and `pb spike setup`. **Task 92a:** intake runs one Sonnet classification lens with no refuters; a finding re-runs `classify-task` with the note through the course-checked fix loop (artifact rollback, cap 5). `G:type` also asks while a blocking classification finding stands with no kept fix. The run's type follows the kept classification, and an artifact rollback at intake puts the kept type back.
 
@@ -999,7 +980,7 @@ At the start of each task, the orchestrator runs `_cleanup_state_files()` to del
 
 **A test GREEN cannot pass (sent back to RED).** When two GREEN tries of the same attempt fail the same way (`shared-node/failure-signature.mjs`: same exit code and the same output once times, durations, temp paths and hex ids are taken out), the code made no difference and the test is the likely fault. The GREEN checkpoint opens the test's RED again, voids its GREEN record, records `sentBackToRed` on the test, and refuses with a line starting `send the test back to RED`; the tests stage then reruns RED with that refusal as the test writer's evidence, and GREEN again. Once per test: after a send-back, the same pair of failures is refused as a test that may be wrong, and the step-failed stop says so, with the output.
 
-**Light review (new-path tdd refactor).** The old prose orchestrator above still uses the `identify-*` finders. On the new path, each new_feature cycle of `workflows-src/stages/code-tdd.mjs` (built to `workflows/code-tdd.js`) refactors after its accepted GREEN like this: the runner runs `pb snapshot` for the corpus, then one light review runs (`workflows-src/shared/light-review.mjs`, one Sonnet `lens` agent, `lightReview` in `contracts/lenses.json`, result schema `light-review-result`). The focus rule reads only the files that cycle's RED and GREEN changed, classed as tests by the runners `pb tdd state` names (`testRunners`, each runner's `test_directory` and `file_pattern`; the state refuses with no test config). A review that returns no findings array is uncovered: it runs again at the next round and, after the stage's tries, the stage stops `step-failed`. Findings under `test-quality` or `test-level` go to `refactor-tests`, all others to `refactor-code`, tests first, as a `<findings>` prompt block instead of an issues path; a side with no findings spawns no fixer, and the CLI commits each fix group through `pb checkpoint --step refactor` only while every closed test passes. No refuter, lens round or course checker runs, and the reviewer counts against the stage's agent cap. The stage return lists one record per cycle (`lightReviews`: item, focuses, findings count, and `notCovered` when pieces of the cycle's subject were left unread even when asked again). `buildReport` counts only returns of lenses the stage's row wires as a lens round, so a light review leaves "no lens round ran" in the code-tdd report and adds no findings to it.
+**Light review (new-path tdd refactor).** Each new_feature cycle of `workflows-src/stages/code-tdd.mjs` (built to `workflows/code-tdd.js`) refactors after its accepted GREEN like this: the runner runs `pb snapshot` for the corpus, then one light review runs (`workflows-src/shared/light-review.mjs`, one Sonnet `lens` agent, `lightReview` in `contracts/lenses.json`, result schema `light-review-result`). The focus rule reads only the files that cycle's RED and GREEN changed, classed as tests by the runners `pb tdd state` names (`testRunners`, each runner's `test_directory` and `file_pattern`; the state refuses with no test config). A review that returns no findings array is uncovered: it runs again at the next round and, after the stage's tries, the stage stops `step-failed`. Findings under `test-quality` or `test-level` go to `refactor-tests`, all others to `refactor-code`, tests first, as a `<findings>` prompt block instead of an issues path; a side with no findings spawns no fixer, and the CLI commits each fix group through `pb checkpoint --step refactor` only while every closed test passes. No refuter, lens round or course checker runs, and the reviewer counts against the stage's agent cap. The stage return lists one record per cycle (`lightReviews`: item, focuses, findings count, and `notCovered` when pieces of the cycle's subject were left unread even when asked again). `buildReport` counts only returns of lenses the stage's row wires as a lens round, so a light review leaves "no lens round ran" in the code-tdd report and adds no findings to it.
 
 **G:publish gate.** The `publish` task-type graph (`contracts/stages.json`) has one node, `pr-draft`, whose gate `G:publish` is a `continue` gate. Gate eval shows the PR title, body, lint result, coordination comment, commits (flagging any not in the unit record, which `pb task end` now fills), base, HEAD SHA and test command, and stores the HEAD it showed. Answers are `publish`, `keep local` or `redo`. A `publish` answer binds `headSha`, `bodyHash`, `title`, `labels`, `base` and `target`, re-runs the lint, and is refused if HEAD moved since the question. A new commit or a body edit voids the approval: the gate moves to the ledger's `voidedGates` with the reason. A failed, missing or stale lint asks under every policy, and a human approval records the failure. Under the `auto` policy `G:publish` passes by itself only when every code task record in `run/unit.json` has a safety-net lens record (a spike task has no safety-net stage, so it is not asked) and the lint passes at the body hash; the auto pass records the same binding a human approval does (HEAD, base, target, body hash, title hash, labels, coordination hash). Without lens records, or with a failing, stale or missing lint, or after a void, the gate asks a human. The publish run's own ledger lenses do not count. `keep local` closes the unit and keeps commits, branch and refs. A unit with no commits past `baseSha` skips the gate. Hooks no longer bootstrap `git-config.json` on this path. **The comment rule** (`shared-node/pr-comment.mjs`): pb posts nothing as the human that the question did not show. The question shows the exact comment as not posted yet (`Will be posted as you when you publish: …`; `shared-node/pr-comment.mjs` holds the wordings, and a parked unit's question an older pb stored with a posted wording reads with this one) and the `publish` choice says it posts it. On a pull request the unit record marks `commented`, pb posts no comment, so the line reads `Not posted, since pb posts no comment on this pull request: …` and the choice posts nothing. Only once gh accepted it does `pb publish` (and `pb pr refresh`) answer `posted: "Posted as you: …"`; a drafter's note to pb or the human (its approval, provenance, "verbatim", pb) is never posted and shows as `Note from the drafter, not posted: …`. Under `auto` a comment never makes G:publish ask, so the run does not stall: `publishSteps` plans the comment step only after a human approval, and after an auto pass it plans `hold-comment` instead. That step keeps the text in `.pairingbuddy/pr-comments/<n>.md` and records `heldComment` (url, text, file, the `gh pr comment` line) on the run's ledger, kept with the run, and the report's NEEDS YOU shows the exact text and the line the human can run to post it. The gate also denies a session's own `gh pr comment`, `gh issue comment` and `gh pr review` in a repo pb works in (`commentDenial` in `shared-node/repo-boundary.mjs`); only the human posts those, by running them.
 
