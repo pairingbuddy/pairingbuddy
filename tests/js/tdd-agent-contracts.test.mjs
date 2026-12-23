@@ -12,15 +12,12 @@ const schemaOf = (name) => JSON.parse(read(`contracts/schemas/${name}`));
 const CONFIG = read("contracts/agent-config.yaml");
 const FILE_FIELDS = ["pb_key", "ambiguity", "notes", "commit_subject", "files_changed"];
 const REFACTOR_FIELDS = [...FILE_FIELDS, "approach", "no_change_reason"];
-const ISSUE_FIELDS = ["pb_key", "ambiguity", "notes", "issues"];
 const COVERAGE_FIELDS = ["status", "scenarios_covered", "scenarios_total", "test_cases_covered", "test_cases_total", "gaps"];
 const AGENTS = [
   { name: "enumerate-scenarios-and-test-cases", paths: ["test_config", "human_guidance"], fields: ["pb_key", "ambiguity", "notes", "scenarios"], optional: ["final_checks", "family", "family_none_reason"] },
   { name: "create-test-placeholders", paths: ["scenarios", "test_config", "human_guidance", "tests", "coverage_report"], fields: [...FILE_FIELDS, "tests"] },
   { name: "implement-tests", paths: ["tests", "scenarios", "test_config", "human_guidance"], fields: FILE_FIELDS, optional: ["already_covered"] },
   { name: "implement-code", paths: ["tests", "test_config", "human_guidance"], fields: FILE_FIELDS },
-  { name: "identify-test-issues", paths: ["tests", "test_config", "human_guidance"], fields: ISSUE_FIELDS },
-  { name: "identify-code-issues", paths: ["code", "test_config", "human_guidance"], fields: ISSUE_FIELDS },
   { name: "refactor-tests", paths: ["issues", "tests", "test_config", "human_guidance"], fields: REFACTOR_FIELDS, optional: ["renamed"] },
   { name: "refactor-code", paths: ["issues", "tests", "test_config", "human_guidance"], fields: REFACTOR_FIELDS },
   { name: "verify-test-coverage", paths: ["scenarios", "tests", "test_config", "human_guidance"], fields: ["pb_key", "ambiguity", "notes", ...COVERAGE_FIELDS] },
@@ -187,26 +184,12 @@ test("the placeholder agent writes no assertion, so RED has a real test to commi
 });
 
 test("ambiguity is a question for a human, never a report on the step", () => {
-  for (const name of ["create-test-placeholders", "implement-tests", "implement-code", "identify-test-issues", "identify-code-issues", "refactor-tests", "refactor-code", "verify-test-coverage"]) {
+  for (const name of ["create-test-placeholders", "implement-tests", "implement-code", "refactor-tests", "refactor-code", "verify-test-coverage"]) {
     assert.match(read(`agents/${name}.md`), /`ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question\. Never use it to report what you did, found or chose: explain your choices in `notes`/, name);
   }
 });
 
-// ---------- Task 48 and 49: the refactor finders and fixers, and the coverage check ----------
-
-for (const name of ["identify-test-issues", "identify-code-issues"]) {
-  test(`${name}: an issue is the legacy issue, so a fixer reads the same rows`, () => {
-    assert.deepEqual(schemaOf(`${name}-result.schema.json`).properties.issues, schemaOf("issues.schema.json").properties.issues);
-  });
-
-  test(`${name}: with paths it finds and never fixes, for the one cycle the test_id names`, () => {
-    const text = textOf({ name });
-
-    assert.match(text, /no human is reachable from a stage[^\n]*`ambiguity`/i);
-    assert.match(text, /`<test_id>` names the cycle/);
-    assert.match(text, /An empty `issues` list is a fine result: the refactor step is skipped/);
-  });
-}
+// ---------- Task 48 and 49: the refactor fixers, and the coverage check ----------
 
 for (const name of ["refactor-tests", "refactor-code"]) {
   test(`${name}: with paths it keeps every test's selector, since the CLI runs the tests by it`, () => {
