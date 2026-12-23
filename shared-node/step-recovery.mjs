@@ -131,9 +131,14 @@ export function checkpointRoute(relay, step) {
 
 // pb's word on a refused try that made progress (limits.mjs stallAfter): it left fewer failing tests than any try of the
 // step before it, so the step's tries start over, in pb's count and in the stage's loop alike.
+// A try that repeats the one before it brought nothing new: the step's tries end at once, in pb's count and here alike.
 const PROGRESSED = /^pb: progress: /m;
-export const progressLine = (state) => (state?.progressed === true ? `\npb: progress: this try left ${state.best} failing, fewer than any try before, so the step's tries start over` : '');
-export const triesAfter = (tries, refusal) => (PROGRESSED.test(refusal ?? '') ? 0 : tries + 1);
+const REPEATED = /^pb: nothing new: /m;
+export const progressLine = (state) => {
+  if (state?.progressed === true) return `\npb: progress: this try left ${state.best} failing, fewer than any try before, so the step's tries start over`;
+  return state?.repeated === true ? "\npb: nothing new: this try repeats the one before it while nothing that feeds the step changed, so the step's tries end here" : '';
+};
+export const triesAfter = (tries, refusal) => (PROGRESSED.test(refusal ?? '') ? 0 : REPEATED.test(refusal ?? '') ? Infinity : tries + 1);
 
 // A step whose tries all ran out. A test's RED or GREEN never stops the stage: pb puts its tries away and leaves the test
 // for the build's end (pb tdd skip), which builds it once more and asks the human only then. A mend goes back to the
@@ -264,12 +269,9 @@ export function fixRetryRoute({ printed, failedAttempts, maxAttempts, oneTry, bl
 // task's step, whose undone steps the task's end then asks the human about (G:task-end).
 const LEFT_AS_IS_STEPS = ['refactor', 'refactor-step'];
 
-// What pb checkpoint does once it has noted a refused try: 'refuse' (the stage's next try gets pb's words),
-// 'leave-blocked' (a cycle's refactor whose fixer twice named what blocks it: undone, left as is), or 'leave-refused' (a
-// tidy refused on every try: left as is). Any other step that names a blocker takes its normal tries: a blocker is never a
-// stop. `blocked` is whether two tries in a row named a blocker, `refused` the count of refused tries of this step.
-export function refusalRoute({ step, blocked, refused, maxTries }) {
-  if (blocked && step === 'refactor') return 'leave-blocked';
-  if (LEFT_AS_IS_STEPS.includes(step) && refused >= maxTries) return 'leave-refused';
-  return 'refuse';
+// What pb checkpoint does once it has noted a refused try: 'refuse' (the stage's next try gets pb's words), or
+// 'leave-refused' (a tidy whose tries ended, on the cap or on a try that brought nothing new: left as is). `refused` is
+// pb's count of this step's tries with no progress (limits.mjs stallAfter): a repeat sets it to the cap at once.
+export function refusalRoute({ step, refused, maxTries }) {
+  return LEFT_AS_IS_STEPS.includes(step) && refused >= maxTries ? 'leave-refused' : 'refuse';
 }

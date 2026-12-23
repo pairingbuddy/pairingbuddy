@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { STALL_AFTER } from "../../shared-node/limits.mjs";
+import { STALL_AFTER, stallAfter } from "../../shared-node/limits.mjs";
 import {
   STEP_STOPS, STILL_RUNNING_EXIT,
   checkpointRoute, finishedIn, fixCheckpointOutcome, fixRetryRoute, fixStopReason, okDoc, refusalRoute, resumeAt, returnedRoute,
@@ -43,9 +43,14 @@ function playStep(step, answers) {
   return { routes, end: triesOutRoute(step).route };
 }
 
-// pb's side: what the checkpoint does with each refused try of one step, counting them as pb's ledger does.
+// pb's side: what the checkpoint does with each refused try of one step, counting them as pb's ledger does: a blocker
+// named again is a repeat, which ends the tries at once (limits.mjs stallAfter).
 function playRefusals(step, blockers) {
-  return blockers.map((blocker, i) => refusalRoute({ step, blocked: blocker && i > 0 && blockers[i - 1], refused: i + 1, maxTries: STALL_AFTER }));
+  let state;
+  return blockers.map((blocker, i) => {
+    state = stallAfter(state, null, blocker && i > 0 && blockers[i - 1]);
+    return refusalRoute({ step, refused: state.stalled, maxTries: STALL_AFTER });
+  });
 }
 
 // ---------- one step: what the soak replayed ----------
@@ -328,7 +333,7 @@ test("stop family: a test that passed at RED on an earlier GREEN's code ends cov
 });
 
 test("stop family: a cycle's tidy-up that stumbles (breaks tests, blocked, empty, no return, stray, edits a test file) is never worth a stop", () => {
-  assert.deepEqual(playRefusals("refactor", [true, true]), ["refuse", "leave-blocked"]);
+  assert.deepEqual(playRefusals("refactor", [true, true]), ["refuse", "leave-refused"]);
   assert.deepEqual(playRefusals("refactor", [false, false, false]), ["refuse", "refuse", "leave-refused"]);
   for (const stumble of ["the tests failed", "a refactor-code fixer may not change tests/a.mjs", "the fix changed nothing", "the return is missing", "notes.txt changed and no step lists it"]) {
     assert.deepEqual(playStep("refactor", [refused(stumble), ok()]).routes, ["retry", "accepted"], stumble);

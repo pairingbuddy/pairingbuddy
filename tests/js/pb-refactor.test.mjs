@@ -374,4 +374,23 @@ describe("a refactor fixer that names a blocker twice", IN_PARALLEL, () => {
     assert.equal(readFileSync(join(repo.dir, "src.mjs"), "utf8"), "code\n", "the fixer's change is undone");
     assert.equal(repo.ledger().stop, null, "the run goes on");
   });
+
+  // The one futility rule, for every step: a try that repeats the refusal before it while nothing that feeds the step
+  // changed brings nothing new, so the step's tries end at once (live, 2026-12-22: the same refusal came back about 110 times).
+  test("a try refused the same way as the one before, on the same tree, ends the step's tries", () => {
+    const repo = makeRepo({ rows: [row("t1"), row("t2")], perTest: { t1: closed, t2: closed }, outcomes: { "tests/a.mjs::t1": 0, "tests/a.mjs::t2": 1 } });
+    const seed = repo.head();
+    const sameFix = (round) => {
+      repo.write("src.mjs", "broken code\n");
+      fixed(repo, codeKey("t2", round), ["src.mjs"]);
+      return refactor(repo, codeKey("t2", round));
+    };
+    assertRefused(repo, seed, sameFix(1), /tests failed/);
+
+    const done = assertPasses(sameFix(2));
+
+    assert.equal(done.leftAsIs, true, "left as is on the second try, not the third");
+    assert.equal(repo.head(), seed, "nothing was committed");
+    assert.equal(repo.ledger().stop, null, "the run goes on");
+  });
 });

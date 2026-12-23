@@ -13,8 +13,8 @@ import { fileURLToPath } from "node:url";
 
 import { STOP_CODES, DECISION_STOPS } from "../../shared-node/stop-codes.mjs";
 import { STOP_ROUTES, RETRY, autoTurnEnd, isSelfFault } from "../../shared-node/auto-route.mjs";
-import { STALL_AFTER } from "../../shared-node/limits.mjs";
-import { refusalRoute } from "../../shared-node/step-recovery.mjs";
+import { STALL_AFTER, stallAfter } from "../../shared-node/limits.mjs";
+import { refusalRoute, triesOutRoute } from "../../shared-node/step-recovery.mjs";
 import { mendChoice } from "../../shared-node/check-red.mjs";
 import { VERB_CLASSES } from "../../shared-node/verbs.mjs";
 import { evidenceRefusals } from "../../shared-node/publish.mjs";
@@ -81,7 +81,7 @@ const OWN_LIMITS = [
   ["check-red: pb's own mend left a check red", "fix: the build is sent back to mend it", () => !STOP_CODES.includes("check-red") && mendChoice({ cause: { known: false } }) === "build"],
   ["pr-label-missing: a draft label the repo lacks", "fix: the draft is written again with the repo's labels", () => !STOP_CODES.includes("pr-label-missing")],
   ["commit-plan-unusable: the config change changed nothing", "fix: a no-change that says why is taken, a silent one refused", () => !STOP_CODES.includes("commit-plan-unusable")],
-  ["blocked: a step named its blocker twice", "fix: the step's normal tries", () => ["red", "green", "placeholders", "fix", "docs"].every((step) => refusalRoute({ step, blocked: true, refused: 2, maxTries: STALL_AFTER }) === "refuse")],
+  ["blocked: a step named its blocker twice", "doubt: the step's tries end, a test goes to the build's end and a tidy is left as is", () => ["red", "green"].every((step) => triesOutRoute(step).route === "skip-test") && refusalRoute({ step: "refactor", refused: stallAfter(stallAfter(undefined, null), null, true).stalled, maxTries: STALL_AFTER }) === "leave-refused"],
   ["config-changed: accept your own config edit", "fix: the human's edit is recorded", humanEditedConfig],
   ["config-approval: Confirm the change? (empty config_globs)", "doubt: the diff goes to G:publish", () => !VERB_CLASSES.human.includes("human approve-config")],
   ["publish: no full suite at HEAD, the human runs pb test --full", "fix: the draft stage runs it, every time", () => evidenceRefusals(facts({ unit: { branch: "feat/x", tasks: [task({ fullSuite: undefined })], commits: [HEAD] } })).every((reason) => !/pb test --full|the human/.test(reason))],

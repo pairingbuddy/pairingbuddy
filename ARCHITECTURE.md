@@ -78,6 +78,10 @@ The system includes human review points to prevent:
 
 **One stall rule.** pb stops only when tries make no progress: `STALL_AFTER` tries in a row that left no fewer failing
 (`stallAfter` in `shared-node/limits.mjs`), and futile-rerun (identical inputs are never rerun) is the only other rule.
+A retry must bring something new: a step's try refused as the one before it while nothing that feeds it changed, or one
+that names its blocker again, ends that step's tries at once (`repeatsLast` in `cli/pb.mjs`), whatever the step. pb fixes
+its own seeing inside the checkpoint first (a runner for a test file, the file a covering runner takes, a test name escaped
+for its runner's pattern flag), so what is left goes the usual way: a test to the build's end, a tidy left as is.
 
 **Plan to PRs unattended: the human comes in at the end.** From plan to a list of pull requests (or a stack) pb never waits
 on the human. Every decision pb would ask is decided by pb and recorded: a question takes its recommended answer (what pb
