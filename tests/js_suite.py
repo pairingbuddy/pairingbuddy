@@ -377,6 +377,7 @@ JS_TEST_FILES = [
     "tests/js/orchestrator-prose.test.mjs",
     "tests/js/workflow-absent-stop.test.mjs",
     "tests/js/agent-one-input-rule.test.mjs",
+    "tests/js/agent-files-match-config.test.mjs",
 ]
 
 
