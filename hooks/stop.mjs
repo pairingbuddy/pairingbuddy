@@ -16,6 +16,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isAutoMode } from "../shared-node/auto-mode.mjs";
 
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -49,10 +50,6 @@ function decide({ taskDir, action }, sessionId, inChain) {
   return writeNotice(path, { action, told: [...told, action] }) || !inChain;
 }
 
-// The same test the gate and SessionStart use: the auto policy, or claude -p.
-const noHumanAnswers = (payload) =>
-  payload.permission_mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
-
 // What a session with no human is told with the next step: its own doubt holds nothing up, since nobody would answer.
 const NO_HUMAN_RULE = "No human answers in this session, so a turn that ends here waits for good. If you doubt the next step, set the doubt aside with pb question add --text and the question in single quotes (one with a single quote: write it under .pairingbuddy/run/input/ and pass --text-file <path>), then do the step anyway: pb's gates decide what needs the human. A stop pb names is not a doubt: at a [HUMAN] task, the plan done, or a line only the human types, do not file a question about it; report it and end the turn.";
 
@@ -84,12 +81,12 @@ async function tellNextAction() {
   const { findSessionHome, findSessionRoot } = await import("../shared-node/run-root.mjs");
   // With no run and no unit open there is no run root: with no human, the repo the session published from may still have
   // the plan's next unit for it.
-  const root = findSessionRoot(cwd, payload.session_id) ?? (noHumanAnswers(payload) ? findSessionHome(cwd, payload.session_id) : null);
+  const root = findSessionRoot(cwd, payload.session_id) ?? (isAutoMode(payload.permission_mode) ? findSessionHome(cwd, payload.session_id) : null);
   if (root === null) return;
   // pb's own work still running in the background starts the next turn when it ends: the turn ends as a wait.
   const { pbWorkInFlight } = await import("../shared-node/background-wait.mjs");
   if (pbWorkInFlight(payload.background_tasks).length > 0) return;
-  if (noHumanAnswers(payload)) {
+  if (isAutoMode(payload.permission_mode)) {
     autoPayload = payload;
     return tellUnderAuto(payload, root);
   }

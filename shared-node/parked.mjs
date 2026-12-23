@@ -81,7 +81,6 @@ export function parkedEntries(root) {
 export const parkedUnitNames = (root) => parkedEntries(root).map(({ unit }) => unit).filter((name) => typeof name === "string");
 // The parked units waiting on the human for more than their approval: what depends on them waits too (shared-node/plan.mjs).
 // A decision on green code (its last task ended green, nothing after) blocks none of its dependants: they stack on it.
-export const blockedUnitNames = (root) => parkedEntries(root).filter(({ kind, green }) => kind !== "publish" && kind !== "aside" && green !== true).map(({ unit }) => unit).filter((name) => typeof name === "string");
 
 const slug = (text) => String(text ?? "unit").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "unit";
 

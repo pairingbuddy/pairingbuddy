@@ -281,11 +281,9 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
+      - heading: "### Step 3: Open Questions"
       - heading: "### Step 4: Output"
         content: workflow_step4_output
-      - heading: "## Solo Mode"
       - heading: "## Output"
 
   create-test-placeholders:
@@ -327,11 +325,9 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
+      - heading: "### Step 3: Open Questions"
       - heading: "### Step 4: Output"
         content: workflow_step4_output
-      - heading: "## Solo Mode"
       - heading: "## Output"
 
   implement-tests:
@@ -424,11 +420,9 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
+      - heading: "### Step 3: Open Questions"
       - heading: "### Step 4: Output"
         content: workflow_step4_output
-      - heading: "## Solo Mode"
       - heading: "## Output"
 
   refactor-tests:
@@ -491,11 +485,9 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
+      - heading: "### Step 3: Open Questions"
       - heading: "### Step 4: Output"
         content: workflow_step4_output
-      - heading: "## Solo Mode"
       - heading: "## Output"
 
   refactor-code:
@@ -561,11 +553,9 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
+      - heading: "### Step 3: Open Questions"
       - heading: "### Step 4: Output"
         content: workflow_step4_output
-      - heading: "## Solo Mode"
       - heading: "## Output"
 
   run-all-tests:
@@ -624,11 +614,9 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
+      - heading: "### Step 3: Open Questions"
       - heading: "### Step 4: Output"
         content: workflow_step4_output
-      - heading: "## Solo Mode"
       - heading: "## Output"
 
   commit-changes:
@@ -687,11 +675,9 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
+      - heading: "### Step 3: Open Questions"
       - heading: "### Step 4: Output"
         content: workflow_step4_output
-      - heading: "## Solo Mode"
       - heading: "## Output"
 
   setup-spike:
@@ -765,11 +751,9 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
+      - heading: "### Step 3: Open Questions"
       - heading: "### Step 4: Output"
         content: workflow_step4_output
-      - heading: "## Solo Mode"
       - heading: "## Output"
 
   document-spike:
@@ -802,11 +786,9 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
+      - heading: "### Step 3: Open Questions"
       - heading: "### Step 4: Output"
         content: workflow_step4_output
-      - heading: "## Solo Mode"
       - heading: "## Output"
 
   # ---------------------------------------------------------------------------

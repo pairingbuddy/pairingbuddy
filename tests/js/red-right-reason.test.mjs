@@ -85,6 +85,26 @@ test("a RED whose test file never loads is never a valid RED: the build's end le
   assert.equal(stand.tries["implement-code t0"], undefined, "GREEN never chased it");
 });
 
+// In auto mode no human answers, so the test the rebuilds could not close is no stop: pb cuts it, records why (the report
+// lists the cut as a check a person still runs, and the human can bring the test back at the end review), and goes on.
+test("in auto mode a test whose rebuilds stalled is cut by pb, recorded, and the build goes on", async () => {
+  const repo = makeRepo({ taskType: "bug_fix", policy: { mode: "auto", source: "permission_mode" } });
+  repo.outcomes(OUTCOMES);
+  const stand = build(repo, {
+    "implement-tests": (id) => {
+      if (id !== "t0") return undefined;
+      repo.write("tests/a.mjs", "real t0 BROKEN\nplaceholder t1\n");
+      return { commit_subject: "cover t0", files_changed: ["tests/a.mjs"] };
+    },
+  });
+  await run(repo, stand);
+  const ledger = repo.ledger();
+  assert.equal(ledger.stop, null, JSON.stringify(ledger.stop));
+  const cut = (ledger.tests.cut ?? []).find(({ id }) => id === "t0");
+  assert.equal(cut?.by, "pb", JSON.stringify(ledger.tests.cut));
+  assert.match(cut.reason, /stopped making progress/);
+});
+
 test("a RED whose run of the test alone exits outside the failure codes naming nothing, while its file names it failing, stands on the file's run: no stop, no try spent", async () => {
   // marks: the runner names each test it ran, "✔ name" or "✖ name", as node --test does, so its file's run speaks for t0.
   const repo = repoWith({ ...OUTCOMES, marks: true, selectedExit: 3 });

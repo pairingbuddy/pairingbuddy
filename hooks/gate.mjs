@@ -18,7 +18,6 @@ const TARGET_KEYS = { Write: "file_path", Edit: "file_path", NotebookEdit: "note
 const MAX_SYMLINKS = 40;
 const PLUGIN_PREFIX = "pairingbuddy:";
 const CURATOR = `${PLUGIN_PREFIX}curate-guidance`;
-const POLICY_ENV = "PAIRINGBUDDY_GATE_POLICY";
 const ABSENT_CODES = ["ENOENT", "ENOTDIR"];
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -299,9 +298,6 @@ const GUIDANCE_HEADER = "Guidance";
 const isGuidanceQuestion = ({ agent_type: agentType, tool_input: input }) =>
   agentType === CURATOR || (agentType === undefined && Array.isArray(input?.questions) && input.questions.some((q) => q?.header === GUIDANCE_HEADER));
 
-const noHumanAnswers = ({ permission_mode: mode }) =>
-  mode === "auto" || process.env[POLICY_ENV] === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
-
 const NO_GUIDANCE_ASKED = "No human answers under the auto policy or claude -p, so nothing is asked. Carry the guidance over as it stands, write the output, and finish.";
 
 // May the session ask the human: the one rule (docs/design/strict-at-the-edges.md, the top rule). Under auto, or claude -p,
@@ -310,7 +306,9 @@ const NO_GUIDANCE_ASKED = "No human answers under the auto policy or claude -p, 
 // over is always a move, run or no run, so the guidance question is never asked then. A run another session owns, and a
 // session with no pb run or unit, are left to the other checks. Null when the question may go to the human.
 async function questionDenial(payload, cwd, sessionRoot) {
-  if (payload?.tool_name !== "AskUserQuestion" || !noHumanAnswers(payload)) return null;
+  if (payload?.tool_name !== "AskUserQuestion") return null;
+  const { isAutoMode } = await import("../shared-node/auto-mode.mjs");
+  if (!isAutoMode(payload.permission_mode)) return null;
   if (isGuidanceQuestion(payload)) return NO_GUIDANCE_ASKED;
   if (payload.agent_id !== undefined || payload.agent_type !== undefined) return null;
   let root = sessionRoot ?? pbRepoTop(cwd);

@@ -5,6 +5,7 @@
 import { readFileSync } from "fs";
 import { isAbsolute, join, dirname } from "path";
 import { fileURLToPath } from "url";
+import { isAutoMode } from "../shared-node/auto-mode.mjs";
 
 const pluginRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const skillPath = join(pluginRoot, "skills", "using-pairingbuddy", "SKILL.md");
@@ -51,7 +52,6 @@ function readPayload() {
 
 // A failure here must not cost the session the skill above.
 // Under auto (or claude -p) the next action is the hold's automatic route, as pb status --action and the Stop hook say it.
-const noHumanAnswers = (mode) => mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
 
 // A new Claude Code process loads this build's workflows, mod and hooks: pb keeps which build that is for the session, so
 // a pb call on another build later (the plugin checkout moved under the session) holds the run until a restart
@@ -85,7 +85,7 @@ async function openRunReport({ cwd, session_id: sessionId, source, permission_mo
       recordSessionStart(root, sessionId);
     }
     const { readRun, runReport } = await import("../shared-node/next-action.mjs");
-    return runReport(readRun(pluginRoot, root, { auto: noHumanAnswers(mode) }), sessionId);
+    return runReport(readRun(pluginRoot, root, { auto: isAutoMode(mode) }), sessionId);
   } catch {
     return null;
   }
@@ -95,7 +95,7 @@ const payload = readPayload();
 
 // Only a hook sees the environment and the permission mode, so it tells the session when nobody can answer a question:
 // under the auto policy, the auto permission mode, or `claude -p`. A skill reads this instead of running Bash.
-if (noHumanAnswers(payload.permission_mode)) {
+if (isAutoMode(payload.permission_mode)) {
   parts.push(
     "",
     "<pairingbuddy-no-human>",

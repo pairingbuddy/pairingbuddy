@@ -1574,7 +1574,7 @@ describe("stage back", IN_PARALLEL, () => {
     const { stop } = repo.ledger();
     assert.equal(result.stop.code, "tests-red");
     assert.match(stop.why, /the full suite fails/);
-    assert.match(stop.options.join(" "), /do not try to fix pb/i);
+    assert.match(stop.options.join(" "), /keeping every test that passes/);
     assert.match(stop.detail, /`pytest` fails: FAILED tests\/test_a\.py::test_t0/, "the question names the check and its error");
     assert.match(stop.detail, /cannot name the commit that turned it red/);
   });

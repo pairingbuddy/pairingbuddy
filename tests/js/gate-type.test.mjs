@@ -8,7 +8,7 @@ import { buildKey } from "../../shared-node/keys.mjs";
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { openDoubts } from "../../shared-node/gates.mjs";
 import { loadStages } from "../../shared-node/stages.mjs";
-import { RUNNER_WITHOUT_SELECTOR, makeRepo, pb, pbWithEnv } from "./cli-repo-fixture.mjs";
+import { RUNNER_WITHOUT_SELECTOR, makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { INTAKE_DONE } from "./ledger-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
 
@@ -62,26 +62,28 @@ function evalNeedsHuman(repo) {
 }
 
 test("gate-type-asks-when-unsure", () => {
-  const repo = repoAtTypeGate({ confidence: "unsure" });
+  const repo = repoAtTypeGate({ confidence: "unsure", mode: "default" });
 
   const out = evalNeedsHuman(repo);
 
-  assert.equal(out.result, "needs-human", "an unsure classification asks at G:type");
+  assert.equal(out.result, "needs-human", "outside auto mode an unsure classification asks at G:type");
   assert.match(out.reason, /classifier does not report certain/, "the reason names the classifier");
 });
 
-// Live S9 run: Solo (no human) stopped at G:type on an unsure type, and nobody could ever answer. With no human, pb takes
+// Live S9 run: Solo (no human) stopped at G:type on an unsure type, and nobody could ever answer. In auto mode pb takes
 // the classifier's type, and the record keeps that it was unsure and that no human was there.
-for (const [label, noHuman] of [["solo", { PAIRINGBUDDY_SOLO: "true" }], ["claude -p", { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }]]) {
-  test(`gate-type-passes-an-unsure-type-with-a-question-when-no-human-answers: ${label}`, () => {
-    const repo = repoAtTypeGate({ confidence: "unsure", ambiguity: "Should the helper change too?" });
+for (const confidence of ["unsure", "likely", "certain"]) {
+  test(`gate-type-passes-a-${confidence}-type-with-a-question-in-auto-mode`, () => {
+    const repo = repoAtTypeGate({ confidence, ambiguity: "Is this a config change or a new feature?" });
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "T1a", tasks: [], commits: [] }));
 
-    const result = pbWithEnv(repo, noHuman, "gate", "eval");
+    const result = pb(repo, "gate", "eval");
 
     assert.equal(result.code, 0, `pb gate eval exits 0, stderr ${result.stderr}`);
     assert.equal(pbJson(result.stdout).result, "auto-pass", "no human answers, so the classifier's type stands");
     const ledger = readLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"));
-    assert.deepEqual(ledger.gates[G_TYPE], { source: "auto", confidence: "unsure", noHuman: true }, "the record says it passed unsure with no human");
+    const record = confidence === "certain" ? { source: "auto" } : { source: "auto", confidence, noHuman: true };
+    assert.deepEqual(ledger.gates[G_TYPE], record, "the record says what it passed on");
   });
 }
 
@@ -108,7 +110,7 @@ test("gate-type-records-a-pass-on-likely-so-the-report-can-say-so", () => {
   pb(repo, "gate", "eval");
 
   const ledger = readLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"));
-  assert.deepEqual(ledger.gates[G_TYPE], { source: "auto", confidence: "likely" }, "the gate record keeps the confidence it passed on");
+  assert.deepEqual(ledger.gates[G_TYPE], { source: "auto", confidence: "likely", noHuman: true }, "the gate record keeps the confidence it passed on");
 });
 
 test("gate-type-asks-a-likely-type-under-a-non-auto-policy", () => {
@@ -119,35 +121,8 @@ test("gate-type-asks-a-likely-type-under-a-non-auto-policy", () => {
   assert.match(out.reason, /classifier does not report certain/, "outside auto, a likely type still asks, as before");
 });
 
-test("gate-type-asks-a-likely-type-with-a-question-even-with-a-unit-open-under-auto", () => {
-  const repo = repoAtTypeGate({ confidence: "likely", ambiguity: "Is this a config change or a new feature?" });
-  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "T1a", tasks: [], commits: [] }));
-
-  const out = evalNeedsHuman(repo);
-
-  assert.equal(out.result, "needs-human", "with no type stated in the task, a question on the type is asked now");
-});
-
-test("gate-type-asks-a-certain-type-with-a-question-even-with-a-unit-open-under-auto", () => {
-  const repo = repoAtTypeGate({ confidence: "certain", ambiguity: "Is this a config change or a new feature?" });
-  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "T1a", tasks: [], commits: [] }));
-
-  const out = evalNeedsHuman(repo);
-
-  assert.equal(out.result, "needs-human", "a question on the type is asked now, whatever the confidence");
-});
-
-test("gate-type-asks-an-unsure-type-with-a-question-even-with-a-unit-open-under-auto", () => {
-  const repo = repoAtTypeGate({ confidence: "unsure", ambiguity: "Is this a config change or a new feature?" });
-  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "T1a", tasks: [], commits: [] }));
-
-  const out = evalNeedsHuman(repo);
-
-  assert.equal(out.result, "needs-human", "with no type the classifier stands behind, the run cannot pick a workflow, so it asks");
-});
-
 test("gate-type-asks-without-classification-return", () => {
-  const repo = repoAtTypeGate({});
+  const repo = repoAtTypeGate({ mode: "default" });
 
   const out = evalNeedsHuman(repo);
 
@@ -155,7 +130,7 @@ test("gate-type-asks-without-classification-return", () => {
 });
 
 test("gate-type-ignores-voided-return", () => {
-  const repo = repoAtTypeGate({ confidence: "certain", stageAttempt: 2, returnAttempt: 1 });
+  const repo = repoAtTypeGate({ confidence: "certain", stageAttempt: 2, returnAttempt: 1, mode: "default" });
 
   const out = evalNeedsHuman(repo);
 
@@ -218,7 +193,7 @@ test("certain-kept-fix-after-likely-first-passes", () => {
   assert.deepEqual(pbJson(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto" }, "the kept fix's certain classification, not the likely first one, decides G:type");
 });
 test("unsure-kept-fix-after-certain-first-asks", () => {
-  const repo = repoAtTypeGate({ confidence: "certain", extraReturns: [{ role: "fix", item: "g1", round: 2, confidence: "unsure" }] });
+  const repo = repoAtTypeGate({ confidence: "certain", mode: "default", extraReturns: [{ role: "fix", item: "g1", round: 2, confidence: "unsure" }] });
 
   const out = evalNeedsHuman(repo);
 
@@ -226,14 +201,14 @@ test("unsure-kept-fix-after-certain-first-asks", () => {
   assert.match(out.reason, /classifier does not report certain/, "the reason names the classifier");
 });
 
-test("open-survivor-without-kept-fix-asks-under-auto", () => {
-  const repo = repoAtTypeGate({ confidence: "certain" });
+test("open-survivor-without-kept-fix-asks-outside-auto-mode", () => {
+  const repo = repoAtTypeGate({ confidence: "certain", mode: "default" });
   const survivor = { id: "f1", lens: "classification", class: "fix", blocking: true, rule: "type-fits-task", message: "the task reads as a bug fix, not a config change" };
   writeFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "report.json"), JSON.stringify({ stage: "intake", attempt: 1, survivors: [survivor], refuted: [], unrefuted: [], uncovered: [], gaps: [] }));
 
   const out = evalNeedsHuman(repo);
 
-  assert.equal(out.result, "needs-human", "an open classification finding asks at G:type under auto");
+  assert.equal(out.result, "needs-human", "an open classification finding asks at G:type outside auto mode");
   assert.match(out.reason, /classification lens has an open finding/, "the reason names the classification lens");
 });
 test("survivor-with-kept-fix-passes", () => {
@@ -261,7 +236,7 @@ const BLOCKING_SURVIVOR = { id: "f1", lens: "classification", class: "fix", bloc
 const writeReport = (repo, attempt = 1) => writeFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "report.json"), JSON.stringify({ stage: "intake", attempt, survivors: [BLOCKING_SURVIVOR], refuted: [], unrefuted: [], uncovered: [], gaps: [] }));
 
 test("voided-fix-does-not-stand-in-for-open-survivor", () => {
-  const repo = repoAtTypeGate({ confidence: "certain", stageAttempt: 2, returnAttempt: 2, extraReturns: [{ role: "fix", item: "g1", round: 2, attempt: 1, confidence: "certain" }] });
+  const repo = repoAtTypeGate({ confidence: "certain", mode: "default", stageAttempt: 2, returnAttempt: 2, extraReturns: [{ role: "fix", item: "g1", round: 2, attempt: 1, confidence: "certain" }] });
   writeReport(repo, 2);
 
   const out = evalNeedsHuman(repo);
@@ -278,7 +253,7 @@ test("gate-type-names-the-missing-selector-before-the-lens", () => {
   assert.match(out.reason, /selector_template/, "the selector problem is the reason given");
 });
 test("gate-type-names-the-classifier-before-the-lens", () => {
-  const repo = repoAtTypeGate({ confidence: "unsure" });
+  const repo = repoAtTypeGate({ confidence: "unsure", mode: "default" });
   writeReport(repo);
 
   const out = evalNeedsHuman(repo);
@@ -316,7 +291,7 @@ const LENS_FILE = "intake.lens.classification.r1.a1.json";
 const FIX_FILE = "intake.fix.g1.r2.a1.json";
 
 test("a fix the check did not keep keeps its doubt and the lens's", () => {
-  const repo = repoAtTypeGate({ confidence: "certain", extraReturns: [lensReturn(), fixReturn(), checkerReturn("wrong-direction")] });
+  const repo = repoAtTypeGate({ confidence: "certain", mode: "default", extraReturns: [lensReturn(), fixReturn(), checkerReturn("wrong-direction")] });
 
   const out = evalNeedsHuman(repo);
 
@@ -324,7 +299,7 @@ test("a fix the check did not keep keeps its doubt and the lens's", () => {
 });
 
 test("a fix the ledger rolled back keeps its doubt, even with a better check", () => {
-  const repo = repoAtTypeGate({ confidence: "certain", extraReturns: [lensReturn(null), fixReturn(), checkerReturn()] });
+  const repo = repoAtTypeGate({ confidence: "certain", mode: "default", extraReturns: [lensReturn(null), fixReturn(), checkerReturn()] });
   const ledgerPath = join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json");
   const ledger = readLedger(ledgerPath);
   writeLedger(ledgerPath, { ...ledger, fixes: { rollbacks: [{ key: FIX_FILE.replace(/\.json$/, ""), kind: "artifact", ref: null, sha: null, base: null }] } });

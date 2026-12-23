@@ -2,8 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 
-// R4 and Section 7: no human is reachable from a stage, so an agent the new path calls never asks when given paths,
-// while its legacy branch (no paths) still reads and writes flat files and asks as before, for the old callers.
+// R4 and Section 7: no human is reachable from a stage, so an agent the new path calls never asks when given paths. Its
+// legacy branch (no paths) still reads and writes flat files for the old callers; the legacy Human Review step is gone.
 // This reads what the agents are told, never what a run returned.
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
@@ -19,9 +19,6 @@ const NEW_PATH_AGENTS = [
       .filter((name) => AGENT_FILES.has(`${name}.md`)),
   ),
 ].sort();
-
-const CONFIG = read("contracts/agent-config.yaml");
-const STEP3 = /\nworkflow_step3_human_review:\n {2}content: \|\n([\s\S]*?)\n\S/.exec(CONFIG)[1].replace(/^ {4}/gm, "").trim();
 
 const PATHS_LINE = /^With a `<paths>` block/;
 const ASKS = /AskUserQuestion|\bask(?:s|ed|ing)?\b/i;
@@ -73,21 +70,12 @@ for (const name of NEW_PATH_AGENTS) {
     assert.deepEqual(uncoveredAsks(textOf(name)), []);
   });
 
-  test(`${name}: a Human Review step is skipped with paths, and kept whole for the legacy branch`, () => {
+  test(`${name}: has no Human Review step and never asks with AskUserQuestion`, () => {
     const text = textOf(name);
-    const lines = placed(text);
-    const step3 = lines.find((l) => l.line.startsWith("### Step 3: Human Review"))?.line;
-    if (!step3) {
-      assert.ok(!text.includes("AskUserQuestion"), "AskUserQuestion appears only inside a Human Review step");
-      return;
-    }
-    const body = stepBody(lines, step3);
 
-    assert.match(firstParagraph(body), /^With a `<paths>` block: skip Step 3\./);
-    assert.ok(body.join("\n").includes(STEP3), "the legacy branch still asks as before");
-    assert.ok(text.includes("\n## Solo Mode\n"), "the legacy branch keeps its Solo Mode");
-    const outside = lines.filter((l) => l.step !== step3 && l.line.includes("AskUserQuestion"));
-    assert.deepEqual(outside, [], "AskUserQuestion appears only inside the Human Review step");
+    assert.ok(!text.includes("### Step 3: Human Review"), "the legacy Human Review step is gone");
+    assert.ok(!text.includes("AskUserQuestion"), "nothing asks the human with AskUserQuestion");
+    assert.ok(!text.includes("\n## Solo Mode\n"), "with no review step there is nothing for Solo Mode to skip");
   });
 
   test(`${name}: takes its input from the prompt, and keeps a legacy branch only beside a paths branch`, () => {

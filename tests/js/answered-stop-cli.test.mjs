@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { makeRepo, pb, pbWithEnv } from "./cli-repo-fixture.mjs";
+import { makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { answerAct } from "../../shared-node/questions.mjs";
@@ -49,10 +49,10 @@ test("once every question the stop raised is answered, pb status --action clears
   assert.equal(existsSync(join(waiting.dir, ".pairingbuddy", "human-guidance.json")), false);
 });
 
-// Under auto, a stop whose question names a rework inside the unit as recommended (--recommend) is taken once, not
+// Under auto (the policy the gate hook recorded on the ledger), a stop whose question names a rework inside the unit as recommended (--recommend) is taken once, not
 // parked: pb answers the question with it, the answer is written into the task, the stop clears, the stage gets its tries again,
 // and G:publish asks the human whether to keep it. A second stop of the same stage in the same task waits as before.
-const AUTO = { PAIRINGBUDDY_GATE_POLICY: "auto" };
+const AUTO = { policy: { mode: "auto", source: "permission_mode" } };
 const REWORK = "Keep widgets and add orders_v2 beside it; a later task drops widgets";
 const WHY = "The migration drops widgets, which the reports still read.";
 const RED = { code: "tests-red", reason: "tests-red: 12 tests outside the task fail", seq: 7, why: "build test by test: the same tests still fail" };
@@ -60,10 +60,10 @@ const redAtBuild = { stage: { name: "code-tdd", status: "active", runId: "wf_1",
 const ledgerFile = (repo) => join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json");
 
 test("under auto, a stop question with a recommended rework is decided by pb and taken once: cleared, and the stage runs again", () => {
-  const repo = makeRepo({ ledger: redAtBuild });
+  const repo = makeRepo({ ledger: { ...redAtBuild, ...AUTO } });
   openUnit(repo);
 
-  const { code, stdout, stderr } = pbWithEnv(repo, AUTO, "question", "add", "--recommend", REWORK, "--text", WHY);
+  const { code, stdout, stderr } = pb(repo, "question", "add", "--recommend", REWORK, "--text", WHY);
 
   assert.equal(code, 0, stderr);
   assert.equal(pbJson(stdout).answer, `Do as recommended: ${REWORK}`);
@@ -81,13 +81,13 @@ test("under auto, a stop question with a recommended rework is decided by pb and
 });
 
 test("a second stop of the same stage in the same task is decided too, but gives the stage no new tries", () => {
-  const repo = makeRepo({ ledger: redAtBuild });
+  const repo = makeRepo({ ledger: { ...redAtBuild, ...AUTO } });
   openUnit(repo);
-  pbWithEnv(repo, AUTO, "question", "add", "--recommend", REWORK, "--text", WHY);
+  pb(repo, "question", "add", "--recommend", REWORK, "--text", WHY);
   const again = { ...RED, seq: 9 };
   writeLedger(ledgerFile(repo), { ...repo.ledger(), stage: { ...redAtBuild.stage, attempt: 4 }, stop: again, stopsCleared: { "code-tdd": 2 } });
 
-  const { code, stderr } = pbWithEnv(repo, AUTO, "question", "add", "--recommend", "Restore orders_v2 from widgets", "--text", "The suite still fails on the orders_v2 reports.");
+  const { code, stderr } = pb(repo, "question", "add", "--recommend", "Restore orders_v2 from widgets", "--text", "The suite still fails on the orders_v2 reports.");
 
   assert.equal(code, 0, stderr);
   const second = unitOf(repo).questions.at(-1);

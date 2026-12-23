@@ -46,3 +46,10 @@ export function lastTaskGreen(unit, head, runCommits) {
   if (typeof last?.headSha !== "string" || last.headSha !== head || (runCommits ?? []).length > 0) return false;
   return fullRunStanding(last.fullSuite, last.headSha, null) === "green";
 }
+
+// The newest commit a unit's code was green at (principle 4: a unit that is not green is stacked on here, never at its red
+// tip): its newest task whose own full suite passed at its head, else the commit the unit opened on; null with neither.
+export function lastGreenSha(unit) {
+  const green = [...(unit?.tasks ?? [])].reverse().find((task) => typeof task?.headSha === "string" && fullRunStanding(task.fullSuite, task.headSha, null) === "green");
+  return green?.headSha ?? unit?.baseSha ?? null;
+}

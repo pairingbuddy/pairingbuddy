@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 
 import { STALL_AFTER } from "./auto-route.mjs";
+import { POLICY_ENV, isAutoMode } from "./auto-mode.mjs";
 import { withoutCall } from "./call-results.mjs";
 import { isCheckpointCall, isKey, keyFitsStep, parseRollbackArgs } from "./checkpoint.mjs";
 import { KEY_TOKEN, parseKey } from "./keys.mjs";
@@ -55,13 +56,11 @@ const ROLLBACK_START = `${PB_COMMAND} rollback `;
 const ARTIFACT_CHECK_START = `${PB_COMMAND} artifact check `;
 const AUTO_ALLOW_REASON = "Runner CLI command, auto-allowed by the Pairing Buddy gate.";
 const MAIN_AUTO_ALLOW_REASON = "Main-context CLI command, auto-allowed by the Pairing Buddy gate during a run.";
-const noHumanAnswers = (payload) => payload?.permission_mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
 const STAGE_START_ALLOW_REASON = "Pairing Buddy stage start that passed the stage-order checks, auto-allowed by the Pairing Buddy gate.";
 const STAGE_START_ASK_REASON = "Pairing Buddy stage start that passed the stage-order checks: the stage reads its args from the run's records.";
 const SUBAGENT_AUTO_ALLOW_REASON = "Planning agent CLI command, auto-allowed by the Pairing Buddy gate.";
 const NO_RUN_AUTO_ALLOW_REASON ="Main-context CLI command, auto-allowed by the Pairing Buddy gate with no run open.";
 const PB_CALL = /(?<![\w.-])pb(?:\.mjs)?(?=\s+([\w.-]+)(?:\s+([\w.-]+))?)/g;
-const POLICY_ENV = "PAIRINGBUDDY_GATE_POLICY";
 const VERB_OWNERS = { runner: "the runner agent", main: "the main context", subagent: "a planning agent" };
 
 // Thrown inside updateLedger so that a deny leaves the ledger unwritten.
@@ -191,7 +190,8 @@ function planChangeDenial(plan, shown, payload) {
 // The env var is read here and never by the CLI, because a Bash call's environment does not reach a hook. Claude's
 // settings files do set it, so no call may change them during a run (assertNotProtected).
 function observedPolicy({ permission_mode: mode }) {
-  return process.env[POLICY_ENV] === "auto" ? { mode: "auto", source: POLICY_ENV } : { mode: mode ?? "default", source: "permission_mode" };
+  if (process.env[POLICY_ENV] === "auto") return { mode: "auto", source: POLICY_ENV };
+  return { mode: isAutoMode(mode) ? "auto" : (mode ?? "default"), source: "permission_mode" };
 }
 
 const speaksForRun = ({ owner }, { agent_id: agentId, session_id: sessionId }) =>
@@ -627,7 +627,7 @@ function stageStart(runRoots, payload) {
   if (payload.tool_name !== "Workflow" || payload.agent_id !== undefined || calledStage(payload.tool_input ?? {}) === undefined) return null;
   const root = runRoots.find((dir) => existsSync(ledgerPathOf(dir)));
   if (root === undefined) return null;
-  return noHumanAnswers(payload) ? { decision: "allow", reason: STAGE_START_ALLOW_REASON } : { decision: "ask", reason: STAGE_START_ASK_REASON };
+  return isAutoMode(payload?.permission_mode) ? { decision: "allow", reason: STAGE_START_ALLOW_REASON } : { decision: "ask", reason: STAGE_START_ASK_REASON };
 }
 
 const ledgerPathOf = (root) => join(root, ".pairingbuddy", "run", "task", "ledger.json");
