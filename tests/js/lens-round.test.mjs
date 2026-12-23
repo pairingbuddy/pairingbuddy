@@ -440,8 +440,8 @@ test("lines-contain-no-internal-ids", () => {
   const agentConfig = readFileSync(new URL("../../contracts/agent-config.yaml", import.meta.url), "utf8");
   const agentsBlock = agentConfig.split(/^agents:\s*$/m)[1].split(/^\S/m)[0];
   const agentIds = [...agentsBlock.matchAll(/^ {2}([a-z][a-z-]*):\s*$/gm)].map((match) => match[1]);
-  assert.ok(agentIds.includes("identify-test-issues"), "the scrape found a known agent id");
-  assert.ok(agentIds.length >= 30, `the scrape found the agents (found ${agentIds.length})`);
+  assert.ok(agentIds.includes("refactor-tests"), "the scrape found a known agent id");
+  assert.ok(agentIds.length >= 29, `the scrape found the agents (found ${agentIds.length})`);
   const rollbacks = [{ key: buildKey({ stage: REVIEW_STAGE, role: "fix", item: "g1", round: 2, attempt: 1 }), kind: "red", ref: "refs/pb/x", sha: "abc123", base: "def456" }];
   const fixReturn = (item, round) => callFor({ role: "fix", item, round, ambiguity: "none", commit_subject: "fix it", approach: "change the code", files_changed: ["a.mjs"] });
   const spawns = [
