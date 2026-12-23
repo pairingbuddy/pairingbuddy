@@ -725,7 +725,6 @@ agents:
         content: workflow_step3_human_review
       - heading: "### Step 4: Output"
         content: workflow_step4_output
-      - heading: "## Solo Mode"
       - heading: "## Output"
 
   explore-spike-unit:
