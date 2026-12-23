@@ -218,7 +218,30 @@ test("summary is still written and non-zero exit when Ctrl-C or SIGTERM stops th
 });
 
 test("summary lists the unanswered questions of the open unit and of parked units", () => {
-  assert.fail("not implemented: the watch summary lists the unanswered questions of the open unit and of parked units, not only the plan questions");
+  // The session leaves an open unit and two parked units, each with a question, the open unit and one parked unit also
+  // with an answered one, and pauses the run.
+  const ask = (ambiguity, answer) => ({ gate: "session", ambiguity, ...(answer !== undefined && { answer }) });
+  const records = {
+    ".pairingbuddy/run/unit.json": { questions: [ask("Open unit asks?"), ask("Open unit settled?", "yes")] },
+  };
+  for (const [place, name, questions] of [[1, "farewell", [ask("First parked asks?"), ask("First parked settled?", "no")]], [2, "thanks", [ask("Second parked asks?")]]]) {
+    const dir = `.pairingbuddy/parked/00${place}-${name}`;
+    records[`${dir}/parked.json`] = { id: `00${place}-${name}`, place, unit: `T${place + 1} ${name}`, plan: "plan.md", branch: null, kind: "human-task", why: "needs you" };
+    records[`${dir}/.pairingbuddy/run/unit.json`] = { questions };
+  }
+  const leaveWaiting = `for (const [path, record] of Object.entries(${JSON.stringify(records)})) {
+  mkdirSync(path.slice(0, path.lastIndexOf("/")), { recursive: true });
+  writeFileSync(path, JSON.stringify(record));
+}
+execFileSync(process.execPath, [${JSON.stringify(CLI)}, "human", "pause"]);`;
+
+  const report = watchAndReadSummary({ tasks: ["Say hello", "Say goodbye"], then: leaveWaiting });
+
+  const listed = section(report, /question/i);
+  for (const asked of ["Open unit asks?", "First parked asks?", "Second parked asks?"]) {
+    assert.ok(listed.includes(asked), `"${asked}" is listed as open: ${listed}`);
+  }
+  assert.doesNotMatch(listed, /settled/, "an answered unit question is not open");
 });
 
 test("session watch without a plan lists the done work from the unit or run records", () => {
