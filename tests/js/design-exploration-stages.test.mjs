@@ -89,15 +89,16 @@ test("design-domain starts design-ux-explorer with a paths block and a schema an
   assert.deepEqual(result.result, returned, "the matching result is taken as the stage result");
 });
 
-test("design-build starts design-ux-visual-builder with a paths block and a schema and takes a matching result", async () => {
+test("design-build starts design-ux-visual-builder with a paths block and a schema and takes a matching result", async (t) => {
   const returned = { pb_key: null, ambiguity: "", notes: "previews built", commit_subject: "design: build previews", files_changed: [] };
   const agent = async (prompt, opts) => {
     if (opts.agentType === RUNNER) return standIn()(prompt, opts);
     returned.pb_key = keyInPrompt(prompt);
     return { ...returned };
   };
+  const built = builtFromSources(t, ["design-build"]);
 
-  const { calls, result } = await runScript(stagePath("design-build"), { args: ARGS, agent });
+  const { calls, result } = await runScript(join(built, "design-build.js"), { args: ARGS, agent });
 
   const builder = calls.filter(({ opts }) => opts.agentType === STAGE_AGENTS["design-build"]);
   assert.equal(builder.length, 1, "design-ux-visual-builder is started once");
