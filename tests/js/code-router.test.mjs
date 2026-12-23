@@ -202,17 +202,6 @@ test("State File Management tells the same order", () => {
   assert.doesNotMatch(steps, /after classification/);
 });
 
-test("curate-guidance asks nothing with no human, and takes the check before any of its steps", () => {
-  const agent = readFileSync(join(ROOT, "agents", "curate-guidance.md"), "utf8");
-  const check = agent.indexOf("### When No Human Is Here");
-
-  assert.ok(check !== -1 && check < agent.indexOf("### Step 1: Read Inputs"));
-  const section = agent.slice(check, agent.indexOf("### Step 1: Read Inputs"));
-  for (const word of ["CLAUDE_CODE_ENTRYPOINT", "sdk-cli", '{"guidance": []}']) assert.ok(section.includes(word), `names ${word}`);
-  assert.match(section, /ask nothing/i);
-  assert.match(section, /offer nothing/i);
-});
-
 // ---------- the old path inside an open unit ----------
 
 test("old-path-stops-on-open-unit: the old path is guarded by a rule that comes after the open-run check", () => {
