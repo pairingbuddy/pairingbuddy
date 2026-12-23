@@ -83,14 +83,12 @@ const CASES = {
   "a run pb has already stopped": { finish: () => refusal("the run has stopped: the commit could not be signed"), ends: "stopped" },
   // pb's finish refuses while a change made during the run is uncommitted that no step listed, and holds the stop itself.
   "a finish pb refused for a change left uncommitted": { finish: () => refusal("the run stopped: build test by test: stray.txt changed during the run, and no step listed it. pb never commits a change no step claimed"), ends: "stopped" },
-  "a red suite at the last commit, with no stage to send back to": { finish: () => refusal("the tests failed, so nothing was committed. runner fake failed with exit code 1"), ends: "stopped" },
+  // stopsAs: the stages that must also stop as this reason: a red suite pb cannot send back is tests-red, not just any stop.
+  "a red suite at the last commit, with no stage to send back to": { finish: () => refusal("the tests failed, so nothing was committed. runner fake failed with exit code 1"), ends: "stopped", stopsAs: { "design-build": "tests-red" } },
 };
 
-// The cases that run their stage as the real bundler builds it from today's sources, not as the committed bundle.
-const FROM_SOURCES = new Set(["design-build: pb finished the stage", "design-build: a refusal pb did not plan for", "design-build: a finish pb never answered, then the finish", "design-build: a finish pb never answers", "design-build: a run pb has already stopped", "design-build: a finish pb refused for a change left uncommitted", "design-build: a red suite at the last commit, with no stage to send back to"]);
-
-// The cases that also say which stop: a red suite pb cannot send back is tests-red, not just any stop.
-const STOPS_AS = new Map([["design-build: a red suite at the last commit, with no stage to send back to", "tests-red"]]);
+// The stages whose cases run them as the real bundler builds them from today's sources, not as the committed bundle.
+const FROM_SOURCES = new Set(["design-build"]);
 
 // The stage built in a temp root that links only what it inlines, so nothing in the repo is written.
 function builtFromSources(t, stage) {
@@ -106,10 +104,10 @@ function builtFromSources(t, stage) {
 }
 
 for (const name of STAGES) {
-  for (const [label, { finish, ends }] of Object.entries(CASES)) {
+  for (const [label, { finish, ends, stopsAs }] of Object.entries(CASES)) {
     test(`${name}: ${label} ends the stage ${ends}, never active`, async (t) => {
       const { agent, ended } = standInPb(finish);
-      const script = FROM_SOURCES.has(`${name}: ${label}`) ? builtFromSources(t, name) : fileURLToPath(new URL(`${name}.js`, `file://${WORKFLOWS}`));
+      const script = FROM_SOURCES.has(name) ?builtFromSources(t, name) : fileURLToPath(new URL(`${name}.js`, `file://${WORKFLOWS}`));
       const { result } = await runScript(script, { args: ARGS, agent, pbFinish: false });
 
       assert.equal(result.started, true, JSON.stringify(result).slice(0, 300));
@@ -117,7 +115,7 @@ for (const name of STAGES) {
       assert.equal(ended[ends], true, `ends ${ends}: ${JSON.stringify(ended)} ${JSON.stringify(result.stopReason)}`);
       if (ends === "finished") assert.equal(result.stopReason ?? null, null, "a finished stage reports no stop");
       else assert.notEqual(result.stopReason ?? null, null, "a stopped stage says why");
-      if (STOPS_AS.has(`${name}: ${label}`)) assert.equal(result.stopReason, STOPS_AS.get(`${name}: ${label}`), "a stopped stage says which stop");
+      if (stopsAs?.[name]) assert.equal(result.stopReason, stopsAs[name], "a stopped stage says which stop");
     });
   }
 
