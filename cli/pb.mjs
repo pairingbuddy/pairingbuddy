@@ -6167,13 +6167,19 @@ function planBaseState(root, planPath) {
   const count = (range) => Number(tryGit(root, ["rev-list", "--count", range]) ?? 0);
   const codeLeft = units.flatMap((u) => u.tasks).filter((t) => !t.human && !taskDone(t)).length;
   const facts = { codeLeft, onRemote: tip !== null, behind: tip !== null && count(`${tip}..${trunkRef}`) > 0, ahead:tip !== null && count(`${trunkRef}..${tip}`) > 0, landed: base.pr !== null };
-  return { branch: base.branch, trunk, remote, trunkRef, tip, step: baseStep(facts) };
+  return { branch: base.branch, trunk, remote, trunkRef, tip, behind: facts.behind, step: baseStep(facts) };
 }
 
-// Waits for the human's approval of the base's next step: a refusal naming the line they type, or nothing when none is due.
+// The base's next step before the plan goes on. Creating it is pb's own (it pushes only the trunk's commits, so nothing
+// unapproved leaves the machine); landing it waits for the human's approval: a refusal naming the line they type.
 function assertPlanBase(root, planPath) {
   const state = planBaseState(root, planPath);
   if (state?.step == null) return;
+  if (state.step === "create") {
+    runGit(root, ["push", "-q", state.remote, `${state.trunkRef}:refs/heads/${state.branch}`], { context: "nothing was pushed" });
+    runGit(root, ["fetch", "-q", state.remote], { context: "the base was created" });
+    return;
+  }
   throw new Refusal(`${approvalSummary(state)} once the human approves. Nothing was pushed. The human picks ${humanCommand(root, `base ${state.step} --plan ${shellWord(planPath)}`)}`);
 }
 
@@ -6187,7 +6193,9 @@ function humanBase(args) {
   const plan = chosenPlan(named, `human base ${step} --plan`);
   const state = planBaseState(root, plan);
   if (state === null) throw new Refusal(`the plan ${plan} names no base branch: write the line Base branch: <name> under its title first. Nothing was touched`);
-  if (state.step !== step) throw new Refusal(`the plan's base ${state.branch} needs ${state.step === null ? "nothing now" : `to ${state.step}`}, not ${step}. Nothing was touched`);
+  // A moved trunk never holds the plan, but the human may have it merged in whenever the base is behind it.
+  const due = step === "update" ? state.step === null && state.behind : state.step === step;
+  if (!due) throw new Refusal(`the plan's base ${state.branch} needs ${state.step === null ? "nothing now" : `to ${state.step}`}, not ${step}. Nothing was touched`);
   const problem = branchProblemOf(root, state.branch);
   if (problem !== null) throw new Refusal(`${problem}. Nothing was touched`);
   if (step === "create") runGit(root, ["push", "-q", state.remote, `${state.trunkRef}:refs/heads/${state.branch}`], { context: "nothing was pushed" });

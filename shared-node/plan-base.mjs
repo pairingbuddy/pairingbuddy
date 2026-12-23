@@ -22,8 +22,11 @@ export const withBasePr = (text, url) => text.replace(BASE_LINE, (line) => `${li
 // remote and hold the trunk; once the code is done it lands once. codeLeft: unticked, unskipped agent tasks; onRemote:
 // the base is on the remote; behind: the trunk has commits the base lacks; ahead: the base has commits the trunk lacks;
 // landed: the plan records its landing PR.
-export function baseStep({ codeLeft, onRemote, behind, ahead, landed }) {
-  if (codeLeft > 0) return !onRemote ? "create" : behind ? "update" : null;
+// Between units nothing waits on the human (principle 5): a base that is not on the remote yet is created by pb itself
+// (it holds only the trunk's own commits), and a trunk that moved on never holds the plan: the human may still have pb
+// merge it in (pb human base update), and the landing pull request shows anything left. behind is kept for that verb.
+export function baseStep({ codeLeft, onRemote, ahead, landed }) {
+  if (codeLeft > 0) return !onRemote ? "create" : null;
   return onRemote && ahead && !landed ? "land" : null;
 }
 
