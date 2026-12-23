@@ -14,7 +14,6 @@ import { fileURLToPath } from "node:url";
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { DEFAULTS, loadGitConfig } from "../../shared-node/gitconf.mjs";
 import { stackFor } from "../../shared-node/stack.mjs";
-import { UNFINISHED_UNITS_DEFAULT, capHolds, capOf } from "../../shared-node/unfinished-cap.mjs";
 import { endReviewFacts, gateQuestion, PUBLISH_GATE } from "../../shared-node/gates.mjs";
 import { forYou } from "../../shared-node/needs-you.mjs";
 import { openQuestions, pbAnswer, GO_ON_ANSWER, addQuestions } from "../../shared-node/questions.mjs";
@@ -141,10 +140,8 @@ describe("no low cap stops a night's plan", () => {
     assert.equal(DEFAULTS.pr.stack_depth, 100);
   });
 
-  test("the cap on unfinished units defaults to 100, so fifty units parked for the final approval hold nothing up", () => {
-    assert.equal(UNFINISHED_UNITS_DEFAULT, 100);
-    assert.equal(DEFAULTS.unfinished_units, 100);
-    assert.equal(capHolds({ count: 50, cap: capOf({}) }), false);
+  test("no cap on unfinished units exists: git-config.json has no unfinished_units", () => {
+    assert.equal(Object.hasOwn(DEFAULTS, "unfinished_units"), false);
   });
 
   test("a chain of 50 units parked for the final approval stacks the next one under the default cap", () => {

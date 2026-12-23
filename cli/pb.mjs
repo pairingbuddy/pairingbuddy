@@ -74,6 +74,7 @@ import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
 import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
+import { autoRunOf, isAutoMode } from "../shared-node/auto-mode.mjs";
 import { HARD, STALL_AFTER, routeOf as holdRouteOf, conflictRunStep, pausedOver, retryLater, retryOnNewBase, retryOnNewBuild, sendBackMayGo, dirtyHold, takeBaseHold, takeInStep, takeInWay, triesSpentAt, withStageTry } from "../shared-node/auto-route.mjs";
 import { clearPause, limitHold, readPause, writePause } from "../shared-node/pause.mjs";
 import { noteBuildDrift, readDriftMarker } from "../shared-node/session-build.mjs";
@@ -103,7 +104,7 @@ import { answerWord, firstPendingTask, parkedAnswers, parkedRoute, parkedUnitNam
 import { lineChoices } from "../shared-node/ask-evidence.mjs";
 import { pbBuild } from "../shared-node/pb-build.mjs";
 import { parkedPaths } from "../shared-node/parked-paths.mjs";
-import { parkingAction, parkingFacts, unfinishedCap } from "../shared-node/park-route.mjs";
+import { parkingAction, parkingFacts } from "../shared-node/park-route.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
 import { readyProblem, runnerFor } from "../shared-node/ready.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, valueAt, withValue } from "../shared-node/config-propose.mjs";
@@ -1556,7 +1557,7 @@ const TAKE_RECOMMENDED = "Do as recommended";
 // the human cannot lift, or a stage whose tries are spent), once per task and stage, since it gives the stage its tries
 // again. A second hold there parks.
 function takesRecommended(ledger, record) {
-  if (!isAutoRun(ledger)) return false;
+  if (!autoRun(ledger)) return false;
   const held = ledger.stop !== null ? holdRouteOf({ kind: "stop", code: ledger.stop.code }) !== HARD : triesSpentAt(ledger, ledger.stage?.name);
   const title = taskTitle(taskTitleOf(ledger));
   return held && !(record.questions ?? []).some((q) => q.takenAt === ledger.stage?.name && q.task === title);
@@ -4613,7 +4614,7 @@ function noRunAnswerAsIs() {
   const parked = unitStatusRunning(root) ? null : parkingAction(root, null);
   // Under auto a wait on the human with no run open is where nothing can go on, as readRun says it with a run open: the
   // night watch then ends on it, instead of resuming a session that can only stall (the cap's wait, every unit waiting).
-  const auto = process.env.PAIRINGBUDDY_GATE_POLICY === "auto";
+  const auto = isAutoMode(undefined);
   if (parked !== null) return { ok: true, run: null, action: parked.action, ...(parked.holds ? { humanHolds: true, ...(auto ? { nothingCanGoOn: true } : {}) } : {}) };
   const conflicts = unitConflictAction(root);
   if (conflicts !== null) return { ok: true, run: null, action: conflicts };
@@ -4765,9 +4766,9 @@ function status(args) {
 
 // Under auto (the run's policy, or the policy set in the environment) the action is the hold's automatic route and the
 // answer says whether anything can go on (shared-node/auto-route.mjs); otherwise the action as the human's session reads it.
-const isAutoRun = (ledger) => ledger.policy?.mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto";
+const autoRun = autoRunOf;
 function actionOf(contract, ledger, root) {
-  if (!isAutoRun(ledger)) return readPause(root) === null && readDriftMarker(root) === null ? { action: actionFor(contract, ledger, root, PLUGIN_ROOT) } : pauseFields(readRun(PLUGIN_ROOT, root));
+  if (!autoRun(ledger)) return readPause(root) === null && readDriftMarker(root) === null ? { action: actionFor(contract, ledger, root, PLUGIN_ROOT) } : pauseFields(readRun(PLUGIN_ROOT, root));
   const run = readRun(PLUGIN_ROOT, root, { auto: true });
   // Each reading counts toward the loop guard, so a step the session takes over and over inside one turn, with nothing
   // moving, is caught as a loop too, not only at the turn's end (shared-node/auto-loop.mjs).
@@ -4876,8 +4877,6 @@ function planNext(args) {
     // A Mend still to do names what is open now before the plan names it as the next task.
     freshenMendTasks(toplevel());
     let { root, context, next, stop } = planStepOf(plan);
-    // Finish before starting: with no unit open, the plan's next task opens a new unit, which the cap may hold.
-    assertUnderCap(root);
     let open = openRunOf(root);
     // Between units, a plan base waits for the human's approval of what it needs: created, the trunk taken in, or landed.
     if (open === null && context.openUnit === null) assertPlanBase(root, plan);
@@ -4918,14 +4917,7 @@ function planNext(args) {
   const summaries = units.map((u, i) => unitSummary(u, states[i]));
   const reportedStop = stop && { ...stop, says: planStopMessage(root, plan, stop) };
   // The plan check also names a [HUMAN] task before the plan's last: a plan is written so pb runs it with no human.
-  return { ok: true, dryRun: true, plan, units: summaries, stop: reportedStop, next, problems: [...problems, ...humanTaskProblems(units)], cap: unfinishedCap(root) };
-}
-
-// The cap on unfinished units (shared-node/unfinished-cap.mjs) refuses a new unit while it holds; an open unit goes on.
-function assertUnderCap(root) {
-  if (existsSync(unitPathOf(root))) return;
-  const cap = unfinishedCap(root);
-  if (cap.holds) throw new Refusal(`${cap.reason}. Nothing was written. Run ${pbCommand("status --action")}: it names the unfinished unit to take up, or the answers the human owes`);
+  return { ok: true, dryRun: true, plan, units: summaries, stop: reportedStop, next, problems: [...problems, ...humanTaskProblems(units)] };
 }
 
 // The task that makes a red full suite at HEAD pass, put into the unit's plan once for that HEAD, until the Mends done stall
@@ -6631,8 +6623,6 @@ function unitOpen(args) {
   const chosen = chosenBranch(args);
   const root = toplevel();
   if (existsSync(unitPathOf(root))) throw new Refusal("a unit is already open (run/unit.json exists); nothing was touched");
-  // A plan's next unit waits while the cap on unfinished units holds; a unit the human opens by hand, with no plan, does not.
-  if (plan !== null) assertUnderCap(root);
   const planned = plan === null ? null : steppedPlan(plan);
   if (planned && !planned.next) throw new Refusal(`the plan ${plan} has no task left, nothing was touched`);
   if (planned) assertPlanBase(root, plan);
@@ -6737,7 +6727,7 @@ function parkOpenUnit(root) {
   const ledger = existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null;
   // Under auto a hold the parking rule does not see on its own (a crash or stop past its reruns, a refusal, a loop) is
   // set aside as a decision, as pb status --action said.
-  const info = ledger !== null && isAutoRun(ledger) ? autoParkInfo(PLUGIN_ROOT, root) : null;
+  const info = ledger !== null && autoRun(ledger) ? autoParkInfo(PLUGIN_ROOT, root) : null;
   const forced = info?.forced ?? null;
   const facts = parkingFacts(root, ledger, forced)?.active;
   // A run that stopped with no stage running (its stop cleared by pb stage fail, or its stage's workflow gone) waits on

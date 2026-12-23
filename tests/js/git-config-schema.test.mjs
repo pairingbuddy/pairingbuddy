@@ -72,24 +72,6 @@ for (const [value, got] of [[-1, "-1"], [1.5, "1.5"], ["2", "string"]]) {
   });
 }
 
-for (const [value, got] of [[-1, "-1"], [2.5, "2.5"], ["3", "string"]]) {
-  test(`unfinished-units-${JSON.stringify(value)}-is-refused`, (t) => {
-    const error = refusalFor(t, JSON.stringify({ unfinished_units: value }));
-
-    assert.ok(error instanceof GitConfigRefused, "the refusal is a GitConfigRefused");
-    assert.ok(error.message.endsWith(`got ${got}`), `the refusal ends with "got ${got}": ${error.message}`);
-  });
-}
-
-test("schema-unfinished-units-minimum-is-zero-and-default-matches-the-rule", async () => {
-  const schema = JSON.parse(read(`contracts/schemas/${SCHEMA_NAME}`));
-  const { UNFINISHED_UNITS_DEFAULT } = await import("../../shared-node/unfinished-cap.mjs");
-  const { DEFAULTS } = await import("../../shared-node/gitconf.mjs");
-
-  assert.equal(schema.properties.unfinished_units.minimum, 0, "the schema keeps unfinished_units non-negative");
-  assert.equal(DEFAULTS.unfinished_units, UNFINISHED_UNITS_DEFAULT, "git-config's default is the rule's");
-});
-
 test("schema-stack-depth-minimum-is-zero", () => {
   const schema = JSON.parse(read(`contracts/schemas/${SCHEMA_NAME}`));
 
