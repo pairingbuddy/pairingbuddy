@@ -870,20 +870,20 @@ function fitsSchema(value, schema) {
 }
 
 // What the agents read: the design state folder, the exploration name, where the artifacts go and the opening answers.
-// Only what the run passed in args is named; the state folder falls back to the one the skill creates.
+// Only what pb handed the stage is named; the state folder falls back to the one the skill creates.
 function pathsBlock() {
-  const given = { exploration_name: args.name, output_path: args.outputPath, opening_answers: args.openingAnswers };
-  const paths = { state_dir: args.stateDir ?? '.pairingbuddy/design-ux', human_guidance: '.pairingbuddy/human-guidance.json' };
+  const given = { exploration_name: pbArgs.name, output_path: pbArgs.outputPath, opening_answers: pbArgs.openingAnswers };
+  const paths = { state_dir: pbArgs.stateDir ?? '.pairingbuddy/design-ux', human_guidance: '.pairingbuddy/human-guidance.json' };
   for (const [key, value] of Object.entries(given)) if (value !== undefined && value !== null) paths[key] = value;
   return paths;
 }
 
 async function runDesignStage({ stage, role, verb, boundary }) {
-  const missing = missingArgument();
-  if (missing !== null) return missing;
+  const unstarted = await pbStart(stage);
+  if (unstarted !== null) return unstarted;
 
   phase(role);
-  const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
+  const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: pbArgs.attempt });
   const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
   const prompt = [
     `${verb} for the design task below. The paths are your inputs.`,
