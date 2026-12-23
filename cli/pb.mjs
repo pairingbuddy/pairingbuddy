@@ -2232,6 +2232,8 @@ function withRunners(root, ledger, read, Cannot = CheckpointStopped, added = [])
     return { config, rows: read(config) };
   } catch (e) {
     if (!(e instanceof NoRunnerTakes)) throw e;
+    // A file in a runner's folder that it does not take is a helper, not a place for tests: pb names the file it takes.
+    if (e.instead !== null) throw new Refusal(`${e.file} is not a test file: the runner whose folder holds it does not take it. Put its tests in ${e.instead}, and leave ${e.file} as it was`);
     const proposed = runnerFor(root, config, e.file);
     if (proposed === null || added.includes(proposed.id)) throw new Cannot(`${e.message}, and pb could not work out a runner for it from the file and its package manifest`);
     applyConfigChange(root, "test-config.json", `runners.${proposed.id}`, proposed.runner, `no runner took the test file ${e.file}, so its tests could never run`);

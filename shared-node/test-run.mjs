@@ -10,7 +10,7 @@ import { basename, isAbsolute, join, posix, relative } from "node:path";
 
 import { isOutside } from "./checkpoint.mjs";
 import { RUN_TOKEN_ENV, runTokenEnv, stopTree } from "./process-tree.mjs";
-import { matchesGlob } from "./glob-match.mjs";
+import { alternatives, matchesGlob } from "./glob-match.mjs";
 import { relatedTestFiles } from "./related-tests.mjs";
 import { runsAgain, settleFlaky } from "./flaky.mjs";
 import { returnFileKey } from "./stages.mjs";
@@ -52,10 +52,12 @@ export class TestRunRefused extends Error {}
 // The human changed test-config.json after the run pinned it: a wait on the human, not a broken step.
 export class ConfigHashChanged extends TestRunRefused {}
 // A test file no runner of test-config.json takes: no try of the step mends that, only a runner the config lacks.
+// instead: the file a runner whose folder holds it takes (coveringTestFile), where its tests go; null when none.
 export class NoRunnerTakes extends TestRunRefused {
-  constructor(file) {
+  constructor(file, instead = null) {
     super(`no runner in test-config.json takes the test file ${file} (no runner's test_directory and file_pattern hold it), so its tests could never run`);
     this.file = file;
+    this.instead = instead;
   }
 }
 
@@ -302,6 +304,24 @@ function runnerTakes(runner, filePattern, path) {
   return typeof filePattern === "string" && filePattern !== "" ? matchesGlob(filePattern, path) : USUAL_TEST_FILE.test(path);
 }
 
+// The test file pb puts a test in when its row names a file in a runner's folder that the runner does not take (a helper,
+// live 2026-12-22): the sibling its pattern takes, the file's extension kept where the pattern allows; null when no
+// runner's folder holds the file, or no name of its pattern fits.
+export function coveringTestFile(config, path) {
+  const ext = posix.extname(path);
+  const stem = posix.basename(path, ext);
+  const at = (name) => posix.join(posix.dirname(path), name);
+  for (const [id, { file_pattern: pattern }] of Object.entries(config.runners)) {
+    const runner = checkedRunner(config, id);
+    if (!inFolder(runner.testDirectory, path)) continue;
+    const forms = typeof pattern === "string" && pattern !== "" ? alternatives(pattern.split("/").at(-1)) : [`*.test${ext}`, `test_*${ext}`];
+    const names = forms.map((form) => form.replace("*", stem)).sort((a, b) => Number(b.endsWith(ext)) - Number(a.endsWith(ext)));
+    const name = names.find((one) => runnerTakes(runner, pattern, at(one)));
+    if (name !== undefined) return at(name);
+  }
+  return null;
+}
+
 export function isTestFileOf(config) {
   const runners = Object.keys(config.runners).map((id) => [checkedRunner(config, id), config.runners[id].file_pattern]);
   return (path) => runners.some(([runner, pattern]) => runnerTakes(runner, pattern, path));
@@ -519,7 +539,7 @@ function testRows(config, artifactsDir, stage, tests = {}) {
 // that takes its file, test-config.json's fact (runnerIdOfTestFile), whatever runner the row names. A file in the repo
 // no runner takes is NoRunnerTakes, for pb to add one (cli/pb.mjs withRunners). An unknown runner is refused as before.
 export function withFileRunner(config, row) {
-  if (noRunnerTakes(config, row.test_file)) throw new NoRunnerTakes(row.test_file);
+  if (noRunnerTakes(config, row.test_file)) throw new NoRunnerTakes(row.test_file, coveringTestFile(config, posix.normalize(row.test_file)));
   if (!Object.hasOwn(config.runners, row.runner_id) || runnerTakes(checkedRunner(config, row.runner_id), config.runners[row.runner_id].file_pattern, row.test_file)) return row;
   const own = runnerIdOfTestFile(config, row.test_file);
   return own === null ? row : { ...row, runner_id: own };

@@ -62,3 +62,28 @@ for (const [name, given] of Object.entries(CASES)) {
     assert.ok(roles.some((role) => role !== "create-test-placeholders"), `the build went past the test list: ${roles.join(", ")}`);
   });
 }
+
+// Live, 2026-12-22: placeholders went into a helper in a runner's folder that its pattern does not take, and the step asked
+// where they go about 110 times. pb names the file the runner takes in its refusal, and adds no runner for a helper.
+test("placeholders in a helper file a runner's folder holds are told the test file that runner takes", async () => {
+  const web = { name: "web", command: "node fake.mjs", test_directory: "web", file_pattern: "*.test.{ts,tsx}", run_args: [], selector_template: ["{test_file}::{test_function}"] };
+  const repo = makeRepo({ runners: { web } });
+  mkdirSync(join(repo.dir, "web", "src"), { recursive: true });
+  const prompts = [];
+  const act = (role, _key, prompt) => {
+    if (role === "create-test-placeholders") {
+      prompts.push(prompt);
+      const file = prompt.includes("web/src/helpers.test.ts") ? "web/src/helpers.test.ts" : "web/src/helpers.ts";
+      repo.write(file, "placeholder t1\n");
+      return { commit_subject: "list the tests", files_changed: [file], tests: [row("t0"), { ...row("t1"), runner_id: "web", test_file: file }] };
+    }
+    if (role === "lens") return { ambiguity: null, not_checked: null, findings: [] };
+    return { commit_subject: `${role} ran`, files_changed: [] };
+  };
+
+  await runScript(STAGE_SCRIPT, { args: { attempt: 1, pluginRoot: ROOT, task: { description: "the change" } }, agent: agents(repo, act) });
+
+  assert.ok(prompts.length >= 2, "the first list was refused");
+  assert.match(prompts[1], /web\/src\/helpers\.test\.ts/, "the refusal names the file the web runner takes");
+  assert.equal(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), "utf8")).runners["web-tests"], undefined, "no runner is added for a helper");
+});

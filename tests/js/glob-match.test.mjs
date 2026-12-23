@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { matchesGlob, outsideGlobs } from "../../shared-node/glob-match.mjs";
-import { isTestFileOf, runnerIdOfTestFile } from "../../shared-node/test-run.mjs";
+import { coveringTestFile, isTestFileOf, runnerIdOfTestFile } from "../../shared-node/test-run.mjs";
 import { suiteReach } from "../../shared-node/suite-shrink.mjs";
 
 describe("a pattern without a slash", () => {
@@ -107,5 +107,26 @@ describe("braces", () => {
     assert.equal(runnerIdOfTestFile(config, "web/a.test.ts"), "web", "which runner runs a test");
     assert.equal(isTestFileOf(config)("web/a.test.ts"), true, "whether a file is a test file");
     assert.deepEqual(suiteReach(config, ["web/a.test.ts", "web/b.test.tsx"]), { reached: ["web/a.test.ts", "web/b.test.tsx"], unreached: [] }, "the suite's reach at its baseline");
+  });
+});
+
+// Live, 2026-12-22: placeholders went into a helper file in a runner's folder that its pattern does not take, and the step
+// asked where they go about 110 times. pb names the file itself: the sibling the covering runner's pattern takes.
+describe("the test file a covering runner takes", () => {
+  const config = { runners: {
+    web: { command: "vitest run", test_directory: "web", file_pattern: "*.test.{ts,tsx}", run_args: [] },
+    py: { command: "pytest", test_directory: "tests", file_pattern: "test_*.py", run_args: [] },
+    usual: { command: "jest", test_directory: "app", run_args: [] },
+  } };
+
+  test("a helper in a runner's folder gets the sibling name its pattern takes, keeping its extension", () => {
+    assert.equal(coveringTestFile(config, "web/src/helpers.ts"), "web/src/helpers.test.ts");
+    assert.equal(coveringTestFile(config, "web/src/view.tsx"), "web/src/view.test.tsx");
+    assert.equal(coveringTestFile(config, "tests/support/fixtures.py"), "tests/support/test_fixtures.py");
+    assert.equal(coveringTestFile(config, "app/lib/util.js"), "app/lib/util.test.js", "a runner with no pattern takes the usual names");
+  });
+
+  test("a file no runner's folder holds has none: pb works out a new runner for it", () => {
+    assert.equal(coveringTestFile(config, "other/helpers.ts"), null);
   });
 });

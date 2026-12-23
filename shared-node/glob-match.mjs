@@ -19,7 +19,7 @@ function toRegExp(pattern) {
 
 // {a,b} is either alternative, as a shell and every test runner read it (live, 2026-12-22: `*.test.{ts,tsx}` missed a .ts
 // test); a brace with no partner stays literal.
-function alternatives(pattern) {
+export function alternatives(pattern) {
   const group = /\{([^{}]*,[^{}]*)\}/.exec(pattern);
   if (group === null) return [pattern];
   return group[1].split(",").flatMap((one) => alternatives(pattern.slice(0, group.index) + one + pattern.slice(group.index + group[0].length)));
