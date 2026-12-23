@@ -17,6 +17,5 @@ agents_requiring_definitions:
   - enumerate-scenarios-and-test-cases
   - create-test-placeholders
   - implement-tests
-  - identify-test-issues
   - refactor-tests
   - verify-test-coverage
