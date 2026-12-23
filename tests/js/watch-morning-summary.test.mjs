@@ -216,3 +216,15 @@ test("summary is still written and non-zero exit when Ctrl-C or SIGTERM stops th
     assert.match(section(printedReport(said), /done/i), /Say hello/, `${stops[i].signal} still leaves this night's summary`);
   });
 });
+
+test("summary lists the unanswered questions of the open unit and of parked units", () => {
+  assert.fail("not implemented: the watch summary lists the unanswered questions of the open unit and of parked units, not only the plan questions");
+});
+
+test("session watch without a plan lists the done work from the unit or run records", () => {
+  assert.fail("not implemented: a watch started with --session and no --plan lists the done work in its summary, taken from the unit or run records");
+});
+
+test("session watch without a plan lists the finished tasks instead of saying none are done", () => {
+  assert.fail("not implemented: the morning summary of a pb human watch --session run with no --plan lists the tasks the run finished, not Done: None");
+});
