@@ -1,5 +1,4 @@
 // Scenario: the watcher never drives a session on main, master or a protected branch.
-// Placeholders: each one fails until its case is built.
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -58,5 +57,13 @@ test("watch on main or master exits non-zero naming the branch and starts no ses
 });
 
 test("watch on a branch the git config marks protected exits non-zero and starts no session", () => {
-  assert.fail("not implemented: refuses-protected-branch");
+  const checkout = makeCheckoutOn("release");
+  mkdirSync(join(checkout.dir, ".pairingbuddy"));
+  writeFileSync(join(checkout.dir, ".pairingbuddy", "git-config.json"), JSON.stringify({ protected_branches: ["main", "master", "release"] }));
+
+  const out = watchSession(checkout);
+
+  assert.equal(checkout.sessionStarted(), false, `no session is started: ${out.stderr}${out.stdout}`);
+  assert.notEqual(out.status, 0, `the watcher exits non-zero: ${out.stderr}${out.stdout}`);
+  assert.match(`${out.stderr}${out.stdout}`, /branch release\b/, "the refusal names the branch release");
 });
