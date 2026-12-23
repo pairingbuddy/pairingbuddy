@@ -87,7 +87,7 @@ const CASES = {
 };
 
 // The cases that run their stage as the real bundler builds it from today's sources, not as the committed bundle.
-const FROM_SOURCES = new Set(["design-build: pb finished the stage", "design-build: a refusal pb did not plan for", "design-build: a finish pb never answered, then the finish", "design-build: a finish pb never answers"]);
+const FROM_SOURCES = new Set(["design-build: pb finished the stage", "design-build: a refusal pb did not plan for", "design-build: a finish pb never answered, then the finish", "design-build: a finish pb never answers", "design-build: a run pb has already stopped"]);
 
 // The stage built in a temp root that links only what it inlines, so nothing in the repo is written.
 function builtFromSources(t, stage) {
