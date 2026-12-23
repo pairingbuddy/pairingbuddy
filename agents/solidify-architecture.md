@@ -64,7 +64,7 @@ Also reads `.pairingbuddy/human-guidance.json` (if exists):
       "context": "string (what was being reviewed)",
       "feedback": "string (human's guidance or correction)",
       "persistent": "boolean (optional - if true, carried over from previous session)",
-      "task_scoped": "boolean (optional - a note for this task only; curate-guidance drops it at the next task)"
+      "task_scoped": "boolean (optional - a note for this task only; the curating-guidance skill drops it at the next task)"
     }
   ]
 }

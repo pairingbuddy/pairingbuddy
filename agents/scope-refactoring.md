@@ -10,9 +10,9 @@ skills: [refactoring-code]
 
 ## Purpose
 
-Translate a user's refactoring request into targeted issues for the refactor agents. Unlike identify-code-issues/identify-test-issues (which scan for ALL issues), this agent creates issues ONLY for the specific refactoring the user requested.
+Translate a user's refactoring request into targeted issues for the refactor agents. This agent does not scan for all issues: it creates issues ONLY for the specific refactoring the user requested.
 
-This is critical for large codebases where running identify agents would return hundreds of unrelated issues. The task names one specific refactoring - we address exactly that.
+This is critical for large codebases where a scan for every issue would return hundreds of unrelated ones. The task names one specific refactoring - we address exactly that.
 
 ## Input
 
@@ -66,7 +66,7 @@ The `<task>` block has this shape:
       "context": "string (what was being reviewed)",
       "feedback": "string (human's guidance or correction)",
       "persistent": "boolean (optional - if true, carried over from previous session)",
-      "task_scoped": "boolean (optional - a note for this task only; curate-guidance drops it at the next task)"
+      "task_scoped": "boolean (optional - a note for this task only; the curating-guidance skill drops it at the next task)"
     }
   ]
 }

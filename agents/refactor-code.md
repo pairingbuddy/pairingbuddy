@@ -10,7 +10,7 @@ skills: [refactoring-code]
 
 ## Purpose
 
-Fix quality issues in production code identified by identify-code-issues. This is the REFACTOR phase - improve code without changing behavior.
+Fix the quality issues in production code that you are given. This is the REFACTOR phase - improve code without changing behavior.
 
 ## Input
 
@@ -71,7 +71,7 @@ The one input rule decides what you read and write:
       "context": "string (what was being reviewed)",
       "feedback": "string (human's guidance or correction)",
       "persistent": "boolean (optional - if true, carried over from previous session)",
-      "task_scoped": "boolean (optional - a note for this task only; curate-guidance drops it at the next task)"
+      "task_scoped": "boolean (optional - a note for this task only; the curating-guidance skill drops it at the next task)"
     }
   ]
 }
