@@ -450,11 +450,17 @@ function agentDenial(agent, ledger, graph) {
   return `Direct Agent call for ${agent} is denied during this run. ${answeredStep(ledger, graph) ?? remedy}`;
 }
 
+// The agents the designing-ux skill runs itself, between the stages of its design run.
+const DESIGN_SKILL_AGENTS = new Set(["design-ux-architect", "design-ux-token-generator", "design-ux-validator", "design-ux-critic"]);
+
+const isDesignSkillStep = (agent, ledger) =>
+  ledger.taskType === "design" && !isStageActive(ledger) && ledger.stop === null && DESIGN_SKILL_AGENTS.has(agent);
+
 function checkAgent({ ledger, graph, payload: { agent_id: agentId, tool_input: toolInput } }) {
   const agent = toolInput.subagent_type;
   if (agentId !== undefined || typeof agent !== "string") return;
   const bare = agent.startsWith(PREFIX) ? agent.slice(PREFIX.length) : agent;
-  if (!pipelineAgents(PLUGIN_ROOT).has(bare)) return;
+  if (!pipelineAgents(PLUGIN_ROOT).has(bare) || isDesignSkillStep(bare, ledger)) return;
   throw new Denied(agentDenial(agent, ledger, graph));
 }
 
