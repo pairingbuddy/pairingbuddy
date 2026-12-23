@@ -108,12 +108,12 @@ When the session's design work is over, or a stage stops it, end the run with `n
 
 ## Committing the artifacts before a stage
 
-A stage start puts away whatever the run left uncommitted in the repository. Before every stage start, a first start or a re-run, commit the files the design agents wrote or changed under `{output_path}`:
+A stage start puts away whatever the run left uncommitted in the repository. Before every stage start, a first start or a re-run, commit the files the design agents wrote or changed under `{output_path}`. Name each of them as `{files}`, never the whole folder, which may hold the user's own uncommitted edits:
 
-1. `git add -- {output_path}`
-2. `git commit -m "design: {name} artifacts" -- {output_path}`
+1. `git add -- {files}`
+2. `git commit -m "design: {name} artifacts" -- {files}`
 
-Skip this when `{output_path}` is outside the repository or ignored by git, or when nothing under it is uncommitted.
+Skip this when `{output_path}` is outside the repository or ignored by git, or when none of those files is uncommitted.
 
 ## Starting the design-domain stage
 
