@@ -38,6 +38,22 @@ test("designing-ux skill starts design-build and design-gallery the same way and
   assert.deepEqual(directCalls, [], "the skill still calls a design stage's agent directly");
 });
 
+test("designing-ux skill commits the named artifacts before every stage start", () => {
+  const skill = readFileSync(new URL("../../skills/designing-ux/SKILL.md", import.meta.url), "utf8");
+  const rules = {
+    "before every stage start, a re-run included": /\bbefore every stage start\b[^.]*\bre-?run\b[^.]*\bcommit\b/i,
+    "adds only the named files": /`git add -- \{files\}`/,
+    "commits only the named files": /`git commit [^`]*-- \{files\}`/,
+    "starts no stage when the commit fails": /\bfails\b[^.]*\bdo not start the stage\b/i,
+  };
+
+  const sections = skill.split(/^(?=#{2,3} )/m).map((section) => section.replace(/\s+/g, " "));
+  const unsaid = (section) => Object.keys(rules).filter((rule) => !rules[rule].test(section));
+  const fewestUnsaid = sections.map(unsaid).sort((a, b) => a.length - b.length)[0];
+
+  assert.deepEqual(fewestUnsaid, [], "no section says the artifacts are committed before a stage; the closest leaves these unsaid");
+});
+
 test("designing-ux skill stops the exploration when a stage returns a stopReason", () => {
   const skill = readFileSync(new URL("../../skills/designing-ux/SKILL.md", import.meta.url), "utf8");
   const rules = {
