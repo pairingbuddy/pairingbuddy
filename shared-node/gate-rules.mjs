@@ -272,6 +272,14 @@ const PLACEHOLDER = /^\s*<[^<>]*>\s*$/;
 const isPlaceholder = (task) => PLACEHOLDER.test(typeof task === "object" ? task.description : task);
 const sessionTask = (args) => (isMissing(args?.task) || isPlaceholder(args.task) ? null : typeof args.task === "string" ? args.task : taskText(args.task));
 
+// A design stage's exploration, as its start names it: kept with the stage, so pb hands it on (stage-args.mjs).
+const EXPLORATION_KEYS = ["name", "outputPath", "stateDir", "openingAnswers"];
+const sessionExploration = (stage, args) => {
+  if (!stage.startsWith("design-")) return {};
+  const named = EXPLORATION_KEYS.filter((key) => !isMissing(args?.[key]));
+  return named.length === 0 ? {} : { exploration: Object.fromEntries(named.map((key) => [key, args[key]])) };
+};
+
 const redoRemedy = (called) => `Redo instead: pb stage fail, then start ${called} by name at the next attempt.`;
 
 function taskDenial(called, { args }, task) {
@@ -351,7 +359,7 @@ function startStage(ledgerPath, stage, graph, payload, scripts) {
     }
     // What feeds the stage, as it starts: a stop with all of it unchanged is no rerun (futile-rerun.mjs).
     const inputs = readStageInputs(graph.root, clean.task);
-    return { ...withSession(clean, payload), stage: { name: stage, status: "active", runId: null, attempt, scriptHash: bundleHash(stage), startedAt: new Date().toISOString(), inputs } };
+    return { ...withSession(clean, payload), stage: { name: stage, status: "active", runId: null, attempt, scriptHash: bundleHash(stage), startedAt: new Date().toISOString(), inputs, ...sessionExploration(stage, toolInput.args) } };
   });
 }
 

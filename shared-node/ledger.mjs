@@ -223,7 +223,9 @@ export function validateLedger(ledger) {
           startedAt: [isNullableTimestamp, "an ISO 8601 timestamp or null"], transcriptDir: [isNullableString, "a string or null"], scriptHash: [isNullableString, "a string or null"],
           // What fed the stage at its start (shared-node/stage-inputs.mjs): fingerprints, null for a part that did not read.
           inputs: [(x) => isObject(x) && Object.values(x).every(isNullableString), "an object of fingerprint strings or nulls"],
-        }, errors, { optional: ["startedAt", "transcriptDir", "scriptHash", "inputs"] });
+          // A design stage's exploration, as its start named it (shared-node/gate-rules.mjs).
+          exploration: [isObject, "an object"],
+        }, errors, { optional: ["startedAt", "transcriptDir", "scriptHash", "inputs", "exploration"] });
         break;
       case "stages":
         if (Array.isArray(ledger.stages)) {

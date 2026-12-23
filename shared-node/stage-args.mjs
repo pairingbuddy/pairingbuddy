@@ -1,6 +1,7 @@
 // The args a stage starts (or resumes) with, all from pb's own records: the attempt the ledger marked, this plugin's root,
 // the ledger's task with the answers written into it (task-decision.mjs), and, for a stage that reads them before its
-// first agent, the task type and the failing tests as pb works them out now. The runner-return hook hands these to a stage's
+// first agent, the task type and the failing tests as pb works them out now; a design stage also gets the exploration its
+// start named. The runner-return hook hands these to a stage's
 // first call (workflows-src/shared/stage-steps.mjs pbStart), so whatever the session relayed is never what a stage reads. Node built-ins only.
 import { handedFailing } from "./existing-tests.mjs";
 import { withoutFailing } from "./handoffs.mjs";
@@ -22,6 +23,7 @@ export function stageArgs(ledger, root, pluginRoot) {
   return {
     attempt,
     pluginRoot,
+    ...ledger.stage.exploration,
     task: { description: [withoutFailing(ledger.task), stage === DRAFT_STAGE ? finalCheckText(ledger) : ""].filter(Boolean).join("\n\n") },
     ...(Object.keys(homes).length === 0 ? {} : { homes }),
     ...(typed && typeof ledger.taskType === "string" && ledger.taskType !== "" ? { taskType: ledger.taskType } : {}),
