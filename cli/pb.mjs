@@ -6799,7 +6799,8 @@ function addWatchWorktree(checkout, plan) {
 }
 
 function humanWatch(args) {
-  const { session, plan, pluginDir, hours } = watchArgs(args);
+  const { session: given, plan, pluginDir, hours } = watchArgs(args);
+  let session = given;
   const root = plan === null ? toplevel() : addWatchWorktree(toplevel(), plan);
   const [command, ...prefix] = (process.env.PB_CLAUDE_BIN ?? "claude").split(" ").filter(Boolean);
   const until = Date.now() + hours * 3600_000;
@@ -6823,8 +6824,10 @@ function humanWatch(args) {
     }
     const before = progressMark(root);
     const started = Date.now();
-    watchLog(`${session === null ? "starting a session" : `resuming session ${session}`} (run ${runs + 1})`);
-    spawnSync(command, [...prefix, "-p", ...(session === null ? [] : ["--resume", session]), "--permission-mode", "auto", ...(pluginDir === null ? [] : ["--plugin-dir", pluginDir]), session === null ? `/pairingbuddy:code ${plan}` : "go on"], { cwd: root, env: headlessEnv(), stdio: ["ignore", "inherit", "inherit"] });
+    const starting = session === null;
+    if (starting) session = randomUUID();
+    watchLog(`${starting ? "starting" : "resuming"} session ${session} (run ${runs + 1})`);
+    spawnSync(command, [...prefix, "-p", starting ? "--session-id" : "--resume", session, "--permission-mode", "auto", ...(pluginDir === null ? [] : ["--plugin-dir", pluginDir]), starting ? `/pairingbuddy:code ${plan}` : "go on"], { cwd: root, env: headlessEnv(), stdio: ["ignore", "inherit", "inherit"] });
     runs += 1;
     const failure = readStopFailure(root, started);
     outages = failure !== null && failure.error !== "rate_limit" ? outages + 1 : 0;
