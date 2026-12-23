@@ -179,9 +179,6 @@ export function deferredStanding({ ambiguity }, unit) {
   return question.likelySettled === true ? "settled" : "ask";
 }
 
-// A test pb kept as a regression guard because no human was there to ask (report.mjs NO_HUMAN_GUARD).
-const NO_HUMAN_GUARD = "no-human";
-
 // Why an entry stopped needing the human, in the words the report's resolved list shows.
 export const RESOLVED_WHY = {
   reviewedAgain: "the review ran again later",
@@ -226,7 +223,6 @@ export function needsYou(entries = [], { unit = null } = {}) {
   }
   // Findings a task left as is when it ended under the auto policy: the pull request's gate asks over them, so here they are one line.
   const findingsLeft = grouped(items, "findings-left", items.filter((item) => item.kind === "finding" && item.taskEnded === "auto"));
-  // Tests that passed before their code, to look over by hand: one line, the names in the report's TESTS. A test kept as a
-  // guard with no human to ask is a decision, so it stays its own entry.
-  return { items: grouped(findingsLeft, "covered-group", findingsLeft.filter((item) => item.kind === "covered" && item.guard !== NO_HUMAN_GUARD)), resolved };
+  // Tests that passed before their code, to look over by hand: one line, the names in the report's TESTS.
+  return { items: grouped(findingsLeft, "covered-group", findingsLeft.filter((item) => item.kind === "covered")), resolved };
 }
