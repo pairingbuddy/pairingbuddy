@@ -44,14 +44,19 @@ test("designing-ux skill commits the named artifacts before every stage start", 
     "before every stage start, a re-run included": /\bbefore every stage start\b[^.]*\bre-?run\b[^.]*\bcommit\b/i,
     "adds only the named files": /`git add -- \{files\}`/,
     "commits only the named files": /`git commit [^`]*-- \{files\}`/,
+    "never takes the whole folder": /\bnever the whole folder\b/i,
     "starts no stage when the commit fails": /\bfails\b[^.]*\bdo not start the stage\b/i,
   };
 
   const sections = skill.split(/^(?=#{2,3} )/m).map((section) => section.replace(/\s+/g, " "));
   const unsaid = (section) => Object.keys(rules).filter((rule) => !rules[rule].test(section));
   const fewestUnsaid = sections.map(unsaid).sort((a, b) => a.length - b.length)[0];
+  const widerCommands = [...skill.matchAll(/\bgit (?:add|commit)\b[^`\n]*/g)]
+    .map((match) => match[0])
+    .filter((command) => !command.endsWith(" -- {files}"));
 
   assert.deepEqual(fewestUnsaid, [], "no section says the artifacts are committed before a stage; the closest leaves these unsaid");
+  assert.deepEqual(widerCommands, [], "the skill adds or commits more than the named files");
 });
 
 test("designing-ux skill stops the exploration when a stage returns a stopReason", () => {
