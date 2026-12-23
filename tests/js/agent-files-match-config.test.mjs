@@ -27,6 +27,7 @@ test("agent-files-match-config", () => {
     .map((name) => name.slice(0, -".md".length));
 
   assert.deepEqual(files.sort(), configuredAgents());
+  assert.equal(files.length, 29);
 });
 
 test("plugin-registers-configured-agents", () => {
