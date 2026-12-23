@@ -6883,6 +6883,8 @@ function watchRuns({ root, session: given, plan, pluginDir, hours }) {
       sleepFor(decided.ms);
     }
   }
+  // The exit code tells done from not done.
+  process.exitCode = 1;
   return { ok: true, result: "time-up", runs, hours };
 }
 
