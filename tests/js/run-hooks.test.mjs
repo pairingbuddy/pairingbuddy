@@ -78,7 +78,7 @@ const allDone = (over = {}) => ({
 });
 
 function runHook(file, { input, cwd, args = [], env = {} }) {
-  const r = spawnSync("node", [hook(file), ...args], { cwd, input, encoding: "utf8", env: { ...process.env, PAIRINGBUDDY_SOLO: "", ...env } });
+  const r = spawnSync("node", [hook(file), ...args], { cwd, input, encoding: "utf8", env: { ...process.env, ...env } });
   assert.equal(r.status, 0, `${file} exits 0: ${r.stderr}`);
   return r.stdout;
 }
@@ -106,7 +106,7 @@ const stopReason = (stdout) => pbJson(stdout).reason;
 const TASK = 'Set "port" to 9090';
 const REAL_CONFIG = `${JSON.stringify({ runners: { node: { command: "node --version", test_directory: ".", run_args: [] } }, default_runner: "node" })}\n`;
 const CLI_ENV = () => {
-  const { PAIRINGBUDDY_SOLO: _solo, CLAUDE_PLUGIN_ROOT: _root, ...env } = process.env;
+  const { CLAUDE_PLUGIN_ROOT: _root, ...env } = process.env;
   return env;
 };
 
@@ -272,15 +272,8 @@ describe("Stop hook", () => {
     });
   }
 
-  test("Solo stays silent, because its own Plan Loop drives the stages", () => {
-    const env = { PAIRINGBUDDY_SOLO: "true", PAIRINGBUDDY_GATE_POLICY: "auto" };
-    assert.equal(stop(makeRun().dir, {}, { env }), "");
-    assert.equal(stop(makeRun({ stop: STOP }).dir, {}, { env }), "");
-  });
-
-  test("the auto policy alone is not Solo, and PAIRINGBUDDY_SOLO=false is not either", () => {
+  test("the auto policy blocks too", () => {
     assertBlocks(stop(makeRun().dir, {}, { env: { PAIRINGBUDDY_GATE_POLICY: "auto" } }), /pairingbuddy:code-config/);
-    assertBlocks(stop(makeRun().dir, {}, { env: { PAIRINGBUDDY_SOLO: "false" } }), /pairingbuddy:code-config/);
   });
 
   test("the next stage carries the real task from the ledger, as JSON", () => {
@@ -561,7 +554,7 @@ describe("hooks run from anywhere", () => {
     for (const part of ["hooks", "shared-node", "cli", "contracts"]) cpSync(join(ROOT, part), join(plugin, part), { recursive: true });
     const { dir } = makeRun(allDone());
     const input = JSON.stringify({ ...STOP_PAYLOAD, cwd: dir, session_id: newSession() });
-    const r = spawnSync("node", [join(plugin, "hooks", "stop.mjs")], { cwd: dir, input, encoding: "utf8", env: { ...process.env, PAIRINGBUDDY_SOLO: "" } });
+    const r = spawnSync("node", [join(plugin, "hooks", "stop.mjs")], { cwd: dir, input, encoding: "utf8", env: { ...process.env } });
     assert.ok(stopReason(r.stdout).includes(`node '${join(plugin, "cli", "pb.mjs")}' gate eval`), r.stdout);
   });
 });
@@ -684,7 +677,7 @@ describe("guardian", () => {
 
   test("gives a stage's agent nothing, because the run reminder is the main context's", () => {
     assert.equal(guardian(makeRun().dir, { over: STAGE_AGENT }), "");
-    assert.equal(guardian(makeRun().dir, { over: STAGE_AGENT, env: { PAIRINGBUDDY_SOLO: "true" } }), "");
+    assert.equal(guardian(makeRun().dir, { over: STAGE_AGENT }), "");
   });
 
   test("a stage agent's call leaves the main context's timer alone", () => {
@@ -699,7 +692,7 @@ describe("guardian", () => {
   });
 
   test("keeps Solo's additions when run state exists", () => {
-    assert.match(guardian(makeRun().dir, { env: { PAIRINGBUDDY_SOLO: "true" } }), /SOLO MODE/);
+    assert.doesNotMatch(guardian(makeRun().dir), /SOLO MODE/);
   });
 
   test("injects nothing between timer intervals, run or not", () => {

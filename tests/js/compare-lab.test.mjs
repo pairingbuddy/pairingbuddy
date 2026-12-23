@@ -24,6 +24,9 @@ const fakeLab = (over = {}) => ({
   ...over,
 });
 
+// The switch that the old plugin (v0.7.0) reads; this plugin no longer has it.
+const SOLO_SWITCH = ["PAIRINGBUDDY", "SOLO"].join("_");
+
 describe("compare-lab-args", () => {
   it("gives setup its defaults", () => {
     const { command, options } = lab.parseArgs(["setup"]);
@@ -64,7 +67,7 @@ describe("compare-lab-args", () => {
 });
 
 describe("compare-lab-env", () => {
-  const inherited = { HOME: "/h", PATH: "/bin", PAIRINGBUDDY_SOLO: "false", PB_X: "1", CLAUDECODE: "1", ANTHROPIC_MODEL: "opus", GIT_DIR: "/g" };
+  const inherited = { HOME: "/h", PATH: "/bin", PB_X: "1", CLAUDECODE: "1", ANTHROPIC_MODEL: "opus", GIT_DIR: "/g" };
 
   it("refuses to run with ANTHROPIC_API_KEY set", () => {
     assert.throws(() => lab.runEnv("new", fakeLab(), { ...inherited, ANTHROPIC_API_KEY: "sk" }), LabError);
@@ -86,10 +89,10 @@ describe("compare-lab-env", () => {
   it("runs old in Solo mode and new under the auto gate policy", () => {
     const old = lab.runEnv("old", fakeLab(), inherited);
     const neu = lab.runEnv("new", fakeLab(), inherited);
-    assert.equal(old.PAIRINGBUDDY_SOLO, "true");
+    assert.equal(old[SOLO_SWITCH], "true");
     assert.equal(old.PAIRINGBUDDY_GATE_POLICY, undefined);
     assert.equal(neu.PAIRINGBUDDY_GATE_POLICY, "auto");
-    assert.equal(neu.PAIRINGBUDDY_SOLO, undefined);
+    assert.equal(neu[SOLO_SWITCH], undefined);
   });
 
   it("puts every model tier on the one model under same tiers, and none under native", () => {

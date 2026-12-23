@@ -59,7 +59,7 @@ function makeRepo(ledger = {}) {
 
 function runPb(repo, args) {
   const { PAIRINGBUDDY_GATE_POLICY: _inherited, ...env } = process.env;
-  const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, ...args], { cwd: repo.dir, env: { ...env, CLAUDE_PLUGIN_ROOT: ROOT, PAIRINGBUDDY_SOLO: "", CLAUDE_CODE_ENTRYPOINT: "" }, encoding: "utf8" });
+  const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, ...args], { cwd: repo.dir, env: { ...env, CLAUDE_PLUGIN_ROOT: ROOT, CLAUDE_CODE_ENTRYPOINT: "" }, encoding: "utf8" });
   return { code: status, stdout, stderr };
 }
 

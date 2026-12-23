@@ -58,7 +58,7 @@ const STEP_FAILED = { reason: "step-failed: a step of the stage failed past its 
 
 const cleanEnv = () => {
   const { PAIRINGBUDDY_GATE_POLICY: _p, CLAUDE_CODE_ENTRYPOINT: _e, ...env } = process.env;
-  return { ...env, CLAUDE_PLUGIN_ROOT: ROOT, PAIRINGBUDDY_SOLO: "" };
+  return { ...env, CLAUDE_PLUGIN_ROOT: ROOT };
 };
 
 function pb(repo, ...args) {

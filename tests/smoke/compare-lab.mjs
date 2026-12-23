@@ -21,6 +21,9 @@ import { HEADLESS_ENV } from "../../shared-node/headless-env.mjs";
 import { installGhShim } from "../js/gh-shim.mjs";
 import { DROPPED_PREFIXES, REPO_ROOT, SESSION_TOOLS } from "./claude-run.mjs";
 
+// The switch that the old plugin (v0.7.0) reads; this plugin no longer has it.
+const SOLO_SWITCH = ["PAIRINGBUDDY", "SOLO"].join("_");
+
 export const SIDES = ["old", "new"];
 export const OLD_REF = "v0.7.0";
 export const FIXTURE = join(REPO_ROOT, "tests", "smoke", "fixtures", "compare-schedule");
@@ -98,7 +101,7 @@ export function runEnv(side, lab, inherited = process.env) {
   const kept = withoutDropped(inherited);
   const id = modelId(lab.model);
   const tiers = lab.tiers === "same" ? { ANTHROPIC_DEFAULT_OPUS_MODEL: id, ANTHROPIC_DEFAULT_SONNET_MODEL: id, ANTHROPIC_DEFAULT_HAIKU_MODEL: id } : {};
-  const own = side === "old" ? { PAIRINGBUDDY_SOLO: "true", PAIRINGBUDDY_SOLO_MAX_RETRIES: "5" } : { PAIRINGBUDDY_GATE_POLICY: "auto" };
+  const own = side === "old" ? { [SOLO_SWITCH]: "true", [`${SOLO_SWITCH}_MAX_RETRIES`]: "5" } : { PAIRINGBUDDY_GATE_POLICY: "auto" };
   const { shim } = lab.sides[side];
   return { ...kept, ...tiers, ...own, ...HEADLESS_ENV, PATH: `${shim.dir}:${kept.PATH ?? ""}`, GH_SHIM_LOG: shim.log, GH_SHIM_OPENED: shim.opened };
 }

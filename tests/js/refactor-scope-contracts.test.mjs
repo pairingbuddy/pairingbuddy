@@ -12,7 +12,6 @@ import { loadStages } from "../../shared-node/stages.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 process.env.CLAUDE_PLUGIN_ROOT = ROOT;
-delete process.env.PAIRINGBUDDY_SOLO;
 delete process.env.PAIRINGBUDDY_GATE_POLICY;
 const { pbCommand } = await import("../../shared-node/verbs.mjs");
 

@@ -355,7 +355,6 @@ JS_TEST_FILES = [
     "tests/js/pb-question-add.test.mjs",
     "tests/js/pb-help.test.mjs",
     "tests/js/publish-retry-stop.test.mjs",
-    "tests/js/smoke-s9.test.mjs",
     "tests/js/watch-entry-point.test.mjs",
     "tests/js/watch-keep-awake.test.mjs",
     "tests/js/watch-branch-refusal.test.mjs",
@@ -363,12 +362,7 @@ JS_TEST_FILES = [
     "tests/js/watch-session-safety.test.mjs",
     "tests/js/watch-morning-summary.test.mjs",
     "tests/js/no-solo-residue.test.mjs",
-    "tests/js/solo-exit-report.test.mjs",
-    "tests/js/solo-new-workflows.test.mjs",
-    "tests/js/solo-no-pr-creation.test.mjs",
-    "tests/js/solo-output-format.test.mjs",
     "tests/js/pr-text-fit.test.mjs",
-    "tests/js/solo-renderer-state.test.mjs",
     "tests/js/subject-pieces.test.mjs",
     "tests/js/review-pieces.test.mjs",
     "tests/js/coverage-record.test.mjs",
@@ -378,7 +372,6 @@ JS_TEST_FILES = [
     "tests/js/report-found-has-fix-outcome.test.mjs",
     "tests/js/report-ran-and-not-covered-wording.test.mjs",
     "tests/js/report-refuted-is-explained.test.mjs",
-    "tests/js/s9-smoke-design-fixed.test.mjs",
     "tests/js/skipped-steps-shown-as-skipped.test.mjs",
     "tests/js/smoke-publish-gate.test.mjs",
     "tests/js/orchestrator-prose.test.mjs",
@@ -467,7 +460,6 @@ JS_WEIGHTS = {
     "tests/js/publish-labels.test.mjs": 18,
     "tests/js/pb-fix-checkpoint.test.mjs": 17,
     "tests/js/publish-gate-answers.test.mjs": 17,
-    "tests/js/solo-exit-report.test.mjs": 17,
     "tests/js/verbs.test.mjs": 17,
     "tests/js/spike-setup.test.mjs": 15,
     "tests/js/stop-code-cli.test.mjs": 15,
@@ -567,7 +559,7 @@ def _failed(command, stderr, stdout=""):
 
 def _node_env(part, token):
     # A part is the runner's to set: one left in the caller's env would cut whole files short.
-    env = {k: v for k, v in os.environ.items() if k not in ("PAIRINGBUDDY_SOLO", "PB_TEST_PART")}
+    env = {k: v for k, v in os.environ.items() if k != "PB_TEST_PART"}
     if part is not None:
         env["PB_TEST_PART"] = part
     env[LEFTOVER_TOKEN_ENV] = token

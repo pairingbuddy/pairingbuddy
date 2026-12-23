@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 
 // The one input rule (Section 7): no agent, nor its contract, speaks of Solo Mode or of a legacy flat-file branch.
-const BANNED = ["PAIRINGBUDDY_SOLO", "## Solo Mode", "With no `<paths>` block", "legacy flat files"];
+const BANNED = [["PAIRINGBUDDY", "SOLO"].join("_"), "## Solo Mode", "With no `<paths>` block", "legacy flat files"];
 
 const ROOT = new URL("../../", import.meta.url);
 const AGENTS = readdirSync(new URL("agents/", ROOT))

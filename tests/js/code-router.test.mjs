@@ -41,12 +41,8 @@ function makeRepo(t) {
 const classify = (root, text) => writeFileSync(join(root, ".pairingbuddy", "task-classification.json"), text);
 const classifyAs = (root, type) => classify(root, JSON.stringify({ task_type: type, rationale: "test" }));
 
-const withoutSolo = () => {
-  const { PAIRINGBUDDY_SOLO: _, ...env } = process.env;
-  return env;
-};
 
-function pb(cwd, args, { env = withoutSolo(), plugin = ROOT } = {}) {
+function pb(cwd, args, { env = process.env, plugin = ROOT } = {}) {
   return spawnSync("node", [join(plugin, "cli", "pb.mjs"), ...args], { cwd, env, encoding: "utf8" });
 }
 
@@ -63,7 +59,7 @@ function assertRefusedWithNoRunState(root, r, pattern) {
 
 function gate(root, tool, toolInput) {
   const payload = { session_id: "router", cwd: root, tool_name: tool, permission_mode: "auto", tool_input: toolInput };
-  const r = spawnSync("node", [join(ROOT, "hooks", "gate-boot.mjs")], { input: JSON.stringify(payload), cwd: root, env: { ...withoutSolo(), CLAUDE_PLUGIN_ROOT: ROOT }, encoding: "utf8" });
+  const r = spawnSync("node", [join(ROOT, "hooks", "gate-boot.mjs")], { input: JSON.stringify(payload), cwd: root, env: { ...process.env, CLAUDE_PLUGIN_ROOT: ROOT }, encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout === "" ? null : JSON.parse(r.stdout).hookSpecificOutput;
 }
@@ -81,23 +77,6 @@ test("a plan run does not read the coding classification", (t) => {
 
   assert.equal(r.status, 0, r.stderr);
   assert.equal(ledgerOf(root).taskType, null);
-});
-
-test("Solo opens a run like any session, for a config change", (t) => {
-  const root = makeRepo(t);
-  classifyAs(root, "config_change");
-
-  const r = pb(root, OPEN, { env: { ...process.env, PAIRINGBUDDY_SOLO: "true" } });
-
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(ledgerOf(root).taskType, null);
-});
-
-test("PAIRINGBUDDY_SOLO=false is not Solo", (t) => {
-  const root = makeRepo(t);
-  classifyAs(root, "config_change");
-
-  assert.equal(pb(root, OPEN, { env: { ...process.env, PAIRINGBUDDY_SOLO: "false" } }).status, 0);
 });
 
 // ---------- a model that skips the workflow ----------
@@ -277,21 +256,6 @@ test("outside Solo an open run is continued through pb status --action, as the P
   assert.match(printed, /Plan Loop step 1/);
 });
 
-test("Solo: a stage cannot start on a leftover run, and the Stop hook does not drive one", (t) => {
-  const root = makeRepo(t);
-  classifyAs(root, "config_change");
-  assert.equal(pb(root, OPEN).status, 0);
-  const env = { ...withoutSolo(), CLAUDE_PLUGIN_ROOT: ROOT, PAIRINGBUDDY_SOLO: "true" };
-  const payload = { session_id: "solo", cwd: root, tool_name: "Workflow", permission_mode: "bypassPermissions", tool_input: { name: "pairingbuddy:code-config", args: { attempt: 1, pluginRoot: ROOT, task: { description: "x" } } } };
-
-  const started = spawnSync("node", [join(ROOT, "hooks", "gate-boot.mjs")], { input: JSON.stringify(payload), cwd: root, env, encoding: "utf8" });
-  const stopped = spawnSync("node", [join(ROOT, "hooks", "stop.mjs")], { input: JSON.stringify({ session_id: "solo", cwd: root }), cwd: root, env, encoding: "utf8" });
-
-  assert.equal(JSON.parse(started.stdout).hookSpecificOutput.permissionDecision, "deny");
-  assert.equal(ledgerOf(root).stage.status, "");
-  assert.equal(stopped.stdout, "");
-});
-
 test("a run opens only inside the router, and the plan branch hands the plan to the Plan Loop", () => {
   assert.match(workflowStep(2), /run the Plan Loop/);
   assert.equal(skill().match(/`_run_new_path\(task\)`:/g).length, 1, "one router");
@@ -345,7 +309,7 @@ const isWithin = (path, dir) => path === dir || path.startsWith(`${dir}${sep}`);
 
 test("the drill starts its session outside the plugin it loads, and the run state sits in the cwd", (t) => {
   const temp = tempDir(t, "pb-router-drill-");
-  const r = spawnSync("node", [join(ROOT, "tests", "drills", "force_wedge.mjs"), "--stranded-stage"], { cwd: temp, env: { ...withoutSolo(), TMPDIR: temp }, encoding: "utf8" });
+  const r = spawnSync("node", [join(ROOT, "tests", "drills", "force_wedge.mjs"), "--stranded-stage"], { cwd: temp, env: { ...process.env, TMPDIR: temp }, encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
 
   const [, cwd, plugin] = /^cd (\S+) && claude --plugin-dir (\S+)$/m.exec(r.stdout);

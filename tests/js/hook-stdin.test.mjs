@@ -30,7 +30,7 @@ function runPiped(hook, payload, cwd) {
   });
 }
 
-for (const hook of ["guardian.mjs", "solo-progress.mjs"]) {
+for (const hook of ["guardian.mjs"]) {
   test(`${hook} reads a payload written into a piped stdin`, async () => {
     const cwd = realpathSync(mkdtempSync(join(tmpdir(), "pb-hook-stdin-")));
 

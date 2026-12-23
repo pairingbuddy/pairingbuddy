@@ -11,8 +11,7 @@ import * as s3 from "../smoke/s3.mjs";
 import * as s4 from "../smoke/s4.mjs";
 import * as s5 from "../smoke/s5.mjs";
 import * as s6 from "../smoke/s6.mjs";
-import * as s9 from "../smoke/s9.mjs";
-// Tests for the publish gate outcome each live smoke fixes in its own setup (tests/smoke/s3.mjs, s4.mjs, s5.mjs, s6.mjs, s9.mjs).
+// Tests for the publish gate outcome each live smoke fixes in its own setup (tests/smoke/s3.mjs, s4.mjs, s5.mjs, s6.mjs).
 // The live runs are by hand and are not test cases here.
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
@@ -59,8 +58,8 @@ test("s4-setup-shares-s3s-publish-gate-setup-and-states-the-outcome-pass", () =>
 });
 
 test("smoke-fixed-gate-outcome-matches-what-each-smoke-asserts", () => {
-  const asserted = { s3: "ask", s4: "pass", s5: "pass", s6: "pass", s9: "pass" };
-  const fixed = { s3: s3.PUBLISH_GATE_OUTCOME, s4: s4.PUBLISH_GATE_OUTCOME, s5: s5.PUBLISH_GATE_OUTCOME, s6: s6.PUBLISH_GATE_OUTCOME, s9: s9.PUBLISH_GATE_OUTCOME };
+  const asserted = { s3: "ask", s4: "pass", s5: "pass", s6: "pass" };
+  const fixed = { s3: s3.PUBLISH_GATE_OUTCOME, s4: s4.PUBLISH_GATE_OUTCOME, s5: s5.PUBLISH_GATE_OUTCOME, s6: s6.PUBLISH_GATE_OUTCOME };
   const askingSnapshot = { kind: "publish", needsHuman: { gate: "G:publish", reason: "open ambiguity" }, gates: {} };
 
   assert.throws(() => s4.assertDraftPr([askingSnapshot], null, null, null, "unit", []), /asks the human/, "S4's draft PR assertion, which S4 and S5 share, rejects a publish run that asks, so it expects a pass");
@@ -75,7 +74,6 @@ test("smoke-gate-outcome-is-applied-before-the-claude-run-starts", () => {
     { name: "s4", sut: s4, start: /await runClaude\(/ },
     { name: "s5", sut: s5, start: /await runClaude\(/ },
     { name: "s6", sut: s6, start: /await runClaude\(/ },
-    { name: "s9", sut: s9, start: /spawn\("bash"/ },
   ];
   const callOfFix = /(?<!function )\bfixPublishGate\(/;
 
@@ -140,7 +138,7 @@ test("s4-s5-s6-fix-publish-gate-before-run", () => {
 });
 
 test("no-smoke-guidance-text-sets-gate-outcome", () => {
-  const smokes = { s3, s4, s5, s6, s9 };
+  const smokes = { s3, s4, s5, s6 };
 
   for (const [name, sut] of Object.entries(smokes)) {
     for (const outcome of ["ask", "pass"]) {

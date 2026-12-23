@@ -386,39 +386,6 @@ test("outside auto mode the session's own question reaches the human, run open o
     assertAllowed(await runGate(sessionQuestion(repo.dir, { permission_mode: "default" })));
   }));
 
-// ---------- Solo ----------
-
-async function withSolo(fn) {
-  process.env.PAIRINGBUDDY_SOLO = "true";
-  try {
-    await fn();
-  } finally {
-    delete process.env.PAIRINGBUDDY_SOLO;
-  }
-}
-
-test("Solo starts a new-path stage on a run it found open", () =>
-  withRepo({}, (repo) =>
-    withSolo(async () => assertAllowed(await runGate(stageCall(repo.dir, CONFIG))))));
-
-test("Solo starts a stage's restart too", () =>
-  withRepo({ ledger: makeLedger({ stage: unstartedStage(CONFIG) }) }, (repo) =>
-    withSolo(async () => assertAllowed(await runGate(stageCall(repo.dir, CONFIG))))));
-
-test("PAIRINGBUDDY_SOLO=false starts a stage", () =>
-  withRepo({}, async (repo) => {
-    process.env.PAIRINGBUDDY_SOLO = "false";
-    try {
-      assertAllowed(await runGate(stageCall(repo.dir, CONFIG)));
-    } finally {
-      delete process.env.PAIRINGBUDDY_SOLO;
-    }
-  }));
-
-test("Solo leaves a workflow of its own alone on an open run", () =>
-  withRepo({}, (repo) =>
-    withSolo(async () => assertAllowed(await runGate(workflowCall(repo.dir, { name: "mine", script: "export const meta = { name: 'mine' };" }))))));
-
 test("a stage with no run is denied outside any git repository", () =>
   withRepo({ ledger: null, git: false }, async (repo) => {
     assertDenied(await runGate(stageCall(repo.dir, SAFETY_NET)), MESSAGES.noRun(SAFETY_NET));

@@ -48,7 +48,7 @@ function makeRepo(over = {}) {
 
 function gateEval(repo) {
   const { PAIRINGBUDDY_GATE_POLICY: _inherited, ...env } = process.env;
-  const result = spawnSync(process.execPath, [CLI, "gate", "eval"], { cwd: repo.dir, env: { ...env, CLAUDE_PLUGIN_ROOT: ROOT, PAIRINGBUDDY_SOLO: "", CLAUDE_CODE_ENTRYPOINT: "" }, encoding: "utf8" });
+  const result = spawnSync(process.execPath, [CLI, "gate", "eval"], { cwd: repo.dir, env: { ...env, CLAUDE_PLUGIN_ROOT: ROOT, CLAUDE_CODE_ENTRYPOINT: "" }, encoding: "utf8" });
   assert.equal(result.status, 0, `pb gate eval exits 0: ${result.stdout} ${result.stderr}`);
   return pbJson(result.stdout);
 }

@@ -10,7 +10,6 @@ import { dirname, isAbsolute, join } from "path";
 import { fileURLToPath } from "url";
 
 const INTERVAL_MS = 4 * 60 * 1000; // 4 minutes
-const SOLO_INTERVAL_MS = 2 * 60 * 1000; // 2 minutes
 
 const GUARDIAN_OPEN = "<pairingbuddy-guardian>";
 const GUARDIAN_CLOSE = "</pairingbuddy-guardian>";
@@ -31,15 +30,6 @@ const RUN_REMINDER = [
   "Do not do a stage's work here, and do not go past a gate or a stop.",
   GUARDIAN_CLOSE,
 ].join("\n");
-
-const SOLO_ADDITIONS = [
-  "SOLO MODE: You are operating autonomously without a human pairing partner.",
-  "Stay strictly focused on the current task. Do not add unrequested features.",
-  "Update .pairingbuddy/SOLO_BUDDY_REPORT.md after each task (_update_solo_report).",
-  "The human operator WILL review all code when this session ends. No shortcuts, no sloppiness, no skipping quality steps because nobody is watching. Someone IS watching.",
-].join("\n");
-
-const isSoloMode = process.env.PAIRINGBUDDY_SOLO === "true";
 
 const input = JSON.parse(readFileSync(0, "utf8"));
 const sessionId = input.session_id || "unknown";
@@ -66,8 +56,7 @@ try {
 
 const now = new Date();
 const last = state.lastInjection ? new Date(state.lastInjection) : new Date(0);
-const intervalMs = isSoloMode ? SOLO_INTERVAL_MS : INTERVAL_MS;
-const shouldInject = forceInject || (now - last >= intervalMs);
+const shouldInject = forceInject || (now - last >= INTERVAL_MS);
 
 // Looked up only when something is injected, so a call between injections pays nothing. A failed lookup keeps the
 // plain reminder, because this hook must not cost a tool call.
@@ -94,7 +83,7 @@ if (shouldInject) {
   if (reminder !== "") {
     state.lastInjection = now.toISOString();
     state.trigger = forceInject ? "compact" : "timer";
-    injectedContent = isSoloMode ? reminder + "\n" + SOLO_ADDITIONS : reminder;
+    injectedContent = reminder;
   }
 }
 

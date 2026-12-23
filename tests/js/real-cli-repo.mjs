@@ -27,7 +27,7 @@ export const removeTempDirs = () => {
 const noHome = realpathSync(mkdtempSync(join(tmpdir(), "pb-e2e-home-")));
 tempDirs.push(noHome);
 // No human answers in these runs unless a test says so: the stage's own recovery is what is under test.
-export const gitEnv = () => ({ ...process.env, ...ISOLATED_GIT, HOME: noHome, XDG_CONFIG_HOME: noHome, PAIRINGBUDDY_SOLO: "", CLAUDE_CODE_ENTRYPOINT: "" });
+export const gitEnv = () => ({ ...process.env, ...ISOLATED_GIT, HOME: noHome, XDG_CONFIG_HOME: noHome, CLAUDE_CODE_ENTRYPOINT: "" });
 export const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", env: gitEnv(), stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 // The fake runner exits with the outcome set for the selected test, so a stand-in agent "fixes" a test by setting it.

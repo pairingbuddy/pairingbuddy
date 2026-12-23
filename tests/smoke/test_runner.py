@@ -81,7 +81,6 @@ def call(tmp_path, budget=None):
 def test_clean_env_drops_policy_session_and_auth_variables_and_keeps_the_rest():
     inherited = {
         "PAIRINGBUDDY_GATE_POLICY": "auto",
-        "PAIRINGBUDDY_SOLO": "true",
         "PB_INTEGRATION": "1",
         "CLAUDECODE": "1",
         "CLAUDE_CODE_SUBAGENT_MODEL": "opus",

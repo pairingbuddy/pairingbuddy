@@ -120,7 +120,7 @@ function makeRepo(over = {}) {
 
 const cleanEnv = (extra = {}) => {
   const { PAIRINGBUDDY_GATE_POLICY: _p, CLAUDE_CODE_ENTRYPOINT: _e, ...env } = process.env;
-  return { ...env, CLAUDE_PLUGIN_ROOT: ROOT, PAIRINGBUDDY_SOLO: "", ...extra };
+  return { ...env, CLAUDE_PLUGIN_ROOT: ROOT, ...extra };
 };
 
 function pb(repo, ...args) {

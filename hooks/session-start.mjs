@@ -16,8 +16,6 @@ try {
   skillContent = `Error reading using-pairingbuddy skill: ${e.message}`;
 }
 
-const isSoloMode = process.env.PAIRINGBUDDY_SOLO === "true";
-
 const parts = [
   "<EXTREMELY_IMPORTANT>",
   "You have pairingbuddy.",
@@ -28,18 +26,6 @@ const parts = [
   "",
   "</EXTREMELY_IMPORTANT>",
 ];
-
-if (isSoloMode) {
-  parts.push(
-    "",
-    "<EXTREMELY_IMPORTANT>",
-    "SOLO MODE ACTIVE: You are running as Solo Buddy in autonomous execution mode.",
-    "You MUST use /pairingbuddy:code to execute the plan. Do not respond conversationally.",
-    "Follow all skills, contracts, and workflows exactly. No exceptions.",
-    "The human operator WILL review all code when this session ends.",
-    "</EXTREMELY_IMPORTANT>"
-  );
-}
 
 function readPayload() {
   try {

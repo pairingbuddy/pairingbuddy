@@ -116,7 +116,7 @@ test("stop-hook-tells-publish-run-after-task-end", () => {
     input: JSON.stringify({ session_id: "s1", cwd: repo.dir, ...payload }),
     cwd: repo.dir,
     encoding: "utf8",
-    env: cliEnv({ PAIRINGBUDDY_SOLO: "" }),
+    env: cliEnv({}),
   }).stdout;
 
   const first = stopAs({});

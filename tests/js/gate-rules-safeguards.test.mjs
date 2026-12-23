@@ -13,7 +13,6 @@ import { writeLedger } from "../../shared-node/ledger.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 process.env.CLAUDE_PLUGIN_ROOT = ROOT;
-delete process.env.PAIRINGBUDDY_SOLO;
 delete process.env.PAIRINGBUDDY_GATE_POLICY;
 const { checkCall } = await import("../../shared-node/gate-rules.mjs");
 const { humanCommand } = await import("../../shared-node/verbs.mjs");

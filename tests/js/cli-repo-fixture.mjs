@@ -35,7 +35,7 @@ function makeDir(prefix) {
 
 const NO_HOME = makeDir("pb-no-home-");
 
-export const env = (extra = {}) => ({ ...process.env, ...ISOLATED_GIT, HOME: NO_HOME, XDG_CONFIG_HOME: NO_HOME, CLAUDE_PLUGIN_ROOT: ROOT, CLAUDE_CODE_ENTRYPOINT: "cli", PAIRINGBUDDY_SOLO: "", ...extra });
+export const env = (extra = {}) => ({ ...process.env, ...ISOLATED_GIT, HOME: NO_HOME, XDG_CONFIG_HOME: NO_HOME, CLAUDE_PLUGIN_ROOT: ROOT, CLAUDE_CODE_ENTRYPOINT: "cli", ...extra });
 
 // The seed repo, with or without a bare origin: built with git once per test process, then copied by every makeRepo, so
 // a test file pays for git init once. The seed holds only git's part; the .pairingbuddy/ files are each call's own.

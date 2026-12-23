@@ -152,12 +152,9 @@ pairingbuddy/
 ├── hooks/                        # Claude Code hooks
 │   ├── hooks.json               # Hook registration (SessionStart, PostToolUse)
 │   ├── session-start.mjs        # Injects using-pairingbuddy skill at session start
-│   ├── guardian.mjs             # Session drift guardian (time-based workflow reminder)
-│   └── solo-progress.mjs       # Solo mode progress tracker (async PostToolUse hook)
+│   └── guardian.mjs             # Session drift guardian (time-based workflow reminder)
 └── .pairingbuddy/                # Runtime state (gitignored)
     ├── *.json                    # TDD state files during workflow
-    ├── solo-status               # Solo mode current progress (plain text, overwritten)
-    ├── solo-progress.log         # Solo mode progress history (append-only, timestamped)
     ├── hooks/                    # Hook state (injection timestamps per session)
     ├── plan/                     # Planning state (isolated from /code cleanup)
     │   ├── plan-config.json      # Persists across plans
@@ -1063,7 +1060,7 @@ At the start of each task, the orchestrator runs `_cleanup_state_files()` to del
 
 **Same-session resume (Task 101).** `pb stage start` records `scriptHash` (sha256 of the built bundle) in `ledger.stage` next to the stage's `runId` and attempt. A Workflow call carrying `resumeFromRunId` takes its own path in the gate and never resets the stage. It is allowed only when the named stage is the active stage, no stop is recorded, the stage has a recorded `runId` equal to `resumeFromRunId`, `args.attempt` equals the stage's attempt, `pluginRoot` is right, any supplied script matches the bundle, and the bundle's hash equals the recorded `scriptHash` (no recorded hash, or a changed bundle, is denied). Each denial names what to do: `pb status`, or redo with `pb stage fail` and then start by name at the next attempt. A human's redo answer clears the redone stage's `runId`, so a redone stage cannot be resumed.
 
-**Plan loop (Task 97).** Outside Solo, `/code` on a plan runs `_run_plan_loop` (the Plan Loop section of `skills/coding/SKILL.md`): `pb plan next`; `pb unit open` when no unit is open; the curating-guidance skill (under auto mode the gate denies its `Guidance` question, so it carries the guidance over silently and records the curation with `pb guidance record`, which `pb run open` moves onto the ledger for the report) and state cleanup; `pb run open --kind code --plan <plan.md>`; the stages and G:task-end through `pb status --action`; `pb task end`; and again. A unit done but not published is published as in the router, and the loop goes on only when a PR opened; any other stop ends the loop for the human. `pb run open --plan` (only with `--kind code`) steps the plan through the same rule and refusals as `pb plan next` (format problems, then the stop, then nothing left), then needs an open unit: a fresh one (no name, no records) is named with the task's unit, repo-relative plan path and tracer after the claim, a named one must be that unit of that plan, and a fresh one holding a non-plan record refuses. The run's task is the plan task's title and body, and `ledger.plan` is `{ path, title }`, so `pb task end` ticks the box and `newTaskRecord` names the record by the plan title. Solo runs the same loop, started by `solo-buddy.sh` with `PAIRINGBUDDY_GATE_POLICY=auto` set for the hooks. Smoke S6 (`tests/smoke/s6.mjs`) runs a two-unit plan across three sessions: a `[HUMAN]` stop, a kill and adopt mid-task, and one independent and one stacked publish.
+**Plan loop (Task 97).** Outside Solo, `/code` on a plan runs `_run_plan_loop` (the Plan Loop section of `skills/coding/SKILL.md`): `pb plan next`; `pb unit open` when no unit is open; the curating-guidance skill (under auto mode the gate denies its `Guidance` question, so it carries the guidance over silently and records the curation with `pb guidance record`, which `pb run open` moves onto the ledger for the report) and state cleanup; `pb run open --kind code --plan <plan.md>`; the stages and G:task-end through `pb status --action`; `pb task end`; and again. A unit done but not published is published as in the router, and the loop goes on only when a PR opened; any other stop ends the loop for the human. `pb run open --plan` (only with `--kind code`) steps the plan through the same rule and refusals as `pb plan next` (format problems, then the stop, then nothing left), then needs an open unit: a fresh one (no name, no records) is named with the task's unit, repo-relative plan path and tracer after the claim, a named one must be that unit of that plan, and a fresh one holding a non-plan record refuses. The run's task is the plan task's title and body, and `ledger.plan` is `{ path, title }`, so `pb task end` ticks the box and `newTaskRecord` names the record by the plan title. Solo runs the same loop, started by the watch with `PAIRINGBUDDY_GATE_POLICY=auto` set for the hooks. Smoke S6 (`tests/smoke/s6.mjs`) runs a two-unit plan across three sessions: a `[HUMAN]` stop, a kill and adopt mid-task, and one independent and one stacked publish.
 
 **Abandon and config-change approval.** `pb human abandon` (human-only) removes the unit and task state under `.pairingbuddy/run` and keeps commits, the branch and the working tree; it works after a stop. `pb task end` refuses a `config_change` whose diff (no rename detection, from the unit's last task head or base) touches files outside the git-config `config_globs` (`shared-node/glob-match.mjs`). With empty `config_globs` it asks the human to type `pb human approve-config` (human-only, per task). **Trust boundary.** Human-only ledger fields (gate answers, `configApproval`) are protected by the gate denying human verbs and ledger edits from tool calls, but the ledger sha is an unkeyed hash, so a model running arbitrary node code could forge them. This is a known limitation to address separately.
 | `plan/plan-config.json` | Plan name, output path, existing docs (persists across plans) |
@@ -1086,52 +1083,11 @@ At the start of each task, the orchestrator runs `_cleanup_state_files()` to del
 
 ## Solo Mode
 
-Solo Buddy is an autonomous execution mode where Pairing Buddy executes a pre-established plan without human interaction.
+Solo Buddy is `pb human watch` plus the auto gate policy: an unattended run of a plan in a normal session, with the normal workflows. No hook has a mode of its own for it.
 
 ### Entry Point
 
-`scripts/solo-buddy.sh` launches a `claude -p` session with `PAIRINGBUDDY_SOLO=true`. The script unsets `ANTHROPIC_API_KEY` by default to prevent unexpected API billing (use `--use-api-key` to opt in). The prompt tells Claude to use `/pairingbuddy:code` to execute the plan, which runs the Plan Loop on the new workflows. The script also exports `PAIRINGBUDDY_GATE_POLICY=auto`, which only the hooks read (agents and skills never do), and it still refuses to start on `main` or `master`. A `[HUMAN]` task stops the run with a message naming it, and Solo never does or ticks it.
-
-### How It Works
-
-Three components are Solo-aware:
-
-1. **Shell script** (`scripts/solo-buddy.sh`) — Sets env var, invokes `claude -p --dangerously-skip-permissions --output-format stream-json --verbose`, with stdout captured to `.pairingbuddy/solo-stream.jsonl`. The script does not push or create pull requests: the publish stages own both, open every Solo PR as a draft, and retry a failed publish once before stopping. A stop pushes nothing, and units already published stand
-2. **Guardian hook** (`hooks/guardian.mjs`) — Detects `PAIRINGBUDDY_SOLO`, injects Solo constraint prompt on SessionStart, uses halved injection interval (2.5 min) and short Solo reminder for PostToolUse
-3. **Coding orchestrator** (`skills/coding/SKILL.md`) — `_ask_human` auto-returns `true` in Solo mode. Solo Mode section defines strict scope, sequential execution, resource exhaustion before stopping, bug handling, quality compliance and report generation
-
-### Report
-
-Solo sessions produce `.pairingbuddy/SOLO_BUDDY_REPORT.md` incrementally — header at session start, task entry after each completion, stopped entry when blocked. It is a run report only: the script no longer reads it as a PR body. The exit summary is built from the run's state, not from an exit code alone: `claude -p` exit 0 with a stop in the ledger, a human gate waiting or a stage still active is reported as a failure and the script exits 1. A stop at the attempt cap shows its attempts and each rollback's first lesson line, and the summary lists every `PR: <url> branch: <name>` link from the plan MD. Smoke S9 (`tests/smoke/s9.mjs`, by hand, capped at $6) runs Solo on a two-unit plan against the recording `gh` shim and asserts draft PRs, the report, and that a forced stop leaves its commits local. The `_update_solo_report` function in the coding skill makes report generation a first-class workflow step.
-
-### Observability
-
-Solo sessions run unattended, so real-time progress visibility is essential. Two mechanisms provide observability:
-
-**Stream and state tracking (primary):**
-- `claude -p` runs with `--output-format stream-json --verbose`, and its stdout is captured to `.pairingbuddy/solo-stream.jsonl`
-- The terminal renderer reads that stream for the latest `task_progress` description and sums spend from `task_notification` usage
-
-**Progress hook (secondary, append-only log):**
-- `hooks/solo-progress.mjs` filters for Agent tool invocations and appends timestamped entries to `.pairingbuddy/solo-progress.log` for post-session analysis
-- This hook can be unreliable (PostToolUse hooks may stop firing after screen lock or VPN disruption), so the terminal display does not depend on it
-
-**Terminal renderer:**
-- `solo-buddy.sh` starts a background process that builds the display by reading source-of-truth files directly:
-  - Plan MD file → checkbox count for progress bar and task list
-  - `.pairingbuddy/task.json` → current task description
-  - `.pairingbuddy/run/unit.json` → the unit's branch and task count; the ledger → run progress
-  - `.pairingbuddy/solo-stream.jsonl` → current activity (`task_progress`) and spend (`task_notification` usage)
-- Renders a styled display with colored progress bar, task list (✓ done, → current, ○ pending), spinner on active task, and current activity and spend
-- A missing file never crashes the renderer
-- Output is written to `/dev/tty` so it remains visible even when `claude -p` stdout is captured
-- The renderer cleans up gracefully when the solo session ends (no orphan processes)
-- On completion, displays final status with 100% progress bar and PR/report links
-
-**Design constraints:**
-- Terminal display is independent of the solo-progress hook — it reads source files directly via the shell renderer
-- Guardian file write is wrapped in try/catch to never affect prompt injection reliability
-- No-op when `PAIRINGBUDDY_SOLO` is not set (zero impact on interactive sessions)
+`pb human watch --plan <plan.md>` adds a worktree beside the checkout on the branch `solo/<plan name>`, starts `claude -p` there under `PAIRINGBUDDY_GATE_POLICY=auto`, and resumes that session while work can go on (`shared-node/watch.mjs`). `pb human watch --session <id>` goes on with an existing session. It refuses `main`, `master` and protected branches, unsets `ANTHROPIC_API_KEY` unless `--use-api-key` is passed, and runs `caffeinate -i` on macOS while it runs. The watch pushes nothing: the publish stages own pushes and pull requests. When it ends it writes a short summary and prints where it is.
 
 ### Progress mod
 
@@ -1155,26 +1111,6 @@ Task 114c fixed the code-path causes S4, S5 and S6 found, each pinned by a test.
 
 The first-pane smoke (Task 59) has a lab (`tests/smoke/t4a-lab.mjs`) and a broken-copy helper (`tests/smoke/broken-plugin.mjs`, `makeBrokenCopy` with `load` and `render` modes). `s2.mjs --plugin-dir` runs S2 against a broken copy, and `tests/smoke/T4A-RUNBOOK.md` guides the human session.
 
-### macOS Sleep Prevention
-
-Solo Buddy uses `caffeinate -s` to prevent macOS from suspending the process when the screen locks. Without it, macOS App Nap freezes the terminal process entirely. Claude Code's built-in `caffeinate -i` only prevents idle sleep, not display/system sleep triggered by screen lock. The caffeinate process is cleaned up via the exit trap.
-
-### Operational Notes
-
-- **macOS only** — Solo Buddy currently only works on macOS (caffeinate, /dev/tty assumptions)
-- **VPN interference** — VPN causes sessions to terminate after 1-4 tasks due to connection timeouts. Disable VPN before running. Without VPN, 29-task plans complete in a single session
-- **Output format** — Must use `--output-format stream-json --verbose`, captured to `.pairingbuddy/solo-stream.jsonl`. The `text` format causes early session termination after 1 task
-- **API key safety** — The script unsets `ANTHROPIC_API_KEY` by default. If present in the environment, it silently overrides Max/Pro subscription billing. Use `--use-api-key` only for explicit API billing
-- **Session resumability** — Plan MD checkboxes are the durable state. Restarting the script picks up from the first unchecked task. The report preserves entries from previous sessions and reconciles against the current plan
-
-### Key Design Properties
-
-- **Same workflow as interactive runs** — Solo behavior comes from `_ask_human` auto-yes and the Solo Mode instructions section
-- **Sequential execution** — on task failure, the session stops (no skip-ahead)
-- **No revert on stop** — uncommitted changes stay as-is for human review
-- **Never pushes to main/master** — only pushes to the branch the human set up
-
----
 
 ## References
 

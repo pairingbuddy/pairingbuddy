@@ -153,7 +153,7 @@ function clearFailedBlocks(sessionId) {
 // the one step that always holds, reading pb's next step again. A session with a human loses nothing to silence.
 let autoPayload = null;
 try {
-  if (process.env.PAIRINGBUDDY_SOLO !== "true") await tellNextAction();
+  await tellNextAction();
   if (autoPayload !== null) clearFailedBlocks(autoPayload.session_id);
 } catch (e) {
   if (autoPayload !== null && failedBlocksLeft(autoPayload.session_id)) {

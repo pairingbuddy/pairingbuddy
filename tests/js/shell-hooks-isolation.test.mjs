@@ -65,7 +65,7 @@ test("with mod/register.tsx throwing on load, the shell hooks from hooks.json st
     const label = `${key} ${command.replace(plugin, "<plugin>")}`;
     assert.ok(PAYLOAD_FOR[key], `${key} has a payload for its matcher group`);
     const input = JSON.stringify({ ...PAYLOAD_FOR[key], cwd: repo });
-    const r = spawnSync("sh", ["-c", command], { cwd: repo, input, encoding: "utf8", env: { ...process.env, PAIRINGBUDDY_SOLO: "", CLAUDE_PLUGIN_ROOT: plugin } });
+    const r = spawnSync("sh", ["-c", command], { cwd: repo, input, encoding: "utf8", env: { ...process.env, CLAUDE_PLUGIN_ROOT: plugin } });
 
     assert.equal(r.status, 0, `${label} exits 0: ${r.stderr}`);
     assert.doesNotMatch(r.stderr, /mod broken on load|register\.tsx/, `${label} never loads the mod`);

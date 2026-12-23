@@ -22,7 +22,7 @@ test("the first step of the Conversation checks whether a human can answer, befo
   assert.ok(askIndex !== 0, "the first step already presents things with AskUserQuestion");
 });
 
-test("the check counts AskUserQuestion unavailable, claude -p, auto permission mode and PAIRINGBUDDY_SOLO=true as no human", () => {
+test("the check counts AskUserQuestion unavailable, claude -p, auto permission mode and Solo as no human", () => {
   const text = conversation();
 
   sentencesSaying("AskUserQuestion being unavailable means no human", text, /AskUserQuestion/, /(unavailable|not available|no .*tool)/i, /no human/i);

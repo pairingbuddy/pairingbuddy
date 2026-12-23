@@ -54,7 +54,6 @@ def _run_guardian_with_tool_info(
         stdin_data["tool_input"] = tool_input
 
     env = os.environ.copy()
-    env.pop("PAIRINGBUDDY_SOLO", None)
     if env_extra:
         env.update(env_extra)
 

@@ -14,7 +14,6 @@ import { fileURLToPath } from "node:url";
 
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { sha256 } from "./tap-fixture.mjs";
-import { runSolo } from "./solo-script-fixture.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const CLI = join(ROOT, "cli", "pb.mjs");
@@ -55,7 +54,7 @@ function makeRepo(over = {}) {
 
 const cleanEnv = (extra = {}) => {
   const { PAIRINGBUDDY_GATE_POLICY: _p, CLAUDE_CODE_ENTRYPOINT: _e, CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: _c, ...env } = process.env;
-  return { ...env, CLAUDE_PLUGIN_ROOT: ROOT, PAIRINGBUDDY_SOLO: "", ...extra };
+  return { ...env, CLAUDE_PLUGIN_ROOT: ROOT, ...extra };
 };
 
 // A claude that records its argv and the env it was given, then clears the stop so the run has nothing left.
@@ -150,15 +149,6 @@ test("a background_tasks field that is missing or not a list holds nothing", asy
   assert.deepEqual(pbWorkInFlight([null, 3, PB_WORKFLOW]), [PB_WORKFLOW]);
 });
 
-test("Solo Buddy's claude -p runs with no cap on the wait for background work too", () => {
-  const { log } = runSolo({
-    stubs: ({ calls }) => ({ claude: `echo "ceiling=\${CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS:-unset}" >> ${calls}\nexit 0` }),
-    env: { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "600000" },
-  });
-
-  assert.match(log, /^ceiling=0$/m);
-});
-
 test("the smoke runs' claude -p env lifts the wait cap, after dropping the caller's CLAUDE settings", async () => {
   const { cleanEnv: smokeEnv } = await import("../smoke/claude-run.mjs");
 
@@ -181,7 +171,7 @@ function sourceFiles(dir) {
 
 test("every place pb starts claude headless lifts the wait cap on background work", () => {
   const launchers = SOURCE_DIRS.flatMap(sourceFiles).filter((file) => LAUNCH.test(readFileSync(join(ROOT, file), "utf8")));
-  for (const known of ["cli/pb.mjs", "scripts/solo-buddy.sh", "tests/smoke/claude-run.mjs", "tests/smoke/runner.py"]) assert.ok(launchers.includes(known), `${known} is found as a launcher`);
+  for (const known of ["cli/pb.mjs", "tests/smoke/claude-run.mjs", "tests/smoke/runner.py"]) assert.ok(launchers.includes(known), `${known} is found as a launcher`);
 
   const uncapped = launchers.filter((file) => !/CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS|HEADLESS_ENV|headlessEnv/.test(readFileSync(join(ROOT, file), "utf8")));
 

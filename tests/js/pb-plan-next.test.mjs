@@ -301,8 +301,8 @@ describe("pb-plan-next-cli", () => {
     }
   });
 
-  // With PAIRINGBUDDY_SOLO=true (and without it), an unchecked [HUMAN] task stops pb plan next: exit 1, no next task, stderr names the unit and task title, prints the task's body steps, says only a person does it and ticks the box; the repo is unchanged
-  test("human-stop-refuses-under-solo-and-writes-nothing", () => {
+  // An unchecked [HUMAN] task stops pb plan next: exit 1, no next task, stderr names the unit and task title, prints the task's body steps, says only a person does it and ticks the box; the repo is unchanged
+  test("human-stop-refuses-and-writes-nothing", () => {
     const repo = makeRepo({ openTask: false });
     writePlan(
       repo,
@@ -310,10 +310,9 @@ describe("pb-plan-next-cli", () => {
     );
     const before = snapshot(repo.dir);
 
-    const solo = pbWithEnv(repo, { PAIRINGBUDDY_SOLO: "true" }, "plan", "next", "docs/plan.md");
-    const plain = pbWithEnv(repo, { PAIRINGBUDDY_SOLO: "" }, "plan", "next", "docs/plan.md");
+    const plain = pbWithEnv(repo, {}, "plan", "next", "docs/plan.md");
 
-    for (const [label, result] of [["solo", solo], ["not solo", plain]]) {
+    for (const [label, result] of [["human task", plain]]) {
       assert.equal(result.code, 1, `${label} exit code (stderr: ${result.stderr})`);
       assert.equal(result.stdout, "", `${label} prints no next task`);
       assert.match(result.stderr, /unit "Release"/, `${label} stderr names the unit`);
@@ -323,7 +322,7 @@ describe("pb-plan-next-cli", () => {
       assert.match(result.stderr, /only a person/i, `${label} stderr says only a person does the task`);
       assert.match(result.stderr, /tick/i, `${label} stderr says the person ticks the box`);
     }
-    assert.deepEqual(snapshot(repo.dir), before, "the human stop writes nothing, solo or not");
+    assert.deepEqual(snapshot(repo.dir), before, "the human stop writes nothing");
   });
 
   // A hand-ticked unit whose only unticked tasks are [HUMAN] still says a hand-ticked box earns nothing, names the human tasks and prints both options (accept --legacy after doing them, or untick the hand-ticked tasks); with an unticked agent task left it prints no accept --legacy. Both exit 1 and write nothing
