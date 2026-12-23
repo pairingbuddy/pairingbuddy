@@ -2,7 +2,7 @@
 // pb: deterministic workflow CLI. Verbs live in the VERBS table; later tasks add more.
 import { postableComment, postedLine } from "../shared-node/pr-comment.mjs";
 import { changeMoveReason } from "../shared-node/approval-carry.mjs";
-import { fullRunStanding, fullSuiteStage, lastTaskGreen, reusableFull, suiteSummary, unitSuites } from "../shared-node/full-suite.mjs";
+import { fullRunStanding, fullSuiteStage, lastGreenSha, lastTaskGreen, reusableFull, suiteSummary, unitSuites } from "../shared-node/full-suite.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -58,7 +58,7 @@ import { normalizeApproach } from "../shared-node/mistake-check.mjs";
 import { addedSkipMarkers, onlyResolvesConflicts, taskOwnStart } from "../shared-node/skip-markers.mjs";
 import { configDiff } from "../shared-node/config-seen.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
-import { StackRefused, dependencyChainOf, stackFor } from "../shared-node/stack.mjs";
+import { StackRefused, dependencyChainOf, partParentDoubt, stackFor } from "../shared-node/stack.mjs";
 import { handDoneTitles, humanRecorded, humanTaskProblems, isHumanTitle, letterChainNotices, parsePlan, planStep, stepPastHumans, taskDone, unitStates } from "../shared-node/plan.mjs";
 import { readsPieces } from "../shared-node/lens-merge.mjs";
 import { unitSummary as unitSummaryForLenses } from "../shared-node/unit-summary.mjs";
@@ -99,7 +99,7 @@ import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../s
 import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, MISSING_ARTIFACT, CONFIG_CANNOT_RUN, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
 import { failingCount, refusalSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
-import { baseMoveOf, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedEntries, parkedLedgerPath, parkedRootOf, blockedUnitNames, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
+import { baseMoveOf, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
 import { answerWord, firstPendingTask, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk } from "../shared-node/parked-view.mjs";
 import { lineChoices } from "../shared-node/ask-evidence.mjs";
 import { pbBuild } from "../shared-node/pb-build.mjs";
@@ -1437,7 +1437,7 @@ function readPlan(plan) {
 function readPlanContext(plan) {
   const { root, ref, planId, text } = readPlan(plan);
   const { units, problems } = parsePlan(text);
-  return { root, units, problems, context: { plan: ref, planId, planBase: planBaseOf(text), openUnit: readOpenUnit(root), parked: parkedUnitNames(root), blocked: blockedUnitNames(root) } };
+  return { root, units, problems, context: { plan: ref, planId, planBase: planBaseOf(text), openUnit: readOpenUnit(root), parked: parkedUnitNames(root) } };
 }
 
 // Refuses, writing nothing, when the plan has format problems.
@@ -6643,13 +6643,15 @@ function unitOpen(args) {
   const stackOn = stacked?.stackOn;
   const parent = stackOn?.branch ?? base;
   // A unit parked while it waits for its approval has no pull request yet: its local branch is the base.
-  const baseSha = git("rev-parse", stackOn?.local ? `refs/heads/${parent}` : `${gitConfig.remote}/${parent}`);
+  const baseSha = stackOn?.at ?? git("rev-parse", stackOn?.local ? `refs/heads/${parent}` : `${gitConfig.remote}/${parent}`);
   if (adopting && git("rev-list", `${baseSha}..HEAD`) !== "") throw new Refusal(`branch ${branch} already exists and has commits of its own; choose another name. ${NOTHING_CHANGED_BUT_FETCH}`);
   ensureRunRoot(root);
   const unit = { ...newUnit({ branch, base: parent, baseSha, configHash, gitConfigHash }), type };
   if (stackOn) unit.stackedOn = withoutDepth(stackOn);
   if (planBase) unit.planBase = planBase;
   if (planned) Object.assign(unit, { unit: planned.next.unit, plan: planned.context.plan, ...planIdField(planned.context), tracer: planned.next.tracer });
+  const lacking = partParentDoubt(stackOn);
+  if (lacking !== null) Object.assign(unit, addQuestions(unit, { gate: "G:next-unit", task: planned.next.title, doubts: [lacking] }));
   writeJsonAtomic(unitPathOf(root), unit, { exclusive: true });
   try {
     if (adopting) git("merge", "--ff-only", "-q", baseSha);
@@ -6766,6 +6768,8 @@ function parkOpenUnit(root) {
   if (typeof baseTip === "string" && baseTip !== "") record.baseTip = baseTip;
   // A unit whose last task ended on a green suite, with nothing after it, is finished code: its dependants go on, stacked on it.
   if (kind === "decision" && greenAtLastTask(root, unit, ledger)) record.green = true;
+  // Any other unit not waiting only for its approval is stacked on at its last green commit (principle 4).
+  else if (kind !== "publish") record.greenSha = lastGreenSha(unit);
   // The pb build it stopped on: once pb changes, the unit is taken up once more on the new build before the human is asked.
   const build = pbBuild();
   if (kind === "decision" && build !== null) record.pbBuild = build;
@@ -7042,7 +7046,8 @@ function stackStopMessage(stop) {
 function stackOnOf(root, { next, units }, gitConfig) {
   const prs = {};
   for (const dep of dependencyChainOf(units, next.unit)) if (dep.pr) prs[dep.pr] = prViewOf(root, dep, "so its state is unknown and the unit cannot open");
-  const parked = Object.fromEntries(parkedEntries(root).map(({ unit, branch }) => [unit, { branch }]));
+  // A unit only queued for its [HUMAN] task has no branch yet: what depends on it opens on the base.
+  const parked = Object.fromEntries(parkedEntries(root).filter(({ branch }) => typeof branch === "string").map(({ unit, branch, greenSha }) => [unit, { branch, ...(typeof greenSha === "string" ? { at: greenSha } : {}) }]));
   let result;
   try {
     result = stackFor({ units, unit: next.unit, prs, parked, stackDepth: gitConfig.pr?.stack_depth });
