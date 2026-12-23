@@ -6813,18 +6813,23 @@ function readStopFailure(root, since) {
   }
 }
 
+const WATCH_COPIED_CONFIG = ["git-config.json", "test-config.json", "doc-config.json", "human-guidance.json"];
+
 // A worktree beside the checkout, on a branch named for the plan, so a night run leaves the checkout alone.
 function addWatchWorktree(checkout, plan) {
   if (!existsSync(join(checkout, plan))) throw new Refusal(`no plan file at ${plan}: name one by its path from ${checkout}`);
   const slug = basename(plan, ".md").toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const path = `${checkout}-solo-${slug}`;
-  // A rerun for the same plan goes on in the worktree it made before.
-  if (tryGit(path, ["branch", "--show-current"]) !== `solo/${slug}`) runGit(checkout, ["worktree", "add", "-q", "-b", `solo/${slug}`, path]);
-  // A plan git does not track has no copy in the new worktree, so it gets one for the session to read.
-  const copy = join(path, plan);
-  if (!existsSync(copy)) {
+  // A rerun for the same plan goes on in the worktree it made before, on whatever unit branch the session left it.
+  const made = existsSync(path) && runGit(checkout, ["worktree", "list", "--porcelain"]).split("\n").includes(`worktree ${path}`);
+  if (!made) runGit(checkout, ["worktree", "add", "-q", "-b", `solo/${slug}`, path]);
+  // What git does not track has no copy in the new worktree: the plan the session reads, and the human's config and
+  // guidance pb reads from its root. A file already there is kept, as the night may have changed it.
+  for (const file of [plan, ...WATCH_COPIED_CONFIG.map((name) => join(".pairingbuddy", name))]) {
+    const copy = join(path, file);
+    if (existsSync(copy) || !existsSync(join(checkout, file))) continue;
     mkdirSync(dirname(copy), { recursive: true });
-    copyFileSync(join(checkout, plan), copy);
+    copyFileSync(join(checkout, file), copy);
   }
   return path;
 }
@@ -6844,7 +6849,7 @@ async function humanWatch(args) {
   const root = plan === null ? checkout : addWatchWorktree(checkout, plan);
   const branch = branchOf(root);
   if (branch === "main" || branch === "master") throw new Refusal(`refusing to watch on protected branch ${branch}`);
-  // The config is the checkout's: a new worktree has no copy of the ignored .pairingbuddy/.
+  // The protected list is the checkout's, as the human keeps it: the worktree's copy may be from an earlier night.
   if (branch !== null) assertBranchNotProtected(loadGitConfigOrRefuse(checkout), checkout, branch, "watch");
   const letSleep = keepAwake(root);
   let ended = null;
@@ -6871,13 +6876,20 @@ const openPlanQuestionsOf = (root) => (readPlanQuestions(root).questions ?? []).
 
 const planTasksIn = (root, plan) => parsePlan(readFileSync(join(root, plan), "utf8")).units.flatMap((unit) => unit.tasks);
 
+// Every question still open: the plan's own, the open unit's and each parked unit's.
+function openQuestionsAcross(root) {
+  const unitPaths = [unitPathOf(root), ...parkedEntries(root).map(({ id }) => parkedUnitPath(root, id))];
+  const units = unitPaths.filter((path) => existsSync(path)).map((path) => JSON.parse(readFileSync(path, "utf8")));
+  return [readPlanQuestions(root), ...units].flatMap((record) => openQuestions(record).kept);
+}
+
 // Written at the watcher's end, with its path printed. A failure here never replaces what ended the watch.
 function writeWatchSummary(root, plan, { timedOut, stopped }) {
   try {
     const path = join(root, ".pairingbuddy", "reports", "watch-summary.md");
     const done = plan === null ? [] : planTasksIn(root, plan).filter(({ checked }) => checked).map(({ title }) => title);
     const parked = parkedEntries(root).map(({ unit, why }) => `${unit}: ${why}`);
-    const questions = openPlanQuestionsOf(root).map(({ question }) => question);
+    const questions = openQuestionsAcross(root).map(({ ambiguity }) => ambiguity);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, watchSummary({ done, parked, questions, timedOut, stopped }));
     watchLog(`summary: ${path}`);

@@ -139,18 +139,23 @@ test("a gitignored plan file is readable from the worktree at the prompt path", 
 test("rerunning the entry point for the same plan reuses its worktree and branch", () => {
   const checkout = makeCheckout();
   const claude = fakeClaude(checkout);
+  mkdirSync(join(checkout.dir, ".pairingbuddy"));
+  writeFileSync(join(checkout.dir, ".pairingbuddy", "human-guidance.json"), '{"guidance":[]}\n');
   runEntryPoint(checkout, claude);
+  // The session leaves the worktree on a unit's branch, as pb unit open does.
+  checkout.git("-C", claude.calls()[0].cwd, "switch", "-q", "-c", "feat/unit");
 
   const out = runEntryPoint(checkout, claude);
 
   const [first, second] = claude.calls();
   assert.ok(second, `the rerun started no session: ${out.stderr}${out.stdout}`);
   assert.equal(second.cwd, first.cwd, "the rerun runs in the same worktree");
-  assert.equal(second.branch, first.branch, "the rerun runs on the same branch");
+  assert.equal(second.branch, "feat/unit", "the rerun goes on on the branch the session left");
+  assert.equal(readFileSync(join(first.cwd, ".pairingbuddy", "human-guidance.json"), "utf8"), '{"guidance":[]}\n', "the worktree has the checkout's guidance");
   const worktrees = checkout.git("worktree", "list", "--porcelain").split("\n").filter((line) => line.startsWith("worktree "));
   assert.equal(worktrees.length, 2, "the repo has the main checkout and one worktree");
   const branches = checkout.git("branch", "--format=%(refname:short)").split("\n").sort();
-  assert.deepEqual(branches, ["main", first.branch].sort(), "no second branch is created");
+  assert.deepEqual(branches, ["main", first.branch, "feat/unit"].sort(), "the rerun creates no branch");
 });
 
 test("a missing plan file is refused with no worktree and no session", () => {
