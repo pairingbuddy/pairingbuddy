@@ -118,7 +118,7 @@ pairingbuddy/
 │   ├── agent-config.yaml         # Agent structure requirements (single source of truth)
 │   ├── skill-config.yaml         # Skill + frontmatter requirements
 │   ├── test-terminology.yaml     # Shared definitions for test-related agents
-│   └── schemas/                  # JSON schemas for state contracts (63 total)
+│   └── schemas/                  # JSON schemas for state contracts (59 total)
 ├── skills/                        # Skills (run in main context)
 │   ├── coding/                   # TDD orchestrator skill
 │   ├── planning/                 # Planning orchestrator skill
@@ -274,10 +274,7 @@ State files live in `.pairingbuddy/` at the git root of the target project:
 | code-state.json | Results from implement-code | code-state.schema.json |
 | test-issues.json | Test quality issues found | issues.schema.json |
 | code-issues.json | Code quality issues found | issues.schema.json |
-| files-changed.json | Files modified during refactoring | files-changed.schema.json |
 | coverage-report.json | Test coverage verification | coverage-report.schema.json |
-| all-tests-results.json | Final test suite results | all-tests-results.schema.json |
-| commit-result.json | Git commit results | commit-result.schema.json |
 | spike-config.json | Spike goal and exploration mode | spike-config.schema.json |
 | spike-questions.json | Exploration units with execution config | spike-questions.schema.json |
 | spike-findings.json | Accumulated findings per unit | spike-findings.schema.json |
@@ -764,20 +761,19 @@ skills/writing-tests/
 
 ### JSON Schemas
 
-64 JSON schemas define state contracts (all in `contracts/schemas/`):
+59 JSON schemas define state contracts (all in `contracts/schemas/`):
 
-**TDD/Spike schemas (21):**
+**TDD/Spike schemas (18):**
 - task.schema.json, task-classification.schema.json
 - test-config.schema.json, human-guidance.schema.json
 - scenarios.schema.json, tests.schema.json, current-batch.schema.json
 - test-state.schema.json, code-state.schema.json
-- issues.schema.json, files-changed.schema.json
-- coverage-report.schema.json, all-tests-results.schema.json, commit-result.schema.json
+- issues.schema.json, coverage-report.schema.json
 - spike-config.schema.json, spike-questions.schema.json, spike-findings.schema.json
 - spike-summary.schema.json, current-unit.schema.json
 - doc-config.schema.json, docs-updated.schema.json
 
-**Workflow schemas (25):**
+**Workflow schemas (23):**
 - ledger.schema.json, unit.schema.json, git-config.schema.json
 - lens-result.schema.json, light-review-result.schema.json, refuter-verdict.schema.json
 - synthesis-result.schema.json, course-verdict.schema.json, runner-result.schema.json
@@ -785,7 +781,6 @@ skills/writing-tests/
 - apply-config-change-result.schema.json, create-test-placeholders-result.schema.json
 - enumerate-scenarios-and-test-cases-result.schema.json, explore-spike-unit-result.schema.json
 - document-spike-result.schema.json, draft-pull-request-result.schema.json
-- identify-code-issues-result.schema.json, identify-test-issues-result.schema.json
 - implement-code-result.schema.json, implement-tests-result.schema.json
 - refactor-code-result.schema.json, refactor-tests-result.schema.json
 - update-documentation-result.schema.json, verify-test-coverage-result.schema.json

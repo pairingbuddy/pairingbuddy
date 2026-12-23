@@ -47,10 +47,7 @@ State files live in `.pairingbuddy/` at the git root of the target project.
 | code_state | .pairingbuddy/code-state.json | code-state.schema.json |
 | test_issues | .pairingbuddy/test-issues.json | issues.schema.json |
 | code_issues | .pairingbuddy/code-issues.json | issues.schema.json |
-| files_changed | .pairingbuddy/files-changed.json | files-changed.schema.json |
 | coverage_report | .pairingbuddy/coverage-report.json | coverage-report.schema.json |
-| all_tests_results | .pairingbuddy/all-tests-results.json | all-tests-results.schema.json |
-| commit_result | .pairingbuddy/commit-result.json | commit-result.schema.json |
 | spike_config | .pairingbuddy/spike-config.json | spike-config.schema.json |
 | spike_questions | .pairingbuddy/spike-questions.json | spike-questions.schema.json |
 | spike_findings | .pairingbuddy/spike-findings.json | spike-findings.schema.json |
