@@ -67,15 +67,16 @@ test("when design-domain has no valid result design-build and design-gallery do 
   assert.equal(calls.some(({ prompt }) => /design-build|design-gallery/.test(prompt)), false, "no call names a later stage");
 });
 
-test("design-domain starts design-ux-explorer with a paths block and a schema and takes a matching result", async () => {
+test("design-domain starts design-ux-explorer with a paths block and a schema and takes a matching result", async (t) => {
   const returned = { pb_key: null, ambiguity: "", notes: "domain explored", commit_subject: "design: explore domain", files_changed: [] };
   const agent = async (prompt, opts) => {
     if (opts.agentType === RUNNER) return standIn()(prompt, opts);
     returned.pb_key = keyInPrompt(prompt);
     return { ...returned };
   };
+  const built = builtFromSources(t, ["design-domain"]);
 
-  const { calls, result } = await runScript(stagePath("design-domain"), { args: ARGS, agent });
+  const { calls, result } = await runScript(join(built, "design-domain.js"), { args: ARGS, agent });
 
   const explorer = calls.filter(({ opts }) => opts.agentType === STAGE_AGENTS["design-domain"]);
   assert.equal(explorer.length, 1, "design-ux-explorer is started once");
