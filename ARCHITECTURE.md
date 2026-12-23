@@ -1045,8 +1045,8 @@ At the start of each task, the orchestrator runs `_cleanup_state_files()` to del
 - `task.json`, `task-classification.json`
 - `scenarios.json`, `tests.json`, `current-batch.json`
 - `test-state.json`, `code-state.json`
-- `test-issues.json`, `code-issues.json`, `files-changed.json`
-- `coverage-report.json`, `all-tests-results.json`, `commit-result.json`
+- `test-issues.json`, `code-issues.json`
+- `coverage-report.json`
 - `spike-config.json`, `spike-questions.json`, `spike-findings.json`, `spike-summary.json`, `current-unit.json`
 - `docs-updated.json`
 
