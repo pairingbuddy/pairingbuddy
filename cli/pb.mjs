@@ -6824,7 +6824,7 @@ function humanWatch(args) {
     const before = progressMark(root);
     const started = Date.now();
     watchLog(`${session === null ? "starting a session" : `resuming session ${session}`} (run ${runs + 1})`);
-    spawnSync(command, [...prefix, "-p", ...(session === null ? [] : ["--resume", session]), "--permission-mode", "auto",...(pluginDir === null ? [] : ["--plugin-dir", pluginDir]), "go on"], { cwd: root, env: headlessEnv(), stdio: ["ignore", "inherit", "inherit"] });
+    spawnSync(command, [...prefix, "-p", ...(session === null ? [] : ["--resume", session]), "--permission-mode", "auto", ...(pluginDir === null ? [] : ["--plugin-dir", pluginDir]), session === null ? `/pairingbuddy:code ${plan}` : "go on"], { cwd: root, env: headlessEnv(), stdio: ["ignore", "inherit", "inherit"] });
     runs += 1;
     const failure = readStopFailure(root, started);
     outages = failure !== null && failure.error !== "rate_limit" ? outages + 1 : 0;
