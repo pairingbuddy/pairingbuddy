@@ -56,3 +56,9 @@ export function watchGate(status) {
   if (status?.nothingCanGoOn === true) return "done";
   return "run";
 }
+
+// The morning summary: what got done, what is parked and the open questions, an empty section saying so.
+export function watchSummary({ done, parked, questions }) {
+  const section = (heading, lines) => [`## ${heading}`, "", ...(lines.length === 0 ? ["None."] : lines.map((line) => `- ${line}`)), ""];
+  return ["# Watch summary", "", ...section("Done", done), ...section("Parked", parked), ...section("Open questions", questions)].join("\n");
+}

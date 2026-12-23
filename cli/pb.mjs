@@ -98,7 +98,7 @@ import { MAX_TRIES } from "../shared-node/limits.mjs";
 import { refusalRoute } from "../shared-node/step-recovery.mjs";
 import { isLongVerb, recordJobExit, runAsJob, takeJobEnv } from "../shared-node/long-job.mjs";
 import { stageDead } from "../shared-node/stage-liveness.mjs";
-import { watchDecision, watchGate } from "../shared-node/watch.mjs";
+import { watchDecision, watchGate, watchSummary }from "../shared-node/watch.mjs";
 import { headlessEnv } from "../shared-node/headless-env.mjs";
 import { changedSince, dirtyOids, ownChanges, runLeftovers, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
 import { attemptPutAway, putAwayAtStart } from "../shared-node/attempt-start.mjs";
@@ -6836,19 +6836,39 @@ function humanWatch(args) {
     return watchRuns({ root, session, plan, pluginDir, hours, env: watchSessionEnv(useApiKey) });
   } finally {
     letSleep();
+    writeWatchSummary(root, plan);
+  }
+}
+
+const openPlanQuestionsOf = (root) => (readPlanQuestions(root).questions ?? []).filter(({ answer }) => answer === undefined);
+
+const planTasksIn = (root, plan) => parsePlan(readFileSync(join(root, plan), "utf8")).units.flatMap((unit) => unit.tasks);
+
+// Written at the watcher's end, with its path printed. A failure here never replaces what ended the watch.
+function writeWatchSummary(root, plan) {
+  try {
+    const path = join(root, ".pairingbuddy", "reports", "watch-summary.md");
+    const done = plan === null ? [] : planTasksIn(root, plan).filter(({ checked }) => checked).map(({ title }) => title);
+    const parked = parkedEntries(root).map(({ unit, why }) => `${unit}: ${why}`);
+    const questions = openPlanQuestionsOf(root).map(({ question }) => question);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, watchSummary({ done, parked, questions }));
+    watchLog(`summary: ${path}`);
+  } catch (e) {
+    watchLog(`no summary written: ${e.message}`);
   }
 }
 
 // A unit or run still open, something parked or a question left unanswered.
 function watchedWorkLeft(root) {
   if (existsSync(unitPathOf(root)) || openRunOf(root) !== null || parkedEntries(root).length > 0) return true;
-  return (readPlanQuestions(root).questions ?? []).some(({ answer }) => answer === undefined);
+  return openPlanQuestionsOf(root).length > 0;
 }
 
 // The plan's work is done: every task ticked and no work left beside it.
 function watchedPlanFinished(root, plan) {
   if (plan === null || watchedWorkLeft(root)) return false;
-  const tasks = parsePlan(readFileSync(join(root, plan), "utf8")).units.flatMap((unit) => unit.tasks);
+  const tasks = planTasksIn(root, plan);
   return tasks.length > 0 && tasks.every(({ checked }) => checked);
 }
 
