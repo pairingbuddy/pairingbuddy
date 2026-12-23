@@ -274,15 +274,18 @@ test("session watch without a plan lists the finished tasks instead of saying no
     tasks: ["Say hello"],
     then: `const { rmSync } = await import("node:fs");
 const { closeUnit, keepRun } = await import(${unitFiles});
-const finish = (runId, task) => {
+const finish = (runId, task, { kind, ...kept } = {}) => {
   mkdirSync(".pairingbuddy/run/task", { recursive: true });
-  writeFileSync(".pairingbuddy/run/task/ledger.json", JSON.stringify({ runId, task }));
-  keepRun(".pairingbuddy/run");
+  writeFileSync(".pairingbuddy/run/task/ledger.json", JSON.stringify({ runId, task, kind }));
+  keepRun(".pairingbuddy/run", kept);
   rmSync(".pairingbuddy/run/task", { recursive: true });
 };
 finish("run-greeting", "Add the greeting");
 closeUnit(".pairingbuddy/run");
 finish("run-farewell", "Add the farewell");
+finish("run-earlier", "Task of an earlier night", { endedAt: "2000-01-01T00:00:00.000Z" });
+finish("run-publish", "Publish the unit", { kind: "publish" });
+finish("run-cut-short", "Task cut short", { endedBecause: "pb run end" });
 execFileSync(process.execPath, [${JSON.stringify(CLI)}, "human", "pause"]);`,
   });
   const git = (...args) => execFileSync("git", args, { cwd: dir, env: env(), encoding: "utf8" }).trim();
@@ -297,4 +300,7 @@ execFileSync(process.execPath, [${JSON.stringify(CLI)}, "human", "pause"]);`,
   const done = section(printedReport(said), /done/i);
   assert.match(done, /Add the greeting/, `the task of the unit that closed is listed: ${done}`);
   assert.match(done, /Add the farewell/, `the task finished with no unit open is listed: ${done}`);
+  assert.doesNotMatch(done, /earlier night/, `a run that ended before this watch is not listed: ${done}`);
+  assert.doesNotMatch(done, /Publish the unit/, `a publish run is not listed: ${done}`);
+  assert.doesNotMatch(done, /cut short/, `a run ended early is not listed: ${done}`);
 });
