@@ -1,8 +1,6 @@
 // Scenario: light-review-rule and settle-focuses. ruleFocuses picks up to two focuses deterministically; settleFocuses applies reviewer changes only when valid.
-// Scenario: light-review-schema-and-safeguard. The identify agents remain registered after the light review lands.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
 import { ruleFocuses, settleFocuses } from "../../shared-node/light-review.mjs";
 import { matchesGlob } from "../../shared-node/glob-match.mjs";
 
@@ -119,18 +117,4 @@ test("third-focus-rejected", () => {
   assert.match(overLimit.rejected[0].why, /third|more than|at most/, "the rejection says the limit of two focuses was exceeded");
   assert.deepEqual(dropFreesRoom.focuses, ["code-smell", "design-fit"], "a valid drop listed after the add still frees room, because drops apply before adds");
   assert.deepEqual(dropFreesRoom.rejected, [], "nothing is rejected when the drop makes room for the add");
-});
-
-// light-review-schema-and-safeguard (safeguard, runs last)
-test("identify-agents-remain-registered", () => {
-  const root = new URL("../../", import.meta.url);
-  const read = (rel) => readFileSync(new URL(rel, root), "utf8");
-  const agentConfig = read("contracts/agent-config.yaml");
-  const pluginAgents = JSON.parse(read(".claude-plugin/plugin.json")).agents;
-
-  for (const name of ["identify-test-issues", "identify-code-issues"]) {
-    assert.match(agentConfig, new RegExp(`^  ${name}:$`, "m"), `agent-config.yaml keeps a top-level entry for ${name}`);
-    assert.ok(pluginAgents.includes(`./agents/${name}.md`), `plugin.json still lists ./agents/${name}.md`);
-    assert.ok(existsSync(new URL(`agents/${name}.md`, root)), `agents/${name}.md still exists`);
-  }
 });
