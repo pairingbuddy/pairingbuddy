@@ -19,19 +19,14 @@ export const STATES = {
   stopped: { words: "stopped", look: "failed" },
 };
 
-// A test pb kept itself, its first pass before any code shown to nobody, and one existing tests stand for.
-const GUARD_WHY = {
-  "no-human": "it passed before any code twice, so with no one to ask it was kept as a guard: check it",
-  human: "it passed before any code again, and was kept as you chose",
-};
-
+// A test existing tests stand for, or one that passed at once.
 function alreadyWhy(covered) {
   if (covered.guard === "existing") {
     const names = (Array.isArray(covered.existing) ? covered.existing : []).map(({ test_function: name }) => name).filter(Boolean);
     return `existing tests already check this${names.length ? `: ${names.join(", ")}` : ""}`;
   }
   // A record from before pb's proof says only that it passed.
-  return GUARD_WHY[covered.guard] ?? (covered.proof ? ALREADY_PASSED_WHY : "it passed before any new code, so no new code was needed");
+  return covered.proof ? ALREADY_PASSED_WHY : "it passed before any new code, so no new code was needed";
 }
 
 const PHASE_STATE = { RED: "writing", GREEN: "green", REFACTOR: "refactor" };

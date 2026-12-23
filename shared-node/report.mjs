@@ -728,10 +728,6 @@ function questionItem({ ledger, task }) {
   return gate || awaitsSignOff(task) ? ["<li>Review the result and give your sign-off.</li>"] : [];
 }
 
-// A test pb kept itself, with nobody to decide: it passed before any code, and again after its writer's second try.
-const NO_HUMAN_GUARD = "no-human";
-const guardWords = (id) => `Decide: the test ${escape(shortName(id))} passed before any code twice, so with no human to ask it was kept as a regression guard. Cut it, keep it, or say what it should check.`;
-
 // A test kept though it passed at once, before its code was written (an earlier test's code covered it): it never failed
 // first. One pb proved can fail (shared-node/mutation-proof.mjs: it failed under a tiny change to its code) needs no check by
 // hand, so only a record from before the proof, or one existing tests stand for, is listed.
@@ -751,7 +747,6 @@ const existingWords = (id, { existing = [], reason = "", proofs }) => {
 };
 
 function coveredWords(id, covered) {
-  if (covered.guard === NO_HUMAN_GUARD) return guardWords(id);
   if (covered.guard === EXISTING_GUARD) return existingWords(id, covered);
   if (typeof covered.doubt === "string") return `Check by hand: ${escape(covered.doubt)}.`;
   return `Check by hand: the test ${escape(shortName(id))} passed before any new code was written, so it never failed first.`;
