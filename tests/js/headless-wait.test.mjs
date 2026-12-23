@@ -65,7 +65,7 @@ function fakeClaude(repo) {
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { updateLedger } from ${JSON.stringify(join(ROOT, "shared-node", "ledger.mjs"))};
-appendFileSync(join(process.cwd(), ".pairingbuddy", "claude-calls.log"), JSON.stringify({ argv: process.argv.slice(2), ceiling: process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS ?? null, kept: process.env.HEADLESS_WAIT_KEPT ?? null }) + "\\n");
+appendFileSync(join(process.cwd(), ".pairingbuddy", "claude-calls.log"), JSON.stringify({ argv: process.argv.slice(2), ceiling: process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS ?? null, kept: process.env.HEADLESS_WAIT_KEPT ?? null, hasApiKey: "ANTHROPIC_API_KEY" in process.env }) + "\\n");
 updateLedger(join(process.cwd(), ".pairingbuddy", "run", "task", "ledger.json"), (ledger) => ({ ...ledger, stopsCleared: { "code-tdd": 3 } }));
 `);
   return bin;
@@ -87,10 +87,11 @@ test("pb human watch runs claude -p with no cap on the wait for background work,
 });
 
 test("pb human watch keeps the human's own env for the session and replaces a wait cap they set", () => {
-  const [call] = watch(makeRepo(), { HEADLESS_WAIT_KEPT: "yes", CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "600000" });
+  const [call] = watch(makeRepo(), { HEADLESS_WAIT_KEPT: "yes", CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "600000", ANTHROPIC_API_KEY: "not-a-real-key" });
 
   assert.equal(call.kept, "yes");
   assert.equal(call.ceiling, "0");
+  assert.equal(call.hasApiKey, false, "the session must not get ANTHROPIC_API_KEY: it would bill the API, not the subscription");
 });
 
 // The Stop hook as Claude Code calls it, with the in-flight background tasks it passes (hooks reference, Stop input).
