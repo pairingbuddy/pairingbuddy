@@ -16,7 +16,7 @@ Look at files with Read. Find and search with Glob and Grep when they exist, oth
 ## Conversation
 
 1. Check whether a human can answer.
-   - There is no human when AskUserQuestion is not available, or when you run under `claude -p`, in auto permission mode, or under Solo. Under the auto policy or `claude -p` your session context holds a `<pairingbuddy-no-human>` block from SessionStart: run no Bash to find out.
+   - There is no human when AskUserQuestion is not available, or when you run under `claude -p` or in auto permission mode. Under the auto policy or `claude -p` your session context holds a `<pairingbuddy-no-human>` block from SessionStart: run no Bash to find out.
    - With no human, skip the rest of the conversation. Never ask in chat instead. Write the default setup files (see When No Human Can Answer) and return, so the coding workflow goes on to `pb spike setup`.
 2. Work out the goal: what the spike should learn or answer.
 3. Pick the exploration mode:
@@ -30,7 +30,7 @@ Look at files with Read. Find and search with Glob and Grep when they exist, oth
 
 ## When No Human Can Answer
 
-With no human (auto permission mode, `claude -p`, Solo), ask nothing. Pick the defaults: code location `spike/`, write-up path `docs/spikes/<kebab-goal>.md`, 2-3 units, each working directory `<code_location>/<unit id>`. Write the files straight away.
+With no human (auto permission mode, `claude -p`), ask nothing. Pick the defaults: code location `spike/`, write-up path `docs/spikes/<kebab-goal>.md`, 2-3 units, each working directory `<code_location>/<unit id>`. Write the files straight away.
 
 ## Output
 

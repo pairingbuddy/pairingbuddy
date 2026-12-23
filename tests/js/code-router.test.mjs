@@ -170,7 +170,6 @@ test("the stage loop runs until the run ends, so a non-Solo task never falls int
 });
 
 // The just-completed task is in task.json until cleanup, and curation reads it from there.
-const CURATE_AGENT = "`curate_guidance` agent";
 const CURATE_SKILL = "curating-guidance skill";
 const CLEANUP = "clean up the state files";
 const WRITE = "write the task";
@@ -199,7 +198,7 @@ test("the new task reaches task.json only after cleanup", () => {
 test("State File Management tells the same order", () => {
   const steps = /### State File Management\n([\s\S]*?)\n### /.exec(skill())[1];
 
-  assert.ok(steps.indexOf("curate_guidance") < steps.indexOf("Delete all"));
+  assert.ok(steps.indexOf("Curate guidance") !== -1 && steps.indexOf("Curate guidance") < steps.indexOf("Delete all"));
   assert.doesNotMatch(steps, /after classification/);
 });
 
@@ -541,14 +540,6 @@ test("router-uses-skill-in-main-context: outside Solo, guidance is curated by th
   assert.match(step, /in the main context/);
   assert.match(row, /curating-guidance/, "the row names the curating-guidance skill");
 });
-test("router-keeps-agent-for-solo: the Solo branch still calls the curate_guidance agent, which stays registered", () => {
-  const config = readFileSync(join(ROOT, "contracts", "agent-config.yaml"), "utf8");
-
-  assert.ok(workflowStep(3).includes(CURATE_AGENT), "step 3 names the curate_guidance agent for Solo's non-plan tasks");
-  assert.ok(existsSync(join(ROOT, "agents", "curate-guidance.md")), "agents/curate-guidance.md still exists");
-  assert.match(config, /^  curate-guidance:/m, "agent-config.yaml still lists curate-guidance");
-});
-
 test("outside-solo-plan-loop-uses-pb-plan-next-and-run-open-plan: the plan loop is driven by pb plan next and pb run open --plan, stops at any refusal it cannot act on, and the workflow prose calls it, in Solo too", () => {
   const section = planLoopSection();
 
@@ -627,19 +618,7 @@ test("plan-tasks-curate-with-skill-and-solo-has-no-old-plan-loop", () => {
   assert.ok(curate <= clean && clean < open, "the Plan Loop curates guidance, then cleans the state files, before pb run open --kind code --plan");
   assert.doesNotMatch(section, /curate_guidance/, "the Plan Loop does not call the curate_guidance agent");
   assert.doesNotMatch(skill(), /for plan_task in plan_tasks:/, "Solo has no old plan loop of its own");
-  assert.match(row, /plan tasks included, Solo's too/, "the _curating_guidance row says plan tasks use the skill, Solo's too");
-  assert.match(row, /Solo's non-plan tasks use the `curate_guidance` agent/, "the row keeps the agent for Solo's non-plan tasks");
-});
-
-test("solo-continues-an-open-plan-run-through-the-plan-loop", () => {
-  const text = skill();
-  const check = text.indexOf("## An Open Run Comes First");
-  const section = text.slice(check, text.indexOf("## State File Mappings"));
-  const solo = section.split("\n").find((line) => line.startsWith("Solo takes the same check"));
-
-  assert.ok(solo, "the open-run section has a paragraph for Solo");
-  assert.doesNotMatch(solo, /no stage starts under Solo/, "Solo does start stages now");
-  assert.match(solo, /plan it continues an open run through the Plan Loop/, "Solo continues an open plan run through the Plan Loop");
+  assert.match(row, /plan tasks included/, "the _curating_guidance row says plan tasks use the skill");
 });
 
 describe("router-asks-gates-with-the-question-box", () => {

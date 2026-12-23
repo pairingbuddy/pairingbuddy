@@ -24,8 +24,6 @@ Before anything else, run `pb status --action`. `<root>` is the plugin root the 
 - If it prints a status, a run is open. Do not clean state or classify, do not curate guidance, and do not start the new task. Cleanup would delete what the run still needs. Finish that run first: follow `pb status --action` as Plan Loop step 1 says (a stranded stage: `pb stage fail`, then restart it at `nextAttempt`). For a plan, then go on with the Plan Loop. Otherwise report the finished run and the new task you did not start.
 - If it refuses any other way, a run is there and cannot be read. Report the refusal and stop.
 
-Solo takes the same check. For a plan it continues an open run through the Plan Loop, as it does outside Solo. A non-plan Solo task runs the stage loop like any task, so a run left open is finished first, as above.
-
 ## CRITICAL: Follow the Workflow Exactly
 
 **You MUST follow the workflow below exactly as written.** Do not skip steps, reorder agents, or deviate from the sequence. The workflow exists because each agent depends on the output of prior agents.
@@ -107,7 +105,7 @@ Functions prefixed with `_` are **orchestrator logic**, not agent calls. The orc
 | `_stop_if_run_open()` | The check in An Open Run Comes First. |
 | `_stop_if_unit_open()` | If `.pairingbuddy/run/unit.json` exists, stop and tell the human the open unit's branch (read from unit.json) and that the old path cannot run inside a unit. They can finish the unit's work on the new path, or leave it by running `pb human abandon` (human-only: they type `!cd <project root> && node <root>/cli/pb.mjs human abandon`, which removes the unit and task state and keeps every commit). |
 | `_write_task(task)` | Write the new task to `.pairingbuddy/task.json`. It waits for cleanup: curation reads the just-completed task from that file, and cleanup deletes it. |
-| `_curating_guidance(task)` | Runs the curating-guidance skill in the main context, before cleanup, outside Solo and in every plan task (plan tasks included, Solo's too). Solo's non-plan tasks use the `curate_guidance` agent. With no human it carries guidance over silently. |
+| `_curating_guidance(task)` | Runs the curating-guidance skill in the main context, before cleanup, in every task, plan tasks included. With no human it carries guidance over silently. |
 | `_setting_up_spike(task)` | Runs the setting-up-spike skill in the main context. It runs inside `_run_new_path(task)`, after G:type, for a spike. |
 | `_run_plan_loop(plan_path)` | Runs a plan, one task at a time, on the new path. See Plan Loop. |
 | `_run_new_path(task)` | Runs a migrated type through its workflow stages. See Migrated-Types Router. |
@@ -124,7 +122,7 @@ Before step 1 and before any state is touched, check for the Workflow tool. If t
 
 1. Stop if a run is already open, before anything touches state (An Open Run Comes First).
 2. For a plan file, run the Plan Loop, one task at a time, and stop when it stops.
-3. Curate guidance (the curating-guidance skill in the main context, or the `curate_guidance` agent in Solo's non-plan tasks), then clean up the state files, then write the task.
+3. Curate guidance (the curating-guidance skill in the main context), then clean up the state files, then write the task.
 4. Run `pb status --action`, start the stage it names with the Workflow tool, wait for it to end, and run `pb status --action` again. Repeat until the run ends.
 5. Report the result and handle each human gate as the Orchestrator Behavior sections describe.
 
@@ -140,7 +138,7 @@ Before step 1 and before any state is touched, check for the Workflow tool. If t
 
 ### Migrated-Types Router
 
-Every non-plan task, in Solo too, runs through workflow stages, and each opens a run. Plans, in Solo too, run through the Plan Loop below, which opens runs too.
+Every non-plan task runs through workflow stages, and each opens a run. Plans run through the Plan Loop below, which opens runs too.
 
 `_run_new_path(task)`:
 
@@ -206,7 +204,7 @@ When `branch_convention` is set, name each unit's branch by it yourself and pass
 ### State File Management
 
 1. At cycle start, verify `.pairingbuddy/` is in `.gitignore`
-2. Curate guidance (before cleanup). The curating-guidance skill does this outside Solo and in every plan task, Solo's too; the `curate_guidance` agent does it only for Solo's non-plan tasks:
+2. Curate guidance (before cleanup), with the curating-guidance skill:
    - If `human-guidance.json` has entries: review/curate existing guidance
    - If empty or missing: offer to add new persistent guidance
    - Approved entries get `"persistent": true` flag
