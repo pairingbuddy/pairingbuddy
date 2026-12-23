@@ -6883,11 +6883,14 @@ function openQuestionsAcross(root) {
   return [readPlanQuestions(root), ...units].flatMap((record) => openQuestions(record).kept);
 }
 
+// The tasks the open unit records as ended.
+const unitTasksIn = (root) => (existsSync(unitPathOf(root)) ? (JSON.parse(readFileSync(unitPathOf(root), "utf8")).tasks ?? []) : []);
+
 // Written at the watcher's end, with its path printed. A failure here never replaces what ended the watch.
 function writeWatchSummary(root, plan, { timedOut, stopped }) {
   try {
     const path = join(root, ".pairingbuddy", "reports", "watch-summary.md");
-    const done = plan === null ? [] : planTasksIn(root, plan).filter(({ checked }) => checked).map(({ title }) => title);
+    const done = (plan === null ? unitTasksIn(root) : planTasksIn(root, plan).filter(({ checked }) => checked)).map(({ title }) => title);
     const parked = parkedEntries(root).map(({ unit, why }) => `${unit}: ${why}`);
     const questions = openQuestionsAcross(root).map(({ ambiguity }) => ambiguity);
     mkdirSync(dirname(path), { recursive: true });
