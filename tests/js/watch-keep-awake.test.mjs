@@ -107,16 +107,24 @@ if (${JSON.stringify(end)} === "pause") {
 }
 
 test("on macOS the watcher runs caffeinate -i while it runs and stops it at every end", () => {
-  for (const end of ["pause", "stop"]) {
+  const ends = [
+    { end: "pause", succeeds: true, message: /paused by the human/ },
+    { end: "stop", succeeds: false, message: /pb human watch stopped after 1 runs/ },
+  ];
+  for (const { end, succeeds, message } of ends) {
     const { out, seen, caffeinate } = runWatch({ platform: "darwin", end });
 
     const said = `${out.stderr}${out.stdout}`;
     assert.equal(out.error, undefined, `the watcher ending by ${end} exits without waiting on caffeinate: ${said}`);
+    assert.equal(out.status === 0, succeeds, `the exit code of the watcher ending by ${end} is ${out.status}: ${said}`);
+    assert.match(said, message, `the watcher ended by ${end}`);
     assert.ok(seen, `the watcher ending by ${end} ran a session: ${said}`);
     assert.equal(seen.running.length, 1, `caffeinate is running when the first session runs (end by ${end}): ${said}`);
     assert.equal(caffeinate.length, 1, `one caffeinate is started (end by ${end})`);
     assert.ok(caffeinate[0].args.includes("-i"), `caffeinate is started with -i: ${caffeinate[0].args.join(" ")}`);
-    assert.ok(diesWithin(caffeinate[0].pid, 1_000), `caffeinate is no longer running after the watcher ended by ${end}`);
+    const { args } = caffeinate[0];
+    assert.equal(args[args.indexOf("-w") + 1], String(out.pid), `caffeinate waits on the watcher's pid with -w: ${args.join(" ")}`);
+    assert.ok(diesWithin(caffeinate[0].pid, 1_000),`caffeinate is no longer running after the watcher ended by ${end}`);
   }
 });
 
