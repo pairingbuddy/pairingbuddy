@@ -15,7 +15,7 @@ import { conflictsPastTasks, isConflictMendTitle, mendRouteFor, nothingToMendAt,
 import { statedType } from "./stated-type.mjs";
 import STAGES from "./stages-contract.mjs";
 import { answeredQuestions } from "./questions.mjs";
-import { baseCause, buildCause, failureCause, retryLater, retryOnNewBase, retryOnNewBuild } from "./auto-route.mjs";
+import { baseCause, buildCause, failureCause, offeredFor, retryLater, retryOnNewBase, retryOnNewBuild } from "./auto-route.mjs";
 import { parsePlan } from "./plan.mjs";
 import { HUMAN_WAIT_FILE } from "./human-wait.mjs";
 import { pbBuild } from "./pb-build.mjs";
@@ -114,15 +114,11 @@ export function parkRun(root, record) {
   return id;
 }
 
-// The cause the open unit was just taken up for (auto-route.mjs failureCause, buildCause, baseCause, or a mend or approval
-// at its head), recorded on it: parked again, it keeps the record, and no route offers it again for that cause.
-export function recordOffer(root, cause) {
+// The cause a parked unit is taken up for (auto-route.mjs failureCause, buildCause, baseCause, or a mend or approval at its
+// head), recorded on its entry: unparked and parked again, it keeps the record, and no route offers it again for that cause.
+export function recordOffer(root, id, cause) {
   if (typeof cause !== "string" || cause === "") return;
-  const path = join(runOf(root), PLACE);
-  const kept = jsonOr(path, null);
-  if (kept === null) return;
-  const offered = Array.isArray(kept.offered) ? kept.offered : [];
-  if (!offered.includes(cause)) writeFileSync(path, JSON.stringify({ ...kept, offered: [...offered, cause] }));
+  writeEntry(root, id, (entry) => (offeredFor(entry, cause) ? {} : { offered: [...(Array.isArray(entry.offered) ? entry.offered : []), cause] }));
 }
 
 // A unit not open yet whose first task is a [HUMAN] task, queued for the human while later units that do not depend on it
