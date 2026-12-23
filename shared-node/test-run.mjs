@@ -225,9 +225,15 @@ export function parsePlans(config, files) {
 
 // One pass over each word, so a name that holds a field's own spelling stays that name. A row cannot start a word with
 // a flag: checkRow refused it.
-const filledWord = (word, row) => word.replace(SELECTOR_FIELD, (_, field) => row[field]);
+const filledWord = (word, row, pattern) => word.replace(SELECTOR_FIELD, (_, field) => (pattern && field === "test_function" ? escapedPattern(row[field]) : row[field]));
 
-const selectorWords = ({ template }, row) => template.map((word) => filledWord(word, row));
+// The flags whose value a runner reads as a regex (vitest and jest -t, node --test-name-pattern, go -run, mocha --grep):
+// a name there is escaped, or `*` and `()` in it match nothing (live, 2026-12-22). A bare word or pytest's file::name is
+// read literally.
+const PATTERN_FLAG = /^(?:-t|--testNamePattern|--test-name-pattern|-run|--grep|-g|--filter)$/;
+const inPattern = (template, i) => (template[i].includes("=") && PATTERN_FLAG.test(template[i].split("=")[0])) || (i > 0 && PATTERN_FLAG.test(template[i - 1]));
+
+const selectorWords = ({ template }, row) => template.map((word, i) => filledWord(word, row, inPattern(template, i)));
 
 const planFor = (runner, paths) => ({ runner: runner.id, argv: [...runner.command, ...paths, ...runner.runArgs], failureCodes: runner.failureCodes, timeoutMs: runner.timeoutMs });
 
@@ -286,7 +292,7 @@ export function fullSuitePlans(config, root, tier = "full") {
 }
 
 // The usual test file names, for a runner whose config names no file_pattern.
-const USUAL_TEST_FILE = /(?:^|\/)(?:test_[^/]*\.py|[^/]*_test\.(?:py|go)|[^/]*\.(?:test|spec)\.[cm]?[jt]sx?)$/;
+export const USUAL_TEST_FILE = /(?:^|\/)(?:test_[^/]*\.py|[^/]*_test\.(?:py|go)|[^/]*\.(?:test|spec)\.[cm]?[jt]sx?)$/;
 const isGoRunner = ({ command }) => basename(command[0]) === "go";
 const inFolder = (directory, path) => directory === "." || path.startsWith(`${directory.replace(/^\.\/|\/$/g, "")}/`);
 

@@ -3,6 +3,8 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { matchesGlob, outsideGlobs } from "../../shared-node/glob-match.mjs";
+import { isTestFileOf, runnerIdOfTestFile } from "../../shared-node/test-run.mjs";
+import { suiteReach } from "../../shared-node/suite-shrink.mjs";
 
 describe("a pattern without a slash", () => {
   test("matches the file name at the repo root", () => {
@@ -83,5 +85,27 @@ describe("outsideGlobs", () => {
 
   test("returns every file when there are no globs", () => {
     assert.deepEqual(outsideGlobs([], ["a.txt", "b.txt"]), ["a.txt", "b.txt"]);
+  });
+});
+
+// Live, 2026-12-22: a runner's `*.test.{ts,tsx}` did not take a new `.ts` test, so the suite looked shrunk. Braces expand.
+describe("braces", () => {
+  test("each alternative matches", () => {
+    assert.equal(matchesGlob("*.test.{ts,tsx}", "src/a.test.ts"), true);
+    assert.equal(matchesGlob("*.test.{ts,tsx}", "src/a.test.tsx"), true);
+    assert.equal(matchesGlob("src/{a,b/**}/*.ts", "src/b/c/d.ts"), true);
+  });
+
+  test("nothing else matches, and a lone brace is literal", () => {
+    assert.equal(matchesGlob("*.test.{ts,tsx}", "src/a.test.js"), false);
+    assert.equal(matchesGlob("a{b.txt", "a{b.txt"), true);
+  });
+
+  // The family: every place pb asks whether a file is a test file reads the runner's file_pattern through this one matcher.
+  test("every test-file matcher takes a braced file_pattern", () => {
+    const config = { runners: { web: { command: "vitest run", test_directory: "web", file_pattern: "*.test.{ts,tsx}", run_args: [] } } };
+    assert.equal(runnerIdOfTestFile(config, "web/a.test.ts"), "web", "which runner runs a test");
+    assert.equal(isTestFileOf(config)("web/a.test.ts"), true, "whether a file is a test file");
+    assert.deepEqual(suiteReach(config, ["web/a.test.ts", "web/b.test.tsx"]), { reached: ["web/a.test.ts", "web/b.test.tsx"], unreached: [] }, "the suite's reach at its baseline");
   });
 });

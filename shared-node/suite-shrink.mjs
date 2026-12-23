@@ -9,14 +9,11 @@
 // An unreached file is red: no test in it runs. A loss or a fall may be the task's own removal, which only the human can
 // say: each is a doubt G:publish lists, and the human's answer there settles it. Pure: pb records and judges with it alike.
 import { matchesGlob } from "./glob-match.mjs";
-import { isTestFileOf } from "./test-run.mjs";
+import { USUAL_TEST_FILE, isTestFileOf } from "./test-run.mjs";
 
 const LINT_RUNNER = "lint";
 // How many files a message names before it says how many more.
 const SHOWN = 10;
-
-// The usual test file names, as test-run.mjs reads them for a runner with no file_pattern.
-const USUAL_TEST_FILE = /(?:^|\/)(?:test_[^/]*\.py|[^/]*_test\.(?:py|go)|[^/]*\.(?:test|spec)\.[cm]?[jt]sx?)$/;
 // Folders no test runner of the project's own is meant to reach.
 const NOT_THE_PROJECTS = /(?:^|\/)(?:node_modules|\.[^/]+)\//;
 
