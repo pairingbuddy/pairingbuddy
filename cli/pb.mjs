@@ -6831,7 +6831,15 @@ function humanWatch(args) {
   }
 }
 
-// Runs the session until nothing can go on, the human pauses, or the hours are up.
+// The plan's work is done: every task ticked, with no unit or run open, nothing parked and no question left unanswered.
+function watchedPlanFinished(root, plan) {
+  if (plan === null || existsSync(unitPathOf(root)) || openRunOf(root) !== null) return false;
+  const tasks = parsePlan(readFileSync(join(root, plan), "utf8")).units.flatMap((unit) => unit.tasks);
+  const unanswered = (readPlanQuestions(root).questions ?? []).some(({ answer }) => answer === undefined);
+  return tasks.length > 0 && tasks.every(({ checked }) => checked) && parkedEntries(root).length === 0 && !unanswered;
+}
+
+// Runs the session until the plan is finished or nothing can go on, the human pauses, or the hours are up.
 function watchRuns({ root, session: given, plan, pluginDir, hours }) {
   let session = given;
   const [command, ...prefix] = (process.env.PB_CLAUDE_BIN ?? "claude").split(" ").filter(Boolean);
@@ -6849,6 +6857,10 @@ function watchRuns({ root, session: given, plan, pluginDir, hours }) {
     if (gate === "paused") {
       watchLog("paused by the human (pb human pause)");
       return { ok: true, result: "paused", runs };
+    }
+    if (watchedPlanFinished(root, plan)) {
+      watchLog("the plan is finished");
+      return { ok: true, result: "done", runs };
     }
     if (gate === "done") {
       watchLog("nothing can go on without the human");
