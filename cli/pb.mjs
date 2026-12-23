@@ -4,7 +4,7 @@ import { postableComment, postedLine } from "../shared-node/pr-comment.mjs";
 import { fullRunStanding, fullSuiteStage, lastTaskGreen } from "../shared-node/full-suite.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6795,6 +6795,12 @@ function addWatchWorktree(checkout, plan) {
   const slug = basename(plan, ".md").toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const path = `${checkout}-solo-${slug}`;
   runGit(checkout, ["worktree", "add", "-q", "-b", `solo/${slug}`, path]);
+  // A plan git does not track has no copy in the new worktree, so it gets one for the session to read.
+  const copy = join(path, plan);
+  if (!existsSync(copy)) {
+    mkdirSync(dirname(copy), { recursive: true });
+    copyFileSync(join(checkout, plan), copy);
+  }
   return path;
 }
 
