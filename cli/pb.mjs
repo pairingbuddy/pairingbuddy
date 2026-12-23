@@ -6817,9 +6817,12 @@ function keepAwake() {
 
 function humanWatch(args) {
   const { session, plan, pluginDir, hours } = watchArgs(args);
-  const root = plan === null ? toplevel() : addWatchWorktree(toplevel(), plan);
+  const checkout = toplevel();
+  const root = plan === null ? checkout : addWatchWorktree(checkout, plan);
   const branch = branchOf(root);
   if (branch === "main" || branch === "master") throw new Refusal(`refusing to watch on protected branch ${branch}`);
+  // The config is the checkout's: a new worktree has no copy of the ignored .pairingbuddy/.
+  if (branch !== null) assertBranchNotProtected(loadGitConfigOrRefuse(checkout), checkout, branch, "watch");
   const letSleep = keepAwake();
   try {
     return watchRuns({ root, session, plan, pluginDir, hours });
