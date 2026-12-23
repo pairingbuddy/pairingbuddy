@@ -84,3 +84,23 @@ test("the run designing-ux opens lets design-domain design-build and design-gall
     });
   }
 });
+
+test("in a design run with no stage running the gate denies the design agents the skill runs itself", () => {
+  assert.fail("placeholder: not implemented");
+});
+
+test("in a design run the gate lets a finished design stage start again at its next attempt", () => {
+  assert.fail("placeholder: not implemented");
+});
+
+test("in an open design run with no stage active the gate allows the design agents, and denies them during a stage or in other runs", () => {
+  assert.fail("placeholder: not implemented");
+});
+
+test("in a design run the gate lets a finished design-domain or design-build stage start again after a later stage is done", () => {
+  assert.fail("placeholder: not implemented");
+});
+
+test("in a design run the gate lets a second exploration run all three design stages after the first finished them", () => {
+  assert.fail("placeholder: not implemented");
+});
