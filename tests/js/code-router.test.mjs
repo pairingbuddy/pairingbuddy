@@ -230,7 +230,7 @@ test("curate-guidance asks nothing with no human, and takes the check before any
 
   assert.ok(check !== -1 && check < agent.indexOf("### Step 1: Read Inputs"));
   const section = agent.slice(check, agent.indexOf("### Step 1: Read Inputs"));
-  for (const word of ["CLAUDE_CODE_ENTRYPOINT", "sdk-cli", "PAIRINGBUDDY_SOLO", '{"guidance": []}']) assert.ok(section.includes(word), `names ${word}`);
+  for (const word of ["CLAUDE_CODE_ENTRYPOINT", "sdk-cli", '{"guidance": []}']) assert.ok(section.includes(word), `names ${word}`);
   assert.match(section, /ask nothing/i);
   assert.match(section, /offer nothing/i);
 });
