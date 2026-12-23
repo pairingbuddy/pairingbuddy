@@ -22,7 +22,7 @@ Human guidance applied: the live S9 run failed both phases because of the smoke'
 
 ### What was run
 
-S9 ran live in two phases, $0.437 of the $6 cap, about 17 minutes. Plain `node tests/smoke/s9.mjs` keeps none of Solo's stdout and puts its repos in tmpdir, so `u4/capture.mjs` runs the same two phases with S9's exported helpers and saves each phase's evidence before any check, so a failed check still leaves it behind. The sample repos sat in the session scratchpad, because auto mode refuses in-repo writes in the plugin dir. Only copies were made into the folder.
+S9 ran live in two phases, $0.437 of the $6 cap, about 17 minutes. Plain `node tests/smoke/s9.mjs` keeps none of Solo's stdout and puts its repos in tmpdir, so a capture script, `u4/capture.mjs` (since removed with the old Solo script), ran the same two phases with S9's exported helpers and saves each phase's evidence before any check, so a failed check still leaves it behind. The sample repos sat in the session scratchpad, because auto mode refuses in-repo writes in the plugin dir. Only copies were made into the folder.
 
 Result: FAIL in both phases (`u4/captures/s9-result.json`). The cause is the smoke's design, not a flake.
 
@@ -171,7 +171,7 @@ S2 and S6 hold no stage reports, so the R20 content checks cite S4 and S9 only. 
 
 ### How it is made
 
-Text captures at 60 and 140 columns in `u3/`. The mod side is u1's `replay.mjs` run with three patches (scratch captures, pane also drawn at 140, a per-frame hook), so frame counts match u1's `index.json` (41/65/61/110/7/7) and every moment cites `u1/captures/<run>/frames.txt` by the same F id. The Solo side is Solo's real `render_status`, `print_header` and `read_state_line`, cut out of `scripts/solo-buddy.sh` and run by bash over the same file map. The S9 stream is cut at the moment's time. Solo never clips to the terminal width, so the terminal's soft wrap is applied. Where Solo had already exited (S9 thirty minutes later, and the run's end) the Solo side is the real `u4` `exit-summary.txt`.
+Text captures at 60 and 140 columns in `u3/`. The mod side is u1's `replay.mjs` run with three patches (scratch captures, pane also drawn at 140, a per-frame hook), so frame counts match u1's `index.json` (41/65/61/110/7/7) and every moment cites `u1/captures/<run>/frames.txt` by the same F id. The Solo side is Solo's real `render_status`, `print_header` and `read_state_line`, cut out of the old Solo script (since removed) and run by bash over the same file map. The S9 stream is cut at the moment's time. Solo never clips to the terminal width, so the terminal's soft wrap is applied. Where Solo had already exited (S9 thirty minutes later, and the run's end) the Solo side is the real `u4` `exit-summary.txt`.
 
 Faithfulness check: Solo's render at S9 F05 matches the real exit-summary status block row for row, with only the spinner and token count masked, for both finish and forced (`u3/moments.json`, result SAME).
 
@@ -179,7 +179,7 @@ Faithfulness check: Solo's render at S9 F05 matches the real exit-summary status
 
 Layout: at 60 the two are joined into true columns (123 wide). At 140 each pair is stacked, Solo above the mod.
 
-Files: `u3/side-by-side-60.txt`, `u3/side-by-side-140.txt`, `u3/moments.json`, `u3/side-by-side.mjs`, `u3/replay-for-side-by-side.mjs` (generated).
+Files: `u3/side-by-side-60.txt`, `u3/side-by-side-140.txt`, `u3/moments.json`, `u3/replay-for-side-by-side.mjs` (generated). The script that wrote them was removed with the old Solo script.
 
 ### Differences the captures show
 
@@ -220,7 +220,7 @@ Use `side-by-side-60.txt` as the main comparison and cite u1 F ids next to it. P
 ## Issues encountered
 
 - Both S9 phases failed live (see the live S9 section). Auto mode refused in-repo writes in the plugin dir, so the sample repos went in the scratchpad.
-- Plain `tests/smoke/s9.mjs` keeps no stdout, so `u4/capture.mjs` was written.
+- Plain `tests/smoke/s9.mjs` keeps no stdout, so `u4/capture.mjs` was written (since removed with the old Solo script).
 - The copied `.pairingbuddy/run/` and `bin/` folders carry their own `.gitignore`, so the live ledger and `question.md` copies are not committed.
 - The S9 capture was trimmed afterwards to keep summaries and drop copied raw run state, which removed the S9 stage reports, refuter artifacts and stream file.
 - The replay's own artefacts (the "ledger gone" frame, the `/pb-report` effects, the gap at S9 F02) are labelled and are not product findings.

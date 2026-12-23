@@ -1,5 +1,4 @@
-// Scenario: no tracked file outside the changelog and the historical records under docs names the Solo flag or the old
-// script, and the script is gone.
+// Scenario: no tracked file outside the changelog names the Solo flag or the old script, and the script is gone.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -11,9 +10,9 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 // Joined so that this file does not name them itself.
 const FLAG = ["PAIRINGBUDDY", "SOLO"].join("_");
 const SCRIPT = ["solo-buddy", "sh"].join(".");
-// Records of past work, which quote the old names. Every other file under docs/ is checked.
-const RECORDS = ["CHANGELOG.md", "docs/design/progress-mod/t11a-critique/", "docs/plans/", "docs/spikes/solo-buddy-pre-build-spike.md"];
-const isRecord = (path) => RECORDS.some((record) => (record.endsWith("/") ? path.startsWith(record) : path === record));
+// The record of past releases, which names what was removed.
+const RECORDS = ["CHANGELOG.md"];
+const isRecord = (path) => RECORDS.includes(path);
 
 test("no tracked file outside the changelog and docs names the Solo flag or the old script, and the script is gone", () => {
   const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" })

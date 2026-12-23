@@ -1,10 +1,10 @@
 # Ported Solo beside the mod, at 60 columns. Solo on the left, the mod on the right.
-# Mod: u1's replay (same F ids as u1/captures/<run>/frames.txt). Solo: scripts/solo-buddy.sh render_status, wrapped as a
+# Mod: u1's replay (same F ids as u1/captures/<run>/frames.txt). Solo: the old Solo script render_status, wrapped as a
 # 60-column terminal wraps it, or the real exit screen where Solo had already exited. No colour (FORCE_COLOR unset).
 # S2, S4, S6: not Solo runs, so Solo's side is its renderer over that run's files. S9: a real Solo run.
 
 ===== s2-t97-3 F02 · t=22.8s · 2026-11-12T17:55:25.553Z · between steps
-      mod: u1/captures/s2-t97-3/frames.txt F02 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-t97-3/frames.txt F02 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -30,7 +30,7 @@ Spend: unknown                                               │ STATUS   ● wo
                                                              │  
 
 ===== s2-t97-3 F03 · t=25.7s · 2026-11-12T17:55:28.507Z · stage starts: intake
-      mod: u1/captures/s2-t97-3/frames.txt F03 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-t97-3/frames.txt F03 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -55,7 +55,7 @@ Spend: unknown                                               │ ─────
                                                              │  
 
 ===== s2-t97-3 F07 · t=33.2s · 2026-11-12T17:55:35.966Z · a review lens checking
-      mod: u1/captures/s2-t97-3/frames.txt F07 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-t97-3/frames.txt F07 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -80,7 +80,7 @@ Spend: unknown                                               │ ─────
                                                              │  
 
 ===== s2-t97-3 F08 · t=35.4s · 2026-11-12T17:55:38.180Z · review says could not check
-      mod: u1/captures/s2-t97-3/frames.txt F08 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-t97-3/frames.txt F08 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -106,7 +106,7 @@ Spend: unknown                                               │ ─────
                                                              │  
 
 ===== s2-t97-3 F10 · t=49.3s · 2026-11-12T17:55:52.105Z · stage starts: code-scenarios
-      mod: u1/captures/s2-t97-3/frames.txt F10 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-t97-3/frames.txt F10 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -131,7 +131,7 @@ Spend: unknown                                               │ ─────
                                                              │  
 
 ===== s2-t97-3 F16 · t=68.5s · 2026-11-12T17:56:11.352Z · stage starts: code-tdd
-      mod: u1/captures/s2-t97-3/frames.txt F16 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-t97-3/frames.txt F16 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -156,7 +156,7 @@ Spend: unknown                                               │ ─────
                                                              │  
 
 ===== s2-t97-3 F22 · t=102.2s · 2026-11-12T17:56:45.047Z · a test cycle (RED/GREEN)
-      mod: u1/captures/s2-t97-3/frames.txt F22 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-t97-3/frames.txt F22 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -183,7 +183,7 @@ Spend: unknown                                               │          writin
                                                              │  
 
 ===== s2-t97-3 F28 · t=133.1s · 2026-11-12T17:57:15.867Z · stage starts: code-safety-net
-      mod: u1/captures/s2-t97-3/frames.txt F28 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-t97-3/frames.txt F28 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -209,7 +209,7 @@ Spend: unknown                                               │ ─────
                                                              │  
 
 ===== s2-t97-3 F40 · t=180.4s · 2026-11-12T17:58:03.228Z · needs you: G:task-end
-      mod: u1/captures/s2-t97-3/frames.txt F40 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-t97-3/frames.txt F40 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -236,7 +236,7 @@ Spend: unknown                                               │ PR       —
                                                              │  
 
 ===== s2-t97-3 F41 · t=183.4s · 2026-11-12T17:58:06.226Z · run ended (ledger gone)
-      mod: u1/captures/s2-t97-3/frames.txt F41 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-t97-3/frames.txt F41 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -262,7 +262,7 @@ Spend: unknown                                               │ STATUS   ○ en
                                                              │  
 
 ===== s2-human-answers-4 F02 · t=19.1s · 2026-11-12T18:58:43.302Z · between steps
-      mod: u1/captures/s2-human-answers-4/frames.txt F02 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-human-answers-4/frames.txt F02 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -288,7 +288,7 @@ Spend: unknown                                               │ STATUS   ● wo
                                                              │  
 
 ===== s2-human-answers-4 F03 · t=26.4s · 2026-11-12T18:58:50.657Z · stage starts: intake
-      mod: u1/captures/s2-human-answers-4/frames.txt F03 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-human-answers-4/frames.txt F03 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -313,7 +313,7 @@ Spend: unknown                                               │ ─────
                                                              │  
 
 ===== s2-human-answers-4 F07 · t=32.5s · 2026-11-12T18:58:56.727Z · a review lens checking
-      mod: u1/captures/s2-human-answers-4/frames.txt F07 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-human-answers-4/frames.txt F07 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -338,7 +338,7 @@ Spend: unknown                                               │ ─────
                                                              │  
 
 ===== s2-human-answers-4 F08 · t=35.6s · 2026-11-12T18:58:59.842Z · review says could not check
-      mod: u1/captures/s2-human-answers-4/frames.txt F08 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-human-answers-4/frames.txt F08 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -364,7 +364,7 @@ Spend: unknown                                               │ ─────
                                                              │  
 
 ===== s2-human-answers-4 F10 · t=48.0s · 2026-11-12T18:59:12.206Z · stage starts: code-scenarios
-      mod: u1/captures/s2-human-answers-4/frames.txt F10 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-human-answers-4/frames.txt F10 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -389,7 +389,7 @@ Spend: unknown                                               │ ─────
                                                              │  
 
 ===== s2-human-answers-4 F16 · t=66.7s · 2026-11-12T18:59:30.896Z · stage starts: code-tdd
-      mod: u1/captures/s2-human-answers-4/frames.txt F16 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-human-answers-4/frames.txt F16 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -414,7 +414,7 @@ Spend: unknown                                               │ ─────
                                                              │  
 
 ===== s2-human-answers-4 F22 · t=94.3s · 2026-11-12T18:59:58.574Z · a test cycle (RED/GREEN)
-      mod: u1/captures/s2-human-answers-4/frames.txt F22 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-human-answers-4/frames.txt F22 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -441,7 +441,7 @@ Spend: unknown                                               │          writin
                                                              │  
 
 ===== s2-human-answers-4 F28 · t=123.8s · 2026-11-12T19:00:28.006Z · stage starts: code-safety-net
-      mod: u1/captures/s2-human-answers-4/frames.txt F28 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-human-answers-4/frames.txt F28 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -467,7 +467,7 @@ Spend: unknown                                               │ ─────
                                                              │  
 
 ===== s2-human-answers-4 F49 · t=202.3s · 2026-11-12T19:01:46.530Z · needs you: G:task-end
-      mod: u1/captures/s2-human-answers-4/frames.txt F49 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-human-answers-4/frames.txt F49 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -494,7 +494,7 @@ Spend: unknown                                               │ PR       —
                                                              │  
 
 ===== s2-human-answers-4 F50 · t=210.3s · 2026-11-12T19:01:54.550Z · review result
-      mod: u1/captures/s2-human-answers-4/frames.txt F50 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-human-answers-4/frames.txt F50 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -520,7 +520,7 @@ Spend: unknown                                               │ ─────
                                                              │  
 
 ===== s2-human-answers-4 F52 · t=217.5s · 2026-11-12T19:02:01.790Z · stage starts: pr-draft
-      mod: u1/captures/s2-human-answers-4/frames.txt F52 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-human-answers-4/frames.txt F52 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -546,7 +546,7 @@ Spend: unknown                                               │ ─────
                                                              │  
 
 ===== s2-human-answers-4 F63 · t=269.7s · 2026-11-12T19:02:53.946Z · needs you: G:publish
-      mod: u1/captures/s2-human-answers-4/frames.txt F63 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-human-answers-4/frames.txt F63 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -572,7 +572,7 @@ Spend: unknown                                               │ PR       —
                                                              │  
 
 ===== s2-human-answers-4 F65 · t=272.7s · 2026-11-12T19:02:56.944Z · run ended (ledger gone)
-      mod: u1/captures/s2-human-answers-4/frames.txt F65 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s2-human-answers-4/frames.txt F65 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -594,7 +594,7 @@ Branch: (branch not recorded)                                │
                                                              │  
 
 ===== s4-t86-run1 F03 · t=28.5s · 2026-11-11T14:31:11.071Z · between steps
-      mod: u1/captures/s4-t86-run1/frames.txt F03 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s4-t86-run1/frames.txt F03 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -620,7 +620,7 @@ Spend: unknown                                               │ STATUS   ● wo
                                                              │  
 
 ===== s4-t86-run1 F04 · t=32.9s · 2026-11-11T14:31:15.395Z · stage starts: code-scenarios
-      mod: u1/captures/s4-t86-run1/frames.txt F04 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s4-t86-run1/frames.txt F04 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -645,7 +645,7 @@ Spend: unknown                                               │ ─────
                                                              │  
 
 ===== s4-t86-run1 F07 · t=41.3s · 2026-11-11T14:31:23.830Z · a review lens checking
-      mod: u1/captures/s4-t86-run1/frames.txt F07 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s4-t86-run1/frames.txt F07 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -670,7 +670,7 @@ Spend: unknown                                               │ ─────
                                                              │  
 
 ===== s4-t86-run1 F10 · t=54.1s · 2026-11-11T14:31:36.589Z · stage starts: code-tdd
-      mod: u1/captures/s4-t86-run1/frames.txt F10 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s4-t86-run1/frames.txt F10 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -695,7 +695,7 @@ Spend: unknown                                               │ ─────
                                                              │  
 
 ===== s4-t86-run1 F14 · t=70.9s · 2026-11-11T14:31:53.414Z · a test cycle (RED/GREEN)
-      mod: u1/captures/s4-t86-run1/frames.txt F14 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s4-t86-run1/frames.txt F14 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -724,7 +724,7 @@ Spend: unknown                                               │          writin
                                                              │  
 
 ===== s4-t86-run1 F22 · t=111.0s · 2026-11-11T14:32:33.526Z · stage starts: code-safety-net
-      mod: u1/captures/s4-t86-run1/frames.txt F22 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s4-t86-run1/frames.txt F22 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -750,7 +750,7 @@ Spend: unknown                                               │ ─────
                                                              │  
 
 ===== s4-t86-run1 F44 · t=189.6s · 2026-11-11T14:33:52.154Z · needs you: G:task-end
-      mod: u1/captures/s4-t86-run1/frames.txt F44 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s4-t86-run1/frames.txt F44 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -775,7 +775,7 @@ Spend: unknown                                               │ PR       —
                                                              │  
 
 ===== s4-t86-run1 F45 · t=197.0s · 2026-11-11T14:33:59.496Z · review result
-      mod: u1/captures/s4-t86-run1/frames.txt F45 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s4-t86-run1/frames.txt F45 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -802,7 +802,7 @@ Spend: unknown                                               │          next: 
                                                              │  
 
 ===== s4-t86-run1 F47 · t=205.7s · 2026-11-11T14:34:08.197Z · stage starts: pr-draft
-      mod: u1/captures/s4-t86-run1/frames.txt F47 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s4-t86-run1/frames.txt F47 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -828,7 +828,7 @@ Spend: unknown                                               │ ─────
                                                              │  
 
 ===== s4-t86-run1 F58 · t=262.2s · 2026-11-11T14:35:04.699Z · needs you: G:publish
-      mod: u1/captures/s4-t86-run1/frames.txt F58 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s4-t86-run1/frames.txt F58 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -854,7 +854,7 @@ Spend: unknown                                               │ PR       —
                                                              │  
 
 ===== s4-t86-run1 F61 · t=271.8s · 2026-11-11T14:35:14.343Z · run ended (ledger gone)
-      mod: u1/captures/s4-t86-run1/frames.txt F61 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s4-t86-run1/frames.txt F61 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Fix this bug in discount.py
@@ -878,7 +878,7 @@ Branch: (branch not recorded)                                │
                                                              │  
 
 ===== s6-t103-run4 F02 · t=20.4s · 2026-11-13T08:35:21.264Z · between steps
-      mod: u1/captures/s6-t103-run4/frames.txt F02 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s6-t103-run4/frames.txt F02 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
@@ -905,7 +905,7 @@ Spend: unknown                                               │          next: 
                                                              │  
 
 ===== s6-t103-run4 F03 · t=23.0s · 2026-11-13T08:35:23.794Z · stage starts: intake
-      mod: u1/captures/s6-t103-run4/frames.txt F03 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s6-t103-run4/frames.txt F03 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
@@ -931,7 +931,7 @@ Spend: unknown                                               │ PR       —
                                                              │  
 
 ===== s6-t103-run4 F07 · t=29.8s · 2026-11-13T08:35:30.680Z · a review lens checking
-      mod: u1/captures/s6-t103-run4/frames.txt F07 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s6-t103-run4/frames.txt F07 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
@@ -958,7 +958,7 @@ Spend: unknown                                               │ PR       —
                                                              │  
 
 ===== s6-t103-run4 F08 · t=32.8s · 2026-11-13T08:35:33.622Z · review says could not check
-      mod: u1/captures/s6-t103-run4/frames.txt F08 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s6-t103-run4/frames.txt F08 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
@@ -982,7 +982,7 @@ Spend: unknown                                               │ PR       —
                                                              │  
 
 ===== s6-t103-run4 F10 · t=42.8s · 2026-11-13T08:35:43.685Z · stage starts: code-scenarios
-      mod: u1/captures/s6-t103-run4/frames.txt F10 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s6-t103-run4/frames.txt F10 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
@@ -1009,7 +1009,7 @@ Spend: unknown                                               │ PR       —
                                                              │  
 
 ===== s6-t103-run4 F16 · t=62.2s · 2026-11-13T08:36:03.082Z · stage starts: code-tdd
-      mod: u1/captures/s6-t103-run4/frames.txt F16 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s6-t103-run4/frames.txt F16 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
@@ -1036,7 +1036,7 @@ Spend: unknown                                               │ PR       —
                                                              │  
 
 ===== s6-t103-run4 F22 · t=92.2s · 2026-11-13T08:36:33.083Z · a test cycle (RED/GREEN)
-      mod: u1/captures/s6-t103-run4/frames.txt F22 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s6-t103-run4/frames.txt F22 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
@@ -1061,7 +1061,7 @@ Spend: unknown                                               │          return
                                                              │  
 
 ===== s6-t103-run4 F28 · t=118.4s · 2026-11-13T08:36:59.272Z · stage starts: code-safety-net
-      mod: u1/captures/s6-t103-run4/frames.txt F28 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s6-t103-run4/frames.txt F28 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
@@ -1085,7 +1085,7 @@ Spend: unknown                                               │ PR       —
                                                              │  
 
 ===== s6-t103-run4 F36 · t=139.6s · 2026-11-13T08:37:20.486Z · review result
-      mod: u1/captures/s6-t103-run4/frames.txt F36 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s6-t103-run4/frames.txt F36 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
@@ -1109,7 +1109,7 @@ Spend: unknown                                               │ PR       —
                                                              │  
 
 ===== s6-t103-run4 F38 · t=164.1s · 2026-11-13T08:37:44.961Z · stage starts: pr-draft
-      mod: u1/captures/s6-t103-run4/frames.txt F38 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s6-t103-run4/frames.txt F38 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
@@ -1133,7 +1133,7 @@ Spend: unknown                                               │ PR       —
                                                              │  
 
 ===== s6-t103-run4 F49 · t=212.3s · 2026-11-13T08:38:33.170Z · needs you: G:publish
-      mod: u1/captures/s6-t103-run4/frames.txt F49 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s6-t103-run4/frames.txt F49 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
@@ -1157,7 +1157,7 @@ Spend: unknown                                               │ BUILT    1 test
                                                              │  
 
 ===== s6-t103-run4 F93 · t=391.3s · 2026-11-13T08:41:32.108Z · needs you: G:task-end
-      mod: u1/captures/s6-t103-run4/frames.txt F93 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s6-t103-run4/frames.txt F93 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 3: Add discounted_total
@@ -1183,7 +1183,7 @@ Spend: unknown                                               │ BUILT    —
                                                              │  
 
 ===== s6-t103-run4 F110 · t=476.3s · 2026-11-13T08:42:57.130Z · run ended (ledger gone)
-      mod: u1/captures/s6-t103-run4/frames.txt F110 · solo: solo-buddy.sh render_status over this run's files (not a Solo run)
+      mod: u1/captures/s6-t103-run4/frames.txt F110 · solo: old Solo script render_status over this run's files (not a Solo run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 3: Add discounted_total
@@ -1204,7 +1204,7 @@ Branch: (branch not recorded)                                │
                                                              │  
 
 ===== s9-finish F01 · t=236.1s · 2026-11-26T12:28:17.488Z · kept run, live at its end (plan and unit.json rebuilt)
-      mod: u1/captures/s9-finish/frames.txt F01 · solo: solo-buddy.sh render_status over the S9 files (Solo drove this run)
+      mod: u1/captures/s9-finish/frames.txt F01 · solo: old Solo script render_status over the S9 files (Solo drove this run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
@@ -1231,7 +1231,7 @@ Spend: 473805 tokens                                         │ REVIEW   —
                                                              │  
 
 ===== s9-finish F02 · t=237.1s · 2026-11-26T12:28:18.488Z · kept run ended (plan and unit.json rebuilt)
-      mod: u1/captures/s9-finish/frames.txt F02 · solo: solo-buddy.sh render_status over the S9 files (Solo drove this run)
+      mod: u1/captures/s9-finish/frames.txt F02 · solo: old Solo script render_status over the S9 files (Solo drove this run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
@@ -1258,7 +1258,7 @@ Spend: 473805 tokens                                         │ TESTS    ✓ 1 
                                                              │  
 
 ===== s9-finish F03 · t=364.1s · 2026-11-26T12:30:25.475Z · kept run, live at its end (plan and unit.json rebuilt)
-      mod: u1/captures/s9-finish/frames.txt F03 · solo: solo-buddy.sh render_status over the S9 files (Solo drove this run)
+      mod: u1/captures/s9-finish/frames.txt F03 · solo: old Solo script render_status over the S9 files (Solo drove this run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
@@ -1285,7 +1285,7 @@ Spend: 651572 tokens                                         │          ✓ ap
                                                              │  
 
 ===== s9-finish F04 · t=365.1s · 2026-11-26T12:30:26.475Z · kept run ended (plan and unit.json rebuilt)
-      mod: u1/captures/s9-finish/frames.txt F04 · solo: solo-buddy.sh render_status over the S9 files (Solo drove this run)
+      mod: u1/captures/s9-finish/frames.txt F04 · solo: old Solo script render_status over the S9 files (Solo drove this run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
@@ -1314,7 +1314,7 @@ Spend: 651572 tokens                                         │ BUILT    1 test
                                                              │  
 
 ===== s9-finish F05 · t=493.1s · 2026-11-26T12:32:34.515Z · live ledger left at the end
-      mod: u1/captures/s9-finish/frames.txt F05 · solo: solo-buddy.sh render_status over the S9 files (Solo drove this run)
+      mod: u1/captures/s9-finish/frames.txt F05 · solo: old Solo script render_status over the S9 files (Solo drove this run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 2: Add discounted_total
@@ -1395,7 +1395,7 @@ pull requests:                                               │              PR
                                                              │  
 
 ===== s9-forced F01 · t=243.0s · 2026-11-26T12:37:39.629Z · kept run, live at its end (plan and unit.json rebuilt)
-      mod: u1/captures/s9-forced/frames.txt F01 · solo: solo-buddy.sh render_status over the S9 files (Solo drove this run)
+      mod: u1/captures/s9-forced/frames.txt F01 · solo: old Solo script render_status over the S9 files (Solo drove this run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
@@ -1422,7 +1422,7 @@ Spend: 379802 tokens                                         │ REVIEW   —
                                                              │  
 
 ===== s9-forced F02 · t=244.0s · 2026-11-26T12:37:40.629Z · kept run ended (plan and unit.json rebuilt)
-      mod: u1/captures/s9-forced/frames.txt F02 · solo: solo-buddy.sh render_status over the S9 files (Solo drove this run)
+      mod: u1/captures/s9-forced/frames.txt F02 · solo: old Solo script render_status over the S9 files (Solo drove this run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
@@ -1449,7 +1449,7 @@ Spend: 379802 tokens                                         │ TESTS    ✓ 1 
                                                              │  
 
 ===== s9-forced F03 · t=346.1s · 2026-11-26T12:39:22.728Z · kept run, live at its end (plan and unit.json rebuilt)
-      mod: u1/captures/s9-forced/frames.txt F03 · solo: solo-buddy.sh render_status over the S9 files (Solo drove this run)
+      mod: u1/captures/s9-forced/frames.txt F03 · solo: old Solo script render_status over the S9 files (Solo drove this run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
@@ -1476,7 +1476,7 @@ Spend: 557200 tokens                                         │          ✓ ap
                                                              │  
 
 ===== s9-forced F04 · t=347.1s · 2026-11-26T12:39:23.728Z · kept run ended (plan and unit.json rebuilt)
-      mod: u1/captures/s9-forced/frames.txt F04 · solo: solo-buddy.sh render_status over the S9 files (Solo drove this run)
+      mod: u1/captures/s9-forced/frames.txt F04 · solo: old Solo script render_status over the S9 files (Solo drove this run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
@@ -1505,7 +1505,7 @@ Spend: 557200 tokens                                         │ BUILT    1 test
                                                              │  
 
 ===== s9-forced F05 · t=399.9s · 2026-11-26T12:40:16.453Z · live ledger left at the end
-      mod: u1/captures/s9-forced/frames.txt F05 · solo: solo-buddy.sh render_status over the S9 files (Solo drove this run)
+      mod: u1/captures/s9-forced/frames.txt F05 · solo: old Solo script render_status over the S9 files (Solo drove this run)
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 2: Add discounted_total

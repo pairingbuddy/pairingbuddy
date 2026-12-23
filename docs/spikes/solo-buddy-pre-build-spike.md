@@ -2,6 +2,8 @@
 
 **Goal:** Answer unknowns U01-U04 before building Solo Buddy: understand guardian hook internals, inventory all human interaction points that the orchestrator must suppress, and validate claude CLI flags for the shell script entry point. Purely analytical — no code was written.
 
+The environment flag proposed here has since been removed. It is written as `SOLO_FLAG` below.
+
 ---
 
 ## Finding 1: Guardian Hook Internals (U01)
@@ -17,7 +19,7 @@
 - Force inject (SessionStart:compact): passes `'always'` as `argv[2]`, always injects regardless of timer.
 
 **Solo mode integration points:**
-- Environment variable check (`process.env.PAIRINGBUDDY_SOLO`) at top of script.
+- Environment variable check (`process.env.SOLO_FLAG`) at top of script.
 - `REMINDER` constant (lines 11-18) can be replaced with Solo-specific constraints.
 - `SOLO_INTERVAL_MS` constant for halved cadence (2.5 min).
 - `shouldInject` logic (line 34) uses interval variable.
@@ -25,7 +27,7 @@
 **Key design properties:**
 - Hook runs as external process — session agent cannot disable it.
 - Reads `process.cwd()` for state directory.
-- No env vars currently read — adding `PAIRINGBUDDY_SOLO` is a clean, non-breaking addition.
+- No env vars currently read — adding `SOLO_FLAG` is a clean, non-breaking addition.
 - Hook protocol output format is fixed by Claude Code.
 
 ---
@@ -119,14 +121,14 @@ Plugin loading happens automatically if installed. `--max-turns` and `--max-budg
 ## Caveats and Assumptions
 
 - The `AskUserQuestion` blocking behaviour in `-p` mode was validated empirically. The internal mechanism (`permission_denials`) was observed — agents will have their ask denied and must continue without input.
-- Guardian hook integration points are identified but not implemented. The `PAIRINGBUDDY_SOLO` env var approach is proposed, not tested.
+- Guardian hook integration points are identified but not implemented. The `SOLO_FLAG` env var approach is proposed, not tested.
 - The halved cadence (2.5 min vs 5 min) for Solo mode is a design proposal based on reading the hook logic, not a validated requirement.
 - All line numbers reflect the state of the files at spike time and may shift as files are edited.
 
 ## Unexplored Areas
 
 - ~~What happens when `AskUserQuestion` is denied inside an agent that depends on the answer — does it gracefully skip or error out?~~ **RESOLVED:** Decision made to make agents Solo-aware rather than relying on denial behavior. See Architectural Pivot below.
-- Guardian hook behaviour under `PAIRINGBUDDY_SOLO` with the halved interval was not tested end-to-end.
+- Guardian hook behaviour under `SOLO_FLAG` with the halved interval was not tested end-to-end.
 - The designing-ux and planning genuine-ambiguity stop-and-document flows were inventoried but not designed for Solo mode (out of scope for V1).
 - Cost and turn budgets for typical Solo sessions were not modelled.
 
@@ -134,14 +136,14 @@ Plugin loading happens automatically if installed. `--max-turns` and `--max-budg
 
 After the spike, the decision was made to **make agents Solo-aware** rather than relying on unpredictable `-p` mode AskUserQuestion denial behavior. The original plan said "agents are unaware of Solo mode" — this was revised to:
 
-- 16 agents with AskUserQuestion get a small "Solo Mode" section: check `PAIRINGBUDDY_SOLO` env var, skip Step 3 Human Review, assume approval.
+- 16 agents with AskUserQuestion get a small "Solo Mode" section: check `SOLO_FLAG` env var, skip Step 3 Human Review, assume approval.
 - Orchestrator changes are minimal: redefine `_ask_human()` to auto-yes. No duplicated pseudocode, no separate Solo branch.
 - This is safer than hoping agents degrade gracefully when AskUserQuestion is denied.
 
 ## Consolidated Recommendations
 
 1. Use `claude -p --dangerously-skip-permissions --output-format json "<prompt>"` as the minimum viable shell script invocation. Add `--max-turns` and `--max-budget-usd` as configurable safety caps.
-2. Modify `hooks/guardian.mjs` to branch on `process.env.PAIRINGBUDDY_SOLO`: use Solo-specific reminder text and a 2.5-minute injection interval.
-3. Redefine `_ask_human` in `skills/coding/SKILL.md` to auto-yes when `PAIRINGBUDDY_SOLO=true`. No workflow pseudocode changes.
+2. Modify `hooks/guardian.mjs` to branch on `process.env.SOLO_FLAG`: use Solo-specific reminder text and a 2.5-minute injection interval.
+3. Redefine `_ask_human` in `skills/coding/SKILL.md` to auto-yes when `SOLO_FLAG=true`. No workflow pseudocode changes.
 4. Add Solo Mode section to all 16 agents with AskUserQuestion — check env var, skip Step 3, assume approval. Mechanical, templated change.
 5. The designing-ux and planning orchestrators have genuine ambiguity calls — leave them out of V1 Solo Buddy scope.
