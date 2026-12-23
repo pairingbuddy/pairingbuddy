@@ -35,14 +35,16 @@ function makeCheckout() {
 }
 
 // A claude that records where it was started, then ends on an error only the human fixes, so the watcher stops after it.
-function fakeClaude(checkout) {
+// Its first `plainEnds` runs end with no error instead, leaving the work unfinished.
+function fakeClaude(checkout, { plainEnds = 0 } = {}) {
   const bin = join(checkout.parent, "fake-claude.mjs");
   const log = join(checkout.parent, "claude-calls.log");
   writeFileSync(bin, `import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const branch = execFileSync("git", ["branch", "--show-current"], { encoding: "utf8" }).trim();
 appendFileSync(${JSON.stringify(log)}, JSON.stringify({ cwd: process.cwd(), branch, args: process.argv.slice(2) }) + "\\n");
+if (readFileSync(${JSON.stringify(log)}, "utf8").split("\\n").filter(Boolean).length <= ${plainEnds}) process.exit(0);
 const runDir = join(".pairingbuddy", "run");
 mkdirSync(runDir, { recursive: true });
 writeFileSync(join(runDir, "stop-failure.json"), JSON.stringify({ error: "billing_error", at: new Date().toISOString() }));
@@ -96,7 +98,19 @@ test("first claude launch is headless auto with the code command and no skip fla
 });
 
 test("watcher resumes the same session with go on when work is left", () => {
-  assert.fail("not implemented: entry-resumes-same-session");
+  const checkout = makeCheckout();
+  const claude = fakeClaude(checkout, { plainEnds: 1 });
+
+  const out = runEntryPoint(checkout, claude);
+
+  const [first, second] = claude.calls();
+  assert.ok(second, `the watcher started no second run: ${out.stderr}${out.stdout}`);
+  const sessionId = first.args.includes("--session-id") ? first.args[first.args.indexOf("--session-id") + 1] : undefined;
+  assert.ok(sessionId, `the first launch names its session, so it can be resumed: ${first.args.join(" ")}`);
+  assert.equal(second.args[second.args.indexOf("--resume") + 1], sessionId, `the second run resumes the first session: ${second.args.join(" ")}`);
+  assert.equal(second.args.at(-1), "go on", "the resumed session is told to go on");
+  assert.equal(second.args[second.args.indexOf("--permission-mode") + 1], "auto", "the resumed session runs under the auto permission mode");
+  assert.equal(second.cwd, first.cwd, "the resumed session runs in the same worktree");
 });
 
 test("a gitignored plan file is readable from the worktree at the prompt path", () => {
