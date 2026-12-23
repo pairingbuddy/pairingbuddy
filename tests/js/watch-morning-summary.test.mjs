@@ -135,7 +135,14 @@ writeFileSync(${JSON.stringify(failureFile)}, JSON.stringify({ error: "authentic
 });
 
 test("summary is written and its path printed when the human pauses the run", () => {
-  assert.fail("not implemented: summary-on-pause");
+  // The session pauses the run with the plan's second task still to do.
+  const pause = `execFileSync(process.execPath, [${JSON.stringify(CLI)}, "human", "pause"]);`;
+  let said = "";
+
+  const report = watchAndReadSummary({ tasks: ["Say hello", "Say goodbye"], then: pause, heard: (output) => (said = output) });
+
+  assert.match(said, /"result":"paused"/, "the human's pause ended the watcher");
+  assert.match(section(report, /done/i), /Say hello/, "the printed report is this night's summary");
 });
 
 test("summary is still written and non-zero exit when Ctrl-C or SIGTERM stops the watcher", () => {
