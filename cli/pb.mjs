@@ -2,7 +2,7 @@
 // pb: deterministic workflow CLI. Verbs live in the VERBS table; later tasks add more.
 import { postableComment, postedLine } from "../shared-node/pr-comment.mjs";
 import { fullRunStanding, fullSuiteStage, lastTaskGreen } from "../shared-node/full-suite.mjs";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -6806,10 +6806,29 @@ function addWatchWorktree(checkout, plan) {
   return path;
 }
 
+// Keeps a Mac from idle sleep until the returned function is called; -w ends it too when a signal kills this process.
+function keepAwake() {
+  if (process.platform !== "darwin") return () => {};
+  const child = spawn("caffeinate", ["-i", "-w", String(process.pid)], { stdio: "ignore" });
+  child.on("error", () => watchLog("caffeinate did not start, so the Mac may sleep"));
+  child.unref();
+  return () => child.kill();
+}
+
 function humanWatch(args) {
-  const { session: given, plan, pluginDir, hours } = watchArgs(args);
-  let session = given;
+  const { session, plan, pluginDir, hours } = watchArgs(args);
   const root = plan === null ? toplevel() : addWatchWorktree(toplevel(), plan);
+  const letSleep = keepAwake();
+  try {
+    return watchRuns({ root, session, plan, pluginDir, hours });
+  } finally {
+    letSleep();
+  }
+}
+
+// Runs the session until nothing can go on, the human pauses, or the hours are up.
+function watchRuns({ root, session: given, plan, pluginDir, hours }) {
+  let session = given;
   const [command, ...prefix] = (process.env.PB_CLAUDE_BIN ?? "claude").split(" ").filter(Boolean);
   const until = Date.now() + hours * 3600_000;
   let runs = 0;
