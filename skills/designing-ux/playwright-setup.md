@@ -41,13 +41,11 @@ Use:        http://localhost:8000/preview.html
 2. Keep running during all exploration iterations
 3. Stop when exploration completes or user exits
 
-### Parallel Explorations
+### Multiple Explorations
 
-Each exploration gets its own port:
+Explorations run one at a time, so serve only the current one and stop its server before starting the next:
 ```bash
-cd {output_path}/v1-minimal && python -m http.server 8001 &
-cd {output_path}/v2-playful && python -m http.server 8002 &
-cd {output_path}/v3-bold && python -m http.server 8003 &
+cd {output_path}/{exploration} && python -m http.server 8000
 ```
 
-**Always use the correct port** - never navigate to the wrong port or you'll critique the wrong design system.
+**Always serve the current exploration** - a server left running from an earlier one means you'll critique the wrong design system.
