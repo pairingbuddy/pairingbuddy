@@ -65,7 +65,6 @@ WRONG:
 CORRECT:
 - Run full pipeline for "horizon", wait for completion
 - Run full pipeline for "aurora", wait for completion
-(Or run them in parallel with separate {name} parameters)
 ```
 
 ### 2. Create state folders BEFORE invoking agents
@@ -106,6 +105,15 @@ The design stages start only inside a design run. Before the first one:
 2. Run `node <pluginRoot>/cli/pb.mjs run open --kind design` from the project root, on a branch that is not protected.
 
 When the session's design work is over, or a stage stops it, end the run with `node <pluginRoot>/cli/pb.mjs run end`.
+
+## Committing the artifacts before a stage
+
+A stage start puts away whatever the run left uncommitted in the repository. Before every stage start, a first start or a re-run, commit the files the design agents wrote or changed under `{output_path}`:
+
+1. `git add -- {output_path}`
+2. `git commit -m "design: {name} artifacts" -- {output_path}`
+
+Skip this when `{output_path}` is outside the repository or ignored by git, or when nothing under it is uncommitted.
 
 ## Starting the design-domain stage
 
@@ -183,9 +191,9 @@ Creates, iterates, and manages production-ready design systems. Generates three-
 - Strategic issues → Re-run from Architect
 - Tactical issues → Start design-build again only
 
-## Parallel Exploration
+## Multiple Explorations
 
-For multiple explorations, spawn separate agent loops with `run_in_background: true`. Track in session.json with status: `exploring`, `building`, `validating`, `critiquing`, `complete`.
+Run multiple explorations one at a time: the run holds one active stage, so finish one exploration before starting the next. Track in session.json with status: `exploring`, `building`, `validating`, `critiquing`, `complete`.
 
 
 ## How to Execute This Workflow

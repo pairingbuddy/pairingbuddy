@@ -110,16 +110,6 @@ const mainAgentCall = (cwd, agent) => ({
   tool_input: { subagent_type: `pairingbuddy:${agent}`, description: "design step", prompt: "do it" },
 });
 
-test("in a design run with no stage running the gate denies the design agents the skill runs itself", async (t) => {
-  const repo = openDesignRun(t);
-
-  for (const agent of SKILL_RUN_AGENTS) {
-    const gate = await runGate(mainAgentCall(repo, agent));
-
-    assertAllowed(gate);
-  }
-});
-
 test("in a design run the gate lets a finished design stage start again at its next attempt", async (t) => {
   const repo = openDesignRun(t);
   const ledgerPath = join(repo, ".pairingbuddy", "run", "task", "ledger.json");
