@@ -50,6 +50,7 @@ import { approvalSummary } from "../shared-node/approval-summary.mjs";
 import { ANSWERED, linkedToStop, questionCounts, stopLink, stopStanding } from "../shared-node/needs-you.mjs";
 import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, settleVerb, markLikelySettled } from "../shared-node/questions.mjs";
 import { isKnownConfig, putBack, recordConfigChange } from "../shared-node/config-known.mjs";
+import { dropDrafts, holdDraft, readDrafts, recordDraft } from "../shared-node/drafts.mjs";
 import { SPIKE_SETUP_FILE, abandonRun, proposalsPathOf, readProposals, readQueue, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, decideInUnit, deferQuestionsInUnit, queueAtGate, queuePathOf, takePlanQuestions, endRun, keepRun, KEPT_RUNS, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, cycleBaseOf, earlierRoundOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
@@ -151,7 +152,7 @@ export const USAGE = {
   "pr refresh": "pb pr refresh",
   "gate eval": "pb gate eval",
   "human approve": "pb human approve <gate> ['<your words>']   (words in place of a choice never approve: the step goes back with them as guidance)",
-  "human parked": "pb human parked list | pb human parked all publish | pb human parked <id> <answer> | pb human parked <id> rework '<what to change>' | pb human parked <id> redo '<your words>'   (a parked unit's own wait, while another unit builds: publish|keep-local, approve|redo|stop, go-on|stay-stopped; words typed in place of a choice go with the answer they land as: rework, redo, go-on; pb human approve answers only the open unit)",
+  "human parked": "pb human parked list | pb human parked <id> <answer> | pb human parked <id> rework '<what to change>' | pb human parked <id> redo '<your words>'   (a parked unit's own wait, while another unit builds: publish|keep-local, approve|redo|stop, go-on|stay-stopped; words typed in place of a choice go with the answer they land as: rework, redo, go-on; pb human approve answers only the open unit)",
   "human abandon": "pb human abandon",
   "human reopen": "pb human reopen --plan <plan.md>",
   "human cut-test": "pb human cut-test <test_id>... --reason '<why>'",
@@ -160,6 +161,7 @@ export const USAGE = {
   "human answer": "pb human answer <question number> '<your answer>' | pb human answer settled",
   "human config": "pb human config keep|reverse <n> | show [<n>]",
   "human leak": "pb human leak allow all | refuse",
+  "human ready": "pb human ready all | pb human ready rework '<unit>: <what to change>'",
   "human task": "pb human task done <task number or title> [--plan <plan.md>] | pb human task skip <task number or title> ['<reason>'] [--plan <plan.md>]",
   "human allow-folder": "pb human allow-folder add <folder> | remove <folder> | list",
   "human take-base": "pb human take-base",
@@ -225,7 +227,7 @@ export const EFFECTS = {
 // verb is in EFFECTS or here, once).
 export const ROUTINE_VERBS = [
   "snapshot", "unit open", "unit fix", "unit status", "git doctor", "human watch", "human resume", "pr lint", "run open", "pr refresh", "gate eval",
-  "human approve", "human parked", "human reopen", "human accept", "human answer", "human config", "human leak", "human task",
+  "human approve", "human parked", "human reopen", "human accept", "human answer", "human config", "human leak", "human ready", "human task",
   "human allow-folder", "test", "checkpoint", "plan next", "plan new", "plan list", "plan slices", "plan draft", "question settle", "question add", "config propose", "checks", "final-check", "guidance record",
   "stage finish", "stage stop", "tdd state", "tdd carry", "tdd recheck", "refactor state", "spike state", "spike write", "spike setup", "stage report",
   "artifact check", "status",
@@ -1693,6 +1695,40 @@ function humanLeak(args) {
   if (args[0] === "refuse") addTypedNote(root, jsonOrNull(ledgerPathOf(root)), `Take out what the leak check found before anything is published: ${hits.join("; ")}.`, []);
   else allowLeak(runDir);
   return { ok: true, [args[0] === "refuse" ? "refused" : "allowed"]: hits, next: "Tell the session to go on: pb publish checks again" };
+}
+
+// pb human ready all: the human's one approval at the end of a night under auto. Every draft pull request pb opened is
+// marked ready for review (gh pr ready), in the order they opened, so parents first. A draft whose rework the human asked
+// for (pb human ready rework '<unit>: <what to change>') waits for its fix, and one gh refuses stays a draft: both are named.
+function humanReady(args) {
+  const root = toplevel();
+  const drafts = readDrafts(root);
+  if (args[0] === "rework" && args.length > 1) {
+    const [, name, rework] = /^([^:]+):\s*(\S[\s\S]*)$/.exec(args.slice(1).join(" ").trim()) ?? [];
+    const draft = drafts.find(({ unit }) => unit === name?.trim());
+    if (draft === undefined) throw new Refusal(`name the unit as "<unit>: what to change", the unit one of the drafts: ${drafts.map(({ unit }) => unit).join(", ") || "none"}. Nothing was recorded`);
+    holdDraft(root, draft.unit, rework.trim());
+    return { ok: true, unit: draft.unit, rework: rework.trim(), next: `pb reworks ${draft.unit} before it is marked ready` };
+  }
+  if (args.join(" ") !== "all") throw usageError("human ready");
+  if (drafts.length === 0) throw new Refusal("no draft pull request waits to be marked ready. Nothing was done");
+  const readied = [];
+  const waiting = [];
+  for (const { unit, url, rework } of drafts) {
+    if (typeof rework === "string") {
+      waiting.push(`${unit}: its rework goes out first (${rework})`);
+      continue;
+    }
+    try {
+      run(root, "gh", ["pr", "ready", url]);
+      readied.push(url);
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e;
+      waiting.push(`${unit}: ${e.message}`);
+    }
+  }
+  dropDrafts(root, readied);
+  return { ok: true, readied, ...(waiting.length === 0 ? {} : { waiting }) };
 }
 
 // pb human allow-folder add|remove|list [<path>]: the folders outside a run's home repo that sessions may write files to.
@@ -4617,6 +4653,8 @@ function noRunAnswerAsIs() {
   if (parked !== null) return { ok: true, run: null, action: parked.action, ...(parked.holds ? { humanHolds: true, ...(auto ? { nothingCanGoOn: true } : {}) } : {}) };
   const conflicts = unitConflictAction(root);
   if (conflicts !== null) return { ok: true, run: null, action: conflicts };
+  const rework = existsSync(unitPathOf(root)) ? undefined : readDrafts(root).find((draft) => typeof draft.rework === "string");
+  if (rework !== undefined) return { ok: true, run: null, action: `The human asked to rework the draft ${rework.url} of ${rework.unit} before it is marked ready: ${rework.rework}. Run git switch ${rework.branch}, then ${pbCommand("unit fix")}, then run that rework as a task (${pbCommand("run open --kind task")}), end it and publish: the fix goes to the same draft` };
   if (unitHasFinishedTask(root)) return { ok: true, run: null, action: `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` };
   // A dirty file with no run open is the human's: pb never touches it, and it holds nothing up.
   return { ok: true, run: null, action: NO_RUN_ACTION };
@@ -5625,6 +5663,8 @@ function executePublish(steps, ctx) {
       runGit(root, upstreamArgv(remote, step.branch), { context: `${step.branch} is on ${remote} but its upstream is not set; run pb publish again, the push will not repeat` });
     } else if (step.do === "open-pr") {
       url = openPr(ctx, step.recordedUrl);
+      // Under auto the pull request is a draft, kept for the one approval at the end that marks them all ready.
+      if (ctx.ledger.policy?.mode === "auto") recordDraft(root, { unit: unit.unit ?? unit.branch, url, branch: unit.branch });
     } else if (step.do === "comment") {
       const sent = postComment(ctx, url, step.text);
       warnings = [...warnings, ...sent.warnings, ...(sent.posted ? recordCommented(root, unit, url) : [])];
@@ -6888,26 +6928,6 @@ function childrenOf(root, unitName) {
   return open?.stackedOn?.local === true && open.stackedOn.unit === unitName ? [...parked, open.unit] : parked;
 }
 
-// pb human parked all publish: the human's one final approval, at the end, of every parked unit ready to publish: each is
-// approved as its own Publish would approve it (bound to what its question showed), and pb takes them up parents first.
-// A unit its own approval refuses is named and left waiting; the rest are approved.
-function publishAll(root) {
-  const ready = parkedEntries(root).filter((entry) => entry.kind === "publish");
-  if (ready.length === 0) throw new Refusal("no parked unit waits to publish. Nothing was approved");
-  const approved = [];
-  const refused = [];
-  for (const entry of ready) {
-    try {
-      humanParked([entry.id, "publish"]);
-      approved.push(entry.unit);
-    } catch (e) {
-      if (!(e instanceof Refusal)) throw e;
-      refused.push({ unit: entry.unit, why: e.message });
-    }
-  }
-  return { ok: true, approved, ...(refused.length > 0 ? { refused } : {}) };
-}
-
 // pb human parked: the human's answer to a parked unit, from /pb-questions or typed. Only the human runs it. It answers the
 // parked unit's own wait (its G:publish, its gate question, the go-on question after their stop, a hold), never the open
 // unit's: the answer lands in the parked unit's run, and pb takes the unit up at the next boundary.
@@ -6917,7 +6937,6 @@ function humanParked(args) {
   // A unit that waits on nobody names the route pb takes it up on (parked-view.mjs parkedRoute), so none is left unexplained.
   if (args.length === 1 && args[0] === "list") return { ok: true, parked: parkedEntries(root).map((entry) => ({ ...parkedPaths(entry, entry.id), answers: parkedAnswerLines(root, entry), ...routeOf(root, entry) })) };
   const [id, choice, ...words] = args;
-  if (id === "all" && choice === "publish" && words.length === 0) return publishAll(root);
   if (typeof id !== "string" || typeof choice !== "string" || (choice === "rework" && words.length === 0)) throw usageError("human parked");
   const entry = readEntry(root, id);
   if (entry === null) throw new Refusal(`no parked unit is ${id}. Nothing was touched`);
@@ -7703,7 +7722,7 @@ export const VERBS = {
   rollback,
   snapshot,
   "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
-  "run open": runOpen, "run retask": runRetask, "run end": runEnd, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, "human base": humanBase, test: runTests, checkpoint,
+  "run open": runOpen, "run retask": runRetask, "run end": runEnd, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human ready": humanReady, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, "human base": humanBase, test: runTests, checkpoint,
   "plan next": planNext, "plan new": planNew, "plan list": planList, "plan slices": planSlices, "plan draft": planDraft,"question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
 

@@ -253,23 +253,6 @@ test("an approved child waits while its parent waits, and the run waits on the h
   assert.equal(idOf(repo, "Report") !== undefined, true);
 });
 
-// The final approval comes once, at the end, and covers the whole stack: one answer approves every unit ready to publish,
-// and pb takes them up parents first.
-test("one final approval publishes the whole stack, parents first", () => {
-  const { repo } = waitingAtPublish();
-  const exportId = park(repo);
-  const draft = draftOf(repo, exportId);
-  buildNextUnit(repo, "import", "Task B");
-  toPublish(repo, draft);
-  park(repo);
-
-  const answered = pb(repo, "human", "parked", "all", "publish");
-
-  assert.equal(answered.code, 0, answered.stderr);
-  assert.deepEqual(json(answered).approved.sort(), ["Export", "Import"]);
-  assert.match(statusAction(repo), new RegExp(`Run node \\S+ unit switch ${exportId}\\b`), "the parent goes out first");
-});
-
 test("keep local is refused for a parked unit that another unit stacks on", () => {
   const { repo } = waitingAtPublish();
   const exportId = park(repo);

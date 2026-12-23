@@ -1115,13 +1115,13 @@ const handDoneReason = (root) => {
   return titles.length === 0 ? null : `these tasks were done by hand and pb never reviewed them: ${titles.join(", ")}`;
 };
 
-export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && draftUnfixedReason(root, ledger) === null && unitHasLensRecords(readUnit(root)) && queueReason(ledger, root) === null && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && rewrittenBranch(readUnit(root)) === null;
+export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && draftUnfixedReason(root, ledger) === null && unitHasLensRecords(readUnit(root)) && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && rewrittenBranch(readUnit(root)) === null;
 
-// What the human reviews before the pull request goes out, under any policy (ARCHITECTURE.md, "Plan to PRs unattended"):
-// what pb decided for them while the run went on (its answers to the unit's questions, the config changes it applied in
-// the unit), the open notes a follow-up's review left, and any question an older pb left open. Nothing is posted the human
-// did not see: the unit waits at G:publish, set aside, while the plan goes on. A refresh run has no unit, so its queue is
-// the plan-level list (unit-files.mjs queuePathOf), and every config change pb applied counts.
+// What the human reviews at G:publish outside auto: what pb decided for them while the run went on (its answers to the
+// unit's questions, the config changes it applied in the unit), the open notes a follow-up's review left, and any question
+// an older pb left open. Under auto none of it holds the unit: it goes out as a draft with them in its body, and the one
+// approval at the end marks the drafts ready (ARCHITECTURE.md, "Plan to PRs unattended"). A refresh run has no unit, so
+// its queue is the plan-level list (unit-files.mjs queuePathOf), and every config change pb applied counts.
 function queueReason(ledger, root) {
   const refresh = isRefreshRun(ledger);
   const queue = readQueue(root);
@@ -1155,7 +1155,7 @@ export function endReviewFacts(root) {
 // Why the publish gate asks whatever the policy says, or null. Under auto it passes once autoPublishPasses holds; any other policy is left to policyReason.
 function publishReason(ledger, root, voided) {
   if (voided === null && autoPublishPasses(ledger, root)) return null;
-  return voided ?? draftUnfixedReason(root, ledger) ?? queueReason(ledger, root) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? null : handResolved(readUnit(root)) ?? rewrittenBranch(readUnit(root))) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (ledger.policy.mode === "auto" ? "no lens record yet for the safety net" : null);
+  return voided ?? draftUnfixedReason(root, ledger) ?? (ledger.policy.mode === "auto" ? null : queueReason(ledger, root)) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? null : handResolved(readUnit(root)) ?? rewrittenBranch(readUnit(root))) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (ledger.policy.mode === "auto" ? "no lens record yet for the safety net" : null);
 }
 
 const publishRecord = (ledger) => (Object.hasOwn(ledger.gates, PUBLISH_GATE) ? ledger.gates[PUBLISH_GATE] : undefined);

@@ -6,6 +6,7 @@ import { insertTaskInUnit } from "./plan-text.mjs";
 import { writeDecision } from "./task-decision.mjs";
 import { findingNotes, settlesAsNote } from "./rework-cap.mjs";
 import { kindOf, withNotes, withProposals } from "./human-queue.mjs";
+import { DRAFTS_FILE } from "./drafts.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -21,14 +22,17 @@ export const SPIKE_SETUP_FILE = "spike.json";
 export const PROPOSALS_FILE = "proposals.json";
 export const proposalsPathOf = (root) => join(root, ".pairingbuddy", "run", PROPOSALS_FILE);
 
+// The project's files under run/ that no run's or unit's end removes: the config proposals and the drafts pb opened.
+const PROJECT_FILES = [".gitignore", PROPOSALS_FILE, DRAFTS_FILE];
+
 function removeNamed(runDir, wanted) {
-  const present = existsSync(runDir) ? readdirSync(runDir).filter((name) => name !== ".gitignore" && name !== PROPOSALS_FILE) : [];
+  const present = existsSync(runDir) ? readdirSync(runDir).filter((name) => !PROJECT_FILES.includes(name)) : [];
   const names = wanted === null ? present : present.filter((name) => wanted.includes(name));
   for (const name of names) rmSync(join(runDir, name), { recursive: true, force: true });
   return names;
 }
 
-// Abandon: everything under run/ goes, the task included, except run/.gitignore and the config proposals. Commits, branch
+// Abandon: everything under run/ goes, the task included, except the project's files (PROJECT_FILES). Commits, branch
 // and refs are not touched. Returns the names removed.
 export const abandonRun = (runDir) => removeNamed(runDir, null);
 
