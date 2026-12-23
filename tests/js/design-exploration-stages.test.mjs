@@ -111,7 +111,7 @@ test("design-build starts design-ux-visual-builder with a paths block and a sche
   assert.deepEqual(result.result, returned, "the matching result is taken as the stage result");
 });
 
-test("design-gallery starts design-ux-gallery-generator with a paths block and a schema and takes a matching result", async () => {
+test("design-gallery starts design-ux-gallery-generator with a paths block and a schema and takes a matching result", async (t) => {
   const returned = { pb_key: null, ambiguity: "", notes: "gallery generated", commit_subject: "design: generate gallery", files_changed: [] };
   const agent = async (prompt, opts) => {
     if (opts.agentType === RUNNER) return standIn()(prompt, opts);
@@ -119,7 +119,9 @@ test("design-gallery starts design-ux-gallery-generator with a paths block and a
     return { ...returned };
   };
 
-  const { calls, result } = await runScript(stagePath("design-gallery"), { args: ARGS, agent });
+  const built = builtFromSources(t, ["design-gallery"]);
+
+  const { calls, result } = await runScript(join(built, "design-gallery.js"), { args: ARGS, agent });
 
   const generator = calls.filter(({ opts }) => opts.agentType === STAGE_AGENTS["design-gallery"]);
   assert.equal(generator.length, 1, "design-ux-gallery-generator is started once");
