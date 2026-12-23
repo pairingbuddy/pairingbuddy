@@ -65,5 +65,14 @@ test("watch exits zero when the run is finished with nothing parked and no open 
 });
 
 test("watch reports time up and exits non-zero when the hours limit ends work left", () => {
-  assert.fail("not implemented: exit-nonzero-when-time-up");
+  const checkout = makeCheckout();
+  const idle = join(checkout.parent, "idle-claude.mjs");
+  writeFileSync(idle, "");
+
+  // A few milliseconds of hours: the limit is up before the plan's one task can be done.
+  const out = spawnSync(process.execPath, [CLI, "human", "watch", "--plan", "plan.md", "--hours", "0.000001"], { cwd: checkout.dir, env: env({ PB_CLAUDE_BIN: `${process.execPath} ${idle}`, PB_WATCH_SLEEP_SCALE: "0" }), encoding: "utf8", timeout: 30_000 });
+
+  const said = `${out.stderr}${out.stdout}`;
+  assert.match(out.stdout, /"result":"time-up"/, `the watcher reports time up: ${said}`);
+  assert.ok(out.status > 0, `time up with work left exits non-zero, got ${out.status}: ${said}`);
 });
