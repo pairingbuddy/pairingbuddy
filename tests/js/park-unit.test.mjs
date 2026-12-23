@@ -6,6 +6,7 @@
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -46,6 +47,14 @@ const parkedIds = (repo) => (existsSync(parkedDir(repo)) ? readdirSync(parkedDir
 const entryOf = (repo, id) => JSON.parse(readFileSync(join(parkedDir(repo), id, "parked.json"), "utf8"));
 const parkedUnitOf = (repo, id) => JSON.parse(readFileSync(join(parkedDir(repo), id, ".pairingbuddy", "run", "unit.json"), "utf8"));
 const branchTip = (repo, branch) => git(repo, "rev-parse", `refs/heads/${branch}`);
+
+// A ledger as an older pb left it: fields this pb no longer knows, signed as that pb signed it.
+const canonical = (v) => (Array.isArray(v) ? `[${v.map(canonical).join(",")}]`
+  : v !== null && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}` : JSON.stringify(v));
+function writtenByOlderPb(path, extra) {
+  const { sha, ...content } = { ...JSON.parse(readFileSync(path, "utf8")), ...extra };
+  writeFileSync(path, JSON.stringify({ ...content, sha: createHash("sha256").update(canonical(content)).digest("hex") }));
+}
 
 function park(repo) {
   const parked = json(pb(repo, "unit", "park"));
@@ -168,6 +177,33 @@ test("the human approves a parked unit from outside the session; pb takes it up 
   assert.equal(child.stackedOn.pr, published.url);
   assert.equal(entryOf(repo, importId).stackedOn.pr, published.url);
   assert.match(statusAction(repo), new RegExp(`Run node \\S+ unit switch ${importId}\\b`), "the unit set aside is taken up again");
+});
+
+test("a parked unit whose ledger an older pb wrote, with fields since retired, is switched to and the fields are gone", () => {
+  const { repo } = waitingAtPublish();
+  const exportId = park(repo);
+  buildNextUnit(repo, "import", "Task B");
+  assert.equal(pb(repo, "human", "parked", exportId, "publish").code, 0);
+  const parkedLedger = join(parkedDir(repo), exportId, ".pairingbuddy", "run", "task", "ledger.json");
+  writtenByOlderPb(parkedLedger, { autoRetries: 1, configApproval: { asked: true } });
+
+  json(pb(repo, "unit", "switch", exportId));
+
+  const after = JSON.parse(readFileSync(ledgerFile(repo), "utf8"));
+  assert.equal(Object.hasOwn(after, "autoRetries") || Object.hasOwn(after, "configApproval"), false, "the retired fields are dropped");
+});
+
+test("a switch that fails is never named again for the same cause, and the open unit stays open", () => {
+  const { repo } = waitingAtPublish();
+  const exportId = park(repo);
+  buildNextUnit(repo, "import", "Task B");
+  assert.equal(pb(repo, "human", "parked", exportId, "publish").code, 0);
+  writeFileSync(join(parkedDir(repo), exportId, ".pairingbuddy", "run", "task", "ledger.json"), "{ not json");
+
+  assert.notEqual(pb(repo, "unit", "switch", exportId).code, 0);
+
+  assert.doesNotMatch(statusAction(repo), new RegExp(`unit switch ${exportId}\\b`));
+  assert.equal(readUnitRecord(repo).unit, "Import");
 });
 
 test("a child never publishes before its parent", () => {

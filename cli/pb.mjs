@@ -6812,15 +6812,17 @@ async function unitSwitch(args) {
     unparkRun(root, id);
     return { ok: true, switched: id, unit: entry.unit, next: `Run ${pbCommand(`plan next ${entry.plan}`)} and go on` };
   }
-  const setAside = existsSync(unitPathOf(root)) ? parkOpenUnit(root).parked : null;
+  // The cause it is taken up for is recorded on it before anything that can fail, so no route offers it again for that
+  // cause, whether it comes back parked or the switch fails: status never names the same switch in a loop.
+  recordOffer(root, id, offerCause(root, entry));
   // pb changed since the unit stopped, or its base moved over the unit's files: it is taken up once more, as go-on does
-  // (auto-route.mjs retryOnNewBuild, retryOnNewBase).
+  // (auto-route.mjs retryOnNewBuild, retryOnNewBase). What it releases is decided on the entry as it was offered.
   const parkedLedger = existsSync(parkedLedgerPath(root, id)) ? readLedger(parkedLedgerPath(root, id)) : null;
   const rebuilt = retryOnNewBuild(entry, parkedLedger, pbBuild()) || retryOnNewBase(entry, parkedLedger, baseMoveOf(root, entry));
-  // The cause it is taken up for is recorded on it, so no route offers it again for that cause once it is back parked.
-  const cause = offerCause(root, entry);
+  const retry = entry.kind === "decision" && retryLater(entry);
+  const released = releasedBySwitch(entry, { rebuilt });
+  const setAside = existsSync(unitPathOf(root)) ? parkOpenUnit(root).parked : null;
   const back = unparkRun(root, id);
-  recordOffer(root, cause);
   runGit(root, ["switch", "-q", back.branch], { context: `the unit's run is back in place but its branch ${back.branch} is not checked out; check it out, then run ${pbCommand("status --action")}` });
   // Base first: the base may have moved while the unit was parked. With the remote's tips read, pb status --action names
   // the take-in before the unit's next stage while its task has no commit, and pb run open takes it in.
@@ -6836,8 +6838,7 @@ async function unitSwitch(args) {
     // wrong in the task the agents read, so the next try takes another approach.
     // What it releases is the one rule the chooser read (shared-node/movable.mjs releasedBySwitch), so a unit named "can go
     // on" is never parked again on the next status: its kept refusal goes too, unless the line the human picked runs below.
-    const retry = back.kind === "decision" && retryLater(back);
-    if (releasedBySwitch(back, { rebuilt })) {
+    if (released) {
       const held = readLedger(ledgerPathOf(root));
       if (held.stop !== null || existsSync(join(taskDirOf(root), CRASH_FILE)) || stageDead(held, root)) stageFail([]);
       updateLedger(ledgerPathOf(root), (ledger) => ({ ...withoutPublishTries(ledger), stopsCleared: {}, ...(retry ? { task: retryNote(ledger.task, back.failure) } : {}) }));
