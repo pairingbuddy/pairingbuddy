@@ -107,7 +107,7 @@ for (const name of STAGES) {
   for (const [label, { finish, ends, stopsAs }] of Object.entries(CASES)) {
     test(`${name}: ${label} ends the stage ${ends}, never active`, async (t) => {
       const { agent, ended } = standInPb(finish);
-      const script = FROM_SOURCES.has(name) ?builtFromSources(t, name) : fileURLToPath(new URL(`${name}.js`, `file://${WORKFLOWS}`));
+      const script = FROM_SOURCES.has(name) ? builtFromSources(t, name) : fileURLToPath(new URL(`${name}.js`, `file://${WORKFLOWS}`));
       const { result } = await runScript(script, { args: ARGS, agent, pbFinish: false });
 
       assert.equal(result.started, true, JSON.stringify(result).slice(0, 300));
