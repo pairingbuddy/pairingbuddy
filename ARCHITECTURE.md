@@ -38,7 +38,7 @@
 
 ## Overview
 
-Pairing Buddy is a Claude Code plugin that orchestrates Test-Driven Development (TDD) workflows through specialized agents. It migrated from a nested skill-based architecture to a flat agent architecture with Python pseudocode workflows and JSON contracts.
+Pairing Buddy is a Claude Code plugin that orchestrates Test-Driven Development (TDD) workflows through specialized agents. It migrated from a nested skill-based architecture to a flat agent architecture with deterministic workflow scripts and JSON contracts.
 
 **Core principle:** A skill acts as orchestrator in the main context, invoking self-contained plugin agents via the Task tool. Agents communicate through JSON state files, creating a predictable, testable, and extensible system.
 
@@ -176,7 +176,7 @@ The architecture follows a clear separation:
 /pairingbuddy:code or /pairingbuddy:plan or /pairingbuddy:design-ux command
     ↓
 orchestrator skill (coding, planning, or designing-ux - main context)
-    ↓ (interprets Python pseudocode workflow)
+    ↓ (follows the skill's prose; in coding and planning, workflow scripts run the stages)
     ↓
 Task tool: pairingbuddy:<agent-name>
     ↓
@@ -196,7 +196,7 @@ Repeat...
 
 ### Session Drift Guardian
 
-Long Claude Code sessions tend to drift — the session agent starts skipping workflow steps, doing agent work in the main context, or rationalizing its way out of following the pseudocode. The guardian is a hook-based mechanism that periodically re-injects a workflow compliance reminder.
+Long Claude Code sessions tend to drift — the session agent starts skipping workflow steps, doing agent work in the main context, or rationalizing its way out of following the skill. The guardian is a hook-based mechanism that periodically re-injects a workflow compliance reminder.
 
 **How it works:**
 - `PostToolUse` hook fires after every tool call (the universal activity heartbeat)
@@ -1102,7 +1102,7 @@ Three components are Solo-aware:
 
 ### Report
 
-Solo sessions produce `.pairingbuddy/SOLO_BUDDY_REPORT.md` incrementally — header at session start, task entry after each completion, stopped entry when blocked. It is a run report only: the script no longer reads it as a PR body. The exit summary is built from the run's state, not from an exit code alone: `claude -p` exit 0 with a stop in the ledger, a human gate waiting or a stage still active is reported as a failure and the script exits 1. A stop at the attempt cap shows its attempts and each rollback's first lesson line, and the summary lists every `PR: <url> branch: <name>` link from the plan MD. Smoke S9 (`tests/smoke/s9.mjs`, by hand, capped at $6) runs Solo on a two-unit plan against the recording `gh` shim and asserts draft PRs, the report, and that a forced stop leaves its commits local. The `_update_solo_report` function in the workflow pseudocode ensures report generation is a first-class workflow step.
+Solo sessions produce `.pairingbuddy/SOLO_BUDDY_REPORT.md` incrementally — header at session start, task entry after each completion, stopped entry when blocked. It is a run report only: the script no longer reads it as a PR body. The exit summary is built from the run's state, not from an exit code alone: `claude -p` exit 0 with a stop in the ledger, a human gate waiting or a stage still active is reported as a failure and the script exits 1. A stop at the attempt cap shows its attempts and each rollback's first lesson line, and the summary lists every `PR: <url> branch: <name>` link from the plan MD. Smoke S9 (`tests/smoke/s9.mjs`, by hand, capped at $6) runs Solo on a two-unit plan against the recording `gh` shim and asserts draft PRs, the report, and that a forced stop leaves its commits local. The `_update_solo_report` function in the coding skill makes report generation a first-class workflow step.
 
 ### Observability
 
@@ -1169,7 +1169,7 @@ Solo Buddy uses `caffeinate -s` to prevent macOS from suspending the process whe
 
 ### Key Design Properties
 
-- **No workflow pseudocode changes** — Solo behavior comes from `_ask_human` auto-yes and the Solo Mode instructions section
+- **Same workflow as interactive runs** — Solo behavior comes from `_ask_human` auto-yes and the Solo Mode instructions section
 - **Sequential execution** — on task failure, the session stops (no skip-ahead)
 - **No revert on stop** — uncommitted changes stay as-is for human review
 - **Never pushes to main/master** — only pushes to the branch the human set up
