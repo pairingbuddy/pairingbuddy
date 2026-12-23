@@ -7,7 +7,7 @@
 //   set aside instead.
 // - PARK: the unit is set aside (pb unit park, nothing pushed) so the next independent unit goes on; with none, the run
 //   waits on the human with one queue.
-// - HARD: only the human moves the run on: their own stop, a guard that is off, a run pb cannot read, their own changes.
+// - HARD: only the human moves the run on: their own stop or pause, a guard that is off, a run pb cannot read.
 import {
   ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, GATE_OFF, PB_CHANGED, HUMAN_STOPPED, MISSING_ARTIFACT, CONFIG_CANNOT_RUN, PB_CRASH,
   TESTS_NOT_BUILT,
@@ -91,8 +91,6 @@ export const HOLD_ROUTES = {
   loop: PARK,
   // The ledger does not read, or its seal does not match: pb cannot tell what the run is.
   unreadable: HARD,
-  // The human's own uncommitted changes: pb never moves them, so it cannot set the unit aside or open another.
-  "own-changes": HARD,
   // The human paused the run (pb human pause): the running stage finishes, and nothing new starts until they lift it.
   paused: HARD,
   // The session runs another pb build than the CLI it calls (shared-node/build-drift.mjs): only a restart mends it.

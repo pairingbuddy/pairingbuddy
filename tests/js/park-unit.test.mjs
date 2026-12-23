@@ -340,6 +340,29 @@ test("a unit parked on a decision whose last task has no full suite on record is
   assert.equal(entryOf(repo, parkAtTaskEndGate(repo)).green, undefined);
 });
 
+// Principle 4: a unit that cannot get fully green never blocks the plan. Its dependant opens on its last green commit, never
+// its red tip, and carries a doubt pb decided, for the end review.
+test("the next unit that depends on a parked unit that is not green opens on its last green commit, with a doubt", () => {
+  const { repo, branch } = waitingAtPublish();
+  const green = headOf(repo.dir);
+  const unit = readUnitRecord(repo);
+  changeUnit(repo, { tasks: unit.tasks.map((task) => ({ ...task, headSha: green, fullSuite: { passed: true, head: green } })) });
+  writeFileSync(join(repo.dir, "half.txt"), "half done\n");
+  git(repo, "add", "half.txt");
+  git(repo, "commit", "-q", "-m", "wip: half of the next task");
+  const entry = entryOf(repo, parkAtTaskEndGate(repo));
+  assert.equal(entry.greenSha, green, "the park keeps the last green commit");
+
+  const opened = json(pb(repo, "unit", "open", "--type", "chore", "--slug", "import", "--plan", PLAN_PATH));
+
+  assert.equal(opened.base, branch);
+  const next = readUnitRecord(repo);
+  assert.equal(next.baseSha, green, "built on the last green commit, not the red tip");
+  assert.equal(next.stackedOn.at, green);
+  assert.match(next.questions.at(-1).ambiguity, /Export did not get fully green/);
+  assert.equal(next.questions.at(-1).answeredBy, "pb");
+});
+
 test("the same unit parked twice keeps its place in the queue by when it was first parked", () => {
   const { repo } = waitingAtPublish(unitPlan({ importDepends: false }));
   const first = park(repo);

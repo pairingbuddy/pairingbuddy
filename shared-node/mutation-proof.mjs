@@ -7,6 +7,13 @@
 
 export class RestoreFailed extends Error {}
 
+// The tracked paths a proof left changed, from git status --porcelain=v1 before and after it: the lines git shows now and
+// did not show before. pb puts them back itself (principle 3); a path changed before the proof stays as it was.
+export function leftChanged(before, after) {
+  const was = new Set(String(before ?? "").split("\n"));
+  return String(after ?? "").split("\n").filter((line) => line !== "" && !was.has(line)).map((line) => line.slice(3).split(" -> ").at(-1));
+}
+
 // A path pb may change: relative, inside the repo, outside .git.
 const isRepoFile = (path) => {
   const parts = String(path).split("/");

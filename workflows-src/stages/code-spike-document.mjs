@@ -6,7 +6,6 @@ export const meta = { name: 'code-spike-document', description: 'Internal stage,
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/lens-merge.mjs
 // pb-inline-module shared-node/limits.mjs
-// pb-inline-module shared-node/mistake-check.mjs
 // pb-inline-module shared-node/shell-word.mjs
 // pb-inline-module shared-node/spent-line.mjs
 // pb-inline RESULT_SCHEMA contracts/schemas/document-spike-result.schema.json
@@ -78,7 +77,6 @@ const lensResult = await lensAttack({
   subject: { document: draft, spike: state.spike, findings: state.findings },
   schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
   checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack,
-  maxAttempts: LENSES.maxAttempts,
   fix: {
     mode: 'artifact',
     beforeKey: 'document',

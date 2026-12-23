@@ -21,8 +21,8 @@ const AGENTS = [
   { name: "implement-code", paths: ["tests", "test_config", "human_guidance"], fields: FILE_FIELDS, optional: ["new_behaviour", "pb_call"], legacy: ".pairingbuddy/code-state.json", legacySchema: "code-state.schema.json" },
   { name: "identify-test-issues", paths: ["tests", "test_config", "human_guidance"], fields: ISSUE_FIELDS, legacy: ".pairingbuddy/test-issues.json", legacySchema: "issues.schema.json" },
   { name: "identify-code-issues", paths: ["code", "test_config", "human_guidance"], fields: ISSUE_FIELDS, legacy: ".pairingbuddy/code-issues.json", legacySchema: "issues.schema.json" },
-  { name: "refactor-tests", paths: ["issues", "tests", "test_config", "human_guidance"], fields: REFACTOR_FIELDS, optional: ["renamed", "pb_call"], legacy: ".pairingbuddy/files-changed.json", legacySchema: "files-changed.schema.json" },
-  { name: "refactor-code", paths: ["issues", "tests", "test_config", "human_guidance"], fields: REFACTOR_FIELDS, optional: ["new_behaviour", "pb_call"], legacy: ".pairingbuddy/files-changed.json", legacySchema: "files-changed.schema.json" },
+  { name: "refactor-tests", paths: ["issues", "test_config", "human_guidance"], fields: REFACTOR_FIELDS, optional: ["pb_call"], legacy: ".pairingbuddy/files-changed.json", legacySchema: "files-changed.schema.json" },
+  { name: "refactor-code", paths: ["issues", "test_config", "human_guidance"], fields: REFACTOR_FIELDS, optional: ["new_behaviour", "pb_call"], legacy: ".pairingbuddy/files-changed.json", legacySchema: "files-changed.schema.json" },
   { name: "verify-test-coverage", paths: ["scenarios", "tests", "test_config", "human_guidance"], fields: ["pb_key", "ambiguity", "notes", ...COVERAGE_FIELDS], legacy: ".pairingbuddy/coverage-report.json", legacySchema: "coverage-report.schema.json" },
 ];
 
@@ -211,7 +211,7 @@ for (const name of ["identify-test-issues", "identify-code-issues"]) {
   test(`${name}: with paths it finds and never fixes, for the one cycle the test_id names`, () => {
     const text = textOf({ name });
 
-    assert.match(text, /With a `<paths>` block: skip Step 3/);
+    assert.match(text, /With a `<paths>` block: no human is reachable from a stage/);
     assert.match(text, /`<test_id>` names the cycle/);
     assert.match(text, /An empty `issues` list is a fine result: the refactor step is skipped/);
   });
@@ -225,18 +225,8 @@ for (const name of ["refactor-tests", "refactor-code"]) {
   test(`${name}: with paths the CLI runs the tests and commits the group, so the return lists every file changed`, () => {
     const text = textOf({ name });
 
-    assert.match(text, /The CLI runs every test the task has closed before it commits your changes as one fix group/);
+    assert.match(text, /The CLI runs the test files your change reaches before it commits your changes as one fix group/);
     assert.match(text, /With no change to make, return an empty `files_changed` list/);
-  });
-}
-
-for (const name of ["refactor-tests", "refactor-code"]) {
-  test(`${name}: with paths it changes only what the cycle wrote, which subject_diff shows`, () => {
-    const text = textOf({ name });
-
-    assert.match(text, /`subject_diff` is the diff of this cycle's RED and GREEN steps/);
-    assert.match(text, /Leave every other test and every older line as it is, even in the same file, unless a finding's `where` points at that very test or line/);
-    assert.match(text, /change the new lines to match the older ones/);
   });
 }
 
@@ -255,7 +245,7 @@ test("verify-test-coverage: with paths it reconciles nothing, because the CLI re
   const text = textOf({ name: "verify-test-coverage" });
 
   assert.match(text, /With a `<paths>` block: skip 2a and write no tests file/);
-  assert.match(text, /With a `<paths>` block: skip Step 3/);
+  assert.match(text, /With a `<paths>` block: no human is reachable from a stage/);
 });
 
 // `pb checkpoint --step fix` stops the run when a fix changed nothing and gives no reason, so a fix with nothing left to

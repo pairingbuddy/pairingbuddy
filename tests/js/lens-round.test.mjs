@@ -439,8 +439,6 @@ test("lines-contain-no-internal-ids", () => {
     spawnFor({ item: "made-up-lens" }),
     spawnFor({ item: "corpus-misalignment", finished: true }),
     spawnFor({ role: "refuter", item: "code-3" }),
-    spawnFor({ role: "fix", item: "g3", round: 4 }),
-    spawnFor({ role: "course-checker", item: "g3", round: 4 }),
     spawnFor({ role: "runner", item: "run" }),
   ];
   const calls = [
@@ -490,7 +488,6 @@ test("spawns-before-stage-start-not-shown", () => {
     spawnFor({ item: "notes" }),
     spawnFor({ role: "refuter", item: "code-1", startedAt: before }),
     spawnFor({ role: "fix", item: "g1", round: 2, startedAt: before }),
-    spawnFor({ role: "fix", item: "g2", round: 3, startedAt: after }),
   ];
   const calls = [callFor({ item: "code", findings: [{ where: "a.mjs:1", claim: "first" }] })];
 
@@ -502,11 +499,7 @@ test("spawns-before-stage-start-not-shown", () => {
     "a lens spawned before the stage started is not shown; one spawned exactly at the start, after it, or with no startedAt, is",
   );
   assert.equal(round.findings[0].verdict, "unchallenged", "a refuter spawned before the stage started does not make the finding challenging");
-  assert.deepEqual(
-    round.fixes.map(({ group }) => group),
-    ["g2"],
-    "a fix spawned before the stage started is not shown",
-  );
+  assert.deepEqual(round.fixes, [], "a fix spawned before the stage started is not shown");
 });
 test("spawns-compare-as-instants-not-text", () => {
   const startedAt = "2026-01-01T10:00:00Z";
@@ -764,66 +757,18 @@ test("findings-still-open-when-the-run-ended-read-left-as-is-though-the-last-led
   assert.deepEqual(round.findings.map(({ word }) => word), ["left as is"], "an ended run's last snapshot still says active, yet its round is over");
 });
 
-test("findings-whose-fix-group-is-being-fixed-read-fixing", () => {
-  const spawns = [spawnFor({ item: "code" }), spawnFor({ item: "tests" }), spawnFor({ role: "fix", item: "g2", round: 3 })];
-  const calls = [
+// A review has one fix, for every finding of every lens: while it runs, each reads fixing; once kept, each reads fixed.
+test("every-finding-of-the-review-reads-by-its-one-fix", () => {
+  const spawns = [spawnFor({ item: "code" }), spawnFor({ item: "tests" }), spawnFor({ role: "fix", item: "g1", round: 2 })];
+  const lensCalls = [
     callFor({ item: "code", findings: [{ where: "a.mjs:1", claim: "one" }] }),
     callFor({ item: "tests", findings: [{ where: "a.test.mjs:1", claim: "two" }] }),
-    callFor({ role: "fix", item: "g1", round: 2, ambiguity: "none", commit_subject: "fix it", approach: "change the code", files_changed: ["a.mjs"] }),
-    callFor({ role: "course-checker", item: "g1", round: 2, finding_id: "code-1", verdict: "better" }),
   ];
-  const round = lensRound({ ledger: ledgerFor(), calls, spawns, contract });
+  const running = lensLines(lensRound({ ledger: ledgerFor(), calls: lensCalls, spawns, contract }), 200).map(({ text }) => text);
+  const kept = lensLines(lensRound({ ledger: ledgerFor(), calls: [...lensCalls, callFor({ role: "fix", item: "g1", round: 2, ambiguity: "none", commit_subject: "fix it", approach: "change both", files_changed: ["a.mjs", "a.test.mjs"] }), callFor({ role: "course-checker", item: "g1", round: 2, finding_id: "code-1", verdict: "better" })], spawns, contract }), 200).map(({ text }) => text);
 
-  const lines = lensLines(round, 200).map(({ text }) => text);
-
-  assert.ok(lines.includes("2 issues found · 1 fixed · 1 fixing"), `the summary counts the finding being fixed: ${JSON.stringify(lines)}`);
-  assert.ok(lines.includes("  fixing · two · a.test.mjs:1"), "the second lens's findings are fix group g2, and its fix has no return yet");
-});
-
-// scenario quick-review: a cycle's light review is one lens on a test; it reads by a plain lens name, never the test's
-test("a-cycle-light-review-reads-quick-review-for-the-latest-test-only", () => {
-  const stage = "code-tdd";
-  const reviewOf = (item) => ({ kind: "workflow_agent", name: buildLabel({ stage, phase: "REFACTOR", role: "lens", item, round: 1 }) });
-  const spawns = [reviewOf("order-total-sums-line-totals"), reviewOf("empty-order-totals-zero")];
-  const calls = [
-    callFor({ stage, item: "order-total-sums-line-totals", findings: [{ where: "a.mjs:1", claim: "old", focus: "code-smell" }] }),
-    callFor({ stage, item: "empty-order-totals-zero", findings: [{ where: "b.mjs:2", claim: "new", focus: "code-smell" }] }),
-  ];
-  const round = lensRound({ ledger: ledgerFor({ stage }), calls, spawns, contract });
-
-  const lines = lensLines(round, 200).map(({ text }) => text);
-
-  assert.deepEqual(round.lenses.map(({ name, found }) => ({ name, found })), [{ name: plainName("light-review"), found: 1 }], "only the latest test's review shows, under the light review's plain name");
-  assert.equal(plainName("light-review"), "quick review", "the light review's plain name");
-  assert.equal(lines[0], "quick review done", "the lens line says in plain words that the quick review is done, with no count");
-  assert.equal(lines.some((text) => text.includes("order total") || text.includes("empty order")), false, `no line names a test: ${JSON.stringify(lines)}`);
-  assert.deepEqual(round.findings.map(({ claim }) => claim), ["new"], "only the latest test's findings show");
-});
-
-test("a-quick-review-finding-reads-fixing-then-fixed-by-its-sides-fixer-and-left-as-is-once-the-next-test-starts", () => {
-  const stage = "code-tdd";
-  const label = (role, item, phase = "REFACTOR") => buildLabel({ stage, phase, role, item, round: 1 });
-  const spawn = (role, item, rest = {}) => ({ kind: "workflow_agent", name: label(role, item, rest.phase), ...rest });
-  const calls = [callFor({ stage, item: "t1", findings: [{ where: "a.test.mjs:1", claim: "weak assert", focus: "test-quality" }, { where: "a.mjs:1", claim: "long function", focus: "code-smell" }, { where: "b.mjs:1", claim: "odd name", focus: "naming-and-domain" }] })];
-  const fixing = [spawn("lens", "t1", { finished: true }), spawn("refactor-tests", "t1", { finished: true }), spawn("refactor-code", "t1")];
-  const movedOn = [...fixing, spawn("implement-tests", "t2", { phase: "RED" })];
-
-  const wordsOf = (spawns) => lensRound({ ledger: ledgerFor({ stage }), calls, spawns, contract }).findings.map(({ claim, word }) => `${word} · ${claim}`);
-
-  assert.deepEqual(wordsOf(fixing), ["fixed · weak assert", "fixing · long function", "fixing · odd name"], "a test finding goes to the tests fixer and a code finding to the code fixer; a finished fixer fixed it");
-  assert.deepEqual(wordsOf(movedOn), ["fixed · weak assert", "left as is · long function", "left as is · odd name"], "once the next test starts, the cycle's review has ended");
-});
-
-test("a-quick-review-finding-said-twice-for-the-same-place-shows-once", () => {
-  const stage = "code-tdd";
-  const spawns = [{ kind: "workflow_agent", name: buildLabel({ stage, phase: "REFACTOR", role: "lens", item: "t1", round: 1 }) }];
-  const unused = { where: "a.test.mjs:3", title: "Unused import" };
-  const calls = [callFor({ stage, item: "t1", findings: [{ ...unused, claim: "json is imported and never used.", focus: "test-quality" }, { ...unused, claim: "The json import is unused.", focus: "code-smell" }, { where: "a.test.mjs:9", title: "Unused import", claim: "os is unused.", focus: "code-smell" }] })];
-
-  const round = lensRound({ ledger: ledgerFor({ stage }), calls, spawns, contract });
-
-  assert.deepEqual(round.findings.map(({ where, title }) => `${title} · ${where}`), ["Unused import · a.test.mjs:3", "Unused import · a.test.mjs:9"], "the same gist at the same place shows once; another place is another finding");
-  assert.equal(round.counts.found, 2, "the count is of distinct findings");
+  assert.ok(running.includes("2 issues found · 2 fixing"), `the summary counts both findings being fixed: ${JSON.stringify(running)}`);
+  assert.ok(kept.includes("2 issues found · 2 fixed"), `one kept fix answers both lenses: ${JSON.stringify(kept)}`);
 });
 
 // scenario review-row: the REVIEW row is one line of lenses with their counts, one summary line, then one line per finding
@@ -875,7 +820,8 @@ test("a-finding-shown-once-for-its-lines-reads-the-most-open-outcome-once-the-re
   const same = { where: "tests/test_cart.py:1-5" };
   const calls = [
     callFor({ item: "code", findings: [{ ...same, title: "First gist", claim: "one" }, { where: "a.mjs:1", title: "Refuted first", claim: "two" }] }),
-    callFor({ item: "tests", findings: [{ ...same, title: "Second gist", claim: "three" }, { where: "a.mjs:1", title: "Upheld second", claim: "four" }] }),
+    // High findings no refuter was sent are past the cut: the fix is not given them, so they are left as is.
+    callFor({ item: "tests", findings: [{ ...same, title: "Second gist", claim: "three", severity: "high" }, { where: "a.mjs:1", title: "Upheld second", claim: "four", severity: "high" }] }),
     callFor({ role: "refuter", item: "code-2", finding_id: "code-2", verdict: "refuted" }),
     callFor({ role: "fix", item: "g1", round: 2, ambiguity: "none", commit_subject: "fix it", approach: "change the code", files_changed: ["a.mjs"] }),
     callFor({ role: "course-checker", item: "g1", round: 2, finding_id: "code-1", verdict: "better" }),
@@ -926,16 +872,16 @@ test("one-lens-saying-one-gist-twice-for-the-same-lines-shows-once", () => {
   assert.deepEqual(round.findings.map(({ ids }) => ids), [["code-1", "code-2"]]);
 });
 
-test("a-finding-no-refuter-was-sent-is-left-as-is-though-a-kept-fix-answered-its-lens", () => {
+test("a-high-finding-no-refuter-was-sent-is-left-as-is-though-the-review-kept-its-fix", () => {
   const calls = [
-    callFor({ item: "code", findings: [{ where: "a.mjs:1", title: "Upheld" }, { where: "b.mjs:2", title: "Past the cut" }] }),
+    callFor({ item: "code", findings: [{ where: "a.mjs:1", title: "Upheld", severity: "high" }, { where: "b.mjs:2", title: "Past the cut", severity: "high" }, { where: "c.mjs:3", title: "Medium", severity: "medium" }] }),
     callFor({ role: "refuter", item: "code-1", finding_id: "code-1", verdict: "survives" }),
     callFor({ role: "fix", item: "g1", round: 2, ambiguity: "none", commit_subject: "fix it", approach: "change the code", files_changed: ["a.mjs"] }),
     callFor({ role: "course-checker", item: "g1", round: 2, finding_id: "code-1", verdict: "better" }),
   ];
   const round = lensRound({ ledger: ledgerFor({ status: "done" }), calls, spawns: [spawnFor({ item: "code" })], contract });
 
-  assert.deepEqual(round.findings.map(({ title, word }) => `${word} · ${title}`), ["fixed · Upheld", "left as is · Past the cut"], "the fix loop is given only the findings a refuter upheld, as pb counts them");
+  assert.deepEqual(round.findings.map(({ title, word }) => `${word} · ${title}`), ["fixed · Upheld", "left as is · Past the cut", "fixed · Medium"], "the fix is given the high findings a refuter upheld and the others as said, as pb counts them");
 });
 
 // A stage whose fixes reached the cap goes on with its findings left as is: the round says so, in one bounded part of

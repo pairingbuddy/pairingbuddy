@@ -154,11 +154,11 @@ test("one-input-rule-wording-in-scope-refactoring", () => {
   assert.match(input, /With no `<paths>` block: use the legacy flat files below and write the legacy Output/, "Input keeps the legacy rule");
 });
 
-test("paths-block-skips-human-review-and-writes-no-files-in-scope-refactoring", () => {
-  // With a paths block the agent skips Step 3, says no human is reachable, and writes no files.
+test("paths-block-asks-no-human-and-writes-no-files-in-scope-refactoring", () => {
+  // With a paths block the agent says no human is reachable, asks nobody, and writes no files.
   const text = readRepoFile("agents/scope-refactoring.md");
 
-  assert.match(text, /With a `<paths>` block: skip Step 3/, "Step 3 is skipped with a paths block");
+  assert.ok(!text.includes("AskUserQuestion"), "no step asks the human");
   assert.match(text, /no human is reachable from a stage/i, "the agent says no human is reachable");
   assert.match(sectionOf(text, "### File Creation Restrictions"), /With a `<paths>` block[^\n]*write no files/i, "File Creation Restrictions say a paths block writes no files");
 });
@@ -183,15 +183,13 @@ test("scope-refactoring-result-is-return-only-in-agent-config", () => {
 });
 
 test("no-paths-block-keeps-flat-files", () => {
-  // With no paths block the agent text still reads and writes the legacy flat files .pairingbuddy/code-issues.json and test-issues.json and keeps Human Review.
+  // With no paths block the agent text still reads and writes the legacy flat files .pairingbuddy/code-issues.json and test-issues.json.
   const text = readRepoFile("agents/scope-refactoring.md");
   const legacyOutput = sectionOf(text, "## Output").split("With no `<paths>` block:")[1];
-  const humanReview = sectionOf(text, "### Step 3: Human Review").replace(/With a `<paths>` block: skip Step 3[^\n]*/, "");
 
   assert.ok(legacyOutput, "the Output section has a no-paths branch");
   assert.match(legacyOutput, /writes to `\.pairingbuddy\/code-issues\.json`/, "the no-paths Output writes .pairingbuddy/code-issues.json");
   assert.match(legacyOutput, /writes to `\.pairingbuddy\/test-issues\.json`/, "the no-paths Output writes .pairingbuddy/test-issues.json");
-  assert.match(humanReview, /using AskUserQuestion/, "the Human Review step still uses AskUserQuestion outside the paths-block skip");
   assert.ok(sectionOf(text, "## Input").includes(".pairingbuddy/task.json"), "the Input section still reads .pairingbuddy/task.json");
 });
 

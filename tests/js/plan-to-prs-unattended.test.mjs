@@ -13,8 +13,11 @@ import { fileURLToPath } from "node:url";
 
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { DEFAULTS, loadGitConfig } from "../../shared-node/gitconf.mjs";
-import { stackFor } from "../../shared-node/stack.mjs";
-import { UNFINISHED_UNITS_DEFAULT, capHolds, capOf } from "../../shared-node/unfinished-cap.mjs";
+import { partParentDoubt, stackFor } from "../../shared-node/stack.mjs";
+import { parkingStep } from "../../shared-node/parking.mjs";
+import { baseStep } from "../../shared-node/plan-base.mjs";
+import { selectorAdvice } from "../../shared-node/test-run.mjs";
+import { buildKey } from "../../shared-node/keys.mjs";
 import { endReviewFacts, gateQuestion, PUBLISH_GATE } from "../../shared-node/gates.mjs";
 import { forYou } from "../../shared-node/needs-you.mjs";
 import { openQuestions, pbAnswer, GO_ON_ANSWER, addQuestions } from "../../shared-node/questions.mjs";
@@ -112,6 +115,42 @@ describe("plan to PRs unattended", () => {
   });
 });
 
+// Principles 4 and 5: every place pb used to stop mid-plan, in auto mode, is decided by pb and recorded, or set aside as a
+// doubt while the plan goes on; outside auto mode the same place may ask (Claude Code asks the human anyway). The CLI-level
+// cases are in their own files: a test whose rebuilds stalled is cut by pb (red-right-reason), a missing selector is
+// written by pb (stop-code-cli), a dependant opens on a part-green unit's last green commit (park-unit), and pb creates the
+// plan's base itself (plan-base-cli).
+describe("each place pb used to stop mid-plan: auto mode decides, outside auto mode it may ask", () => {
+  // The repo at G:type with a classifier that is unsure and asks a question, under the given recorded policy.
+  function atTypeGate(mode) {
+    const repo = makeRepo();
+    const ledgerPath = join(repo.taskDir, "ledger.json");
+    const ledger = JSON.parse(readFileSync(ledgerPath, "utf8"));
+    writeLedger(ledgerPath, { ...ledger, taskType: "config_change", policy: { mode, source: "permission_mode" }, stage: { name: "intake", status: "done", runId: "wf_1", attempt: 1, startedAt: null }, stages: [{ name: "intake", status: "done" }], gates: {} });
+    const key = buildKey({ stage: "intake", role: "classify-task", item: null, round: 1, attempt: 1 });
+    writeFileSync(join(repo.taskDir, "artifacts", `${key}.json`), JSON.stringify({ pb_key: key, ambiguity: "Is this a config change or a new feature?", task_type: "config_change", confidence: "unsure", rationale: "synthetic" }));
+    return repo;
+  }
+
+  const ROWS = {
+    "G:type is unsure and asks a question": (mode) => pb(atTypeGate(mode), "gate", "eval").result !== "auto-pass",
+    "a unit that cannot get fully green has a dependant": () => parkingStep({ active: null, entries: [{ id: "001-a", unit: "A", kind: "decision", waiting: true, approved: false, needsWork: false, parent: null }], planNext: { unit: "B", chain: ["A"] } }).do !== "plan-next",
+    "the trunk moved under the plan's base between units": () => baseStep({ codeLeft: 1, onRemote: true, behind: true, ahead: false, landed: false }) !== null,
+    "a runner has no selector, and its command is one pb knows": () => selectorAdvice({ runners: { api: { ...CONFIG.runners.api, selector_template: undefined } } }) !== null,
+    "a dependant is built on a part-green unit's last green commit": () => openQuestions(addQuestions({ unit: "B" }, { gate: "G:next-unit", task: TASK, doubts: [partParentDoubt({ unit: "A", branch: "pb/a", local: true, depth: 1, at: "a".repeat(40) })] })).count > 0,
+  };
+
+  for (const [row, asks] of Object.entries(ROWS)) {
+    test(`${row}: auto mode goes on with no human answer`, () => {
+      assert.equal(asks("auto"), false);
+    });
+  }
+
+  test("outside auto mode an unsure type still asks", () => {
+    assert.equal(ROWS["G:type is unsure and asks a question"]("default"), true);
+  });
+});
+
 // Each kind of decision pb would have asked is decided by pb with the recommended option, or goes on as the task says.
 describe("pb decides every kind of question with the recommended option", () => {
   const CASES = [
@@ -141,10 +180,8 @@ describe("no low cap stops a night's plan", () => {
     assert.equal(DEFAULTS.pr.stack_depth, 100);
   });
 
-  test("the cap on unfinished units defaults to 100, so fifty units parked for the final approval hold nothing up", () => {
-    assert.equal(UNFINISHED_UNITS_DEFAULT, 100);
-    assert.equal(DEFAULTS.unfinished_units, 100);
-    assert.equal(capHolds({ count: 50, cap: capOf({}) }), false);
+  test("no cap on unfinished units exists: git-config.json has no unfinished_units", () => {
+    assert.equal(Object.hasOwn(DEFAULTS, "unfinished_units"), false);
   });
 
   test("a chain of 50 units parked for the final approval stacks the next one under the default cap", () => {

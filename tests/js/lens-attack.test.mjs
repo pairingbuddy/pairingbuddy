@@ -60,11 +60,11 @@ const refuterStandIn = (lensFindings, verdict = "survives") => async (prompt, op
   const finding_id = sentIdOf(prompt);
   return { pb_key: "k", finding_id, verdict: typeof verdict === "function" ? verdict(finding_id) : verdict, ambiguity: null };
 };
-const ranked = (n) => ({ rule: `R${n}`, severity: "medium", kind: "risk", claim: `claim ${n}`, where: `a.mjs:${n}` });
+const ranked = (n) => ({ rule: `R${n}`, severity: "high", kind: "risk", claim: `claim ${n}`, where: `a.mjs:${n}` });
 // Two lenses, a finding each, so a refuter is needed for each: the budget tests cut that short.
 const BUDGET_FINDINGS = {
   sonnet: [{ rule: "R1", severity: "high", kind: "fix-here", claim: "claim one", where: "a.mjs:1" }],
-  opus: [{ rule: "R2", severity: "medium", kind: "risk", claim: "claim two", where: "b.mjs:2" }],
+  opus: [{ rule: "R2", severity: "high", kind: "risk", claim: "claim two", where: "b.mjs:2" }],
 };
 const budgetStandIn = refuterStandIn(({ model }) => BUDGET_FINDINGS[model]);
 
@@ -426,7 +426,7 @@ test("refuters-spawn-for-top-n-only", async () => {
   assert.ok(refuterCalls[0].prompt.includes("rank one") && refuterCalls[1].prompt.includes("rank two"), "the refuters go to the two top-ranked findings");
 });
 
-test("findings-at-refuter-cap-all-refuted-attempted", async () => {
+test("findings-at-refuter-cap-each-high-one-refuted-the-rest-stand", async () => {
   const config = refutingConfig(2);
   const findings = [
     { rule: "R1", severity: "high", kind: "fix-here", claim: "claim one", where: "a.mjs:1" },
@@ -437,8 +437,9 @@ test("findings-at-refuter-cap-all-refuted-attempted", async () => {
   const { calls, result } = await runLensAttack(config, standIn);
 
   const refuterCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:refuter");
-  assert.equal(refuterCalls.length, 2, "every finding gets a refuter when findings equal maxRefuters");
+  assert.equal(refuterCalls.length, 1, "only the high finding is worth a refuter");
   assert.deepEqual(result.unrefuted, [], "nothing is left unrefuted at the cap");
+  assert.deepEqual(result.survivors.map(({ claim }) => claim), ["claim one", "claim two"], "the medium finding stands as said, and goes to the fix");
 });
 
 test("findings-past-cap-returned-unrefuted-and-logged", async () => {
@@ -502,21 +503,19 @@ test("high-severity-refuter-uses-opus", async () => {
   assert.equal(highCall.opts.model, "opus", "the refuter for a high-severity finding is called with model opus");
 });
 
-test("non-high-refuter-uses-sonnet", async () => {
+test("a-non-high-finding-gets-no-refuter-and-stands", async () => {
   const config = refutingConfig(2);
   const findings = [
     { rule: "R1", severity: "medium", kind: "risk", claim: "the medium claim", where: "a.mjs:1" },
     { rule: "R2", severity: "low", kind: "risk", claim: "the low claim", where: "a.mjs:2" },
   ];
-  const standIn = refuterStandIn(findings, "survives");
+  const standIn = refuterStandIn(findings, "refuted");
 
-  const { calls } = await runLensAttack(config, standIn);
+  const { calls, result } = await runLensAttack(config, standIn);
 
-  const refuterCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:refuter");
-  const mediumCall = refuterCalls.find(({ prompt }) => prompt.includes("the medium claim"));
-  const lowCall = refuterCalls.find(({ prompt }) => prompt.includes("the low claim"));
-  assert.equal(mediumCall.opts.model, "sonnet", "the refuter for a medium-severity finding is called with model sonnet");
-  assert.equal(lowCall.opts.model, "sonnet", "the refuter for a low-severity finding is called with model sonnet");
+  assert.equal(refuterCallsOf(calls).length, 0, "no refuter is spawned for a medium or low finding");
+  assert.deepEqual(result.survivors.map(({ claim }) => claim), ["the medium claim", "the low claim"]);
+  assert.deepEqual(result.refuted, []);
 });
 
 test("refuter-call-has-agent-type-and-finding-id", async () => {

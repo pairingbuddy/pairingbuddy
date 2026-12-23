@@ -1098,8 +1098,7 @@ describe("pb tdd state", IN_PARALLEL, () => {
 
     const state = assertPasses(pb(repo, "tdd", "state"));
 
-    const { testRunners, ...rest } = state;
-    assert.deepEqual(rest, { ok: true, taskType: "bug_fix", scenarios: path(SCENARIOS_KEY(2)), tests: null, red: [], green: [], covered: [], cut: [], cutPresent: [] });
+    assert.deepEqual(state, { ok: true, scenarios: path(SCENARIOS_KEY(2)), tests: null, red: [], green: [], covered: [], cut: [], cutPresent: [] });
   });
 
   test("lists the tests the human cut, so the stage skips them whatever the test list says", () => {
@@ -1183,29 +1182,12 @@ describe("pb tdd state", IN_PARALLEL, () => {
     assert.deepEqual([cut.by, cut.reason], ["pb", "its test case is no longer in the scenarios G:scenarios passed"]);
   });
 
-  test("tdd-state-includes-test-runners", () => {
-    const repo = makeRepo({ rows: null, ledger: stagesWith(1) });
-    scenarios(repo, 1);
-    const { test_directory, file_pattern } = runner();
-
-    const state = assertPasses(pb(repo, "tdd", "state"));
-
-    assert.deepEqual(state.testRunners, { fake: { test_directory, file_pattern } });
-  });
-
   test("tdd-state-refuses-without-test-config", () => {
     const repo = makeRepo({ rows: null, ledger: stagesWith(1) });
     scenarios(repo, 1);
     rmSync(join(repo.dir, ".pairingbuddy", "test-config.json"));
 
     assertRefused(repo, repo.head(), pb(repo, "tdd", "state"), /missing .*test-config\.json/);
-  });
-
-  test("names the task type from the ledger, since the stage refactors per cycle for new_feature only", () => {
-    const repo = makeRepo({ rows: null, taskType: "new_feature", ledger: stagesWith(1) });
-    scenarios(repo, 1);
-
-    assert.equal(assertPasses(pb(repo, "tdd", "state")).taskType, "new_feature");
   });
 
   test("names the newest rows and what tests{} holds as done", () => {
@@ -1741,7 +1723,7 @@ describe("pb tdd recheck: the tests already done run again before the build ends
     assert.equal(assertPasses(pb(repo, "tdd", "state")).recheckFirst, undefined, "the check ran at this attempt");
   });
 
-  test("rechecks that stay red stop the run once they stall, naming the tests, and the stop says to report and wait", () => {
+  test("rechecks that stay red stop the run once they stall, naming the tests, and the stop names the one way on for a red suite", () => {
     const repo = recheckRepo({ "tests/a.mjs::t0": 1, "tests/a.mjs::t1": 0 }, { t0: closed("t0"), t1: closed("t1") });
     for (let n = 1; n < STALL_AFTER; n += 1) {
       assertPasses(pb(repo, "tdd", "recheck"));
@@ -1755,6 +1737,6 @@ describe("pb tdd recheck: the tests already done run again before the build ends
     assert.equal(stop.code, "tests-red");
     assert.match(stop.why, /tests already done fail/);
     assert.match(stop.detail, /t0/);
-    assert.match(stop.options.join(" "), /do not try to fix pb/i);
+    assert.match(stop.options.join(" "), /keeping every test that passes/);
   });
 });

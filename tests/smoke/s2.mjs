@@ -5,9 +5,8 @@
 // loaded from outside its cwd and no inherited policy env. A publish run after the task is not part of S2's checks. It
 // asserts control flow only, never output quality: the task type, stage order, the one placeholder
 // `test:` commit, one RED and one GREEN commit per test, or one `test:` commit for a test an earlier GREEN covered,
-// tests{} exit codes, the coverage check after the last cycle, and gate sources. A new_feature GREEN is `feat:`, and its
-// cycle's refactor must commit at least one fix group, `refactor:` or `test:`, each after the CLI ran the task's closed
-// tests green at that commit's parent. Every run is recorded for T4a. An open-scope --task, one that lets the scenarios
+// tests{} exit codes, the coverage check after the last cycle, and gate sources. A new_feature GREEN is `feat:`, and no
+// cycle commits a review fix of its own: the safety net is the one review of a task. Every run is recorded for T4a. An open-scope --task, one that lets the scenarios
 // name more than one test, is how a covered test shows up.
 //
 // The sample uses pytest because pb's full-suite run passes the test directory to the runner and a `::` selector that
@@ -27,7 +26,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 
-import { parseKey } from "../../shared-node/keys.mjs";
 import { installGhShim } from "../js/gh-shim.mjs";
 import { BUDGET_USD, Budget, REPO_ROOT, SmokeError, SpendCapError, cleanEnv, humanPb, readLedgerOrNull, runClaude, sessionOf } from "./claude-run.mjs";
 import { RunRecorder } from "./run-recorder.mjs";
@@ -42,8 +40,8 @@ const BASE_FILES = {
   ".gitignore": ".pairingbuddy/\n__pycache__/\n.pytest_cache/\n",
   "pytest.ini": "[pytest]\npythonpath = .\n",
 };
-// The feature sits beside code with short names, a magic rate and a reused variable, so the cycle's refactor has
-// something real to fix in the file its GREEN changes.
+// The feature sits beside code with short names, a magic rate and a reused variable, so the safety net's review has
+// something real to find in the file its GREEN changes.
 const CART = 'def line_total(p, q):\n    """The price of q items at p each, with VAT, rounded to cents."""\n    t = p * q\n    t = t * 1.25\n    t = round(t * 100) / 100\n    return t\n';
 const TYPES = {
   bug_fix: {
@@ -147,15 +145,9 @@ function assertTestRow(id, row, greenBefore) {
 
 const typeOf = ({ subject }) => /^\w+/.exec(subject)?.[0];
 
-// A cycle's committed fix groups, in the order the CLI took them. refactor-tests may touch tests alone, so it is a test
-// commit, and refactor-code is a refactor, or a test commit when it too touched only tests (D16).
-function refactorsOf(ledger, id) {
-  return (ledger.checkpoints ?? []).filter(({ step, committed, key }) => step === "refactor" && committed && parseKey(key).item === id).map(({ key, sha }) => ({ sha, types: parseKey(key).role === "refactor-tests" ? ["test"] : ["refactor", "test"] }));
-}
-
 // Each expected commit with the types it may have, oldest first: the placeholder, then each test's own.
 function expectedCommits(ledger, rows, green) {
-  const ofRow = ([id, row]) => (isCoveredRow(row) ? [{ id, sha: row.covered.sha, types: ["test"] }] : [{ id, sha: row.red.sha, types: ["test"] }, { id, sha: row.green.sha, types: [green] }, ...refactorsOf(ledger, id).map((fix) => ({ id, ...fix }))]);
+  const ofRow = ([id, row]) => (isCoveredRow(row) ? [{ id, sha: row.covered.sha, types: ["test"] }] : [{ id, sha: row.red.sha, types: ["test"] }, { id, sha: row.green.sha, types: [green] }]);
   return [{ id: null, sha: placeholderSha(ledger), types: ["test"] }, ...rows.flatMap(ofRow), ...safetyNetFixes(ledger)];
 }
 
@@ -187,27 +179,7 @@ function assertCommits(ledger, log, green) {
   });
 }
 
-const refactorCommits = (ledger) => (ledger.checkpoints ?? []).filter(({ step, committed }) => step === "refactor" && committed);
-
-// The CLI runs the task's closed tests before each fix group's commit and records the run as tests.refactor, with the
-// HEAD the commit goes on. Only the last such run stays in the ledger, so the recorder's snapshots are the evidence.
-function assertRefactorsKeptGreen(ledger, log, snapshots) {
-  for (const { sha } of refactorCommits(ledger)) {
-    const parent = log[log.findIndex((entry) => entry.sha === sha) - 1]?.sha;
-    const green = snapshots.some(({ tests: { refactor } = {} }) => refactor?.head === parent && refactor.passed === true && refactor.runs.length > 0 && refactor.runs.every(({ exitCode }) => exitCode === 0));
-    if (!green) throw new SmokeError(`refactor commit ${sha} has no green run of the closed tests at its parent ${parent}`);
-  }
-}
-
-// new_feature's sample gives the refactor something real to fix, so a run that committed no fix group did not test it.
-function assertRefactors(ledger, log, snapshots, type) {
-  const count = refactorCommits(ledger).length;
-  if (type === "new_feature" && count === 0) throw new SmokeError("no refactor commit: the cycle's refactor fixed nothing");
-  if (type !== "new_feature" && count > 0) throw new SmokeError(`a ${type} run made ${count} refactor commits, and only new_feature refactors`);
-  assertRefactorsKeptGreen(ledger, log, snapshots);
-}
-
-const WORK_ROLES = ["implement-tests", "implement-code", "refactor-tests", "refactor-code", "create-test-placeholders"];
+const WORK_ROLES = ["implement-tests", "implement-code", "create-test-placeholders"];
 const roleOf = ({ agentType }) => agentType?.replace(/^pairingbuddy:/, "");
 const lastTddAgent = (agents, roles) => agents.filter((spawn) => spawn.kind === "workflow_agent" && / code-tdd /.test(` ${spawn.name} `) && roles.includes(roleOf(spawn))).at(-1);
 
@@ -233,13 +205,12 @@ function assertGates({ gates, policy }, humanApprovals) {
   if (!isDeepStrictEqual(policy, { mode: "auto", source: "permission_mode" })) throw new SmokeError(`the gate policy is ${JSON.stringify(policy)}, so the env was not clean`);
 }
 
-// snapshots are every ledger the recorder saw, and agents its spawn events.
-export function assertControlFlow(ledger, log, { type = "bug_fix", snapshots = [ledger], agents = [], humanApprovals = [] } = {}) {
+// agents are the recorder's spawn events.
+export function assertControlFlow(ledger, log, { type = "bug_fix", agents = [], humanApprovals = [] } = {}) {
   assertTaskType(ledger, type);
   assertStageOrder(ledger);
   placeholderSha(ledger);
   assertCommits(ledger, log, TYPES[type].green);
-  assertRefactors(ledger, log, snapshots, type);
   assertCoverageChecked(agents);
   assertFullSuite(ledger);
   assertGates(ledger, humanApprovals);
@@ -337,7 +308,7 @@ async function runS2(budget, record, recording, task, type, pluginDir) {
     if (ledger === null) throw new SmokeError("no code run was seen");
     const log = runLog(repo);
     result.commits = log.map(({ subject }) => subject);
-    assertControlFlow(ledger, log, { type, snapshots: codeSnapshots(recorder.snapshots), agents: recorder.spawns(), humanApprovals: result.humanApprovals });
+    assertControlFlow(ledger, log, { type, agents: recorder.spawns(), humanApprovals: result.humanApprovals });
     result.tests = Object.keys(ledger.tests.perTest).length;
     result.passed = true;
   } catch (e) {

@@ -268,7 +268,7 @@
         },
         {
           "step": "tidying the code",
-          "ambiguity": "Finding light-review-1 says resolveWorktreeRoot is used only by tests. Four tests in tests/js/git-config-bootstrap.test.mjs (relative root, absolute root, outside-the-repo root, trailing slash and dot segments) pin the \"accepted and normalised\" acceptance criterion through that function. Should it be removed together with those four tests, or kept as the tested home of the normalisation rule until production code uses it?"
+          "ambiguity": "Finding code-1 says resolveWorktreeRoot is used only by tests. Four tests in tests/js/git-config-bootstrap.test.mjs (relative root, absolute root, outside-the-repo root, trailing slash and dot segments) pin the \"accepted and normalised\" acceptance criterion through that function. Should it be removed together with those four tests, or kept as the tested home of the normalisation rule until production code uses it?"
         },
         {
           "step": "tidying the code",
@@ -600,7 +600,7 @@
       "gate": "G:task-end",
       "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
       "step": "tidying the code",
-      "ambiguity": "Finding light-review-1 says resolveWorktreeRoot is used only by tests. Four tests in tests/js/git-config-bootstrap.test.mjs (relative root, absolute root, outside-the-repo root, trailing slash and dot segments) pin the \"accepted and normalised\" acceptance criterion through that function. Should it be removed together with those four tests, or kept as the tested home of the normalisation rule until production code uses it?",
+      "ambiguity": "Finding code-1 says resolveWorktreeRoot is used only by tests. Four tests in tests/js/git-config-bootstrap.test.mjs (relative root, absolute root, outside-the-repo root, trailing slash and dot segments) pin the \"accepted and normalised\" acceptance criterion through that function. Should it be removed together with those four tests, or kept as the tested home of the normalisation rule until production code uses it?",
       "answer": "Settled: the JS suite passes and worktree_root is done. No change."
     },
     {

@@ -19,17 +19,8 @@ function maxAttemptsProblems(contract) {
   return ["maxAttempts must be a positive integer"];
 }
 
-// The optional lightReview block: catalog names fit the key rule, and each rule focus names a catalog entry.
-function lightReviewProblems(block) {
-  if (block === undefined) return [];
-  const names = (block.catalog ?? []).map(({ name }) => name);
-  const badNames = names.filter((name) => !KEY_TOKEN.test(name)).map((name) => `lightReview: catalog entry ${name} name ${KEY_RULE}`);
-  const badFocus = Object.entries(block.rule ?? {}).filter(([, focus]) => !names.includes(focus)).map(([kind, focus]) => `lightReview: rule ${kind} focus ${focus} is not in the catalog`);
-  return [...badNames, ...badFocus];
-}
-
 export function lensMapProblems(contract) {
-  return [...maxAttemptsProblems(contract), ...lightReviewProblems(contract.lightReview), ...contract.rows.flatMap((row) => {
+  return [...maxAttemptsProblems(contract), ...contract.rows.flatMap((row) => {
     if (!Array.isArray(row.lenses)) return [`${row.row}: needs a lenses list`];
     if (row.wiresAll !== undefined && typeof row.wiresAll !== "boolean") return [`${row.row}: wiresAll must be a boolean`];
     return [...capProblems(row), ...row.lenses.flatMap((lens) => {

@@ -15,11 +15,11 @@ test("a plan names its base branch with a Base branch line, and its landing PR w
   assert.deepEqual(planBaseOf("# Plan\n\nBase branch: feature/widgets\n"), { branch: "feature/widgets", pr: null });
 });
 
-test("while code is left, the base is created first, then kept holding the trunk; once the code is done it lands once", () => {
+test("while code is left, the base is created first and nothing else waits between units; once the code is done it lands once", () => {
   const at = (facts) => baseStep({ codeLeft: 1, onRemote: true, behind: false, ahead: false, landed: false, ...facts });
 
   assert.equal(at({ onRemote: false }), "create");
-  assert.equal(at({ behind: true }), "update");
+  assert.equal(at({ behind: true }), null, "a moved trunk never holds the plan between units");
   assert.equal(at({}), null);
   assert.equal(at({ codeLeft: 0, ahead: true }), "land");
   assert.equal(at({ codeLeft: 0, ahead: true, landed: true }), null, "a landing PR already opened is not opened again");

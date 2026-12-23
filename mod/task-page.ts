@@ -73,7 +73,7 @@ export async function writeTaskPage($: EngineInterface, spawns: Spawn[], now: nu
 export async function showPlan($: EngineInterface, spawns: Spawn[], view: View, planPath: string | null, now: number): Promise<string> {
   if (!view.plan) return taskLine(await openTaskPage($, spawns, now), 'no plan or task to show yet')
   // Only a task the plan page draws as running now (the pane's own rule, planNow) gets the link and so its page.
-  const drawn = planNow({ units: view.plan.units, states: view.planStates ?? [], open: view.planOpen, openPr: view.planOpenPr, building: view.planBuilding, publishing: view.planPublishing === true, planPath: planPath ?? view.planPath, waiting: view.planWaiting ?? [], cap: view.planCap })
+  const drawn = planNow({ units: view.plan.units, states: view.planStates ?? [], open: view.planOpen, openPr: view.planOpenPr, building: view.planBuilding, publishing: view.planPublishing === true, planPath: planPath ?? view.planPath, waiting: view.planWaiting ?? [] })
   const task = view.planBuilding && drawn.now?.task != null ? await writeTaskPage($, spawns, now, { planHref: planPageName(now), planTask: view.planBuilding }) : null
   const taskPage = task && 'path' in task ? task.path.split('/').pop() : undefined
   return planLine(await openPlan($, view, planPath, now, taskPage))

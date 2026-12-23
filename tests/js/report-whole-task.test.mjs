@@ -13,10 +13,9 @@ const stage = (name, startedAt) => ({ name, status: "done", attempt: 1, startedA
 const DOUBT = { step: "listing scenarios", ambiguity: "An empty order returns int 0, not 0.0." };
 const SHA_RED = "1".repeat(40);
 const SHA_GREEN = "2".repeat(40);
-const SHA_TIDY = "3".repeat(40);
 const PR_URL = "https://github.com/o/r/pull/7";
 
-// The code run as pb task end kept it: a new feature, signed off past one open doubt, one test with its three commits.
+// The code run as pb task end kept it: a new feature, signed off past one open doubt, one test with its two commits.
 const CODE_RUN = {
   kind: "code",
   taskType: "new_feature",
@@ -26,11 +25,10 @@ const CODE_RUN = {
   stages: [stage("intake", "10:00:00"), stage("code-scenarios", "10:00:30"), stage("code-tdd", "10:02:00"), stage("code-safety-net", "10:07:00")],
   gates: { "G:type": { source: "auto" }, "G:scenarios": { source: "auto" }, "G:task-end": { source: "human-cli", answer: "approve", doubts: [DOUBT] } },
   tests: { perTest: { [TEST_ID]: { red: { passed: true, done: true, exitCodes: [1] }, green: { passed: true, done: true, exitCodes: [0] } } } },
-  commits: [SHA_RED, SHA_GREEN, SHA_TIDY],
+  commits: [SHA_RED, SHA_GREEN],
   checkpoints: [
     { step: "red", key: `code-tdd.implement-tests.${TEST_ID}.r1.a1`, committed: true, sha: SHA_RED, stage: "code-tdd", attempt: 1 },
     { step: "green", key: `code-tdd.implement-code.${TEST_ID}.r1.a1`, committed: true, sha: SHA_GREEN, stage: "code-tdd", attempt: 1 },
-    { step: "refactor", key: `code-tdd.refactor-tests.${TEST_ID}.r1.a1`, committed: true, sha: SHA_TIDY, stage: "code-tdd", attempt: 1 },
   ],
   spend: { agents: 30, tokens: 10000, tokensKnown: true },
   stop: null,
@@ -58,24 +56,18 @@ const PUBLISH_RUN = {
 const SCENARIOS = [{ description: "Two lines sum their line totals", tests: ["order_total([(10, 2), (4, 1)]) returns 30.0"] }];
 
 const call = (pbKey, findings) => ({ input: { pb_key: pbKey, ambiguity: null, findings } });
-const finding = (title, focus) => ({ rule: "", severity: "low", kind: "drift", title, claim: `${title}.`, where: "cart.py:3", focus });
-// The returns the kept runs hold: the light review of the test, the safety-net review, and the review of the PR text.
-const CODE_CALLS = [
-  call(`code-tdd.lens.${TEST_ID}.r1.a1`, [finding("Test name says example", "test-quality")]),
-  call("code-safety-net.lens.code.r1.a1", [finding("Sum of an empty order is int", undefined)]),
-];
-const PUBLISH_CALLS = [call("pr-draft.lens.permanence.r1.a1", [finding("Passed at the head commit is transient", undefined)])];
+const finding = (title) => ({ rule: "", severity: "low", kind: "drift", title, claim: `${title}.`, where: "cart.py:3" });
+// The returns the kept runs hold: the safety-net review and the review of the PR text.
+const CODE_CALLS = [call("code-safety-net.lens.code.r1.a1", [finding("Sum of an empty order is int")])];
+const PUBLISH_CALLS = [call("pr-draft.lens.permanence.r1.a1", [finding("Passed at the head commit is transient")])];
 
 const workflow = (name, startedAt, seconds) => ({ kind: "workflow_agent", name, startedAt: at(startedAt), seconds, finished: true });
-// The session's agents, in order: the test's cycle, its light review and tidy, the safety-net lens and the PR review lens.
+// The session's agents, in order: the test's cycle, the safety-net lens and the PR review lens.
 const SPAWNS = [
   workflow(`pb1 code-tdd RED implement-tests ${TEST_ID} r1`, "10:02:05", 20),
   workflow(`pb1 code-tdd RED runner ${TEST_ID} r1`, "10:02:25", 5),
   workflow(`pb1 code-tdd GREEN implement-code ${TEST_ID} r1`, "10:02:30", 30),
   workflow(`pb1 code-tdd GREEN runner ${TEST_ID} r2`, "10:03:00", 5),
-  workflow(`pb1 code-tdd REFACTOR lens ${TEST_ID} r1`, "10:03:10", 40),
-  workflow(`pb1 code-tdd REFACTOR refactor-tests ${TEST_ID} r1`, "10:03:50", 30),
-  workflow(`pb1 code-tdd REFACTOR runner ${TEST_ID} r2`, "10:04:20", 5),
   workflow("pb1 code-safety-net - lens code r1", "10:07:05", 60),
   workflow("pb1 pr-draft - lens permanence r1", "10:10:00", 30),
 ];
@@ -88,7 +80,6 @@ const RUNS = [
 const COMMITS = [
   { sha: SHA_RED, subject: "test: order_total sums two lines" },
   { sha: SHA_GREEN, subject: "feat: add order_total" },
-  { sha: SHA_TIDY, subject: "refactor: name the example test" },
 ];
 
 const report = (overrides = {}) => renderReport({ runs: RUNS, spawns: SPAWNS, commits: COMMITS, changed: ["cart.py", "tests/test_cart.py"], ...overrides });
@@ -132,28 +123,10 @@ describe("report-of-the-whole-task", () => {
   test("TESTS give each step's result from the code run, and its commit", () => {
     const [card] = cardsOf(report());
 
-    assert.deepEqual(rowsOf(card).slice(0, 2), [
+    assert.deepEqual(rowsOf(card), [
       ["RED", "1", "0:25", "0:20", "0:05", "failed, as it should (exit 1)", SHA_RED.slice(0, 7)],
       ["GREEN", "1", "0:35", "0:30", "0:05", "passed (exit 0)", SHA_GREEN.slice(0, 7)],
     ]);
-  });
-
-  // A cycle's REFACTOR is two agents, the quick review and then the tidy of the side it found something on: two rows, named apart.
-  test("REFACTOR's review and its tidy are told apart, each with what it did", () => {
-    const [card] = cardsOf(report());
-
-    assert.deepEqual(rowsOf(card).slice(2), [
-      ["REFACTOR: quick review", "1", "0:40", "0:40", "0:00", "1 finding", ""],
-      ["REFACTOR: tidying the tests", "1", "0:35", "0:30", "0:05", "tidied, the tests still pass", SHA_TIDY.slice(0, 7)],
-    ]);
-  });
-
-  test("the quick review's row counts a finding said twice, as a test issue and a code issue, once", () => {
-    const twice = [finding("Test name says example", "test-quality"), finding("Test name says example", "code-smell")];
-    const calls = [call(`code-tdd.lens.${TEST_ID}.r1.a1`, twice), ...CODE_CALLS.slice(1)];
-    const [card] = cardsOf(report({ runs: [{ ...RUNS[0], calls }, RUNS[1]] }));
-
-    assert.equal(rowsOf(card)[2][5], "1 finding");
   });
 
   test("REVIEW shows the safety-net review and the review of the pull request", () => {
@@ -164,7 +137,6 @@ describe("report-of-the-whole-task", () => {
     assert.ok(section.includes("write the pull request"), "the pull request's round is named");
     assert.ok(section.includes("Passed at the head commit is transient"), "with its finding");
     assert.ok(section.indexOf("safety-net review") < section.indexOf("write the pull request"), "in the order they ran");
-    assert.ok(!section.includes("Test name says example"), "a cycle's quick review is in TESTS, not here");
   });
 
   // The human answered the sign-off over the doubt, so it is settled: How it ran keeps it, NEEDS YOU does not ask again.
@@ -217,7 +189,7 @@ describe("report-of-a-classification-review", () => {
   const classified = (task_type, confidence) => ({ ambiguity: "", task_type, confidence, rationale: "Adds a function." });
   const INTAKE_CALLS = (again) => [
     intake("classify-task", "-", 1, classified("new_feature", "certain")),
-    intake("lens", "classification", 1, { ambiguity: null, findings: [finding("Certain confidence rests on an unverified line_total", undefined)] }),
+    intake("lens", "classification", 1, { ambiguity: null, findings: [finding("Certain confidence rests on an unverified line_total")] }),
     intake("fix", "g1", 2, again),
     intake("course-checker", "g1", 2, { finding_id: "classification-1", verdict: "better", mistake: "none", what_went_wrong: "" }),
   ];
@@ -242,7 +214,7 @@ describe("report-of-a-classification-review", () => {
   });
 
   test("a finding on the task's wording names no place: its subject and return key are not shown", () => {
-    const onSubject = { ...finding("Certain confidence rests on an unverified line_total", undefined), where: "subject: task_type/confidence (intake.classify-task.-.r1.a1)" };
+    const onSubject = { ...finding("Certain confidence rests on an unverified line_total"), where: "subject: task_type/confidence (intake.classify-task.-.r1.a1)" };
     const calls = [...INTAKE_CALLS(classified("new_feature", "likely")).map((call) => (call.input.pb_key === "intake.lens.classification.r1.a1" ? intake("lens", "classification", 1, { ambiguity: null, findings: [onSubject] }) : call)), ...CODE_CALLS];
     const section = sectionOf(report({ runs: [{ ...RUNS[0], calls }, RUNS[1]] }), "REVIEW");
 
@@ -260,7 +232,7 @@ describe("report-of-a-doubt-a-later-fix-settled", () => {
   // The order the kept returns record: the lens finds it (r1), its refuter upholds it with the doubt (r1), then the fix
   // (g1, r2) changes the code and the check says it is better.
   const SETTLING_CALLS = [
-    net("lens", "code", 1, { ambiguity: null, findings: [finding("order_total returns int 0 for an empty list", undefined)] }),
+    net("lens", "code", 1, { ambiguity: null, findings: [finding("order_total returns int 0 for an empty list")] }),
     net("refuter", "code-1", 1, { finding_id: "code-1", verdict: "survives", ambiguity: AMBIGUITY }),
     net("fix", "g1", 2, { ambiguity: "", commit_subject: "fix: order_total returns float for empty list", no_change_reason: "", files_changed: ["cart.py"] }),
     net("course-checker", "g1", 2, { finding_id: "code-1", verdict: "better", mistake: "none", what_went_wrong: "" }),
@@ -280,19 +252,17 @@ describe("report-of-a-doubt-a-later-fix-settled", () => {
     assert.ok(section.includes(`${AMBIGUITY} <small>(raised during the safety-net review; settled by a later fix in the safety-net review: order_total returns int 0 for an empty list · ${SHA_FIX.slice(0, 7)})</small>`), `the doubt in full, where it was raised and how it was settled, got ${section}`);
   });
 
-  test("a doubt on a finding another lens said first for the same lines is settled by its own lens's later fix", () => {
-    const same = { ...finding("order_total returns int 0 for an empty list", undefined), where: "cart.py:11" };
+  test("a doubt on a finding another lens said first for the same lines is settled by the review's one later fix", () => {
+    const same = { ...finding("order_total returns int 0 for an empty list"), where: "cart.py:11" };
     const calls = [
       net("lens", "code", 1, { ambiguity: null, findings: [{ ...same, title: "Empty order gives an int" }] }),
       net("lens", "tests", 1, { ambiguity: null, findings: [same] }),
       net("refuter", "code-1", 1, { finding_id: "code-1", verdict: "survives" }),
       net("refuter", "tests-1", 1, { finding_id: "tests-1", verdict: "survives", ambiguity: AMBIGUITY }),
-      net("fix", "g1", 2, { ambiguity: "", commit_subject: "fix: the code", no_change_reason: "", files_changed: ["cart.py"] }),
+      net("fix", "g1", 2, { ambiguity: "", commit_subject: "fix: the code and the tests", no_change_reason: "", files_changed: ["cart.py", "tests/test_cart.py"] }),
       net("course-checker", "g1", 2, { finding_id: "code-1", verdict: "better", mistake: "none", what_went_wrong: "" }),
-      net("fix", "g2", 3, { ambiguity: "", commit_subject: "fix: the tests", no_change_reason: "", files_changed: ["tests/test_cart.py"] }),
-      net("course-checker", "g2", 3, { finding_id: "tests-1", verdict: "better", mistake: "none", what_went_wrong: "" }),
     ];
-    const ledger = { ...settledRun, checkpoints: [...CODE_RUN.checkpoints, { step: "fix", key: "code-safety-net.fix.g2.r3.a1", committed: true, sha: SHA_FIX, stage: "code-safety-net", attempt: 1 }] };
+    const ledger = settledRun;
     const html = report({ runs: [{ ...RUNS[0], ledger, calls }, RUNS[1]] });
 
     assert.ok(!sectionOf(html, "NEEDS YOU").includes(AMBIGUITY), "no doubt is open");
@@ -301,7 +271,7 @@ describe("report-of-a-doubt-a-later-fix-settled", () => {
   });
 
   test("a doubt still asked on a finding another lens said first for the same lines is asked under the finding shown", () => {
-    const same = { ...finding("order_total returns int 0 for an empty list", undefined), where: "cart.py:11" };
+    const same = { ...finding("order_total returns int 0 for an empty list"), where: "cart.py:11" };
     const calls = [
       net("lens", "code", 1, { ambiguity: null, findings: [{ ...same, title: "Empty order gives an int" }] }),
       net("lens", "tests", 1, { ambiguity: null, findings: [same] }),

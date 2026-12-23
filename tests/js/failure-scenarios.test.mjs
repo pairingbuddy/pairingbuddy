@@ -107,16 +107,11 @@ test("chaos: a session told the same step on the same state again and again is i
 });
 
 // The chaos plan: Export (finished, at its publish), Import (depends on Export), Report (independent).
-test("chaos: a unit set aside on a decision holds up the units that depend on it, never the independent ones", () => {
+test("chaos: a unit set aside on a decision, green or not, holds up no other unit: dependants go on too (principle 4)", () => {
   const exportWaits = { id: "e", unit: "Export", kind: "decision", waiting: true, approved: false, needsWork: false, parent: null };
-  assert.deepEqual(parkingStep({ active: { unit: "Export", kind: "decision", waiting: true }, entries: [], planNext: { unit: "Report", chain: [] } }), { do: "park" });
-  assert.equal(parkingStep({ active: null, entries: [exportWaits], planNext: { unit: "Import", chain: ["Export"] } })?.do, "wait", "Import waits on Export's decision");
+  assert.deepEqual(parkingStep({ active: { unit: "Export", kind: "decision", waiting: true }, entries: [], planNext: { unit: "Import", chain: ["Export"] } }), { do: "park" });
+  assert.deepEqual(parkingStep({ active: null, entries: [exportWaits], planNext: { unit: "Import", chain: ["Export"] } }), { do: "plan-next" }, "Import goes on, stacked on Export's last green commit");
   assert.deepEqual(parkingStep({ active: null, entries: [exportWaits], planNext: { unit: "Report", chain: [] } }), { do: "plan-next" }, "Report goes on");
-});
-
-test("audit: a unit set aside on a review decision with its code green does not hold up the units that depend on it", () => {
-  const exportGreen = { id: "e", unit: "Export", kind: "decision", waiting: true, green: true, approved: false, needsWork: false, parent: null };
-  assert.deepEqual(parkingStep({ active: null, entries: [exportGreen], planNext: { unit: "Import", chain: ["Export"] } }), { do: "plan-next" });
 });
 
 test("audit: a unit set aside for pb's own failure is taken up again only once no other work is left", () => {

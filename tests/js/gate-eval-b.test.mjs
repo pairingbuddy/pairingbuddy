@@ -749,7 +749,8 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
 
   const lensKey = (lens = "necessity", attempt = 1) => `${SCENARIOS}.lens.${lens}.r1.a${attempt}`;
   const refuterKey = (finding = "necessity-1", attempt = 1) => `${SCENARIOS}.refuter.${finding}.r1.a${attempt}`;
-  const FINDING = { rule: "one-test-per-behaviour", severity: "medium", kind: "fix-here", claim: "scenario 2 repeats scenario 1", where: "scenarios.json" };
+  // Only a high finding gets a refuter.
+  const FINDING = { rule: "one-test-per-behaviour", severity: "high", kind: "fix-here", claim: "scenario 2 repeats scenario 1", where: "scenarios.json" };
   const writeArtifact = (repo, key, body) => writeFileSync(join(repo.taskDir, "artifacts", `${key}.json`), JSON.stringify({ pb_key: key, ...body }));
   const writeLens = (repo, { ambiguity = "Is scenario 2 a separate case?", findings = [FINDING] } = {}) => writeArtifact(repo, lensKey(), { ambiguity, findings });
   const writeRefuter = (repo, { verdict, ambiguity = "The task text is short.", finding = "necessity-1" }) => writeArtifact(repo, refuterKey(finding), { finding_id: finding, verdict, ambiguity });

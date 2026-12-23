@@ -2,7 +2,8 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./pb-in-process.mjs";
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 
 import { gateQuestion } from "../../shared-node/gates.mjs";
@@ -130,6 +131,22 @@ describe("or-stop-failure-writes-code", () => {
     assert.notEqual(stop, null, `the unselectable runner stops the run: ${result.stderr}`);
     assert.equal(stop.code, "config-cannot-run", "stop.code names the missing selector template");
   });
+});
+
+// A runner with no selector whose command pb knows is no stop: pb writes the selector itself (as it adds a runner a test
+// file lacks), and the end review lists the change. Only a runner pb cannot work out still stops, as above.
+test("a runner with no selector template whose command pb knows gets one from pb, recorded, and the build goes on", () => {
+  const config = JSON.stringify({ source_directory: ".", runners: { [RUNNER_WITHOUT_SELECTOR]: { name: "fake", command: "python -m pytest", test_directory: "tests", file_pattern: "*.py", run_args: [] } }, default_runner: RUNNER_WITHOUT_SELECTOR });
+  const repo = makeRepo({ ledger: { taskType: "bug_fix", configHash: createHash("sha256").update(config).digest("hex"), stage: { name: "code-tdd", status: "active", runId: "wf_1", attempt: ATTEMPT, startedAt: null } } });
+  writeFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), config);
+  const row = { test_id: "t1", test_case_id: "c", scenario_id: "s", runner_id: RUNNER_WITHOUT_SELECTOR, test_file: "tests/test_a.py", test_function: "test_t1" };
+  writeArtifact(repo, TESTS_KEY, returnOf(TESTS_KEY, { commit_subject: "add placeholders", tests: [row] }));
+
+  const result = pb(repo, "checkpoint", "--step", "placeholders", "--from", TESTS_KEY);
+
+  assert.notEqual(repo.ledger().stop?.code, "config-cannot-run", `no stop on the config: ${result.stderr}`);
+  const written = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), "utf8"));
+  assert.deepEqual(written.runners[RUNNER_WITHOUT_SELECTOR].selector_template, ["{test_file}::{test_function}"]);
 });
 
 test("human-stop-answer-writes-code", () => {

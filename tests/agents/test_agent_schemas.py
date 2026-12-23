@@ -440,7 +440,8 @@ def test_update_documentation_with_paths_never_waits_for_a_human():
     """A subagent has no AskUserQuestion, so a stage's docs step must not depend on it."""
     content = (AGENTS_DIR / "update-documentation.md").read_text()
 
-    assert "With a `<paths>` block: skip Step 3" in content
+    assert "AskUserQuestion" not in content
+    assert "With a `<paths>` block: no human is reachable from a stage" in content
 
 
 def test_runner_runs_a_list_of_commands_and_stops_at_the_first_failure():

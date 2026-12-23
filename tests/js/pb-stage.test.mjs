@@ -1234,7 +1234,8 @@ test("stage_finish_writes_safety_net_lens_record", () => {
   const row = lensRow(NET, "config_change");
   const claims = ["config-fit claim one", "config-fit claim two"];
   const lensKey = `${NET}.lens.config-fit.r1.a${ATTEMPT}`;
-  writeReturn(repo, lensKey, { ambiguity: null, findings: claims.map((claim) => ({ rule: "a rule", severity: "medium", kind: "fix-here", claim, where: "src/secret-place.mjs" })) });
+  // High findings: only a high finding gets a refuter, and one with no verdict is unrefuted.
+  writeReturn(repo, lensKey, { ambiguity: null, findings: claims.map((claim) => ({ rule: "a rule", severity: "high", kind: "fix-here", claim, where: "src/secret-place.mjs" })) });
   const refuterKey = `${NET}.refuter.config-fit-1.r1.a${ATTEMPT}`;
   writeReturn(repo, refuterKey, { finding_id: "config-fit-1", verdict: "survives", ambiguity: null });
   writeReturn(repo, DOCS_KEY);
@@ -1574,7 +1575,7 @@ describe("stage back", IN_PARALLEL, () => {
     const { stop } = repo.ledger();
     assert.equal(result.stop.code, "tests-red");
     assert.match(stop.why, /the full suite fails/);
-    assert.match(stop.options.join(" "), /do not try to fix pb/i);
+    assert.match(stop.options.join(" "), /keeping every test that passes/);
     assert.match(stop.detail, /`pytest` fails: FAILED tests\/test_a\.py::test_t0/, "the question names the check and its error");
     assert.match(stop.detail, /cannot name the commit that turned it red/);
   });

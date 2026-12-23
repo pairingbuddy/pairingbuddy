@@ -2,9 +2,10 @@
 // Runner return: before a runner's StructuredOutput reaches its stage, puts pb's own record of the commands it ran in place
 // of what the runner wrote (shared-node/call-results.mjs). The runner is a model and may relay pb's words short, changed,
 // wrapped in its own, or not at all; the stage reads only what pb kept.
-// A build agent's return is judged here too, as it is returned: pb files it (hooks/tap.mjs), runs the checkpoint that
-// judges it (judgingCommands) and puts pb's record of that call in the return as pb_call, so the stage spawns no runner
-// agent for the step. A runner took 16-28 s to wrap a pb step of 1-5 s. Every other tool call and agent passes untouched.
+// Every other agent's return is where pb runs the commands that follow it, as it is returned: pb files it (hooks/tap.mjs),
+// runs the commands that ride on it (judgingCommands: a checkpoint, a snapshot, a finish, a rollback) and puts pb's record
+// of that call in the return as pb_call, so the stage spawns no runner agent for them. A runner took 16-28 s to wrap a pb
+// step of 1-5 s. A stage's first call, which reads its args, runs the stage's opening commands the same way.
 // Never blocks: every path exits 0, and a return the hook could not judge reaches its stage as it was, which then runs the
 // step through a runner.
 import { spawnSync } from "node:child_process";
@@ -23,48 +24,56 @@ const answer = (updatedInput) => process.stdout.write(JSON.stringify({ hookSpeci
 
 const ledgerAt = (root) => JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "task", "ledger.json"), "utf8"));
 
-const taskTypeAt = (root) => {
-  try {
-    return ledgerAt(root).taskType ?? null;
-  } catch {
-    return null;
+// The commands run in order, each under the key, and stop at the first that does not exit 0, as a runner does.
+function runUnder(root, key, commands) {
+  for (const words of commands) {
+    const run = spawnSync(process.execPath, [PB, ...words.split(" "), "--call", key], { cwd: root, stdio: "ignore", env: { ...process.env, PB_JOB_WAIT_MS: JOB_WAIT_MS } });
+    if (run.status !== 0) break;
   }
-};
-
-// A stage's first call reads the args it runs on (workflows-src/shared/stage-steps.mjs pbStart): pb answers it here, from
-// its own records, so the stage reaches pb's task, attempt and root whatever the session relayed to the Workflow call.
-async function stageArgsRecords(root) {
-  const { stageArgs } = await import("../shared-node/stage-args.mjs");
-  const doc = { ok: true, args: stageArgs(ledgerAt(root), root, PLUGIN_ROOT) };
-  return [{ words: ["stage", "args"], exitCode: 0, output: `${JSON.stringify(doc)}\n`, doc }];
 }
 
-// The commands run in order, each under the return's key, and stop at the first that does not exit 0, as a runner does.
-// A key pb already answered under is not run again: the agent called StructuredOutput once more.
+// A stage's first call reads the args it runs on (workflows-src/shared/stage-steps.mjs pbStart): pb answers it here, from
+// its own records, so the stage reaches pb's task, attempt and root whatever the session relayed to the Workflow call. The
+// stage's opening commands (OPENING) run under the same key, after the args.
+async function stageArgsRecords(root, key, { OPENING, readCallResults }) {
+  const { stageArgs } = await import("../shared-node/stage-args.mjs");
+  const ledger = ledgerAt(root);
+  const opening = OPENING[ledger.stage?.name] ?? [];
+  const doc = { ok: true, args: stageArgs(ledger, root, PLUGIN_ROOT), opening };
+  if (readCallResults(root, key).length === 0) runUnder(root, key, opening);
+  return [{ words: ["stage", "args"], exitCode: 0, output: `${JSON.stringify(doc)}\n`, doc }, ...readCallResults(root, key)];
+}
+
+// The commands that ride on a return, under its key. A key pb already answered under is not run again: the agent called
+// StructuredOutput once more.
 function judge(root, input, commands, { readCallResults }) {
   const key = input.tool_input.pb_key;
   const kept = readCallResults(root, key);
   if (kept.length > 0) return kept;
   spawnSync(process.execPath, [TAP], { cwd: root, input: JSON.stringify(input), stdio: ["pipe", "ignore", "ignore"] });
-  for (const words of commands) {
-    const run = spawnSync(process.execPath, [PB, ...words.split(" "), "--call", key], { cwd: root, stdio: "ignore", env: { ...process.env, PB_JOB_WAIT_MS: JOB_WAIT_MS } });
-    if (run.status !== 0) break;
-  }
+  runUnder(root, key, commands);
   return readCallResults(root, key);
 }
 
+// A return's own role, or a review fix, whose agent is the stage's fixer type.
+const ownsKey = (agentType, pbKey) => {
+  const role = pbKey.split(".")[1];
+  return agentType === `pairingbuddy:${role}` || (role === "fix" && typeof agentType === "string" && agentType.startsWith("pairingbuddy:") && agentType !== RUNNER_AGENT);
+};
+
 try {
-  const { asksStageArgs, judgingCommands, readCallResults, runnerReturn } = await import("../shared-node/call-results.mjs");
+  const results = await import("../shared-node/call-results.mjs");
+  const { asksStageArgs, judgingCommands, readCallResults, runnerReturn } = results;
   const { findSessionRoot } = await import("../shared-node/run-root.mjs");
   const input = JSON.parse(readFileSync(0, "utf8"));
   const toolInput = input.tool_input;
   const pbKey = toolInput?.pb_key;
   const root = input.tool_name === "StructuredOutput" && typeof pbKey === "string" ? findSessionRoot(input.cwd, input.session_id) : null;
   if (input.agent_type === RUNNER_AGENT && input.tool_name === "StructuredOutput" && typeof pbKey === "string") {
-    const records = root === null ? [] : asksStageArgs(pbKey) ? await stageArgsRecords(root) : readCallResults(root, pbKey);
+    const records = root === null ? [] : asksStageArgs(pbKey) ? await stageArgsRecords(root, pbKey, results) : readCallResults(root, pbKey);
     answer(runnerReturn(toolInput, records));
-  } else if (root !== null && input.agent_type === `pairingbuddy:${pbKey.split(".")[1]}`) {
-    const commands = judgingCommands(pbKey, taskTypeAt(root));
+  } else if (root !== null && ownsKey(input.agent_type, pbKey)) {
+    const commands = judgingCommands(pbKey, toolInput);
     if (commands.length > 0) {
       const { pb_call: _own, ...returned } = toolInput;
       answer({ ...returned, pb_call: { commands, ...runnerReturn({}, judge(root, { ...input, tool_input: returned }, commands, { readCallResults })) } });

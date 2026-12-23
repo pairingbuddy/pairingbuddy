@@ -74,7 +74,8 @@ async function lensAttack(config) {
   ].join('\n');
   const verdicts = await Promise.all(attacked.map((finding) => pbAgent(refuterPromptOf(finding), {
     agentType: 'pairingbuddy:refuter',
-    model: finding.severity === 'high' ? 'opus' : 'sonnet',
+    // Only a high finding is sent to a refuter (rankLensReturns), and it is refuted on opus.
+    model: 'opus',
     label: buildLabel({ stage: config.stage, phase: null, role: 'refuter', item: finding.id, round: 1 }),
     ...(config.refuterSchema === undefined ? {} : { schema: config.refuterSchema }),
   })));
@@ -93,5 +94,5 @@ async function lensAttack(config) {
     .filter((said) => typeof said?.not_checked === 'string' && said.not_checked.trim() !== '')
     .map(({ not_checked }) => `a reviewer could not check: ${not_checked.trim()}`);
   const review = { findings: findingOutcomes(settled, fixed?.keptLenses ?? []), notCovered: [...settled.uncovered, ...unreadLines, ...limits] };
-  return { review, ...settled, agentsUsed: results.length + attacked.length + (fixed?.spawned ?? 0), ...(fixed === null ? {} : { attempts: fixed.attempts, lessons: fixed.lessons, capped: fixed.capped, final: fixed.final, handedToBuild: fixed.handedToBuild ?? 0 }), stopReason };
+  return { review, ...settled, agentsUsed: results.length + attacked.length + (fixed?.spawned ?? 0), ...(fixed === null ? {} : { attempts: fixed.attempts, lessons: fixed.lessons, final: fixed.final, handedToBuild: fixed.handedToBuild ?? 0 }), stopReason };
 }

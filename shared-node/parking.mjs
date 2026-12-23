@@ -11,11 +11,12 @@
 //   on it), and queued (true for a unit only queued for its first [HUMAN] task, never opened).
 // planNext: the plan's next task past the parked units and the active one, as { unit, chain } (chain: the units it depends
 //   on, nearest first), or null when the plan has none to start.
-// cap: the cap on unfinished units (shared-node/unfinished-cap.mjs); 0 or left out, no cap. At the cap no new unit opens.
 //
-// Returns { do: "park" }, { do: "switch", id }, { do: "plan-next" }, { do: "wait", waiting: [ids], capped? }, or null when
-// the normal next action stands. capped: { count, cap } when the cap is why the plan's next unit did not open.
-import { capHolds, unfinishedCount } from "./unfinished-cap.mjs";
+// No parked unit blocks the plan (principle 4): a unit that cannot get fully green keeps its green part, and the units that
+// depend on it go on, stacked on its last green commit with a doubt saying what they lack (pb unit open).
+//
+// Returns { do: "park" }, { do: "switch", id }, { do: "plan-next" }, { do: "wait", waiting: [ids] }, or null when the
+// normal next action stands.
 
 // A parent that is parked, or open, is not published yet: its child waits.
 const parentUnpublished = (entries, entry, active) => entry.parent !== null && entry.parent !== undefined && (entries.some((other) => other.unit === entry.parent) || active?.unit === entry.parent);
@@ -37,28 +38,13 @@ function actionable(entries) {
   return approved ?? work("mend") ?? work("rework") ?? work(null) ?? ready ?? null;
 }
 
-// The plan's next unit can start unless it depends on a unit that is unfinished: parked for a decision, a [HUMAN] task or
-// set aside. A unit parked only to wait for its approval is finished, so its dependants stack on its branch.
-function startable(planNext, blockers) {
-  if (planNext === null || planNext === undefined) return false;
-  return !(planNext.chain ?? []).some((name) => blockers.has(name));
-}
-
-// A unit parked on a decision with its code green (its last task ended on a green suite and nothing came after) is finished
-// code too: its dependants stack on its branch, as they do on one waiting for its approval.
-const unfinished = (entries) => new Set(entries.filter((entry) => entry.kind !== "publish" && entry.green !== true).map((entry) => entry.unit));
-
-export function parkingStep({ active, entries, planNext, cap = 0 }) {
+export function parkingStep({ active, entries, planNext }) {
   if (active?.busy) return null;
   const take = actionable(entries);
-  // Finish before starting: at the cap on unfinished units the plan's next unit does not open, whatever else holds.
-  const count = unfinishedCount({ open: Boolean(active), entries });
-  const capped = capHolds({ count, cap });
+  const canStart = planNext !== null && planNext !== undefined;
   if (active?.waiting) {
-    const blockers = unfinished(entries);
-    if (active.kind !== "publish" && active.green !== true) blockers.add(active.unit);
     // With units already parked, the open one joins them, so everything waiting on the human is in one queue.
-    return take !== null || (!capped && startable(planNext, blockers)) || entries.length > 0 ? { do: "park" } : null;
+    return take !== null || canStart || entries.length > 0 ? { do: "park" } : null;
   }
   if (active) {
     // An open unit whose own approval is in publishes first; else an approved parked unit goes out at this task boundary.
@@ -66,11 +52,9 @@ export function parkingStep({ active, entries, planNext, cap = 0 }) {
     return approved ? { do: "switch", id: approved.id } : null;
   }
   if (take !== null) return { do: "switch", id: take.id };
-  const canStart = startable(planNext, unfinished(entries));
-  if (canStart && !capped) return { do: "plan-next" };
+  if (canStart) return { do: "plan-next" };
   const retry = firstOf(entries, (entry) => entry.retryLater === true);
   if (retry !== undefined) return { do: "switch", id: retry.id };
   if (entries.length === 0) return null;
-  const waiting = entries.filter((entry) => entry.waiting).map((entry) => entry.id);
-  return canStart ? { do: "wait", waiting, capped: { count, cap } } : { do: "wait", waiting };
+  return { do: "wait", waiting: entries.filter((entry) => entry.waiting).map((entry) => entry.id) };
 }

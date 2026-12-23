@@ -74,9 +74,7 @@ test("a loses-work finding ranks first, so a cap or a refuter cut never drops it
 test("the lens contract lets a lens say a finding loses work", async () => {
   const { readFileSync } = await import("node:fs");
   const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
-  for (const schema of ["contracts/schemas/lens-result.schema.json", "contracts/schemas/light-review-result.schema.json"]) {
-    const item = JSON.parse(read(schema)).properties.findings.items;
-    assert.deepEqual(item.properties.loses_work?.type, "boolean", `${schema} has loses_work`);
-  }
+  const item = JSON.parse(read("contracts/schemas/lens-result.schema.json")).properties.findings.items;
+  assert.deepEqual(item.properties.loses_work?.type, "boolean", "the lens result has loses_work");
   assert.match(read("agents/lens.md"), /"loses_work"/, "the lens agent is told about it");
 });

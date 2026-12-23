@@ -13,13 +13,13 @@ const verdictSchema = readJson("../../contracts/schemas/refuter-verdict.schema.j
 const FINDINGS_PER_LENS = 2;
 const MAX_ATTEMPTS = 5;
 
-function instance({ stage }, { phase = null, role, item = null, round = 1 }) {
+function instance({ stage }, { role, item = null, round = 1 }) {
   return {
     role,
     item,
     round,
     key: buildKey({ stage, role, item, round, attempt: 1 }),
-    label: buildLabel({ stage, phase, role, item, round }),
+    label: buildLabel({ stage, phase: null, role, item, round }),
   };
 }
 
@@ -58,7 +58,7 @@ function verdictFrom({ key }, findingId) {
 }
 
 test("the lens map covers every D8 row and names a model per lens", () => {
-  assert.equal(new Set(rows.map(({ row }) => row)).size, 20, "D8 has 20 rows: the bug fix safety net has its own row, with the family lens, and so does the code conflict mend's");
+  assert.equal(new Set(rows.map(({ row }) => row)).size, 19, "D8 has 19 rows: the bug fix safety net has its own row, with the family lens, and so does the code conflict mend's");
   for (const row of rows) {
     assert.ok(row.lenses.length > 0 || row.agents?.length > 0, `${row.row} runs at least one agent`);
     for (const lens of row.lenses) assert.ok(lens.model, `${row.row} ${lens.name} names a model`);

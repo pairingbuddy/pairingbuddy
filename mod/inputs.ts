@@ -15,7 +15,6 @@ import { parsePlan } from '../shared-node/plan.mjs'
 import { openQuestions } from '../shared-node/questions.mjs'
 import { questionCounts, withAnsweredStop } from '../shared-node/needs-you.mjs'
 import { byUnblocking, parkedWait } from '../shared-node/parked-view.mjs'
-import { capOf, unfinishedCount } from '../shared-node/unfinished-cap.mjs'
 
 const TESTS = '.pairingbuddy/tests.json'
 const LEDGER = '.pairingbuddy/run/task/ledger.json'
@@ -94,8 +93,7 @@ export type EarlierSpend = { agents: number; tokens: number; tokensKnown: boolea
 // typed: what words typed in place of a choice land as (pb human parked <id> <word> <words>) and the help line's account of it.
 export type ParkedWait = { id: string; unit: string; kind: string; what: string; ask: string; full?: string; options: string[]; typed?: { word: string; does: string }; choices?: { label: string; does: string; typed?: boolean }[] }
 // planQuestions: with no unit open, the open questions the session raised about the plan (run/plan-questions.json).
-// unfinished: the cap on unfinished units as it stands (readUnfinished).
-export type Inputs = { parked?: ParkedWait[]; planQuestions?: unknown[]; unfinished?: Unfinished; earlierAgents?: number; earlier?: EarlierSpend | null; plan?: PlanRead | null; planPath?: string | null; planUnit?: Unit | null; task?: TaskFacts | null; unitOpen?: boolean; ledger: Ledger; spawns: Spawn[]; calls?: Call[]; tests: string[]; testsComplete: boolean; now: number | undefined; unit?: Unit | null; since?: string; ranFor?: number; waited?: number; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; published?: Published | null }
+export type Inputs = { parked?: ParkedWait[]; planQuestions?: unknown[]; earlierAgents?: number; earlier?: EarlierSpend | null; plan?: PlanRead | null; planPath?: string | null; planUnit?: Unit | null; task?: TaskFacts | null; unitOpen?: boolean; ledger: Ledger; spawns: Spawn[]; calls?: Call[]; tests: string[]; testsComplete: boolean; now: number | undefined; unit?: Unit | null; since?: string; ranFor?: number; waited?: number; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; published?: Published | null }
 
 // Where the mod reads and writes everything: the checkout the session is in now (sessionCheckout), once per cwd and root.
 const homes = new Map<string, Promise<string>>()
@@ -251,14 +249,7 @@ export async function readParked($: EngineInterface): Promise<ParkedWait[]> {
   return byUnblocking(waits.filter((wait): wait is ParkedWait => wait !== null), planText) as ParkedWait[]
 }
 
-// The cap on unfinished units as it stands (shared-node/unfinished-cap.mjs): how many units are open or parked, but those
-// only queued for their [HUMAN] task, and the cap git-config.json sets. Never throws: what does not read counts as absent.
-export type Unfinished = { count: number; cap: number }
 type ParkedEntry = { kind?: unknown; branch?: unknown; plan?: unknown }
-export async function readUnfinished($: EngineInterface, unitOpen: boolean, entries: ParkedEntry[]): Promise<Unfinished> {
-  const counted = entries.map(entry => (entry.kind === 'human-task' && typeof entry.branch !== 'string' ? { queued: true } : {}))
-  return { count: unfinishedCount({ open: unitOpen, entries: counted }), cap: capOf(await readHomeText($, '.pairingbuddy/git-config.json').then(text => JSON.parse(text ?? '')).catch(() => undefined)) }
-}
 
 // Every parked unit's parked.json, oldest first, whether it waits or not. Never throws.
 async function readParkedEntries($: EngineInterface): Promise<ParkedEntry[]> {
@@ -469,7 +460,7 @@ async function readPlan($: EngineInterface, path: string | null): Promise<PlanRe
   return text === null || text.trim() === '' ? null : parsePlan(text)
 }
 
-export type Polled = { parked?: ParkedWait[]; planQuestions?: unknown[]; unfinished?: Unfinished; ledger: Ledger | null; tests: string[]; testsComplete: boolean; now: number | null; unit: Unit | null; changed: string[] | null; plan?: PlanRead | null; planPath?: string | null; since?: string | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null }
+export type Polled = { parked?: ParkedWait[]; planQuestions?: unknown[]; ledger: Ledger | null; tests: string[]; testsComplete: boolean; now: number | null; unit: Unit | null; changed: string[] | null; plan?: PlanRead | null; planPath?: string | null; since?: string | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null }
 
 // The pieces the poller reads; spawns are the mod's own, so render takes them from memory.
 // spawns: this session's, so a stage its own agents are still running never reads as stranded.
@@ -484,13 +475,12 @@ export async function pollInputs($: EngineInterface, spawns: Spawn[] = [], kept?
   const plan = await readPlan($, planPath)
   // With no unit open, /pb-questions asks the plan's questions, so they are counted as the unit's would be.
   const planQuestions = unit === null ? openQuestions(queue).kept : []
-  const unfinished = await readUnfinished($, unit !== null, parkedEntries)
   // A stop whose every question the human answered reads as answered on every view (shared-node/needs-you.mjs stopStanding).
   const questions = (unitFile as { questions?: unknown[] } | undefined)?.questions ?? []
-  return { ledger: (withAnsweredStop(ledger, questions) as Ledger) ?? null, tests, testsComplete, now: now ?? null, unit: await withHumanLeft($, unit, unitFile), changed: changedOf(changedFile), plan, planPath: plan ? planPath : null, unfinished, ...(parked.length > 0 ? { parked } : {}), ...(planQuestions.length > 0 ? { planQuestions } : {}) }
+  return { ledger: (withAnsweredStop(ledger, questions) as Ledger) ?? null, tests, testsComplete, now: now ?? null, unit: await withHumanLeft($, unit, unitFile), changed: changedOf(changedFile), plan, planPath: plan ? planPath : null, ...(parked.length > 0 ? { parked } : {}), ...(planQuestions.length > 0 ? { planQuestions } : {}) }
 }
 
-type PolledState = { parked?: ParkedWait[]; planQuestions?: unknown[]; unfinished?: Unfinished; plan?: PlanRead | null; planPath?: string | null; ledger: unknown; tests: string[]; testsComplete?: boolean; now: number | null; unit?: Unit | null; since?: string | null; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null } | null
+type PolledState = { parked?: ParkedWait[]; planQuestions?: unknown[]; plan?: PlanRead | null; planPath?: string | null; ledger: unknown; tests: string[]; testsComplete?: boolean; now: number | null; unit?: Unit | null; since?: string | null; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null } | null
 
 // The one place the atom's loosely typed ledger is narrowed; null until the first poll, which reads as idle.
 export function fromPolled(polled: PolledState, spawns: Spawn[], calls: Call[] = [], published: Published | null = null): Inputs {
@@ -499,7 +489,6 @@ export function fromPolled(polled: PolledState, spawns: Spawn[], calls: Call[] =
     unit: polled?.unit ?? null, since: polled?.since ?? undefined,
     ...(polled?.parked ? { parked: polled.parked } : {}),
     ...(polled?.planQuestions ? { planQuestions: polled.planQuestions } : {}),
-    ...(polled?.unfinished ? { unfinished: polled.unfinished } : {}),
     plan: polled?.plan ?? null, planPath: polled?.planPath ?? null, changed: polled?.changed ?? null, codeRun: polled?.codeRun ?? null, prUrl: polled?.prUrl ?? null, published, task: polled?.task ?? null, earlierAgents: polled?.earlierAgents ?? 0, earlier: polled?.earlier ?? null,
   }
 }

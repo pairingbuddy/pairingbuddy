@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { appendCallResult, judgingCommands, printedDoc, readCallResults, runnerReturn, splitCall, withoutCall } from "../../shared-node/call-results.mjs";
+import { OPENING, appendCallResult, judgingCommands, printedDoc, readCallResults, runnerReturn, splitCall, withoutCall } from "../../shared-node/call-results.mjs";
 
 const KEY = "code-tdd.runner.t1.r1.a1";
 
@@ -117,17 +117,37 @@ test("a build agent's return names the checkpoint that judges it", () => {
   assert.deepEqual(judgingCommands("code-tdd.implement-code.t1.r1.a3"), ["checkpoint --step green --from code-tdd.implement-code.t1.r1.a3"]);
   assert.deepEqual(judgingCommands("code-tdd.implement-tests.-.r1.a1"), ["checkpoint --step mend --from code-tdd.implement-tests.-.r1.a1"]);
   assert.deepEqual(judgingCommands("code-tdd.implement-code.-.r1.a1"), ["checkpoint --step mend --from code-tdd.implement-code.-.r1.a1"]);
-  assert.deepEqual(judgingCommands("code-tdd.refactor-code.t1.r1.a1"), ["checkpoint --step refactor --from code-tdd.refactor-code.t1.r1.a1"]);
   assert.deepEqual(judgingCommands("code-refactor-apply.refactor-tests.s2.r1.a1"), ["checkpoint --step refactor-step --from code-refactor-apply.refactor-tests.s2.r1.a1"]);
 });
 
-test("a new feature's GREEN takes the cycle's snapshot in the same call, for its refactor", () => {
-  assert.deepEqual(judgingCommands("code-tdd.implement-code.t1.r1.a1", "new_feature"), ["checkpoint --step green --from code-tdd.implement-code.t1.r1.a1", "snapshot --cycle t1"]);
-  assert.deepEqual(judgingCommands("code-tdd.implement-tests.t1.r1.a1", "new_feature"), ["checkpoint --step red --from code-tdd.implement-tests.t1.r1.a1"]);
+// Every command a stage runs after an agent rides on that agent's return: no runner agent is spawned to run it.
+test("the commands after an agent ride on its return", () => {
+  assert.deepEqual(judgingCommands("code-safety-net.fix.g1.r2.a1"), ["checkpoint --step fix --from code-safety-net.fix.g1.r2.a1"], "a fix that commits is judged as it returns");
+  assert.deepEqual(judgingCommands("intake.fix.g1.r2.a1"), [], "a redraft is judged by its course check");
+  assert.deepEqual(judgingCommands("intake.classify-task.-.r1.a1"), ["snapshot"]);
+  assert.deepEqual(judgingCommands("code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a1"), ["snapshot"]);
+  assert.deepEqual(judgingCommands("pr-draft.draft-pull-request.-.r1.a1"), ["snapshot", "pr lint"]);
+  assert.deepEqual(judgingCommands("pr-draft.fix.g1.r2.a1"), ["pr lint"]);
+  assert.deepEqual(judgingCommands("code-safety-net.update-documentation.-.r1.a2"), ["checkpoint --step docs --from code-safety-net.update-documentation.-.r1.a2", "test --full", "stage finish"]);
+  assert.deepEqual(judgingCommands("code-tdd.verify-test-coverage.-.r1.a1", { gaps: [] }), ["stage finish"], "no gap: the build finishes");
+  assert.deepEqual(judgingCommands("code-tdd.verify-test-coverage.-.r1.a1", { gaps: [{ test_case_id: "c" }] }), [], "a gap goes back to the placeholders");
 });
 
-test("a return no checkpoint judges, or a key that is no key, names no command", () => {
-  for (const key of ["code-tdd.verify-test-coverage.-.r1.a1", "code-tdd.runner.t1.r1.a1", "code-safety-net.fix.g1.r2.a1", "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1", "not a key", undefined]) {
+// A fix its check did not find better is undone as the check returns; a missed finding of several is the stage's to judge.
+test("a course check that does not keep its fix rolls the fix back", () => {
+  assert.deepEqual(judgingCommands("code-safety-net.course-checker.g1.r2.a1", { verdict: "wrong-direction", mistake: "new-defect" }), ["rollback --from code-safety-net.fix.g1.r2.a1"]);
+  assert.deepEqual(judgingCommands("intake.course-checker.g1.r2.a1", { verdict: "broke-something", mistake: "x" }), ["rollback --artifact --from intake.fix.g1.r2.a1"]);
+  assert.deepEqual(judgingCommands("code-safety-net.course-checker.g1.r2.a1", { verdict: "better", mistake: "none" }), []);
+  assert.deepEqual(judgingCommands("code-safety-net.course-checker.g1.r2.a1", { verdict: "wrong-direction", mistake: "missed-finding" }), []);
+  assert.deepEqual(judgingCommands("code-safety-net.course-checker.g1.r2.a1", {}), [], "no verdict, nothing undone");
+});
+
+test("a stage's opening commands ride on its first call", () => {
+  assert.deepEqual(OPENING, { intake: ["test --baseline"], "code-tdd": ["tdd state"], "code-safety-net": ["test --full", "snapshot"] });
+});
+
+test("a return no rule names, or a key that is no key, names no command", () => {
+  for (const key of ["code-tdd.runner.t1.r1.a1", "code-safety-net.lens.tests.r1.a1", "code-scenarios.refuter.scope-1.r1.a1", "not a key", undefined]) {
     assert.deepEqual(judgingCommands(key), [], String(key));
   }
 });
