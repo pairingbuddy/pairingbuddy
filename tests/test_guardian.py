@@ -4,7 +4,6 @@ Tests for hooks/guardian.mjs: hook registration, interval logic and content inje
 
 import datetime
 import json
-import os
 import subprocess
 import time
 from pathlib import Path
@@ -14,14 +13,7 @@ GUARDIAN_PATH = REPO_ROOT / "hooks" / "guardian.mjs"
 HOOKS_JSON_PATH = REPO_ROOT / "hooks" / "hooks.json"
 
 
-def _run_guardian(
-    tmp_path,
-    session_id="test-session",
-    env_extra=None,
-    args=None,
-    elapsed_ms=None,
-    hook_event_name="PostToolUse",
-):
+def _run_guardian(tmp_path, session_id="test-session", elapsed_ms=None):
     """Invoke guardian.mjs via subprocess with stdin JSON.
 
     Sets up a state file in tmp_path to simulate elapsed time.
@@ -42,23 +34,14 @@ def _run_guardian(
         state_file = state_dir / f"{session_id}.json"
         state_file.write_text(json.dumps({"lastInjection": last_injection_iso, "trigger": "timer"}))
 
-    stdin_data = json.dumps({"session_id": session_id, "hook_event_name": hook_event_name})
-
-    env = os.environ.copy()
-    if env_extra:
-        env.update(env_extra)
-
-    cmd = ["node", str(GUARDIAN_PATH)]
-    if args:
-        cmd.extend(args)
+    stdin_data = json.dumps({"session_id": session_id, "hook_event_name": "PostToolUse"})
 
     result = subprocess.run(
-        cmd,
+        ["node", str(GUARDIAN_PATH)],
         input=stdin_data,
         capture_output=True,
         text=True,
         cwd=str(tmp_path),
-        env=env,
     )
 
     return json.loads(result.stdout)
@@ -91,7 +74,6 @@ class TestInteractiveInterval:
         output = _run_guardian(
             tmp_path,
             session_id="interactive-239s-session",
-            env_extra={},
             elapsed_ms=239_000,
         )
 
@@ -103,7 +85,6 @@ class TestInteractiveInterval:
         output = _run_guardian(
             tmp_path,
             session_id="interactive-240s-session",
-            env_extra={},
             elapsed_ms=240_000,
         )
 
@@ -115,7 +96,6 @@ class TestInteractiveInterval:
         output = _run_guardian(
             tmp_path,
             session_id="interactive-241s-session",
-            env_extra={},
             elapsed_ms=241_000,
         )
 
@@ -133,7 +113,6 @@ class TestInteractiveReminderContent:
         output = _run_guardian(
             tmp_path,
             session_id="interactive-content-session",
-            env_extra={},
             elapsed_ms=six_minutes_ms,
         )
 

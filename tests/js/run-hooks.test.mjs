@@ -677,7 +677,6 @@ describe("guardian", () => {
 
   test("gives a stage's agent nothing, because the run reminder is the main context's", () => {
     assert.equal(guardian(makeRun().dir, { over: STAGE_AGENT }), "");
-    assert.equal(guardian(makeRun().dir, { over: STAGE_AGENT }), "");
   });
 
   test("a stage agent's call leaves the main context's timer alone", () => {
@@ -692,7 +691,9 @@ describe("guardian", () => {
   });
 
   test("keeps Solo's additions when run state exists", () => {
-    assert.doesNotMatch(guardian(makeRun().dir), /SOLO MODE/);
+    const context = guardian(makeRun().dir);
+    assert.match(context, /run is open/);
+    assert.doesNotMatch(context, /SOLO MODE/);
   });
 
   test("injects nothing between timer intervals, run or not", () => {

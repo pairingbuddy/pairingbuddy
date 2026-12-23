@@ -67,7 +67,7 @@ describe("compare-lab-args", () => {
 });
 
 describe("compare-lab-env", () => {
-  const inherited = { HOME: "/h", PATH: "/bin", PB_X: "1", CLAUDECODE: "1", ANTHROPIC_MODEL: "opus", GIT_DIR: "/g" };
+  const inherited = { HOME: "/h", PATH: "/bin", PAIRINGBUDDY_GATE_TRACE: "1", PB_X: "1", CLAUDECODE: "1", ANTHROPIC_MODEL: "opus", GIT_DIR: "/g" };
 
   it("refuses to run with ANTHROPIC_API_KEY set", () => {
     assert.throws(() => lab.runEnv("new", fakeLab(), { ...inherited, ANTHROPIC_API_KEY: "sk" }), LabError);
@@ -76,7 +76,7 @@ describe("compare-lab-env", () => {
 
   it("drops inherited policy, session, auth and git variables", () => {
     const env = lab.runEnv("new", fakeLab(), inherited);
-    for (const name of ["PB_X", "CLAUDECODE", "ANTHROPIC_MODEL", "GIT_DIR", "ANTHROPIC_API_KEY"]) assert.equal(env[name], undefined, name);
+    for (const name of ["PAIRINGBUDDY_GATE_TRACE", "PB_X", "CLAUDECODE", "ANTHROPIC_MODEL", "GIT_DIR", "ANTHROPIC_API_KEY"]) assert.equal(env[name], undefined, name);
     assert.equal(env.HOME, "/h");
   });
 

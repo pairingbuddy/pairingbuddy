@@ -235,10 +235,10 @@ test("the sample repo is on a human-made branch, with a selectable pytest runner
 });
 
 test("no inherited policy env reaches the run, and the cheap model is forced", () => {
-  const env = cleanEnv({ PATH: "/bin", PB_POLICY: "x", CLAUDE_CODE_ENTRYPOINT: "x", CLAUDECODE: "1", ANTHROPIC_API_KEY: "k", GIT_DIR: "/x" });
+  const env = cleanEnv({ PATH: "/bin", PB_POLICY: "x", PAIRINGBUDDY_GATE_POLICY: "auto", CLAUDE_CODE_ENTRYPOINT: "x", CLAUDECODE: "1", ANTHROPIC_API_KEY: "k", GIT_DIR: "/x" });
 
   assert.equal(env.PATH, "/bin");
-  for (const name of ["PB_POLICY", "CLAUDE_CODE_ENTRYPOINT", "CLAUDECODE", "ANTHROPIC_API_KEY", "GIT_DIR"]) assert.equal(env[name], undefined, name);
+  for (const name of ["PB_POLICY", "PAIRINGBUDDY_GATE_POLICY", "CLAUDE_CODE_ENTRYPOINT", "CLAUDECODE", "ANTHROPIC_API_KEY", "GIT_DIR"]) assert.equal(env[name], undefined, name);
   assert.equal(env.ANTHROPIC_DEFAULT_OPUS_MODEL, env.ANTHROPIC_DEFAULT_SONNET_MODEL);
   assert.match(env.ANTHROPIC_DEFAULT_SONNET_MODEL, /haiku/);
 });
