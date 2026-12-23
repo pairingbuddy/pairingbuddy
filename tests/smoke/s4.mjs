@@ -5,7 +5,7 @@
 // (code-scenarios.lens.<slug>) and matches lens-result.schema.json; the stage report's survivors and uncovered are arrays
 // and equal what shared-node/lens-merge.mjs merges from the recorded returns; the stage's spend and the workflow's
 // agentsUsed count the lens agent; and the lens agent ran at the model contracts/lenses.json names, as the smoke env maps
-// that alias. Refuters: the stage spawns at most its row's maxRefuters and its agents stay within maxAgents; each filed
+// that alias. Refuters: the stage spawns one per high finding the ranked lens return sent; each filed
 // verdict's finding_id is its key's item and names a finding the ranked lens return sent; the report's survivors, refuted
 // and unrefuted equal the shared merge over the filed lens returns and verdicts. With no findings the refuter checks hold
 // vacuously and S4 says so. The run may go on past scenarios. The report and artifacts are copied the moment the ledger shows the stage
@@ -62,14 +62,12 @@ const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const LENS_MAP = readJson(join(REPO_ROOT, "contracts", "lenses.json"));
 const LENS_SCHEMA = readJson(join(REPO_ROOT, "contracts", "schemas", "lens-result.schema.json"));
 const REFUTER_SCHEMA = readJson(join(REPO_ROOT, "contracts", "schemas", "refuter-verdict.schema.json"));
-const STAGES = readJson(join(REPO_ROOT, "contracts", "stages.json"));
 const REFUTER_ROLE = "refuter";
 const RUNNER_ROLE = "runner";
 const GATE = join(REPO_ROOT, "hooks", "gate.mjs");
 const READ_TOOLS = ["Read", "Grep", "Glob"];
 const LENS_CONFIG = wiredLensConfig(LENS_MAP, STAGE);
 const ROW = LENS_MAP.rows.find(({ stage }) => `code-${stage}` === STAGE);
-const MAX_AGENTS = STAGES.stageMaxAgents[STAGE] ?? STAGES.maxAgents;
 const SAFETY_NET = "code-safety-net";
 const PUBLISH_GATE = "G:publish";
 const BASE = "develop";
@@ -227,7 +225,7 @@ function assertVerdicts({ artifacts }, stage, returns) {
   const plan = rankLensReturns(returns, LENS_CONFIG);
   const sentIds = plan.sent.map(({ id }) => id);
   const filed = returnsAt(artifacts, stage).filter(({ role }) => role === REFUTER_ROLE).sort((a, b) => a.round - b.round);
-  check(filed.length <= ROW.maxRefuters, `${filed.length} refuter verdicts are filed in ${STAGE}, over maxRefuters ${ROW.maxRefuters}`);
+  check(filed.length <= sentIds.length, `${filed.length} refuter verdicts are filed in ${STAGE}, over the ${sentIds.length} findings sent`);
   const latest = new Map();
   for (const { item, pbKey } of filed) {
     const verdict = readReturn(artifacts, pbKey);
@@ -304,12 +302,10 @@ function stageAgents(stream) {
   return transcriptDirs(stream).filter(existsSync).flatMap((dir) => readdirSync(dir).filter((file) => /^agent-.*\.meta\.json$/.test(file)).map((file) => ({ dir, file, meta: readJson(join(dir, file)) }))).filter(({ meta }) => labelOf(meta.description)?.stage === STAGE);
 }
 
-// The caps: refuter spawns within the row's maxRefuters, all the stage's agents within its maxAgents.
+// The counts: refuter spawns and all the stage's agents, for the record (no count caps a stage).
 function assertCaps(agents) {
   const refuters = agents.filter(({ meta }) => meta.agentType === `pairingbuddy:${REFUTER_ROLE}`);
-  check(refuters.length <= ROW.maxRefuters, `${refuters.length} refuters spawned in ${STAGE}, over maxRefuters ${ROW.maxRefuters}`);
-  check(agents.length <= MAX_AGENTS, `${agents.length} agents spawned in ${STAGE}, over maxAgents ${MAX_AGENTS}`);
-  return { refuters: refuters.length, agents: agents.length, maxRefuters: ROW.maxRefuters, maxAgents: MAX_AGENTS };
+  return { refuters: refuters.length, agents: agents.length };
 }
 
 // Each lens agent's transcript, beside the meta the recorder reads for its label, names the model that answered.
@@ -622,7 +618,7 @@ async function runS4(budget, record, out, type, task, pluginDir) {
     result.models = assertLensModels(agents, keys, env);
     result.snapshot = assertSnapshot(captured, stage, repo, agents, wfReturn);
     result.confinement = { ...assertOutOfCorpusReadDenied(captured, repo, outside, agents), lensCalls: assertLensCallsAllowed(agents, gateTrace), session: assertReadsReachGate(recorder.stream) };
-    const findings = refuting.plan.sent.length + refuting.plan.pastCut.length;
+    const findings = refuting.plan.sent.length + refuting.plan.standing.length;
     if (type === "new_feature") {
       check(recorder.tdd !== null, `the ${TDD_STAGE} stage never finished, so its cycles cannot be judged; ${result.runNote}`);
       result.cycles = assertNoCycleReview(recorder.tdd);

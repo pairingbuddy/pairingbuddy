@@ -51,8 +51,8 @@ const runLensAttack = (config, agent) => runScript(wrapperPath, { args: config, 
 const REFUTER = "pairingbuddy:refuter";
 const isRefuter = ({ agentType }) => agentType === REFUTER;
 const refuterCallsOf = (calls) => calls.filter(({ opts }) => isRefuter(opts));
-// One necessity lens, refuting its top maxRefuters findings.
-const refutingConfig = (maxRefuters, extra = {}) => ({ ...ONE_LENS, refute: "one", maxRefuters, ...extra });
+// One necessity lens, refuting every high finding it keeps.
+const refutingConfig = (extra = {}) => ({ ...ONE_LENS, refute: "one", ...extra });
 const sentIdOf = (prompt) => /^Finding id: (.+)$/m.exec(prompt)[1];
 // The lens call answers lensFindings (a list, or a function of the call's opts); each refuter answers about the finding it was sent, echoing its id.
 const refuterStandIn = (lensFindings, verdict = "survives") => async (prompt, opts) => {
@@ -61,12 +61,6 @@ const refuterStandIn = (lensFindings, verdict = "survives") => async (prompt, op
   return { pb_key: "k", finding_id, verdict: typeof verdict === "function" ? verdict(finding_id) : verdict, ambiguity: null };
 };
 const ranked = (n) => ({ rule: `R${n}`, severity: "high", kind: "risk", claim: `claim ${n}`, where: `a.mjs:${n}` });
-// Two lenses, a finding each, so a refuter is needed for each: the budget tests cut that short.
-const BUDGET_FINDINGS = {
-  sonnet: [{ rule: "R1", severity: "high", kind: "fix-here", claim: "claim one", where: "a.mjs:1" }],
-  opus: [{ rule: "R2", severity: "high", kind: "risk", claim: "claim two", where: "b.mjs:2" }],
-};
-const budgetStandIn = refuterStandIn(({ model }) => BUDGET_FINDINGS[model]);
 
 // lens-spawn
 test("With two lenses naming sonnet and opus, the recorded agent() calls pass opts.model sonnet and opus respectively", async () => {
@@ -111,7 +105,7 @@ test("Each lens prompt carries the run's task in a <task> block", async () => {
 });
 
 test("Each refuter prompt carries the run's task in a <task> block, so it can check a finding's facts against the task text", async () => {
-  const config = refutingConfig(1, { task: "zebra-task-6612" });
+  const config = refutingConfig({ task: "zebra-task-6612" });
 
   const { calls } = await runLensAttack(config, refuterStandIn([ranked(1)]));
 
@@ -124,7 +118,7 @@ test("Each refuter prompt carries the run's task in a <task> block, so it can ch
 // (live, 2026-12-17: a classification lens raised "certain rests on a label" against the human's stated type), and a
 // refuter refutes a finding that does.
 test("Every lens and refuter prompt says the human's answers are settled and never a finding", async () => {
-  const config = refutingConfig(1);
+  const config = refutingConfig();
 
   const { calls } = await runLensAttack(config, refuterStandIn([ranked(1)]));
 
@@ -138,7 +132,7 @@ test("Every lens and refuter prompt says the human's answers are settled and nev
 
 // On a Claude Code build with no Glob or Grep a refuter can only Read, so it gets the lens's file list and needs no search.
 test("Each refuter prompt carries the corpus paths in a <corpus> block, as its lens's prompt does", async () => {
-  const config = refutingConfig(1, { corpus: ["src/a.mjs", "docs/b.md"] });
+  const config = refutingConfig({ corpus: ["src/a.mjs", "docs/b.md"] });
 
   const { calls } = await runLensAttack(config, refuterStandIn([ranked(1)]));
 
@@ -150,7 +144,7 @@ test("Each refuter prompt carries the corpus paths in a <corpus> block, as its l
 
 // The gate lets a lens or a refuter use only Read, Grep and Glob, so its prompt never points it at a Bash find or grep.
 test("A lens and a refuter prompt open with the read-only tool rule, which names no Bash command", async () => {
-  const { calls } = await runLensAttack(refutingConfig(1), refuterStandIn([ranked(1)]));
+  const { calls } = await runLensAttack(refutingConfig(), refuterStandIn([ranked(1)]));
 
   assert.equal(calls.length, 2, "one lens and one refuter");
   for (const { prompt, opts } of calls) {
@@ -315,7 +309,7 @@ test("what a lens or a refuter could not check goes to the review's notCovered, 
     ? { pb_key: "k", finding_id: sentIdOf(prompt), verdict: "survives", ambiguity: null, not_checked: "The plan file was not there." }
     : { ...lensReturn([ranked(1)]), not_checked: "I did not read the full cart.py." });
 
-  const { result } = await runLensAttack(refutingConfig(1), respond);
+  const { result } = await runLensAttack(refutingConfig(), respond);
 
   assert.deepEqual(result.review.notCovered, ["a reviewer could not check: I did not read the full cart.py.", "a reviewer could not check: The plan file was not there."]);
 });
@@ -409,8 +403,8 @@ test("cap-applies-per-lens-not-total", async () => {
   assert.deepEqual(logs, [], "no trim is logged when every lens is at its cap");
 });
 
-test("refuters-spawn-for-top-n-only", async () => {
-  const config = refutingConfig(2);
+test("every-high-finding-gets-a-refuter-in-rank-order", async () => {
+  const config = refutingConfig();
   const findings = [
     { rule: "R1", severity: "low", kind: "risk", claim: "rank four", where: "a.mjs:1" },
     { rule: "R2", severity: "high", kind: "fix-here", claim: "rank one", where: "a.mjs:2" },
@@ -422,12 +416,12 @@ test("refuters-spawn-for-top-n-only", async () => {
   const { calls } = await runLensAttack(config, standIn);
 
   const refuterCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:refuter");
-  assert.equal(refuterCalls.length, 2, "exactly maxRefuters refuter calls are made");
-  assert.ok(refuterCalls[0].prompt.includes("rank one") && refuterCalls[1].prompt.includes("rank two"), "the refuters go to the two top-ranked findings");
+  assert.equal(refuterCalls.length, 2, "one refuter per high finding");
+  assert.ok(refuterCalls[0].prompt.includes("rank one") && refuterCalls[1].prompt.includes("rank two"), "the refuters go to the two high findings, in rank order");
 });
 
 test("findings-at-refuter-cap-each-high-one-refuted-the-rest-stand", async () => {
-  const config = refutingConfig(2);
+  const config = refutingConfig();
   const findings = [
     { rule: "R1", severity: "high", kind: "fix-here", claim: "claim one", where: "a.mjs:1" },
     { rule: "R2", severity: "medium", kind: "risk", claim: "claim two", where: "a.mjs:2" },
@@ -442,8 +436,8 @@ test("findings-at-refuter-cap-each-high-one-refuted-the-rest-stand", async () =>
   assert.deepEqual(result.survivors.map(({ claim }) => claim), ["claim one", "claim two"], "the medium finding stands as said, and goes to the fix");
 });
 
-test("findings-past-cap-returned-unrefuted-and-logged", async () => {
-  const config = refutingConfig(2);
+test("no-finding-is-past-a-refuter-cut", async () => {
+  const config = refutingConfig();
   const findings = [
     { rule: "R1", severity: "low", kind: "risk", claim: "rank four", where: "a.mjs:1" },
     { rule: "R2", severity: "high", kind: "fix-here", claim: "rank one", where: "a.mjs:2" },
@@ -452,20 +446,20 @@ test("findings-past-cap-returned-unrefuted-and-logged", async () => {
   ];
   const standIn = refuterStandIn(findings, "survives");
 
-  const { result, logs } = await runLensAttack(config, standIn);
+  const { result } = await runLensAttack(config, standIn);
 
-  assert.deepEqual(result.unrefuted.map(({ claim }) => claim), ["rank three", "rank four"], "the findings below the cut are returned in unrefuted");
-  assert.ok(result.unrefuted.every(({ id }) => !result.survivors.some((survivor) => survivor.id === id)), "unrefuted findings are not survivors");
-  assert.ok(result.unrefuted.every(({ id }) => logs.some((message) => message.includes(id))), "log() records each unrefuted id");
+  assert.deepEqual(result.unrefuted, [], "no count of refuters leaves a finding unrefuted");
+  assert.deepEqual(result.survivors.map(({ claim }) => claim), ["rank one", "rank two", "rank three", "rank four"], "every finding stands or is refuted, and goes to the fix");
 });
 
 test("unrefuted-findings-are-non-blocking", async () => {
-  const config = refutingConfig(1);
+  const config = refutingConfig();
   const findings = [
     { rule: "R1", severity: "high", kind: "fix-here", claim: "rank one", where: "a.mjs:1" },
     { rule: "R2", severity: "low", kind: "risk", claim: "rank two", where: "a.mjs:2" },
   ];
-  const standIn = refuterStandIn(findings, "survives");
+  // The refuter of the high finding returns nothing, so it is left unrefuted.
+  const standIn = async (prompt, opts) => (isRefuter(opts) ? null : lensReturn(findings));
 
   const { result } = await runLensAttack(config, standIn);
 
@@ -475,7 +469,7 @@ test("unrefuted-findings-are-non-blocking", async () => {
 });
 
 test("refute-none-spawns-no-refuter", async () => {
-  const config = refutingConfig(2, { refute: "none" });
+  const config = refutingConfig({ refute: "none" });
   const findings = [
     { rule: "R1", severity: "high", kind: "fix-here", claim: "claim one", where: "a.mjs:1" },
     { rule: "R2", severity: "low", kind: "risk", claim: "claim two", where: "a.mjs:2" },
@@ -489,7 +483,7 @@ test("refute-none-spawns-no-refuter", async () => {
 });
 
 test("high-severity-refuter-uses-opus", async () => {
-  const config = refutingConfig(2);
+  const config = refutingConfig();
   const findings = [
     { rule: "R1", severity: "high", kind: "fix-here", claim: "the high claim", where: "a.mjs:1" },
     { rule: "R2", severity: "medium", kind: "risk", claim: "the medium claim", where: "a.mjs:2" },
@@ -504,7 +498,7 @@ test("high-severity-refuter-uses-opus", async () => {
 });
 
 test("a-non-high-finding-gets-no-refuter-and-stands", async () => {
-  const config = refutingConfig(2);
+  const config = refutingConfig();
   const findings = [
     { rule: "R1", severity: "medium", kind: "risk", claim: "the medium claim", where: "a.mjs:1" },
     { rule: "R2", severity: "low", kind: "risk", claim: "the low claim", where: "a.mjs:2" },
@@ -519,7 +513,7 @@ test("a-non-high-finding-gets-no-refuter-and-stands", async () => {
 });
 
 test("refuter-call-has-agent-type-and-finding-id", async () => {
-  const config = refutingConfig(2);
+  const config = refutingConfig();
   const findings = [{ rule: "R1", severity: "high", kind: "fix-here", claim: "the unique-claim-5521", where: "a.mjs:1" }];
   const standIn = refuterStandIn(findings, "survives");
 
@@ -534,7 +528,7 @@ test("refuter-call-has-agent-type-and-finding-id", async () => {
 });
 
 test("refuted-verdict-moves-finding-to-refuted", async () => {
-  const config = refutingConfig(2);
+  const config = refutingConfig();
   const findings = [{ rule: "R1", severity: "high", kind: "fix-here", claim: "the doomed claim", where: "a.mjs:1" }];
   const standIn = refuterStandIn(findings, "refuted");
 
@@ -545,7 +539,7 @@ test("refuted-verdict-moves-finding-to-refuted", async () => {
 });
 
 test("survives-verdict-keeps-finding-survivor", async () => {
-  const config = refutingConfig(2);
+  const config = refutingConfig();
   const findings = [{ rule: "R1", severity: "high", kind: "fix-here", claim: "the sturdy claim", where: "a.mjs:1" }];
   const standIn = refuterStandIn(findings, "survives");
 
@@ -556,7 +550,7 @@ test("survives-verdict-keeps-finding-survivor", async () => {
 });
 
 test("null-refuter-return-leaves-finding-unrefuted", async () => {
-  const config = refutingConfig(2);
+  const config = refutingConfig();
   const findings = [{ rule: "R1", severity: "high", kind: "fix-here", claim: "the unanswered claim", where: "a.mjs:1" }];
   const standIn = async (prompt, opts) => (isRefuter(opts) ? null : lensReturn(findings));
 
@@ -566,39 +560,9 @@ test("null-refuter-return-leaves-finding-unrefuted", async () => {
   assert.deepEqual(result.refuted.map(({ id }) => id), [], "no verdict was filed, so the finding is not in refuted");
 });
 
-test("spawns-up-to-agent-budget-allowed", async () => {
-  const config = { ...TWO_LENSES, refute: "one", maxRefuters: 2, agentBudget: 4 };
-
-  const { calls, result } = await runLensAttack(config, budgetStandIn);
-
-  assert.equal(calls.length, 4, "two lens calls and two refuter calls are all made");
-  assert.equal(result.agentsUsed, 4, "agentsUsed equals the budget");
-  assert.equal(result.stopReason, null, "no stop when the budget is exactly enough");
-});
-
-test("spawn-past-agent-budget-not-made", async () => {
-  const config = { ...TWO_LENSES, refute: "one", maxRefuters: 2, agentBudget: 3 };
-
-  const { calls, result, logs } = await runLensAttack(config, budgetStandIn);
-
-  assert.equal(calls.length, 3, "only the budget's calls are recorded, one below the four needed");
-  assert.equal(result.agentsUsed, calls.length, "agentsUsed equals the number of calls made");
-  assert.ok(result.unrefuted.every(({ id }) => logs.some((message) => message.includes(id))), "the budget-skipped finding is logged");
-});
-
-test("a-refuter-the-budget-cut-leaves-its-finding-unrefuted-and-is-no-stop", async () => {
-  const config = { ...TWO_LENSES, refute: "one", maxRefuters: 2, agentBudget: 3 };
-
-  const { result, logs } = await runLensAttack(config, budgetStandIn);
-
-  assert.equal(result.stopReason, null, "a budget cut is no stop");
-  assert.deepEqual(result.unrefuted.map(({ id }) => id), ["patterns-1"], "the finding whose refuter was not spawned is unrefuted");
-  assert.match(logs.join("\n"), /patterns-1.*agent budget/, "the log names the budget as the reason");
-});
-
 // trust: a verdict counts only for the finding its refuter was sent
 test("verdict-for-another-finding-is-ignored", async () => {
-  const config = refutingConfig(2);
+  const config = refutingConfig();
   const findings = [ranked(1), ranked(2)];
   const lyingStandIn = async (prompt, opts) => (isRefuter(opts)
     ? { pb_key: "k", finding_id: "necessity-2", verdict: "refuted", ambiguity: null }
@@ -612,7 +576,7 @@ test("verdict-for-another-finding-is-ignored", async () => {
 });
 
 test("verdict-for-a-finding-never-sent-is-ignored", async () => {
-  const config = refutingConfig(1);
+  const config = refutingConfig();
   const stray = async (prompt, opts) => (isRefuter(opts)
     ? { pb_key: "k", finding_id: "necessity-9", verdict: "refuted", ambiguity: null }
     : lensReturn([ranked(1)]));
@@ -625,9 +589,9 @@ test("verdict-for-a-finding-never-sent-is-ignored", async () => {
 
 // parity: the stage report reads the same returns and verdicts the workflow produced. The config is the real scenarios row's.
 const REAL_LENS_MAP = JSON.parse(readFileSync(join(REPO, "contracts", "lenses.json"), "utf8"));
-async function workflowAndReport(lensFor, refuterFor, agentBudget) {
+async function workflowAndReport(lensFor, refuterFor) {
   const wired = wiredLensConfig(REAL_LENS_MAP, "code-scenarios");
-  const config = { stage: "code-scenarios", subject: "task", attempt: 1, task: "some-task", ...wired, agentBudget };
+  const config = { stage: "code-scenarios", subject: "task", attempt: 1, task: "some-task", ...wired };
   const filed = [];
   const agent = async (prompt, opts) => {
     const returned = isRefuter(opts) ? refuterFor(sentIdOf(prompt)) : lensFor();
@@ -652,8 +616,8 @@ test("report-and-workflow-agree-on-survivors-refuted-unrefuted-and-uncovered", a
     : verdictFor[id] === null ? null : { pb_key: "k", finding_id: id, verdict: verdictFor[id] ?? "survives", ambiguity: null });
   const eight = lensReturn([1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ ...ranked(n), severity: n <= 4 ? "high" : "low" })));
 
-  // maxRefuters is 6 and one lens call counts against the budget of 4, so three findings are sent and the rest are not.
-  const { result, report } = await workflowAndReport(() => eight, refuterFor, 4);
+  // Every high finding is sent: one is refuted, one survives, one gets no verdict and one a verdict for another finding.
+  const { result, report } = await workflowAndReport(() => eight, refuterFor);
 
   assert.ok(result.refuted.length > 0 && result.unrefuted.length > 0 && result.survivors.length > 0, "the case covers refuted, unrefuted and surviving findings");
   assert.deepEqual(idsOf(report.survivors), idsOf(result.survivors), "survivors match");
@@ -663,7 +627,7 @@ test("report-and-workflow-agree-on-survivors-refuted-unrefuted-and-uncovered", a
 });
 
 test("report-and-workflow-agree-when-the-lens-returned-nothing", async () => {
-  const { result, report } = await workflowAndReport(() => null, () => null, 10);
+  const { result, report } = await workflowAndReport(() => null, () => null);
 
   assert.deepEqual(result.uncovered, ["necessity"]);
   assert.deepEqual(report.uncovered, result.uncovered, "uncovered match");

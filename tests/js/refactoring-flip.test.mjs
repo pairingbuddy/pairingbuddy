@@ -38,5 +38,4 @@ test("safety-net-uses-refactoring-lens-row", () => {
   assert.deepEqual(config.lenses.map(({ name }) => name), ["behaviour-preservation", "tests", "corpus-misalignment", "done-conditions"], "the refactoring row's lenses");
   assert.equal(config.lenses[0].model, "opus", "behaviour-preservation runs at opus");
   assert.equal(config.refute, "one", "the row refutes one finding at a time");
-  assert.equal(config.maxRefuters, 6, "the row caps refuters at 6");
 });

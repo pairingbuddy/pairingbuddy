@@ -29,7 +29,7 @@ import { fixture, recordedAnswer, sha256, SESSION } from "./tap-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
 import { withoutPaths } from "./path-words.mjs";
 
-const AGENT_BUDGET = "agent-budget";
+const AGENT_BUDGET = "step-failed";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
@@ -645,7 +645,6 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
       { name: SAFETY_NET, gate: TASK_END, evidence: ["artifact:update-documentation", "checkpoint:docs", "tests:full"] },
     ]);
     assert.deepEqual(contract.taskTypes.bug_fix.gates, { "G:type": { class: "conditional" }, [G_SCENARIOS]: { class: "continue" }, [TASK_END]: { class: "continue" } });
-    assert.equal(contract.stageMaxAgents["code-tdd"], 600);
     assert.equal(contract.migratedTypes.includes("bug_fix"), true);
   });
 

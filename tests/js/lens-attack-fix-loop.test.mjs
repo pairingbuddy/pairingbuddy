@@ -366,22 +366,6 @@ test("A fix agent that returned nothing still goes to its checkpoint", async () 
   assert.equal(callsOf(calls, RUNNER).filter(({ prompt }) => commandsOf(prompt)[0].includes(" checkpoint ")).length, 1);
   assert.equal(callsOf(calls, CHECKER).length, 1);
 });
-// Test case: small-agent-budget-gives-agent-budget
-test("With fewer than 4 agents of budget left after the lenses a commit-mode fix is not tried: agent-budget", async () => {
-  const runWithBudget = async (fixBudget) => {
-    const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] } });
-    const { calls, result } = await runFixLoop(baseConfig({ agentBudget: 2 + fixBudget }), respond);
-    return { result, fixCount: fixCallsOf(calls).length };
-  };
-
-  const tooSmall = await runWithBudget(3);
-  const enough = await runWithBudget(4);
-
-  assert.equal(tooSmall.result.stopReason, "agent-budget");
-  assert.equal(tooSmall.fixCount, 0);
-  assert.equal(enough.result.stopReason, null);
-  assert.equal(enough.fixCount, 1);
-});
 test("The result carries attempts after the prior ones, and agentsUsed counts every agent", async () => {
   const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")], tests: [finding("R3", "three")] }, verdicts: ["wrong-direction"] });
 

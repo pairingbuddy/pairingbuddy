@@ -55,7 +55,7 @@ test("abandon-keeps-commits-and-branch", () => {
 
 test("abandon-works-after-a-stop", () => {
   const repo = openUnitWithTask();
-  const stopped = pb(repo, "stage", "stop", "agent-budget");
+  const stopped = pb(repo, "stage", "stop", "step-failed");
   assert.equal(stopped.code, 0, `setup: pb stage stop, stderr: ${stopped.stderr}`);
   assert.notEqual(repo.ledger().stop, null, "setup: the ledger records a stop");
 

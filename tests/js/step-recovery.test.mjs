@@ -43,7 +43,7 @@ test("a document is read only from an answer pb did not refuse", () => {
 
 test("the stop codes a stage names are the CLI's own stage stop reasons", async () => {
   const { STAGE_STOP_REASONS } = await import("../../shared-node/stop-codes.mjs");
-  for (const code of [STEP_STOPS.stepFailed, STEP_STOPS.stepFailed, STEP_STOPS.testsRed, STEP_STOPS.agentBudget]) assert.ok(code in STAGE_STOP_REASONS, code);
+  for (const code of [STEP_STOPS.stepFailed, STEP_STOPS.stepFailed, STEP_STOPS.testsRed]) assert.ok(code in STAGE_STOP_REASONS, code);
   assert.equal(STEP_STOPS.runStopped, "run-stopped");
   assert.equal(STEP_STOPS.lintUnfixed, "lint-unfixed");
 });

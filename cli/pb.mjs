@@ -2,7 +2,7 @@
 // pb: deterministic workflow CLI. Verbs live in the VERBS table; later tasks add more.
 import { postableComment, postedLine } from "../shared-node/pr-comment.mjs";
 import { changeMoveReason } from "../shared-node/approval-carry.mjs";
-import { fullRunStanding, fullSuiteStage, lastGreenSha, lastTaskGreen, reusableFull, suiteSummary, unitSuites } from "../shared-node/full-suite.mjs";
+import { earlySuiteDue, fullRunStanding, fullSuiteStage, lastGreenSha, lastTaskGreen, reusableFull, suiteSummary, unitSuites } from "../shared-node/full-suite.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -76,7 +76,7 @@ import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
 import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
 import { autoRunOf, isAutoMode } from "../shared-node/auto-mode.mjs";
-import { HARD, STALL_AFTER, routeOf as holdRouteOf, conflictRunStep, pausedOver, retryLater, retryOnNewBase, retryOnNewBuild, sendBackMayGo, dirtyHold, takeBaseHold, takeInStep, takeInWay, triesSpentAt, withStageTry } from "../shared-node/auto-route.mjs";
+import { HARD, STALL_AFTER, routeOf as holdRouteOf, conflictRunStep, pausedOver, retryCause, sendBackMayGo, dirtyHold, takeBaseHold, takeInStep, takeInWay, triesSpentAt, withStageTry } from "../shared-node/auto-route.mjs";
 import { clearPause, limitHold, readPause, writePause } from "../shared-node/pause.mjs";
 import { noteBuildDrift, readDriftMarker } from "../shared-node/session-build.mjs";
 import { parseProblem, parseRefusalText } from "../shared-node/parse-check.mjs";
@@ -2790,18 +2790,17 @@ async function cycleCheckpoint(context) {
 // A break outside the task is caught early (live: a migration's first GREEN dropped tables much of the app still reads, and
 // 33 commits went in before the end's full suite found 253 failing tests). The full suite runs right after the task's first
 // GREEN, judged against the baseline as at the end, and the failing tests outside the task go back with the checkpoint
-// (outside), which the build hands to its next GREEN. It runs once more only after that GREEN, the step that claims the
-// fix; the end's full suite judges the rest as it always did. tests.early: { runs, outside }, once per task.
-const EARLY_RUNS = 2;
+// (outside), which the build hands to its next GREEN. It runs again after each GREEN while those failures get fewer
+// (earlySuiteDue, the one stall rule); the end's full suite judges the rest as it always did. tests.early: { counts, outside }.
 async function withEarlySuite(context, config, done) {
   const { root, path } = context;
   const ledger = readLedger(path);
   const early = ledger.tests?.early;
-  if (ledger.stage.name !== TDD_STAGE || (early !== undefined && (early.runs >= EARLY_RUNS || early.outside.length === 0))) return done;
+  if (ledger.stage.name !== TDD_STAGE || !earlySuiteDue(early)) return done;
   const record = await fullSuiteNow(root, path, ledger, undefined, () => "earlyFull");
   const failing = suiteGreen(record) ? [] : countedFailures(record);
   const outside = outsideFailures(failingTestIds(failing), taskTestRows(config, artifactsDirOf(root), ledger));
-  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, early: { runs: (early?.runs ?? 0) + 1, outside } } }));
+  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, early: { counts: [...(early?.counts ?? []), outside.length], outside } } }));
   return outside.length === 0 ? done : { ...done, outside: { failing: outside, evidence: failedRunsText(failing) } };
 }
 
@@ -4459,7 +4458,7 @@ function stageFail(args) {
     // stage that spent its agents ended at a checkpoint of pb's own cost limit: not counted either, and the rerun goes on.
     const limit = stageLimit(current);
     hold = limit === null ? null : limitHold(limit);
-    const counted = (ledger, name) => (limit === null && current.stop?.code !== "agent-budget" ? withClearCounted(ledger, name) : ledger);
+    const counted = (ledger, name) => (limit === null ? withClearCounted(ledger, name) : ledger);
     const ledger = current.stop === null ? current : withHumanCommits(root, current);
     const { name, attempt } = ledger.stage;
     // A crash with no stage active and no stop: clearing it is all there is, and the verb that crashed runs again.
@@ -6809,10 +6808,11 @@ async function unitSwitch(args) {
   // cause, whether it comes back parked or the switch fails: status never names the same switch in a loop.
   recordOffer(root, id, offerCause(root, entry));
   // pb changed since the unit stopped, or its base moved over the unit's files: it is taken up once more, as go-on does
-  // (auto-route.mjs retryOnNewBuild, retryOnNewBase). What it releases is decided on the entry as it was offered.
+  // (auto-route.mjs retryCause). What it releases is decided on the entry as it was offered.
   const parkedLedger = existsSync(parkedLedgerPath(root, id)) ? readLedger(parkedLedgerPath(root, id)) : null;
-  const rebuilt = retryOnNewBuild(entry, parkedLedger, pbBuild()) || retryOnNewBase(entry, parkedLedger, baseMoveOf(root, entry));
-  const retry = entry.kind === "decision" && retryLater(entry);
+  const found = retryCause(entry, parkedLedger, { build: pbBuild(), baseMove: () => baseMoveOf(root, entry) });
+  const rebuilt = found !== null && found.route !== "retry-later";
+  const retry = found?.route === "retry-later";
   const released = releasedBySwitch(entry, { rebuilt });
   const setAside = existsSync(unitPathOf(root)) ? parkOpenUnit(root).parked : null;
   const back = unparkRun(root, id);

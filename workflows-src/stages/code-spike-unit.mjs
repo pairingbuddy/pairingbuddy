@@ -8,13 +8,11 @@ export const meta = { name: 'code-spike-unit', description: 'Internal stage, sta
 // pb-inline-module shared-node/spent-line.mjs
 // pb-inline RESULT_SCHEMA contracts/schemas/explore-spike-unit-result.schema.json
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
-// pb-inline STAGES contracts/stages.json
 
 const stage = 'code-spike-unit';
 const unstarted = await pbStart(stage);
 if (unstarted !== null) return unstarted;
 const role = 'explore-spike-unit';
-const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const NO_STOP_NEEDED = STEP_STOPS.runStopped;
 const paths = { human_guidance: homeOf('human-guidance.json') };
 
@@ -27,12 +25,10 @@ const nextRunnerRound = (item) => {
 
 class StageHalted extends Error {}
 
-// Every spawn counts toward the cap, runners included.
 let spawned = 0;
 
-// The last spawn the cap allows is kept for the runner that records the stop, so a stop never overruns it.
+// Every spawn is counted for the stage's return; no count stops the stage (the one stall rule, shared-node/limits.mjs).
 async function spawn(prompt, options) {
-  if (spawned >= maxAgents - 1) throw new StageHalted(STEP_STOPS.agentBudget);
   spawned += 1;
   try {
     return await pbAgent(prompt, options);

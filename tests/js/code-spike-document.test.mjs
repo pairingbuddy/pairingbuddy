@@ -161,27 +161,3 @@ test("stage-state-without-a-findings-array-stops-step-failed", async () => {
   );
   assert.equal(result.stopReason, "step-failed");
 });
-
-test("stage-agent-cap-counts-state-writer-snapshot-and-the-final-runner", async (t) => {
-  const built = readFileSync(stagePath(), "utf8");
-  const original = "const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;";
-  assert.ok(built.includes(original), "the built stage reads its cap from the inlined contract");
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pb-spike-doc-budget-")));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  // The smallest cap at which the writer, the snapshot, the lens and the final runner leave less than a fix attempt costs, yet one runner short of the arithmetic would let it run.
-  const CAP = 7;
-  const path = join(dir, "code-spike-document.js");
-  writeFileSync(path, built.replace(original, `const maxAgents = ${CAP};`));
-
-  const agent = async (prompt, opts) => {
-    if (opts.agentType === LENS) return { pb_key: pbKeyOf(prompt), ambiguity: null, findings: [{ rule: "a rule", severity: "high", claim: "a claim", where: "section u1" }] };
-    if (opts.agentType === "pairingbuddy:refuter") return { pb_key: pbKeyOf(prompt), finding_id: sentIdOf(prompt), verdict: "survives", ambiguity: null };
-    return standIn(prompt, opts);
-  };
-
-  const { calls } = await runScript(path, { args: ARGS, agent });
-
-  assert.ok(calls.length <= CAP, `the stage never exceeds its cap of ${CAP}, spawned ${calls.length}: ${stepsOf(calls).join(" | ")}`);
-  assert.deepEqual(calls.map(({ opts }) => opts.agentType), [RUNNER, WRITER, RUNNER, LENS, RUNNER], "no fix attempt fits once the state runner, writer, snapshot, lens and final runner are counted");
-  assert.deepEqual(commandsOf(calls.at(-1).prompt), ["spike write", "stage finish"], "the reserved final runner still runs");
-});

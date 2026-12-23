@@ -16,7 +16,6 @@ const PLUGIN_ROOT = "/plugins/pairingbuddy";
 const PB = `node ${PLUGIN_ROOT}/cli/pb.mjs`;
 const ARGS = { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "add a discount" } };
 const SCENARIOS_PATH = ".pairingbuddy/run/task/artifacts/code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1.json";
-const MAX_AGENTS = JSON.parse(readFileSync(new URL("../../contracts/stages.json", import.meta.url), "utf8")).stageMaxAgents["code-tdd"];
 const MAX_LOOPS = 2;
 const RUNNER = "pairingbuddy:runner";
 const PLACEHOLDERS = "pairingbuddy:create-test-placeholders";
@@ -171,14 +170,4 @@ test("code-tdd-new-feature-reviews-no-cycle-on-its-own", async () => {
 
   assert.deepEqual(callsOf(calls, LENS), []);
   assert.deepEqual(calls.filter(({ opts }) => /refactor-(code|tests)$/.test(opts.agentType ?? "")), []);
-});
-
-test("code-tdd-the-maxAgents-stop-covers-the-loop", async () => {
-  const many = (from) => Array.from({ length: MAX_AGENTS }, (_, i) => row(`t${from + i}`));
-  const { calls, result } = await runStage({ rows: [[row("t0")], [row("t0"), ...many(1)]], gaps: [[gap]] });
-
-  assert.equal(calls.length, MAX_AGENTS);
-  assert.deepEqual(commandsOf(calls.at(-1)), ["stage stop agent-budget"]);
-  assert.equal(result.stopReason, "agent-budget");
-  assert.equal(callsOf(calls, PLACEHOLDERS).length, 2, "the stop came inside the loop");
 });

@@ -39,15 +39,6 @@ export const triesSpentAt = (ledger, stage) => ledger?.stage?.name === stage && 
 // conditions; none known is no progress), and the one asked now is the series' next try.
 export const sendBackMayGo = (sentBack, open = null) => !stalled(withTry((sentBack ?? []).map((back) => back.open ?? null), open));
 
-// How many follow-ups (a rework opened from a review of a rework) a unit has in a row. A task opened from a review is the
-// first of a row; past it none opens on its own: the last one's findings are open notes, and the unit waits for the human
-// at G:publish (a gate, so set aside). Scope, not a try: how much new work pb opens on its own is the human's call. The
-// rule that counts the row is shared-node/rework-cap.mjs.
-export const FOLLOW_UPS = 1;
-// place: where in the row a task born of a review stands (1 for the first).
-export const reworkMayOpen = (place) => place <= 1 + FOLLOW_UPS;
-export const reworkIsLast = (place) => place >= 1 + FOLLOW_UPS;
-
 // What pb does first with each stop code pb writes (shared-node/stop-codes.mjs STOP_CODES), once. Whose call the stop is,
 // the human's or pb unable to go on, is another question, stop-codes.mjs DECISION_STOPS: tests-red is the human's call, and
 // still runs again first, since one flaky run must not set a unit aside.
@@ -56,7 +47,6 @@ export const STOP_ROUTES = {
   [MISSING_ARTIFACT]: RETRY,
   [CHECK_FAILED]: RETRY,
   [COMMIT_FAILED]: RETRY,
-  "agent-budget": RETRY,
   // A cap of attempts reached (pb publish's): another attempt is past it, so the stop is set aside for the human.
   [ATTEMPT_CAP]: PARK,
   "step-failed": RETRY,
@@ -309,6 +299,18 @@ const offeredBase = (entry) => (Array.isArray(entry?.offered) ? entry.offered : 
 export function retryOnNewBase(entry, ledger, move) {
   if (typeof entry?.baseTip !== "string" || typeof move?.tip !== "string" || move.tip === entry.baseTip || move.touched !== true) return false;
   return ownHold(entry, ledger) && !offeredBase(entry);
+}
+
+// The one rule a parked unit is taken up again by, futility's (a rerun on inputs already tried refuses the same way): only
+// for a cause it was not tried for yet. The causes, in order: pb's own failure, once per kind (retryLater); a new pb build
+// (retryOnNewBuild); its base moved over its own files (retryOnNewBase). context: { build, baseMove } (baseMove may be a
+// function, read only when the causes before it do not hold). Returns { route, cause }, or null.
+export function retryCause(entry, ledger, { build, baseMove } = {}) {
+  if (entry?.kind === "decision" && retryLater(entry)) return { route: "retry-later", cause: failureCause(entry) };
+  if (retryOnNewBuild(entry, ledger, build)) return { route: "new-build", cause: buildCause(build) };
+  const move = typeof baseMove === "function" ? baseMove() : baseMove;
+  if (retryOnNewBase(entry, ledger, move)) return { route: "new-base", cause: baseCause(move.tip) };
+  return null;
 }
 
 // The loop guard (shared-node/auto-loop.mjs keeps the marker): a state told STALL_AFTER times is a loop, in a row or in a

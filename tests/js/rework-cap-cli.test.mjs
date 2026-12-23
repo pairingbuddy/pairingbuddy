@@ -147,7 +147,7 @@ describe("pb run open", () => {
     const refused = runPb(repo, ["run", "open", "--kind", "code"]);
 
     assert.equal(refused.code, 1, `${refused.stdout} ${refused.stderr}`);
-    assert.match(refused.stderr, /one follow-up in a row/);
+    assert.match(refused.stderr, /stopped leaving fewer findings/);
     assert.match(refused.stderr, /open notes on the unit \(1 of them\)/);
     assert.match(refused.stderr, /pb\.mjs run open --kind publish/);
     assert.equal(existsSync(repo.taskDir), false, "no run was opened");

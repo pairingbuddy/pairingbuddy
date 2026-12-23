@@ -2,6 +2,7 @@
 // No record, a failed one, or one at another HEAD is never green. The step tier records into tests.checkpoint, which no
 // end reads, so it can only ever show here as no record.
 import { suiteGreen } from "./baseline.mjs";
+import { stalled } from "./limits.mjs";
 
 // The node of a task type's graph whose evidence holds the full suite (tests:full); null for a type that runs none.
 export function fullSuiteStage(graph) {
@@ -53,3 +54,8 @@ export function lastGreenSha(unit) {
   const green = [...(unit?.tasks ?? [])].reverse().find((task) => typeof task?.headSha === "string" && fullRunStanding(task.fullSuite, task.headSha, null) === "green");
   return green?.headSha ?? unit?.baseSha ?? null;
 }
+
+// Whether the early full suite runs after this GREEN (tests.early: { counts, outside }, undefined before its first run). It
+// runs after the task's first GREEN, and again after each GREEN while failures outside the task are left and its runs make
+// progress (the one stall rule, limits.mjs: counts is how many failed outside after each run).
+export const earlySuiteDue = (early) => early === undefined || (early.outside.length > 0 && !stalled(early.counts ?? []));

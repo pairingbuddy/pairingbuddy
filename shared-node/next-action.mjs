@@ -73,7 +73,7 @@ function nextStep(contract, ledger) {
 export function runStatus(contract, ledger, artifactsDir) {
   const { stage, stop, needsHuman } = ledger;
   const fixes = fixesOf(ledger, artifactsDir);
-  return { stage, next: nextStep(contract, ledger), stop, needsHuman, covered: coveredTests(ledger), spend: spendTotals(ledger, artifactsDir, contract), fixes, say: sayRun(stage, fixes) };
+  return { stage, next: nextStep(contract, ledger), stop, needsHuman, covered: coveredTests(ledger), spend: spendTotals(ledger, artifactsDir), fixes, say: sayRun(stage, fixes) };
 }
 
 // "safety-net review: run 6 (restarted 5 times) · fixes: 4 tried, undone: 1 of 5 allowed"; the fixes part only once one was tried.

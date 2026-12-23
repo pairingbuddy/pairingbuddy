@@ -15,7 +15,7 @@ import { currentVersionKey, newestKeyAmong, scenariosKeyOf } from "./standing-sc
 import { lensSlug, parseKey } from "./keys.mjs";
 import { acceptVerdict, lensOfPart, mergeLensReturns, pieceCoverage, subjectPiecesAt, wiredLensConfig } from "./lens-merge.mjs";
 import { TOKENS_UNIT, isFinishCommand, returnKeyOf, spentTokensOf } from "./spent-line.mjs";
-import { evidenceFor, isVoidedAttempt, maxAgentsOf, returnFileKey } from "./stages.mjs";
+import { evidenceFor, isVoidedAttempt, returnFileKey } from "./stages.mjs";
 import { reviewSkipOf, skippedStepOf, skippedSteps } from "./skipped-steps.mjs";
 import { statedOf } from "./stated-type.mjs";
 import { shrinkText } from "./suite-shrink.mjs";
@@ -303,10 +303,9 @@ export function closeStage(ledger, status, spent, notes = {}) {
 const spendFigures = ({ agents, tokens, tokensKnown }, more) => ({ agents: agents + more, tokens, tokensKnown: more === 0 && tokensKnown === true });
 
 // The stage and task totals, with an active stage's returns so far, which no closed attempt has counted yet.
-export function spendTotals(ledger, artifactsDir, contract) {
+export function spendTotals(ledger, artifactsDir) {
   const live = ledger.stage.status === "active" ? returnsAt(artifactsDir, ledger.stage).length : 0;
   return {
-    maxAgents: maxAgentsOf(contract, ledger.stage.name),
     label: SPEND_LABEL,
     stage: { name: ledger.stage.name, ...spendFigures(stageEntry(ledger)?.spend ?? NO_SPEND, live) },
     task: spendFigures(ledger.spend, live),

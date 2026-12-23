@@ -13,12 +13,10 @@ export const meta = { name: 'code-tdd', description: 'Internal stage, started by
 // pb-inline CODE_SCHEMA contracts/schemas/implement-code-result.schema.json
 // pb-inline COVERAGE_SCHEMA contracts/schemas/verify-test-coverage-result.schema.json
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
-// pb-inline STAGES contracts/stages.json
 
 const stage = 'code-tdd';
 const unstarted = await pbStart(stage);
 if (unstarted !== null) return unstarted;
-const maxAgents = STAGES.stageMaxAgents[stage];
 const NO_STOP_NEEDED = STEP_STOPS.runStopped;
 
 const TEST_CONFIG = homeOf('test-config.json');
@@ -28,9 +26,8 @@ class StageHalted extends Error {}
 
 let spawned = 0;
 
-// The last spawn the cap allows is kept for the runner that records the stop, so a stop never overruns it.
+// Every spawn is counted for the stage's return; no count stops the stage (the one stall rule, shared-node/limits.mjs).
 async function spawn(prompt, options) {
-  if (spawned >= maxAgents - 1) throw new StageHalted(STEP_STOPS.agentBudget);
   spawned += 1;
   try {
     return await pbAgent(prompt, options);

@@ -1,7 +1,7 @@
 // What the pane, the band and /pb-questions show of the parked units that wait on the human, and the choices the human has
 // for each. Pure, with no node: imports, so the mod can load it. The CLI's pb human parked records each choice.
 import { composeAsk, goOnHelps, lineChoices, stopEvidence, withoutRecommended } from "./ask-evidence.mjs";
-import { STALL_AFTER, offeredFor, retryLater, retryOnNewBase, retryOnNewBuild } from "./auto-route.mjs";
+import { STALL_AFTER, offeredFor, retryCause } from "./auto-route.mjs";
 import { currentCommentWording } from "./pr-comment.mjs";
 import { parkedPaths } from "./parked-paths.mjs";
 import { unitOfBranch } from "./plan-text.mjs";
@@ -208,9 +208,8 @@ export function parkedRoute(entry, ledger, context = {}) {
   }
   if (entry?.kind === "decision") {
     if (ledger?.needsHuman) return null;
-    if (retryLater(entry)) return routed("retry-later");
-    if (retryOnNewBuild(entry, ledger, context.build)) return routed("new-build");
-    if (retryOnNewBase(entry, ledger, context.baseMove)) return routed("new-base");
+    const found = retryCause(entry, ledger, context);
+    if (found !== null) return routed(found.route);
     if (entry.goOn === true) return routed("go-on");
     if (ledger?.stop || entry.stopRecord || setAside(entry, context.refusal)) return null;
     return routed("free");

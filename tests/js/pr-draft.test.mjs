@@ -5,7 +5,6 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
-import { withStageMaxAgents } from "./stage-cap-fixture.mjs";
 import { readLabel } from "../../shared-node/labels.mjs";
 
 // Control-flow tests for the built pr-draft stage. The agent is a recording stand-in.
@@ -485,20 +484,6 @@ test("a redraft is told the word cap before it writes", async () => {
   assert.match(fixCallsOf(calls)[0].prompt, /at most 250 words/);
 });
 
-test("fix-loops-stop-at-agent-budget", async (t) => {
-  // The fix shares the stage's maxAgents: with no room for a fix, its check and a rollback, the fix ends with agent-budget
-  // and the findings stay open. Spawned before it: the draft, the snapshot runner and the first lint runner; the finishing
-  // runner is reserved. maxAgents 6 leaves 2, one short of the 3 a fix needs.
-  const cappedPath = withStageMaxAgents(STAGE, "pr-draft", 6, t);
-  const agent = async (prompt, opts) => (isLintRunner(prompt, opts) ? LINT_FAILED : standIn(prompt, opts));
-
-  const { calls, result } = await runScript(cappedPath, { args: ARGS, agent });
-
-  assert.equal(fixCallsOf(calls).length, 0, "no redraft fits the budget");
-  assert.equal(callsOfType(calls, "lens").length, 0, "no lens runs while the lint is still failing");
-  assert.equal(result.lensAttack.stopReason, "agent-budget", "the stage's return carries the stop reason");
-  assertRanToFinal(calls);
-});
 test("a re-run with earlier rollbacks checks the first lens redraft on Opus", async () => {
   // The lint passes, so no lint loop runs; only the snapshot knows about the earlier rollback.
   const agent = scriptedStandIn({ claims: [[CLAIMS_FINDING]], verdicts: [BETTER], snapshot: { rolledBack: 1 } });
@@ -520,20 +505,6 @@ test("a re-run's rollbacks count toward the cap even when the relay gives no cou
   assertRanToFinal(calls);
   assert.equal(result.stopReason ?? null, null, "the cap stops no run");
 });
-test("the lens redraft gets only the budget the lint redraft left", async (t) => {
-  // The first lint fails and its redraft is kept (the redraft is one agent: its lint rides on its return or is the stage's
-  // own). maxAgents 9 leaves the review 5: the lint redraft takes 1 and the two lenses 2, leaving 2, one short of the 3 a
-  // lens redraft needs; without the lint redraft it would fit.
-  const cappedPath = withStageMaxAgents(STAGE, "pr-draft", 9, t);
-  const agent = scriptedStandIn({ lints: [LINT_FAILED, LINT_PASSED], claims: [[CLAIMS_FINDING]], verdicts: [BETTER] });
-
-  const { calls, result } = await runScript(cappedPath, { args: ARGS, agent });
-
-  assert.equal(fixCallsOf(calls).length, 1, "only the lint redraft runs");
-  assert.equal(result.lensAttack.stopReason, "agent-budget", "the stage's return carries the stop reason");
-  assertRanToFinal(calls);
-});
-
 // Scenario: the-return-tells-the-end-state. In a live run the return led with the first draft and the pre-fix survivors, so the
 // session said a fixed finding went out. The return now leads with what became of each finding, then the draft the stage kept.
 test("the-return-leads-with-the-review-then-the-kept-redraft", async () => {
@@ -634,8 +605,7 @@ test("the drafter is told a redraft always works from the current diff and check
 // lens says the same two things about the body, and every redraft is turned down. The draft, snapshot, lint and final
 // runner (4), the two lenses (2), and one redraft for the review, its lint, its checker and a rollback (4) make 10 at
 // worst. The stage's cap in contracts/stages.json is 40, so the stage never gets near it whatever the unit's length.
-const PR_DRAFT_MAX_AGENTS = JSON.parse(readFileSync(new URL("../../contracts/stages.json", import.meta.url), "utf8")).stageMaxAgents["pr-draft"];
-test("pr-draft-of-a-40-task-unit-stays-under-its-agent-budget", async () => {
+test("pr-draft-of-a-40-task-unit-stays-small", async () => {
   const pieces = Array.from({ length: 48 }, (_, i) => `.pairingbuddy/run/subject/piece-${String(i + 1).padStart(2, "0")}.diff`);
   const said = (title, where) => ({ rule: "permanent-text", severity: "medium", kind: "fix-here", title, claim: `${title}.`, where });
   const agent = async (prompt, opts) => {
@@ -653,8 +623,7 @@ test("pr-draft-of-a-40-task-unit-stays-under-its-agent-budget", async () => {
 
   const { calls } = await runStage(ARGS, agent);
 
-  assert.equal(PR_DRAFT_MAX_AGENTS, 40, "the stage has its own cap");
-  assert.ok(calls.length <= PR_DRAFT_MAX_AGENTS, `at most ${PR_DRAFT_MAX_AGENTS} agents, got ${calls.length}`);
+  assert.ok(calls.length <= 40, `at most 40 agents, got ${calls.length}`);
   assert.equal(callsOfType(calls, "lens").length, 2, "one part per lens: the body is read whole, never once per diff piece");
   assert.equal(fixCallsOf(calls).length, 1, "one redraft for the whole review");
   const redrafted = JSON.parse(blockOf(fixCallsOf(calls)[0].prompt, "findings"));

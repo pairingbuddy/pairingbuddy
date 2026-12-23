@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
-import { withStageMaxAgents } from "./stage-cap-fixture.mjs";
 
 // Control-flow tests for the built code-safety-net stage. The agents are recording stand-ins.
 const STAGE = fileURLToPath(new URL("../../workflows/code-safety-net.js", import.meta.url));
@@ -319,27 +318,14 @@ const attackingAgent = (taskType, findings = manyFindings(4)) => async (prompt, 
   return {};
 };
 for (const taskType of ["config_change", "refactoring", "new_feature"]) {
-  test(`code-safety-net-refuter-cap-per-type (${taskType})`, async () => {
-    const { maxRefuters } = rowFor(taskType);
-    const { calls } = await runStage(ARGS, attackingAgent(taskType));
+  test(`code-safety-net-refutes-every-high-finding (${taskType})`, async () => {
+    const { calls, result } = await runStage(ARGS, attackingAgent(taskType));
 
-    const lensCount = countOf(calls, "pairingbuddy:lens");
-    assert.ok(lensCount * 4 > maxRefuters, "more findings than the cap are on offer");
-    assert.equal(countOf(calls, "pairingbuddy:refuter"), maxRefuters, "refuters equal the row's maxRefuters");
+    const high = [...result.lensAttack.survivors, ...result.lensAttack.refuted, ...result.lensAttack.unrefuted].filter(({ severity }) => severity === "high");
+    assert.ok(high.length > 6, "more high findings than any old cap are on offer");
+    assert.equal(countOf(calls, "pairingbuddy:refuter"), high.length, "one refuter per high finding, however many");
   });
 }
-
-test("code-safety-net-agent-budget-reserves-snapshot-docs-finish", async (t) => {
-  // maxAgents 7: the suite and snapshot runner, docs agent and finishing runner reserve 3, leaving 4 for lensAttack: three config_change lenses and one refuter.
-  const cappedPath = withStageMaxAgents(STAGE, "code-safety-net", 7, t);
-
-  const { calls, result } = await runScript(cappedPath, { args: ARGS, agent: attackingAgent("config_change") });
-
-  assert.equal(countOf(calls, "pairingbuddy:refuter"), 1, "one refuter fits the budget");
-  assert.equal(result.lensAttack.stopReason, "agent-budget");
-  assert.equal(countOf(calls, "pairingbuddy:update-documentation"), 1, "the docs agent still runs");
-  assert.equal(countOf(calls, "pairingbuddy:runner"), 2, "the suite and snapshot runner and the finishing runner both run");
-});
 
 // Names a runner call by the command it runs; other agents keep their agent type.
 // A refusal the fix loop does not read as the fixer's own miss (red tests, a hook, a refused return): the step failed.
