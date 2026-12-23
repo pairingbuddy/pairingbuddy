@@ -6,10 +6,13 @@
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
+import { execFileSync } from "./pb-in-process.mjs";
 
 const WORKFLOWS = fileURLToPath(new URL("../../workflows/", import.meta.url));
 const STAGES = readdirSync(WORKFLOWS).filter((file) => file.endsWith(".js")).map((file) => file.replace(/\.js$/, "")).sort();
@@ -83,11 +86,28 @@ const CASES = {
   "a red suite at the last commit, with no stage to send back to": { finish: () => refusal("the tests failed, so nothing was committed. runner fake failed with exit code 1"), ends: "stopped" },
 };
 
+// The cases that run their stage as the real bundler builds it from today's sources, not as the committed bundle.
+const FROM_SOURCES = new Set(["design-build: pb finished the stage"]);
+
+// The stage built in a temp root that links only what it inlines, so nothing in the repo is written.
+function builtFromSources(t, stage) {
+  const repo = fileURLToPath(new URL("../../", import.meta.url));
+  const root = mkdtempSync(join(tmpdir(), "pb-stage-end-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "workflows-src", "stages"), { recursive: true });
+  mkdirSync(join(root, "contracts"));
+  const linked = ["shared-node", "contracts/schemas", "workflows-src/shared", `workflows-src/stages/${stage}.mjs`];
+  for (const path of linked) symlinkSync(join(repo, path), join(root, path));
+  execFileSync(process.execPath, [join(repo, "scripts", "build-workflows.mjs"), "--root", root, "--src", join(root, "workflows-src"), "--out", join(root, "out")]);
+  return join(root, "out", `${stage}.js`);
+}
+
 for (const name of STAGES) {
   for (const [label, { finish, ends }] of Object.entries(CASES)) {
-    test(`${name}: ${label} ends the stage ${ends}, never active`, async () => {
+    test(`${name}: ${label} ends the stage ${ends}, never active`, async (t) => {
       const { agent, ended } = standInPb(finish);
-      const { result } = await runScript(fileURLToPath(new URL(`${name}.js`, `file://${WORKFLOWS}`)), { args: ARGS, agent, pbFinish: false });
+      const script = FROM_SOURCES.has(`${name}: ${label}`) ? builtFromSources(t, name) : fileURLToPath(new URL(`${name}.js`, `file://${WORKFLOWS}`));
+      const { result } = await runScript(script, { args: ARGS, agent, pbFinish: false });
 
       assert.equal(result.started, true, JSON.stringify(result).slice(0, 300));
       assert.ok(ended.finished || ended.stopped || ended.sentBack, `pb holds a finish, a stop or a send-back: ${JSON.stringify(ended)}`);
