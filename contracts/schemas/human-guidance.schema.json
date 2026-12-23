@@ -35,7 +35,7 @@
           },
           "task_scoped": {
             "type": "boolean",
-            "description": "A note for this task only; curate-guidance drops it at the next task"
+            "description": "A note for this task only; the curating-guidance skill drops it at the next task"
           }
         },
         "additionalProperties": false

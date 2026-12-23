@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Plan Requirements",
-  "description": "Structured requirements output from the brainstorm-requirements agent",
+  "description": "Structured requirements output from the brainstorming step",
   "type": "object",
   "required": ["summary", "requirements"],
   "properties": {
