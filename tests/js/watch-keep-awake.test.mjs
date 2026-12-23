@@ -79,7 +79,7 @@ function runWatch({ platform, end }) {
   writeFileSync(claude, `import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 const starts = () => { try { return readFileSync(${JSON.stringify(caffeinateLog)}, "utf8").split("\\n").filter(Boolean); } catch { return []; } };
-const until = Date.now() + ${platform === "darwin" ? 1500 : 0};
+const until = Date.now() + ${platform === "darwin" ? 1500 : 200};
 while (starts().length === 0 && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
 const running = starts().filter((line) => { try { process.kill(Number(line.split(" ")[0]), 0); return true; } catch { return false; } });
 writeFileSync(${JSON.stringify(seenFile)}, JSON.stringify({ running }));
@@ -129,5 +129,11 @@ test("on macOS the watcher runs caffeinate -i while it runs and stops it at ever
 });
 
 test("off macOS no caffeinate is started and the watcher runs normally", () => {
-  assert.fail("not implemented: no-caffeinate-elsewhere");
+  const { out, seen, caffeinate } = runWatch({ platform: "linux", end: "pause" });
+
+  const said = `${out.stderr}${out.stdout}`;
+  assert.equal(out.status, 0, `the watcher ends normally off macOS: ${said}`);
+  assert.match(said, /paused by the human/, "the watcher ended by the pause");
+  assert.ok(seen, `the watcher ran a session: ${said}`);
+  assert.deepEqual(caffeinate, [], "no caffeinate is started off macOS");
 });
