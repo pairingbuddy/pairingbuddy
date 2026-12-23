@@ -236,9 +236,6 @@ agents:
         file: .pairingbuddy/human-guidance.json
         optional: true
     outputs:
-      task_classification:
-        schema: task-classification.schema.json
-        file: .pairingbuddy/task-classification.json
       classify_result:
         schema: classify-task-result.schema.json
         return_only: true
@@ -265,9 +262,6 @@ agents:
         file: .pairingbuddy/human-guidance.json
         optional: true
     outputs:
-      scenarios:
-        schema: scenarios.schema.json
-        file: .pairingbuddy/scenarios.json
       scenarios_result:
         schema: enumerate-scenarios-and-test-cases-result.schema.json
         return_only: true
@@ -280,10 +274,6 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
-      - heading: "### Step 4: Output"
-        content: workflow_step4_output
       - heading: "## Output"
 
   create-test-placeholders:
@@ -310,9 +300,6 @@ agents:
         file: .pairingbuddy/human-guidance.json
         optional: true
     outputs:
-      tests:
-        schema: tests.schema.json
-        file: .pairingbuddy/tests.json
       tests_result:
         schema: create-test-placeholders-result.schema.json
         return_only: true
@@ -325,10 +312,6 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
-      - heading: "### Step 4: Output"
-        content: workflow_step4_output
       - heading: "## Output"
 
   implement-tests:
@@ -336,9 +319,9 @@ agents:
     model: sonnet
     skills: [writing-tests]
     inputs:
-      current_batch:
-        schema: current-batch.schema.json
-        file: .pairingbuddy/current-batch.json
+      tests:
+        schema: tests.schema.json
+        file: .pairingbuddy/tests.json
       test_config:
         schema: test-config.schema.json
         file: .pairingbuddy/test-config.json
@@ -347,9 +330,6 @@ agents:
         file: .pairingbuddy/human-guidance.json
         optional: true
     outputs:
-      test_state:
-        schema: test-state.schema.json
-        file: .pairingbuddy/test-state.json
       implement_tests_result:
         schema: implement-tests-result.schema.json
         return_only: true
@@ -366,9 +346,9 @@ agents:
     model: sonnet
     skills: [writing-code]
     inputs:
-      test_state:
-        schema: test-state.schema.json
-        file: .pairingbuddy/test-state.json
+      tests:
+        schema: tests.schema.json
+        file: .pairingbuddy/tests.json
       test_config:
         schema: test-config.schema.json
         file: .pairingbuddy/test-config.json
@@ -377,9 +357,6 @@ agents:
         file: .pairingbuddy/human-guidance.json
         optional: true
     outputs:
-      code_state:
-        schema: code-state.schema.json
-        file: .pairingbuddy/code-state.json
       implement_code_result:
         schema: implement-code-result.schema.json
         return_only: true
@@ -406,9 +383,6 @@ agents:
         file: .pairingbuddy/human-guidance.json
         optional: true
     outputs:
-      test_issues:
-        schema: issues.schema.json
-        file: .pairingbuddy/test-issues.json
       test_issues_result:
         schema: identify-test-issues-result.schema.json
         return_only: true
@@ -421,10 +395,6 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
-      - heading: "### Step 4: Output"
-        content: workflow_step4_output
       - heading: "## Output"
 
   refactor-tests:
@@ -443,9 +413,6 @@ agents:
         file: .pairingbuddy/human-guidance.json
         optional: true
     outputs:
-      files_changed:
-        schema: files-changed.schema.json
-        file: .pairingbuddy/files-changed.json
       refactor_tests_result:
         schema: refactor-tests-result.schema.json
         return_only: true
@@ -462,9 +429,6 @@ agents:
     model: opus
     skills: [refactoring-code]
     inputs:
-      code_state:
-        schema: code-state.schema.json
-        file: .pairingbuddy/code-state.json
       test_config:
         schema: test-config.schema.json
         file: .pairingbuddy/test-config.json
@@ -473,9 +437,6 @@ agents:
         file: .pairingbuddy/human-guidance.json
         optional: true
     outputs:
-      code_issues:
-        schema: issues.schema.json
-        file: .pairingbuddy/code-issues.json
       code_issues_result:
         schema: identify-code-issues-result.schema.json
         return_only: true
@@ -487,10 +448,6 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
-      - heading: "### Step 4: Output"
-        content: workflow_step4_output
       - heading: "## Output"
 
   refactor-code:
@@ -509,9 +466,6 @@ agents:
         file: .pairingbuddy/human-guidance.json
         optional: true
     outputs:
-      files_changed:
-        schema: files-changed.schema.json
-        file: .pairingbuddy/files-changed.json
       refactor_code_result:
         schema: refactor-code-result.schema.json
         return_only: true
@@ -541,9 +495,6 @@ agents:
         file: .pairingbuddy/human-guidance.json
         optional: true
     outputs:
-      coverage_report:
-        schema: coverage-report.schema.json
-        file: .pairingbuddy/coverage-report.json
       coverage_result:
         schema: verify-test-coverage-result.schema.json
         return_only: true
@@ -556,10 +507,6 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
-      - heading: "### Step 4: Output"
-        content: workflow_step4_output
       - heading: "## Output"
 
   run-all-tests:
@@ -590,23 +537,14 @@ agents:
     model: sonnet
     skills: []
     inputs:
-      files_changed:
-        schema: files-changed.schema.json
-        file: .pairingbuddy/files-changed.json
       doc_config:
         schema: doc-config.schema.json
         file: .pairingbuddy/doc-config.json
-      task:
-        schema: task.schema.json
-        file: .pairingbuddy/task.json
       human_guidance:
         schema: human-guidance.schema.json
         file: .pairingbuddy/human-guidance.json
         optional: true
     outputs:
-      docs_updated:
-        schema: docs-updated.schema.json
-        file: .pairingbuddy/docs-updated.json
       update_documentation_result:
         schema: update-documentation-result.schema.json
         return_only: true
@@ -618,10 +556,6 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
-      - heading: "### Step 4: Output"
-        content: workflow_step4_output
       - heading: "## Output"
 
   commit-changes:
@@ -663,12 +597,6 @@ agents:
         file: .pairingbuddy/human-guidance.json
         optional: true
     outputs:
-      code_issues:
-        schema: issues.schema.json
-        file: .pairingbuddy/code-issues.json
-      test_issues:
-        schema: issues.schema.json
-        file: .pairingbuddy/test-issues.json
       scope_result:
         schema: scope-refactoring-result.schema.json
         return_only: true
@@ -680,10 +608,6 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
-      - heading: "### Step 4: Output"
-        content: workflow_step4_output
       - heading: "## Output"
 
   setup-spike:
@@ -727,24 +651,14 @@ agents:
       spike_config:
         schema: spike-config.schema.json
         file: .pairingbuddy/spike-config.json
-      spike_questions:
-        schema: spike-questions.schema.json
-        file: .pairingbuddy/spike-questions.json
       current_unit:
         schema: current-unit.schema.json
         file: .pairingbuddy/current-unit.json
-      spike_findings:
-        schema: spike-findings.schema.json
-        file: .pairingbuddy/spike-findings.json
-        optional: true
       human_guidance:
         schema: human-guidance.schema.json
         file: .pairingbuddy/human-guidance.json
         optional: true
     outputs:
-      spike_findings:
-        schema: spike-findings.schema.json
-        file: .pairingbuddy/spike-findings.json
       explore_result:
         schema: explore-spike-unit-result.schema.json
         return_only: true
@@ -756,10 +670,6 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
-      - heading: "### Step 4: Output"
-        content: workflow_step4_output
       - heading: "## Output"
 
   document-spike:
@@ -778,9 +688,6 @@ agents:
         file: .pairingbuddy/human-guidance.json
         optional: true
     outputs:
-      spike_summary:
-        schema: spike-summary.schema.json
-        file: .pairingbuddy/spike-summary.json
       document_result:
         schema: document-spike-result.schema.json
         return_only: true
@@ -792,10 +699,6 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
-      - heading: "### Step 4: Output"
-        content: workflow_step4_output
       - heading: "## Output"
 
   # ---------------------------------------------------------------------------

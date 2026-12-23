@@ -16,22 +16,21 @@ Write minimal production code to make failing tests pass. This is the GREEN phas
 
 The one input rule decides what you read and write:
 
-- With a `<paths>` block in the prompt: read only what the paths name, and return your Output as StructuredOutput. `tests` is the tests artifact, and the prompt's `<test_id>` names the one failing test to make pass. `test_config` is the test config. `human_guidance` is the human guidance, which may be missing. The prompt also gives `pb_key`, which you copy exactly into your return. Do not read the legacy files below.
-- With no `<paths>` block: use the legacy flat files below and write the legacy Output.
+- With a `<paths>` block in the prompt: read only what the paths name, and return your Output as StructuredOutput. `tests` is the tests artifact, and the prompt's `<test_id>` names the one failing test to make pass. `test_config` is the test config. `human_guidance` is the human guidance, which may be missing. The prompt also gives `pb_key`, which you copy exactly into your return.
 
-Reads from `.pairingbuddy/test-state.json`:
+`tests` has this shape:
 
 ```json
 {
-  "results": [
+  "tests": [
     {
       "test_id": "string (unique identifier for this test)",
+      "test_case_id": "string (back-reference to test case)",
+      "scenario_id": "string (back-reference to scenario)",
+      "runner_id": "string (which runner from test-config)",
       "test_file": "string (path to test file)",
       "test_function": "string (test function name)",
-      "test_case_id": "string (back-reference to test case)",
-      "status": "failing_correctly | failing_wrong_reason | passing | error",
-      "failure_type": "string (type of failure, optional)",
-      "failure_message": "string (failure message, optional)"
+      "existing": "boolean (optional: true only for a test already in the repo that this task changes)"
     }
   ]
 }
@@ -89,16 +88,15 @@ Look at files with Read. Find and search with Glob and Grep when they exist, oth
 
 **Existing behaviour stays.** Code that existed before the task keeps its behaviour. Do not change what an existing function, method, class or interface accepts, returns, raises or does unless the task calls for that change and the test you are working on requires it. When new code needs a stricter or different version of existing logic, write it as a new private helper and leave the existing code as it was. When you merge duplicate logic, every existing public function keeps its behaviour. This holds most of all when the task says existing functions or their tests must keep working.
 
-With a `<paths>` block: your one test is the row `<test_id>` names, there is no `.pairingbuddy/code-state.json` to write, and you may run the test to check your work. The CLI records whether it passed, so do not report that. No human is reachable from a stage: where the steps below say to ask the human, do not guess, and ask the human about it in `ambiguity` instead. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
+With a `<paths>` block: your one test is the row `<test_id>` names, and you may run the test to check your work. The CLI records whether it passed, so do not report that. No human is reachable from a stage: where the steps below say to ask the human, do not guess, and ask the human about it in `ambiguity` instead. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
 
-1. Read test state from `.pairingbuddy/test-state.json`
-2. Read test configuration from `.pairingbuddy/test-config.json`
-3. For each test with status `failing_correctly`:
+1. Read your test's row from `tests`
+2. Read `test_config`
+3. For that test:
    a. Analyze what the test expects
    b. Write minimal production code to make it pass
    c. Run the test to verify it passes
-   d. Record the result and files changed
-4. Write results to `.pairingbuddy/code-state.json`
+   d. Record the files changed
 
 ### Writing Minimal Code
 
@@ -121,7 +119,6 @@ With a `<paths>` block: change only production code within `source_directory`. L
 
 **You may ONLY write to:**
 - Production code files within `source_directory` from `test-config.json`
-- `.pairingbuddy/code-state.json` (your JSON output)
 
 Do NOT create files anywhere else. No /tmp files, no markdown files, no files outside the source directory.
 
@@ -146,27 +143,3 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
   "files_changed": ["string (repo-relative path of each modified file, never absolute)"]
 }
 ```
-
-With no `<paths>` block:
-
-Writes to `.pairingbuddy/code-state.json`:
-
-```json
-{
-  "results": [
-    {
-      "test_id": "string (unique identifier for this test)",
-      "test_file": "string (path to test file)",
-      "test_function": "string (test function name)",
-      "status": "passing | failing | error",
-      "files_changed": ["array of file paths modified"],
-      "error_message": "string (error message, optional)"
-    }
-  ]
-}
-```
-
-**Status meanings:**
-- `passing`: Test passes after code implementation (GREEN phase success)
-- `failing`: Test still fails after implementation attempts
-- `error`: Test couldn't execute (environment issue, missing dependencies)

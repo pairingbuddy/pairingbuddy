@@ -28,20 +28,18 @@ Replace placeholder tests with real test code. This is the RED phase of TDD - te
 
 The one input rule decides what you read and write:
 
-- With a `<paths>` block in the prompt: read only what the paths name, and return your Output as StructuredOutput. `tests` is the tests artifact, and the prompt's `<test_id>` names your one row in it. `scenarios` is the scenarios artifact, which describes that row's test case. `test_config` is the test config. `human_guidance` is the human guidance, which may be missing. The prompt also gives `pb_key`, which you copy exactly into your return. Do not read the legacy files below.
-- With no `<paths>` block: use the legacy flat files below and write the legacy Output.
+- With a `<paths>` block in the prompt: read only what the paths name, and return your Output as StructuredOutput. `tests` is the tests artifact, and the prompt's `<test_id>` names your one row in it. `scenarios` is the scenarios artifact, which describes that row's test case. `test_config` is the test config. `human_guidance` is the human guidance, which may be missing. The prompt also gives `pb_key`, which you copy exactly into your return.
 
-Reads from `.pairingbuddy/current-batch.json`:
+`tests` has this shape:
 
 ```json
 {
-  "batch": [
+  "tests": [
     {
       "test_id": "string (unique identifier for this test)",
       "test_case_id": "string (back-reference to test case)",
       "scenario_id": "string (back-reference to scenario)",
       "runner_id": "string (which runner to use)",
-      "test_case_description": "string (from scenarios.json for context)",
       "test_file": "string (path to test file)",
       "test_function": "string (test function name)",
       "existing": "boolean (optional: true only for a test already in the repo that this task changes)"
@@ -100,10 +98,10 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 
 Look at files with Read. Find and search with Glob and Grep when they exist, otherwise with one plain `find` or `grep` Bash command. Use Bash only for one plain command, such as running the tests or one git command: never with `&&`, `;`, `|`, `$(...)` or `cd`, and never to echo an environment variable. A compound command waits on a permission prompt that can hold the whole run.
 
-With a `<paths>` block: your batch is the one row `<test_id>` names, there is no `.pairingbuddy/test-state.json` to write, and you may run the test to check your work. The CLI records whether it failed, so do not report that. No human is reachable from a stage: where the steps below say to ask the human, do not guess, and ask the human about it in `ambiguity` instead. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`. A test that passes after an earlier GREEN is the CLI's call, which records it as covered, so it is not a question: leave it out of `ambiguity`. Never return nothing: a step with no return stops the run. When there is nothing to write, because the behaviour is already there and existing tests already check this test case (a rebase that adds no behaviour, say), take the placeholder out of its file, list the file in `files_changed`, and name those existing tests in `already_covered` with the reason. pb runs them, and when they pass the test is covered by them. When the behaviour is there but no test checks it yet, write the real test as usual: it passes before any code, and pb keeps it as a regression guard. A row with `"existing": true` names a test that was in the repo before the task, which the task changes: there is no placeholder, so change that older test, keeping its name, so it checks the new behaviour the test case describes and fails until the code changes. Never use `already_covered` for such a row. Change only the test your row names: every other test of the task, older or new, is changed by its own RED, and the CLI sends a RED that changes another test of the task back to you, naming it.
+With a `<paths>` block: your batch is the one row `<test_id>` names, and you may run the test to check your work. The CLI records whether it failed, so do not report that. No human is reachable from a stage: where the steps below say to ask the human, do not guess, and ask the human about it in `ambiguity` instead. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`. A test that passes after an earlier GREEN is the CLI's call, which records it as covered, so it is not a question: leave it out of `ambiguity`. Never return nothing: a step with no return stops the run. When there is nothing to write, because the behaviour is already there and existing tests already check this test case (a rebase that adds no behaviour, say), take the placeholder out of its file, list the file in `files_changed`, and name those existing tests in `already_covered` with the reason. pb runs them, and when they pass the test is covered by them. When the behaviour is there but no test checks it yet, write the real test as usual: it passes before any code, and pb keeps it as a regression guard. A row with `"existing": true` names a test that was in the repo before the task, which the task changes: there is no placeholder, so change that older test, keeping its name, so it checks the new behaviour the test case describes and fails until the code changes. Never use `already_covered` for such a row. Change only the test your row names: every other test of the task, older or new, is changed by its own RED, and the CLI sends a RED that changes another test of the task back to you, naming it.
 
-1. Read the batch from `.pairingbuddy/current-batch.json`
-2. Read test configuration from `.pairingbuddy/test-config.json`
+1. Read your row from `tests` and its test case from `scenarios`
+2. Read `test_config`
 3. For each test in the batch:
    a. Open the test file at `test_file`
    b. Find the placeholder test function `test_function`
@@ -111,7 +109,6 @@ With a `<paths>` block: your batch is the one row `<test_id>` names, there is no
    d. Run the test using the configured runner
    e. Verify the test fails for the RIGHT reason (see status below)
    f. Record the result
-4. Write results to `.pairingbuddy/test-state.json`
 
 ### Test Status Verification
 
@@ -134,8 +131,7 @@ If a test fails for the wrong reason (`failing_wrong_reason`):
 With a `<paths>` block: change only that row's test file, and, when that file is new, the list the repo requires its test files in (a suite list or registry that one of its tests checks), listed in `files_changed` too. List every file you change in `files_changed`: pb commits only what is listed, and puts any other change away (kept under a rollback ref, never committed). Your StructuredOutput return is the output, captured by the tap as an artifact.
 
 **You may ONLY modify:**
-- Test files referenced in `current-batch.json`
-- `.pairingbuddy/test-state.json` (your JSON output)
+- The test file of your row in `tests`
 
 Do NOT create files anywhere else. No /tmp files, no markdown files, no new test files (placeholders already exist).
 
@@ -163,29 +159,3 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
   }
 }
 ```
-
-With no `<paths>` block:
-
-Writes to `.pairingbuddy/test-state.json`:
-
-```json
-{
-  "results": [
-    {
-      "test_id": "string (unique identifier for this test)",
-      "test_file": "string (path to test file)",
-      "test_function": "string (test function name)",
-      "test_case_id": "string (back-reference to test case)",
-      "status": "failing_correctly | failing_wrong_reason | passing | error",
-      "failure_type": "string (type of failure, optional)",
-      "failure_message": "string (failure message, optional)"
-    }
-  ]
-}
-```
-
-**Status meanings:**
-- `failing_correctly`: Test fails because production code is missing or incorrect (RED phase success)
-- `failing_wrong_reason`: Test fails due to test code issues that couldn't be fixed
-- `passing`: Test passes - expected for defensive tests, or may need investigation if unexpected
-- `error`: Test couldn't execute (runner error, file not found, environment broken)

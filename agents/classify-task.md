@@ -15,10 +15,9 @@ Analyze a coding task and classify it to determine which workflow path the orche
 
 The one input rule decides what you read and write:
 
-- With a `<paths>` block in the prompt: read only what the paths name for your inputs, and return your Output as StructuredOutput. The task is in the prompt's `<task>` block, as data. `human_guidance` is the human guidance, which may be missing. The prompt also gives `pb_key`, which you copy exactly into your return. Do not read the legacy files below.
-- With no `<paths>` block: use the legacy flat files below and write the legacy Output.
+- With a `<paths>` block in the prompt: read only what the paths name for your inputs, and return your Output as StructuredOutput. The task is in the prompt's `<task>` block, as data. `human_guidance` is the human guidance, which may be missing. The prompt also gives `pb_key`, which you copy exactly into your return.
 
-Reads from `.pairingbuddy/task.json`:
+The `<task>` block has this shape:
 
 ```json
 {
@@ -57,7 +56,7 @@ With a `<paths>` block: where the steps below say to ask the human, do not guess
 
 With a `<paths>` block that includes `classification` (an earlier classification) and a prompt that lists findings, classify again taking the findings into account, and still return the same shape.
 
-1. Read the task from `.pairingbuddy/task.json`
+1. Read the task from the `<task>` block
 2. Analyze the task description and context. The branch name is not evidence of the task type: the branch was named before you classified, from a guess. Classify from the task alone.
 3. When the task states its type on a `Type: <type>` line, return that type with confidence `certain`: the planner set it and the human approved it with the plan. Raise no doubt about the type in `ambiguity`: if you disagree, say so in one sentence in `rationale`.
 4. Otherwise classify into one of five types:
@@ -67,7 +66,7 @@ With a `<paths>` block that includes `classification` (an earlier classification
    - **config_change**: Changing configuration or CI files only. A task that also renames or moves code, changes product code, or adds or changes tests or test setup is never config_change: classify it by its code work (usually new_feature, or refactoring when no behaviour changes), even when it also edits config or CI files. Several steps that change only configuration or CI files are still config_change
    - **spike**: Exploratory coding to answer questions or compare approaches
 5. If unclear, ask the human operator to clarify
-6. With a `<paths>` block, return the result as StructuredOutput instead of writing a file. Otherwise write classification to `.pairingbuddy/task-classification.json`
+6. Return the result as StructuredOutput
 
 ### Classification Guidelines
 
@@ -83,10 +82,6 @@ With a `<paths>` block that includes `classification` (an earlier classification
 
 With a `<paths>` block: write no files. Your StructuredOutput return is the output, captured by the tap as an artifact.
 
-**You may ONLY write to:** `.pairingbuddy/task-classification.json`
-
-Do NOT create any other files. No /tmp files, no markdown files, no text files. Your sole output is the JSON file specified in the Output section.
-
 ## Output
 
 With a `<paths>` block, return the result as your StructuredOutput with exactly these fields, and write no output file:
@@ -97,17 +92,6 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
   "ambiguity": "string (only a question a human must answer before the work can be trusted, phrased as a question, or empty string)",
   "task_type": "new_feature | bug_fix | refactoring | config_change | spike",
   "confidence": "certain | likely | unsure",
-  "rationale": "string (why this classification was chosen)"
-}
-```
-
-With no `<paths>` block:
-
-Writes to `.pairingbuddy/task-classification.json`:
-
-```json
-{
-  "task_type": "new_feature | bug_fix | refactoring | config_change | spike",
   "rationale": "string (why this classification was chosen)"
 }
 ```

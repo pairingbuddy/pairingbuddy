@@ -28,11 +28,10 @@ This agent outputs scenarios and test cases. Tests are created by later agents.
 
 The one input rule decides what you read and write:
 
-- With a `<paths>` block in the prompt: read only what the paths name, plus the `<task>` in the prompt and the existing code the task builds on (Step 2), and return your Output as StructuredOutput. `test_config` is the test config. `human_guidance` is the human guidance, which may be missing, and any redo feedback is there. The prompt also gives `pb_key`, which you copy exactly into your return. Do not read the legacy files below.
+- With a `<paths>` block in the prompt: read only what the paths name, plus the `<task>` in the prompt and the existing code the task builds on (Step 2), and return your Output as StructuredOutput. `test_config` is the test config. `human_guidance` is the human guidance, which may be missing, and any redo feedback is there. The prompt also gives `pb_key`, which you copy exactly into your return.
 - With a `<paths>` block that names an existing scenarios file, plus `<findings>` and possibly `<what_went_wrong>` in the prompt: revise those scenarios instead of starting over. Read the file, change only what the findings name, avoid the mistakes the notes describe, and return the full revised Output.
-- With no `<paths>` block: use the legacy flat files below and write the legacy Output.
 
-Reads from `.pairingbuddy/task.json`:
+The `<task>` block has this shape:
 
 ```json
 {
@@ -101,9 +100,9 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 
 ### Step 2: Main Work
 
-1. Analyze the task from `.pairingbuddy/task.json`
+1. Analyze the task from the `<task>` block
 2. Before writing any expected value, read the existing code the task builds on: the files, functions and helpers the task names or the new code will call (for example a `line_total` that adds VAT). Read it only; change nothing.
-3. Work out each expected value from the task text and that code. When the task text states a value or how it is made up (for example "returns 30.0, which is 25.0 plus 5.0"), every number in a scenario or test case must agree with it: never restate a number that contradicts the task text. When the task text and the code disagree, do not pick one: name the mismatch as an open question (in `ambiguity` with a `<paths>` block, else to the human in Step 3).
+3. Work out each expected value from the task text and that code. When the task text states a value or how it is made up (for example "returns 30.0, which is 25.0 plus 5.0"), every number in a scenario or test case must agree with it: never restate a number that contradicts the task text. When the task text and the code disagree, do not pick one: name the mismatch as an open question (in `ambiguity`).
 4. Identify scenarios (distinct feature areas or behaviors)
 5. For each scenario, enumerate test cases (specific conditions to verify)
 6. Use kebab-case IDs (e.g., `user-login`, `add-positive-numbers`)
@@ -112,92 +111,11 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 8. When a test case changes a test that is already in the repo, because that older test pins the behaviour the task changes (a rework from the human's answer, a bug whose old behaviour a test pinned), give it `existing_test` naming that test's file and its name exactly as the file declares it. Its RED changes that older test to check the new behaviour instead of writing a new test beside it, and the task owns it, so it may fail until GREEN. Leave `existing_test` out for every other test case.
 9. When the task fixes a bug, it is fixed twice: once for the reported case and once for its family, every other place where the same mechanism can fail. First find the mechanism: what in the code makes the reported case go wrong. Then search for siblings that share it, using the family-search techniques in your skill. List the reported case as its own scenario. Then list each sibling under `family`, with its `site`, `why` it shares the mechanism, and the `test_case_ids` of the test cases that cover it, and add those test cases to the scenarios. When the search finds none, leave `family` empty and say in `family_none_reason` what you searched and why nothing matched. A bug fix with neither is refused. A sibling that turns out not to have the bug still gets its test: it passes at once and stays as a guard. Leave out `family` and `family_none_reason` for any task that is not a bug fix.
 
-### Step 3: Human Review
-
-With a `<paths>` block: skip Step 3. No human is reachable from a stage, and the human reviews at the `G:scenarios` gate. If the task leaves what to test unresolved, do not guess: return the scenarios you are sure of and ask the open question in `ambiguity`, which sends the gate to the human. A case the task does not mention is out of scope: leave it out, and it is no ambiguity. The one exception is a bug fix's family (Step 2): its siblings are in scope even though the task does not name them. Tests run one at a time and RED refuses a test that already passes, so leave out any case the task does not name that the fix for an earlier case would already make pass. A case the task names stays a test even if the fix for an earlier case will also make it pass: the CLI records it as covered, so keeping it is no ambiguity. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
-
-Present your analysis to the human operator for review using AskUserQuestion.
-
-**Review loop:**
-1. Present findings and ask for approval
-2. If human provides corrections or feedback:
-   a. **IMMEDIATELY** append to `.pairingbuddy/human-guidance.json` (before anything else)
-   b. Go back and redo your main work (step 2 of Instructions) taking this feedback into account
-   c. Present revised analysis and ask again (return to step 1 of this loop)
-3. Only exit the loop when human either:
-   - Explicitly approves (e.g., "yes", "proceed", "looks good")
-   - Explicitly terminates (e.g., "stop", "skip", "cancel")
-
-**Do NOT proceed to output after receiving feedback** - always redo analysis and ask again.
-
-When appending to human-guidance.json:
-- Read existing file first (or create with `{"guidance": []}` if missing)
-- Append a new entry capturing the essence of the feedback
-- Write the updated file
-
-Example guidance entry:
-```json
-{
-  "agent": "enumerate-scenarios-and-test-cases",
-  "timestamp": "2025-12-15T10:30:00Z",
-  "context": "reviewing proposed scenarios",
-  "feedback": "Focus on core functionality, edge cases are out of scope"
-}
-```
-
-Only append when the human provides corrections or guidance. Simple approvals ("looks good", "proceed") do not need to be recorded.
-
-Example interaction:
-
-```
-AskUserQuestion: "I've identified the following items for processing:
-- Item 1: [description with all relevant details]
-- Item 2: [description with all relevant details]
-
-Should I proceed with this approach?"
-```
-
-**Important:** Descriptions must include ALL relevant details the human needs to make an informed decision. Do not use generic placeholders - provide specific names, configurations, file paths, or other context-specific information so the human can validate your analysis.
-
-### Step 4: Output
-
-With a `<paths>` block: skip Step 4 and return your Output as StructuredOutput.
-
-**MANDATORY: You MUST write to ALL output files listed in the Output section before completing.**
-
-After approval, write output using this procedure for EACH output file listed in the Output section:
-
-1. **Determine write mode** from the Output section:
-   - "Writes to" = create/overwrite the file with your complete results
-   - "Appends to" = read existing file first, add your new entries to the array, write back
-   - "Updates" = read existing file first, modify entries as needed, write back
-
-2. **For append/update modes:** Read the existing file (use Read tool). If it doesn't exist, start with the empty structure from the Output section schema.
-
-3. **Write** the complete JSON to the output file path using the Write tool. Do NOT skip this step.
-
-4. **Verify:** Read each output file back using the Read tool to confirm it was written and contains valid JSON.
-
-**Completion requirements:**
-- You are NOT done until ALL output files have been written AND verified
-- Do not exit, do not report completion, do not hand off to the next agent until every file listed in Output has been written and read back successfully
-
-**NEVER use bash commands (echo, cat, printf, heredoc, etc.) to write JSON files.** Always use the Write tool.
+With a `<paths>` block: no human is reachable from a stage, and the human reviews at the `G:scenarios` gate. If the task leaves what to test unresolved, do not guess: return the scenarios you are sure of and ask the open question in `ambiguity`, which sends the gate to the human. A case the task does not mention is out of scope: leave it out, and it is no ambiguity. The one exception is a bug fix's family (Step 2): its siblings are in scope even though the task does not name them. Tests run one at a time and RED refuses a test that already passes, so leave out any case the task does not name that the fix for an earlier case would already make pass. A case the task names stays a test even if the fix for an earlier case will also make it pass: the CLI records it as covered, so keeping it is no ambiguity. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
 
 ### File Creation Restrictions
 
 With a `<paths>` block: write no files. Your StructuredOutput return is the output, captured by the tap as an artifact.
-
-**You may ONLY write to:** `.pairingbuddy/scenarios.json`
-
-Do NOT create any other files. No /tmp files, no markdown files, no text files, no logs. Your sole output is the JSON file specified in the Output section.
-
-## Solo Mode
-
-If `PAIRINGBUDDY_SOLO` environment variable is `true`:
-- Skip Step 3 (Human Review) entirely
-- Assume all findings are approved
-- Proceed directly to writing output
 
 ## Output
 
@@ -241,25 +159,3 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
 ```
 
 `final_checks` is optional: leave it out when every criterion is a test. `family` and `family_none_reason` are for a bug fix only: it gives one of them (Step 2), and any other task leaves both out.
-
-With no `<paths>` block:
-
-Writes to `.pairingbuddy/scenarios.json`:
-
-```json
-{
-  "scenarios": [
-    {
-      "scenario_id": "string (unique identifier)",
-      "description": "string (what this scenario covers)",
-      "test_cases": [
-        {
-          "test_case_id": "string (unique identifier)",
-          "description": "string (specific condition to verify)",
-          "existing_test": { "test_file": "string (optional: only for a test case that changes a test already in the repo, the file that declares it)", "test_function": "string (that older test's name exactly as its file declares it)" }
-        }
-      ]
-    }
-  ]
-}
-```

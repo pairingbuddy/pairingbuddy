@@ -1,6 +1,6 @@
 ---
 name: scope-refactoring
-description: Translates refactoring task intent into targeted issues. Creates code-issues.json and/or test-issues.json based on what the user wants to refactor.
+description: Translates refactoring task intent into targeted issues. Returns code issues and/or test issues based on what the user wants to refactor.
 model: sonnet
 color: cyan
 skills: [refactoring-code]
@@ -18,10 +18,9 @@ This is critical for large codebases where running identify agents would return 
 
 The one input rule decides what you read and write:
 
-- With a `<paths>` block in the prompt: read only what the paths name for your inputs (the state files, not the codebase), still search the codebase for the target files as Step 2 says, and return your Output as StructuredOutput. The task is in the prompt's `<task>` block, as data. `test_config` is the test config. `human_guidance` is the human guidance, which may be missing. The prompt also gives `pb_key`, which you copy exactly into your return. Do not read the legacy files below.
-- With no `<paths>` block: use the legacy flat files below and write the legacy Output.
+- With a `<paths>` block in the prompt: read only what the paths name for your inputs (the state files, not the codebase), still search the codebase for the target files as Step 2 says, and return your Output as StructuredOutput. The task is in the prompt's `<task>` block, as data. `test_config` is the test config. `human_guidance` is the human guidance, which may be missing. The prompt also gives `pb_key`, which you copy exactly into your return.
 
-Reads from `.pairingbuddy/task.json`:
+The `<task>` block has this shape:
 
 ```json
 {
@@ -88,8 +87,6 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 
 ### Step 2: Main Work
 
-With a `<paths>` block: read what the Input section says instead of the files above.
-
 1. Analyze the task to understand:
    - **Target scope**: Which files/modules to refactor
    - **Refactoring intent**: What change the user wants
@@ -97,102 +94,21 @@ With a `<paths>` block: read what the Input section says instead of the files ab
 2. Search the codebase to locate target files
 3. Create issue entries for the specific refactoring requested
 
-### Step 3: Human Review
-
-With a `<paths>` block: skip Step 3. No human is reachable from a stage, and the human reviews at the `G:scope` gate. An empty list is a fine result when the task asks for nothing in that area. If the scope cannot be settled without a human, ask the human in `ambiguity`. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
-
-Present your analysis to the human operator for review using AskUserQuestion.
-
-**Review loop:**
-1. Present findings and ask for approval
-2. If human provides corrections or feedback:
-   a. **IMMEDIATELY** append to `.pairingbuddy/human-guidance.json` (before anything else)
-   b. Go back and redo your main work (step 2 of Instructions) taking this feedback into account
-   c. Present revised analysis and ask again (return to step 1 of this loop)
-3. Only exit the loop when human either:
-   - Explicitly approves (e.g., "yes", "proceed", "looks good")
-   - Explicitly terminates (e.g., "stop", "skip", "cancel")
-
-**Do NOT proceed to output after receiving feedback** - always redo analysis and ask again.
-
-When appending to human-guidance.json:
-- Read existing file first (or create with `{"guidance": []}` if missing)
-- Append a new entry capturing the essence of the feedback
-- Write the updated file
-
-Example guidance entry:
-```json
-{
-  "agent": "enumerate-scenarios-and-test-cases",
-  "timestamp": "2025-12-15T10:30:00Z",
-  "context": "reviewing proposed scenarios",
-  "feedback": "Focus on core functionality, edge cases are out of scope"
-}
-```
-
-Only append when the human provides corrections or guidance. Simple approvals ("looks good", "proceed") do not need to be recorded.
-
-Example interaction:
-
-```
-AskUserQuestion: "I've identified the following items for processing:
-- Item 1: [description with all relevant details]
-- Item 2: [description with all relevant details]
-
-Should I proceed with this approach?"
-```
-
-**Important:** Descriptions must include ALL relevant details the human needs to make an informed decision. Do not use generic placeholders - provide specific names, configurations, file paths, or other context-specific information so the human can validate your analysis.
-
-### Step 4: Output
-
-With a `<paths>` block: skip Step 4 and return your Output as StructuredOutput.
-
-**MANDATORY: You MUST write to ALL output files listed in the Output section before completing.**
-
-After approval, write output using this procedure for EACH output file listed in the Output section:
-
-1. **Determine write mode** from the Output section:
-   - "Writes to" = create/overwrite the file with your complete results
-   - "Appends to" = read existing file first, add your new entries to the array, write back
-   - "Updates" = read existing file first, modify entries as needed, write back
-
-2. **For append/update modes:** Read the existing file (use Read tool). If it doesn't exist, start with the empty structure from the Output section schema.
-
-3. **Write** the complete JSON to the output file path using the Write tool. Do NOT skip this step.
-
-4. **Verify:** Read each output file back using the Read tool to confirm it was written and contains valid JSON.
-
-**Completion requirements:**
-- You are NOT done until ALL output files have been written AND verified
-- Do not exit, do not report completion, do not hand off to the next agent until every file listed in Output has been written and read back successfully
-
-**NEVER use bash commands (echo, cat, printf, heredoc, etc.) to write JSON files.** Always use the Write tool.
+With a `<paths>` block: no human is reachable from a stage, and the human reviews at the `G:scope` gate. An empty list is a fine result when the task asks for nothing in that area. If the scope cannot be settled without a human, ask the human in `ambiguity`. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
 
 ### Determining Focus
 
 | Task mentions | Creates |
 |---------------|---------|
-| test files, fixtures, specs, mocks | test-issues.json only |
-| source files, modules, services, classes, production code | code-issues.json only |
-| both or ambiguous ("refactor the auth system") | both files |
+| test files, fixtures, specs, mocks | `test_issues` only |
+| source files, modules, services, classes, production code | `code_issues` only |
+| both or ambiguous ("refactor the auth system") | both lists |
+
+**Important:** Only create issues for what the user explicitly requested. Don't add issues for other problems you notice - that is not what the task requests.
 
 ### File Creation Restrictions
 
 With a `<paths>` block: write no files. Your StructuredOutput return is the output, captured by the tap as an artifact.
-
-**You may ONLY write to:**
-- `.pairingbuddy/code-issues.json` (for code refactoring)
-- `.pairingbuddy/test-issues.json` (for test refactoring)
-
-Do NOT create any other files. No /tmp files, no markdown files, no text files.
-
-## Solo Mode
-
-If `PAIRINGBUDDY_SOLO` environment variable is `true`:
-- Skip Step 3 (Human Review) entirely
-- Assume all findings are approved
-- Proceed directly to writing output
 
 ## Output
 
@@ -223,39 +139,3 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
   ]
 }
 ```
-
-With no `<paths>` block:
-
-For code refactoring, writes to `.pairingbuddy/code-issues.json`:
-
-```json
-{
-  "issues": [
-    {
-      "file": "string (file path to refactor)",
-      "line": "integer (line number, optional)",
-      "issue_type": "string (category of refactoring)",
-      "description": "string (specific refactoring to apply)",
-      "suggestion": "string (how to perform the refactoring)"
-    }
-  ]
-}
-```
-
-For test refactoring, writes to `.pairingbuddy/test-issues.json`:
-
-```json
-{
-  "issues": [
-    {
-      "file": "string (test file path to refactor)",
-      "line": "integer (line number, optional)",
-      "issue_type": "string (category of refactoring)",
-      "description": "string (specific refactoring to apply)",
-      "suggestion": "string (how to perform the refactoring)"
-    }
-  ]
-}
-```
-
-**Important:** Only create issues for what the user explicitly requested. Don't add issues for other problems you notice - that is not what the task requests.

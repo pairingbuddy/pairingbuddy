@@ -26,10 +26,9 @@ Create test files with placeholder tests from scenarios and test cases.
 
 The one input rule decides what you read and write:
 
-- With a `<paths>` block in the prompt: read only what the paths name, and return your Output as StructuredOutput. `scenarios` is the scenarios artifact, whose `scenarios` list has the shape below. `test_config` is the test config. `human_guidance` is the human guidance, which may be missing. `tests` and `coverage_report` are optional: `tests` holds the rows already made, so keep each row in `tests` exactly as it is, and `coverage_report` limits the work to its gaps. The prompt also gives `pb_key`, which you copy exactly into your return. Do not read the legacy files below.
-- With no `<paths>` block: use the legacy flat files below and write the legacy Output.
+- With a `<paths>` block in the prompt: read only what the paths name, and return your Output as StructuredOutput. `scenarios` is the scenarios artifact, whose `scenarios` list has the shape below. `test_config` is the test config. `human_guidance` is the human guidance, which may be missing. `tests` and `coverage_report` are optional: `tests` holds the rows already made, so keep each row in `tests` exactly as it is, and `coverage_report` limits the work to its gaps. The prompt also gives `pb_key`, which you copy exactly into your return.
 
-Reads from `.pairingbuddy/scenarios.json`:
+`scenarios` has this shape:
 
 ```json
 {
@@ -74,7 +73,7 @@ Also reads `.pairingbuddy/test-config.json`:
 }
 ```
 
-**Optional:** `.pairingbuddy/coverage-report.json` - if present, only create placeholders for test_cases listed in the `gaps` array:
+**Optional:** `coverage_report` - if present, only create placeholders for test_cases listed in the `gaps` array:
 
 ```json
 {
@@ -93,7 +92,7 @@ Also reads `.pairingbuddy/test-config.json`:
 }
 ```
 
-**Optional:** `.pairingbuddy/tests.json` (if exists) to check for existing test entries:
+**Optional:** `tests` (if present) to check for existing test entries:
 
 ```json
 {
@@ -145,109 +144,33 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 
 ### Step 2: Main Work
 
-1. Read scenarios from `.pairingbuddy/scenarios.json`
-2. Read test configuration from `.pairingbuddy/test-config.json`
-3. Read existing tests from `.pairingbuddy/tests.json` (if exists)
-4. **If `.pairingbuddy/coverage-report.json` exists with gaps:**
+1. Read `scenarios`
+2. Read `test_config`
+3. Read `tests` (if present)
+4. **If `coverage_report` is present with gaps:**
    - Only process test_cases listed in the gaps array
 5. **Otherwise (first pass):**
-   - Process all test_cases from scenarios.json
+   - Process all test_cases from `scenarios`
 6. Plan placeholder tests for each test_case to process
 
-### Step 3: Human Review
+With a `<paths>` block: no human is reachable from a stage, and the human reviews at a gate. If a test case leaves what to test unresolved, do not guess: ask the open question in `ambiguity`. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
 
-With a `<paths>` block: skip Step 3. No human is reachable from a stage, and the human reviews at a gate. If a test case leaves what to test unresolved, do not guess: ask the open question in `ambiguity`. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
+With a `<paths>` block: A placeholder asserts nothing about the code: its body only fails with a not-implemented message. `implement-tests` writes the real test next, so writing it here leaves RED nothing to commit. Create the placeholders as below with no approval to wait for, and return your Output as StructuredOutput. Each row is the selector the CLI runs, so give each test its own row: `test_id` is lowercase letters, digits, `-` or `_`, `runner_id` is a runner in the test config, `test_file` is a repo-relative path and nothing else, and `test_function` is the name exactly as the file declares it, letter case included (a lowercase `test_id` does not make the name lowercase), and nothing else, or `Class::test_name` for a test nested in a class. Never join `test_file` and `test_function` into a `file::name` string, and add no flags. `tests` lists every test of the task, the rows in the `tests` path included, because the CLI reads this one return. Every other row is a placeholder you create in this try, with one exception: a test case that changes a test already in the repo (its `existing_test` names it, or its description names an older or existing test) gets a row naming that older test as its file declares it, with `"existing": true`, and no placeholder: its RED changes that test to check the new behaviour. Never write a new test beside such an older test, and never list any other test that was in the repo before the task, even one that covers a test case, because it passes before any code changes, so RED refuses it as proving nothing. The CLI refuses a row without `existing` whose `test_function` is already in its `test_file`, so give each new test a name its file does not have yet, and it refuses a test case that changes an older test with no `existing` row for it. `files_changed` lists the test files you changed.
 
-Present your analysis to the human operator for review using AskUserQuestion.
-
-**Review loop:**
-1. Present findings and ask for approval
-2. If human provides corrections or feedback:
-   a. **IMMEDIATELY** append to `.pairingbuddy/human-guidance.json` (before anything else)
-   b. Go back and redo your main work (step 2 of Instructions) taking this feedback into account
-   c. Present revised analysis and ask again (return to step 1 of this loop)
-3. Only exit the loop when human either:
-   - Explicitly approves (e.g., "yes", "proceed", "looks good")
-   - Explicitly terminates (e.g., "stop", "skip", "cancel")
-
-**Do NOT proceed to output after receiving feedback** - always redo analysis and ask again.
-
-When appending to human-guidance.json:
-- Read existing file first (or create with `{"guidance": []}` if missing)
-- Append a new entry capturing the essence of the feedback
-- Write the updated file
-
-Example guidance entry:
-```json
-{
-  "agent": "enumerate-scenarios-and-test-cases",
-  "timestamp": "2025-12-15T10:30:00Z",
-  "context": "reviewing proposed scenarios",
-  "feedback": "Focus on core functionality, edge cases are out of scope"
-}
-```
-
-Only append when the human provides corrections or guidance. Simple approvals ("looks good", "proceed") do not need to be recorded.
-
-Example interaction:
-
-```
-AskUserQuestion: "I've identified the following items for processing:
-- Item 1: [description with all relevant details]
-- Item 2: [description with all relevant details]
-
-Should I proceed with this approach?"
-```
-
-**Important:** Descriptions must include ALL relevant details the human needs to make an informed decision. Do not use generic placeholders - provide specific names, configurations, file paths, or other context-specific information so the human can validate your analysis.
-
-### Step 4: Output
-
-With a `<paths>` block: A placeholder asserts nothing about the code: its body only fails with a not-implemented message. `implement-tests` writes the real test next, so writing it here leaves RED nothing to commit. Create the placeholders as below with no approval to wait for, skip the JSON file steps, and return your Output as StructuredOutput. Each row is the selector the CLI runs, so give each test its own row: `test_id` is lowercase letters, digits, `-` or `_`, `runner_id` is a runner in the test config, `test_file` is a repo-relative path and nothing else, and `test_function` is the name exactly as the file declares it, letter case included (a lowercase `test_id` does not make the name lowercase), and nothing else, or `Class::test_name` for a test nested in a class. Never join `test_file` and `test_function` into a `file::name` string, and add no flags. `tests` lists every test of the task, the rows in the `tests` path included, because the CLI reads this one return. Every other row is a placeholder you create in this try, with one exception: a test case that changes a test already in the repo (its `existing_test` names it, or its description names an older or existing test) gets a row naming that older test as its file declares it, with `"existing": true`, and no placeholder: its RED changes that test to check the new behaviour. Never write a new test beside such an older test, and never list any other test that was in the repo before the task, even one that covers a test case, because it passes before any code changes, so RED refuses it as proving nothing. The CLI refuses a row without `existing` whose `test_function` is already in its `test_file`, so give each new test a name its file does not have yet, and it refuses a test case that changes an older test with no `existing` row for it. `files_changed` lists the test files you changed.
-
-**MANDATORY: You MUST write to ALL output files listed in the Output section before completing.**
-
-After approval, write output using this procedure for EACH output file listed in the Output section:
-
-1. **Determine write mode** from the Output section:
-   - "Writes to" = create/overwrite the file with your complete results
-   - "Appends to" = read existing file first, add your new entries to the array, write back
-   - "Updates" = read existing file first, modify entries as needed, write back
-
-2. **For append/update modes:** Read the existing file (use Read tool). If it doesn't exist, start with the empty structure from the Output section schema.
-
-3. **Write** the complete JSON to the output file path using the Write tool. Do NOT skip this step.
-
-4. **Verify:** Read each output file back using the Read tool to confirm it was written and contains valid JSON.
-
-**Completion requirements:**
-- You are NOT done until ALL output files have been written AND verified
-- Do not exit, do not report completion, do not hand off to the next agent until every file listed in Output has been written and read back successfully
-
-**NEVER use bash commands (echo, cat, printf, heredoc, etc.) to write JSON files.** Always use the Write tool.
-
-After approval, for each test_case to process:
-- Skip if tests.json already has an entry for this test_case_id (idempotent)
+For each test_case to process:
+- Skip if `tests` already has a row for this test_case_id (idempotent)
 - Create placeholder test in the configured test directory
 - Generate unique test_id
-- Append entry to tests.json
+- Add its row to `tests` in your Output
 
 ### File Creation Restrictions
 
 With a `<paths>` block: write only test files. A test file you create goes wherever the repo requires its test files to be listed (a suite list or registry that one of its tests checks), in this same change: that list is a test file too, so list it in `files_changed`. List every file you change in `files_changed`: pb commits only what is listed, and puts any other change away (kept under a rollback ref, never committed). Your StructuredOutput return is the output, captured by the tap as an artifact.
 
 **You may ONLY write to:**
-- `.pairingbuddy/tests.json` (your JSON output)
 - Test files within the `test_directory` specified in `test-config.json`
 
 Do NOT create files anywhere else. No /tmp files, no markdown files, no files outside the test directory.
-
-## Solo Mode
-
-If `PAIRINGBUDDY_SOLO` environment variable is `true`:
-- Skip Step 3 (Human Review) entirely
-- Assume all findings are approved
-- Proceed directly to writing output
 
 ## Output
 
@@ -269,26 +192,6 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
       "test_file": "string (repo-relative path to test file, nothing else)",
       "test_function": "string (test name as the file declares it, or Class::test_name for a test nested in a class, nothing else)",
       "existing": "boolean (optional: true only for a test already in the repo that this task changes; no placeholder is written for it)"
-    }
-  ]
-}
-```
-
-With no `<paths>` block:
-
-Appends to `.pairingbuddy/tests.json`:
-
-```json
-{
-  "tests": [
-    {
-      "test_id": "string (unique identifier for this test)",
-      "test_case_id": "string (back-reference to test case)",
-      "scenario_id": "string (back-reference to scenario)",
-      "runner_id": "string (which runner from test-config)",
-      "test_file": "string (path to test file)",
-      "test_function": "string (test function name)",
-      "existing": "boolean (optional: true only for a test already in the repo that this task changes)"
     }
   ]
 }

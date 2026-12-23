@@ -53,7 +53,7 @@ Look at files with Read. Find and search with Glob and Grep when they exist, oth
 
 ### When No Human Is Here
 
-Check this first. If `PAIRINGBUDDY_SOLO` is `true`, skip this check: Solo Mode below applies. Run no Bash for this check: the gate sees the environment for you. Under the auto policy or `claude -p` (`CLAUDE_CODE_ENTRYPOINT` is `sdk-cli`) it denies AskUserQuestion with "No human answers", and that denial means no human is here. Then carry the guidance over silently:
+Check this first. Run no Bash for this check: the gate sees the environment for you. Under the auto policy or `claude -p` (`CLAUDE_CODE_ENTRYPOINT` is `sdk-cli`) it denies AskUserQuestion with "No human answers", and that denial means no human is here. Then carry the guidance over silently:
 
 1. Ask nothing and offer nothing: skip every step below, and do not offer to bootstrap.
 2. If `.pairingbuddy/human-guidance.json` has no entry with `task_scoped: true`, leave the file untouched. Otherwise drop every entry with `task_scoped: true` and rewrite the file with the Write tool, never bash, jq or a heredoc. Copy every other entry unchanged, field for field, so it is kept exactly as it stands. If the file is missing, write `{"guidance": []}` to it with the Write tool.
@@ -235,13 +235,6 @@ After approval:
   "guidance": []
 }
 ```
-
-## Solo Mode
-
-If `PAIRINGBUDDY_SOLO` environment variable is `true`:
-- Skip Step 3 (Human Review) entirely
-- Assume all findings are approved
-- Proceed directly to writing output
 
 ## Output
 

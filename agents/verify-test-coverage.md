@@ -1,6 +1,6 @@
 ---
 name: verify-test-coverage
-description: Verifies test coverage by reconciling tests.json with actual test files, then comparing against scenarios. Updates tests.json if changes detected. Reports coverage gaps.
+description: Verifies test coverage by comparing the tests rows and the actual test files against scenarios. Reports coverage gaps.
 model: sonnet
 color: magenta
 skills: [writing-tests]
@@ -10,7 +10,7 @@ skills: [writing-tests]
 
 ## Purpose
 
-Verify that actual test files match what's recorded in tests.json, update tests.json if needed, then check coverage against scenarios. This agent is the "source of truth" maintainer for test mappings.
+Check the recorded tests against the actual test files, then check coverage against scenarios.
 
 ## Definitions
 
@@ -26,10 +26,9 @@ Verify that actual test files match what's recorded in tests.json, update tests.
 
 The one input rule decides what you read and write:
 
-- With a `<paths>` block in the prompt: read only what the paths name, and return your Output as StructuredOutput. `scenarios` is the scenarios artifact, whose `scenarios` list has the shape below. `tests` is the tests artifact, whose `tests` rows have the shape below. `test_config` is the test config. `human_guidance` is the human guidance, which may be missing. The prompt also gives `pb_key`, which you copy exactly into your return. Do not read the legacy files below.
-- With no `<paths>` block: use the legacy flat files below and write the legacy Output.
+- With a `<paths>` block in the prompt: read only what the paths name, and return your Output as StructuredOutput. `scenarios` is the scenarios artifact, whose `scenarios` list has the shape below. `tests` is the tests artifact, whose `tests` rows have the shape below. `test_config` is the test config. `human_guidance` is the human guidance, which may be missing. The prompt also gives `pb_key`, which you copy exactly into your return.
 
-Reads from `.pairingbuddy/scenarios.json`:
+`scenarios` has this shape:
 
 ```json
 {
@@ -49,7 +48,7 @@ Reads from `.pairingbuddy/scenarios.json`:
 }
 ```
 
-Reads from `.pairingbuddy/tests.json`:
+`tests` has this shape:
 
 ```json
 {
@@ -124,121 +123,21 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 
 ### Step 2: Main Work
 
-**2a. Reconcile tests.json with actual test files**
+Check coverage against scenarios, and write no tests file. The CLI reads the placeholders' rows, and only a new placeholders return can change them. A row whose test is not in its file covers nothing, so its test case is a gap.
 
-With a `<paths>` block: skip 2a and write no tests file. The CLI reads the placeholders' rows, and only a new placeholders return can change them. In 2b, a row whose test is not in its file covers nothing, so its test case is a gap.
-
-Refactoring may have changed tests. Scan actual test files and compare to tests.json:
-
-1. For each entry in tests.json, verify the test_file and test_function still exist
-2. Detect changes:
-   - **Renamed**: test_function name changed but same test_case coverage
-   - **Moved**: test_file path changed
-   - **Merged**: multiple tests combined into one
-   - **Deleted**: test no longer exists
-3. Update tests.json to reflect reality:
-   - Update test_function/test_file for renamed/moved tests
-   - Remove entries for deleted tests
-   - Remove duplicate entries for merged tests
-
-**2b. Check coverage against scenarios**
-
-1. For each test_case in scenarios.json, check if tests.json has a corresponding test
+1. For each test_case in `scenarios`, check if `tests` has a corresponding row
 2. A test_case is covered if:
-   - An entry in tests.json references its test_case_id, AND
+   - A row in `tests` references its test_case_id, AND
    - The referenced test actually exists in the test file
 3. Identify gaps: test_cases with no valid covering test
 
-### Step 3: Human Review
-
-With a `<paths>` block: skip Step 3. No human is reachable from a stage. The stage loops back on your `gaps` a bounded number of times, and the gate asks the human about any gap left, so report every gap and nothing that is covered. If something can only be settled by a human, ask the human in `ambiguity`. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
-
-Present your analysis to the human operator for review using AskUserQuestion.
-
-**Review loop:**
-1. Present findings and ask for approval
-2. If human provides corrections or feedback:
-   a. **IMMEDIATELY** append to `.pairingbuddy/human-guidance.json` (before anything else)
-   b. Go back and redo your main work (step 2 of Instructions) taking this feedback into account
-   c. Present revised analysis and ask again (return to step 1 of this loop)
-3. Only exit the loop when human either:
-   - Explicitly approves (e.g., "yes", "proceed", "looks good")
-   - Explicitly terminates (e.g., "stop", "skip", "cancel")
-
-**Do NOT proceed to output after receiving feedback** - always redo analysis and ask again.
-
-When appending to human-guidance.json:
-- Read existing file first (or create with `{"guidance": []}` if missing)
-- Append a new entry capturing the essence of the feedback
-- Write the updated file
-
-Example guidance entry:
-```json
-{
-  "agent": "enumerate-scenarios-and-test-cases",
-  "timestamp": "2025-12-15T10:30:00Z",
-  "context": "reviewing proposed scenarios",
-  "feedback": "Focus on core functionality, edge cases are out of scope"
-}
-```
-
-Only append when the human provides corrections or guidance. Simple approvals ("looks good", "proceed") do not need to be recorded.
-
-Example interaction:
-
-```
-AskUserQuestion: "I've identified the following items for processing:
-- Item 1: [description with all relevant details]
-- Item 2: [description with all relevant details]
-
-Should I proceed with this approach?"
-```
-
-**Important:** Descriptions must include ALL relevant details the human needs to make an informed decision. Do not use generic placeholders - provide specific names, configurations, file paths, or other context-specific information so the human can validate your analysis.
-
-### Step 4: Output
-
-With a `<paths>` block: skip Step 4 and return your Output as StructuredOutput.
-
-**MANDATORY: You MUST write to ALL output files listed in the Output section before completing.**
-
-After approval, write output using this procedure for EACH output file listed in the Output section:
-
-1. **Determine write mode** from the Output section:
-   - "Writes to" = create/overwrite the file with your complete results
-   - "Appends to" = read existing file first, add your new entries to the array, write back
-   - "Updates" = read existing file first, modify entries as needed, write back
-
-2. **For append/update modes:** Read the existing file (use Read tool). If it doesn't exist, start with the empty structure from the Output section schema.
-
-3. **Write** the complete JSON to the output file path using the Write tool. Do NOT skip this step.
-
-4. **Verify:** Read each output file back using the Read tool to confirm it was written and contains valid JSON.
-
-**Completion requirements:**
-- You are NOT done until ALL output files have been written AND verified
-- Do not exit, do not report completion, do not hand off to the next agent until every file listed in Output has been written and read back successfully
-
-**NEVER use bash commands (echo, cat, printf, heredoc, etc.) to write JSON files.** Always use the Write tool.
+With a `<paths>` block: no human is reachable from a stage. The stage loops back on your `gaps` a bounded number of times, and the gate asks the human about any gap left, so report every gap and nothing that is covered. If something can only be settled by a human, ask the human in `ambiguity`. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
 
 **Do NOT run tests** - that's handled by a dedicated agent elsewhere.
 
 ### File Creation Restrictions
 
 With a `<paths>` block: write no files. Your StructuredOutput return is the output, captured by the tap as an artifact.
-
-**You may ONLY write to:**
-- `.pairingbuddy/tests.json` (reconciliation updates)
-- `.pairingbuddy/coverage-report.json` (your primary output)
-
-Do NOT create any other files. No /tmp files, no markdown files, no text files.
-
-## Solo Mode
-
-If `PAIRINGBUDDY_SOLO` environment variable is `true`:
-- Skip Step 3 (Human Review) entirely
-- Assume all findings are approved
-- Proceed directly to writing output
 
 ## Output
 
@@ -249,29 +148,6 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
   "pb_key": "string (copied exactly from the prompt)",
   "ambiguity": "string (only a question a human must answer before the work can be trusted, phrased as a question, or empty string)",
   "notes": "string (explanations of your choices, or empty string; no gate reads it)",
-  "status": "complete | incomplete | error",
-  "scenarios_covered": "integer (number of scenarios with tests)",
-  "scenarios_total": "integer (total number of scenarios)",
-  "test_cases_covered": "integer (number of test cases with tests)",
-  "test_cases_total": "integer (total number of test cases)",
-  "gaps": [
-    {
-      "scenario_id": "string (scenario with missing coverage)",
-      "test_case_id": "string (specific test case missing, optional)",
-      "description": "string (what coverage is missing)"
-    }
-  ]
-}
-```
-
-With no `<paths>` block:
-
-Updates `.pairingbuddy/tests.json` (reconciliation - may rename, move, or remove entries to match actual test files).
-
-Writes to `.pairingbuddy/coverage-report.json`:
-
-```json
-{
   "status": "complete | incomplete | error",
   "scenarios_covered": "integer (number of scenarios with tests)",
   "scenarios_total": "integer (total number of scenarios)",
