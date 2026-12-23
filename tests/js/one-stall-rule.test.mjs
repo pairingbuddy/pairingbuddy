@@ -12,7 +12,7 @@ import { STAGE_STOP_REASONS, STOP_CODES } from "../../shared-node/stop-codes.mjs
 import { STEP_STOPS } from "../../shared-node/step-recovery.mjs";
 import * as autoRoute from "../../shared-node/auto-route.mjs";
 import { rankLensReturns, wiredLensConfig } from "../../shared-node/lens-merge.mjs";
-import { followUpAtCap, reworkRefused, settlesAsNote } from "../../shared-node/rework-cap.mjs";
+import { followUpAtCap, reworkRefused } from "../../shared-node/rework-cap.mjs";
 import { earlySuiteDue } from "../../shared-node/full-suite.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -77,33 +77,34 @@ describe("the early full suite runs while it makes progress", () => {
   });
 });
 
-describe("reworks born of a review go on while each review leaves fewer findings", () => {
+describe("reworks born of a review go on while each review brings something new", () => {
   const ENDED = "2026-12-14T10:00:00.000Z";
   const task = (title, over = {}) => ({ title, endedAt: ENDED, ...over });
-  const left = (title, n) => Array.from({ length: n }, (_, i) => ({ gate: "G:task-end", task: title, step: "the final review", ambiguity: `${title} finding ${i}?` }));
-  const unitOf = (rows) => ({ tasks: rows.map(([title], i) => task(title, i === 0 ? {} : { fromReview: true })), questions: rows.flatMap(([title, n]) => left(title, n)) });
+  const left = (title, keys) => keys.map((key) => ({ gate: "G:task-end", task: title, step: "the final review", ambiguity: `${title} finding ${key}?` }));
+  const unitOf = (rows) => ({ tasks: rows.map(([title], i) => task(title, i === 0 ? {} : { fromReview: true })), questions: rows.flatMap(([title, keys]) => left(title, keys)) });
 
   test("there is no fixed count of follow-ups", () => {
     assert.ok(!Object.hasOwn(autoRoute, "FOLLOW_UPS"));
   });
 
   test("a row whose reviews leave fewer each time opens another rework", () => {
-    const unit = unitOf([["Task 1", 5], ["Rework 1", 4], ["Rework 2", 3], ["Rework 3", 2]]);
-    assert.equal(reworkRefused(unit, true), false);
-    assert.equal(settlesAsNote(unit, { answeredBy: "pb" }), false);
+    assert.equal(reworkRefused(unitOf([["Task 1", [1, 2, 3, 4, 5]], ["Rework 1", [1, 2, 3, 4]], ["Rework 2", [1, 2, 3]], ["Rework 3", [1, 2]]]), true), false);
   });
 
-  test("a row whose reviews made no progress STALL_AFTER times opens none", () => {
-    const unit = unitOf([["Task 1", 4], ["Rework 1", 4], ["Rework 2", 4]]);
-    assert.equal(reworkRefused(unit, true), true);
-    assert.equal(settlesAsNote(unit, { answeredBy: "pb" }), true);
-    assert.equal(settlesAsNote(unit, { answeredBy: "human" }), false, "the human's answer settles as they asked");
+  test("a row whose reviews leave as many, but new ones each time, opens another rework: no count blocks it", () => {
+    assert.equal(reworkRefused(unitOf([["Task 1", [1, 2]], ["Rework 1", [3, 4]], ["Rework 2", [5, 6]], ["Rework 3", [7, 8]]]), true), false);
   });
 
-  test("the open rework is the last of its row when what its review leaves now stalls the row", () => {
-    const unit = { ...unitOf([["Task 1", 4], ["Rework 1", 4]]), openedFromReview: true };
-    assert.equal(followUpAtCap(unit, 4), true);
-    assert.equal(followUpAtCap(unit, 2), false, "a review that left fewer made progress");
+  test("a row whose last review left only what an earlier one left opens none", () => {
+    assert.equal(reworkRefused(unitOf([["Task 1", [1, 2, 3, 4]], ["Rework 1", [1, 2, 3, 4]]]), true), true);
+  });
+
+  test("the open rework is the last of its row when what its review leaves now repeats the row", () => {
+    const unit = { ...unitOf([["Task 1", [1, 2, 3, 4]]]), openedFromReview: true };
+    const items = (keys) => keys.map((key) => ({ ambiguity: `Rework 1 finding ${key}?` }));
+    assert.equal(followUpAtCap(unit, items([1, 2, 3, 4]), "Rework 1"), true);
+    assert.equal(followUpAtCap(unit, items([1, 2]), "Rework 1"), false, "a review that left fewer made progress");
+    assert.equal(followUpAtCap(unit, items([5, 6, 7, 8]), "Rework 1"), false, "a review that left new findings brought something new");
   });
 });
 

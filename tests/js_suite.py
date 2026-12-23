@@ -115,6 +115,7 @@ JS_TEST_FILES = [
     "tests/js/stale-findings.test.mjs",
     "tests/js/rework-cap.test.mjs",
     "tests/js/rework-cap-cli.test.mjs",
+    "tests/js/settle-respects-answer.test.mjs",
     "tests/js/auto-never-waits.test.mjs",
     "tests/js/red-on-existing-tests.test.mjs",
     "tests/js/existing-tests.test.mjs",

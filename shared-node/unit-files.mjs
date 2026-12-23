@@ -1,10 +1,9 @@
 // Closing a unit on disk (D19): the I/O half of the unit rules in unit.mjs, which stays pure. Node built-ins, and the pure questions list.
 import { planFileOf } from "./plan-store.mjs";
 import { appendGuidance } from "./gates.mjs";
-import { addQuestions, taskTitle, answerQuestion, answerAct, closeLikelySettled, openQuestions, QuestionRefused, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
+import { addQuestions, taskTitle, answerQuestion, answerAct, closeLikelySettled, isHumanAnswer, openQuestions, QuestionRefused, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { writeDecision } from "./task-decision.mjs";
-import { findingNotes, settlesAsNote } from "./rework-cap.mjs";
 import { kindOf, withNotes, withProposals } from "./human-queue.mjs";
 import { DRAFTS_FILE } from "./drafts.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -205,27 +204,33 @@ export function addAnsweredInUnit(root, question) {
   writeDecision(root, question);
 }
 
-// The session settled the human's answer to question n at a task boundary. An answer that asks pb to act (answerAct) is
-// carried out whatever verb is given: "run" (an older pb's) only records it, since pb runs every final check it can;
-// "rework" adds a task that changes the work already done: in the plan before the unit's next task, or with no plan as the
-// unit's own next step (pendingRework). Any other answer is kept, unless the session settles it as rework: it only
-// guides the steps. The human's answer has no cap: each rework task is their own answer asking for it. pb's own rework
-// answer past the cap on reworks born of a review (shared-node/rework-cap.mjs) is settled as keep, as an open note.
+// What settling question n as `how` does, by who decides: the human's answer is final, so an answer of theirs that asks pb
+// to act (answerAct) is carried out whatever verb the session gives; the session's explicit verb wins over pb's own answer,
+// which only proposed. "run" (an older pb's) only records it, since pb runs every final check it can; any verb the answer
+// does not ask for besides rework keeps it.
+export function settleVerbOf(question, how) {
+  const act = answerAct(question)?.does ?? null;
+  if (act !== null && isHumanAnswer(question)) return act;
+  if (how === "rework") return "rework";
+  return act !== null && act === how ? act : "keep";
+}
+
+// The session settled the answer to question n at a task boundary (settleVerbOf decides what it does). "rework" adds a
+// task that changes the work already done: in the plan before the unit's next task, or with no plan as the unit's own next
+// step (pendingRework). A rework somebody settles has no cap and is never turned into a note: each rework task is an
+// answer asking for it, and the cap on reworks born of a review (shared-node/rework-cap.mjs) acts at G:task-end, before
+// any question exists. A question pb settled as keep on its own answer is reopened by a rework (settleQuestion).
 export function settleQuestionInUnit(root, n, how) {
   const path = join(root, ".pairingbuddy", "run", "unit.json");
   if (!existsSync(path)) throw new QuestionRefused("no unit is open, so there is no answer to settle");
   const unit = JSON.parse(readFileSync(path, "utf8"));
-  const does = answerAct(unit.questions?.[n - 1])?.does ?? (how === "rework" ? "rework" : "keep");
+  const does = settleVerbOf(unit.questions?.[n - 1], how);
   if (does !== "rework") {
     writeJson(path, settleQuestion(unit, n, does));
     return { settled: does };
   }
-  const kept = settleQuestion(unit, n, "keep"); // refuses an unknown, unanswered or settled question before anything is written
+  settleQuestion(unit, n, "rework", ""); // refuses an unknown, unanswered or settled question before anything is written
   const question = unit.questions[n - 1];
-  if (settlesAsNote(unit, question)) {
-    writeJson(path, withNotes(kept, findingNotes([question], question.task).map((note) => ({ gate: question.gate, ...note }))));
-    return { settled: "keep", noted: true, why: "the unit had its one follow-up rework in a row, so pb's own rework answer is an open note for the human at G:publish" };
-  }
   const { title, text } = reworkTask(unit.unit ?? unit.branch, reworkCount(unit) + 1, question);
   const planPath = typeof unit.plan === "string" && unit.plan !== "" ? planFileOf(root, unit.plan) : null;
   if (planPath !== null) writeFileSync(planPath, insertTaskInUnit(readFileSync(planPath, "utf8"), unit.unit, text));

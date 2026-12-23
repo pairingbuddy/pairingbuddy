@@ -42,9 +42,12 @@ const graphAnswer = (ambiguity, unit, suggested) => {
 // The unit with the doubts added, each with the gate and the task that raised it, decided by pb (pbAnswer). An answer that
 // asks pb to act (answerAct: a rework) is settled at the next task boundary; any other is kept at once: it only guides.
 export function addQuestions(unit, { gate, task, doubts }, { at: answeredAt = new Date().toISOString() } = {}) {
-  const added = doubts.map(({ step, ambiguity, options, act, autoAnswer, places }) => {
+  const added = doubts.map(({ step, ambiguity, options, act, autoAnswer, places, findings }) => {
     const suggested = suggestedAnswers(options);
-    const where = Array.isArray(places) && places.length > 0 ? { places } : {};
+    // Its places, so the end judges it again against HEAD, and its findings, so the rework cap tells a repeat from
+    // something new (shared-node/rework-cap.mjs).
+    const named = Array.isArray(findings) ? findings.filter((finding) => typeof finding === "string" && finding.trim() !== "") : [];
+    const where = { ...(Array.isArray(places) && places.length > 0 ? { places } : {}), ...(named.length > 0 ? { findings: named } : {}) };
     const graph = graphAnswer(ambiguity, unit, suggested);
     // A restack the graph asks for goes with its answer, unless the doubt brought an act or an answer of its own.
     const acts = act ?? (typeof autoAnswer === "string" ? undefined : graph?.act);
@@ -153,12 +156,18 @@ export const answeredQuestions = (unit) => listed(unit).map((question, i) => ({ 
 
 // The one rule at every gate: what the human's answer asks pb to do ({ does: "rework" | "run" | "restack", ... }), or null when it only
 // guides. Picking the option a question offers with an act (its `act`, in data) asks for that act; words that say Rework
-// ask for a rework. Settling carries it out whatever verb the session gives, so an answer that asks is never kept only.
+// ask for a rework. Settling the human's answer carries it out whatever verb the session gives, so their answer that asks is
+// never kept only; pb's own answer only proposes, and the session's verb wins over it (unit-files.mjs settleVerbOf).
 export function answerAct({ answer, act } = {}) {
   const said = String(answer ?? "").trim().toLowerCase();
   if (act !== undefined && said.startsWith(String(act.answer).toLowerCase())) return act;
   return /^rework\b/.test(said) ? { does: "rework" } : null;
 }
+
+// Whether a settled question can be settled again as `how`: pb's decisions are reversible, the human's are final. A question
+// pb answered and kept (on its own, or as fixed by a later commit) is reopened by a rework; a rework already settled, or
+// anything the human answered, stays as it is.
+const reopens = (question, how) => question.settled === "keep" && how === "rework" && question.answeredBy === "pb";
 
 // The unit with answered question n settled: "keep", "run" (an older pb's answer to run final checks), or "rework" with the
 // title of the task the rework runs as.
@@ -166,7 +175,7 @@ export function settleQuestion(unit, n, how, reworkTitle) {
   const question = listed(unit)[n - 1];
   refuseOtherKind(question, n);
   if (question === undefined || !isAnswered(question)) throw new QuestionRefused(`question ${n} has no answer to settle`);
-  if (question.settled !== undefined) throw new QuestionRefused(`question ${n} is already settled as ${question.settled}`);
+  if (question.settled !== undefined && !reopens(question, how)) throw new QuestionRefused(`question ${n} is already settled as ${question.settled}${isHumanAnswer(question) ? ": the human's answer is final" : ""}`);
   const settled = how === "rework" ? { settled: "rework", rework: reworkTitle } : { settled: how };
   return { ...unit, questions: listed(unit).map((q, i) => (i === n - 1 ? { ...q, ...settled } : q)) };
 }
