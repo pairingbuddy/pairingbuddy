@@ -6790,11 +6790,12 @@ function readStopFailure(root, since) {
   }
 }
 
-// A new worktree beside the checkout, on a new branch named for the plan, so a night run leaves the checkout alone.
+// A worktree beside the checkout, on a branch named for the plan, so a night run leaves the checkout alone.
 function addWatchWorktree(checkout, plan) {
   const slug = basename(plan, ".md").toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const path = `${checkout}-solo-${slug}`;
-  runGit(checkout, ["worktree", "add", "-q", "-b", `solo/${slug}`, path]);
+  // A rerun for the same plan goes on in the worktree it made before.
+  if (tryGit(path, ["branch", "--show-current"]) !== `solo/${slug}`) runGit(checkout, ["worktree", "add", "-q", "-b", `solo/${slug}`, path]);
   // A plan git does not track has no copy in the new worktree, so it gets one for the session to read.
   const copy = join(path, plan);
   if (!existsSync(copy)) {
