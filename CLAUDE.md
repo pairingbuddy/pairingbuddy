@@ -41,7 +41,7 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for:
 
 ```
 pairingbuddy/
-├── agents/           # Plugin agents (36 total, invoke via Task tool)
+├── agents/           # Plugin agents (29 total, invoke via Task tool)
 ├── skills/           # Skills (21 total, run in main context)
 │   ├── coding/       # TDD orchestrator skill
 │   ├── planning/     # Planning orchestrator skill
