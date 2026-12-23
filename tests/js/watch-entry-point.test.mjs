@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "./pb-in-process.mjs";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 
 import { env, ROOT } from "./cli-repo-fixture.mjs";
 
@@ -43,7 +43,12 @@ function fakeClaude(checkout, { plainEnds = 0 } = {}) {
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const branch = execFileSync("git", ["branch", "--show-current"], { encoding: "utf8" }).trim();
-appendFileSync(${JSON.stringify(log)}, JSON.stringify({ cwd: process.cwd(), branch, args: process.argv.slice(2) }) + "\\n");
+const named = process.argv.at(-1).match(/\\S+\\.md/)?.[0];
+let plan = null;
+try {
+  plan = readFileSync(named, "utf8");
+} catch {}
+appendFileSync(${JSON.stringify(log)}, JSON.stringify({ cwd: process.cwd(), branch, args: process.argv.slice(2), named, plan }) + "\\n");
 if (readFileSync(${JSON.stringify(log)}, "utf8").split("\\n").filter(Boolean).length <= ${plainEnds}) process.exit(0);
 const runDir = join(".pairingbuddy", "run");
 mkdirSync(runDir, { recursive: true });
@@ -114,7 +119,21 @@ test("watcher resumes the same session with go on when work is left", () => {
 });
 
 test("a gitignored plan file is readable from the worktree at the prompt path", () => {
-  assert.fail("not implemented: entry-untracked-plan-reachable");
+  const checkout = makeCheckout();
+  const claude = fakeClaude(checkout);
+  const text = "# Night plan\n\n- [ ] Task 1: Say goodnight\n";
+  writeFileSync(join(checkout.dir, ".gitignore"), ".pairingbuddy/\ndocs/plans/\n");
+  checkout.git("commit", "-q", "-am", "ignore plans");
+  mkdirSync(join(checkout.dir, "docs", "plans"), { recursive: true });
+  writeFileSync(join(checkout.dir, "docs", "plans", "night.md"), text);
+
+  const out = runEntryPoint(checkout, claude, { plan: "docs/plans/night.md" });
+
+  const [call] = claude.calls();
+  assert.ok(call, `the entry point started no session: ${out.stderr}${out.stdout}`);
+  assert.ok(call.named, `the prompt names the plan file: ${call.args.at(-1)}`);
+  assert.ok(resolve(call.cwd, call.named).startsWith(call.cwd + sep), `the path the prompt names, ${call.named}, is inside the worktree ${call.cwd}`);
+  assert.equal(call.plan, text, `the session reads the plan at ${call.named} from its worktree`);
 });
 
 test("rerunning the entry point for the same plan reuses its worktree and branch", () => {
