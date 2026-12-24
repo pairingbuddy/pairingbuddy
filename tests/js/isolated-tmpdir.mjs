@@ -8,6 +8,6 @@ import { join } from "node:path";
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "pb-js-tests-")));
 process.env.TMPDIR = dir;
 // A run inside a Claude Code session inherits the installed plugin's root, which would make this checkout's gate match
-// that copy's CLI. A test that needs a plugin root sets it itself.
-delete process.env.CLAUDE_PLUGIN_ROOT;
+// that copy's CLI, and variables that tell pb no human answers. A test that needs one of these sets it itself.
+for (const name of ["CLAUDE_PLUGIN_ROOT", "CLAUDE_CODE_ENTRYPOINT", "PAIRINGBUDDY_GATE_POLICY", "PAIRINGBUDDY_SOLO"]) delete process.env[name];
 process.on("exit", () => rmSync(dir, { recursive: true, force: true }));

@@ -605,9 +605,18 @@ def _failed(command, stderr, stdout=""):
     return subprocess.CompletedProcess(args=command, returncode=1, stdout=stdout, stderr=stderr)
 
 
+# Session variables that change what pb does. Not every test file imports isolated-tmpdir.mjs.
+_SESSION_ENV = (
+    "CLAUDE_PLUGIN_ROOT",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "PAIRINGBUDDY_GATE_POLICY",
+    "PAIRINGBUDDY_SOLO",
+)
+
+
 def _node_env(part, token):
     # A part is the runner's to set: one left in the caller's env would cut whole files short.
-    env = {k: v for k, v in os.environ.items() if k not in ("PAIRINGBUDDY_SOLO", "PB_TEST_PART")}
+    env = {k: v for k, v in os.environ.items() if k not in (*_SESSION_ENV, "PB_TEST_PART")}
     if part is not None:
         env["PB_TEST_PART"] = part
     env[LEFTOVER_TOKEN_ENV] = token
