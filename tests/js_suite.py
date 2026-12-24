@@ -194,6 +194,7 @@ JS_TEST_FILES = [
     "tests/js/refactor-scope-contracts.test.mjs",
     "tests/js/refactor-step-checkpoint.test.mjs",
     "tests/js/runner-command-forms.test.mjs",
+    "tests/js/gate-pb-path-forms.test.mjs",
     "tests/js/refactoring-flip.test.mjs",
     "tests/js/lenses-contract.test.mjs",
     "tests/js/label-contract.test.mjs",

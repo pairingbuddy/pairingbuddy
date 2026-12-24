@@ -32,7 +32,7 @@ import { cleanAttemptLedger } from "./attempt-start.mjs";
 import { readStageInputs } from "./stage-inputs.mjs";
 import { taskText } from "./run-task.mjs";
 import { nextStart } from "./next-start.mjs";
-import { SHIM_DIR, VERB_CLASSES, classOf, humanCommand, isHelpLine, matchVerb, shaMismatchRemedy } from "./verbs.mjs";
+import { SHIM_DIR, VERB_CLASSES, classOf, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy } from "./verbs.mjs";
 
 // Strips the quoting a shell removes before it reads words.
 const SHELL_QUOTING = /\\\n|\$(?=['"])|['"\\]/g;
@@ -527,10 +527,15 @@ function isRollbackCommand(command) {
   return parsed !== null && parseKey(parsed.key).role === "fix";
 }
 
+// A stage words its command with the path of the pb that emits it (pbCommand), which CLAUDE_PLUGIN_ROOT may not name. That
+// one exact start is read as PB_COMMAND's, so the gate takes a command in either form and under no other path.
+const OWN_PB_START = pbCommand("");
+const asPluginCommand = (command) => (command.startsWith(OWN_PB_START) ? `${PB_COMMAND} ${command.slice(OWN_PB_START.length)}` : command);
+
 // A stage's command ends in the call key pb keeps its words under (shared-node/call-results.mjs); the command is judged without it.
 function isRunnerCommand({ tool_name: tool, agent_type: agentType, tool_input: toolInput }) {
   if (tool !== "Bash" || agentType !== RUNNER_AGENT || typeof toolInput?.command !== "string") return false;
-  const command = withoutCall(toolInput.command);
+  const command = asPluginCommand(withoutCall(toolInput.command));
   return RUNNER_COMMANDS.includes(command) || isOneTestIdCommand(command) || isCheckpointCommand(command) || isArtifactCheckCommand(command) || isTddCarryCommand(command) || isRollbackCommand(command);
 }
 
@@ -543,8 +548,10 @@ const PLAIN_WORD = /^[A-Za-z0-9_][A-Za-z0-9_.\/:=@+,-]*$|^--?[A-Za-z0-9][A-Za-z0
 
 // The main context's own pb command, by itself: this plugin's CLI, one of the verbs, plain words one space apart.
 function isMainCommand({ tool_name: tool, tool_input: toolInput, ...payload }, verbs = MAIN_AUTO_VERBS, fromSubagent = false) {
-  if (tool !== "Bash" || isSubagentCall(payload) !== fromSubagent || typeof toolInput?.command !== "string" || !toolInput.command.startsWith(PB_START)) return false;
-  const rest = toolInput.command.slice(PB_START.length);
+  if (tool !== "Bash" || isSubagentCall(payload) !== fromSubagent || typeof toolInput?.command !== "string") return false;
+  const command = asPluginCommand(toolInput.command);
+  if (!command.startsWith(PB_START)) return false;
+  const rest = command.slice(PB_START.length);
   if (READ_ONLY_HUMAN.test(rest)) return !fromSubagent;
   if (QUOTED_QUESTION.test(rest)) return verbs.includes("question add");
   if (QUOTED_PROPOSAL.test(rest)) return verbs.includes("config propose");
@@ -556,7 +563,10 @@ function isMainCommand({ tool_name: tool, tool_input: toolInput, ...payload }, v
 // pb human config show only reads the pending config changes, so the main context runs it, in this exact form alone, to
 // show the human what they approve before they type a line.
 const READ_ONLY_HUMAN = /^human config show(?: \d+)?$/;
-const isReadOnlyHuman = (command) => command.startsWith(PB_START) && READ_ONLY_HUMAN.test(command.slice(PB_START.length));
+function isReadOnlyHuman(given) {
+  const command = asPluginCommand(given);
+  return command.startsWith(PB_START) && READ_ONLY_HUMAN.test(command.slice(PB_START.length));
+}
 
 // A file form's path (shared-node/file-forms.mjs): a plain word that may start with a dot, as .pairingbuddy/run/input/ does.
 const PLAIN_PATH = String.raw`\.?[A-Za-z0-9_][A-Za-z0-9_.\/:=@+,-]*`;
