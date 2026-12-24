@@ -2,8 +2,8 @@
 // publish: the human says to rework it on top of the other before either goes out. pb unit rework withdraws the G:publish
 // approval (recorded, with the reason), adds a rework task through the rework ledger like any other, and pb status then
 // routes to the rework, never to publish; a withdrawn approval is never applied again. With --onto <unit> the unit is
-// first restacked onto that unit's work (pb unit rebase --onto); a conflict aborts it cleanly and the rework task carries
-// the conflicting files. pb unit park --hold keeps a unit parked until the human says go on.
+// first restacked onto that unit's work (pb unit rebase --onto, by a merge); a conflict is left marked for the Mend, which
+// the rework task names. pb unit park --hold keeps a unit parked until the human says go on.
 import "./isolated-tmpdir.mjs";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -164,23 +164,26 @@ describe("pb unit rework --onto <unit>", () => {
     const out = json(pbWithEnv(repo, ghEnv, "unit", "rework", "Second", "--onto", "First", "use First's flow, drop our copy"));
 
     assert.equal(out.restack.restacked, true, JSON.stringify(out));
-    assert.equal(git(repo, "rev-parse", "HEAD^"), firstTip);
+    assert.equal(git(repo, "rev-parse", "HEAD^2"), firstTip, "First's head came in by a merge");
     assert.equal(readUnitRecord(repo).stackedOn.unit, "First");
     assert.match(readFileSync(join(repo.dir, PLAN_PATH), "utf8"), /^- \[ \] \*\*Rework 1 in Second: /m);
   });
 
-  test("a conflict aborts the restack cleanly and the rework task carries the conflicting files", () => {
-    const { repo, own, ghEnv } = ontoRepo({ conflict: true });
+  test("a conflict is left marked for the Mend, as a base merge's, and the rework task names it", () => {
+    const { repo, own, firstTip, ghEnv } = ontoRepo({ conflict: true });
 
     const out = json(pbWithEnv(repo, ghEnv, "unit", "rework", "Second", "--onto", "First", "use First's flow, drop our copy"));
 
-    assert.equal(out.restack.restacked, false);
-    assert.deepEqual(out.restack.conflicts, ["shared.txt"]);
-    assert.equal(git(repo, "rev-parse", "HEAD"), own, "the unit is where it was");
-    assert.equal(existsSync(join(repo.dir, ".git", "rebase-merge")), false);
+    assert.equal(out.restack.restacked, true, JSON.stringify(out));
+    assert.deepEqual(out.restack.mend, ["shared.txt"]);
+    assert.equal(git(repo, "rev-parse", "HEAD^1"), own);
+    assert.equal(git(repo, "rev-parse", "HEAD^2"), firstTip);
+    const unit = readUnitRecord(repo);
+    assert.equal(unit.stackedOn.unit, "First");
+    assert.deepEqual(unit.mergeConflicts.map(({ files }) => files), [["shared.txt"]]);
     const planText = readFileSync(join(repo.dir, PLAN_PATH), "utf8");
     const task = planText.slice(planText.indexOf("Rework 1 in Second"));
-    assert.match(task, /shared\.txt/, "the conflicting files are the rework's job");
+    assert.match(task, /shared\.txt/, "the rework knows the Mend comes first");
     assert.match(task, /First/);
   });
 });
