@@ -227,7 +227,6 @@ export function settleQuestion(unit, n, how, reworkTitle) {
 
 const TITLE_MAX = 100;
 
-export const reworkCount = (unit) => listed(unit).filter(({ settled }) => settled === "rework").length;
 
 // Plan text as one line: no line breaks and no bold markers, so it cannot break the plan's markup.
 const flat = (text) => String(text).replace(/\*\*/g, "").replace(/\s+/g, " ").trim();

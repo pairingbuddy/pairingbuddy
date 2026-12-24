@@ -7,6 +7,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { isOutside } from "./checkpoint.mjs";
 import { mainCheckoutOf, planHomeOf, planMdRef, planSlug } from "./plan-store.mjs";
+import { parsePlan } from "./plan.mjs";
 import { boxesTitled, boxesUnder, boxLabel, checkboxes, HEADING, headingName, isPrHeading, PR_LINE, unitHeadingIndex } from "./plan-text.mjs";
 
 export { boxesTitled, boxesUnder, boxLabel, checkboxes, HEADING, headingName, isPrHeading, PR_LINE };
@@ -30,7 +31,7 @@ export function writePrLine(root, plan, unit, line) {
   const file = planFile(root, plan);
   const text = withPrLine(readFileSync(file, "utf8"), unit, line);
   if (text === null) return false;
-  replaceFile(file, text);
+  writePlanText(file, text);
   return true;
 }
 
@@ -99,6 +100,16 @@ export function replaceFile(file, text) {
   renameSync(temp, file);
 }
 
+// Every write of plan text by pb: the plan is checked first (plan.mjs parsePlan), and a write that would leave a problem the
+// plan did not have (a repeated task title, a repeated unit name) refuses (PlanRefused) and writes nothing. A problem the
+// plan already had is the plan's own, which pb plan next names, so it never stops a write that adds none.
+export function writePlanText(file, text) {
+  const had = new Set(existsSync(file) ? parsePlan(readFileSync(file, "utf8")).problems : []);
+  const added = parsePlan(text).problems.filter((problem) => !had.has(problem));
+  if (added.length > 0) throw new PlanRefused(`the plan has format problems, so nothing was written: ${added.join("; ")}`);
+  replaceFile(file, text);
+}
+
 export const HAND_DONE_LINE = "Done by hand: accepted";
 export const SKIPPED_LINE = "Skipped by the human:";
 // The same line when pb set the task aside itself, settling its unit in auto mode (cli/pb.mjs settleOpenUnit).
@@ -133,6 +144,6 @@ export function tickPlanBox(root, plan) {
   const file = planFile(root, plan.path);
   const text = readFileSync(file, "utf8");
   if (boxOf(text, plan).ticked) return false;
-  replaceFile(file, withTicked(text, plan));
+  writePlanText(file, withTicked(text, plan));
   return true;
 }
