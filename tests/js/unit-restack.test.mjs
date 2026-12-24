@@ -292,6 +292,31 @@ describe("pb unit rebase --onto a parked unit", () => {
     assert.equal(answered.code, 0, outputOf(answered));
     assert.equal(JSON.parse(answered.stdout).unit, "Export");
   });
+
+  test("pb human parked never takes the parked unit up: the open unit and the checkout stay as they were", () => {
+    const { repo, parkedId } = parkedSetup();
+    const branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD");
+
+    const answered = pb(repo, "human", "parked", parkedId, "rework", "split the export");
+
+    assert.equal(answered.code, 0, outputOf(answered));
+    assert.equal(readUnit(repo).unit, "Import");
+    assert.equal(git(repo, "rev-parse", "--abbrev-ref", "HEAD"), branch);
+    assert.ok(existsSync(join(repo.dir, ".pairingbuddy", "parked", parkedId, "parked.json")), "it stays parked");
+  });
+
+  test("with no unit open, pb unit rebase --onto takes no parked unit up: it is refused and both stay parked", () => {
+    const { repo, parkedId } = parkedSetup();
+    const importId = JSON.parse(pb(repo, "unit", "park").stdout).parked;
+    const head = git(repo, "rev-parse", "HEAD");
+
+    const result = pb(repo, "unit", "rebase", "--onto", "Export");
+
+    assert.notEqual(result.code, 0, outputOf(result));
+    assert.equal(existsSync(unitPath(repo)), false, "no unit was taken up");
+    for (const id of [parkedId, importId]) assert.ok(existsSync(join(repo.dir, ".pairingbuddy", "parked", id, "parked.json")), `${id} stays parked`);
+    assert.equal(git(repo, "rev-parse", "HEAD"), head);
+  });
 });
 
 describe("pb restacks a unit itself when it needs another unit's work", () => {

@@ -18,7 +18,7 @@ import { parkedAnswers, parkedRoute, parkedWait, settlesItself } from "../../sha
 import { ROOT, makeRepo, pb, pbWithEnv } from "./cli-repo-fixture.mjs";
 import { SESSION } from "./tap-fixture.mjs";
 import { FAKE_PR_URL, installGhShim, viewsEnv } from "./gh-shim-fixture.mjs";
-import { evalGate, git, readUnitRecord } from "./publish-fixture.mjs";
+import { evalGate, git, gitConfigPath, readUnitRecord } from "./publish-fixture.mjs";
 import { changeLedger, changeUnit, ledgerFile, planFile, publishRun, statusAction, withPlan } from "./publishable-unit-fixture.mjs";
 
 const PLAN_PATH = ".pairingbuddy/plan.md";
@@ -178,6 +178,161 @@ describe("pb unit rework --onto <unit>", () => {
     const task = planText.slice(planText.indexOf("Rework 1 in Second"));
     assert.match(task, /shared\.txt/, "the rework knows the Mend comes first");
     assert.match(task, /First/);
+  });
+});
+
+describe("pb unit rework <parked unit> --onto <unit>", () => {
+  const threePlan = [
+    "# Plan", "", "## Tasks", "", "### Tracer 1: Data", "",
+    "#### PR: First", "", "- [x] **Task A**", "", "  Add the first part.", "",
+    "#### PR: Second", "", "- [x] **Task B**", "", "  Build the second part.", "",
+    "#### PR: Third", "", "- [ ] **Task C**", "", "  Build the third part.", "",
+  ].join("\n");
+  const commitFile = (repo, file, content, message) => {
+    writeFileSync(join(repo.dir, file), content);
+    git(repo, "add", file);
+    git(repo, "commit", "-q", "-m", message);
+    return git(repo, "rev-parse", "HEAD");
+  };
+  const openUnit = (repo, name, file) => {
+    json(pb(repo, "unit", "open", "--type", "feat", "--slug", name.toLowerCase()));
+    const own = commitFile(repo, file, `${name}\n`, name);
+    writeFileSync(join(repo.dir, PLAN_PATH), threePlan);
+    changeUnit(repo, { unit: name, plan: PLAN_PATH, commits: [own] });
+  };
+  // First parked on its own branch, Second parked with a hold the session set, Third open.
+  function threeUnits() {
+    const repo = makeRepo({ openTask: false, remote: true });
+    openUnit(repo, "First", "first.txt");
+    const first = json(pb(repo, "unit", "park")).parked;
+    openUnit(repo, "Second", "second.txt");
+    const second = json(pb(repo, "unit", "park", "--hold", "restack it onto First first")).parked;
+    openUnit(repo, "Third", "third.txt");
+    return { repo, first, second };
+  }
+  // What a refused rework must leave as it was: every parked entry, the open unit and the checkout.
+  const stateOf = (repo) => ({
+    parked: Object.fromEntries(readdirSync(parkedDir(repo)).filter((id) => existsSync(join(parkedDir(repo), id, "parked.json"))).map((id) => [id, entryOf(repo, id)])),
+    open: readUnitRecord(repo),
+    branch: git(repo, "rev-parse", "--abbrev-ref", "HEAD"),
+  });
+  const refusedUntouched = (repo, result, before) => {
+    assert.notEqual(result.code, 0, outputOf(result));
+    assert.match(outputOf(result), /nothing was (touched|restacked)/i);
+    assert.deepEqual(stateOf(repo), before, "a refused rework leaves everything as it was");
+  };
+
+  test("an --onto no unit answers to is refused before the parked unit is taken up", () => {
+    const { repo } = threeUnits();
+    const before = stateOf(repo);
+
+    const result = pb(repo, "unit", "rework", "Second", "--onto", "Nowhere", "build on Nowhere");
+
+    refusedUntouched(repo, result, before);
+  });
+
+  test("--onto the parked unit itself is refused before it is taken up", () => {
+    const { repo, second } = threeUnits();
+    const before = stateOf(repo);
+
+    const result = pb(repo, "unit", "rework", "Second", "--onto", second, "build on itself");
+
+    refusedUntouched(repo, result, before);
+  });
+
+  test("a dirty tree is refused before the parked unit is taken up", () => {
+    const { repo } = threeUnits();
+    writeFileSync(join(repo.dir, "notes.txt"), "mine\n");
+    const before = stateOf(repo);
+
+    const result = pb(repo, "unit", "rework", "Second", "--onto", "First", "build on First");
+
+    refusedUntouched(repo, result, before);
+  });
+
+  test("a parked unit whose own branch is gone is refused before the open unit is set aside", () => {
+    const { repo, second } = threeUnits();
+    git(repo, "branch", "-D", entryOf(repo, second).branch);
+    const before = stateOf(repo);
+
+    const result = pb(repo, "unit", "rework", "Second", "--onto", "First", "build on First");
+
+    refusedUntouched(repo, result, before);
+  });
+
+  // A file the open unit's branch ignores is untracked on the parked unit's: the tree is clean until the switch, and the
+  // restack refuses only after it, so the switch is undone.
+  test("a restack that refuses only after the switch is undone: the unit is parked again with its hold, the other unit open", () => {
+    const { repo, second } = threeUnits();
+    commitFile(repo, ".gitignore", "build.out\n", "ignore build output");
+    writeFileSync(join(repo.dir, "build.out"), "built\n");
+    const before = stateOf(repo);
+
+    const result = pb(repo, "unit", "rework", "Second", "--onto", "First", "build on First");
+
+    refusedUntouched(repo, result, before);
+    assert.match(entryOf(repo, second).hold.reason, /restack it onto First first/);
+    assert.equal(existsSync(join(repo.dir, "build.out")), true);
+  });
+
+  test("takes both units by their parked ids", () => {
+    const { repo, first, second } = threeUnits();
+
+    const out = json(pb(repo, "unit", "rework", second, "--onto", first, "use First's part"));
+
+    assert.equal(out.restack.restacked, true, JSON.stringify(out));
+    assert.equal(out.switched, second);
+    assert.equal(readUnitRecord(repo).unit, "Second");
+    assert.equal(readUnitRecord(repo).stackedOn.unit, "First");
+  });
+
+  test("takes both units by their plan titles", () => {
+    const { repo, second } = threeUnits();
+
+    const out = json(pb(repo, "unit", "rework", "Second", "--onto", "First", "use First's part"));
+
+    assert.equal(out.restack.restacked, true, JSON.stringify(out));
+    assert.equal(out.switched, second);
+    assert.equal(readUnitRecord(repo).stackedOn.unit, "First");
+    assert.ok(typeof out.setAside === "string", "Third was set aside");
+  });
+});
+
+describe("pb unit switch that cannot take the parked unit up", () => {
+  // One unit parked, another open: what a refused switch must leave as it was.
+  function parkedAndOpen() {
+    const repo = makeRepo({ openTask: false, remote: true });
+    json(pb(repo, "unit", "open", "--type", "feat", "--slug", "parked"));
+    const branch = readUnitRecord(repo).branch;
+    const id = json(pb(repo, "unit", "park")).parked;
+    json(pb(repo, "unit", "open", "--type", "feat", "--slug", "kept"));
+    return { repo, id, branch };
+  }
+  const refusedBeforeSetAside = (repo, id) => {
+    const open = readUnitRecord(repo);
+    const entry = entryOf(repo, id);
+
+    const result = pb(repo, "unit", "switch", id);
+
+    assert.notEqual(result.code, 0, outputOf(result));
+    assert.match(outputOf(result), /Nothing was touched/);
+    assert.deepEqual(readUnitRecord(repo), open, "the open unit stays open");
+    assert.deepEqual(entryOf(repo, id), entry, "the parked unit stays parked as it was");
+    assert.equal(git(repo, "rev-parse", "--abbrev-ref", "HEAD"), open.branch);
+  };
+
+  test("a parked unit whose branch is gone is refused before the open unit is set aside", () => {
+    const { repo, id, branch } = parkedAndOpen();
+    git(repo, "branch", "-D", branch);
+
+    refusedBeforeSetAside(repo, id);
+  });
+
+  test("a git config pb cannot read is refused before the open unit is set aside", () => {
+    const { repo, id } = parkedAndOpen();
+    writeFileSync(gitConfigPath(repo), "{ not json");
+
+    refusedBeforeSetAside(repo, id);
   });
 });
 
