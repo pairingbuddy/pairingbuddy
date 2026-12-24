@@ -67,6 +67,7 @@ JS_TEST_FILES = [
     "tests/js/pb-long-job.test.mjs",
     "tests/js/pb-in-process.test.mjs",
     "tests/js/job-env.test.mjs",
+    "tests/js/session-env-cleared.test.mjs",
     "tests/js/suite-verbs-as-jobs.test.mjs",
     "tests/js/unit-end-routes.test.mjs",
     "tests/js/parking-rule.test.mjs",
