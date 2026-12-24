@@ -2,7 +2,6 @@
 name: draft-pull-request
 description: Drafts the pull request for a finished unit of work, a title, body, labels, base and a coordination comment, and returns it as structured output. Used by the pr-draft workflow stage.
 model: sonnet
-color: blue
 skills: [creating-pull-requests]
 ---
 

@@ -2,7 +2,6 @@
 name: apply-config-change
 description: Applies one configuration change described in the task and returns the result as structured output. Used by the code-config workflow stage.
 model: haiku
-color: magenta
 skills: []
 tools: Read, Edit, Write
 ---

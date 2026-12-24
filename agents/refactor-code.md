@@ -2,7 +2,6 @@
 name: refactor-code
 description: Fixes quality issues in production code. REFACTOR phase agent for code. Improves code without changing behavior.
 model: sonnet
-color: blue
 skills: [refactoring-code]
 ---
 

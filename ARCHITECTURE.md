@@ -837,9 +837,9 @@ implement-tests:
 | Test | What It Validates |
 |------|-------------------|
 | `test_agent_exists` | Each agent file exists and registered in plugin.json |
-| `test_agent_frontmatter` | Valid YAML, required fields (name, description, model, color) |
+| `test_agent_frontmatter` | Valid YAML, required fields (name, description, model) |
 | `test_agent_sections_order` | Has sections in order: Purpose, Input, Instructions, Output |
-| `test_agent_color_matches_config` | Agent color matches expected value from config |
+| `test_agent_declares_no_color` | No agent declares a colour, so Claude Code shows agent names as plain text |
 | `test_agent_model_matches_config` | Agent model matches expected value from config |
 | `test_agent_skills_match_config` | Agent skills match expected list from config |
 | `test_agent_skill_references_resolve` | Agent skills reference existing skill directories |
@@ -921,13 +921,7 @@ implement-tests:
 | design-ux-validator | DESIGN | Validate structural correctness of design artifacts | - |
 | design-ux-gallery-generator | DESIGN | Create web-hostable gallery for comparing explorations | generating-exploration-gallery |
 
-**Color coding follows workflow phases:**
-- Cyan: Setup/classification (classify-task, brainstorm-requirements, design-ux-explorer, design-ux-gallery-generator)
-- Magenta: Analysis/verification (enumerate-scenarios, verify-coverage, solidify-architecture, design-ux-architect)
-- Yellow: Issue identification/decomposition (identify-*-issues, decompose-tracer-bullets, design-ux-critic)
-- Red: Failing tests (RED phase)
-- Green: Passing tests/output (GREEN phase, sequence-tasks, design-ux-token-generator, design-ux-validator)
-- Blue: Refactoring (refactor-*, design-ux-visual-builder)
+Agents declare no `color:`: Claude Code would show each agent's name on a coloured badge, and pb's look is the mod pane and plain text.
 
 ### Skills
 
@@ -1101,7 +1095,7 @@ Function names in pseudocode map directly to agent names:
 ### 4. Single Source of Truth
 
 Configuration lives in `contracts/`:
-- `agent-config.yaml` - Agent structure, colors, models, sections, schemas
+- `agent-config.yaml` - Agent structure, models, sections, schemas
 - `skill-config.yaml` - Skill structure requirements
 - `test-terminology.yaml` - Shared definitions across agents
 

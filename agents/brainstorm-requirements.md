@@ -2,7 +2,6 @@
 name: brainstorm-requirements
 description: Explores requirements through adaptive Socratic questioning. Reads existing docs, validates understanding, probes blind spots. First agent in planning workflow.
 model: opus
-color: cyan
 skills: [decomposing-tracer-bullets]
 ---
 

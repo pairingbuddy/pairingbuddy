@@ -2,7 +2,6 @@
 name: run-all-tests
 description: Runs the full test suite as final verification. Reports summary counts and failure details. Last step before completing TDD workflow.
 model: haiku
-color: green
 ---
 
 # Run All Tests

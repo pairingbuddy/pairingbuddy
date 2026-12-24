@@ -2,7 +2,6 @@
 name: decompose-tracer-bullets
 description: Decomposes requirements into thin end-to-end slices using tracer bullet methodology. Proposes slices collaboratively with human. Includes verification tasks and inline spikes. Third agent in planning workflow.
 model: opus
-color: yellow
 skills: [decomposing-tracer-bullets]
 ---
 
