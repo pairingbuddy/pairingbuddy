@@ -30,7 +30,7 @@ uv run ruff format .
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for:
 - Design philosophy (WHAT vs HOW separation)
 - Testing strategy (BDD outer-to-inner, test layers pyramid)
-- Agent and skill structure (29 agents, 21 skills)
+- Agent and skill structure (30 agents, 21 skills)
 - State management via JSON files (59 schemas)
 - Spike workflow (exploratory coding without TDD)
 - Planning workflow (tracer bullet methodology)
@@ -41,7 +41,7 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for:
 
 ```
 pairingbuddy/
-├── agents/           # Plugin agents (29 total, invoke via Task tool)
+├── agents/           # Plugin agents (30 total, invoke via Task tool)
 ├── skills/           # Skills (21 total, run in main context)
 │   ├── coding/       # TDD orchestrator skill
 │   ├── planning/     # Planning orchestrator skill

@@ -83,7 +83,7 @@ The system includes human review points to prevent:
 ```
 pairingbuddy/
 ├── .claude-plugin/plugin.json    # Register agents and skills
-├── agents/                        # Plugin agents (29 total: TDD/spike, design-ux, planning and PR drafting)
+├── agents/                        # Plugin agents (30 total: TDD/spike, design-ux, planning and PR drafting)
 │   ├── classify-task.md
 │   ├── enumerate-scenarios-and-test-cases.md
 │   ├── create-test-placeholders.md
@@ -97,6 +97,7 @@ pairingbuddy/
 │   ├── draft-pull-request.md      # Sonnet; writes the PR body
 │   ├── explore-spike-unit.md
 │   ├── document-spike.md
+│   ├── brainstorm-requirements.md
 │   ├── solidify-architecture.md
 │   ├── decompose-tracer-bullets.md
 │   ├── sequence-tasks.md
@@ -693,6 +694,7 @@ implement-tests:
 | update-documentation | DOCS | Analyze changes, update docs | - |
 | explore-spike-unit | SPIKE | Explore one unit, capture findings | - |
 | document-spike | SPIKE | Document all findings, persist to human-specified location | - |
+| brainstorm-requirements | PLAN | Explore requirements through adaptive Socratic questioning | decomposing-tracer-bullets |
 | solidify-architecture | PLAN | Analyze/create/update architecture documents | - |
 | decompose-tracer-bullets | PLAN | Decompose into thin E2E tracer bullet slices | decomposing-tracer-bullets |
 | sequence-tasks | PLAN | Sequence tasks within TBs, write plan MD | sequencing-tasks |
@@ -705,7 +707,7 @@ implement-tests:
 | design-ux-gallery-generator | DESIGN | Create web-hostable gallery for comparing explorations | generating-exploration-gallery |
 
 **Color coding follows workflow phases:**
-- Cyan: Setup/classification (classify-task, design-ux-explorer, design-ux-gallery-generator)
+- Cyan: Setup/classification (classify-task, brainstorm-requirements, design-ux-explorer, design-ux-gallery-generator)
 - Magenta: Analysis/verification (enumerate-scenarios, verify-coverage, solidify-architecture, design-ux-architect)
 - Yellow: Critique/decomposition (decompose-tracer-bullets, design-ux-critic)
 - Red: Failing tests (RED phase)
@@ -878,12 +880,13 @@ Tests validate that implementations match these contracts.
 
 ### 5. Agent Focus and Human Review
 
-**Focus Warning:** All 29 agents include a "laser-focused" warning in their Instructions section to prevent agents from anticipating next steps or doing work that belongs to other agents. This warning is defined canonically in `agent-config.yaml` and tested for verbatim presence.
+**Focus Warning:** All 30 agents include a "laser-focused" warning in their Instructions section to prevent agents from anticipating next steps or doing work that belongs to other agents. This warning is defined canonically in `agent-config.yaml` and tested for verbatim presence.
 
-**Human Review Checkpoints:** Three agents run outside the stages and pause for human review before proceeding (design-ux agents use orchestrator-level human interaction instead):
-1. solidify-architecture
-2. decompose-tracer-bullets
-3. sequence-tasks
+**Human Review Checkpoints:** Four agents run outside the stages and pause for human review before proceeding (design-ux agents use orchestrator-level human interaction instead):
+1. brainstorm-requirements
+2. solidify-architecture
+3. decompose-tracer-bullets
+4. sequence-tasks
 
 Agents that a stage runs never ask a human: they put an open question in `ambiguity`, and the human reviews at a gate.
 
