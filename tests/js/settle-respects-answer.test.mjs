@@ -60,7 +60,7 @@ describe("the session's explicit settle wins over pb's own answer", () => {
 
     assert.equal(settled.settled, "rework");
     assert.equal(settled.noted, undefined);
-    assert.match(planOf(repo), /Rework 1 in T1a Solo/);
+    assert.match(planOf(repo), /- \[ \] \*\*Rework 3 in T1a Solo/, "numbered past the two reworks the unit ran");
   });
 });
 
