@@ -19,7 +19,9 @@ import { offeredFor, retryCause } from "./auto-route.mjs";
 import { parsePlan } from "./plan.mjs";
 import { HUMAN_WAIT_FILE } from "./human-wait.mjs";
 import { pbBuild } from "./pb-build.mjs";
-import { firstPendingTask, humanTaskStanding, isHeld, parkedAnswers, parkedRoute, parkedWait, publishStanding, replyWord, settleCause, settlesItself } from "./parked-view.mjs";
+import { firstPendingTask, humanTaskStanding, isHeld, parkedAnswers, parkedRoute, parkedWait, publishStanding, replyWord, settleCause, settlesItself, staleRoute } from "./parked-view.mjs";
+import { unitSuites } from "./full-suite.mjs";
+import { recheckCause, staleCause, staleStop } from "./stale-stop.mjs";
 import { humanCommand, taskDoneCommand } from "./verbs.mjs";
 import { staysInRun } from "./parked-paths.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
@@ -54,7 +56,22 @@ export function parkedContext(root, entry) {
     planText = null;
   }
   const own = typeof entry.id === "string";
-  return { build: pbBuild(), baseMove: baseMoveOf(root, entry), refusal: own ? jsonOr(parkedRefusalPath(root, entry.id), null) : null, plan, planText, unit: own ? jsonOr(parkedUnitPath(root, entry.id), null) : null, parked: parkedUnitNames(root) };
+  const unit = own ? jsonOr(parkedUnitPath(root, entry.id), null) : null;
+  const stale = own ? staleStopOf(root, entry, jsonOr(parkedLedgerPath(root, entry.id), null), unit) : null;
+  return { build: pbBuild(), baseMove: baseMoveOf(root, entry), refusal: own ? jsonOr(parkedRefusalPath(root, entry.id), null) : null, plan, planText, unit, parked: parkedUnitNames(root), stale };
+}
+
+// The parked unit's stop judged at its branch's HEAD (stale-stop.mjs staleStop), or null with no stop to judge. Its run's
+// uncommitted work was put away when it was parked, so its tree counts as clean; conflicts still marked on its branch hold
+// it apart from this (movable.mjs conflictsLeft).
+export function staleStopOf(root, entry, ledger, unit) {
+  const held = ledger?.stop ?? entry?.stopRecord ?? null;
+  if (held === null || entry?.kind !== "decision" || typeof entry.branch !== "string") return null;
+  const head = gitOr(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${entry.branch}`]);
+  if (head === null || head === "") return null;
+  const headTree = gitOr(root, ["rev-parse", "--verify", "--quiet", `${head}^{tree}`]);
+  const stopHead = held.inputs?.head ?? ledger?.stage?.inputs?.head ?? null;
+  return staleStop({ held, stopHead, head, headTree, suites: unitSuites(unit, ledger?.tests?.full), clean: true, marked: [] });
 }
 
 // What stays in the root's run/ when a unit is parked: the repo's own files and the session's, not the unit's. The same rule
@@ -274,6 +291,15 @@ export function entryFacts(root, entry, units) {
     // cause, before it counts as the human's decision (auto-route.mjs retryCause, the futility rule); only then does it
     // wait on them.
     const found = retryCause(entry, ledger, { build: pbBuild(), baseMove: () => baseMoveOf(root, entry) });
+    // A stop whose cause is gone at the unit's HEAD is pb's to clear, or to recheck with a run there: nobody is asked.
+    // Once pb cleared it (staleCleared), the one predicate below releases it like a go-on.
+    const judgesStale = found === null && entry.goOn !== true && entry.staleCleared === undefined;
+    const staleJudged = judgesStale ? staleStopOf(root, entry, ledger, unitFile) : null;
+    const stale = judgesStale ? staleRoute(entry, staleJudged) : null;
+    if (stale !== null) {
+      const staleOffer = staleJudged === null ? {} : { cause: stale === "recheck" ? recheckCause(staleJudged) : staleCause(staleJudged) };
+      return { ...facts, waiting: false, retryLater: false, rebuilt: false, green: entry.green === true, ...staleOffer, route: stale };
+    }
     // In auto mode a hold of pb's own with no retry cause left is pb's to settle (parked-view.mjs settlesItself), last of all.
     if (found === null && settlesItself(entry, ledger, { refusal: jsonOr(parkedRefusalPath(root, entry.id), null) })) return { ...facts, waiting: false, retryLater: false, rebuilt: false, green: entry.green === true, settles: true, cause: settleCause(entry), route: "settle" };
     const later = found?.route === "retry-later";
@@ -282,7 +308,7 @@ export function entryFacts(root, entry, units) {
     const waiting = !movableNow(parkedMoveState(root, entry, ledger, rebuilt));
     const cause = found?.cause ?? null;
     // The route pb takes it up on, named for pb status (parked-view.mjs ROUTES).
-    const route = waiting ? null : found?.route ?? (entry.goOn === true ? "go-on" : "free");
+    const route = waiting ? null : found?.route ?? (entry.goOn === true ? "go-on" : entry.staleCleared !== undefined ? "stale-stop" : "free");
     return { ...facts, waiting, retryLater: later, rebuilt, green: entry.green === true, ...(cause !== null && !waiting ? { cause } : {}), ...(route !== null ? { route } : {}) };
   }
   if (entry.kind === "human-task") {

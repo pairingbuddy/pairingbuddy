@@ -105,8 +105,9 @@ import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../s
 import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, MISSING_ARTIFACT, CONFIG_CANNOT_RUN, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
 import { failingCount, refusalSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
-import { baseMoveOf, markSettled, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedDirOf, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, settledEntries, unparkRun, writeEntry } from "../shared-node/parked.mjs";
-import { answerWord, firstPendingTask, greenWorkAt, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk, settlesItself } from "../shared-node/parked-view.mjs";
+import { baseMoveOf, markSettled, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedDirOf, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, settledEntries, staleStopOf, unparkRun, writeEntry } from "../shared-node/parked.mjs";
+import { staleClearing, staleStop, staleWords } from "../shared-node/stale-stop.mjs";
+import { answerWord, firstPendingTask, greenWorkAt, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk, settlesItself, staleRoute } from "../shared-node/parked-view.mjs";
 import { lineChoices } from "../shared-node/ask-evidence.mjs";
 import { pbBuild } from "../shared-node/pb-build.mjs";
 import { parkedPaths } from "../shared-node/parked-paths.mjs";
@@ -4892,9 +4893,17 @@ function clearChangedRedStop(root) {
 // The action after a stop cleared says so first, so the session knows why the run goes on.
 function withAnsweredAction(answer, cleared) {
   if (cleared === null || typeof answer.action !== "string") return answer;
-  const why = cleared.answers === undefined ? `The code changed since its checks ran red, so pb cleared the stop "${cleared.cleared}": the stage runs again and judges every check on it.` : `The human answered every question the stop "${cleared.cleared}" raised (${cleared.answers}), so pb cleared the stop and passed their answers on as guidance.`;
-  return { ...answer, answeredStop: cleared, action: `${why} ${answer.action}` };
+  const why = cleared.stale !== undefined ? `Under auto pb cleared a stop whose cause is gone: ${staleWords(cleared.judged)}. The clearing is recorded on the stage, and the stage runs again.` : cleared.answers === undefined ? `The code changed since its checks ran red, so pb cleared the stop "${cleared.cleared}": the stage runs again and judges every check on it.` : `The human answered every question the stop "${cleared.cleared}" raised (${cleared.answers}), so pb cleared the stop and passed their answers on as guidance.`;
+  const { judged: _judged, ...said } = cleared;
+  return { ...answer, answeredStop: said, action: `${why} ${answer.action}` };
 }
+
+// With a human present, a stop whose cause is gone is no question: the action names the one command that clears it.
+function withStaleAction(answer, standing) {
+  if (standing?.standing !== true || typeof answer.action !== "string") return answer;
+  return { ...answer, staleStop: standing.judged, action: `${sentenceCase(staleWords(standing.judged))}, so it is not a question for the human. Run ${pbCommand("stage fail")}: it clears the stop and the stage runs again. Then run ${pbCommand("status --action")} and go on.` };
+}
+const sentenceCase = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 // pb status says a stop the human answered is answered (stopAnswered), never that it waits on them (shared-node/needs-you.mjs).
 function withStopStanding(state, root) {
@@ -4919,8 +4928,12 @@ function status(args) {
   // A run pinned before a config change made through pb, open or parked, re-pins, and its asks on that change clear.
   // A parked G:type question the current rules answer on their own is answered by pb, not left for the human.
   if (withAction && unitRoot !== null) settleParkedTypeAsks(unitRoot);
+  // A parked unit's stop whose cause is gone at its HEAD is pb's, never the human's: under auto pb clears it here.
+  if (withAction && unitRoot !== null) clearStaleParkedStops(unitRoot);
   // A stop whose every question the human answered: its answers go on as guidance and it clears, as pb stage fail does.
-  const answeredStop = withAction && unitRoot !== null ? (clearAnsweredStop(unitRoot) ?? clearChangedRedStop(unitRoot)) : null;
+  // A stop whose cause is gone at HEAD clears too (under auto; with a human the action names the command).
+  const staleStanding = withAction && unitRoot !== null ? clearStaleOpenStop(unitRoot) : null;
+  const answeredStop = withAction && unitRoot !== null ? (clearAnsweredStop(unitRoot) ?? (staleStanding?.cleared === undefined ? null : staleStanding) ?? clearChangedRedStop(unitRoot)) : null;
   // No run yet is a normal answer for the one asking what to do next, so it is no refusal, which a session shows as an error.
   if (withAction && !hasRun()) return noRunAnswer();
   const { root, path } = runLedgerPath();
@@ -4928,7 +4941,7 @@ function status(args) {
   const ledger = seenRun(readLedger(path), dirname(path));
   const putAway = putAwayAtStart(ledger);
   const state = { ...withStopStanding(runStatus(contract, ledger, artifactsDirOf(root)), root), ...edgeGapsShown(root, ledger), ...(putAway === null ? {} : { putAway }), ...unitQuestionsOf(root), ...settledOf(root) };
-  const result = withAction ? { ok: true, ...state, ...withAnsweredAction(actionOf(contract, ledger, root), answeredStop) } : { ok: true, ...state };
+  const result = withAction ? { ok: true, ...state, ...withStaleAction(withAnsweredAction(actionOf(contract, ledger, root), answeredStop), staleStanding) } : { ok: true, ...state };
   if (args.includes("--json") || !process.stdout.isTTY) return result;
   return new PlainText(statusText(state, { owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, action: result.action }));
 }
@@ -5261,6 +5274,75 @@ function settleParkedTypeAsks(root) {
     } catch {
       // Left as it stands: the question still asks.
     }
+  }
+}
+
+// ---------- a stop whose cause is gone ----------
+//
+// A stop is stale when the condition it records no longer holds at the unit's HEAD (shared-node/stale-stop.mjs). It is
+// not a question for the human: pb clears it, records the clearing on the stage it stopped (clearedStale: what, at which
+// sha, which run proved it) and goes on. Clearing spends no try: the stop's cause is gone, so nothing failed.
+
+// The ledger with its stale stop cleared and the clearing recorded: an active stage is closed as failed (as pb stage fail
+// closes it, so its next attempt starts afresh), else only the stop goes. root: the run's own root (a parked copy's too).
+function withStaleCleared(root, ledger, record) {
+  const name = ledger.stage?.name;
+  const cleared = ledger.stop === null ? ledger : isStageActive(ledger) ? failActiveStage(root, ledger).ledger : withStopCleared(ledger);
+  const at = (cleared.stages ?? []).findLastIndex((stage) => stage.name === name);
+  return at === -1 ? cleared : { ...cleared, stages: cleared.stages.map((stage, i) => (i === at ? { ...stage, clearedStale: record } : stage)) };
+}
+
+// Clears a parked unit's stale stop in its parked copy and records it there and on its entry, which releases it at the
+// switch (movable.mjs releasedBySwitch). Returns the record.
+function clearStaleParkedStop(root, entry, judged) {
+  const record = staleClearing(judged, new Date().toISOString());
+  const path = parkedLedgerPath(root, entry.id);
+  if (existsSync(path)) updateLedger(path, (ledger) => withStaleCleared(parkedRootOf(root, entry.id), ledger, record));
+  writeEntry(root, entry.id, () => ({ stopRecord: undefined, staleCleared: record }));
+  return record;
+}
+
+// Under auto, status --action clears every parked unit's stale stop itself, before the parking rule reads them.
+function clearStaleParkedStops(root) {
+  for (const entry of parkedEntries(root)) {
+    if (entry.kind !== "decision" || isHeld(entry) || entry.staleCleared !== undefined) continue;
+    try {
+      const path = parkedLedgerPath(root, entry.id);
+      const ledger = existsSync(path) ? readLedger(path) : null;
+      if (!autoRunOf(ledger)) continue;
+      const context = parkedContext(root, entry);
+      if (parkedRoute(entry, ledger, context)?.route === "stale-stop" && context.stale?.stale === true) clearStaleParkedStop(root, entry, context.stale);
+    } catch {
+      // Left as it stands: the parking rule still routes it.
+    }
+  }
+}
+
+// The open run's stop judged at HEAD, or null with none to judge.
+function staleOpenStop(root, ledger) {
+  if (ledger?.stop === null || ledger?.stop === undefined) return null;
+  const unit = unitIsOpen(root) ? readUnitJson(root, "the stop cannot be judged", "Nothing was written") : null;
+  const head = headOf(root);
+  return staleStop({
+    held: ledger.stop, stopHead: ledger.stop.inputs?.head ?? ledger.stage?.inputs?.head ?? null, head, headTree: treeOfCommit(root, head),
+    suites: unitSuites(unit, ledger.tests?.full), clean: remainingFiles(root).length === 0, marked: unit === null ? [] : conflictFilesLeft(root, unit),
+  });
+}
+
+// The open run's stale stop: under auto pb clears it and records it ({ cleared, record }); with a human present it stays,
+// and status --action names the one command that clears it ({ standing, judged }). Null when it still holds.
+function clearStaleOpenStop(root) {
+  try {
+    const path = ledgerPathOf(root);
+    const ledger = existsSync(path) ? readLedger(path) : null;
+    const judged = staleOpenStop(root, ledger);
+    if (judged?.stale !== true) return null;
+    if (!autoRunOf(ledger)) return { standing: true, judged };
+    const record = staleClearing(judged, new Date().toISOString());
+    updateLedger(path, (current) => (current.stop?.seq === ledger.stop.seq ? withStaleCleared(root, current, record) : current));
+    return { cleared: plainName(judged.code) ?? judged.code, stale: record, judged };
+  } catch {
+    return null;
   }
 }
 
@@ -7570,9 +7652,13 @@ async function unitSwitch(args) {
   // In auto mode a hold of pb's own with no retry cause left is pb's to settle (parked-view.mjs settlesItself), read before
   // its cause is recorded below.
   const settling = settlingNow(root, entry);
+  // A stop whose cause is gone at its HEAD is cleared here, recorded, and releases the unit; one that needs a run at HEAD
+  // first comes back with its stop, for the session to run the suites there. Read before its cause is recorded below.
+  const stale = staleSwitch(root, entry);
   // The cause it is taken up for is recorded on it before anything that can fail, so no route offers it again for that
   // cause, whether it comes back parked or the switch fails: status never names the same switch in a loop.
   recordOffer(root, id, offerCause(root, entry));
+  const staleCleared = stale?.route === "stale-stop" && stale.judged?.stale === true ? clearStaleParkedStop(root, entry, stale.judged) : entry.staleCleared;
   // A unit with no green work has nothing to publish: pb records it as a doubt and goes on, its branch where it is.
   if (settling !== null && greenWorkAt(settling.unit) === null) return settleUnpublished(root, entry, settling);
   // pb changed since the unit stopped, or its base moved over the unit's files: it is taken up once more, as go-on does
@@ -7581,7 +7667,8 @@ async function unitSwitch(args) {
   const found = retryCause(entry, parkedLedger, { build: pbBuild(), baseMove: () => baseMoveOf(root, entry) });
   const rebuilt = found !== null && found.route !== "retry-later";
   const retry = found?.route === "retry-later";
-  const released = releasedBySwitch(entry, { rebuilt });
+  // Judged on the entry as it was offered (its offer is recorded above), with a stale stop pb just cleared.
+  const released = releasedBySwitch(staleCleared === undefined ? entry : { ...entry, staleCleared }, { rebuilt });
   // A branch git cannot check out, or a git config pb cannot read, is refused before the open unit is set aside, so
   // nothing moves for it.
   if (tryGit(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${entry.branch}`]) === null) throw new Refusal(`"${entry.unit ?? entry.branch}"'s branch ${entry.branch} is gone, so it was not taken up: restore the branch first. Nothing was touched`);
@@ -7614,7 +7701,20 @@ async function unitSwitch(args) {
   if (settling !== null) return { ok: true, switched: id, unit: back.unit, branch: back.branch, settled: settleOpenUnit(root, back, settling), ...(setAside === null ? {} : { setAside }), next: `Run ${pbCommand("status --action")} and go on: the unit goes on to publish its green work as a draft` };
   // The line only the human types that they picked from /pb-questions runs now, in the unit's own run.
   const then = back.kind === "decision" && Array.isArray(back.then) ? await runPickedLine(root, back.then) : null;
-  return { ok: true, switched: id, unit: back.unit, branch: back.branch, ...(rebuilt ? { rebuilt: true } : {}), ...(then === null ? {} : { then }), ...(setAside === null ? {} : { setAside }), next: `Run ${pbCommand("status --action")} and go on` };
+  const staleSaid = stale === null ? {} : stale.route === "recheck" ? { recheck: stale.judged } : { staleCleared: back.staleCleared ?? null };
+  const next = stale?.route === "recheck" ? `Its stop "${stale.judged.code}" was recorded at an older commit and no full run is recorded at its HEAD yet: run ${pbCommand("test --full")} to run the suites there (pb clears the stop itself once they are green), then run ${pbCommand("status --action")} and go on` : `Run ${pbCommand("status --action")} and go on`;
+  return { ok: true, switched: id, unit: back.unit, branch: back.branch, ...(rebuilt ? { rebuilt: true } : {}), ...staleSaid, ...(then === null ? {} : { then }), ...(setAside === null ? {} : { setAside }), next };
+}
+
+// The stale-stop route a parked unit is taken up on ({ route: "stale-stop" | "recheck", judged }), or null.
+function staleSwitch(root, entry) {
+  try {
+    const context = parkedContext(root, entry);
+    const route = parkedRoute(entry, existsSync(parkedLedgerPath(root, entry.id)) ? readLedger(parkedLedgerPath(root, entry.id)) : null, context)?.route;
+    return route === "stale-stop" || route === "recheck" ? { route, judged: context.stale } : null;
+  } catch {
+    return null;
+  }
 }
 
 // ---------- pb settles a unit in auto mode ----------
