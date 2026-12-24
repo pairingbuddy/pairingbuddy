@@ -16,7 +16,6 @@ const RETIRED_AGENTS = [
   "identify-test-issues",
   "setup-spike",
   "curate-guidance",
-  "brainstorm-requirements",
 ];
 
 const configuredAgents = () => [...pipelineAgents(ROOT)].sort();
@@ -27,7 +26,8 @@ test("agent-files-match-config", () => {
     .map((name) => name.slice(0, -".md".length));
 
   assert.deepEqual(files.sort(), configuredAgents());
-  assert.equal(files.length, 29);
+  assert.ok(files.includes("brainstorm-requirements"), "brainstorm-requirements is missing until PR 308 is in the base");
+  assert.equal(files.length, 30);
 });
 
 test("plugin-registers-configured-agents", () => {
