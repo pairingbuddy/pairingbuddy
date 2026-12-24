@@ -6,8 +6,8 @@ import { earlySuiteDue, fullRunStanding, fullSuiteStage, lastGreenSha, lastTaskG
 import { laterFixJudge } from "../shared-node/stale-findings.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { appendFileSync, chmodSync, cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -104,7 +104,7 @@ import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../s
 import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, MISSING_ARTIFACT, CONFIG_CANNOT_RUN, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
 import { failingCount, refusalSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
-import { baseMoveOf, markSettled, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, settledEntries, unparkRun, writeEntry } from "../shared-node/parked.mjs";
+import { baseMoveOf, markSettled, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedDirOf, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, settledEntries, unparkRun, writeEntry } from "../shared-node/parked.mjs";
 import { answerWord, firstPendingTask, greenWorkAt, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk, settlesItself } from "../shared-node/parked-view.mjs";
 import { lineChoices } from "../shared-node/ask-evidence.mjs";
 import { pbBuild } from "../shared-node/pb-build.mjs";
@@ -213,7 +213,7 @@ export const EFFECTS = {
   "run end": "Ends the open run with no task record: the task is not done, so its box in the plan stays unticked and pb plan next names it again, for a fresh run from its first stage. Its commits stay on the branch and join the unit's; what it left uncommitted is put away under a rollback ref (named in the output); its records are kept under .pairingbuddy/reports/runs. Refused while a stage runs or the run is stopped.",
   "run retask": "Sets the open code run's task to the unit's pb-named step (a Mend). While only intake and G:type judged the old task they are set aside and the run starts again at intake; past that it is refused, and pb run end is the way out. Commits and the tree are not touched.",
   "unit park": "Sets the open unit aside under .pairingbuddy/parked/: its run moves there and its branch stays where it is; nothing is pushed. What the run left uncommitted is put away under a rollback ref; the human's own changes refuse it. Parks a unit waiting on the human, between tasks, or stopped with no stage running (its stop is kept for the human's ask); refused while a stage runs. pb unit switch takes it up again. Parking alone holds nothing: a unit whose next step needs no one (its G:publish approved, say) is taken up again at the next task boundary and goes on, publish included. With --hold '<why>' it stays parked whatever its next step, its reason shown in /pb-questions, until the human picks go on there or pb unit rework adds the work it waits for. pb unit park <unit> --hold '<why>' holds a unit already parked, where it is: no route takes it up (status, the stop hook, a task boundary, an approved publish, pb settling it); the unit is named by its plan title, parked id, branch, or pull request URL or number.",
-  "unit rework": "Sends a unit that is approved but not published yet (open, or parked) back for rework, as a later instruction from the human: its G:publish approval, the human's or pb's own, is withdrawn and kept in the ledger's voidedGates with the reason, and pb never passes G:publish again on that same HEAD on its own. A rework task is added to the unit through the rework ledger (past the ceiling it is a note for the human's review instead), and an idle publish run ends, kept for the report; pb status then routes to the rework, not to publish. With --onto <unit> the unit is first moved onto that unit's branch as pb unit rebase --onto moves it (a parked unit is taken up first, as pb unit switch takes it); a conflict is left marked for the Mend, which runs first, and the rework task names the files. Each unit is named by any of its names, as pb unit rebase --onto names it. A draft already out is refused: pb human ready rework asks for its rework. Refused while a task's run is open.",
+  "unit rework": "Sends a unit that is approved but not published yet (open, or parked) back for rework, as a later instruction from the human: its G:publish approval, the human's or pb's own, is withdrawn and kept in the ledger's voidedGates with the reason, and pb never passes G:publish again on that same HEAD on its own. A rework task is added to the unit through the rework ledger (past the ceiling it is a note for the human's review instead), and an idle publish run ends, kept for the report; pb status then routes to the rework, not to publish. With --onto <unit> the unit is first moved onto that unit's branch as pb unit rebase --onto moves it (a parked unit is taken up first, as pb unit switch takes it; what the move would refuse is refused before that, and a refusal after it puts the unit back parked as it was, with the unit set aside open again); a conflict is left marked for the Mend, which runs first, and the rework task names the files. Each unit is named by any of its names, as pb unit rebase --onto names it. A draft already out is refused: pb human ready rework asks for its rework. Refused while a task's run is open.",
   "gate withdraw": "Withdraws the open run's answer at a gate, the human's or pb's own, before it took effect (no stage after the gate has started): the record leaves the gates and is kept in voidedGates with the reason, the gate comes due again, and pb asks the human at it, never passing it on its own again on the same HEAD. Refused once a later stage started.",
   "unit switch": "Takes a parked unit up again, named by its parked id, plan title or branch (as every verb that takes a unit names it): the open unit, if any, is parked first, and the parked unit's run comes back with its branch checked out. Once the human said go on, or pb changed since it stopped, its stop is cleared and its stage runs again, keeping every test done. In auto mode a unit set aside on a refusal or a loop that no retry can move is settled instead: its stuck run ends, its branch goes back to its ended tasks (the rest kept under a rollback ref), its open tasks are skipped by pb and named as a decision pb made, and it goes on to publish as a draft; with no ended task it publishes nothing and pb status lists it. Refused on a dirty tree.",
   "unit rebase": "Takes the moved base into the unit's branch now: by a merge once the branch was pushed, holds a merge or has commits of its own, so no pushed or recorded commit is rewritten; else by a rebase. Conflicts stay marked for the Mend. Refused on a dirty tree, off the unit's branch, or while the take-in is held. With --onto <unit>, moves the unit onto another unit's branch instead (a restack), the same way: that branch's head is merged into the unit, so no commit is rewritten and a branch holding base merges moves too; its record and pull request base name the new base, and a branch pb pushed before is pushed again as a fast-forward. A conflict is committed marked for the Mend, as a base merge's, and nothing is pushed until it is mended. The other unit is named by its plan title, parked id, branch, or pull request URL or number, whether it is parked, published or only planned. Refused while a task's run is open, on a dirty tree, or off the unit's branch.",
@@ -7172,8 +7172,67 @@ async function unitRework(args) {
   if (onto === null || typeof entry.branch !== "string") return reworkParkedUnit(root, entry, what, onto);
   // The restack moves the unit's branch, which needs the unit open: it is taken up first, as pb unit switch takes it.
   if (open !== null && branchHoldingRun(root) !== null) throw new Refusal(`a task's run is open in "${open.unit ?? open.branch}", and "${name}" must be taken up to move it onto ${onto}. Nothing was touched: run this between tasks`);
-  const switched = await unitSwitch([entry.id]);
-  return { ...reworkOpenUnit(root, what, onto), switched: entry.id, ...(switched.setAside ? { setAside: switched.setAside } : {}) };
+  // What the restack would refuse is refused before the switch, so the unit stays parked as it was; what can only fail
+  // once it is taken up undoes the switch (undoableSwitch).
+  refuseRestackOfParked(root, entry, onto);
+  return undoableSwitch(root, async () => {
+    const switched = await unitSwitch([entry.id]);
+    return { ...reworkOpenUnit(root, what, onto), switched: entry.id, ...(switched.setAside ? { setAside: switched.setAside } : {}) };
+  });
+}
+
+// What restackUnit would refuse for a parked unit, checked before it is taken up (pb unit rework <parked> --onto): its
+// branch, its own run, a dirty tree, conflicts still marked on its branch, the unit named (it resolves, is not the unit
+// itself, and has a branch to restack onto). The open unit named is set aside by the switch, so its branch is the target.
+function refuseRestackOfParked(root, entry, onto) {
+  const name = entry.unit ?? entry.branch;
+  const stays = `Nothing was touched: "${name}" stays parked`;
+  if (tryGit(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${entry.branch}`]) === null) throw new Refusal(`"${name}"'s branch ${entry.branch} is gone, so it is not taken up to move it onto ${onto}. ${stays}`);
+  const unit = existsSync(parkedUnitPath(root, entry.id)) ? JSON.parse(readFileSync(parkedUnitPath(root, entry.id), "utf8")) : {};
+  if (unit.fixOf) throw new Refusal(`"${name}" fixes the pull request ${unit.fixOf}, whose base is that pull request's own, so it is not restacked. ${stays}`);
+  const ledger = existsSync(parkedLedgerPath(root, entry.id)) ? readLedger(parkedLedgerPath(root, entry.id)) : null;
+  if (ledger !== null && !(ledger.kind === "publish" && !isStageActive(ledger))) throw new Refusal(`a task's run is open in "${name}", and its record holds the shas of its own work: the unit moves onto ${onto} between tasks. ${stays}`);
+  const held = dirtyHold(remainingFiles(root), "taken up or restacked", "then run pb unit rework again");
+  if (held !== null) throw new Refusal(`${held}. ${stays}`);
+  const marked = conflictFilesLeft(root, unit, { ref: entry.branch });
+  if (marked.length > 0) throw new Refusal(`conflicts an earlier merge left are still marked in ${marked.join(", ")} on "${name}"'s branch, so it was not restacked: mend them first. ${stays}`);
+  const named = unitByName(root, onto, { lookUp: true });
+  if (named?.entry?.id === entry.id || (named?.unit ?? onto) === name) throw new Refusal(`"${onto}" is "${name}" itself. ${stays}`);
+  if ((named !== null && unit.stackedOn?.unit === named.unit) || named?.candidate.open === true) return;
+  const gitConfig = loadGitConfigOrRefuse(root);
+  fetchOrRefuse(root, gitConfig.remote);
+  try {
+    restackTargetOf(root, unit, onto, named, gitConfig);
+  } catch (e) {
+    if (e instanceof Refusal) throw new Refusal(`${e.message.replace(/[.\s]*Nothing was touched\.?$/, "")}. ${stays}`);
+    throw e;
+  }
+}
+
+// Runs act, which takes a parked unit up and may then refuse. A refusal puts back what the switch moved (the run folder,
+// the session's task.json, the parked units with their entries as they were, the human's guidance) and the checkout, so
+// the refusal's "Nothing was touched" stays true: the unit is parked again and the unit set aside is open again.
+async function undoableSwitch(root, act) {
+  const state = join(root, ".pairingbuddy");
+  const paths = [join(state, "run"), join(state, "task.json"), parkedDirOf(root), configFileOf(root, "human-guidance.json")];
+  const kept = mkdtempSync(join(tmpdir(), "pb-switch-"));
+  const copy = (from, to) => existsSync(from) && cpSync(from, to, { recursive: true, preserveTimestamps: true });
+  paths.forEach((path, i) => copy(path, join(kept, String(i))));
+  const branch = branchOf(root);
+  const head = headOf(root);
+  try {
+    return await act();
+  } catch (e) {
+    if (!(e instanceof Refusal)) throw e;
+    paths.forEach((path, i) => {
+      rmSync(path, { recursive: true, force: true });
+      copy(join(kept, String(i)), path);
+    });
+    runGit(root, branch === null ? ["switch", "-q", "--detach", head] : ["switch", "-q", branch], { context: `the units are back as they were, but ${branch ?? head} is not checked out; check it out` });
+    throw e;
+  } finally {
+    rmSync(kept, { recursive: true, force: true });
+  }
 }
 
 // The words of the rework the human asked for, with what a restack that conflicted left for it to do.
@@ -7333,6 +7392,16 @@ function stoppedRun(root, ledger) {
   return triesSpentAt(ledger, ledger.stage.name) ? { why: `${plainName(ledger.stage.name) ?? ledger.stage.name} failed on each of its ${STALL_AFTER} tries`, record: null } : null;
 }
 
+// What check returns; a refusal it throws says nothing was touched, as a refusal before any change does.
+function refusedUntouched(check) {
+  try {
+    return check();
+  } catch (e) {
+    if (e instanceof Refusal && !/Nothing was touched/.test(e.message)) throw new Refusal(`${e.message.replace(/[.\s]+$/, "")}. Nothing was touched`);
+    throw e;
+  }
+}
+
 // pb unit switch <id>: the open unit, if one is open, is set aside, and the parked unit comes back with its branch checked out.
 async function unitSwitch(args) {
   if (args.length !== 1) throw usageError("unit switch");
@@ -7363,12 +7432,16 @@ async function unitSwitch(args) {
   const rebuilt = found !== null && found.route !== "retry-later";
   const retry = found?.route === "retry-later";
   const released = releasedBySwitch(entry, { rebuilt });
+  // A branch git cannot check out, or a git config pb cannot read, is refused before the open unit is set aside, so
+  // nothing moves for it.
+  if (tryGit(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${entry.branch}`]) === null) throw new Refusal(`"${entry.unit ?? entry.branch}"'s branch ${entry.branch} is gone, so it was not taken up: restore the branch first. Nothing was touched`);
+  const gitConfig = refusedUntouched(() => loadGitConfigOrRefuse(root));
   const setAside = existsSync(unitPathOf(root)) ? parkOpenUnit(root).parked : null;
   const back = unparkRun(root, id);
   runGit(root, ["switch", "-q", back.branch], { context: `the unit's run is back in place but its branch ${back.branch} is not checked out; check it out, then run ${pbCommand("status --action")}` });
   // Base first: the base may have moved while the unit was parked. With the remote's tips read, pb status --action names
   // the take-in before the unit's next stage while its task has no commit, and pb run open takes it in.
-  fetchedQuietly(root, loadGitConfigOrRefuse(root).remote);
+  fetchedQuietly(root, gitConfig.remote);
   if (existsSync(ledgerPathOf(root))) {
     // A G:publish question nobody answered is stale once the unit moved: gate eval asks again with what stands now.
     updateLedger(ledgerPathOf(root), (ledger) => (ledger.needsHuman?.gate === PUBLISH_GATE ? { ...ledger, needsHuman: null } : ledger));
