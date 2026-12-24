@@ -81,7 +81,7 @@ import { parseProblem, parseRefusalText } from "../shared-node/parse-check.mjs";
 import { autoParkInfo, futileOf, runStatus, stageStopOf, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection, returnFileKey } from "../shared-node/stage-graph.mjs";
-import { LENS_MAP, lensRoundAt, buildReport, deferredOfBuild, rolledBackCount, closeStage, finishProblems, handoffProblem, unkeepableFixProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, scenariosKey, standingScope, suiteRedProblem, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
+import { LENS_MAP, lensRoundAt, buildReport, deferredOfBuild, rolledBackCount, closeStage, finishProblems, handoffProblem, unkeepableFixProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, resumeOf, returnsAt, scenariosKey, standingScope, suiteRedProblem, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
 import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-node/cycle-rules.mjs";
 import { droppedCaseRowIds, familyRows, finalCheckRows, fixesToSetAside, scenariosVersions } from "../shared-node/standing-scenarios.mjs";
 import { failingBlock, failingIdsInTask, failingTestIds, outsideFailures, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
@@ -118,16 +118,19 @@ import { attemptPutAway, putAwayAtStart } from "../shared-node/attempt-start.mjs
 import { releasedBySwitch } from "../shared-node/movable.mjs";
 import { pbTypeLine, statedOf, statedType } from "../shared-node/stated-type.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, MEND_TYPES, isConflictMendTitle, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, mendCount, mendTask, runForBase, baselineBehindMerge, suiteMendsDone } from "../shared-node/unit-end.mjs";
+import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, isConflictMendTitle, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, mendCount, mendTask, runForBase, baselineBehindMerge, suiteMendsDone } from "../shared-node/unit-end.mjs";
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, handedLines, humanCommand, humanLine, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, taskDoneCommand, typedCommand } from "../shared-node/verbs.mjs";
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
 import { baseStep, baseStepWords, isBranchWork, planBaseOf, withBasePr } from "../shared-node/plan-base.mjs";
 import { checkRedText, fixProposal, mendChoice, redCause, redChecks, redSignature, sameRedStart, withGreenChecks } from "../shared-node/check-red.mjs";
 import { readStageInputs } from "../shared-node/stage-inputs.mjs";
+import { stagePaths } from "../shared-node/stage-paths.mjs";
 
 export { KINDS };
 const RUN_OPEN_KINDS = KINDS.filter((k) => k !== "refresh");
+// Asked for as a kind, held as a code run typed design from the start: no intake types it.
+const DESIGN_RUN = "design";
 
 // The one line each verb's usage error names, and what pb --help and pb <verb> --help print, so the two never drift.
 export const USAGE = {
@@ -144,7 +147,7 @@ export const USAGE = {
   "human pause": "pb human pause",
   "human resume": "pb human resume",
   "pr lint": "pb pr lint",
-  "run open": `pb run open --kind ${RUN_OPEN_KINDS.join("|")} | pb run open --kind code [--plan <plan.md>]`,
+  "run open": `pb run open --kind ${RUN_OPEN_KINDS.join("|")} | pb run open --kind code [--plan <plan.md>] | pb run open --kind ${DESIGN_RUN}`,
   "run retask": "pb run retask",
   "run end": "pb run end",
   "pr refresh": "pb pr refresh",
@@ -207,7 +210,7 @@ export const EFFECTS = {
   "unit rebase": "Takes the moved base into the unit's branch now: by a merge once the branch was pushed, holds a merge or has commits of its own, so no pushed or recorded commit is rewritten; else by a rebase. Conflicts stay marked for the Mend. Refused on a dirty tree, off the unit's branch, or while the take-in is held.",
   "stage fail": "Clears the run's stop, crash or dead stage and closes the active stage as failed, so it runs again at its next attempt, keeping every test already done. Commits stay; the tree is left as it is, and the next attempt's start puts away what the run left uncommitted. Refused on the human's own stop.",
   "stage release": "Frees a stage start the gate marked but no workflow took up: the stage stays active at its attempt and restarts there. Nothing else changes.",
-  "stage back": "Sends the run back to rerun the stage upstream once: this stage's attempt is void, the upstream stage runs again past its last attempt, and its gate comes due again (a Mend route's red suite goes back to intake as a bug fix). Commits stay; what the attempt left uncommitted is put away under a rollback ref. A second time is a stop.",
+  "stage back": "Sends the run back to rerun the stage upstream once: this stage's attempt is void, the upstream stage runs again past its last attempt, and its gate comes due again. A red suite no build before the stage left goes to intake as a bug fix, and the task resumes its own type at this stage once that build ends; once those mends stall, the stage goes on with the suite a doubt at G:publish. Commits stay; what the attempt left uncommitted is put away under a rollback ref.",
   rollback: "Undoes the fix with that key: a committed fix is taken off the branch, an uncommitted one's changes are put away; either way they are kept under a rollback ref, a note on what went wrong goes to the next fixer, and it counts against the stage's cap of fix attempts.",
   "tdd skip": "Leaves a test whose RED or GREEN ran out of tries for the build's end: its tries' changes are put away under a rollback ref, its last refusal is kept as advice, and the build goes on to its next test.",
   "task end": "Ends the open run as done: appends the task's record to the unit, ticks the task's box in the plan and removes the run's task folder; commits stay on the branch. Every refusal comes first, so a refused call changes nothing.",
@@ -280,7 +283,7 @@ function assertBranchNotProtected(gitConfig, root, branch, action, hint = "") {
 function parseKind(args) {
   const i = args.indexOf("--kind");
   const kind = i === -1 ? undefined : args[i + 1];
-  if (!RUN_OPEN_KINDS.includes(kind)) throw usageError("run open");
+  if (!RUN_OPEN_KINDS.includes(kind) && kind !== DESIGN_RUN) throw usageError("run open");
   return kind;
 }
 
@@ -483,10 +486,11 @@ function assertUnitTakes(openUnit, next, planPath) {
 }
 
 function runOpen(args) {
-  const kind = parseKind(args);
+  const asked = parseKind(args);
+  const kind = asked === DESIGN_RUN ? "code" : asked;
   const planPath = flagValue(args, "--plan");
   const hasPlan = args.includes("--plan");
-  if (hasPlan && (kind !== "code" || planPath === undefined || planPath.startsWith("-"))) throw usageError("run open");
+  if (hasPlan && (asked !== "code" ||planPath === undefined || planPath.startsWith("-"))) throw usageError("run open");
   const root = toplevel();
   assertNotStopped(root);
   if (kind === "publish") assertPublishable(root);
@@ -494,14 +498,16 @@ function runOpen(args) {
   const gitConfig = loadGitConfigOrRefuse(root); // bootstraps git-config.json when missing; hashed below
   assertBranchNotProtected(gitConfig, root, branch, "open a run", "; start the work on a unit branch with pb unit open");
 
-  const configHash = validatedConfigHash(root);
+  // A design run runs no test, so a project with no test config can open one.
+  const untested = asked === DESIGN_RUN && !existsSync(join(root, ".pairingbuddy", "test-config.json"));
+  const configHash = untested ? createHash("sha256").digest("hex") : validatedConfigHash(root);
   // A Mend names the merge whose conflicts are open now before its text becomes the run's task.
   if (kind === "code" && !existsSync(taskDirOf(root))) freshenMendTasks(root);
   const planned = hasPlan ? planTask(planPath) : null;
   // An open run is the refusal to give, before what task.json holds: that run took it.
   if (existsSync(taskDirOf(root))) refuseRunOpen(taskDirOf(root), kind);
   const task = openTaskOf(root, kind, planned);
-  const taskType = kind === "publish" ? "publish" : kind === "code" ? lightMendTypeOf(root, task, configHash) : null;
+  const taskType = asked === DESIGN_RUN ? DESIGN_RUN : kind === "publish" ? "publish" : kind === "code" ? lightMendTypeOf(root, task, configHash) : null;
   const fromReview = kind === "code" ? reviewBorn(root, planned) : null;
 
   const curated = kind === "code" ? curatedGuidance(root) : null;
@@ -1869,7 +1875,7 @@ function fixChecks(root, config) {
   for (const [command, ...args] of commands) spawnSync(command, args, { cwd: unitGitCwd(root), stdio: "ignore", timeout: GENERATOR_TIMEOUT_MS });
   const changed = remainingFiles(root);
   if (changed.length === 0) return {};
-  runGit(root, ["add", "-A", "--", ...changed], { context: "the fixed files are left unstaged" });
+  stageToCommit(root, changed, "the fixed files are left unstaged");
   if (spawnSync("git", ["commit", "-q", "-m", FIX_SUBJECT], { cwd: unitGitCwd(root), stdio: "ignore" }).status === 0) return { sha: headOf(root) };
   putOutputsBack(root, changed);
   return {};
@@ -3595,13 +3601,14 @@ async function stageFinish(args) {
     if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
     const { name, attempt } = ledger.stage;
     const problems = finishProblems(contract, ledger, artifactsDir, head, headTree);
-    // A full suite that failed is no missing evidence: the stage before may have left it red, so the stage's workflow sends
-    // the run back (pb stage back) or stops as tests-red. No stop is set here, or the send-back would be refused.
-    if (problems.length > 0 && problems.every((problem) => problem.startsWith("tests:full failed"))) {
+    // A full suite that failed is no missing evidence: the stage's workflow sends the run back (pb stage back), or goes on
+    // with it, the stage finishing on it (goesOn). No stop is set here, or the send-back would be refused.
+    const suiteOnly = problems.length > 0 && problems.every((problem) => problem.startsWith("tests:full failed"));
+    if (suiteOnly && !backOf(root, contract, artifactsDir, ledger).goesOn) {
       suiteRed = `the tests failed, so the stage cannot finish: ${problems.join("; ")}`;
       return ledger;
     }
-    if (problems.length > 0) {
+    if (problems.length > 0 && !suiteOnly) {
       missing = `stage ${name} cannot finish at attempt ${attempt}: ${problems.join("; ")}`;
       return { ...ledger, stop: { reason: missing, seq: ledger.seq + 1, code: MISSING_ARTIFACT } };
     }
@@ -3612,6 +3619,8 @@ async function stageFinish(args) {
     const handedOn = name === SCENARIOS_STAGE ? scenariosHandedOn(artifactsDir, ledger) : null;
     const closed = withDeferredOf(name, artifactsDir, closeStage(ledger, "done", report.spend, { ...(retype === null ? {} : { retypedTo: retype }), ...(handedOn === null ? {} : { handedOn }) }));
     if (retype !== null) return { ...closed, taskType: retype };
+    const resume = name === TDD_STAGE ? resumeOf(ledger) : null;
+    if (resume !== null) return { ...closed, ...resume };
     // A task that states its type ran no classifier, whose return the tap would type the run from: intake types it here.
     const stated = name === "intake" ? statedTypeOf(contract, ledger) : null;
     if (stated !== null) return { ...closed, taskType: stated };
@@ -3723,7 +3732,11 @@ function withCurrentOutputsCommitted(root, leftovers) {
   const none = { left: leftovers, sha: null };
   if (!outputsCurrent(root, leftovers)) return none;
   const shown = leftovers.length > 3 ? `${leftovers.slice(0, 3).join(", ")} and ${leftovers.length - 3} more` : leftovers.join(", ");
-  if (spawnSync("git", ["add", "--", ...leftovers], { cwd: unitGitCwd(root), stdio: "ignore" }).status !== 0) return none;
+  try {
+    stageToCommit(root, leftovers, "");
+  } catch {
+    return none;
+  }
   if (spawnSync("git", ["commit", "-q", "-m", `chore: rebuild ${shown}`, "--", ...leftovers], { cwd: unitGitCwd(root), stdio: "ignore" }).status !== 0) {
     spawnSync("git", ["reset", "-q", "--", ...leftovers], { cwd: unitGitCwd(root), stdio: "ignore" });
     return none;
@@ -3758,8 +3771,9 @@ function stageStop(args) {
 
 // A stage handed what its upstream stage should never have passed (scenarios with no test case, say) sends the run back
 // to rerun that stage: the stage's own attempt is void, the upstream stage runs again past its last attempt, and its gate
-// comes due again. Once the send-backs stall (limits.mjs), a red suite is the human's (tests-red); anything else goes on,
-// with the problem a doubt at G:publish.
+// comes due again. Once the send-backs stall (limits.mjs), a red suite the build left is the human's (tests-red); anything
+// else goes on, with the problem a doubt at G:publish. A red suite no build before this stage left (a base take-in, say)
+// is a bug to mend first (mendFirst), and once those mends stall the stage goes on with it, a doubt at G:publish.
 function stageBack(args) {
   assertNoArgs(args, "stage back");
   const { root, path } = runLedgerPath();
@@ -3772,23 +3786,14 @@ function stageBack(args) {
   updateLedger(path, (ledger) => {
     assertStageActive(ledger, "send back");
     if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
-    const { stages } = graphFor(contract, ledger.taskType);
-    const upstream = stages[stages.indexOf(ledger.stage.name) - 1];
-    // A Mend route has no build to fix a red suite: its task goes on along the full route, from intake. A red suite is a
-    // bug to fix, and pb says so in the task (stated-type.mjs), so intake classifies nothing and G:type asks no one.
-    if (upstream === undefined && MEND_TYPES.includes(ledger.taskType) && suiteRed(ledger.tests?.full)) {
-      const from = ledger.stage.name;
-      back = { from, to: "intake", problem: `the full suite failed at the ${plainName(ledger.taskType) ?? ledger.taskType} route's last stage`, retypedTo: null };
-      const closed = closeStage(ledger, FAILED_STATUS, unknownSpend(returnsAt(artifactsDir, ledger.stage).length));
-      // The failing tests go with it by exact id, so the scenarios cover each and the build runs them first.
-      const handed = failingBlock(failingTestIds(countedFailures(ledger.tests.full)));
-      const task = `${String(ledger.task ?? "").trimEnd()}\n\n${pbTypeLine("bug_fix", "the full suite fails after the conflicts were resolved")}${handed === "" ? "" : `\n\n${handed}`}`;
-      return { ...closed, task, taskType: null, sentBack: [...(ledger.sentBack ?? []), { from, to: "intake", seq: ledger.seq + 1 }] };
-    }
-    const edgeFacts = edgeGapFacts(root, ledger);
-    const problem = upstream === undefined ? null : handoffProblem(upstream, artifactsDir, ledger, edgeFacts);
-    if (problem === null) throw new Refusal(`what ${ledger.stage.name} was handed is usable, so there is nothing to send back`);
+    const { upstream, problem, red, goesOn, edgeFacts } = backOf(root, contract, artifactsDir, ledger);
     const from = ledger.stage.name;
+    if (problem === null) {
+      if (red === null) throw new Refusal(`what ${from} was handed is usable, so there is nothing to send back`);
+      const named = `the full suite fails at the ${plainName(from) ?? from}, and no build before it left it red`;
+      back = goesOn ? { from, goOn: true, problem: `${named}: ${failingTestIds(countedFailures(ledger.tests.full)).join(", ") || "a runner fails"}, after pb's mends of it stopped making progress` } : { from, to: "intake", problem: named };
+      return goesOn ? ledger : mendFirst(contract, artifactsDir, ledger, red);
+    }
     // Behaviour handed back to the build, with the suite green: gaps go to it while its send-backs make progress; once they
     // stall, the send-back is refused and the stage goes on, and the task's end leaves each gap to the human at G:publish
     // (assertEdgeGapsBuilt). Never a stop.
@@ -3800,7 +3805,7 @@ function stageBack(args) {
       // A suite the build left red with its send-backs stalled is the human's to judge at the edge (tests-red). Anything
       // else pb cannot use is pb's own limit: the stage goes on, and the human sees the problem at G:publish.
       if (!Object.hasOwn(SUITE_SENT_BACK_OPTIONS, upstream)) {
-        back = { from, to: upstream, problem, doubt: true };
+        back = { from, goOn: true, problem: `what ${plainName(upstream) ?? upstream} handed on still had a problem after its send-backs stopped making progress: ${problem}` };
         return ledger;
       }
       const words = sentBackWords(upstream, problem, redWords);
@@ -3815,11 +3820,33 @@ function stageBack(args) {
     back = { from, to: upstream, problem, nextAttempt: nextAttempt(sent, upstream) };
     return sent;
   });
-  if (back.doubt === true) {
-    doubtAtPublish(root, readLedger(path).task, plainName(back.from) ?? back.from, `What ${plainName(back.to) ?? back.to} handed on still had a problem after its send-backs stopped making progress: ${back.problem}`);
-    throw new Refusal(`nothing goes back to ${back.to}: its send-backs stopped making progress, so pb listed the problem for the human at G:publish: ${back.problem}. Go on with the stage`);
-  }
+  // pb's own limit is never a stop: the stage goes on, the problem a doubt at G:publish.
+  if (back.goOn === true) doubtAtPublish(root, readLedger(path).task, plainName(back.from) ?? back.from, `${back.problem}. pb went on with the task. Ship it as it is?`);
   return { ok: true, ...back };
+}
+
+// What pb stage back reads: the stage before this one and the problem it handed on, else this attempt's red run (red: how
+// many fail, null when green) and whether its mends stalled, so the stage goes on and finishes on it (goesOn).
+function backOf(root, contract, artifactsDir, ledger) {
+  const { stages } = graphFor(contract, ledger.taskType);
+  const upstream = stages[stages.indexOf(ledger.stage.name) - 1];
+  const edgeFacts = edgeGapFacts(root, ledger);
+  const problem = upstream === undefined ? null : handoffProblem(upstream, artifactsDir, ledger, edgeFacts);
+  const red = problem === null ? failingOf(ledger, ledger.stage.name) : null;
+  return { upstream, problem, red, goesOn: red !== null && !sendBackMayGo(ledger.sentBack, red), edgeFacts };
+}
+
+// The run sent to intake as a bug fix (stated, so intake classifies nothing) naming the failing tests by id, this stage's
+// attempt void, the bug-fix route's stages and gates due again, and the task to resume (resumeOf) kept on the send-back.
+const MEND_TYPE = "bug_fix";
+function mendFirst(contract, artifactsDir, ledger, open) {
+  const from = ledger.stage.name;
+  const closed = closeStage(ledger, FAILED_STATUS, unknownSpend(returnsAt(artifactsDir, ledger.stage).length));
+  const redone = graphFor(contract, MEND_TYPE).stages.filter((name) => name !== from && closed.stages.some((entry) => entry.name === name)).reduce((current, name) => withStageStatus(current, name, REDO_STATUS), closed);
+  const due = gatesFor(contract, MEND_TYPE).map(({ name }) => name);
+  const handed = failingBlock(failingTestIds(countedFailures(ledger.tests.full)));
+  const task = `${String(ledger.task ?? "").trimEnd()}\n\n${pbTypeLine(MEND_TYPE, `the full suite fails at the ${plainName(from) ?? from}: make it pass, and the task goes on from there`)}${handed === "" ? "" : `\n\n${handed}`}`;
+  return { ...redone, gates: Object.fromEntries(Object.entries(redone.gates).filter(([name]) => !due.includes(name))), task, taskType: null, sentBack: [...(ledger.sentBack ?? []), { from, to: "intake", seq: ledger.seq + 1, open, resume: { taskType: ledger.taskType, task: String(ledger.task ?? "") } }] };
 }
 
 // ---------- a check red at a stage's start (shared-node/check-red.mjs) ----------
@@ -5782,6 +5809,9 @@ function run(cwd, command, args, { context = "", input, trim = true, env, maxBuf
 
 const runGit = (cwd, args, options) => run(unitGitCwd(cwd), "git", args, options);
 
+// Stages paths pb is about to commit (shared-node/stage-paths.mjs), a failure refused with context appended.
+const stageToCommit = (root, paths, context) => stagePaths((args) => runGit(root, args, { context, trim: false }), paths);
+
 // --branch <name> names the branch instead of the template. A missing value, or one that looks like a flag, is a usage error.
 function chosenBranch(args) {
   if (!args.includes("--branch")) return undefined;
@@ -5994,7 +6024,7 @@ function commitMend(root, unit) {
   };
   if (commit.length === 0) return { notes };
   const context = "the resolution is left uncommitted";
-  runGit(root, ["add", "--", ...commit], { context });
+  stageToCommit(root, commit, context);
   runGit(root, ["commit", "-q", "-m", `fix: Resolve the conflicts the base merge left at ${merge.sha.slice(0, 7)}`, "--", ...commit], { context });
   return { sha: headOf(root), notes };
 }
@@ -6009,7 +6039,7 @@ function rebuildGenerated(root, generators) {
     if (done.status !== 0) failed.push({ command: command.join(" "), exitCode: done.status, excerpt: (done.stderr || done.stdout || done.error?.message || `exit ${done.status}`).trim().slice(-1500) });
   }
   const staged = generators.length === 0 ? [] : [...new Set(statusEntries(root).map(({ path }) => path).filter(isGeneratedOf(generators)))];
-  if (staged.length > 0) runGit(root, ["add", "--", ...staged], { context: "the generated files are left unstaged" });
+  stageToCommit(root, staged, "the generated files are left unstaged");
   return { staged, failed };
 }
 
@@ -6325,7 +6355,7 @@ function mergeLeavingConflicts(root, unit, target, why) {
   // A file the unit deleted that the base changed: the add below keeps the base's copy, so the record names the deletion
   // and the Mend deletes it again (unit-end.mjs conflictsLeft).
   const deleted = unitDeletedIn((tryGit(root, ["status", "--porcelain", "--", ...files]) ?? "").split("\n")).filter((file) => files.includes(file));
-  runGit(root, ["add", "--", ...conflicted], { context: "the merge is left in progress" });
+  stageToCommit(root, conflicted, "the merge is left in progress");
   runGit(root, ["commit", "--no-verify", "-q", "-m", `Merge ${target} into ${unit.branch}, conflicts left marked for the unit's next task\n\nMarked: ${files.join(", ")}`], { context: "the merge is left in progress" });
   const sha = headOf(root);
   const current = readUnitOrRefuse(root);
@@ -6360,7 +6390,8 @@ function takeGeneratedSides(root, files) {
     const path = join(root, file);
     const marked = existsSync(path) ? readFileSync(path, "utf8") : null;
     const side = ["--theirs", "--ours"].find((which) => spawnSync("git", ["checkout", which, "--", file], { cwd: unitGitCwd(root), stdio: "ignore" }).status === 0);
-    runGit(root, side === undefined ? ["rm", "-q", "--ignore-unmatch", "--", file] : ["add", "--", file], { context: "the merge is left in progress" });
+    if (side === undefined) runGit(root, ["rm", "-q", "--ignore-unmatch", "--", file], { context: "the merge is left in progress" });
+    else stageToCommit(root, [file], "the merge is left in progress");
     return { file, marked };
   });
 }
@@ -6371,7 +6402,7 @@ function takeGeneratedSides(root, files) {
 // any other conflict, whose commit rebuilds the outputs once the sources are fixed.
 function committedKeptMerge(root, unit, target, { kept, taken, generators, baseSide = [] }) {
   const files = kept.map(({ file }) => file);
-  if (files.length > 0) runGit(root, ["add", "--", ...files], { context: "the merge is left in progress" });
+  stageToCommit(root, files, "the merge is left in progress");
   const rebuilt = taken.length > 0 || generators.length > 0 ? rebuildGenerated(root, generators) : { staged: [], failed: [] };
   const outputs = [...new Set([...taken.map(({ file }) => file).filter((file) => !baseSide.includes(file)), ...rebuilt.staged])];
   const message = [

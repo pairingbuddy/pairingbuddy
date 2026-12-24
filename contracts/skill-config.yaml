@@ -176,7 +176,7 @@ skills:
       - heading: "## Critical Rules"
       - heading: "## Overview"
       - heading: "## Agents"
-      - heading: "## Parallel Exploration"
+      - heading: "## Multiple Explorations"
       - heading: "## How to Execute This Workflow"
       - heading: "## Workflow"
         requires_python_code_block: true

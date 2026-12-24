@@ -272,6 +272,16 @@ const PLACEHOLDER = /^\s*<[^<>]*>\s*$/;
 const isPlaceholder = (task) => PLACEHOLDER.test(typeof task === "object" ? task.description : task);
 const sessionTask = (args) => (isMissing(args?.task) || isPlaceholder(args.task) ? null : typeof args.task === "string" ? args.task : taskText(args.task));
 
+// A design stage's exploration, as its start names it: kept with the stage, so pb hands it on (stage-args.mjs). A
+// restart that names none keeps the previous attempt's.
+const EXPLORATION_KEYS = ["name", "outputPath", "stateDir", "openingAnswers"];
+const sessionExploration = (stage, args, previous) => {
+  if (!stage.startsWith("design-")) return {};
+  const named = EXPLORATION_KEYS.filter((key) => !isMissing(args?.[key]));
+  if (named.length > 0) return { exploration: Object.fromEntries(named.map((key) => [key, args[key]])) };
+  return previous.name === stage && previous.exploration !== undefined ? { exploration: previous.exploration } : {};
+};
+
 const redoRemedy = (called) => `Redo instead: pb stage fail, then start ${called} by name at the next attempt.`;
 
 function taskDenial(called, { args }, task) {
@@ -299,21 +309,27 @@ function answeredStep(ledger, { gates, root }, gate = answeredGate(gates, ledger
   return `Gate ${gate.name} was answered ${gate.answer}.${stopped} Only the human can go on from here: ask them to pick ${typed}.`;
 }
 
+// A design run iterates: the human asks for changes, so a finished design stage runs again at its next attempt.
+const startsDesignStageAgain = (stage, ledger) => ledger.taskType === "design" && ledger.stages.some(({ name, status }) => name === stage && status === "done");
+
 function stageDenial(stage, ledger, graph, toolInput, scripts) {
   const called = workflowName(stage);
   if (isStageActive(ledger)) {
     const activeProblem = activeDenial(stage, ledger);
     if (activeProblem) return activeProblem;
   }
-  // The start pb status names, and only it (next-start.mjs).
+  // The start pb status names, and only it (next-start.mjs). A design run may also start a stage it already finished
+  // again, at its next attempt, for a re-run or a second exploration.
   const start = nextStart(ledger, graph);
   const order = `Stage order: ${called} cannot start now.`;
   if (start.held === "answered") return `${order} ${answeredStep(ledger, graph, start.gate)}`;
-  if (start.next === undefined) return `${order} All stages for ${graph.taskType} are done.`;
-  if (stage !== start.next) return `${order} The next stage is ${workflowName(start.next)}.`;
-  if (start.held === "gate") return `${order} Gate ${start.gate.name} has not passed: run pb gate eval, and a human must approve it if it asks.`;
-  if (start.held === "take-in") return `${order} ${start.route}`;
-  if (start.held === "spent") return `Stage tries: ${called} cannot start attempt ${start.attempt}. It failed on each of its ${STALL_AFTER} tries, pb's cap, so pb starts no further attempt: run pb status --action, which sets the unit aside for the human.`;
+  if (!startsDesignStageAgain(stage, ledger)) {
+    if (start.next === undefined) return `${order} All stages for ${graph.taskType} are done.`;
+    if (stage !== start.next) return `${order} The next stage is ${workflowName(start.next)}.`;
+    if (start.held === "gate") return `${order} Gate ${start.gate.name} has not passed: run pb gate eval, and a human must approve it if it asks.`;
+    if (start.held === "take-in") return `${order} ${start.route}`;
+    if (start.held === "spent") return `Stage tries: ${called} cannot start attempt ${start.attempt}. It failed on each of its ${STALL_AFTER} tries, pb's cap, so pb starts no further attempt: run pb status --action, which sets the unit aside for the human.`;
+  }
   if (!existsSync(bundlePath(stage))) return `Cannot start ${called}: its built bundle ${bundlePath(stage)} is missing.`;
   const taskProblem = taskDenial(called, toolInput, ledger.task);
   if (taskProblem) return taskProblem;
@@ -345,7 +361,7 @@ function startStage(ledgerPath, stage, graph, payload, scripts) {
     }
     // What feeds the stage, as it starts: a stop with all of it unchanged is no rerun (futile-rerun.mjs).
     const inputs = readStageInputs(graph.root, clean.task);
-    return { ...withSession(clean, payload), stage: { name: stage, status: "active", runId: null, attempt, scriptHash: bundleHash(stage), startedAt: new Date().toISOString(), inputs } };
+    return { ...withSession(clean, payload), stage: { name: stage, status: "active", runId: null, attempt, scriptHash: bundleHash(stage), startedAt: new Date().toISOString(), inputs, ...sessionExploration(stage, toolInput.args, ledger.stage) } };
   });
 }
 
@@ -430,11 +446,17 @@ function agentDenial(agent, ledger, graph) {
   return `Direct Agent call for ${agent} is denied during this run. ${answeredStep(ledger, graph) ?? remedy}`;
 }
 
+// The agents the designing-ux skill runs itself, between the stages of its design run.
+const DESIGN_SKILL_AGENTS = new Set(["design-ux-architect", "design-ux-token-generator", "design-ux-validator", "design-ux-critic"]);
+
+const isDesignSkillStep = (agent, ledger) =>
+  ledger.taskType === "design" && !isStageActive(ledger) && ledger.stop === null && DESIGN_SKILL_AGENTS.has(agent);
+
 function checkAgent({ ledger, graph, payload: { agent_id: agentId, tool_input: toolInput } }) {
   const agent = toolInput.subagent_type;
   if (agentId !== undefined || typeof agent !== "string") return;
   const bare = agent.startsWith(PREFIX) ? agent.slice(PREFIX.length) : agent;
-  if (!pipelineAgents(PLUGIN_ROOT).has(bare)) return;
+  if (!pipelineAgents(PLUGIN_ROOT).has(bare) || isDesignSkillStep(bare, ledger)) return;
   throw new Denied(agentDenial(agent, ledger, graph));
 }
 

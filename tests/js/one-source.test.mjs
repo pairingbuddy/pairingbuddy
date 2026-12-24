@@ -4,7 +4,7 @@
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -93,13 +93,19 @@ test("the stage's args: a stage started with a wrong relayed task, attempt and p
   });
 });
 
-test("the stage's args: a stage pb hands none starts nothing", async () => {
-  for (const name of readdirSync(join(ROOT, "workflows")).filter((file) => file.endsWith(".js"))) {
+test("the stage's args: a stage pb hands none starts nothing", async (t) => {
+  // Every stage as the bundler builds it from today's sources, in a copy so nothing in the repo is written.
+  const root = mkdtempSync(join(tmpdir(), "one-source-stages-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const dir of ["contracts", "shared-node", "workflows-src"]) cpSync(join(ROOT, dir), join(root, dir), { recursive: true });
+  execFileSync(process.execPath, [join(ROOT, "scripts", "build-workflows.mjs"), "--root", root, "--out", join(root, "out")]);
+
+  for (const name of readdirSync(join(root, "out"))) {
     const agent = async (prompt, opts) => {
       if (opts.agentType === "pairingbuddy:runner" && keyInPrompt(prompt).split(".")[2] === "args") return { pb_key: keyInPrompt(prompt), cli_exit_code: -1, cli_output: "" };
       throw new Error("a stage with no args spawned an agent");
     };
-    const { result, phases } = await runScript(join(ROOT, "workflows", name), { args: { attempt: 1, pluginRoot: ROOT, task: { description: "relayed" } }, pbArgs: null, agent });
+    const { result, phases } = await runScript(join(root, "out", name), { args: { attempt: 1, pluginRoot: ROOT, task: { description: "relayed" } }, pbArgs: null, agent });
 
     assert.equal(result.started, false, name);
     assert.deepEqual(phases, [], `${name} starts no phase`);

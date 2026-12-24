@@ -105,7 +105,7 @@ test("a red full suite at the light route's final check hands the task to the fu
   updateLedger(ledgerPath(repo), (ledger) => ({
     ...ledger,
     stage: { name: "mend-safety-net", status: "active", runId: "wf-1", attempt: 1, startedAt: new Date().toISOString() },
-    tests: { ...ledger.tests, full: { passed: false, head: git(repo, "rev-parse", "HEAD"), runs: [{ runner: "fake", exitCode: 1, failures: ["t1"] }] } },
+    tests: { ...ledger.tests, full: { stage: "mend-safety-net", attempt: 1, passed: false, head: git(repo, "rev-parse", "HEAD"), runs: [{ runner: "fake", exitCode: 1, failures: ["t1"] }] } },
   }));
 
   const back = ok(pb(repo, "stage", "back"));
@@ -126,7 +126,7 @@ test("a red full suite at the code mend route's safety net hands the task to the
   updateLedger(ledgerPath(repo), (ledger) => ({
     ...ledger,
     stage: { name: "code-safety-net", status: "active", runId: "wf-1", attempt: 1, startedAt: new Date().toISOString() },
-    tests: { ...ledger.tests, full: { passed: false, head: git(repo, "rev-parse", "HEAD"), runs: [{ runner: "fake", exitCode: 1, failures: ["FAILED tests/test_hooks.py::test_hook_absent", "FAILED tests/test_js_suite.py::test_js_passes"], nested: ["FAILED tests/js/a.test.mjs:", "not ok 2 - a case"], wrappers: ["test_js_passes"] }] } },
+    tests: { ...ledger.tests, full: { stage: "code-safety-net", attempt: 1, passed: false, head: git(repo, "rev-parse", "HEAD"), runs: [{ runner: "fake", exitCode: 1, failures: ["FAILED tests/test_hooks.py::test_hook_absent", "FAILED tests/test_js_suite.py::test_js_passes"], nested: ["FAILED tests/js/a.test.mjs:", "not ok 2 - a case"], wrappers: ["test_js_passes"] }] } },
   }));
 
   const back = ok(pb(repo, "stage", "back"));

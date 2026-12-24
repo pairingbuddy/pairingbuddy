@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Design Brief",
-  "description": "Shared requirements across parallel design explorations",
+  "description": "Shared requirements across design explorations",
   "type": "object",
   "required": ["title", "requirements", "created"],
   "properties": {

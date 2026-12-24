@@ -36,8 +36,9 @@ const lastRun = await runCommands(stage, ['test --full'], { round: nextRound() }
 const tests = usableTests(lastRun);
 
 if (tests === null) return stop(STEP_STOPS.stepFailed);
-// A red suite takes the one red-suite route every stage's end takes: pb's send-back, or tests-red when pb refuses it.
-if (tests.standing !== 'green') return { started: true, ...endOutcome(await suiteRedEnd(stage, { round: nextRound(), spawn: pbAgent })) };
+// A red suite takes the one route of every stage that needs green (suiteRedEnd): a mend first, or on once mends stall.
+const red = tests.standing === 'green' ? null : await suiteRedEnd(stage, { round: nextRound() });
+if (red !== null) return { started: true, ...endOutcome(red) };
 
 const role = 'scope-refactoring';
 

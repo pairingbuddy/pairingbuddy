@@ -7,4 +7,6 @@ import { join } from "node:path";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "pb-js-tests-")));
 process.env.TMPDIR = dir;
+// A run started from a hook inherits the installed plugin's root; the tests judge the plugin in this checkout.
+delete process.env.CLAUDE_PLUGIN_ROOT;
 process.on("exit", () => rmSync(dir, { recursive: true, force: true }));

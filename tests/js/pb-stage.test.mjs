@@ -1484,10 +1484,10 @@ describe("stage back", IN_PARALLEL, () => {
     const again = repo.ledger();
     writeLedger(repo.ledgerPath, { ...again, stages: again.stages.map((entry) => (entry.name === SCENARIOS ? { ...entry, status: "done" } : entry)), stage: activeStage(TDD, 3) });
 
-    const result = pb(repo, "stage", "back");
+    const result = ok(repo, "stage", "back");
 
-    assert.equal(result.code, 1);
-    assert.match(result.stderr, /listed the problem for the human at G:publish/);
+    assert.equal(result.goOn, true, "the stage goes on");
+    assert.match(result.problem, /stopped making progress/);
     assert.equal(repo.ledger().stop, null, "no stop");
   });
 

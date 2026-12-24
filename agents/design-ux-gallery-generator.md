@@ -25,14 +25,14 @@ The orchestrator passes `{output_path}` (user-specified artifact location).
 
 **Input:**
 ```
-.pairingbuddy/design-ux/session.json                    # List of explorations
-.pairingbuddy/design-ux/{name}/config.json              # Each exploration's metadata
+{state_dir}/session.json                    # List of explorations
+{state_dir}/{name}/config.json              # Each exploration's metadata
 {output_path}/{name}/example.html                       # For screenshots
 ```
 
 **Output:**
 ```
-.pairingbuddy/design-ux/gallery-output.json             # State file
+(the gallery output is returned in `output`, not written)
 {output_path}/index.html                                # Navigation page
 {output_path}/comparison.html                           # Side-by-side comparison
 {output_path}/robots.txt                                # Prevent indexing
@@ -41,12 +41,20 @@ The orchestrator passes `{output_path}` (user-specified artifact location).
 
 ## Input
 
+<<<<<<< HEAD
 The one input rule decides what you read and write:
 
 - With a `<paths>` block in the prompt: read only what the paths name. `exploration_name` is the `{name}` of the exploration you work on, and the state folder is `.pairingbuddy/design-ux/`: you read the files below from it. The prompt also gives `pb_key`, which you copy exactly into your return.
 - With no `<paths>` block: use the legacy flat files below and write the legacy Output.
 
 Reads from `.pairingbuddy/design-ux/session.json`:
+=======
+The prompt contains:
+
+- a `<paths>` block: read only what the paths name, and return your result as StructuredOutput matching the schema the stage gives. `{state_dir}` below is the design state folder the paths name; read the files described below from it, and write no output file.
+
+Reads from `{state_dir}/session.json`:
+>>>>>>> origin/feat/one-exploration
 
 ```json
 {
@@ -64,7 +72,7 @@ Reads from `.pairingbuddy/design-ux/session.json`:
 }
 ```
 
-Reads from `.pairingbuddy/design-ux/{name}/config.json` for each exploration:
+Reads from `{state_dir}/{name}/config.json` for each exploration:
 
 ```json
 {
@@ -83,7 +91,7 @@ Look at files with Read. Find and search with Glob and Grep when they exist, oth
 
 ### Step 1: Read Session State
 
-1. Read `.pairingbuddy/design-ux/session.json`
+1. Read `{state_dir}/session.json`
 2. Filter explorations with status "complete"
 3. Get `output_path` from session
 
@@ -127,7 +135,6 @@ Disallow: /
 With a `<paths>` block, write no output file: return the result as your StructuredOutput. The list below applies to a run with no `<paths>` block.
 
 **You may ONLY write to:**
-- `.pairingbuddy/design-ux/gallery-output.json`
 - `{output_path}/index.html`
 - `{output_path}/comparison.html`
 - `{output_path}/robots.txt`
@@ -140,7 +147,7 @@ With a `<paths>` block, write no output file: return the result as your Structur
 
 ## Output
 
-Writes to `.pairingbuddy/design-ux/gallery-output.json`:
+Return your StructuredOutput in the shape the stage gives (`pb_key`, `ambiguity`, `notes`, `commit_subject`, `files_changed`), with the gallery files you wrote under `{output_path}/` in `files_changed`. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question, or an empty string; explanations of your choices go in `notes`. Put the gallery output in its `output` field, in this shape (you write no state file):
 
 ```json
 {

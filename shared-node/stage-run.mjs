@@ -139,6 +139,12 @@ export function suiteRedProblem({ ledger }) {
   return `the full suite fails before the first fix (${failed} ${failed === 1 ? "run" : "runs"} failed), so the build left a test failing`;
 }
 
+// The task a red suite's mend clears the way for (pb stage back), until the run is back on its type: { taskType, task }.
+export function resumeOf(ledger) {
+  const resume = (ledger.sentBack ?? []).findLast(({ to }) => to === "intake")?.resume;
+  return resume !== undefined && ledger.taskType !== resume.taskType ? resume : null;
+}
+
 // Behaviour pb handed back to the build (edge-behaviour.mjs): a fix or a step after the build would have written it with
 // no failing test first, so the build writes it as a new test case.
 function edgeGapsProblem({ ledger, edgeFacts = { tests: ledger.tests } }) {

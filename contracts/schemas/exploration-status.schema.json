@@ -1,14 +1,14 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Exploration Status",
-  "description": "Status tracking for parallel design explorations",
+  "description": "Status tracking for design explorations",
   "type": "object",
   "required": ["created", "agents"],
   "properties": {
     "created": {
       "type": "string",
       "format": "date-time",
-      "description": "When parallel explorations were initiated"
+      "description": "When explorations were initiated"
     },
     "agents": {
       "type": "array",

@@ -143,7 +143,8 @@ const isCheckRed = (x) => isObject(x) && Object.keys(x).every((key) => ["greenAt
   && (x.mends === undefined || (Array.isArray(x.mends) && x.mends.every(isMend)));
 
 // A stage that sent the run back to the stage before it: from, to, the seq of the write that did it, and what it left open.
-const isSentBack = (x) => isObject(x) && isNonEmptyString(x.from) && isNonEmptyString(x.to) && Number.isInteger(x.seq) && (x.open === undefined || isCount(x.open)) && Object.keys(x).length === (x.open === undefined ? 3 : 4);
+const isResume = (x) => isObject(x) && isNonEmptyString(x.taskType) && isString(x.task) && Object.keys(x).length === 2;
+const isSentBack = (x) => isObject(x) && isNonEmptyString(x.from) && isNonEmptyString(x.to) && Number.isInteger(x.seq) && (x.open === undefined || isCount(x.open)) && (x.resume === undefined || isResume(x.resume)) && Object.keys(x).every((k) => ["from", "to", "seq", "open", "resume"].includes(k));
 const isCounts = (x) => isObject(x) && Object.values(x).every(isCount);
 
 export function validateLedger(ledger) {
@@ -224,7 +225,9 @@ export function validateLedger(ledger) {
           startedAt: [isNullableTimestamp, "an ISO 8601 timestamp or null"], transcriptDir: [isNullableString, "a string or null"], scriptHash: [isNullableString, "a string or null"],
           // What fed the stage at its start (shared-node/stage-inputs.mjs): fingerprints, null for a part that did not read.
           inputs: [(x) => isObject(x) && Object.values(x).every(isNullableString), "an object of fingerprint strings or nulls"],
-        }, errors, { optional: ["startedAt", "transcriptDir", "scriptHash", "inputs"] });
+          // A design stage's exploration, as its start named it (shared-node/gate-rules.mjs).
+          exploration: [isObject, "an object"],
+        }, errors, { optional: ["startedAt", "transcriptDir", "scriptHash", "inputs", "exploration"] });
         break;
       case "stages":
         if (Array.isArray(ledger.stages)) {
