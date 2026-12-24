@@ -10,9 +10,13 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { readAutoRun } from "../../shared-node/auto-read.mjs";
+import { holdDraft, recordDraft } from "../../shared-node/drafts.mjs";
 import { withdrawApproval, withdrawnStanding } from "../../shared-node/gates.mjs";
-import { parkedAnswers, parkedRoute, parkedWait } from "../../shared-node/parked-view.mjs";
-import { makeRepo, pb, pbWithEnv } from "./cli-repo-fixture.mjs";
+import { readRun } from "../../shared-node/next-action.mjs";
+import { parkedAnswers, parkedRoute, parkedWait, settlesItself } from "../../shared-node/parked-view.mjs";
+import { ROOT, makeRepo, pb, pbWithEnv } from "./cli-repo-fixture.mjs";
+import { SESSION } from "./tap-fixture.mjs";
 import { FAKE_PR_URL, installGhShim, viewsEnv } from "./gh-shim-fixture.mjs";
 import { evalGate, git, readUnitRecord } from "./publish-fixture.mjs";
 import { changeLedger, changeUnit, ledgerFile, planFile, publishRun, statusAction, withPlan } from "./publishable-unit-fixture.mjs";
@@ -97,17 +101,6 @@ describe("pb unit rework on the open unit whose G:publish is approved", () => {
 
 describe("pb unit rework on a parked unit whose G:publish is approved", () => {
   // The real run: Export approved from /pb-questions while parked; pb status would switch to it and publish.
-  function approvedParked() {
-    const unit = publishRun({ approve: false });
-    withPlan(unit.repo, plan);
-    changeUnit(unit.repo, { type: "chore" });
-    assert.equal(evalGate(unit.repo).result, "needs-human");
-    const id = json(pb(unit.repo, "unit", "park")).parked;
-    assert.equal(pb(unit.repo, "human", "parked", id, "publish").code, 0);
-    assert.match(statusAction(unit.repo), /answered its G:publish/);
-    return { ...unit, id };
-  }
-
   test("withdraws the approval in its parked run and status takes it up for the rework, then names the rework", () => {
     const { repo, id } = approvedParked();
 
@@ -226,6 +219,132 @@ describe("pb unit park --hold", () => {
     const help = pb(makeRepo({ openTask: false }), "unit", "park", "--help");
     assert.match(outputOf(help), /--hold/);
     assert.match(outputOf(help), /publish/);
+  });
+
+  test("its help says an already parked unit can be held by its name", () => {
+    const help = pb(makeRepo({ openTask: false }), "unit", "park", "--help");
+    assert.match(outputOf(help), /pb unit park \[<unit>\] --hold|<unit>/);
+    assert.match(outputOf(help), /already parked/);
+  });
+});
+
+// Export parked with no hold, its G:publish then approved from /pb-questions: pb status would switch to it and publish.
+function approvedParked() {
+  const unit = publishRun({ approve: false });
+  withPlan(unit.repo, plan);
+  changeUnit(unit.repo, { type: "chore" });
+  assert.equal(evalGate(unit.repo).result, "needs-human");
+  const id = json(pb(unit.repo, "unit", "park")).parked;
+  assert.equal(pb(unit.repo, "human", "parked", id, "publish").code, 0);
+  assert.match(statusAction(unit.repo), new RegExp(`unit switch ${id}\\b`));
+  return { ...unit, id };
+}
+
+const HELD_WHY = "restack it onto Import first";
+const switchTo = (id) => new RegExp(`unit switch ${id}\\b`);
+
+describe("pb unit park <unit> --hold on a unit already parked", () => {
+  test("holds the parked unit by its plan title: its approved publish is no longer taken up", () => {
+    const { repo, id } = approvedParked();
+
+    const out = json(pb(repo, "unit", "park", "Export", "--hold", HELD_WHY));
+
+    assert.equal(out.held, id);
+    const entry = entryOf(repo, id);
+    assert.equal(entry.hold.reason, HELD_WHY);
+    assert.equal(entry.kind, "publish", "the unit stays parked as it was");
+    assert.match(parkedWait({ ...entry, id }, parkedLedgerOf(repo, id)).ask, /restack it onto Import first/);
+  });
+
+  test("names the unit by its parked id or its branch too", () => {
+    const { repo, id } = approvedParked();
+    const branch = entryOf(repo, id).branch;
+
+    assert.equal(json(pb(repo, "unit", "park", id, "--hold", HELD_WHY)).held, id);
+    assert.equal(json(pb(repo, "unit", "park", branch, "--hold", "still waiting")).held, id);
+    assert.equal(entryOf(repo, id).hold.reason, "still waiting");
+  });
+
+  test("a name no unit answers to is refused and nothing is touched", () => {
+    const { repo, id } = approvedParked();
+    const before = readFileSync(join(parkedDir(repo), id, "parked.json"), "utf8");
+
+    const refused = pb(repo, "unit", "park", "Nobody", "--hold", HELD_WHY);
+
+    assert.equal(refused.code, 1, outputOf(refused));
+    assert.match(outputOf(refused), /Nobody/);
+    assert.equal(readFileSync(join(parkedDir(repo), id, "parked.json"), "utf8"), before);
+  });
+
+  test("a unit named with no hold reason is a usage error", () => {
+    const { repo } = approvedParked();
+    for (const args of [["Export"], ["Export", "--hold"], ["Export", "--hold", "  "], ["--hold"]]) {
+      const refused = pb(repo, "unit", "park", ...args);
+      assert.notEqual(refused.code, 0, args.join(" "));
+      assert.match(outputOf(refused), /usage: pb unit park/, args.join(" "));
+    }
+  });
+
+  test("the human's go-on releases the hold, and pb takes the unit up again", () => {
+    const { repo, id } = approvedParked();
+    const why = entryOf(repo, id).why;
+    json(pb(repo, "unit", "park", "Export", "--hold", HELD_WHY));
+
+    json(pb(repo, "human", "parked", id, "go-on"));
+
+    assert.equal(entryOf(repo, id).hold, undefined);
+    assert.equal(entryOf(repo, id).why, why, "its own wait is back");
+    assert.match(statusAction(repo), switchTo(id));
+  });
+});
+
+// Every route that takes a parked unit up again skips one held for the human.
+describe("a held parked unit is taken up by no route", () => {
+  test("pb status --action does not switch to it", () => {
+    const { repo, id } = approvedParked();
+    json(pb(repo, "unit", "park", "Export", "--hold", HELD_WHY));
+    assert.doesNotMatch(statusAction(repo), switchTo(id));
+  });
+
+  test("the stop hook's read of the run, with a human or under auto, does not switch to it", () => {
+    const { repo, id } = approvedParked();
+    json(pb(repo, "unit", "park", "Export", "--hold", HELD_WHY));
+    assert.doesNotMatch(String(readRun(ROOT, repo.dir).action), switchTo(id));
+    assert.doesNotMatch(String(readAutoRun(ROOT, repo.dir, SESSION).action), switchTo(id));
+  });
+
+  test("an approved held unit is not switched to at another unit's task boundary to publish", () => {
+    const { repo, id } = approvedParked();
+    json(pb(repo, "unit", "open", "--type", "feat", "--slug", "other"));
+    assert.match(statusAction(repo), switchTo(id), "with no hold, the boundary takes the approved unit up");
+    json(pb(repo, "unit", "park", "Export", "--hold", HELD_WHY));
+
+    assert.doesNotMatch(statusAction(repo), switchTo(id));
+  });
+
+  test("a draft rework of the held unit does not take it up either", () => {
+    const { repo, id } = approvedParked();
+    const { branch } = entryOf(repo, id);
+    recordDraft(repo.dir, { unit: "Export", url: FAKE_PR_URL, branch });
+    holdDraft(repo.dir, "Export", "rename the flag");
+    json(pb(repo, "unit", "park", "Export", "--hold", HELD_WHY));
+
+    const action = statusAction(repo);
+
+    assert.doesNotMatch(action, switchTo(id));
+    assert.doesNotMatch(action, new RegExp(`git switch ${branch}\\b`));
+  });
+
+  test("a held unit pb set aside is never settled by pb in auto mode, nor retried on a new build or base", () => {
+    const AUTO_LEDGER = { policy: { mode: "auto", source: "permission_mode" }, stop: null, needsHuman: null };
+    const REFUSAL = { verb: "task end", message: "a test went missing", lines: ["pb human accept"], at: "2026-12-23T10:00:00.000Z" };
+    const aside = { id: "001-export", unit: "Export", kind: "decision", held: true, selfFault: true, failure: "pb task end refused", failureKey: "refused", offered: ["failure:refused"], head: "abc1234" };
+    assert.equal(settlesItself(aside, AUTO_LEDGER, { refusal: REFUSAL }), true, "with no hold, pb settles it");
+    const held = { ...aside, hold: { reason: HELD_WHY } };
+
+    assert.equal(settlesItself(held, AUTO_LEDGER, { refusal: REFUSAL }), false);
+    assert.equal(parkedRoute(held, AUTO_LEDGER, { refusal: REFUSAL }), null);
+    assert.equal(parkedRoute({ ...held, offered: [], pbBuild: "old" }, AUTO_LEDGER, { refusal: REFUSAL, build: "new" }), null);
   });
 });
 
