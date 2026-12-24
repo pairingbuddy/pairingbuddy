@@ -518,7 +518,7 @@ test("real tree has no retired patterns and no tracker terms", async () => {
     "human-review-heading": 15,
     "solo-mode-heading": 16,
     "ask-human": 3,
-    "solo-env": 66,
+    "solo-env": 65,
     "ask-user-question": 16,
   };
   const counts = {};

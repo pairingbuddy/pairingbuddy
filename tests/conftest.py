@@ -25,7 +25,7 @@ def drop_repo_local_git_vars(environ):
         environ.pop(name, None)
 
 
-# Before any test or worker starts: every git call of the suite, the JS pool's too, inherits this.
+# Before any test or worker starts: every git call of the pytest run inherits this.
 drop_repo_local_git_vars(os.environ)
 
 

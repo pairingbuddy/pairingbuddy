@@ -24,15 +24,14 @@ claude plugin test .
 The real mod runner check is the slow tier. A failure path is tested as a unit of the one failure pattern, not by a
 whole-run test: a run's failures in `shared-node/auto-route.mjs` (`tests/js/failure-scenarios.test.mjs`), a step's inside a
 stage in `shared-node/step-recovery.mjs` (`tests/js/step-scenarios.test.mjs`).
-`tests/js_suite.py` lists the slow tier in `JS_SLOW_FILES`, and each one imports `tests/js/slow-tier.mjs` first. That module ends
+Each slow-tier file imports `tests/js/slow-tier.mjs` first. That module ends
 the file without `PB_SLOW=1`, under any runner. pb runs them where a task ends: `pb test --full`, the baseline, the mend
 runs and `pb publish` set each runner's `full_env` from `.pairingbuddy/test-config.json`, a local file. For this repo,
 give its `node` runner `"full_env": { "PB_SLOW": "1" }`. The suite pb runs at each step's commit leaves
 `full_env` out, so it skips them. `tests/js/slow-tier-guard.test.mjs` fails if the step suite could ever stand where task
 end or publish look for the full one.
 
-A whole-run test that is truly needed goes in the slow tier: add `import "./slow-tier.mjs";` as its first import and list it in
-`JS_SLOW_FILES`.
+A whole-run test that is truly needed goes in the slow tier: add `import "./slow-tier.mjs";` as its first import.
 
 ### pb in process
 
