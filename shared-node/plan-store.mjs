@@ -69,7 +69,14 @@ export const planFileOf = (root, ref) => resolve(planHomeOf(root, ref), ref);
 
 // A persistent .pairingbuddy file by the same rule: a linked worktree with no copy of its own reads and writes the main's.
 export const HOME_FILES = ["test-config.json", "git-config.json", "doc-config.json", "human-guidance.json"];
-export const configFileOf = (root, name) => planFileOf(root, `.pairingbuddy/${name}`);
+// The human's guidance goes one step further: a linked worktree with no copy of its own uses the main checkout's even before
+// that one exists, so the answers kept there are on the human's record for every later unit, each in a worktree of its own,
+// after this worktree is gone (unit-files.mjs humanRecordOf).
+export const GUIDANCE_FILE = "human-guidance.json";
+export function configFileOf(root, name) {
+  const found = planFileOf(root, `.pairingbuddy/${name}`);
+  return name !== GUIDANCE_FILE || existsSync(found) ? found : join(mainCheckoutOf(root) ?? root, ".pairingbuddy", name);
+}
 
 // The persistent files whose home is not the checkout's own, by name: what a stage's agents are handed (args.homes).
 export const homesOf = (root) => Object.fromEntries(HOME_FILES.map((name) => [name, configFileOf(root, name)]).filter(([name, path]) => path !== resolve(root, ".pairingbuddy", name)));

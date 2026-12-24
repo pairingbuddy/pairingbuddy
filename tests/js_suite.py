@@ -250,6 +250,7 @@ JS_TEST_FILES = [
     "tests/js/report-tests-groups.test.mjs",
     "tests/js/plan-now.test.mjs",
     "tests/js/plan-store.test.mjs",
+    "tests/js/project-store.test.mjs",
     "tests/js/plan-store-cli.test.mjs",
     "tests/js/slice-check.test.mjs",
     "tests/js/tracer-bullet-definition.test.mjs",

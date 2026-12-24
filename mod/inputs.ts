@@ -154,7 +154,8 @@ export async function readInputs($: EngineInterface, spawns: Spawn[]): Promise<I
 const PARKED_DIR = '.pairingbuddy/parked'
 // The questions the session raised with no unit open (shared-node/unit-files.mjs PLAN_QUESTIONS_FILE).
 const PLAN_QUESTIONS = '.pairingbuddy/run/plan-questions.json'
-// The project's config proposals (shared-node/unit-files.mjs proposalsPathOf), which no run's or unit's end removes.
+// The project's config proposals (shared-node/unit-files.mjs proposalsPathOf), which no run's or unit's end removes. They
+// are in the project's store, the main checkout's (shared-node/project-store.mjs): readProjectJson.
 const PROPOSALS = '.pairingbuddy/run/proposals.json'
 
 // pb's build now, as the CLI tells it (shared-node/pb-build.mjs, run on its own, so one rule names it): the plugin folder's
@@ -214,6 +215,22 @@ export async function readHomeText($: EngineInterface, path: string): Promise<st
   } catch {
     return null
   }
+}
+
+// A file of the project's store (shared-node/project-store.mjs): the main checkout's copy, which every linked worktree
+// shares, else the checkout's own, an older pb's that the next pb call merges into the store. Undefined when neither reads.
+// Never throws.
+async function readProjectJson($: EngineInterface, path: string): Promise<unknown> {
+  const root = await sessionHome($)
+  const main = await mainCheckout($, root)
+  for (const home of main === null || main === root ? [root] : [main, root]) {
+    try {
+      return JSON.parse(await $.fs.read(`${home}/${path}`))
+    } catch {
+      // Not here: the next one.
+    }
+  }
+  return undefined
 }
 
 // A plan path counts only inside the repo.
@@ -378,7 +395,7 @@ function withLastRefusal(ledger: Ledger, file: unknown): Ledger {
 // The human's queue: on the open unit, else on the plan-level list (shared-node/unit-files.mjs queuePathOf), with the
 // project's config proposals (shared-node/human-queue.mjs withProposals).
 export async function readQueue($: EngineInterface): Promise<unknown> {
-  const [record, store] = await Promise.all([readJson($, UNIT).then(unit => unit ?? readJson($, PLAN_QUESTIONS)), readJson($, PROPOSALS)])
+  const [record, store] = await Promise.all([readJson($, UNIT).then(unit => unit ?? readJson($, PLAN_QUESTIONS)), readProjectJson($, PROPOSALS)])
   return withProposals(record, store)
 }
 

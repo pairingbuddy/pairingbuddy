@@ -302,6 +302,24 @@ test('pb-questions offers a config change pb made with its summary, and Keep it 
   expect(result?.text).toBe('Pairing Buddy: 1 config change reviewed')
 })
 
+// Run in a linked worktree, the changes are the main checkout's (shared-node/project-store.mjs): the project's store every
+// unit's worktree shares, so a change pb made in an earlier unit's worktree, since removed, is still offered.
+test('in a linked worktree, pb-questions offers the config change kept in the main checkout', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(`${ROOT}/.git`, 'gitdir: /work/main/.git/worktrees/project\n')
+  rig.served.set('/work/main/.git/worktrees/project/commondir', '../..\n')
+  rig.served.set('/work/main/.pairingbuddy/run/proposals.json', stored)
+  recordWrites(on)
+  const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
+  playDialogs(rig, ['Keep it'])
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'config', 'keep', '1']])
+  expect(result?.text).toBe('Pairing Buddy: 1 config change reviewed')
+})
+
 test('pb-questions offers the config change before the questions, and Reverse it runs pb human config reverse', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   rig.served.set(UNIT, unitWith([question(1)]))
