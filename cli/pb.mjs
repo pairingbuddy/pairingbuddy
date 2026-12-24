@@ -144,7 +144,7 @@ export const USAGE = {
   "unit fix": "pb unit fix (with the pull request's branch checked out)",
   "unit status": "pb unit status",
   "unit rebase": "pb unit rebase [--onto <unit>]",
-  "unit park": "pb unit park [--hold '<why it waits for the human>']",
+  "unit park": "pb unit park [[<unit>] --hold '<why it waits for the human>']",
   "unit rework": "pb unit rework <unit> [--onto <unit>] '<what to change>'",
   "unit switch": "pb unit switch <parked id>",
   "git doctor": "pb git doctor",
@@ -212,7 +212,7 @@ export const USAGE = {
 export const EFFECTS = {
   "run end": "Ends the open run with no task record: the task is not done, so its box in the plan stays unticked and pb plan next names it again, for a fresh run from its first stage. Its commits stay on the branch and join the unit's; what it left uncommitted is put away under a rollback ref (named in the output); its records are kept under .pairingbuddy/reports/runs. Refused while a stage runs or the run is stopped.",
   "run retask": "Sets the open code run's task to the unit's pb-named step (a Mend). While only intake and G:type judged the old task they are set aside and the run starts again at intake; past that it is refused, and pb run end is the way out. Commits and the tree are not touched.",
-  "unit park": "Sets the open unit aside under .pairingbuddy/parked/: its run moves there and its branch stays where it is; nothing is pushed. What the run left uncommitted is put away under a rollback ref; the human's own changes refuse it. Parks a unit waiting on the human, between tasks, or stopped with no stage running (its stop is kept for the human's ask); refused while a stage runs. pb unit switch takes it up again. Parking alone holds nothing: a unit whose next step needs no one (its G:publish approved, say) is taken up again at the next task boundary and goes on, publish included. With --hold '<why>' it stays parked whatever its next step, its reason shown in /pb-questions, until the human picks go on there or pb unit rework adds the work it waits for.",
+  "unit park": "Sets the open unit aside under .pairingbuddy/parked/: its run moves there and its branch stays where it is; nothing is pushed. What the run left uncommitted is put away under a rollback ref; the human's own changes refuse it. Parks a unit waiting on the human, between tasks, or stopped with no stage running (its stop is kept for the human's ask); refused while a stage runs. pb unit switch takes it up again. Parking alone holds nothing: a unit whose next step needs no one (its G:publish approved, say) is taken up again at the next task boundary and goes on, publish included. With --hold '<why>' it stays parked whatever its next step, its reason shown in /pb-questions, until the human picks go on there or pb unit rework adds the work it waits for. pb unit park <unit> --hold '<why>' holds a unit already parked, where it is: no route takes it up (status, the stop hook, a task boundary, an approved publish, pb settling it); the unit is named by its plan title, parked id, branch, or pull request URL or number.",
   "unit rework": "Sends a unit that is approved but not published yet (open, or parked) back for rework, as a later instruction from the human: its G:publish approval, the human's or pb's own, is withdrawn and kept in the ledger's voidedGates with the reason, and pb never passes G:publish again on that same HEAD on its own. A rework task is added to the unit through the rework ledger (past the ceiling it is a note for the human's review instead), and an idle publish run ends, kept for the report; pb status then routes to the rework, not to publish. With --onto <unit> the unit is first moved onto that unit's branch as pb unit rebase --onto moves it (a parked unit is taken up first, as pb unit switch takes it); a conflict is left marked for the Mend, which runs first, and the rework task names the files. Each unit is named by any of its names, as pb unit rebase --onto names it. A draft already out is refused: pb human ready rework asks for its rework. Refused while a task's run is open.",
   "gate withdraw": "Withdraws the open run's answer at a gate, the human's or pb's own, before it took effect (no stage after the gate has started): the record leaves the gates and is kept in voidedGates with the reason, the gate comes due again, and pb asks the human at it, never passing it on its own again on the same HEAD. Refused once a later stage started.",
   "unit switch": "Takes a parked unit up again, named by its parked id, plan title or branch (as every verb that takes a unit names it): the open unit, if any, is parked first, and the parked unit's run comes back with its branch checked out. Once the human said go on, or pb changed since it stopped, its stop is cleared and its stage runs again, keeping every test done. In auto mode a unit set aside on a refusal or a loop that no retry can move is settled instead: its stuck run ends, its branch goes back to its ended tasks (the rest kept under a rollback ref), its open tasks are skipped by pb and named as a decision pb made, and it goes on to publish as a draft; with no ended task it publishes nothing and pb status lists it. Refused on a dirty tree.",
@@ -7112,14 +7112,30 @@ function unitFix(args) {
 // .pairingbuddy/parked/<id>/ and its branch stays where it is. Nothing is pushed. pb unit switch takes a parked unit up
 // again. The human answers a parked unit with pb human parked, from /pb-questions, whenever they come back.
 
-// pb unit park [--hold '<why it waits>']: the open unit, set aside with what it waits on. With --hold it stays parked,
-// whatever its next step (publish too), until the human says go on or pb unit rework adds the work it waits for: no route
-// takes it up again on its own (parked-view.mjs parkedRoute).
+// pb unit park [<unit>] [--hold '<why it waits>']: the open unit, set aside with what it waits on. With --hold it stays
+// parked, whatever its next step (publish too), until the human says go on or pb unit rework adds the work it waits for: no
+// route takes it up again on its own (parked-view.mjs isHeld). Named, a unit already parked is held where it is.
 function unitPark(args) {
   if (args.length === 0) return parkOpenUnit(toplevel());
-  const reason = args[0] === "--hold" ? args.slice(1).join(" ").trim() : "";
-  if (reason === "") throw usageError("unit park");
-  return parkOpenUnit(toplevel(), { hold: reason });
+  const named = args[0] === "--hold" ? null : args[0];
+  const holdAt = named === null ? 0 : 1;
+  const reason = args[holdAt] === "--hold" ? args.slice(holdAt + 1).join(" ").trim() : "";
+  if (reason === "" || named?.startsWith("--")) throw usageError("unit park");
+  const root = toplevel();
+  if (named === null) return parkOpenUnit(root, { hold: reason });
+  const found = unitByName(root, named);
+  if (found?.candidate.open === true && found.entry === null) return parkOpenUnit(root, { hold: reason });
+  const entry = parkedEntries(root).find(({ id }) => id === named) ?? found?.entry ?? null;
+  if (entry === null) throw new Refusal(`"${named}" is neither the open unit nor a parked one, so nothing was held. Nothing was touched: ${pbCommand("human parked list")} names the parked units`);
+  return holdParkedUnit(root, entry, reason);
+}
+
+// A unit already parked, held for the human where it is: its own wait is kept with the hold, and comes back once the human
+// releases it (pb human parked <id> go-on), as for a unit parked with its hold.
+function holdParkedUnit(root, entry, reason) {
+  const kept = entry.hold?.why ?? entry.why ?? null;
+  writeEntry(root, entry.id, () => ({ hold: { reason, at: new Date().toISOString(), why: kept }, why: `held: ${reason}` }));
+  return { ok: true, held: entry.id, unit: entry.unit ?? entry.branch ?? null, reason, next: `Run ${pbCommand("status --action")} and go on: no route takes "${entry.unit ?? entry.id}" up while the hold stands, and the human releases it from /pb-questions` };
 }
 
 // ---------- a later instruction wins over an approval not yet taken effect ----------

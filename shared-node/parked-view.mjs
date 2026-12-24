@@ -215,7 +215,8 @@ export function humanTaskStanding(entry, units, parked = []) {
 // It is offered once per head (settleCause), so a settle that fails is never named again in a loop.
 export const settleCause = (entry) => `settle:${entry?.head ?? ""}`;
 export function settlesItself(entry, ledger, context = {}) {
-  if (entry?.kind !== "decision" || entry.goOn === true || !autoRunOf(ledger) || offeredFor(entry, settleCause(entry))) return false;
+  // A hold the session set for the human (isHeld) is never pb's to settle.
+  if (isHeld(entry) || entry?.kind !== "decision" || entry.goOn === true || !autoRunOf(ledger) || offeredFor(entry, settleCause(entry))) return false;
   if (ledger.needsHuman || ledger.stop || entry.stopRecord || !setAside(entry, context.refusal)) return false;
   return retryCause(entry, ledger, context) === null;
 }
