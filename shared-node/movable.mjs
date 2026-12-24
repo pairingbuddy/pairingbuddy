@@ -20,11 +20,12 @@ const PUBLISH_GATE = "G:publish";
 const TYPE_GATE = "G:type";
 
 // Whether taking the unit up clears what it holds of its own: the human said go on, pb takes its own failure up again,
-// pb changed since it stopped, or pb set it aside for another unit (nobody was asked anything). A gate's open question,
-// and the human's answer at one, are released only by the human.
+// pb changed since it stopped, pb cleared a stop whose cause is gone at its HEAD (staleCleared, stale-stop.mjs), or pb set
+// it aside for another unit (nobody was asked anything). A gate's open question, and the human's answer at one, are
+// released only by the human.
 export function releasedBySwitch(entry, { rebuilt = false } = {}) {
   if (entry?.kind === "aside") return true;
-  return entry?.kind === "decision" && (entry.goOn === true || retryLater(entry) || rebuilt === true);
+  return entry?.kind === "decision" && (entry.goOn === true || entry.staleCleared !== undefined || retryLater(entry) || rebuilt === true);
 }
 
 // The state as pb unit switch leaves it: a released unit's stop, crash, kept refusal and pb's own hold go (pb stage fail

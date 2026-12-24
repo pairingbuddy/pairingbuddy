@@ -5,6 +5,7 @@ import { STALL_AFTER, offeredFor, retryCause } from "./auto-route.mjs";
 import { autoRunOf } from "./auto-mode.mjs";
 import { currentCommentWording } from "./pr-comment.mjs";
 import { parkedPaths } from "./parked-paths.mjs";
+import { recheckCause, staleCause } from "./stale-stop.mjs";
 import { unitOfBranch } from "./plan-text.mjs";
 import { parsePlan } from "./plan.mjs";
 import { answeredQuestions } from "./questions.mjs";
@@ -154,6 +155,8 @@ export const ROUTES = {
   free: "nothing holds it any more (its run has no stop, no question and no hold), so pb takes it up at the next task boundary",
   ticked: "its [HUMAN] task is no longer its next task in the plan, so pb takes the unit up at the next task boundary",
   aside: "pb set it aside for another unit and takes it up at the next task boundary",
+  "stale-stop": "the stop it was parked on no longer holds at its HEAD (a check pb recorded there shows its cause gone), so pb clears it, records the clearing and takes the unit up at the next task boundary",
+  recheck: "the stop it was parked on was recorded at an older commit and no full run is recorded at its HEAD yet, so pb takes it up to run the suites there (pb test --full) instead of asking",
   settle: "pb set it aside on a refusal or a loop and no retry brings anything new, so in auto mode pb settles it itself: it keeps the unit's green work, names the open part as a doubt in the draft pull request, and goes on",
 };
 const routed = (route, why = ROUTES[route]) => ({ route, why });
@@ -216,7 +219,7 @@ export function humanTaskStanding(entry, units, parked = []) {
 export const settleCause = (entry) => `settle:${entry?.head ?? ""}`;
 export function settlesItself(entry, ledger, context = {}) {
   // A hold the session set for the human (isHeld) is never pb's to settle.
-  if (isHeld(entry) || entry?.kind !== "decision" || entry.goOn === true || !autoRunOf(ledger) || offeredFor(entry, settleCause(entry))) return false;
+  if (isHeld(entry) || entry?.kind !== "decision" || entry.goOn === true || entry.staleCleared !== undefined || !autoRunOf(ledger) || offeredFor(entry, settleCause(entry))) return false;
   if (ledger.needsHuman || ledger.stop || entry.stopRecord || !setAside(entry, context.refusal)) return false;
   return retryCause(entry, ledger, context) === null;
 }
@@ -232,6 +235,17 @@ export function greenWorkAt(unit) {
 export function openPartOf(entry, refusal) {
   const said = typeof refusal?.verb === "string" ? `pb ${refusal.verb} refused: ${oneLine(refusal.message)}` : oneLine(entry?.failure ?? entry?.why ?? "pb set it aside");
   return said.length > 300 ? `${said.slice(0, 299)}…` : said;
+}
+
+// A stop whose cause is gone at the unit's HEAD is pb's, never the human's (stale-stop.mjs): "stale-stop" once a check pb
+// recorded there shows it gone (or pb already cleared it: entry.staleCleared), "recheck" while HEAD still needs a run to
+// judge it, each offered once per HEAD; null when the stop still holds. stale: the judged stop (parked.mjs staleStopOf).
+export function staleRoute(entry, stale) {
+  if (entry?.kind !== "decision") return null;
+  if (entry.staleCleared !== undefined) return "stale-stop";
+  if (stale?.stale === true && !offeredFor(entry, staleCause(stale))) return "stale-stop";
+  if (typeof stale?.recheck === "string" && !offeredFor(entry, recheckCause(stale))) return "recheck";
+  return null;
 }
 
 // The route pb owns for a parked unit that waits on nobody, { route, why }, or null when it waits on the human (parkedWait
@@ -250,6 +264,8 @@ export function parkedRoute(entry, ledger, context = {}) {
     const found = retryCause(entry, ledger, context);
     if (found !== null) return routed(found.route);
     if (entry.goOn === true) return routed("go-on");
+    const stale = staleRoute(entry, context.stale);
+    if (stale !== null) return routed(stale);
     if (settlesItself(entry, ledger, context)) return routed("settle");
     if (ledger?.stop || entry.stopRecord || setAside(entry, context.refusal)) return null;
     return routed("free");
