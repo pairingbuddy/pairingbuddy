@@ -2,16 +2,35 @@
 // carried? } | { of: <unit> } } }. One entry per task end of a unit, { task, kind: build | rework | follow-up, agents,
 // findings, sent }, each finding a fingerprint (shared-node/rework-limits.mjs findingPrint). A follow-up unit holds only
 // { of }: its task ends add to the unit it follows, under the same limits, so a follow-up never resets them. Like the
-// drafts it is the project's, so no run's or unit's end removes it (unit-files.mjs PROJECT_FILES).
+// drafts it is the project's: kept in the project's store (project-store.mjs), the main checkout's, so the follow-up reads
+// it from its own worktree after the unit's is gone, and no run's or unit's end removes it (unit-files.mjs PROJECT_FILES).
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { replaceFile } from "./plan-boxes.mjs";
 import { planFileOf } from "./plan-store.mjs";
 import { insertUnit } from "./plan-text.mjs";
+import { REWORK_LEDGER_FILE, projectFileOf } from "./project-store.mjs";
 import { followUpUnitText } from "./rework-limits.mjs";
 
-export const REWORK_LEDGER_FILE = "rework-ledger.json";
-const pathOf = (root) => join(root, ".pairingbuddy", "run", REWORK_LEDGER_FILE);
+export { REWORK_LEDGER_FILE };
+
+// An older pb's ledger under a unit's own root joins the store's: a unit only one of them holds is taken as it is; for a
+// unit both hold, the store's entries stay and each of the older copy's tasks the store lacks is added after them, its
+// follow-up and what it carries kept when the store names none.
+const unitsOf = (record) => (record?.units !== null && typeof record?.units === "object" ? record.units : {});
+function mergeLedgers(store, own) {
+  const units = { ...unitsOf(store) };
+  for (const [key, older] of Object.entries(unitsOf(own))) {
+    const kept = units[key];
+    if (kept === undefined || !Array.isArray(older?.entries) || !Array.isArray(kept?.entries)) {
+      units[key] = kept ?? older;
+      continue;
+    }
+    const tasks = new Set(kept.entries.map(({ task }) => task));
+    units[key] = { ...older, ...kept, entries: [...kept.entries, ...older.entries.filter(({ task }) => !tasks.has(task))] };
+  }
+  return { units };
+}
+const pathOf = (root) => projectFileOf(root, REWORK_LEDGER_FILE, mergeLedgers);
 
 export function readReworkLedger(root) {
   try {

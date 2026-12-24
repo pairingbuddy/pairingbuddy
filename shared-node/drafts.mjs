@@ -1,13 +1,21 @@
 // The draft pull requests pb opened under auto (ARCHITECTURE.md, "Plan to PRs unattended"): run/drafts.json, { drafts:
 // [{ unit, url, branch, rework? }] } in the order they opened, so parents come first. Like the config proposals it is the
-// project's, so no run's or unit's end removes it. The human's one approval at the end (pb human ready all) marks them
+// project's: kept in the project's store (project-store.mjs), the main checkout's, so each unit's worktree adds to one list
+// that outlives it, and no run's or unit's end removes it. The human's one approval at the end (pb human ready all) marks them
 // ready; a draft with a rework the human asked for waits until its fix goes out.
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { replaceFile } from "./plan-boxes.mjs";
+import { DRAFTS_FILE, projectFileOf } from "./project-store.mjs";
 
-export const DRAFTS_FILE = "drafts.json";
-const pathOf = (root) => join(root, ".pairingbuddy", "run", DRAFTS_FILE);
+export { DRAFTS_FILE };
+
+// An older pb's drafts under a unit's own root join the store's in their order, none twice.
+const draftsOf = (record) => (Array.isArray(record?.drafts) ? record.drafts : []);
+function mergeDrafts(store, own) {
+  const kept = draftsOf(store);
+  return { drafts: [...kept, ...draftsOf(own).filter((draft) => !kept.some((one) => one.url === draft.url))] };
+}
+const pathOf = (root) => projectFileOf(root, DRAFTS_FILE, mergeDrafts);
 
 export function readDrafts(root) {
   try {

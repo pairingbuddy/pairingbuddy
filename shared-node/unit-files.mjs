@@ -5,8 +5,8 @@ import { addQuestions, taskTitle, answerQuestion, answerAct, closeLikelySettled,
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { writeDecision } from "./task-decision.mjs";
 import { kindOf, withNotes, withProposals } from "./human-queue.mjs";
-import { DRAFTS_FILE } from "./drafts.mjs";
-import { REWORK_LEDGER_FILE, chainOf, ledgerKeyOf, readReworkLedger } from "./rework-ledger.mjs";
+import { chainOf, ledgerKeyOf, readReworkLedger } from "./rework-ledger.mjs";
+import { PROJECT_RUN_FILES, PROPOSALS_FILE, projectFileOf } from "./project-store.mjs";
 import { ceilingNote, ceilingReached, pendingReworks } from "./rework-limits.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,13 +19,34 @@ export const UNIT_FILES = ["unit.json", "pr-body.md", "pr-lint.json", "home-repo
 // The spike setup a spike run records in run/task once G:type has passed.
 export const SPIKE_SETUP_FILE = "spike.json";
 
-// The config proposals (human-queue.mjs withProposals): the project's, so no run's or unit's end removes them.
-export const PROPOSALS_FILE = "proposals.json";
-export const proposalsPathOf = (root) => join(root, ".pairingbuddy", "run", PROPOSALS_FILE);
+// The config proposals (human-queue.mjs withProposals): the project's, kept in the project's store (project-store.mjs), so
+// every unit's worktree reads the one list and no run's or unit's end removes them.
+export { PROPOSALS_FILE };
 
-// The project's files under run/ that no run's or unit's end removes: the config proposals, the drafts pb opened and the
-// rework ledger, which a follow-up unit goes on from.
-const PROJECT_FILES = [".gitignore", PROPOSALS_FILE, DRAFTS_FILE, REWORK_LEDGER_FILE];
+// An older pb's proposals under a unit's own root join the store's: one the store already holds is not added again, and one
+// whose number the store gave to another moves past the last number, its lines naming the new one.
+const proposalsIn = (record) => (Array.isArray(record?.proposals) ? record.proposals : []);
+function mergeProposals(store, own) {
+  const kept = proposalsIn(store);
+  const same = (a, b) => a.file === b.file && a.key === b.key && JSON.stringify(a.new) === JSON.stringify(b.new) && a.status === b.status;
+  const merged = [...kept];
+  for (const proposal of proposalsIn(own)) {
+    if (merged.some((one) => same(one, proposal))) continue;
+    if (!merged.some((one) => one.n === proposal.n)) {
+      merged.push(proposal);
+      continue;
+    }
+    const n = Math.max(0, ...merged.map((one) => (Number.isInteger(one.n) ? one.n : 0))) + 1;
+    const lines = proposal.lines && typeof proposal.lines === "object" ? Object.fromEntries(Object.entries(proposal.lines).map(([name, line]) => [name, typeof line === "string" ? line.replace(`config reverse ${proposal.n}`, `config reverse ${n}`) : line])) : proposal.lines;
+    merged.push({ ...proposal, n, ...(lines === undefined ? {} : { lines }) });
+  }
+  return { ...(store ?? {}), proposals: merged };
+}
+export const proposalsPathOf = (root) => projectFileOf(root, PROPOSALS_FILE, mergeProposals);
+
+// The project's files under run/ that no run's or unit's end removes: the store's (PROJECT_RUN_FILES), kept here too so a
+// copy an older pb left under the unit's own root waits for its merge into the store.
+const PROJECT_FILES = [".gitignore", ...PROJECT_RUN_FILES];
 
 function removeNamed(runDir, wanted) {
   const present = existsSync(runDir) ? readdirSync(runDir).filter((name) => !PROJECT_FILES.includes(name)) : [];
