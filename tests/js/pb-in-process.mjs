@@ -5,6 +5,7 @@
 // goes to the real spawn: a job's own process (PB_JOB_DONE), a call about jobs (PB_JOB_WAIT_MS), another plugin's pb,
 // inherited stdio, or PB_REAL_SPAWN=1 for the whole run (to compare against real spawns). In process, a long verb runs in
 // the call with no job: the caller waits for it anyway.
+import "./clear-session-env.mjs";
 import * as childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync, realpathSync } from "node:fs";

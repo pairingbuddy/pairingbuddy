@@ -606,7 +606,7 @@ def _failed(command, stderr, stdout=""):
     return subprocess.CompletedProcess(args=command, returncode=1, stdout=stdout, stderr=stderr)
 
 
-# Session variables that change what pb does. Not every test file imports isolated-tmpdir.mjs.
+# Session variables that change what pb does. Not every test file loads clear-session-env.mjs.
 _SESSION_ENV = (
     "CLAUDE_PLUGIN_ROOT",
     "CLAUDE_CODE_ENTRYPOINT",
