@@ -43,6 +43,7 @@ Return the result as your StructuredOutput with exactly these fields:
 ```json
 {
   "pb_key": "string (copied exactly from the prompt)",
+  "pb_call": "object (leave it out: pb's hook sets it, its record of the rollback that followed this return)",
   "finding_id": "string (the finding that decided the verdict)",
   "verdict": "better | wrong-direction | broke-something",
   "mistake": "none | missed-finding | changed-behaviour | out-of-scope | weakened-tests | new-defect | other",

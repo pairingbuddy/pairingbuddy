@@ -60,6 +60,7 @@ Return the result as your StructuredOutput with exactly these fields, matching `
 ```json
 {
   "pb_key": "string (copied exactly from the prompt)",
+  "pb_call": "object (leave it out: pb's hook sets it, its record of the commands that followed this return)",
   "title": "string (follows the configured title template)",
   "body": "string (written for main's log)",
   "labels": ["string (label for the pull request)"],
