@@ -259,7 +259,10 @@ test("refactor-state-refuses-outside-refactoring-task", () => {
 test("gate-admits-refactor-state-and-refactor-step-checkpoint", async () => {
   const { checkCall } = await import("../../shared-node/gate-rules.mjs");
   const { baseLedger } = await import("./ledger-fixture.mjs");
-  const { pbCommand } = await import("../../shared-node/verbs.mjs");
+  const { PLUGIN_ROOT } = await import("../../shared-node/stage-calls.mjs");
+  const { shellWord } = await import("../../shared-node/shell-word.mjs");
+  // The gate matches the pb path under the plugin root it resolves (CLAUDE_PLUGIN_ROOT when set), so the commands use it too.
+  const pbCommand = (words) => `node ${shellWord(join(PLUGIN_ROOT, "cli", "pb.mjs"))} ${words}`;
   const root = makeDir("gate-refactor-calls-");
   mkdirSync(join(root, ".pairingbuddy", "run", "task"), { recursive: true });
   writeLedger(join(root, ".pairingbuddy", "run", "task", "ledger.json"), {

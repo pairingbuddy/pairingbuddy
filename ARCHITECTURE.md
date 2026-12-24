@@ -373,7 +373,7 @@ The design UX workflow creates production-ready design systems with three-tiered
 ```
 /pairingbuddy:plan → planning orchestrator
                           ↓
-                   brainstorming skill (adaptive Socratic exploration)
+                   brainstorm_requirements (adaptive Socratic exploration)
                           ↓ [human checkpoint]
                    solidify_architecture (create/update arch docs)
                           ↓ [human checkpoint]
