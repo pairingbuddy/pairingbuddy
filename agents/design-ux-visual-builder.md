@@ -2,7 +2,6 @@
 name: design-ux-visual-builder
 description: Generates preview.html and example.html from design decisions and tokens. Iterates visually using Playwright feedback. Can modify token values.
 model: opus
-color: blue
 skills: [differentiating-designs, applying-design-principles, building-components, generating-design-previews]
 ---
 

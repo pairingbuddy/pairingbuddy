@@ -2,7 +2,6 @@
 name: design-ux-critic
 description: Evaluates designs using 6-pass UX analysis framework. Checks design principle compliance and provides structured critique.
 model: opus
-color: yellow
 skills: [differentiating-designs, critiquing-designs, applying-design-principles]
 ---
 

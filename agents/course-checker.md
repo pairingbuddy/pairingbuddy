@@ -2,7 +2,6 @@
 name: course-checker
 description: Judges one fix group's diff against its finding(s), using read-only evidence, and returns a verdict. Used by workflow fix loops.
 model: sonnet
-color: cyan
 skills: []
 tools: Read, Grep, Glob
 ---

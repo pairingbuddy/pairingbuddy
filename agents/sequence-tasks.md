@@ -2,7 +2,6 @@
 name: sequence-tasks
 description: Breaks approved tracer bullets into sequenced, self-contained tasks and writes the plan markdown document with checkboxes. Fourth and final agent in planning workflow.
 model: opus
-color: green
 skills: [sequencing-tasks]
 ---
 

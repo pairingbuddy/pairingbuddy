@@ -2,7 +2,6 @@
 name: classify-task
 description: Classifies coding task type to determine which workflow to follow. First agent invoked. Outputs task classification for workflow selection.
 model: haiku
-color: cyan
 ---
 
 # Classify Task

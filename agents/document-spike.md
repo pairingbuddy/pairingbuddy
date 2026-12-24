@@ -2,7 +2,6 @@
 name: document-spike
 description: Creates comprehensive documentation of all spike findings and persists to human-specified location. Ensures nothing is lost from spike-findings.json.
 model: sonnet
-color: green
 ---
 
 # Document Spike

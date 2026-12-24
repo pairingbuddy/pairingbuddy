@@ -2,7 +2,6 @@
 name: verify-test-coverage
 description: Verifies test coverage by reconciling tests.json with actual test files, then comparing against scenarios. Updates tests.json if changes detected. Reports coverage gaps.
 model: sonnet
-color: magenta
 skills: [writing-tests]
 ---
 

@@ -2,7 +2,6 @@
 name: solidify-architecture
 description: Analyzes existing architecture docs, creates if missing, updates if needed. Ensures architectural foundation is solid before decomposition. Second agent in planning workflow.
 model: opus
-color: magenta
 ---
 
 # Solidify Architecture

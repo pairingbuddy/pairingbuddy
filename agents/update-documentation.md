@@ -2,7 +2,6 @@
 name: update-documentation
 description: Analyzes code changes, identifies docs needing updates (in-repo + external), gets human approval, and makes the updates.
 model: sonnet
-color: cyan
 skills: []
 ---
 
