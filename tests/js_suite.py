@@ -264,6 +264,8 @@ JS_TEST_FILES = [
     "tests/js/stack-rule.test.mjs",
     "tests/js/scope-stack-smoke.test.mjs",
     "tests/js/unit-restack.test.mjs",
+    "tests/js/dropped-base-work.test.mjs",
+    "tests/js/dropped-base-work-cli.test.mjs",
     "tests/js/unit-names.test.mjs",
     "tests/js/rework-approved.test.mjs",
     "tests/js/task-numbers.test.mjs",

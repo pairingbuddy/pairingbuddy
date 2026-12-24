@@ -400,7 +400,7 @@ const LENSES = {
         {
           "name": "existing-behaviour",
           "model": "sonnet",
-          "brief": "This change resolves the conflicts a merge of the base left marked. Check that the resolution keeps both sides: every behaviour the unit's own commits gave its code, and every behaviour the base brought in. Flag any either side had that the resolved code drops or changes, and any marker or half-merged line left."
+          "brief": "This change resolves the conflicts a merge of the base left marked. Check that the resolution keeps both sides: every behaviour the unit's own commits gave its code, and every behaviour the base brought in. Flag any either side had that the resolved code drops or changes, and any marker or half-merged line left. A Mend never resolves by taking one whole side, and a file the unit did not change takes the base's version: flag a file resolved to one side whole, and a file the unit did not change that differs from the base."
         },
         {
           "name": "corpus-misalignment",

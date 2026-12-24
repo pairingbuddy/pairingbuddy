@@ -23,6 +23,7 @@ import { failingBlock, failingTestIds } from "./handoffs.mjs";
 import { pbCommand, taskDoneCommand } from "./verbs.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 import { remoteOf } from "./git-files.mjs";
+import { droppedBaseMerges, droppedText } from "./dropped-base-work.mjs";
 import { knownTaskTitles, nextTaskNumber } from "./task-numbers.mjs";
 
 const gitOr = (root, args) => {
@@ -183,6 +184,10 @@ export const conflictFilesLeft = (root, unit) => [...new Set(conflictsLeft(root,
 
 const conflictSuffix = (merge) => `left at ${short(merge.sha)}`;
 
+// How every Mend resolves, said plainly wherever one is told (dropped-base-work.mjs: a merge that kept one whole side
+// drops the other side's work, live 2026-12-24).
+export const KEEP_BOTH_SIDES = "Keep both sides' intent: never resolve by taking one whole side (no `git checkout --ours` or `--theirs` of a whole file both sides changed, no merge made again with `-s ours`), and a file the unit did not change takes the base's version.";
+
 // The task that resolves a merge's marked conflicts, as the suite's mend task is written.
 export function conflictMendTask(unitName, k, merge) {
   const title = `Mend ${k} in ${String(unitName).replace(/\s+/g, " ").trim()}: resolve the conflicts the merge of ${merge.target} ${conflictSuffix(merge)}`;
@@ -191,7 +196,7 @@ export function conflictMendTask(unitName, k, merge) {
   const text = [
     `- [ ] **${title}**`,
     "",
-    `  **Goal:** The merge of ${merge.target} into the unit (${short(merge.sha)}) left conflicts git could not settle, marked in their files. Resolve each one so the unit keeps both its own change and what ${merge.target} brought in.`,
+    `  **Goal:** The merge of ${merge.target} into the unit (${short(merge.sha)}) left conflicts git could not settle, marked in their files. Resolve each one so the unit keeps both its own change and what ${merge.target} brought in. ${KEEP_BOTH_SIDES}`,
     "",
     ...(marked.length === 0 ? [] : [`  **Files with conflict markers:** ${marked.join(", ")}.`, ""]),
     ...(deleted.length === 0 ? [] : [`  ${deletedText(merge.target, deleted)}`, ""]),
@@ -393,8 +398,19 @@ export function baseTakeInRoute(root) {
   if (unit === null) return null;
   const conflicts = conflictMendAction(root, unit, { inPublishRun: true });
   if (conflicts !== null) return conflicts;
+  const dropped = droppedMergeRoute(root, unit);
+  if (dropped !== null) return dropped;
   if (baseToTakeIn(root, unit)) return `The unit's base ${unit.base} has moved on since the unit last took it in, so the unit is not ready to publish. Run ${pbCommand("unit status")}: it brings the base in when nothing stands in the way, runs the full suite and records it. Then run ${pbCommand("status --action")} again.`;
   return null;
+}
+
+// A merge on the unit's line that dropped the base's work (dropped-base-work.mjs) comes before any stage, tick or publish:
+// pb unit status settles it (rolls an unpushed one back and takes the base in again under auto, or adds the task that
+// brings the work back) or names the stop. Null when there is none.
+export function droppedMergeRoute(root, unit) {
+  const merge = droppedBaseMerges(root, unit)[0];
+  if (merge === undefined) return null;
+  return `The unit's branch holds a merge that dropped the base's work: ${droppedText(merge)}. Nothing builds on it, is ticked or is published until it is settled. Run ${pbCommand("unit status")}: under auto it rolls an unpushed merge back and takes the base in again, it adds the task that brings the work back to a merge it must not rewrite, and otherwise it names the stop for the human. Then run ${pbCommand("status --action")} again.`;
 }
 
 // The open run as the base-first rule reads it (auto-route.mjs baseHold), from its ledger; null with no ledger.
@@ -413,6 +429,8 @@ export function baseFirstRoute(root, ledger) {
   if (unit === null) return null;
   const inRun = takenInRoute(root, ledger, unit);
   if (inRun !== null) return inRun;
+  const dropped = ledger?.stage?.status === "active" ? null : droppedMergeRoute(root, unit);
+  if (dropped !== null) return dropped;
   const clean = () => {
     try {
       return remainingFiles(root).length === 0;
@@ -435,7 +453,7 @@ function takenInRoute(root, ledger, unit) {
   if (mendsInRun({ run, marked })) {
     const deleted = conflictsLeft(root, unit).flatMap((merge) => (merge.deleted ?? []).map((file) => ({ file, target: merge.target })));
     const told = deleted.length === 0 ? "" : ` ${deletedText(deleted[0].target, [...new Set(deleted.map(({ file }) => file))])}`;
-    return `The base merged into this task's branch left conflicts marked in ${marked.join(", ")}. Mend them inside this run before its next stage: resolve every marker, keeping both the task's change and what the base brought in.${told} Then ${again}`;
+    return `The base merged into this task's branch left conflicts marked in ${marked.join(", ")}. Mend them inside this run before its next stage: resolve every marker, keeping both the task's change and what the base brought in. ${KEEP_BOTH_SIDES}${told} Then ${again}`;
   }
   if (marked.length > 0) return null;
   const step = mendStep({ marked, resolvedUncommitted: [...mendResolvedUncommitted(root, unit), ...mendOutputsUncommitted(root, unit)], unrecorded: mendCommitsOf(root, ledger, unit) });
@@ -490,7 +508,7 @@ export function pendingMendMerge(root, unit, { ref = "HEAD" } = {}) {
   return newest;
 }
 
-export const MEND_CONTEXT = `Keep both the unit's change and what the base brought in, and leave no marker. ${FINAL_CHECK_CRITERION}`;
+export const MEND_CONTEXT = `Keep both the unit's change and what the base brought in, and leave no marker. ${KEEP_BOTH_SIDES} ${FINAL_CHECK_CRITERION}`;
 
 // A unit's pb-named next step with no plan to hold it: the Mend of its pending conflict merge, else its settled rework no
 // task has run yet, as a run's task ({ description, context }), or null. A plan unit's are tasks in its plan.

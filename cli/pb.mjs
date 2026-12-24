@@ -134,6 +134,7 @@ import { baseStep, baseStepWords, isBranchWork, planBaseOf, withBasePr } from ".
 import { checkRedText, fixProposal, mendChoice, redCause, redChecks, redSignature, sameRedStart, withGreenChecks } from "../shared-node/check-red.mjs";
 import { readStageInputs } from "../shared-node/stage-inputs.mjs";
 import { stagePaths } from "../shared-node/stage-paths.mjs";
+import { droppedBaseMerges, droppedBaseWork, droppedText, restoreTask, restoreTitle } from "../shared-node/dropped-base-work.mjs";
 
 export { KINDS };
 const RUN_OPEN_KINDS = KINDS.filter((k) => k !== "refresh");
@@ -394,6 +395,7 @@ function assertPublishable(root) {
   if (unit.tasks.length === 0) throw new Refusal(`the unit has no ended task, so there is nothing to publish yet and no publish run was opened. End the task with ${pbCommand("task end")} first`);
   const hold = conflictHold(root, unit);
   if (hold !== null) throw new Refusal(`${hold.reason}, so no publish run was opened. ${conflictMendAction(root, unit)}`);
+  refuseDroppedMerge(root, unit, "no publish run was opened");
   const facts = unitPlan(root, unit);
   const unrecorded = recordedTasks({ unit, ...facts });
   if (unrecorded !== null) throw new Refusal(`${unrecorded}, so no publish run was opened. End each task with ${pbCommand("task end")} first`);
@@ -5103,6 +5105,8 @@ function planNext(args) {
     const idlePublish = open?.kind === "publish" && branchHoldingRun(root) === null;
     // Conflicts a base merge left marked get the unit's next task, before anything else the unit has to do.
     if ((open === null || idlePublish) && addConflictMendTask(root)) ({ context, next, stop } = planStepOf(plan));
+    // So does a merge that dropped the base's work and must not be rewritten: the task that brings that work back.
+    if ((open === null || idlePublish) && addDroppedRestoreTask(root)) ({ context, next, stop } = planStepOf(plan));
     if (open === null || idlePublish) askDependsOnRestack(root, planStepOf(plan).units);
     const answered = open === null || idlePublish ? answersToSettle(root) : [];
     // A unit nobody opened yet whose first task is a [HUMAN] task waits in the human's queue while a later unit that does
@@ -5569,6 +5573,8 @@ function taskEnd(args) {
   if (isRefreshRun(ledger)) throw new Refusal(`a refresh run has no task to end. Nothing was touched: run ${pbCommand("pr refresh")} once G:publish is approved`);
   if (ledger.plan?.title && isHumanTitle(ledger.plan.title)) throw new Refusal(`the task "${ledger.plan.title}" is a human task: only a person does it, then picks ${taskDoneCommand(root, ledger.plan.path, ledger.plan.title)}, so the task cannot end. Nothing was touched`);
   if (typeof ledger.plan?.path === "string" && ledger.plan.path !== "") planFile(root, ledger.plan.path);
+  // A branch whose line holds a merge that dropped the base's work never gets a task ticked on it (a Mend's included).
+  refuseDroppedMerge(root, openUnitOrNull(root), "the task cannot end, and nothing was ticked");
   assertTaskFinished(ledger);
   assertCommitsOnHead(root, ledger);
   assertGreenRunStands(root, path, ledger);
@@ -5717,6 +5723,8 @@ async function publish(args) {
   // The one reading of conflict markers left (unit-end.mjs conflictHold), as the publish run's open reads it.
   const hold = conflictHold(root, unit);
   if (hold !== null) throw new Refusal(`not published: ${hold.reason}. Nothing was pushed or opened: run ${pbCommand("status --action")}, which names the task that resolves them`);
+  // Nor while the branch holds a merge that dropped the base's work: pushed, it would revert that work.
+  refuseDroppedMerge(root, unit, "not published, nothing was pushed or opened");
   if (unit.stackedOn?.local === true) throw new Refusal(`not published: ${unit.branch} stacks on ${unit.stackedOn.unit}'s branch ${unit.stackedOn.branch}, and ${unit.stackedOn.unit} is not published yet: pb publishes it first, so a unit never goes out before the one it stacks on. Nothing was pushed or opened: run ${pbCommand("status --action")}`);
   // Its PR: line is written once the PR is open, so a plan pb cannot write is refused before anything is pushed.
   if (typeof unit.plan === "string" && unit.plan !== "") planFile(root, unit.plan);
@@ -6212,14 +6220,131 @@ function reconcileBeforeSuite(root, unitBefore) {
   return { ...step, unitAfterRemap: withRebuild(step.unitAfterRemap, rebuilt), rebuilt };
 }
 
+// ---------- a merge that dropped the base's work ----------
+// A merge that names the base as its second parent but kept none of its changes in files the unit never touched
+// (dropped-base-work.mjs) is never recorded as a take-in, never ticked and never published (live, 2026-12-24: such a merge
+// was recorded as done, and later stages built on it). One unpushed and at HEAD is rolled back to its first parent and the
+// base taken in again: by pb itself under auto (it fixes the cause at its own level and goes on), by the human otherwise.
+// One that is pushed, or has later commits on it, is never rewritten: the unit's next task brings the base's work back in
+// a commit on top, never a force-push.
+
+// The first merge on the unit's line that dropped base work still dropped at HEAD, or null: { merge, pushed, rollback,
+// reason }. rollback: unpushed, and HEAD itself, so nothing stands on it.
+function droppedHoldOf(root, unit, gitConfig = null) {
+  if (unit === null || typeof unit !== "object") return null;
+  // The generators are read without writing git-config.json: most calls find nothing, and a read writes nothing.
+  const merge = droppedBaseMerges(root, unit, { isGenerated: isGeneratedOf(gitConfig === null ? declaredGenerators(root) : generatorsOf(gitConfig)) })[0];
+  if (merge === undefined) return null;
+  const remoteRef = `refs/remotes/${(gitConfig ?? loadGitConfigOrRefuse(root)).remote}/${unit.branch}`;
+  const pushed = typeof unit.branch === "string" && tryGit(root, ["rev-parse", "--verify", "--quiet", remoteRef]) !== null && isAncestor(root, merge.sha, remoteRef);
+  return { merge, pushed, rollback: !pushed && headOf(root) === merge.sha, reason: droppedText(merge) };
+}
+
+// What fixes the hold, in plain words.
+function droppedRemedy(unit, { merge, pushed, rollback }) {
+  const parent = merge.firstParent.slice(0, 12);
+  if (rollback) return `The merge is not pushed and nothing stands on it, so the remedy is to roll the branch back to its first parent ${parent} and take the base in again: pb does that itself in auto mode; here the human decides, with \`git reset --keep ${parent}\` and then ${pbCommand("unit status")}`;
+  const why = pushed ? "The merge is pushed" : "Later commits stand on the merge";
+  const task = `"${restoreTitle(merge)}"`;
+  return typeof unit?.plan === "string" && unit.plan !== "" ? `${why}, so pb never rewrites or force-pushes it: the unit's next task, ${task}, brings the base's work back in a commit on top. Run ${pbCommand(`plan next ${unit.plan}`)}` : `${why}, so pb never rewrites or force-pushes it, and the unit has no plan to hold the task that brings the base's work back: the human brings it back in a commit on top (each file listed takes the base's version at ${merge.base.slice(0, 12)})`;
+}
+
+// Refuses while the unit's line holds a merge that dropped base work; lead says what did not happen.
+function refuseDroppedMerge(root, unit, lead, gitConfig) {
+  const hold = droppedHoldOf(root, unit, gitConfig);
+  if (hold !== null) throw new Refusal(`${lead}: ${hold.reason}. ${droppedRemedy(unit, hold)}`);
+}
+
+// The open unit's record when there is one, else null.
+const openUnitOrNull = (root) => (existsSync(unitPathOf(root)) ? readUnitOrRefuse(root) : null);
+
+// Whether this session runs in auto mode (auto-mode.mjs): the policy the gate hook recorded on the run, or pb's own env.
+const autoHere = (root) => isAutoMode(undefined) || autoRunOf(existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null);
+
+// The task that brings back the base's work a merge dropped, put first among the unit's tasks still to do, once per
+// merge. { title, added }, or null when the unit has no plan to hold it.
+function addRestoreTask(root, unit, merge) {
+  if (typeof unit?.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string" || unit.unit === "") return null;
+  const planPath = planFileOf(root, unit.plan);
+  const text = readFileSync(planPath, "utf8");
+  const { title, text: taskText } = restoreTask(merge);
+  const tasks = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks ?? [];
+  const added = !tasks.some((task) => task.title === title && !taskDone(task));
+  if (added) writePlanText(planPath, insertTaskInUnit(text, unit.unit, taskText));
+  return { title, added };
+}
+
+// pb plan next's share: the open unit's task that brings back the base's work a merge it must not rewrite dropped. True
+// when a task was added.
+function addDroppedRestoreTask(root) {
+  const unit = openUnitOrNull(root);
+  const hold = unit === null ? null : droppedHoldOf(root, unit);
+  return hold !== null && !hold.rollback && addRestoreTask(root, unit, hold.merge)?.added === true;
+}
+
+// The unit's line rolled back past the merge that dropped base work (an unpushed merge at HEAD): git reset --keep to its
+// first parent, and the merge gone from every record that named it. The base the unit took in last is the fork again
+// when the record had moved it to the merge's base. The unit as written.
+function rollBackDroppedMerge(root, unit, { merge }) {
+  runGit(root, ["reset", "-q", "--keep", merge.firstParent], { context: "the branch is left as it was" });
+  const other = (sha) => sha !== merge.sha;
+  const without = (field, keep) => (Array.isArray(unit[field]) ? { [field]: unit[field].filter(keep) } : {});
+  const key = unit.fixOf ? "fixBase" : "baseSha";
+  const fork = typeof unit[key] === "string" && !isAncestor(root, unit[key], "HEAD") ? tryGit(root, ["merge-base", "HEAD", merge.base]) : null;
+  const record = {
+    ...unit,
+    ...(fork ? { [key]: fork } : {}),
+    ...without("commits", other),
+    ...without("humanCommits", other),
+    ...without("baseMerges", ({ sha }) => other(sha)),
+    ...without("mergeConflicts", ({ sha }) => other(sha)),
+  };
+  writeJsonAtomic(unitPathOf(root), record);
+  if (existsSync(ledgerPathOf(root))) updateLedger(ledgerPathOf(root), (ledger) => ({ ...ledger, commits: (ledger.commits ?? []).filter((sha) => sha !== merge.sha) }));
+  return record;
+}
+
+// A take-in's first step: a merge that dropped base work is settled before anything is recorded. {} when there is none;
+// { undone, unit } when pb rolled it back (auto, unpushed, at HEAD, clean tree on the unit's branch), so the take-in goes
+// on and merges the base again; { held, next, merge } when the unit's next task brings the base's work back. Outside
+// auto, a merge pb could roll back is a stop for the human, as is one with no plan to hold the task.
+function settleDroppedMerge(root, unit, gitConfig) {
+  const hold = droppedHoldOf(root, unit, gitConfig);
+  if (hold === null) return {};
+  const { sha, base, files, count } = hold.merge;
+  const shown = { sha, base, files, count };
+  if (hold.rollback && autoHere(root) && remainingFiles(root).length === 0 && branchOf(root) === unit.branch) return { undone: shown, unit: rollBackDroppedMerge(root, unit, hold) };
+  const lead = "the base was not taken in, and nothing was recorded";
+  if (hold.rollback || addRestoreTask(root, unit, hold.merge) === null) throw new Refusal(`${lead}: ${hold.reason}. ${droppedRemedy(unit, hold)}`);
+  return { held: `${hold.reason}. ${droppedRemedy(unit, hold)}`, next: `Run ${pbCommand(`plan next ${unit.plan}`)}: the unit's next task brings the base's work back.`, merge: shown };
+}
+
+// pb's own merge (a take-in, a restack) is checked as any: git's settings can choose a merge that keeps only the unit's
+// side (a strategy in branch.<name>.mergeoptions). One that dropped base work is undone at once, back to before, and
+// nothing is recorded.
+function undoOwnDroppedMerge(root, unit, before) {
+  const head = headOf(root);
+  if (head === before) return;
+  const dropped = droppedBaseWork(root, head, { isGenerated: isGeneratedOf(generatorsOf(loadGitConfigOrRefuse(root))) });
+  if (dropped === null) return;
+  runGit(root, ["reset", "-q", "--keep", before], { context: "the merge is left on the branch" });
+  throw new Refusal(`pb's merge into ${unit.branch} was undone, and nothing was recorded: ${droppedText(dropped)}. git's settings for the repo chose that merge (a strategy in branch.${unit.branch}.mergeoptions, or a merge driver): remove that setting, then run ${pbCommand("unit status")}`);
+}
+
 // The base taken in when nothing stands in the way, the unit's commits remapped, conflicts handed on; tookIn says whether
 // a take-in came in (made now, or found in HEAD and not recorded yet).
-function takeBaseIn(root, unitBefore) {
+function takeBaseIn(root, unitIn) {
   const gitConfig = loadGitConfigOrRefuse(root);
   freshenMendTasks(root);
   // The mend first (auto-route.mjs mendStep): its resolution committed, then recorded as the run's, before the base is read.
-  const mendNotes = commitMend(root, unitBefore).notes ?? {};
-  recordMendCommits(root, unitBefore);
+  const mended = commitMend(root, unitIn).notes ?? {};
+  recordMendCommits(root, unitIn);
+  // A merge that dropped the base's work is never recorded: rolled back and taken in again, or held for the task that
+  // brings the work back (settleDroppedMerge).
+  const dropped = settleDroppedMerge(root, unitIn, gitConfig);
+  if (dropped.held !== undefined) return { tookIn: false, done: { ok: true, status: "held", base: unitIn.base, baseSha: unitIn.baseSha, held: dropped.held, next: dropped.next, droppedBaseWork: dropped.merge, ...mended } };
+  const unitBefore = dropped.unit ?? unitIn;
+  const mendNotes = { ...mended, ...(dropped.undone === undefined ? {} : { droppedMergeUndone: dropped.undone }) };
   // Conflicts an earlier merge left marked are mended before any base comes in on top of them (auto-route.mjs conflictsFirst).
   const before = conflictFilesLeft(root, unitBefore);
   const status0 = baseStatusFor(root, unitBefore, gitConfig);
@@ -6685,6 +6810,7 @@ function restackUnit(root, onto) {
   const marked = conflictFilesLeft(root, unit);
   if (marked.length > 0) throw new Refusal(`conflicts an earlier merge left are still marked in ${marked.join(", ")}, so the unit was not restacked: mend them first. Nothing was touched`);
   const gitConfig = loadGitConfigOrRefuse(root);
+  refuseDroppedMerge(root, unit, "the unit was not restacked, and nothing was touched", gitConfig);
   fetchOrRefuse(root, gitConfig.remote);
   const target = restackTargetOf(root, unit, onto, named, gitConfig);
   const before = headOf(root);
@@ -6710,8 +6836,9 @@ function restackUnit(root, onto) {
 // The target merged into the unit's branch, as a moved base is (rebaseOntoBase): a merge git cannot settle is aborted and
 // made again with its conflicts committed marked for the Mend task (mergeLeavingConflicts).
 function mergeTargetIn(root, unit, target) {
+  const before = headOf(root);
   const done = spawnSync("git", ["merge", "--no-edit", target], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  if (done.status === 0) return;
+  if (done.status === 0) return undoOwnDroppedMerge(root, unit, before);
   spawnSync("git", ["merge", "--abort"], { cwd: unitGitCwd(root), stdio: "ignore" });
   mergeLeavingConflicts(root, unit, target, (done.stderr || done.stdout).trim().split("\n").at(-1));
 }
@@ -6803,8 +6930,9 @@ function rebaseOntoBase(root, unit, gitConfig, result) {
   const merging = takeInWayOf(root, unit, gitConfig) === "merge" || (tryGit(root, ["rev-list", "--merges", "--first-parent", `${result.from ?? unit.baseSha}..HEAD`]) ?? "") !== "";
   const how = merging ? "merge" : "rebase";
   const argv = merging ? ["merge", "--no-edit", target] : ["rebase", "--onto", target, result.from, unit.branch];
+  const before = headOf(root);
   const done = spawnSync("git", argv, { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  if (done.status === 0) return;
+  if (done.status === 0) return merging ? undoOwnDroppedMerge(root, unit, before) : undefined;
   spawnSync("git", [how, "--abort"], { cwd: unitGitCwd(root), stdio: "ignore" });
   mergeLeavingConflicts(root, unit, target, (done.stderr || done.stdout).trim().split("\n").at(-1));
 }
@@ -6818,8 +6946,9 @@ function rebaseOntoBase(root, unit, gitConfig, result) {
 // nothing else conflicting the merge is committed as any other, and no task is needed.
 function mergeLeavingConflicts(root, unit, target, why) {
   const generators = generatorsOf(loadGitConfigOrRefuse(root));
+  const before = headOf(root);
   const merged = spawnSync("git", ["merge", "--no-ff", "--no-edit", target], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  if (merged.status === 0) return;
+  if (merged.status === 0) return undoOwnDroppedMerge(root, unit, before);
   const conflicted = (tryGit(root, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n").filter(Boolean);
   if (conflicted.length === 0) {
     spawnSync("git", ["merge", "--abort"], { cwd: unitGitCwd(root), stdio: "ignore" });
@@ -6831,7 +6960,7 @@ function mergeLeavingConflicts(root, unit, target, why) {
   const unitFiles = tryGit(root, ["log", "--no-merges", "--format=", "--name-only", "HEAD", "--not", target]);
   const { generated, baseSide = [], mend } = mergeSplit({ conflicted, resolved: kept.map(({ file }) => file), isGenerated: isGeneratedOf(generators), ...(unitFiles === null ? {} : { unitFiles: unitFiles.split("\n").filter(Boolean) }) });
   const taken = [...takeGeneratedSides(root, generated), ...takeGeneratedSides(root, baseSide)];
-  if (mend.length === 0 && committedKeptMerge(root, unit, target, { kept, taken, generators, baseSide })) return;
+  if (mend.length === 0 && committedKeptMerge(root, unit, target, { kept, taken, generators, baseSide })) return undoOwnDroppedMerge(root, unit, before);
   // A refused commit put every marker back: all the files are the Mend's.
   const files = mend.length === 0 ? conflicted : mend;
   // A file the unit deleted that the base changed: the add below keeps the base's copy, so the record names the deletion

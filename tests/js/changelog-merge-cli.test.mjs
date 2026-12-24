@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "./pb-in-process.mjs";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { env, makeRepo, pb, pushFromSecondClone } from "./cli-repo-fixture.mjs";
+import { env, makeRepo, pb, pbWithEnv, pushFromSecondClone } from "./cli-repo-fixture.mjs";
 
 const outputOf = (result) => result.stderr + result.stdout;
 const unitPath = (repo) => join(repo.dir, ".pairingbuddy", "run", "unit.json");
@@ -67,8 +67,10 @@ test("a resolved merge the repo's commit hook refuses gets git's markers back, f
 });
 
 // Live, 2026-12-17: each base merge into PR 159 left 20 to 28 files for its Mend, most of them files no commit of the
-// unit's own changed (an earlier merge's resolution was all that differed from the base).
-test("a conflict in a file no commit of the unit's own changed takes the base's side by rule: no marker and no Mend", () => {
+// unit's own changed (an earlier merge's resolution was all that differed from the base). Such an earlier merge wrote its
+// own text into a file only the base changed: it dropped the base's work (shared-node/dropped-base-work.mjs), so pb rolls
+// it back (unpushed, at HEAD, under auto) and takes the base in again, and the file comes in as the base has it.
+test("an earlier merge's own text in a file no commit of the unit's own changed is rolled back under auto: the base's file, no marker and no Mend", () => {
   const repo = unitBehindAChangelogEntry();
   pushFromSecondClone(repo, "shared.txt", "base one\n");
   git(repo, "fetch", "-q", "origin");
@@ -78,13 +80,16 @@ test("a conflict in a file no commit of the unit's own changed takes the base's 
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "an earlier base merge");
   writeFileSync(unitPath(repo), `${JSON.stringify({ ...readUnit(repo), baseSha: git(repo, "rev-parse", "origin/main") }, null, 2)}\n`);
+  const earlier = git(repo, "rev-parse", "HEAD");
   pushFromSecondClone(repo, "shared.txt", "base two\n");
 
-  const status = ok(pb(repo, "unit", "status"));
+  const status = ok(pbWithEnv(repo, { PAIRINGBUDDY_GATE_POLICY: "auto" }, "unit", "status"));
 
+  assert.equal(status.droppedMergeUndone?.sha, earlier, JSON.stringify(status));
   assert.equal(status.conflictsLeft, undefined, JSON.stringify(status));
   assert.equal(readFileSync(join(repo.dir, "shared.txt"), "utf8"), "base two\n");
-  assert.match(git(repo, "log", "-1", "--format=%B"), /took the base's side of shared\.txt/);
+  assert.equal(readFileSync(join(repo.dir, "CHANGELOG.md"), "utf8"), changelog("- Unit fix.", "- Base fix."));
+  assert.notEqual(git(repo, "rev-parse", "HEAD^1"), earlier, "the earlier merge is gone from the line");
   assert.equal(readUnit(repo).mergeConflicts, undefined);
 });
 
