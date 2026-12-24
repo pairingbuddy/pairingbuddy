@@ -37,7 +37,6 @@ const PLAIN_NAMES = {
   "identify-code-issues": "reviewing the code",
   "refactor-code": "tidying the code",
   "verify-test-coverage": "checking coverage",
-  "run-all-tests": "running every test",
   "update-documentation": "updating the docs",
   "commit-changes": "committing the changes",
   "draft-pull-request": "drafting the pull request",
