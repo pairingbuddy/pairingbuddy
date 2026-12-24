@@ -24,7 +24,8 @@ import { conflictMendTask, failedSuiteNeedingTask, mendTask, mergeNeedingTask } 
 import { parsePlan, planStep } from "../../shared-node/plan.mjs";
 import { parkingStep } from "../../shared-node/parking.mjs";
 import { stackFor } from "../../shared-node/stack.mjs";
-import { isDecisionFinding, losesWorkFinding, losingDoubts } from "../../shared-node/gates.mjs";
+import { isDecisionFinding, losesWorkFinding } from "../../shared-node/gates.mjs";
+import { findingPrint, reworkDecision } from "../../shared-node/rework-limits.mjs";
 
 // pb's record of a runner call.
 const ok = (doc = { ok: true }) => ({ pb_ran: 1, pb_docs: [doc], cli_exit_code: 0, cli_output: "" });
@@ -148,7 +149,7 @@ test("soak: a review that leaves a style point, a real problem and a loss-of-wor
   const losing = { severity: "medium", kind: "risk", title: "Cleanup deletes an unmerged branch", loses_work: true };
   assert.deepEqual([style, real, losing].map(isDecisionFinding), [false, true, true]);
   assert.deepEqual([style, real, losing].map(losesWorkFinding), [false, false, true]);
-  assert.equal(losingDoubts([losing], new Set(), "Task A").autoReworked.length, 1, "the loss-of-work one is reworked by pb at once");
+  assert.equal(reworkDecision([], { kind: "build", agents: 4, findings: [findingPrint(losing)] }).rework.length, 1, "the loss-of-work one is reworked by pb at once");
 });
 
 test("soak: a refactoring step that breaks a test on its first try, then lands", () => {
@@ -277,7 +278,7 @@ test("soak: a rework on the first parked unit that conflicts with the second is 
 
 test("soak: overnight, two units whose reviews leave unfixed findings are parked at G:publish with their questions, and nothing is pushed", () => {
   const losing = { title: "Cleanup deletes an unmerged branch", claim: "x", loses_work: true };
-  assert.equal(losingDoubts([losing], new Set(), "Task A").items[0].autoAnswer !== undefined, true);
+  assert.equal(reworkDecision([], { kind: "build", agents: 4, findings: [findingPrint(losing)] }).rework.length, 1);
   assert.deepEqual(parkingStep({ active: { unit: "A", kind: "publish", waiting: true }, entries: [], planNext: { unit: "B", chain: [] } }), { do: "park" });
 });
 

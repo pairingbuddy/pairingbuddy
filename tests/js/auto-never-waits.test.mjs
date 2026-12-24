@@ -57,7 +57,7 @@ const report = (repo, body) => writeFileSync(join(repo.taskDir, "report.json"), 
 
 // A decision only the human makes, with the words its queued question must carry.
 const DECISIONS = [
-  { name: "a decide finding that survived", set: (repo) => report(repo, { survivors: [{ id: "code-1", class: "decide", title: "Public API changes shape", where: "api.py:1" }] }), words: /only you can decide.*Public API changes shape/ },
+  { name: "a decide finding that survived", set: (repo) => report(repo, { survivors: [{ id: "code-1", class: "decide", title: "Public API changes shape", where: "api.py:1" }] }), words: /Public API changes shape/ },
 ];
 
 describe("under auto with a unit open, G:task-end never waits on a decision: it queues it", () => {

@@ -432,7 +432,7 @@ describe("auto-publish-gate-pass", () => {
     assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");
   });
 
-  // Rework cap: the follow-up's review left open notes, so the unit goes to the human at G:publish with each one listed.
+  // Rework limits: the reworks left notes, so the unit goes to the human at G:publish with each one listed.
   test("outside auto, open notes on the unit make G:publish ask, with every note listed", () => {
     const { repo, recorded } = publishRepo();
     seedTaskLensRecord(repo, recorded);
@@ -445,7 +445,7 @@ describe("auto-publish-gate-pass", () => {
     const asked = evalGate(repo);
 
     assert.equal(asked.result, "needs-human");
-    assert.equal(asked.reason, "the unit's follow-up rework left open notes: 2");
+    assert.equal(asked.reason, "the rework limits left notes for your review: 2");
     assert.match(asked.question.question, /Open note \(Rework 2 in T1: keep the branch\): the warning names the wrong file \(hooks\/plan-record\.mjs:40\)/);
     assert.match(asked.question.question, /Open note \(Rework 2 in T1: keep the branch\): a test reads file modes/);
     assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");

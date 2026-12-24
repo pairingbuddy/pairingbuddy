@@ -46,8 +46,9 @@ import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPu
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
-import { openedFromReview, reworkCapRefusal, reworkRefused } from "../shared-node/rework-cap.mjs";
-import { notesOf, pbConfigChanges } from "../shared-node/human-queue.mjs";
+import { ceilingReached, ceilingRefusal, openedFromReview } from "../shared-node/rework-limits.mjs";
+import { chainOf, readReworkLedger, recordReworkRound, ledgerKeyOf } from "../shared-node/rework-ledger.mjs";
+import { pbConfigChanges } from "../shared-node/human-queue.mjs";
 import { approvalSummary } from "../shared-node/approval-summary.mjs";
 import { ANSWERED, linkedToStop, questionCounts, stopLink, stopStanding } from "../shared-node/needs-you.mjs";
 import { QuestionRefused, addQuestions, taskTitle, answerAct, answeredQuestions, rejudgeQuestions, settleQuestion, settleVerb, markLikelySettled } from "../shared-node/questions.mjs";
@@ -512,7 +513,7 @@ function runOpen(args) {
   if (existsSync(taskDirOf(root))) refuseRunOpen(taskDirOf(root), kind);
   const task = openTaskOf(root, kind, planned);
   const taskType = kind === "publish" ? "publish" : kind === "code" ? lightMendTypeOf(root, task, configHash) : null;
-  const fromReview = kind === "code" ? reviewBorn(root, planned, task) : null;
+  const fromReview = kind === "code" ? reviewBorn(root, planned) : null;
 
   const curated = kind === "code" ? curatedGuidance(root) : null;
   const dir = claimRun({ root, kind, taskType, task, configHash, plan: planned?.plan, guidance: curated && { mode: curated.mode, kept: curated.kept, dropped: curated.dropped } });
@@ -626,15 +627,13 @@ function fetchedQuietly(root, remote) {
   return spawnSync("git", ["fetch", "-q", remote], { cwd: unitGitCwd(root), stdio: "ignore" }).status === 0;
 }
 
-// Whether the code run opening on the open unit is born of a review (shared-node/rework-cap.mjs), or null with no unit open.
-// One past the cap is refused before anything is claimed: the follow-up's findings are open notes for the human. A rework
-// somebody settled is never refused.
-function reviewBorn(root, planned, task) {
+// Whether the code run opening on the open unit is a rework round (shared-node/rework-limits.mjs), or null with no unit
+// open. A round past the ceiling is refused before anything is claimed: what the reworks left is in the unit's notes.
+function reviewBorn(root, planned) {
   const unit = readOpenUnit(root);
   if (unit === null) return null;
   const fromReview = openedFromReview(unit, { planTitle: planned?.plan.title });
-  const title = planned?.plan.title || String(task?.description ?? task ?? "").split("\n")[0];
-  if (reworkRefused(unit, fromReview, title)) throw new Refusal(reworkCapRefusal(notesOf(unit).length, pbCommand("run open --kind publish")));
+  if (fromReview && ceilingReached(chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries, 1)) throw new Refusal(ceilingRefusal(pbCommand("run open --kind publish")));
   return fromReview;
 }
 
@@ -901,7 +900,9 @@ function gateEval(args) {
     // the review left unfixed, failed final checks and the like wait on the unit's questions for G:publish, and what the
     // triage accepts with a note is kept for G:publish to show. Only pb being stuck still stops (deferredAtGate).
     aside = unitOpen ? deferredAtGate(contract, open, due, root, readUnit(root)) : null;
-    if (reason === null) return repeatedAfter(contract, recordAuto(open, gate, autoBinding, typePassedOn(root, open, gate), stated), gate, root);
+    // A gate that would pass still sets aside what the rework limits send to another round or to the draft's notes.
+    const holds = aside !== null && (aside.items.length > 0 || aside.notes.length > 0);
+    if (reason === null && !holds) return repeatedAfter(contract, recordAuto(open, gate, autoBinding, typePassedOn(root, open, gate), stated), gate, root);
     if (aside !== null) {
       const doubts = [...(gateFacts(gate, root, open, contract).doubts ?? []), ...(gate === "G:scope" ? scopeDoubts(root, open) : []), ...aside.items];
       if (doubts.length > 0 || aside.notes.length > 0) deferred = doubts;
@@ -922,7 +923,9 @@ function gateEval(args) {
     // askedAt: the wait on the human starts here, and is no working time (the answer records when it ended).
     return { ...open, needsHuman: { gate, reason, seq: open.seq + 1, askedAt: new Date().toISOString(), question, ...facts, ...(doubts === null ? {} : { doubts }) } };
   });
-  const queuedAside = { accepted: aside?.accepted ?? [], autoReworked: deferred === null ? [] : (aside?.autoReworked ?? []), notes: deferred === null ? [] : (aside?.notes ?? []) };
+  const queuedAside = { accepted: aside?.accepted ?? [], notes: deferred === null ? [] : (aside?.notes ?? []) };
+  // The rework ledger keeps every task end the gate passed (shared-node/rework-ledger.mjs), and the follow-up a limit opened.
+  if (reason === null && aside?.round !== undefined) recordReworkRound(root, readUnit(root), aside);
   if (deferred !== null) {
     queueAtGate(root, { gate, task: readLedger(path).task, doubts: deferred, ...queuedAside });
     return { ok: true, result: "auto-pass", gate, source: "auto", deferred: deferred.length, ...acceptedCount(queuedAside), ...(queuedAside.notes.length > 0 ? { noted: queuedAside.notes.length } : {}) };

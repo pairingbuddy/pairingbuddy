@@ -107,19 +107,17 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
     assert.equal(repo.ledger().gates[TASK_END].source, "auto");
   });
 
-  test("a style point left unfixed is accepted with a note, never asked", () => {
+  test("a local quality point left unfixed gets its rework round (rework limits), decided by pb", () => {
     const repo = makeRepo();
     reviewed(join(repo.taskDir, "artifacts"), { tests: [STYLE] });
 
     const passed = gateEval(repo);
 
     assert.equal(passed.result, "auto-pass");
-    assert.deepEqual(repo.unit().questions ?? [], [], "no question for a style point");
-    const accepted = repo.unit().acceptedFindings;
-    assert.equal(accepted.length, 1, `accepted with a note: ${JSON.stringify(repo.unit())}`);
-    assert.match(accepted[0].finding, /Usage test depends on CLI usage text/);
-    assert.match(accepted[0].note, /no behaviour risk/);
-    assert.equal(accepted[0].task, TASK);
+    const [question] = repo.unit().questions;
+    assert.match(question.ambiguity, /Usage test depends on CLI usage text/);
+    assert.deepEqual([question.answer, question.answeredBy], ["Rework them in this unit", "pb"]);
+    assert.deepEqual(repo.unit().acceptedFindings ?? [], []);
   });
 
   test("a finding that repeats one a kept fix answered is that one finding, fixed: nothing is left at the gate", () => {
@@ -144,15 +142,14 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
     assert.deepEqual(repo.unit().acceptedFindings ?? [], []);
   });
 
-  test("the live case: three style or repeated findings end the task with no question", () => {
+  test("three local quality points go to one rework round together: one question, never three", () => {
     const repo = makeRepo();
     const placeholder = { ...STYLE, title: "Stale placeholder comment in new test file", where: "tests/js/b.test.mjs:5" };
     const regexes = { ...STYLE, title: "Plan-skill tests are brittle multi-line regexes", where: "tests/js/b.test.mjs:271-336" };
     reviewed(join(repo.taskDir, "artifacts"), { tests: [placeholder, regexes, STYLE] });
 
     assert.equal(gateEval(repo).result, "auto-pass");
-    assert.deepEqual(repo.unit().questions ?? [], []);
-    assert.equal(repo.unit().acceptedFindings.length, 3);
+    assert.deepEqual(repo.unit().questions.map(({ findings }) => findings.length), [3]);
   });
 
   test("a finding that can lose work is queued and set to be reworked at once, by pb", () => {
@@ -166,8 +163,8 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
     assert.equal(question.answeredBy, "pb");
   });
 
-  test("a loss-of-work finding pb already sent to rework once is decided by pb again, bounded by the follow-up cap", () => {
-    const repo = makeRepo({ unit: { unit: "T1a", tasks: [], commits: [], autoReworked: ["branch -D force-deletes on a missing sha (cli/pb.mjs:3066)"] } });
+  test("a loss-of-work finding left again is decided by pb again, bounded by the rework limits", () => {
+    const repo = makeRepo({ unit: { unit: "T1a", tasks: [], commits: [] } });
     reviewed(join(repo.taskDir, "artifacts"), { code: [LOSES] });
 
     assert.equal(gateEval(repo).result, "auto-pass");

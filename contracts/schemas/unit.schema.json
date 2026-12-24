@@ -30,7 +30,7 @@
       }
     },
     "questions": {
-      "description": "The human's queue (shared-node/human-queue.mjs), oldest first, every entry in full; its kind decides what can be done with it. A question (no kind, or kind question): a doubt a gate passed under the auto policy set aside instead of stopping the run; the human may answer it at any time (pb human answer, from /pb-questions); G:publish asks the ones still open, lists the answered ones as handled, and its approval clears them. A note: what the review of a unit's follow-up rework left (shared-node/rework-cap.mjs), or a final check pb could not run (pb final-check run), one line of what it is and where; G:publish lists it, and it is never answered or settled. A proposal: a config change the session proposed (pb config propose), with its state on it, until the human applies or refuses it (pb human config apply|refuse <n>). May be absent (none).",
+      "description": "The human's queue (shared-node/human-queue.mjs), oldest first, every entry in full; its kind decides what can be done with it. A question (no kind, or kind question): a doubt a gate passed under the auto policy set aside instead of stopping the run; the human may answer it at any time (pb human answer, from /pb-questions); G:publish asks the ones still open, lists the answered ones as handled, and its approval clears them. A note: what the rework limits left for the draft (shared-node/rework-limits.mjs: the follow-up a limit opened, findings left at a limit, what a follow-up noticed outside its scope, a rework past the ceiling), or a final check pb could not run (pb final-check run), one line of what it is and where; G:publish lists it, and it is never answered or settled. A proposal: a config change the session proposed (pb config propose), with its state on it, until the human applies or refuses it (pb human config apply|refuse <n>). May be absent (none).",
       "type": "array",
       "items": {
         "type": "object",
@@ -55,7 +55,7 @@
           "answeredBy": { "description": "Who answered: absent for the human; pb for a problem that can lose work, which pb sends to rework once on its own (the next answer is the human's).", "enum": ["pb"] },
           "likelySettled": { "description": "The task that raised it ended with its full suite passing, so the question is probably settled. It is still open: the human closes it, at once with the others (pb human dismiss). Absent means not known.", "const": true },
           "places": { "description": "Where each review finding the question is about points, and the commit it was judged at (shared-node/stale-findings.mjs). Before pb settles answers, weighs a gate or drafts the pull request it judges them again against HEAD: once every one changed since and the full suite is green on HEAD, pb answers the question as fixed and keeps it. Absent when a finding names no file.", "type": "array", "minItems": 1, "items": { "type": "object", "required": ["where", "since"], "properties": { "where": { "type": "string", "minLength": 1 }, "since": { "type": "string", "minLength": 1 } } } },
-          "findings": { "description": "The review findings the question was raised for, one line each (what and where). The rework cap reads them to tell a review that left only what an earlier review in its row left (the same rework again) from one that brought something new (shared-node/rework-cap.mjs). Absent when the doubt named none.", "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+          "findings": { "description": "The review findings the question was raised for, one line each (what and where). pb lists them for the human; the rework limits weigh the findings themselves, by fingerprint, in the rework ledger (shared-node/rework-limits.mjs). Absent when the doubt named none.", "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
           "fixedAt": { "description": "The HEAD at which pb found every finding of the question fixed by a later commit and answered it so (questions.mjs rejudgeQuestions). Absent otherwise.", "type": "string", "minLength": 1 }
         }
       }
@@ -106,7 +106,7 @@
             "type": "array",
             "items": { "type": "object", "required": ["description"], "properties": { "id": { "type": "string" }, "description": { "type": "string" }, "command": { "type": "string" }, "why": { "type": "string" }, "person": { "const": true }, "live": { "description": "A live smoke run the plan named: it calls the model, so pb never runs it unattended.", "const": true } } }
           },
-          "fromReview": { "description": "The task was born of a review: opened from the findings the unit's task before it left, with no word from the human since (shared-node/rework-cap.mjs). May be absent (an older record).", "type": "boolean" },
+          "fromReview": { "description": "The task was a rework round: the rework a settled question names, whoever settled it, or with no plan a task opened from the findings the unit's task before it left, with no word from the human since (shared-node/rework-limits.mjs). May be absent (an older record).", "type": "boolean" },
           "endedAt": { "description": "When pb task end recorded the task (ISO time). May be absent (an older record).", "type": "string" }
         }
       }
@@ -127,7 +127,7 @@
       "description": "Written by an older pb only: final check results now live on the run's ledger (finalChecks). pb no longer reads it. May be absent (none).",
       "type": "array"
     },
-    "openedFromReview": { "description": "The code run open now was born of a review (pb run open); pb task end moves it onto the task's record. May be absent (no).", "type": "boolean" },
-    "autoReworked": { "description": "The loss-of-work findings pb already sent to rework once on its own, by their one-line gist: the same finding again waits for the human. May be absent (none).", "type": "array", "items": { "type": "string" } }
+    "openedFromReview": { "description": "The code run open now is a rework round (pb run open, shared-node/rework-limits.mjs); pb task end moves it onto the task's record. May be absent (no).", "type": "boolean" },
+    "autoReworked": { "description": "Written by an older pb only: the loss-of-work findings it sent to rework once. The rework limits replace it and pb no longer reads it. May be absent (none).", "type": "array", "items": { "type": "string" } }
   }
 }

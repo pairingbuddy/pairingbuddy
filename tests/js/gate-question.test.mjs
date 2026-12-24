@@ -337,7 +337,7 @@ const WHYS = [
   ["a pull request refresh is approved by a human", "Updating a pull request always asks you."],
   ["no lens record yet for the safety net", "Not every task has had its safety-net review."],
   ["questions for you are open: 3", "Doubts were set aside for you while the run went on."],
-  ["the unit's follow-up rework left open notes: 2", "A rework's review left only what the review before it had left, so pb set it down as open notes for you instead of the same rework again. Approve to publish with them, or tell the session what to rework."],
+  ["the rework limits left notes for your review: 2", "The unit's reworks reached their limits, so pb set what they left down as notes for you. Approve to publish with them, or tell the session what to rework."],
 ];
 
 describe("the question says why it asks, in plain words", () => {

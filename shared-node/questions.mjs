@@ -89,8 +89,7 @@ export function addQuestions(unit, { gate, task, doubts }, { at: answeredAt = ne
   const added = doubts.map(({ step, ambiguity, options, act, autoAnswer, places, findings }) => {
     const human = humanDecisionFor(ambiguity, onRecord);
     const suggested = suggestedAnswers(options);
-    // Its places, so the end judges it again against HEAD, and its findings, so the rework cap tells a repeat from
-    // something new (shared-node/rework-cap.mjs).
+    // Its places, so the end judges it again against HEAD, and its findings, one line each, for the human.
     const named = Array.isArray(findings) ? findings.filter((finding) => typeof finding === "string" && finding.trim() !== "") : [];
     const where = { ...(Array.isArray(places) && places.length > 0 ? { places } : {}), ...(named.length > 0 ? { findings: named } : {}) };
     const graph = graphAnswer(ambiguity, unit, suggested);

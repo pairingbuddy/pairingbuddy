@@ -166,17 +166,15 @@ test("chaos: a review's style point is accepted, a real problem and a loss-of-wo
   assert.deepEqual([style, real, losing].map(losesWorkFinding), [false, false, true]);
 });
 
-test("chaos: a loss-of-work problem the review left is reworked by pb once, then it is the human's", async () => {
-  const { AUTO_REWORK_ANSWER, losingDoubts } = await import("../../shared-node/gates.mjs");
-  const losing = [{ title: "Cleanup deletes an unmerged branch", claim: "branch -D runs on a missing sha", loses_work: true }];
-  const first = losingDoubts(losing, new Set(), "Task B");
-  assert.equal(first.items.length, 1);
-  assert.equal(first.items[0].autoAnswer, AUTO_REWORK_ANSWER, "pb answers rework the first time");
-  assert.equal(first.autoReworked.length, 1);
-  const again = losingDoubts(losing, new Set(first.autoReworked), "Task B");
-  assert.equal(again.items[0].autoAnswer, undefined, "the second time it waits for the human");
-  assert.deepEqual(again.autoReworked, []);
-  assert.match(again.items[0].ambiguity, /pb's own rework did not fix it/);
+test("chaos: a loss-of-work problem the review left is serious: pb reworks it while each round leaves fewer, then it is the human's", async () => {
+  const { findingClass, findingPrint, reworkDecision } = await import("../../shared-node/rework-limits.mjs");
+  const losing = { title: "Cleanup deletes an unmerged branch", claim: "branch -D runs on a missing sha", where: "src/cleanup.mjs:3", loses_work: true };
+  assert.equal(findingClass(losing), "serious");
+  const print = findingPrint(losing);
+  assert.equal(reworkDecision([], { kind: "build", agents: 4, findings: [print] }).rework.length, 1, "pb sends it to a round at once");
+  const again = reworkDecision([{ task: "Task B", kind: "build", agents: 4, findings: [print], sent: [print] }], { kind: "rework", agents: 1, findings: [print] });
+  assert.equal(again.rework.length, 0, "a round that left as many ends the rework");
+  assert.deepEqual(again.left, [print], "and nothing is dropped: it is left for the follow-up or the human");
 });
 
 test("chaos: a base merge that conflicts gets a task that resolves it, up to its tries, then it is the human's", async () => {

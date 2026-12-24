@@ -65,7 +65,7 @@ const answeredItem = (question, n, unitName) => {
 // A finding the triage accepted with a note: never asked, listed so the human sees every finding.
 const acceptedItem = ({ task, finding, note }) => `<li class="question answered"><p>${escape(finding)}</p><p class="facts">${escape(taskTitle(task))} · ${escape(note)}</p></li>`;
 
-// An open note a follow-up's review left (shared-node/rework-cap.mjs): what it is and where, under the task that left it.
+// An open note the rework limits left (shared-node/rework-limits.mjs): what it is and where, under the task that left it.
 const noteItem = ({ task, note }) => `<li class="question"><p>${escape(note)}</p><p class="facts">${escape(taskTitle(task))}</p></li>`;
 
 // A parked unit that waits on the human, as /pb-questions asks about it (shared-node/parked-view.mjs).

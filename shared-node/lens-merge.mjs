@@ -137,7 +137,7 @@ const COMMON_WORDS = new Set(['the', 'and', 'for', 'this', 'that', 'with', 'are'
 const plainText = (text) => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 const FILE_LIKE = /^[\w@.~+-][\w@.~+/-]*\.\w+$/;
 // Where a finding points: { file, from, to }, the lines null when it names the file alone; null when it names no file.
-function placeOfFinding(finding) {
+export function placeOfFinding(finding) {
   const where = plainText(finding.where)
     .replace(/\s*\([^()]*\)$/, '')
     .replace(/,?\s+lines?\s+(\d+(?:-\d+)?)$/, ':$1')

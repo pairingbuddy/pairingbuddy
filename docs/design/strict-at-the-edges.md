@@ -41,7 +41,7 @@ has an automatic route:
 |---|---|
 | `step-failed`, `attempt-cap`, `check-failed`, `missing-artifact`, `commit-plan-unusable`, `commit-failed`, `tests-red`, a pb crash, a dead workflow | rerun, then set aside, then tried again later |
 | `tests-not-built`, `blocked`, `pr-label-missing`, `config-cannot-run` | set aside |
-| a gate waiting on the human (G:publish, its open notes from a unit's follow-up rework included, the config gate, any other), an answered gate waiting for the human's line | set aside |
+| a gate waiting on the human (G:publish, the notes the rework limits left included, the config gate, any other), an answered gate waiting for the human's line | set aside |
 | a refusal pb handed the human a line for, a finishing verb refused on this same state | set aside, then tried again later, then settled by pb in auto mode |
 | the same step told on the same state `LOOP_LIMIT` (3) times by the Stop hook or `STATUS_LOOP_LIMIT` (6) by status, a state that keeps coming back in a cycle, or `CHAIN_CAP` (60) steps with no commit | set aside, then tried again later, then settled by pb in auto mode |
 | `human-stopped`, the human's stop answer at a gate, the human's pause, `gate-off`, a ledger that does not read | wait |
@@ -277,20 +277,18 @@ approval with open questions shown is the human accepting them as they are.
 - **Triage** (`triageUnfixed`): a finding the human decides is one that can lose work, a behaviour risk (`kind: risk`)
   or high severity; one that repeats a finding a kept fix answered (same file, most title words shared) and any other
   local quality point (a name, a comment, a brittle test) is accepted with a note in `unit.json` `acceptedFindings`.
-  G:publish and `/pb-questions` list those, so nothing is hidden; nothing about them is asked.
-- **Loss of work**: a finding that can lose the human's work is queued already answered "Rework" by pb (`answeredBy:
-  pb`), so the next task boundary turns it into a rework task with no human; pb does this once per finding (its gist is
-  kept in `autoReworked`), and the same finding left again waits for the human.
-- **Reworks born of a review end by the one stall rule**: a task opened from the findings the task before it left (pb's
-  own rework answer, or a task the session opened with no plan while the last task's review left findings and the human
-  said nothing since) is born of a review. The reworks in a row are tries of one series: each is what its review left, and
-  the row goes on while that gets fewer (`shared-node/rework-cap.mjs`). G:task-end of the rework whose review stalls the
-  row sets what that review left down as open notes on the unit (queue entries of kind `note`, one line each: what and where),
-  never as questions a rework could settle; `pb run open` refuses a task born of its review, and `pb question settle
-  --rework` of pb's own answer once the row stalled settles it as a note. G:publish never passes on its own over open notes: it
-  lists them, and the unit waits there for the human (a gate, so set aside), who can still ask for another rework. Live
-  case: one unit went from Rework 3e to 3j over a day, each opened from the last one's review, until the human capped it
-  by hand.
+  G:publish and `/pb-questions` list those, so nothing is hidden; nothing about them is asked. Under auto with a unit
+  open, G:task-end weighs a local quality point under the rework limits instead, so it gets its round.
+- **Rework limits** (ARCHITECTURE.md, Rework limits; `shared-node/rework-limits.mjs`): what the review left that may have
+  another round (serious while each round leaves fewer, messy 2 rounds or 3, style 1, at least 25% less weight each round,
+  5 rounds per unit, rework agents below the build's) is one question pb answers rework, so the next task boundary turns
+  it into one rework task with no human. At a limit what is left becomes one follow-up unit in the plan, named in the
+  draft's notes (queue entries of kind `note`); a follow-up goes on under the unit's ledger, holds to what it carries and
+  never opens another, so at its limit what is left is notes. A rework anybody settles past the ceiling is a note saying
+  so, and `pb run open` refuses a round past it. Outside auto G:publish never passes on its own over notes: it lists
+  them, and the unit waits there for the human (a gate, so set aside), who can still ask for another rework. Live case:
+  one unit went from Rework 3e to 3j over a day, each opened from the last one's review, until the human capped it by
+  hand.
 - **The session**: the coding skill sends a `needs-human` gate through `pb status --action`, which parks the unit when
   other work can go on; it says to ask with AskUserQuestion only when nothing else can go on.
 
