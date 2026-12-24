@@ -262,6 +262,7 @@ JS_TEST_FILES = [
     "tests/js/stack-rule.test.mjs",
     "tests/js/scope-stack-smoke.test.mjs",
     "tests/js/unit-restack.test.mjs",
+    "tests/js/rework-approved.test.mjs",
     "tests/js/pr-body-tap.test.mjs",
     "tests/js/pr-draft-contracts.test.mjs",
     "tests/js/pr-draft.test.mjs",

@@ -804,6 +804,30 @@
           },
           "reason": {
             "type": "string"
+          },
+          "withdrawn": {
+            "description": "Set when a later instruction withdrew the approval before it took effect (pb unit rework, pb gate withdraw): who withdrew it, when, and the HEAD it was withdrawn at. pb never passes the gate on its own again at that HEAD.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "by",
+              "at",
+              "headSha"
+            ],
+            "properties": {
+              "by": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              },
+              "headSha": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           }
         }
       }

@@ -278,7 +278,10 @@ export function validateLedger(ledger) {
         break;
       case "voidedGates":
         if (Array.isArray(ledger.voidedGates)) {
-          ledger.voidedGates.forEach((v, i) => checkObject(v, `voidedGates.${i}`, { gate: [isNonEmptyString, "a non-empty string"], record: [isObject, "an object"], reason: [isString, "a string"] }, errors));
+          ledger.voidedGates.forEach((v, i) => {
+            checkObject(v, `voidedGates.${i}`, { gate: [isNonEmptyString, "a non-empty string"], record: [isObject, "an object"], reason: [isString, "a string"], withdrawn: [isObject, "an object"] }, errors, { optional: ["withdrawn"] });
+            if (isObject(v?.withdrawn)) checkObject(v.withdrawn, `voidedGates.${i}.withdrawn`, { by: [isString, "a string"], at: [isString, "a string"], headSha: [(x) => x === null || isString(x), "a string or null"] }, errors);
+          });
         }
         break;
       case "gateWaits":

@@ -23,7 +23,7 @@ import { judgedShrink, shrankDoubt, shrinkText, suiteReach } from "../shared-nod
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, leftChanged, proofDoubtText, proveByMutation, sendBackText } from "../shared-node/mutation-proof.mjs";
 import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
-import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, fixedReviewFindings, runLaterFixJudge, suiteGreenAtHead, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
+import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, fixedReviewFindings, runLaterFixJudge, suiteGreenAtHead, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish, withdrawApproval, withdrawnStanding } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
 import { writeDecision } from "../shared-node/task-decision.mjs";
@@ -104,7 +104,7 @@ import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, MISSING_ARTIFACT, CO
 import { failingCount, refusalSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
 import { baseMoveOf, markSettled, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, settledEntries, unparkRun, writeEntry } from "../shared-node/parked.mjs";
-import { answerWord, firstPendingTask, greenWorkAt, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk, settlesItself } from "../shared-node/parked-view.mjs";
+import { answerWord, firstPendingTask, greenWorkAt, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk, settlesItself } from "../shared-node/parked-view.mjs";
 import { lineChoices } from "../shared-node/ask-evidence.mjs";
 import { pbBuild } from "../shared-node/pb-build.mjs";
 import { parkedPaths } from "../shared-node/parked-paths.mjs";
@@ -143,7 +143,8 @@ export const USAGE = {
   "unit fix": "pb unit fix (with the pull request's branch checked out)",
   "unit status": "pb unit status",
   "unit rebase": "pb unit rebase [--onto <unit>]",
-  "unit park": "pb unit park",
+  "unit park": "pb unit park [--hold '<why it waits for the human>']",
+  "unit rework": "pb unit rework <unit> [--onto <unit>] '<what to change>'",
   "unit switch": "pb unit switch <parked id>",
   "git doctor": "pb git doctor",
   "human watch": "pb human watch --session <session id> [--plugin-dir <dir>] [--hours <n>]",
@@ -155,6 +156,7 @@ export const USAGE = {
   "run end": "pb run end",
   "pr refresh": "pb pr refresh",
   "gate eval": "pb gate eval",
+  "gate withdraw": "pb gate withdraw <gate> '<why>'",
   "human approve": "pb human approve <gate> ['<your words>']   (words in place of a choice never approve: the step goes back with them as guidance)",
   "human parked": "pb human parked list | pb human parked <id> <answer> | pb human parked <id> rework '<what to change>' | pb human parked <id> redo '<your words>'   (a parked unit's own wait, while another unit builds: publish|keep-local, approve|redo|stop, go-on|stay-stopped; words typed in place of a choice go with the answer they land as: rework, redo, go-on; pb human approve answers only the open unit)",
   "human abandon": "pb human abandon",
@@ -209,7 +211,9 @@ export const USAGE = {
 export const EFFECTS = {
   "run end": "Ends the open run with no task record: the task is not done, so its box in the plan stays unticked and pb plan next names it again, for a fresh run from its first stage. Its commits stay on the branch and join the unit's; what it left uncommitted is put away under a rollback ref (named in the output); its records are kept under .pairingbuddy/reports/runs. Refused while a stage runs or the run is stopped.",
   "run retask": "Sets the open code run's task to the unit's pb-named step (a Mend). While only intake and G:type judged the old task they are set aside and the run starts again at intake; past that it is refused, and pb run end is the way out. Commits and the tree are not touched.",
-  "unit park": "Sets the open unit aside under .pairingbuddy/parked/: its run moves there and its branch stays where it is; nothing is pushed. What the run left uncommitted is put away under a rollback ref; the human's own changes refuse it. Parks a unit waiting on the human, between tasks, or stopped with no stage running (its stop is kept for the human's ask); refused while a stage runs. pb unit switch takes it up again.",
+  "unit park": "Sets the open unit aside under .pairingbuddy/parked/: its run moves there and its branch stays where it is; nothing is pushed. What the run left uncommitted is put away under a rollback ref; the human's own changes refuse it. Parks a unit waiting on the human, between tasks, or stopped with no stage running (its stop is kept for the human's ask); refused while a stage runs. pb unit switch takes it up again. Parking alone holds nothing: a unit whose next step needs no one (its G:publish approved, say) is taken up again at the next task boundary and goes on, publish included. With --hold '<why>' it stays parked whatever its next step, its reason shown in /pb-questions, until the human picks go on there or pb unit rework adds the work it waits for.",
+  "unit rework": "Sends a unit that is approved but not published yet (open, or parked) back for rework, as a later instruction from the human: its G:publish approval, the human's or pb's own, is withdrawn and kept in the ledger's voidedGates with the reason, and pb never passes G:publish again on that same HEAD on its own. A rework task is added to the unit through the rework ledger (past the ceiling it is a note for the human's review instead), and an idle publish run ends, kept for the report; pb status then routes to the rework, not to publish. With --onto <unit> the unit is first moved onto that unit's branch as pb unit rebase --onto moves it (a parked unit is taken up first, as pb unit switch takes it); a conflict aborts the move, leaves the unit as it was, and the rework task carries the conflicting files. A draft already out is refused: pb human ready rework asks for its rework. Refused while a task's run is open.",
+  "gate withdraw": "Withdraws the open run's answer at a gate, the human's or pb's own, before it took effect (no stage after the gate has started): the record leaves the gates and is kept in voidedGates with the reason, the gate comes due again, and pb asks the human at it, never passing it on its own again on the same HEAD. Refused once a later stage started.",
   "unit switch": "Takes a parked unit up again: the open unit, if any, is parked first, and the parked unit's run comes back with its branch checked out. Once the human said go on, or pb changed since it stopped, its stop is cleared and its stage runs again, keeping every test done. In auto mode a unit set aside on a refusal or a loop that no retry can move is settled instead: its stuck run ends, its branch goes back to its ended tasks (the rest kept under a rollback ref), its open tasks are skipped by pb and named as a decision pb made, and it goes on to publish as a draft; with no ended task it publishes nothing and pb status lists it. Refused on a dirty tree.",
   "unit rebase": "Takes the moved base into the unit's branch now: by a merge once the branch was pushed, holds a merge or has commits of its own, so no pushed or recorded commit is rewritten; else by a rebase. Conflicts stay marked for the Mend. Refused on a dirty tree, off the unit's branch, or while the take-in is held. With --onto <unit>, moves the unit onto another unit's branch instead (a restack): its own commits are rebased onto that branch's head, its record and pull request base name the new base, and a branch pb pushed before is pushed again with a lease on the sha pb read. A conflict aborts the rebase, leaves the unit as it was and records a doubt. Refused while a task's run is open, on a dirty tree, or off the unit's branch.",
   "stage fail": "Clears the run's stop, crash or dead stage and closes the active stage as failed, so it runs again at its next attempt, keeping every test already done. Commits stay; what the stopped stage left uncommitted is put away at once under a rollback ref (nothing is lost), and the next attempt redoes the work. Refused on the human's own stop.",
@@ -885,6 +889,7 @@ function gateEval(args) {
   let aside = null;
   let stated = null;
   const fullAt = join(ensureRunRoot(root), "question.md");
+  const headNow = tryGit(root, ["rev-parse", "--verify", "--quiet", "HEAD"]);
   // One transaction: the void of a stale approval, the due gate and the question, so no state sits between them.
   updateLedger(path, (ledger) => {
     const open = voided === null ? ledger : voidPublish(ledger, voided);
@@ -892,14 +897,17 @@ function gateEval(args) {
     if (due === undefined) throw new Refusal(noGateDue(open));
     gate = due.name;
     if (gate === PUBLISH_GATE && shown === null) throw new Refusal("the ledger changed while G:publish was being prepared; run pb gate eval again");
-    reason = askReason(contract, open, due, root, voided);
+    // An approval withdrawn at this HEAD is never applied again by pb (gates.mjs withdrawnStanding): the human is asked.
+    const withdrawn = withdrawnStanding(open, gate, headNow);
+    reason = withdrawn === null ? askReason(contract, open, due, root, voided) : `${gate}: ${withdrawn}`;
     if (reason === null && gate === PUBLISH_GATE && autoBinding === undefined) throw new Refusal("the ledger changed while G:publish was being prepared; run pb gate eval again");
     if (reason === null && gate === TYPE_GATE) stated = statedOf(open, contract.migratedTypes);
     const unitOpen = unitIsOpen(root);
     // Under auto with a unit open, a continue gate never stops on a decision for the human: its doubts, the real problems
     // the review left unfixed, failed final checks and the like wait on the unit's questions for G:publish, and what the
-    // triage accepts with a note is kept for G:publish to show. Only pb being stuck still stops (deferredAtGate).
-    aside = unitOpen ? deferredAtGate(contract, open, due, root, readUnit(root)) : null;
+    // triage accepts with a note is kept for G:publish to show. Only pb being stuck still stops (deferredAtGate). A
+    // withdrawn approval is the human's to give again, so it is never set aside.
+    aside = unitOpen && withdrawn === null ? deferredAtGate(contract, open, due, root, readUnit(root)) : null;
     // A gate that would pass still sets aside what the rework limits send to another round or to the draft's notes.
     const holds = aside !== null && (aside.items.length > 0 || aside.notes.length > 0);
     if (reason === null && !holds) return repeatedAfter(contract, recordAuto(open, gate, autoBinding, typePassedOn(root, open, gate), stated), gate, root);
@@ -7043,13 +7051,136 @@ function unitFix(args) {
 // .pairingbuddy/parked/<id>/ and its branch stays where it is. Nothing is pushed. pb unit switch takes a parked unit up
 // again. The human answers a parked unit with pb human parked, from /pb-questions, whenever they come back.
 
-// pb unit park: the open unit, set aside with what it waits on.
+// pb unit park [--hold '<why it waits>']: the open unit, set aside with what it waits on. With --hold it stays parked,
+// whatever its next step (publish too), until the human says go on or pb unit rework adds the work it waits for: no route
+// takes it up again on its own (parked-view.mjs parkedRoute).
 function unitPark(args) {
-  if (args.length > 0) throw usageError("unit park");
-  return parkOpenUnit(toplevel());
+  if (args.length === 0) return parkOpenUnit(toplevel());
+  const reason = args[0] === "--hold" ? args.slice(1).join(" ").trim() : "";
+  if (reason === "") throw usageError("unit park");
+  return parkOpenUnit(toplevel(), { hold: reason });
 }
 
-function parkOpenUnit(root) {
+// ---------- a later instruction wins over an approval not yet taken effect ----------
+//
+// ARCHITECTURE.md, Withdrawn approvals. The human's later instruction (in chat, relayed by the session) beats an approval
+// given before it, as long as the approval has not taken effect: a G:publish approval until pb publish pushes, a gate's
+// answer until its next stage starts. pb's own approvals likewise. The withdrawn record leaves the gates and is kept in
+// voidedGates with the reason (gates.mjs withdrawApproval), and pb never passes that gate again on its own at the same
+// HEAD (gates.mjs withdrawnStanding): only the human answering again, or new work, moves it.
+
+// pb unit rework <unit> [--onto <other unit>] '<what to change>': a publish-approved, not yet published unit (open or
+// parked) goes back for rework. Its G:publish approval is withdrawn with the reason, a rework task is added to the unit
+// through the rework ledger like any settled rework, and pb status then routes to the rework, never to publish. With
+// --onto, the unit is first restacked onto that unit's work (restackUnit), so the rework starts from it; a restack that
+// conflicts is aborted, and the rework task carries the conflicting files as its job.
+async function unitRework(args) {
+  const ontoAt = args.indexOf("--onto");
+  const onto = ontoAt === -1 ? null : args[ontoAt + 1];
+  const rest = ontoAt === -1 ? args : args.filter((_, i) => i !== ontoAt && i !== ontoAt + 1);
+  const [name, ...words] = rest;
+  const what = words.join(" ").trim();
+  if (typeof name !== "string" || name === "" || name.startsWith("--") || what === "" || (ontoAt !== -1 && (typeof onto !== "string" || onto === "" || onto.startsWith("--")))) throw usageError("unit rework");
+  const root = toplevel();
+  const open = existsSync(unitPathOf(root)) ? readUnitOrRefuse(root) : null;
+  if (open !== null && (open.unit === name || open.branch === name)) return reworkOpenUnit(root, what, onto);
+  const entry = parkedEntries(root).find((parked) => parked.unit === name || parked.id === name || parked.branch === name);
+  if (entry === undefined) {
+    const draft = readDrafts(root).find((published) => published.unit === name);
+    if (draft !== undefined) throw new Refusal(`"${name}" went out already, as the draft ${draft.url}: its approval took effect, so it is not withdrawn here. Nothing was touched: the human asks for its rework with ${humanCommand(root, `ready rework ${shellWord(`${name}: ${what}`)}`)}`);
+    throw new Refusal(`"${name}" is neither the open unit nor a parked one, so there is no approval to withdraw and nothing to rework. Nothing was touched`);
+  }
+  if (onto === null || typeof entry.branch !== "string") return reworkParkedUnit(root, entry, what, onto);
+  // The restack moves the unit's branch, which needs the unit open: it is taken up first, as pb unit switch takes it.
+  if (open !== null && branchHoldingRun(root) !== null) throw new Refusal(`a task's run is open in "${open.unit ?? open.branch}", and "${name}" must be taken up to move it onto ${onto}. Nothing was touched: run this between tasks`);
+  const switched = await unitSwitch([entry.id]);
+  return { ...reworkOpenUnit(root, what, onto), switched: entry.id, ...(switched.setAside ? { setAside: switched.setAside } : {}) };
+}
+
+// The words of the rework the human asked for, with what a restack that conflicted left for it to do.
+function reworkAnswer(what, onto, restack) {
+  const conflicts = restack?.restacked === false ? (restack.conflicts ?? []) : [];
+  if (conflicts.length > 0) return `Rework: ${what}. Moving the unit onto ${onto}'s branch conflicted in ${conflicts.join(", ")}, so it was left on its base as it was: rework those files so this unit's change sits on top of ${onto}'s work, then move it onto ${onto} (pb unit rebase --onto ${shellWord(onto)})`;
+  if (restack?.restacked === false && typeof restack.why === "string") return `Rework: ${what}. The unit could not be moved onto ${onto}'s branch (${restack.why}), so build on ${onto}'s work as it stands`;
+  return `Rework: ${what}`;
+}
+
+// The question that records the human's rework, answered, for settleQuestionInUnit to turn into a rework task.
+const reworkQuestion = (name, answer) => ({ gate: PUBLISH_GATE, task: name, step: "the human, relayed by the session (pb unit rework)", ambiguity: `What should change in "${name}" before it is published?`, answer, answeredAt: new Date().toISOString() });
+
+// The ledger with its G:publish record withdrawn (any source), its unanswered G:publish question cleared, or as it was.
+const withdrawnPublish = (ledger, reason, headSha) => {
+  const asked = ledger.needsHuman?.gate === PUBLISH_GATE ? { ...ledger, needsHuman: null } : ledger;
+  return withdrawApproval(asked, PUBLISH_GATE, { reason, by: "human", headSha });
+};
+
+function reworkOpenUnit(root, what, onto) {
+  if (branchHoldingRun(root) !== null) throw new Refusal("a task's run is open in the unit, and a rework is added between tasks. Nothing was touched: run pb unit rework once the task ends");
+  const before = headOf(root);
+  const ledgerPath = ledgerPathOf(root);
+  const record = existsSync(ledgerPath) ? readLedger(ledgerPath).gates?.[PUBLISH_GATE] : undefined;
+  // The restack comes first: what it refuses touches nothing.
+  const restack = onto === null ? null : restackUnit(root, onto);
+  if (existsSync(ledgerPath)) updateLedger(ledgerPath, (ledger) => withdrawnPublish(ledger, what, before));
+  const unit = readUnitOrRefuse(root);
+  const name = unit.unit ?? unit.branch;
+  writeJsonAtomic(unitPathOf(root), { ...unit, questions: [...(unit.questions ?? []), reworkQuestion(name, reworkAnswer(what, onto, restack))] });
+  const settled = settleQuestionInUnit(root, (unit.questions ?? []).length + 1, "rework");
+  // An idle publish run the rework outgrew ends, kept for the report with the withdrawn approval; past the rework ceiling
+  // it stays, so its withdrawal keeps pb from passing G:publish again on the same work.
+  const ended = settled.settled === "rework" && openRunOf(root)?.kind === "publish" ? endIdlePublishRun(root) : null;
+  return {
+    ok: true, unit: name,
+    withdrawn: record === undefined ? null : { gate: PUBLISH_GATE, source: record.source, reason: what },
+    ...(settled.settled === "rework" ? { task: settled.task } : { ceiling: true }),
+    ...(restack === null ? {} : { restack }),
+    ...(ended === null ? {} : { endedPublishRun: ended }),
+    next: `Run ${pbCommand("status --action")} and go on: ${settled.settled === "rework" ? "the rework runs next, and G:publish is asked again once it is done" : "the unit is at its rework ceiling, so the rework is a note for the human's review and G:publish waits for the human again"}`,
+  };
+}
+
+// A parked unit: its parked copy's ledger and unit.json change in place, its hold is released and its stale binding goes,
+// so pb takes it up for the rework at the next task boundary (parked-view.mjs publishStanding: work before approval).
+function reworkParkedUnit(root, entry, what, onto) {
+  const ledgerPath = parkedLedgerPath(root, entry.id);
+  const record = existsSync(ledgerPath) ? readLedger(ledgerPath).gates?.[PUBLISH_GATE] : undefined;
+  if (existsSync(ledgerPath)) updateLedger(ledgerPath, (ledger) => withdrawnPublish(ledger, what, entry.head ?? null));
+  const unitPath = parkedUnitPath(root, entry.id);
+  const unit = JSON.parse(readFileSync(unitPath, "utf8"));
+  const name = unit.unit ?? entry.unit ?? unit.branch;
+  writeJsonAtomic(unitPath, { ...unit, questions: [...(unit.questions ?? []), reworkQuestion(name, reworkAnswer(what, onto, null))] });
+  const settled = settleQuestionInUnit(root, (unit.questions ?? []).length + 1, "rework", { unitPath });
+  writeEntry(root, entry.id, () => ({ hold: undefined, binding: undefined }));
+  return {
+    ok: true, unit: name, parked: entry.id,
+    withdrawn: record === undefined ? null : { gate: PUBLISH_GATE, source: record.source, reason: what },
+    ...(settled.settled === "rework" ? { task: settled.task } : { ceiling: true }),
+    next: `Run ${pbCommand("status --action")} and go on: pb takes "${name}" up for the rework at the next task boundary, never to publish what was approved before`,
+  };
+}
+
+// pb gate withdraw <gate> '<why>': the open run's answer at gate, the human's or pb's own, withdrawn before it took effect
+// (its next stage has not started). The gate comes due again, and pb asks the human at it: it never passes it on its own
+// again at the same HEAD.
+function gateWithdraw(args) {
+  const [gate, ...words] = args;
+  const why = words.join(" ").trim();
+  if (typeof gate !== "string" || !gate.startsWith("G:") || why === "") throw usageError("gate withdraw");
+  const { root, path } = runLedgerPath();
+  const ledger = readLedger(path);
+  if (!Object.hasOwn(ledger.gates ?? {}, gate)) throw new Refusal(`${gate} holds no answer in the open run, so there is nothing to withdraw. Nothing was touched`);
+  const contract = loadStages(PLUGIN_ROOT);
+  const { nodes } = contract.taskTypes[graphFor(contract, ledger.taskType).taskType];
+  const at = nodes.findIndex((node) => node.gate === gate);
+  const later = new Set(nodes.slice(at + 1).map(({ name }) => name));
+  const started = at === -1 ? [] : ledger.stages.filter(({ name }) => later.has(name)).map(({ name }) => name);
+  if (started.length > 0) throw new Refusal(`${gate}'s answer took effect already: ${started.join(", ")} started after it. Nothing was touched: send the run back with pb stage back, or the human answers redo`);
+  const record = ledger.gates[gate];
+  updateLedger(path, (current) => withdrawApproval(current, gate, { reason: why, by: "human", headSha: headOf(root) }));
+  return { ok: true, gate, withdrawn: { source: record.source, answer: record.answer ?? null, reason: why }, next: `Run ${pbCommand("gate eval")}: ${gate} is due again, and the human is asked at it` };
+}
+
+function parkOpenUnit(root, { hold = null } = {}) {
   const unit = readUnitJson(root, "nothing was parked", "Nothing was touched");
   if (unit === null) throw new Refusal("no unit is open, so nothing was parked");
   if (unitStatusRunning(root)) throw new Refusal("pb unit status is running in the unit, so nothing was parked: run it again for its result first");
@@ -7071,7 +7202,9 @@ function parkOpenUnit(root) {
   const putAway = leftovers.length === 0 ? null : rollbackUncommitted(root, { key: "unit park", prefix: rollbackPrefix(unit.branch ?? currentBranch(root), "park"), paths: leftovers });
   // The human's own uncommitted changes stay where they are: parking moves the run folder only, never the tree.
   const kind = active?.waiting ? active.kind : "aside";
-  const record = { unit: unit.unit ?? null, plan: unit.plan ?? null, branch: unit.branch, base: unit.base, baseSha: unit.baseSha, head: headOf(root), ...(unit.stackedOn ? { stackedOn: unit.stackedOn } : {}), kind, why: active?.why ?? null };
+  const record = { unit: unit.unit ?? null, plan: unit.plan ?? null, branch: unit.branch, base: unit.base, baseSha: unit.baseSha, head: headOf(root), ...(unit.stackedOn ? { stackedOn: unit.stackedOn } : {}), kind, why: hold === null ? (active?.why ?? null) : `held: ${hold}` };
+  // A hold the session set for the human (pb unit park --hold): no route takes the unit up on its own while it stands.
+  if (hold !== null) record.hold = { reason: hold, at: new Date().toISOString(), why: active?.why ?? null };
   if (kind === "publish") {
     // What the human approves from /pb-questions is what the question showed: its binding is taken now, while the unit is here.
     record.binding = publishBinding(root, ledger, ledger.needsHuman.shown ?? null);
@@ -7292,6 +7425,18 @@ function humanParked(args) {
   if (typeof id !== "string" || typeof choice !== "string" || (choice === "rework" && words.length === 0)) throw usageError("human parked");
   const entry = readEntry(root, id);
   if (entry === null) throw new Refusal(`no parked unit is ${id}. Nothing was touched`);
+  // A hold the session set (pb unit park --hold) goes with any answer the human gives: go-on releases it alone, any other
+  // answer is then recorded as it would be with no hold. A refused answer leaves the hold standing.
+  if (isHeld(entry)) {
+    writeEntry(root, id, () => ({ hold: undefined, why: entry.hold.why ?? null }));
+    if (choice === "go-on" && words.length === 0) return { ok: true, id, unit: entry.unit, answer: choice, released: entry.hold.reason };
+    try {
+      return { ...humanParked(args), released: entry.hold.reason };
+    } catch (e) {
+      writeEntry(root, id, () => ({ hold: entry.hold, why: entry.why }));
+      throw e;
+    }
+  }
   const ledgerPath = parkedLedgerPath(root, id);
   const ledger = existsSync(ledgerPath) ? readLedger(ledgerPath) : null;
   const gates = ledger === null ? [] : gatesFor(loadStages(PLUGIN_ROOT), ledger.taskType);
@@ -7310,6 +7455,9 @@ function humanParked(args) {
     const question = { gate: PUBLISH_GATE, task: entry.unit, step: "the human, from /pb-questions", ambiguity: `What should change in "${entry.unit}" before it is published?`, answer: `Rework: ${words.join(" ")}`, answeredAt: new Date().toISOString() };
     writeJsonAtomic(unitPath, { ...unit, questions: [...(unit.questions ?? []), question] });
     if (asksPublish && ledger?.needsHuman) updateLedger(ledgerPath, (current) => ({ ...current, needsHuman: null }));
+    // A rework asked after the unit's G:publish was approved is a later instruction: the approval is withdrawn, so pb
+    // never takes the unit up to publish what was approved before the rework.
+    if (ledger !== null && Object.hasOwn(ledger.gates ?? {}, PUBLISH_GATE)) updateLedger(ledgerPath, (current) => withdrawnPublish(current, words.join(" "), entry.head ?? null));
     return { ok: true, id, unit: entry.unit, answer: question.answer };
   }
   const answers = parkedAnswers(entry, ledger, context);
@@ -8108,7 +8256,7 @@ function keptTypeOf(root, attempt, task) {
 export const VERBS = {
   rollback,
   snapshot,
-  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
+  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit rework": unitRework, "gate withdraw": gateWithdraw, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
   "run open": runOpen, "run retask": runRetask, "run end": runEnd, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human ready": humanReady, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, "human base": humanBase, test: runTests, checkpoint,
   "plan next": planNext, "plan new": planNew, "plan list": planList, "plan slices": planSlices, "plan draft": planDraft,"question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };

@@ -264,9 +264,10 @@ export function settleVerbOf(question, how) {
 // task that changes the work already done: in the plan before the unit's next task, or with no plan as the unit's own next
 // step (pendingRework). A question pb settled as keep on its own answer is reopened by a rework (settleQuestion). Every
 // rework, the human's included, is a round of the unit's rework ledger (shared-node/rework-limits.mjs): one that would
-// pass the ceiling is settled as keep, with a note for the draft that says the ceiling was hit.
-export function settleQuestionInUnit(root, n, how) {
-  const path = join(root, ".pairingbuddy", "run", "unit.json");
+// pass the ceiling is settled as keep, with a note for the draft that says the ceiling was hit. unitPath: the unit.json
+// to settle in when it is not the open unit's (a parked unit's copy); the plan and the rework ledger are the root's.
+export function settleQuestionInUnit(root, n, how, { unitPath = join(root, ".pairingbuddy", "run", "unit.json") } = {}) {
+  const path = unitPath;
   if (!existsSync(path)) throw new QuestionRefused("no unit is open, so there is no answer to settle");
   const unit = JSON.parse(readFileSync(path, "utf8"));
   const does = settleVerbOf(unit.questions?.[n - 1], how);
