@@ -23,6 +23,7 @@ import { firstPendingTask, humanTaskStanding, isHeld, parkedAnswers, parkedRoute
 import { humanCommand, taskDoneCommand } from "./verbs.mjs";
 import { staysInRun } from "./parked-paths.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
+import { slug } from "./unit-names.mjs";
 
 export const PARKED_DIR = [".pairingbuddy", "parked"];
 const ENTRY = "parked.json";
@@ -91,7 +92,6 @@ export const parkedUnitNames = (root) => parkedEntries(root).map(({ unit }) => u
 // The parked units waiting on the human for more than their approval: what depends on them waits too (shared-node/plan.mjs).
 // A decision on green code (its last task ended green, nothing after) blocks none of its dependants: they stack on it.
 
-const slug = (text) => String(text ?? "unit").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "unit";
 
 function nextPlace(root) {
   const used = readdirSync(parkedDirOf(root)).map((id) => Number.parseInt(id, 10)).filter(Number.isFinite);

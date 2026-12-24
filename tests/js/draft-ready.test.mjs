@@ -95,6 +95,17 @@ describe("the one approval at the end marks every draft ready, parents first", (
     assert.match(JSON.parse(result.stdout).waiting[0], /Child/);
   });
 
+  for (const name of ["feat/child", "#2"]) {
+    test(`a draft's rework names its unit by any of its names, here ${name}`, () => {
+      const repo = repoWithDrafts();
+
+      const held = human(repo, "ready", "rework", `${name}: keep the old rounding`);
+
+      assert.equal(held.result.code, 0, held.result.stderr);
+      assert.equal(JSON.parse(held.result.stdout).unit, "Child");
+    });
+  }
+
   test("with no unit open, pb status --action names the fix of the draft the human asked to rework", () => {
     const repo = repoWithDrafts();
     human(repo, "ready", "rework", "Child: keep the old rounding");
