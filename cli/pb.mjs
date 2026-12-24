@@ -37,7 +37,7 @@ import { remoteOf } from "../shared-node/git-files.mjs";
 import { isChangelogPath, keepBothChangelog } from "../shared-node/changelog-merge.mjs";
 import { GENERATOR_TIMEOUT_MS, GeneratedRefused, REBUILD_SUBJECT, declaredGenerators, generatorFailedSuite, generatorsOf, isGeneratedOf, mendSweep, mergeSplit, rebuildDue } from "../shared-node/generated-files.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
-import { PlanRefused, boxesUnder, checkboxes, planFile, planLocation, replaceFile, tickPlanBox, withHandDone, withSkipped, withTicked, writePrLine } from "../shared-node/plan-boxes.mjs";
+import { PlanRefused, boxesUnder, checkboxes, planFile, planLocation, replaceFile, tickPlanBox, withHandDone, withSkipped, withTicked, writePlanText, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { humanTasksLeft, insertTaskInUnit, replaceTask } from "../shared-node/plan-text.mjs";
 import { choosePlan, configFileOf, createPlan, listPlans, planDirOf, planFileOf } from "../shared-node/plan-store.mjs";
 import { sliceProblems } from "../shared-node/slice-check.mjs";
@@ -64,6 +64,7 @@ import { addedSkipMarkers, onlyResolvesConflicts, taskOwnStart } from "../shared
 import { configDiff } from "../shared-node/config-seen.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
 import { StackRefused, closedParentReason, dependencyChainOf, inferredDependency, inferredStackDoubt, partParentDoubt, restackAct, stackFor } from "../shared-node/stack.mjs";
+import { renumberPbRepeats, withRenamedTasks } from "../shared-node/task-numbers.mjs";
 import { handDoneTitles, humanRecorded, humanTaskProblems, isHumanTitle, letterChainNotices, parsePlan, planStep, stepPastHumans, taskDone, unitStates } from "../shared-node/plan.mjs";
 import { readsPieces } from "../shared-node/lens-merge.mjs";
 import { unitSummary as unitSummaryForLenses } from "../shared-node/unit-summary.mjs";
@@ -124,7 +125,7 @@ import { attemptPutAway, putAwayAtStart, putAwayStopped } from "../shared-node/a
 import { releasedBySwitch } from "../shared-node/movable.mjs";
 import { pbTypeLine, statedOf, statedType } from "../shared-node/stated-type.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, isConflictMendTitle, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, mendCount, mendTask, runForBase, baselineBehindMerge, suiteMendsDone } from "../shared-node/unit-end.mjs";
+import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, isConflictMendTitle, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone } from "../shared-node/unit-end.mjs";
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, handedLines, humanCommand, humanLine, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, taskDoneCommand, typedCommand } from "../shared-node/verbs.mjs";
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
@@ -470,8 +471,26 @@ const withInferred = (planned, inferred) => (inferred ? { ...planned, units: pla
 // The notices as a result field: none means no field.
 const noticesField = (notices) => (notices.length === 0 ? {} : { notices });
 
+// A pb-made repeat of a task title that an older pb left in the plan (an unticked Rework or Mend titled as a ticked one) is
+// renumbered before the plan is checked (task-numbers.mjs renumberPbRepeats), and the records that name the renumbered
+// task by its title follow it: the settled rework of the open unit and of each parked unit. A person's repeat stays for
+// the check to refuse.
+function renumberPlanRepeats(plan) {
+  const { root, realPlan, text } = readPlan(plan);
+  const { text: fixed, renamed } = renumberPbRepeats(text);
+  if (renamed.length === 0) return;
+  writePlanText(realPlan, fixed);
+  const units = [unitPathOf(root), ...parkedEntries(root).filter(({ id }) => typeof id === "string").map(({ id }) => parkedUnitPath(root, id))];
+  for (const path of units.filter((each) => existsSync(each))) {
+    const unit = JSON.parse(readFileSync(path, "utf8"));
+    const followed = withRenamedTasks(unit, renamed);
+    if (followed !== unit) writeJsonAtomic(path, followed);
+  }
+}
+
 // Reads the plan and steps it, refusing on format problems; the stop is returned for the caller to act on.
 function planStepOf(plan) {
+  renumberPlanRepeats(plan);
   const { root, units, problems, context } = readPlanContext(plan);
   refusePlanProblems(problems);
   const { next, stop } = planStep(units, context);
@@ -1521,7 +1540,7 @@ function acceptLegacy(unit, plan) {
   if (found.legacy) return { ok: true, unit, plan, legacy: "already accepted" };
   const lines = text.split("\n");
   lines.splice(found.headingLine + 1, 0, "Legacy: accepted");
-  replaceFile(realPlan, lines.join("\n"));
+  writePlanText(realPlan, lines.join("\n"));
   return { ok: true, unit, plan, legacy: "accepted" };
 }
 
@@ -1892,14 +1911,14 @@ function humanTask(args) {
   }
   // A [HUMAN] task is the human's by its title: their command ticks its box, with no record line under it.
   if (humanRecorded(task)) return { ...said, done: "already recorded" };
-  replaceFile(realPlan, (task.human ? withTicked : withHandDone)(text, { path: plan, title: task.title }));
+  writePlanText(realPlan, (task.human ? withTicked : withHandDone)(text, { path: plan, title: task.title }));
   return { ...said, done: "recorded", next: "Tell the session to go on: pb plan next counts this task as done" };
 }
 
 // The plan's tasks recorded skipped with the reason under each box, in one write: pb human task skip's record, and pb's own
 // when it settles a unit in auto mode (settleOpenUnit), so pb plan next passes over them.
 function skipInPlan(realPlan, text, plan, titles, reason, by = "the human") {
-  replaceFile(realPlan, titles.reduce((current, title) => withSkipped(current, { path: plan, title }, reason, { by }), text));
+  writePlanText(realPlan, titles.reduce((current, title) => withSkipped(current, { path: plan, title }, reason, { by }), text));
 }
 
 // pb final-check <id> --pass|--fail --note <words>: the result of a final check the session ran itself (a live, paid or manual
@@ -1956,7 +1975,7 @@ function carryOpenChecks(root, unit, open) {
     const file = planFileOf(root, unit.plan);
     const text = readFileSync(file, "utf8");
     const carried = withOpenChecks(text, open);
-    if (carried !== null && carried !== text) writeFileSync(file, carried);
+    if (carried !== null && carried !== text) writePlanText(file, carried);
   } catch {
     // A plan pb cannot read or write keeps the checks in the draft only.
   }
@@ -5061,6 +5080,8 @@ function planNext(args) {
   if (paths.length > 1 || args.some((a) => a.startsWith("-") && a !== "--dry-run")) throw usageError("plan next");
   const plan = chosenPlan(paths[0] ?? null, "plan next");
   if (!dryRun) {
+    // A repeat pb left is renumbered first, so the Mend it rewrites by its title is the one still to do.
+    renumberPlanRepeats(plan);
     // A Mend still to do names what is open now before the plan names it as the next task.
     freshenMendTasks(toplevel());
     let { root, context, next, stop } = planStepOf(plan);
@@ -5124,8 +5145,8 @@ function addMendTask(root, open) {
   if (titles.some((t) => t.endsWith(`fails at HEAD ${failed.head.slice(0, 7)}`))) return false;
   // Past its cap of Mend tasks the suite that stays red is the human's decision (pb status --action sets the unit aside).
   if (stalled(suiteMendsDone(parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks ?? []))) return false;
-  const { text: taskText } = mendTask(unit.unit, mendCount(titles) + 1, failed);
-  writeFileSync(planPath, insertTaskInUnit(text, unit.unit, taskText));
+  const { text: taskText } = mendTask(unit.unit, nextMendNumber(root, unit, titles), failed);
+  writePlanText(planPath, insertTaskInUnit(text, unit.unit, taskText));
   return true;
 }
 
@@ -5139,8 +5160,8 @@ function addConflictMendTask(root) {
   const tasks = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks ?? [];
   const merge = conflictNeedingTask(root, unit, tasks);
   if (merge === null) return false;
-  const { text: taskText } = conflictMendTask(unit.unit, mendCount(tasks.map(({ title }) => title)) + 1, merge);
-  writeFileSync(planPath, insertTaskInUnit(text, unit.unit, taskText));
+  const { text: taskText } = conflictMendTask(unit.unit, nextMendNumber(root, unit, tasks.map(({ title }) => title)), merge);
+  writePlanText(planPath, insertTaskInUnit(text, unit.unit, taskText));
   return true;
 }
 
@@ -5166,7 +5187,7 @@ function freshenMendTasks(root) {
       const fresh = taskDone(task) ? null : freshOf(task.title);
       if (fresh !== null) planText = replaceTask(planText, task.title, fresh.text);
     }
-    if (planText !== before) writeFileSync(planPath, planText);
+    if (planText !== before) writePlanText(planPath, planText);
   }
   const path = ledgerPathOf(root);
   if (!existsSync(path)) return;
@@ -6167,7 +6188,7 @@ function addRestoreTask(root, unit, merge) {
   const { title, text: taskText } = restoreTask(merge);
   const tasks = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks ?? [];
   const added = !tasks.some((task) => task.title === title && !taskDone(task));
-  if (added) writeFileSync(planPath, insertTaskInUnit(text, unit.unit, taskText));
+  if (added) writePlanText(planPath, insertTaskInUnit(text, unit.unit, taskText));
   return { title, added };
 }
 
@@ -6569,7 +6590,7 @@ function openLandingPr(root, { branch, trunk }, plan) {
   ensureRunRoot(root);
   const body = `Lands ${branch}, the base branch of the plan ${plan}, into ${trunk}.\n`;
   const url = withBodySnapshot(root, body, (bodyFile) => run(root, "gh", ["pr", "create", "--title", title, "--body-file", bodyFile, "--base", trunk, "--head", branch], { context: "no pull request was opened" })).split("\n").pop();
-  replaceFile(realPlan, withBasePr(readFileSync(realPlan, "utf8"), url));
+  writePlanText(realPlan, withBasePr(readFileSync(realPlan, "utf8"), url));
   return url;
 }
 

@@ -5,6 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { readLedger, updateLedger } from "./ledger.mjs";
+import { writePlanText } from "./plan-boxes.mjs";
 import { planFileOf } from "./plan-store.mjs";
 import { withTaskLine } from "./plan-text.mjs";
 import { taskTitle } from "./questions.mjs";
@@ -43,7 +44,7 @@ export function writeDecision(root, question) {
   try {
     const file = planFileOf(root, readJson(join(run, "unit.json")).plan);
     const text = withTaskLine(readFileSync(file, "utf8"), title, line);
-    if (text !== null) writeFileSync(file, text);
+    if (text !== null) writePlanText(file, text);
     written ||= text !== null;
   } catch {}
   return written;

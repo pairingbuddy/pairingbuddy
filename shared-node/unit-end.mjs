@@ -24,6 +24,7 @@ import { pbCommand, taskDoneCommand } from "./verbs.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 import { remoteOf } from "./git-files.mjs";
 import { droppedBaseMerges, droppedText } from "./dropped-base-work.mjs";
+import { knownTaskTitles, nextTaskNumber } from "./task-numbers.mjs";
 
 const gitOr = (root, args) => {
   try {
@@ -103,8 +104,6 @@ const headOf = (root) => ({ head: gitOr(root, ["rev-parse", "HEAD"]), headTree: 
 // The pb config propose line that raises a runner's limit, for a run stopped at it: twice how long it ran.
 export const higherLimitCommand = (run) => pbCommand(`config propose test-config.json runners.${run.runner}.timeout_seconds ${Math.max(60, Math.round((run.durationMs ?? 0) / 1000) * 2)} --reason 'the full suite needs longer than ${Math.round((run.durationMs ?? 0) / 1000)}s'`);
 
-const MEND_TITLE = /^Mend (\d+) in /;
-
 // The task pb plan next puts in the unit's plan when its full suite fails at HEAD: the k-th such task, its title, and its
 // markdown, as a rework task from an answer is written (shared-node/questions.mjs reworkTask).
 export function mendTask(unitName, k, { head, failing }) {
@@ -131,7 +130,9 @@ export function mendTask(unitName, k, { head, failing }) {
   return { title, text };
 }
 
-export const mendCount = (titles) => titles.filter((title) => MEND_TITLE.test(title)).length;
+// The number of the unit's next Mend task: past every Mend in titles (its tasks in the plan, ticked or not) and in pb's
+// records of the unit (task-numbers.mjs), so its title never repeats one already there.
+export const nextMendNumber = (root, unit, titles) => nextTaskNumber("Mend", knownTaskTitles(root, unit, titles));
 
 // ---------- conflicts a base merge left marked ----------
 // A base merge or a restack git cannot settle is never left to the human (2026-12-12): pb merges with the conflicts
@@ -364,7 +365,7 @@ export function conflictMendAction(root, unit, { inPublishRun = false } = {}) {
   // files the newest marked again was resolved once already.
   const merge = pendingMendMerge(root, unit) ?? hold.merges.at(-1);
   if (merge === undefined) return `${lead}, so the unit is not ready to publish. Open a code run for the task that resolves the conflict markers in ${files} with ${pbCommand("run open --kind code")}. ${MEND_CONTEXT}`;
-  const task = conflictMendTask(unit.unit ?? unit.branch, mendCount(tasks.map(({ title }) => title)) + 1, merge).title;
+  const task = conflictMendTask(unit.unit ?? unit.branch, nextMendNumber(root, unit, tasks.map(({ title }) => title)), merge).title;
   return `${lead}, so the unit is not ready to publish. Open a code run for the task that resolves them with ${pbCommand("run open --kind code")}: pb takes that task from the unit's record ("${task}"), so write no task.json for it. ${MEND_CONTEXT}`;
 }
 
@@ -516,7 +517,7 @@ export function conflictMendStep(root, unit) {
   const merge = pendingMendMerge(root, unit);
   if (merge === null) return pendingRework(unit);
   const titles = (unit.tasks ?? []).map(({ title }) => String(title ?? ""));
-  return { description: conflictMendTask(unit.unit ?? unit.branch, mendCount(titles) + 1, merge).title, context: MEND_CONTEXT };
+  return { description: conflictMendTask(unit.unit ?? unit.branch, nextMendNumber(root, unit, titles), merge).title, context: MEND_CONTEXT };
 }
 
 // Whether the task's baseline predates a base merge HEAD holds (auto-route.mjs baselineBehind).

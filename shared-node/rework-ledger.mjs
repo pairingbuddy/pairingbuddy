@@ -5,7 +5,7 @@
 // drafts it is the project's: kept in the project's store (project-store.mjs), the main checkout's, so the follow-up reads
 // it from its own worktree after the unit's is gone, and no run's or unit's end removes it (unit-files.mjs PROJECT_FILES).
 import { existsSync, readFileSync } from "node:fs";
-import { replaceFile } from "./plan-boxes.mjs";
+import { replaceFile, writePlanText } from "./plan-boxes.mjs";
 import { planFileOf } from "./plan-store.mjs";
 import { insertUnit } from "./plan-text.mjs";
 import { REWORK_LEDGER_FILE, projectFileOf } from "./project-store.mjs";
@@ -65,11 +65,12 @@ export function recordReworkRound(root, unit, { round, followUp = null }) {
   if (followUp !== null && existsSync(planFileOf(root, unit.plan))) {
     const plan = planFileOf(root, unit.plan);
     try {
-      replaceFile(plan, insertUnit(readFileSync(plan, "utf8"), unit.unit, followUp.place, (heading) => followUpUnitText({ ...followUp, unit: unit.unit, heading })));
+      writePlanText(plan, insertUnit(readFileSync(plan, "utf8"), unit.unit, followUp.place, (heading) => followUpUnitText({ ...followUp, unit: unit.unit, heading })));
       Object.assign(next, { followUp: followUp.name, carried: followUp.findings });
       units[followUp.name] = { of: origin };
     } catch {
-      // no unit heading to put it after: the note on the unit names what it carries
+      // no unit heading to put it after, or the plan check refused the unit (its name is taken): the note on the unit
+      // names what it carries
     }
   }
   write(root, { ...units, [origin]: next });
