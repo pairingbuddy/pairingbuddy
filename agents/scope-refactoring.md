@@ -2,7 +2,6 @@
 name: scope-refactoring
 description: Translates refactoring task intent into targeted issues. Creates code-issues.json and/or test-issues.json based on what the user wants to refactor.
 model: sonnet
-color: cyan
 skills: [refactoring-code]
 ---
 

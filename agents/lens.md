@@ -2,7 +2,6 @@
 name: lens
 description: Reviews a subject through one named lens and returns the findings as structured output. Used by workflow review stages.
 model: sonnet
-color: cyan
 skills: []
 tools: Read, Grep, Glob
 ---
