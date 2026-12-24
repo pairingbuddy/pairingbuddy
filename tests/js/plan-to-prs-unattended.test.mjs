@@ -22,6 +22,7 @@ import { doorItems } from "../../shared-node/human-door.mjs";
 import { readQueue } from "../../shared-node/unit-files.mjs";
 import { sha256 } from "./tap-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
+import { gitEnv } from "./real-cli-repo.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const CLI = join(ROOT, "cli", "pb.mjs");
@@ -58,8 +59,8 @@ function makeRepo() {
 }
 
 function pb(repo, ...args) {
-  const { PAIRINGBUDDY_GATE_POLICY: _inherited, ...env } = process.env;
-  const result = spawnSync(process.execPath, [CLI, ...args], { cwd: repo.dir, env: { ...env, CLAUDE_PLUGIN_ROOT: ROOT, PAIRINGBUDDY_SOLO: "", CLAUDE_CODE_ENTRYPOINT: "" }, encoding: "utf8" });
+  const { PAIRINGBUDDY_GATE_POLICY: _inherited, ...env } = gitEnv();
+  const result = spawnSync(process.execPath, [CLI, ...args], { cwd: repo.dir, env: { ...env, CLAUDE_PLUGIN_ROOT: ROOT }, encoding: "utf8" });
   assert.equal(result.status, 0, `pb ${args.join(" ")} exits 0: ${result.stdout} ${result.stderr}`);
   return pbJson(result.stdout);
 }

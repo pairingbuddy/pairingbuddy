@@ -8,9 +8,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 
 import { runHook } from "../helpers/run-hook.mjs";
-import { nonEmptyLines, pbFile, planEnv, soloDir } from "../helpers/sandbox.mjs";
-
-const SOLO = { PAIRINGBUDDY_SOLO: "true" };
+import { nonEmptyLines, pbFile, planEnv, SOLO, soloDir } from "../helpers/sandbox.mjs";
 
 const agentStdin = (agentName = "test-agent") => ({
   tool_name: "Agent",

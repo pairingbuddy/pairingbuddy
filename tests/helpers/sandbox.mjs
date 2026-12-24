@@ -38,9 +38,12 @@ export function nonEmptyLines(text) {
   return splitLines(text).filter((line) => line.trim() !== "");
 }
 
+// The env that turns solo mode on.
+export const SOLO = { PAIRINGBUDDY_SOLO: "true" };
+
 // Writes dir/plan.md with the given counts and returns the env that points the hook at it.
 export function planEnv(dir, checked, unchecked, extra = {}) {
   const planFile = join(dir, "plan.md");
   writeFileSync(planFile, planMarkdown(checked, unchecked));
-  return { PAIRINGBUDDY_SOLO: "true", PAIRINGBUDDY_PLAN_PATH: planFile, ...extra };
+  return { ...SOLO, PAIRINGBUDDY_PLAN_PATH: planFile, ...extra };
 }
