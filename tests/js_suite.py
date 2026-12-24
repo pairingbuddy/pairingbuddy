@@ -377,6 +377,8 @@ JS_TEST_FILES = [
     "tests/js/workflow-absent-stop.test.mjs",
     "tests/js/agent-one-input-rule.test.mjs",
     "tests/js/agent-files-match-config.test.mjs",
+    "tests/js/planning-brainstorm-agent.test.mjs",
+    "tests/js/orchestrator-named-skills.test.mjs",
 ]
 
 
