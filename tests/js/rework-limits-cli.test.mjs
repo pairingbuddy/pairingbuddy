@@ -206,7 +206,7 @@ describe("a rework settled past the ceiling", () => {
   test("the fifth round is added to the plan", () => {
     const repo = makeRepo({ unit: { questions: [asked] }, ledger: null, rework: fourRounds });
     assert.equal(settleQuestionInUnit(repo.dir, 1, "rework").settled, "rework");
-    assert.match(repo.plan(), /- \[ \] \*\*Rework 1 in T1a: Rework 4 left a problem/);
+    assert.match(repo.plan(), /- \[ \] \*\*Rework 5 in T1a: Rework 4 left a problem/, "numbered past the four the ledger knows of");
   });
 
   test("the human's own rework past five rounds is a doubt with a line saying the ceiling was hit", () => {
@@ -215,7 +215,7 @@ describe("a rework settled past the ceiling", () => {
     const settled = settleQuestionInUnit(repo.dir, 1, "keep");
 
     assert.deepEqual(settled, { settled: "keep", ceiling: true });
-    assert.doesNotMatch(repo.plan(), /Rework 1 in T1a/, "no task was added");
+    assert.doesNotMatch(repo.plan(), /- \[ \] \*\*Rework \d+ in T1a/, "no task was added");
     const unit = repo.unit();
     assert.equal(unit.questions[0].settled, "keep");
     assert.match(unit.questions.at(-1).note, /reached the ceiling of 5 rework rounds, so it is a doubt for your review instead: Rework 4 left a problem/);

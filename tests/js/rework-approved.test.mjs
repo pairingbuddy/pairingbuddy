@@ -54,6 +54,12 @@ function approvedExport() {
 
 const reworkTitle = /^- \[ \] \*\*Rework 1 in Export: /m;
 
+// The unit's record of tasks it ran, for the titles a test ticks in the plan.
+const recordTasks = (repo, ...titles) => {
+  const tasks = readUnitRecord(repo).tasks ?? [];
+  changeUnit(repo, { tasks: [...tasks, ...titles.map((title) => ({ ...tasks.at(-1), title }))] });
+};
+
 describe("pb unit rework on the open unit whose G:publish is approved", () => {
   test("withdraws the approval with the reason, adds a rework task, and status routes to the rework, not to publish", () => {
     const { repo } = approvedExport();
@@ -78,6 +84,51 @@ describe("pb unit rework on the open unit whose G:publish is approved", () => {
     assert.doesNotMatch(action, /Run node \S+ publish\b/);
     const next = json(pb(repo, "plan", "next", PLAN_PATH));
     assert.match(next.next.title, /^Rework 1 in Export: /);
+  });
+
+  test("numbers its task past the unit's ticked Rework tasks in the plan, which its record no longer names, and plan next takes it", () => {
+    const { repo } = approvedExport();
+    const reworked = plan.replace("- [x] **Task A**", "- [x] **Task A**\n\n  Add the export.\n\n- [x] **Rework 1 in Export: first change**\n\n  Change it.\n\n- [x] **Rework 2 in Export: second change**");
+    writeFileSync(planFile(repo), reworked);
+    // The unit ran them while its record was another's: the record names neither as a settled rework.
+    recordTasks(repo, "Rework 1 in Export: first change", "Rework 2 in Export: second change");
+
+    const out = json(pb(repo, "unit", "rework", "Export", "build it on top of Import's flow"));
+
+    assert.match(out.task, /^Rework 3 in Export: /);
+    const next = json(pb(repo, "plan", "next", PLAN_PATH));
+    assert.match(next.next.title, /^Rework 3 in Export: /);
+  });
+
+  test("a plan holding pb's repeat of a ticked Rework title is renumbered by plan next, and the unit's settled rework follows", () => {
+    const { repo } = approvedExport();
+    json(pb(repo, "unit", "rework", "Export", "build it on top of Import's flow"));
+    const title = readUnitRecord(repo).questions.at(-1).rework;
+    assert.match(title, /^Rework 1 in Export: /);
+    // An older pb wrote the repeat: the plan already held this title, ticked.
+    const text = readFileSync(planFile(repo), "utf8");
+    writeFileSync(planFile(repo), text.replace("- [x] **Task A**", `- [x] **Task A**\n\n  Add the export.\n\n- [x] **${title}**\n\n  Done before.`));
+    recordTasks(repo, title);
+
+    const next = json(pb(repo, "plan", "next", PLAN_PATH));
+
+    const renumbered = title.replace(/^Rework 1 /, "Rework 2 ");
+    assert.equal(next.next.title, renumbered);
+    const after = readFileSync(planFile(repo), "utf8");
+    assert.match(after, new RegExp(`^- \\[x\\] \\*\\*${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\*\\*`, "m"), "the ticked task keeps its title");
+    assert.equal(readUnitRecord(repo).questions.at(-1).rework, renumbered);
+  });
+
+  test("a plan holding a human-made repeat still refuses, writing nothing", () => {
+    const { repo } = approvedExport();
+    const repeated = plan.replace("- [ ] **Task B**", "- [x] **Task B**\n\n  Done.\n\n- [ ] **Task B**");
+    writeFileSync(planFile(repo), repeated);
+
+    const refused = pb(repo, "plan", "next", PLAN_PATH);
+
+    assert.equal(refused.code, 1, outputOf(refused));
+    assert.match(outputOf(refused), /the plan has format problems, so nothing was written: 2 tasks are titled "Task B"/);
+    assert.equal(readFileSync(planFile(repo), "utf8"), repeated);
   });
 
   test("an unknown unit is refused and nothing is touched", () => {

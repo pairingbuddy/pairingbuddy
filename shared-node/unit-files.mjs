@@ -1,7 +1,10 @@
 // Closing a unit on disk (D19): the I/O half of the unit rules in unit.mjs, which stays pure. Node built-ins, and the pure questions list.
 import { planFileOf } from "./plan-store.mjs";
 import { appendGuidance, guidanceIn } from "./gates.mjs";
-import { addQuestions, taskTitle, answerQuestion, answerAct, closeLikelySettled, isHumanAnswer, openQuestions, QuestionRefused, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
+import { addQuestions, taskTitle, answerQuestion, answerAct, closeLikelySettled, isHumanAnswer, openQuestions, QuestionRefused, reworkTask, settleQuestion } from "./questions.mjs";
+import { writePlanText } from "./plan-boxes.mjs";
+import { parsePlan } from "./plan.mjs";
+import { knownTaskTitles, nextTaskNumber } from "./task-numbers.mjs";
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { writeDecision } from "./task-decision.mjs";
 import { kindOf, withNotes, withProposals } from "./human-queue.mjs";
@@ -281,9 +284,12 @@ export function settleQuestionInUnit(root, n, how, { unitPath = join(root, ".pai
     writeJson(path, withNotes(settleQuestion(unit, n, "keep"), [{ gate: question.gate, task: question.task, note: ceilingNote(question.ambiguity) }]));
     return { settled: "keep", ceiling: true };
   }
-  const { title, text } = reworkTask(unit.unit ?? unit.branch, reworkCount(unit) + 1, question);
   const planPath = typeof unit.plan === "string" && unit.plan !== "" ? planFileOf(root, unit.plan) : null;
-  if (planPath !== null) writeFileSync(planPath, insertTaskInUnit(readFileSync(planPath, "utf8"), unit.unit, text));
+  const planText = planPath === null ? null : readFileSync(planPath, "utf8");
+  const planTitles = planText === null ? [] : (parsePlan(planText).units.find(({ unit: name }) => name === unit.unit)?.tasks.map(({ title: each }) => each) ?? []);
+  const { title, text } = reworkTask(unit.unit ?? unit.branch, nextTaskNumber("Rework", knownTaskTitles(root, unit, planTitles)), question);
+  // The plan is checked before it is written, and before the unit's record is: a refusal leaves both as they were.
+  if (planPath !== null) writePlanText(planPath, insertTaskInUnit(planText, unit.unit, text));
   writeJson(path, settleQuestion(unit, n, "rework", title));
   return { settled: "rework", task: title };
 }
