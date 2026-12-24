@@ -32,6 +32,7 @@
     "./agents/design-ux-explorer.md",
     "./agents/design-ux-validator.md",
     "./agents/design-ux-gallery-generator.md",
+    "./agents/brainstorm-requirements.md",
     "./agents/solidify-architecture.md",
     "./agents/decompose-tracer-bullets.md",
     "./agents/sequence-tasks.md",
