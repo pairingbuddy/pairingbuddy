@@ -1306,6 +1306,24 @@ export function voidPublish(ledger, reason) {
   return { ...ledger, gates: kept, voidedGates: [...(ledger.voidedGates ?? []), { gate: PUBLISH_GATE, record, reason }] };
 }
 
+// A later instruction wins over an approval that has not taken effect yet (ARCHITECTURE.md, Withdrawn approvals): any
+// gate's record, the human's or pb's own, leaves the gates and is kept in voidedGates with the reason, who withdrew it and
+// the HEAD it was withdrawn at. The ledger as it was when the gate holds no record.
+export function withdrawApproval(ledger, gate, { reason, by, headSha = null, at = new Date().toISOString() }) {
+  const { [gate]: record, ...kept } = ledger.gates ?? {};
+  if (record === undefined) return ledger;
+  return { ...ledger, gates: kept, voidedGates: [...(ledger.voidedGates ?? []), { gate, record, reason: `withdrawn by ${by}: ${reason}`, withdrawn: { by, at, headSha } }] };
+}
+
+// Why gate may not pass on its own now, or null: an approval of it was withdrawn at this HEAD, so passing it again on the
+// same work would apply the withdrawn approval again. Only the human answering again moves it; new work (another HEAD)
+// is judged afresh.
+export function withdrawnStanding(ledger, gate, headSha) {
+  const last = (ledger?.voidedGates ?? []).findLast((entry) => entry.gate === gate && entry.withdrawn !== undefined);
+  if (last === undefined || typeof headSha !== "string" || last.withdrawn.headSha !== headSha) return null;
+  return `its approval was ${last.reason}, and nothing changed since, so pb does not pass it again on its own`;
+}
+
 // A model writes the dialog, so its words are the human's only when they are the words the CLI emitted, alone in
 // the call. Otherwise it could put "approve" on a description that says something else.
 export const isGateQuestionCall = (asked, questions) => asked !== null && Array.isArray(questions) && questions.length === 1 && isDeepStrictEqual(questions[0], asked);

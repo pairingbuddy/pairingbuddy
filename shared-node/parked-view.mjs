@@ -46,6 +46,11 @@ export function replyWord(wait, reply) {
 // context: { refusal } the parked copy's kept refusal (run/human-wait.json), whose lines are the answers of a unit set
 // aside on a line only the human types.
 export function parkedAnswers(entry, ledger, context = {}) {
+  // A hold the session set (pb unit park --hold) is released by go-on, or by the rework it waits for.
+  if (isHeld(entry)) {
+    const { hold: _hold, ...free } = entry;
+    return [...new Set(["go-on", "rework", ...parkedAnswers(free, ledger, context)])];
+  }
   if (entry?.kind === "publish" && parkedRoute(entry, ledger, context) === null) return ["publish", "keep-local", "rework"];
   if (entry?.kind === "decision" && ledger?.needsHuman) {
     const labels = (ledger.needsHuman.question?.options ?? []).map(({ label }) => label).filter((label) => typeof label === "string");
@@ -57,6 +62,10 @@ export function parkedAnswers(entry, ledger, context = {}) {
   const lines = heldOnLine(entry, ledger, context.refusal) ? lineChoices(context.refusal).map(({ word }) => word) : [];
   return [...lines, "go-on"];
 }
+
+// A unit the session parked with a hold for the human (pb unit park --hold '<why>'): it waits on them, whatever its next step.
+export const isHeld = (entry) => typeof entry?.hold?.reason === "string";
+const HELD_TYPED = { word: "rework", does: "say what should change first: pb reworks it, then asks again." };
 
 // A unit pb set aside, with no stop and no question in its run, on a refusal whose way through is a line only the human
 // types: the question is that line's, not Go on (live, 2026-12-16: a config accept hid behind "Go on").
@@ -107,6 +116,7 @@ export function parkedWait(entry, ledger, context = {}) {
 function waitOf(entry, ledger, context) {
   if (parkedRoute(entry, ledger, context) !== null) return null;
   const base = { id: entry?.id, unit: parkedUnitName(entry, context.planText), kind: entry?.kind };
+  if (isHeld(entry)) return { ...base, what: `held: ${oneLine(entry.hold.reason)}`, ask: `"${base.unit}" is held for you: ${oneLine(entry.hold.reason)}. pb does not take it up on its own while the hold stands. Pick ${GO_ON_CHOICE} to release it, or type what should change first: pb reworks it, then asks again.`, options: [GO_ON_CHOICE], typed: HELD_TYPED };
   // A publish unit pb does not take up on its own waits for the human's approval, asked from its ledger's question or,
   // with none there, from the question its parked entry kept (live, 2026-12-17: two finished pull requests showed nowhere).
   if (entry?.kind === "publish") {
@@ -227,6 +237,7 @@ export function openPartOf(entry, refusal) {
 // then asks): exactly one of the two holds for every parked unit. context: parkedWait's, with { unit } the parked copy's
 // unit.json and { parked } the names of the units parked now.
 export function parkedRoute(entry, ledger, context = {}) {
+  if (isHeld(entry)) return null;
   if (entry?.kind === "publish") {
     const first = firstPendingTask(unitsOf(context.planText), entry.unit);
     const standing = publishStanding(entry, ledger, { answered: answeredQuestions(context.unit).length > 0, first });

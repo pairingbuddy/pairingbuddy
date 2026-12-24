@@ -19,7 +19,7 @@ import { offeredFor, retryCause } from "./auto-route.mjs";
 import { parsePlan } from "./plan.mjs";
 import { HUMAN_WAIT_FILE } from "./human-wait.mjs";
 import { pbBuild } from "./pb-build.mjs";
-import { firstPendingTask, humanTaskStanding, parkedAnswers, parkedRoute, parkedWait, publishStanding, replyWord, settleCause, settlesItself } from "./parked-view.mjs";
+import { firstPendingTask, humanTaskStanding, isHeld, parkedAnswers, parkedRoute, parkedWait, publishStanding, replyWord, settleCause, settlesItself } from "./parked-view.mjs";
 import { humanCommand, taskDoneCommand } from "./verbs.mjs";
 import { staysInRun } from "./parked-paths.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
@@ -259,6 +259,8 @@ export function entryFacts(root, entry, units) {
   const parent = entry.stackedOn?.local === true ? entry.stackedOn.unit : null;
   const queued = entry.kind === "human-task" && typeof entry.branch !== "string" ? { queued: true } : {};
   const facts = { id: entry.id, unit: entry.unit, kind: entry.kind, parent, waiting: false, approved: false, needsWork: false, dependents: dependentsOf(units, entry.unit), ...queued };
+  // A hold the session set for the human (pb unit park --hold) stands over every route (parked-view.mjs isHeld).
+  if (isHeld(entry)) return { ...facts, waiting: true, held: true };
   if (entry.kind === "publish") {
     // The one rule the human's view reads too (parked-view.mjs publishStanding): a unit pb does not take up for its
     // approval or for work waits on the human, whether or not its ledger still holds the G:publish question. Taken up for
