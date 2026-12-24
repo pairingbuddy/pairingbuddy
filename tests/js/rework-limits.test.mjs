@@ -1,0 +1,204 @@
+// Scenario: rework limits. A rework round is worth it while it fixes more than it costs; severity sets how far to go; it is
+// never unbounded, and hitting a limit never drops work. Pure tests of the rules in shared-node/rework-limits.mjs, over
+// synthetic findings.
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
+
+import { MAX_ROUNDS, ceilingReached, findingClass, findingPrint, followUpPlace, followUpUnitText, inScope, openedFromReview, reworkDecision, samePrint } from "../../shared-node/rework-limits.mjs";
+
+const finding = (title, severity = "medium", over = {}) => ({ rule: "", severity, kind: "fix-here", title, claim: `${title}.`, where: `src/${title.split(" ")[0]}.mjs:${over.line ?? 1}`, ...over });
+const prints = (...findings) => findings.map(findingPrint);
+const serious = (title, over) => finding(title, "high", over);
+const messy = (title, over) => finding(title, "medium", over);
+const style = (title, over) => finding(title, "low", over);
+const entry = (kind, found, { agents = kind === "build" ? 100 : 2, sent = found } = {}) => ({ task: `${kind} ${Math.random()}`, kind, agents, findings: prints(...found), sent: prints(...sent) });
+const now = (kind, found, agents = 2) => ({ kind, agents, findings: prints(...found) });
+const gists = (list) => list.map(({ gist }) => gist);
+
+const many = (n, make, word) => Array.from({ length: n }, (_, i) => make(`${word}${i} quirk number${i} differs`));
+
+describe("each finding has a severity class", () => {
+  test("high, loss of work and a behaviour risk are serious; medium is messy; low is style", () => {
+    assert.equal(findingClass(serious("a")), "serious");
+    assert.equal(findingClass(messy("a", { loses_work: true })), "serious");
+    assert.equal(findingClass(messy("a", { losesWork: true })), "serious");
+    assert.equal(findingClass(style("a", { kind: "risk" })), "serious");
+    assert.equal(findingClass(messy("a")), "messy");
+    assert.equal(findingClass(style("a")), "style");
+  });
+
+  test("a class the finding states wins over its severity", () => {
+    assert.equal(findingClass({ ...serious("a"), class: "style" }), "style");
+  });
+});
+
+describe("a finding's fingerprint", () => {
+  test("a finding reworded and moved in the same file is the same finding", () => {
+    const [a, b] = prints(messy("totals ignore the quantity field", { where: "src/cart.mjs:10" }), messy("totals ignore quantity field entirely", { where: "src/cart.mjs:42" }));
+    assert.equal(samePrint(a, b), true);
+  });
+
+  test("the same words in another file, or other words in the same file, are another finding", () => {
+    const [a, b, c] = prints(messy("totals ignore quantity", { where: "src/cart.mjs:10" }), messy("totals ignore quantity", { where: "src/order.mjs:10" }), messy("names shadow the import", { where: "src/cart.mjs:10" }));
+    assert.equal(samePrint(a, b), false);
+    assert.equal(samePrint(a, c), false);
+  });
+});
+
+describe("the first review", () => {
+  test("every finding it leaves gets a round", () => {
+    const decision = reworkDecision([], now("build", [serious("drops rows"), messy("long function"), style("odd name")]));
+    assert.deepEqual(gists(decision.rework).length, 3);
+    assert.equal(decision.end, null);
+  });
+
+  test("a review that leaves nothing reworks nothing and stops nothing", () => {
+    assert.deepEqual(reworkDecision([], now("build", [])), { rework: [], left: [], end: null });
+  });
+});
+
+describe("serious findings", () => {
+  test("go on while each round leaves fewer than the round before", () => {
+    const first = entry("build", [serious("alpha breaks"), serious("beta breaks"), serious("gamma breaks")]);
+    const decision = reworkDecision([first], now("rework", [serious("alpha breaks"), serious("beta breaks")]));
+    assert.equal(decision.rework.length, 2);
+  });
+
+  test("stop at the first round that does not reduce them", () => {
+    const first = entry("build", [serious("alpha breaks"), serious("beta breaks")]);
+    const second = entry("rework", [serious("alpha breaks")]);
+    const third = entry("rework", [serious("alpha breaks")], { sent: [] });
+    const decision = reworkDecision([first, second], now("rework", [serious("alpha breaks"), serious("delta breaks")]));
+    assert.equal(decision.rework.length, 0);
+    assert.match(decision.end, /did not clearly improve/);
+    assert.equal(reworkDecision([first, second, third], now("rework", [serious("alpha breaks")])).rework.length, 0, "once stopped, a later round never reopens them");
+  });
+});
+
+describe("messy findings", () => {
+  test("get at most two rounds", () => {
+    const rounds = [entry("build", [messy("long function"), messy("copied block"), messy("deep nesting"), messy("magic number")]), entry("rework", [messy("long function"), messy("copied block")]), entry("rework", [messy("long function")])];
+    assert.equal(reworkDecision(rounds.slice(0, 1), now("rework", [messy("long function"), messy("copied block")])).rework.length, 2, "the second round, after the first fixed half");
+    const third = reworkDecision(rounds.slice(0, 2), now("rework", [messy("long function")]));
+    assert.equal(third.rework.length, 0, "no third round");
+    assert.match(third.end, /limit for its class/);
+  });
+
+  test("get the second round only when the first fixed at least half of them", () => {
+    const first = entry("build", [messy("long function"), messy("copied block"), messy("deep nesting")]);
+    const decision = reworkDecision([first], now("rework", [messy("long function"), messy("copied block")]));
+    assert.equal(decision.rework.length, 0, "one of three fixed is less than half");
+  });
+
+  test("get three rounds when the first review found more than ten, never more", () => {
+    const eleven = many(11, messy, "m");
+    const rounds = [entry("build", eleven), entry("rework", eleven.slice(0, 4)), entry("rework", eleven.slice(0, 2))];
+    assert.equal(reworkDecision(rounds.slice(0, 2), now("rework", eleven.slice(0, 2))).rework.length, 2, "the third round");
+    assert.equal(reworkDecision(rounds, now("rework", eleven.slice(0, 1))).rework.length, 0, "no fourth");
+  });
+});
+
+describe("style findings", () => {
+  test("get one round", () => {
+    const first = entry("build", [style("odd name"), style("long line"), style("stray space"), style("trailing comma")]);
+    const decision = reworkDecision([first], now("rework", [style("odd name")]));
+    assert.equal(decision.rework.length, 0);
+    assert.deepEqual(gists(decision.left), gists(prints(style("odd name"))));
+  });
+
+  test("a style finding new in a later round still gets its one round", () => {
+    const first = entry("build", [serious("alpha breaks"), serious("beta breaks")]);
+    const decision = reworkDecision([first], now("rework", [serious("alpha breaks"), style("odd name")]));
+    assert.equal(decision.rework.length, 2);
+  });
+
+  test("a finding that comes back reworded counts the rounds already spent on it", () => {
+    const first = entry("build", [serious("alpha breaks"), serious("beta breaks"), style("variable name is odd", { where: "src/x.mjs:3" })]);
+    const decision = reworkDecision([first], now("rework", [serious("alpha breaks"), style("odd variable name", { where: "src/x.mjs:9" })]));
+    assert.deepEqual(decision.rework.map(({ class: c }) => c), ["serious"]);
+    assert.deepEqual(decision.left.map(({ class: c }) => c), ["style"]);
+  });
+});
+
+describe("each round must make progress", () => {
+  test("a round that only moves problems around ends the rework", () => {
+    const first = entry("build", [messy("long function"), messy("copied block")]);
+    const decision = reworkDecision([first], now("rework", [messy("deep nesting"), messy("magic number")]));
+    assert.equal(decision.rework.length, 0);
+    assert.match(decision.end, /did not clearly improve/);
+  });
+
+  test("a weighted total at least a quarter lower is progress, a smaller drop is not", () => {
+    const first = entry("build", many(8, style, "s"));
+    assert.equal(reworkDecision([first], now("rework", many(6, style, "t"))).rework.length, 6, "8 to 6 is 25% lower");
+    assert.equal(reworkDecision([first], now("rework", many(7, style, "t"))).rework.length, 0, "8 to 7 is not");
+  });
+});
+
+describe("the overall ceiling", () => {
+  test("no unit gets more than five rounds, whatever the severity", () => {
+    const counts = [12, 10, 8, 6, 4, 2];
+    const rounds = counts.map((n, i) => entry(i === 0 ? "build" : "rework", many(n, serious, "s")));
+    const decision = reworkDecision(rounds.slice(0, MAX_ROUNDS), now("rework", many(2, serious, "s")));
+    assert.equal(decision.rework.length, 0);
+    assert.match(decision.end, /5 rework rounds/);
+  });
+
+  test("the ceiling counts the reworks settled and not run yet", () => {
+    const rounds = [entry("build", [serious("a")]), entry("rework", [serious("a")]), entry("rework", [serious("a")])];
+    assert.equal(ceilingReached(rounds, 3), false, "two run and three more make five");
+    assert.equal(ceilingReached(rounds, 4), true);
+  });
+});
+
+describe("the cost limit", () => {
+  test("once the reworks cost as much as the unit's build, rework stops", () => {
+    const first = entry("build", many(6, serious, "s"), { agents: 10 });
+    const second = entry("rework", many(4, serious, "s"), { agents: 6 });
+    const decision = reworkDecision([first, second], now("rework", many(2, serious, "s"), 4));
+    assert.equal(decision.rework.length, 0);
+    assert.match(decision.end, /cost as much as the unit's build \(10 of 10 agents\)/);
+  });
+
+  test("a build whose cost was not recorded sets no cost limit", () => {
+    const first = entry("build", many(3, serious, "s"), { agents: 0 });
+    assert.equal(reworkDecision([first], now("rework", many(2, serious, "s"), 9)).rework.length, 2);
+  });
+});
+
+describe("a follow-up", () => {
+  test("counts as a round and goes on under the same limits", () => {
+    const rounds = [entry("build", many(4, serious, "s")), entry("rework", many(3, serious, "s")), entry("rework", many(2, serious, "s")), entry("rework", many(2, serious, "s"))];
+    const decision = reworkDecision(rounds, now("follow-up", many(1, serious, "s")));
+    assert.equal(decision.rework.length, 0, "serious stopped at the round that did not reduce them");
+  });
+
+  test("its scope is the carried findings only", () => {
+    const carried = prints(messy("long function", { where: "src/a.mjs:1" }));
+    const { kept, outside } = inScope(prints(messy("function is long", { where: "src/a.mjs:30" }), messy("copied block", { where: "src/b.mjs:2" })), carried);
+    assert.deepEqual(gists(kept), ["function is long (src/a.mjs:30)"]);
+    assert.deepEqual(gists(outside), ["copied block (src/b.mjs:2)"]);
+  });
+
+  test("with serious findings left goes right after the unit; with only messy or style, at the end of the plan", () => {
+    assert.equal(followUpPlace(prints(messy("a"), serious("b"))), "after");
+    assert.equal(followUpPlace(prints(messy("a"), style("b"))), "end");
+  });
+
+  test("is one plan unit that depends on the unit and names every carried finding with its class", () => {
+    const text = followUpUnitText({ unit: "T1a", name: "T1a follow-up", heading: "#### PR:", findings: prints(serious("drops rows"), style("odd name")), reason: "5 rework rounds, the most a unit gets" });
+    assert.match(text, /^#### PR: T1a follow-up\n\nDepends on: T1a\n\n- \[ \] \*\*Follow-up of T1a: 2 findings left at the rework limit\*\*/);
+    assert.match(text, /- serious: drops rows \(src\/drops\.mjs:1\)/);
+    assert.match(text, /- style: odd name \(src\/odd\.mjs:1\)/);
+    assert.match(text, /goes in the pull request as a note/);
+  });
+});
+
+describe("a rework run", () => {
+  test("is the rework a settled question names, whoever settled it", () => {
+    const settled = (answeredBy) => ({ questions: [{ settled: "rework", rework: "Rework 1 in T1a: x", answeredBy }] });
+    assert.equal(openedFromReview(settled("pb"), { planTitle: "Rework 1 in T1a: x" }), true);
+    assert.equal(openedFromReview(settled(undefined), { planTitle: "Rework 1 in T1a: x" }), true, "the human's rework is a round too");
+    assert.equal(openedFromReview(settled("pb"), { planTitle: "Task 2: totals" }), false);
+  });
+});

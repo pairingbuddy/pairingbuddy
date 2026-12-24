@@ -6,6 +6,8 @@ import { insertTaskInUnit } from "./plan-text.mjs";
 import { writeDecision } from "./task-decision.mjs";
 import { kindOf, withNotes, withProposals } from "./human-queue.mjs";
 import { DRAFTS_FILE } from "./drafts.mjs";
+import { REWORK_LEDGER_FILE, chainOf, ledgerKeyOf, readReworkLedger } from "./rework-ledger.mjs";
+import { ceilingNote, ceilingReached, pendingReworks } from "./rework-limits.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -21,8 +23,9 @@ export const SPIKE_SETUP_FILE = "spike.json";
 export const PROPOSALS_FILE = "proposals.json";
 export const proposalsPathOf = (root) => join(root, ".pairingbuddy", "run", PROPOSALS_FILE);
 
-// The project's files under run/ that no run's or unit's end removes: the config proposals and the drafts pb opened.
-const PROJECT_FILES = [".gitignore", PROPOSALS_FILE, DRAFTS_FILE];
+// The project's files under run/ that no run's or unit's end removes: the config proposals, the drafts pb opened and the
+// rework ledger, which a follow-up unit goes on from.
+const PROJECT_FILES = [".gitignore", PROPOSALS_FILE, DRAFTS_FILE, REWORK_LEDGER_FILE];
 
 function removeNamed(runDir, wanted) {
   const present = existsSync(runDir) ? readdirSync(runDir).filter((name) => !PROJECT_FILES.includes(name)) : [];
@@ -130,16 +133,15 @@ export function deferQuestionsInUnit(root, { gate, task, doubts }) {
 }
 
 // What an auto gate set aside on the unit in one write: its questions, decided by pb (one carries autoAnswer when pb was
-// handed its answer), the findings it accepted with a note, the loss-of-work findings pb sent to rework once, so it never
-// does so twice, and the open notes a follow-up's review left (shared-node/rework-cap.mjs), each { task, note }.
-export function queueAtGate(root, { gate, task, doubts, accepted = [], autoReworked = [], notes = [] }) {
+// handed its answer), the findings it accepted with a note, and the notes the rework limits left for the draft
+// (shared-node/rework-limits.mjs), each { task, note }.
+export function queueAtGate(root, { gate, task, doubts, accepted = [], notes = [] }) {
   const path = join(root, ".pairingbuddy", "run", "unit.json");
   const unit = decideInUnit(root, JSON.parse(readFileSync(path, "utf8")), { gate, task, doubts });
   const acceptedNotes = accepted.map(({ finding, note }) => ({ gate, task: taskTitle(task), finding, note }));
   const next = withNotes({
     ...unit,
     ...(acceptedNotes.length > 0 ? { acceptedFindings: [...(unit.acceptedFindings ?? []), ...acceptedNotes] } : {}),
-    ...(autoReworked.length > 0 ? { autoReworked: [...(unit.autoReworked ?? []), ...autoReworked] } : {}),
   }, notes.map((note) => ({ gate, ...note })));
   writeJson(path, next);
 }
@@ -239,9 +241,9 @@ export function settleVerbOf(question, how) {
 
 // The session settled the answer to question n at a task boundary (settleVerbOf decides what it does). "rework" adds a
 // task that changes the work already done: in the plan before the unit's next task, or with no plan as the unit's own next
-// step (pendingRework). A rework somebody settles has no cap and is never turned into a note: each rework task is an
-// answer asking for it, and the cap on reworks born of a review (shared-node/rework-cap.mjs) acts at G:task-end, before
-// any question exists. A question pb settled as keep on its own answer is reopened by a rework (settleQuestion).
+// step (pendingRework). A question pb settled as keep on its own answer is reopened by a rework (settleQuestion). Every
+// rework, the human's included, is a round of the unit's rework ledger (shared-node/rework-limits.mjs): one that would
+// pass the ceiling is settled as keep, with a note for the draft that says the ceiling was hit.
 export function settleQuestionInUnit(root, n, how) {
   const path = join(root, ".pairingbuddy", "run", "unit.json");
   if (!existsSync(path)) throw new QuestionRefused("no unit is open, so there is no answer to settle");
@@ -253,6 +255,10 @@ export function settleQuestionInUnit(root, n, how) {
   }
   settleQuestion(unit, n, "rework", ""); // refuses an unknown, unanswered or settled question before anything is written
   const question = unit.questions[n - 1];
+  if (ceilingReached(chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries, pendingReworks(unit) + 1)) {
+    writeJson(path, withNotes(settleQuestion(unit, n, "keep"), [{ gate: question.gate, task: question.task, note: ceilingNote(question.ambiguity) }]));
+    return { settled: "keep", ceiling: true };
+  }
   const { title, text } = reworkTask(unit.unit ?? unit.branch, reworkCount(unit) + 1, question);
   const planPath = typeof unit.plan === "string" && unit.plan !== "" ? planFileOf(root, unit.plan) : null;
   if (planPath !== null) writeFileSync(planPath, insertTaskInUnit(readFileSync(planPath, "utf8"), unit.unit, text));

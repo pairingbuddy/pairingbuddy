@@ -1,7 +1,7 @@
 // Scenario: one stall rule (ARCHITECTURE.md, "One stall rule"). A loop ends when its tries stop making progress
 // (STALL_AFTER tries in a row that left no fewer open, shared-node/limits.mjs), or when a retry would bring nothing new
-// (futility). No other counter ends a loop: no agent budget, no fixed count of early suite runs, of follow-up reworks or of
-// refuters, and a parked unit is taken up again by the one futility rule.
+// (futility). No other counter ends a loop: no agent budget, no fixed count of early suite runs or of refuters, and a parked
+// unit is taken up again by the one futility rule. Reworks born of a review have their own limits (shared-node/rework-limits.mjs).
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -12,7 +12,7 @@ import { STAGE_STOP_REASONS, STOP_CODES } from "../../shared-node/stop-codes.mjs
 import { STEP_STOPS } from "../../shared-node/step-recovery.mjs";
 import * as autoRoute from "../../shared-node/auto-route.mjs";
 import { rankLensReturns, wiredLensConfig } from "../../shared-node/lens-merge.mjs";
-import { followUpAtCap, reworkRefused } from "../../shared-node/rework-cap.mjs";
+import { MAX_ROUNDS, findingPrint, reworkDecision } from "../../shared-node/rework-limits.mjs";
 import { earlySuiteDue } from "../../shared-node/full-suite.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -77,34 +77,19 @@ describe("the early full suite runs while it makes progress", () => {
   });
 });
 
-describe("reworks born of a review go on while each review brings something new", () => {
-  const ENDED = "2026-12-14T10:00:00.000Z";
-  const task = (title, over = {}) => ({ title, endedAt: ENDED, ...over });
-  const left = (title, keys) => keys.map((key) => ({ gate: "G:task-end", task: title, step: "the final review", ambiguity: `${title} finding ${key}?` }));
-  const unitOf = (rows) => ({ tasks: rows.map(([title], i) => task(title, i === 0 ? {} : { fromReview: true })), questions: rows.flatMap(([title, keys]) => left(title, keys)) });
+describe("reworks born of a review are bounded by the rework limits, never by the stall rule's count", () => {
+  const found = (n, round) => Array.from({ length: n }, (_, i) => findingPrint({ severity: "high", title: `round${round} problem${i} differs`, where: `src/r${round}x${i}.mjs:1` }));
+  const entry = (kind, findings) => ({ task: kind, kind, agents: kind === "build" ? 100 : 1, findings, sent: findings });
 
-  test("there is no fixed count of follow-ups", () => {
+  test("there is no fixed count of follow-ups beside the ceiling", () => {
     assert.ok(!Object.hasOwn(autoRoute, "FOLLOW_UPS"));
+    assert.equal(MAX_ROUNDS, 5);
   });
 
-  test("a row whose reviews leave fewer each time opens another rework", () => {
-    assert.equal(reworkRefused(unitOf([["Task 1", [1, 2, 3, 4, 5]], ["Rework 1", [1, 2, 3, 4]], ["Rework 2", [1, 2, 3]], ["Rework 3", [1, 2]]]), true), false);
-  });
-
-  test("a row whose reviews leave as many, but new ones each time, opens another rework: no count blocks it", () => {
-    assert.equal(reworkRefused(unitOf([["Task 1", [1, 2]], ["Rework 1", [3, 4]], ["Rework 2", [5, 6]], ["Rework 3", [7, 8]]]), true), false);
-  });
-
-  test("a row whose last review left only what an earlier one left opens none", () => {
-    assert.equal(reworkRefused(unitOf([["Task 1", [1, 2, 3, 4]], ["Rework 1", [1, 2, 3, 4]]]), true), true);
-  });
-
-  test("the open rework is the last of its row when what its review leaves now repeats the row", () => {
-    const unit = { ...unitOf([["Task 1", [1, 2, 3, 4]]]), openedFromReview: true };
-    const items = (keys) => keys.map((key) => ({ ambiguity: `Rework 1 finding ${key}?` }));
-    assert.equal(followUpAtCap(unit, items([1, 2, 3, 4]), "Rework 1"), true);
-    assert.equal(followUpAtCap(unit, items([1, 2]), "Rework 1"), false, "a review that left fewer made progress");
-    assert.equal(followUpAtCap(unit, items([5, 6, 7, 8]), "Rework 1"), false, "a review that left new findings brought something new");
+  test("reviews that leave new findings each time still stop at the ceiling: never unbounded", () => {
+    const rounds = [entry("build", found(10, 0)), ...[1, 2, 3, 4].map((k) => entry("rework", found(10 - 2 * k, k)))];
+    assert.equal(reworkDecision(rounds.slice(0, 4), { kind: "rework", agents: 1, findings: found(2, 4) }).rework.length, 2);
+    assert.match(reworkDecision(rounds, { kind: "rework", agents: 1, findings: found(1, 5) }).end, /5 rework rounds/);
   });
 });
 
