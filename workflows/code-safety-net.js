@@ -17,6 +17,10 @@ const RESULT_SCHEMA = {
       "type": "string",
       "description": "The key from the prompt, copied exactly"
     },
+    "pb_call": {
+      "type": "object",
+      "description": "Set by pb's hook as the return lands: pb's record of the docs checkpoint, the full suite and the stage finish that followed it (the commands, and pb_ran, pb_docs, cli_exit_code and cli_output as a runner's return has them). The agent leaves it out"
+    },
     "ambiguity": {
       "type": "string",
       "description": "Only a question a human must answer before the work can be trusted, phrased as a question (such as what the docs should say where the task does not say), or an empty string. Explanations of your choices go in notes, never here"
@@ -849,6 +853,10 @@ const COURSE_VERDICT_SCHEMA = {
     "pb_key": {
       "type": "string",
       "description": "The key from the prompt, copied exactly"
+    },
+    "pb_call": {
+      "type": "object",
+      "description": "Set by pb's hook as the return lands: pb's record of the rollback of a fix it did not find better (the commands, and pb_ran, pb_docs, cli_exit_code and cli_output as a runner's return has them). The agent leaves it out"
     },
     "finding_id": {
       "type": "string",

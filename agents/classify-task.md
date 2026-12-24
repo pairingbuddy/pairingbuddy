@@ -94,6 +94,7 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
 ```json
 {
   "pb_key": "string (copied exactly from the prompt)",
+  "pb_call": "object (leave it out: pb's hook sets it, its record of the snapshot that followed this return)",
   "ambiguity": "string (only a question a human must answer before the work can be trusted, phrased as a question, or empty string)",
   "task_type": "new_feature | bug_fix | refactoring | config_change | spike",
   "confidence": "certain | likely | unsure",

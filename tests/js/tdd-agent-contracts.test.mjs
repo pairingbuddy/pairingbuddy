@@ -15,7 +15,7 @@ const REFACTOR_FIELDS = [...FILE_FIELDS, "approach", "no_change_reason"];
 const ISSUE_FIELDS = ["pb_key", "ambiguity", "notes", "issues"];
 const COVERAGE_FIELDS = ["status", "scenarios_covered", "scenarios_total", "test_cases_covered", "test_cases_total", "gaps"];
 const AGENTS = [
-  { name: "enumerate-scenarios-and-test-cases", paths: ["test_config", "human_guidance"], fields: ["pb_key", "ambiguity", "notes", "scenarios"], optional: ["final_checks", "family", "family_none_reason"], legacy: ".pairingbuddy/scenarios.json", legacySchema: "scenarios.schema.json" },
+  { name: "enumerate-scenarios-and-test-cases", paths: ["test_config", "human_guidance"], fields: ["pb_key", "ambiguity", "notes", "scenarios"], optional: ["final_checks", "family", "family_none_reason", "pb_call"], legacy: ".pairingbuddy/scenarios.json", legacySchema: "scenarios.schema.json" },
   { name: "create-test-placeholders", paths: ["scenarios", "test_config", "human_guidance", "tests", "coverage_report"], fields: [...FILE_FIELDS, "tests"], optional: ["pb_call"], legacy: ".pairingbuddy/tests.json", legacySchema: "tests.schema.json" },
   { name: "implement-tests", paths: ["tests", "scenarios", "test_config", "human_guidance"], fields: FILE_FIELDS, optional: ["already_covered", "mutation", "pb_call"], legacy: ".pairingbuddy/test-state.json", legacySchema: "test-state.schema.json" },
   { name: "implement-code", paths: ["tests", "test_config", "human_guidance"], fields: FILE_FIELDS, optional: ["new_behaviour", "pb_call"], legacy: ".pairingbuddy/code-state.json", legacySchema: "code-state.schema.json" },
@@ -23,7 +23,7 @@ const AGENTS = [
   { name: "identify-code-issues", paths: ["code", "test_config", "human_guidance"], fields: ISSUE_FIELDS, legacy: ".pairingbuddy/code-issues.json", legacySchema: "issues.schema.json" },
   { name: "refactor-tests", paths: ["issues", "test_config", "human_guidance"], fields: REFACTOR_FIELDS, optional: ["pb_call"], legacy: ".pairingbuddy/files-changed.json", legacySchema: "files-changed.schema.json" },
   { name: "refactor-code", paths: ["issues", "test_config", "human_guidance"], fields: REFACTOR_FIELDS, optional: ["new_behaviour", "pb_call"], legacy: ".pairingbuddy/files-changed.json", legacySchema: "files-changed.schema.json" },
-  { name: "verify-test-coverage", paths: ["scenarios", "tests", "test_config", "human_guidance"], fields: ["pb_key", "ambiguity", "notes", ...COVERAGE_FIELDS], legacy: ".pairingbuddy/coverage-report.json", legacySchema: "coverage-report.schema.json" },
+  { name: "verify-test-coverage", paths: ["scenarios", "tests", "test_config", "human_guidance"], fields: ["pb_key", "ambiguity", "notes", ...COVERAGE_FIELDS], optional: ["pb_call"], legacy: ".pairingbuddy/coverage-report.json", legacySchema: "coverage-report.schema.json" },
 ];
 
 const resultSchema = ({ name }) => `${name}-result.schema.json`;

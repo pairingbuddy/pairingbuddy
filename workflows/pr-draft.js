@@ -19,6 +19,10 @@ const RESULT_SCHEMA = {
       "type": "string",
       "description": "The key from the prompt, copied exactly"
     },
+    "pb_call": {
+      "type": "object",
+      "description": "Set by pb's hook as the return lands: pb's record of the snapshot and the PR lint that followed it (the lint alone after a fix) (the commands, and pb_ran, pb_docs, cli_exit_code and cli_output as a runner's return has them). The agent leaves it out"
+    },
     "title": {
       "type": "string",
       "description": "Pull request title, following the configured title template"
@@ -686,6 +690,10 @@ const COURSE_VERDICT_SCHEMA = {
     "pb_key": {
       "type": "string",
       "description": "The key from the prompt, copied exactly"
+    },
+    "pb_call": {
+      "type": "object",
+      "description": "Set by pb's hook as the return lands: pb's record of the rollback of a fix it did not find better (the commands, and pb_ran, pb_docs, cli_exit_code and cli_output as a runner's return has them). The agent leaves it out"
     },
     "finding_id": {
       "type": "string",
