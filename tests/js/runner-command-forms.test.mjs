@@ -14,7 +14,9 @@ import { checkpointVerbSteps, keyFitsStep, stepRoles } from "../../shared-node/c
 import { buildKey } from "../../shared-node/keys.mjs";
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { STAGE_STOP_REASONS } from "../../shared-node/stop-codes.mjs";
-import { VERB_CLASSES, pbCommand } from "../../shared-node/verbs.mjs";
+import { PLUGIN_ROOT } from "../../shared-node/stage-calls.mjs";
+import { shellWord } from "../../shared-node/shell-word.mjs";
+import { VERB_CLASSES } from "../../shared-node/verbs.mjs";
 import { baseLedger } from "./ledger-fixture.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -150,6 +152,9 @@ function runRoot() {
   });
   return root;
 }
+
+// The gate matches the pb path under the plugin root it resolves (CLAUDE_PLUGIN_ROOT when set), so the commands use it too.
+const pbCommand = (words) => `node ${shellWord(join(PLUGIN_ROOT, "cli", "pb.mjs"))} ${words}`;
 
 function decision(root, words) {
   const payload = { session_id: "s1", cwd: root, tool_name: "Bash", permission_mode: "default", agent_id: "a1", agent_type: "pairingbuddy:runner", tool_input: { command: pbCommand(words) } };
