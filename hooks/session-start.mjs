@@ -98,7 +98,7 @@ try {
   const { announce, writeRecord, takeInbox, sessionGoal } = await import("../shared-node/control-session.mjs");
   const { homedir } = await import("node:os");
   const controlDir = join(homedir(), ".pairingbuddy", "control");
-  const record = announce({ session_id: String(payload.session_id), goal: sessionGoal({ cwd: payload.cwd }), state: "working", now: new Date().toISOString() });
+  const record = announce({ session_id: String(payload.session_id), goal: sessionGoal({ cwd: payload.cwd }), state: "working", now: new Date().toISOString(), cwd: payload.cwd });
   writeRecord({ dir: join(controlDir, "records"), record });
   // What the control session delivered to this session reaches it as context.
   const inbox = { inboxDir: join(controlDir, "inbox"), session_id: String(payload.session_id) };
