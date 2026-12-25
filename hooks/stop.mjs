@@ -145,18 +145,26 @@ async function continueWithRoutedTask(payload) {
   }
 }
 
+// With no run and no unit open there is no run root: with no human, the repo the session published from may still have
+// the plan's next unit for it.
+async function sessionRunRoot(payload) {
+  const cwd = typeof payload.cwd === "string" && isAbsolute(payload.cwd) ? payload.cwd : process.cwd();
+  const { findSessionHome, findSessionRoot } = await import("../shared-node/run-root.mjs");
+  return findSessionRoot(cwd, payload.session_id) ?? (isAutoMode(payload.permission_mode) ? findSessionHome(cwd, payload.session_id) : null);
+}
+
 async function tellNextAction() {
   const payload = JSON.parse(readFileSync(0, "utf8"));
   // pb's own work still running in the background starts the next turn when it ends: the turn ends as a wait, not as done.
   const { pbWorkInFlight } = await import("../shared-node/background-wait.mjs");
-  if (pbWorkInFlight(payload.background_tasks).length > 0) return;
+  if (pbWorkInFlight(payload.background_tasks).length > 0) {
+    // The restart notice for a pb update does not wait for that work.
+    if ((await sessionRunRoot(payload)) !== null) await endedForDrift(payload);
+    return;
+  }
   if (await continueWithRoutedTask(payload)) return;
   endingPayload = payload;
-  const cwd = typeof payload.cwd === "string" && isAbsolute(payload.cwd) ? payload.cwd : process.cwd();
-  const { findSessionHome, findSessionRoot } = await import("../shared-node/run-root.mjs");
-  // With no run and no unit open there is no run root: with no human, the repo the session published from may still have
-  // the plan's next unit for it.
-  const root = findSessionRoot(cwd, payload.session_id) ?? (isAutoMode(payload.permission_mode) ? findSessionHome(cwd, payload.session_id) : null);
+  const root = await sessionRunRoot(payload);
   if (root === null) return;
   if (await endedForDrift(payload)) return;
   if (isAutoMode(payload.permission_mode)) {
