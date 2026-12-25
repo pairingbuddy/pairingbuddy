@@ -1,7 +1,7 @@
 // Scenario: the pb build on disk moves while a session runs (the plugin checkout was updated onto a fix). The Stop hook
 // must not force the session on with the old pb: a stage the new build would skip can cost a quarter of an hour. Where it
-// would block with the next step, it lets the turn end and tells the human to restart, once per new build, so it cannot
-// loop. Self-host: the project is pb's own repo and the unit's base holds pb code the running build lacks, so the human
+// would block with the next step, it lets the turn end and tells the human to restart, once per new build; every later
+// stop on a build that still differs lets the turn end too, so nothing pushes the session on before the restart. Self-host: the project is pb's own repo and the unit's base holds pb code the running build lacks, so the human
 // is told which commit to move the pinned copy to, once per commit.
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
@@ -119,14 +119,14 @@ test("a build on disk newer than the session's lets the turn end and tells the h
   assert.equal(told?.systemMessage, pbUpdatedWords({ from: OLD, to: NEW }));
 });
 
-test("the update is told once per new build: the next stop on it blocks with the next step again", () => {
+test("the update is told once per new build, and every later stop on it lets the turn end quietly", () => {
   const repo = makeRepo();
   startOn(repo, OLD);
   stopOn(repo, NEW);
 
   const again = stopOn(repo, NEW);
 
-  assert.equal(again?.decision, "block", JSON.stringify(again));
+  assert.equal(again?.decision, undefined, JSON.stringify(again));
   assert.equal(again?.systemMessage, undefined);
 });
 

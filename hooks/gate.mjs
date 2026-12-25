@@ -345,6 +345,30 @@ function isStageSkill(payload) {
   }
 }
 
+// ---------- pb was updated under the session ----------
+
+// Once the session's pb build is not the build on disk, pb starts nothing new until a restart (shared-node/quiet-on-update.mjs):
+// a stage, a pb agent or a pb call that opens or takes up work is refused with one line, run or no run. Only a call that
+// could start pb work pays for the import, and a failure here leaves the call to the other checks.
+const PB_WORD = /(?<![\w.-])pb(?:\.mjs)?\s/;
+const mightStartPbWork = (payload) =>
+  payload?.tool_name === "Workflow" || (payload?.tool_name === "Agent" && payload.tool_input?.subagent_type?.startsWith?.(PLUGIN_PREFIX)) || (payload?.tool_name === "Bash" && PB_WORD.test(payload.tool_input?.command ?? ""));
+
+async function restartDenial(payload, cwd, sessionRoot) {
+  if (payload === null || isSubagent(payload) || !mightStartPbWork(payload)) return null;
+  try {
+    const { restartFirstDenial } = await import("../shared-node/quiet-on-update.mjs");
+    let root = sessionRoot ?? pbRepoTop(cwd);
+    if (root === null) {
+      const { findSessionHome } = await import("../shared-node/run-root.mjs");
+      root = findSessionHome(cwd, payload.session_id);
+    }
+    return restartFirstDenial({ payload, root });
+  } catch {
+    return null;
+  }
+}
+
 // ---------- the repo boundary ----------
 
 // Run or not, a session where pb works stays in its home repo, and a gh call posts no secret or personal data
@@ -423,9 +447,12 @@ try {
   const reads = readPaths(payload, cwd);
   targets.forEach(addRunRoot);
   if (payload?.tool_name === "Bash") await addCommandRunRoots(payload, cwd);
-  const crossRepo = (await allowListDenial(payload, cwd, targets)) ?? (await crossRepoDenial(payload, cwd, targets, sessionRoot ?? [...runRoots][0] ?? pbRepoTop(cwd)));
-  const asked = crossRepo === null ? await questionDenial(payload, cwd, sessionRoot).catch(() => null) : null;
-  if (crossRepo !== null) {
+  const restart = await restartDenial(payload, cwd, sessionRoot);
+  const crossRepo = restart === null ? ((await allowListDenial(payload, cwd, targets)) ?? (await crossRepoDenial(payload, cwd, targets, sessionRoot ?? [...runRoots][0] ?? pbRepoTop(cwd)))) : null;
+  const asked = restart === null && crossRepo === null ? await questionDenial(payload, cwd, sessionRoot).catch(() => null) : null;
+  if (restart !== null) {
+    decide("deny", restart);
+  } else if (crossRepo !== null) {
     decide("deny", crossRepo);
   } else if (asked !== null) {
     decide("deny", asked);

@@ -629,3 +629,43 @@ test("pr-draft-of-a-40-task-unit-stays-small", async () => {
   const redrafted = JSON.parse(blockOf(fixCallsOf(calls)[0].prompt, "findings"));
   assert.equal(redrafted.filter(({ title }) => /^Impact/.test(title)).length, 1, "the same finding said four times is fixed once");
 });
+
+// Scenario: a code defect the drafter names goes on pb's fix path. Each defect is a high finding, so it gets a refuter (on
+// opus, keyed by its finding id); the stage's return says which stood. A draft with no defects spawns no refuter.
+const REFUTER_CONTRACT = new URL("../../contracts/schemas/refuter-verdict.schema.json", import.meta.url);
+const DEFECTS = [
+  { file: "src/inbox.mjs", line: 12, what: "The hook takes the shared inbox before the open session can", why: "The hook runs first and empties it." },
+  { file: "src/records.mjs", line: null, what: "Records store no working folder", why: "A later step falls back to the current folder." },
+];
+
+test("pr-draft-sends-each-drafter-defect-to-a-refuter-and-returns-which-stood", async () => {
+  const agent = async (prompt, opts) => {
+    if (opts.agentType === `pairingbuddy:${AGENT}`) return { ...DRAFT, defects: DEFECTS };
+    if (opts.agentType === "pairingbuddy:refuter") {
+      const { id } = JSON.parse(blockOf(prompt, "finding"));
+      return { pb_key: keyInPrompt(prompt), finding_id: id, verdict: id === "drafter-1" ? "refuted" : "survives", reason: "checked", ambiguity: null, not_checked: null };
+    }
+    return standIn(prompt, opts);
+  };
+
+  const { calls, result } = await runStage(ARGS, agent);
+
+  const refuters = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:refuter");
+  assert.deepEqual(refuters.map(({ prompt }) => keyInPrompt(prompt)), ["pr-draft.refuter.drafter-1.r1.a1", "pr-draft.refuter.drafter-2.r1.a1"]);
+  assert.ok(refuters.every(({ opts }) => opts.model === "opus"), "a high finding is refuted on opus");
+  assert.deepEqual(refuters[0].opts.schema, contractOf(REFUTER_CONTRACT), "the refuter's return is pinned to its contract");
+  const subject = JSON.parse(blockOf(refuters[0].prompt, "subject"));
+  assert.equal(subject.subject_diff, ".pairingbuddy/run/subject.diff", "the refuter reads the unit's diff");
+  assert.deepEqual(result.defects.survivors.map(({ id }) => id), ["drafter-2"]);
+  assert.deepEqual(result.defects.refuted.map(({ id }) => id), ["drafter-1"]);
+  assert.equal(result.stopReason ?? null, null, "a defect never stops the stage: G:publish weighs it");
+});
+
+test("pr-draft-with-no-drafter-defects-spawns-no-refuter", async () => {
+  const agent = async (prompt, opts) => (opts.agentType === `pairingbuddy:${AGENT}` ? { ...DRAFT, defects: [] } : standIn(prompt, opts));
+
+  const { calls, result } = await runStage(ARGS, agent);
+
+  assert.equal(calls.filter(({ opts }) => opts.agentType === "pairingbuddy:refuter").length, 0);
+  assert.equal(result.defects, undefined);
+});

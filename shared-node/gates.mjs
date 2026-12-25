@@ -19,7 +19,8 @@ import { LENS_MAP, isBreak, keptIntakeReturn, lensRoundAt, readReturn, refactorS
 import { statedOf, statedType } from "./stated-type.mjs";
 import { reviewSkipOf, skippedSteps } from "./skipped-steps.mjs";
 import { typedRule } from "./typed-answer.mjs";
-import { acceptVerdict, findingOutcomes, lensOfFinding, lensOfPart } from "./lens-merge.mjs";
+import { acceptVerdict, findingOutcomes, lensOfFinding, lensOfPart, settleLensRound } from "./lens-merge.mjs";
+import { defectFindings } from "./draft-defects.mjs";
 import { isPassed } from "./gate-passed.mjs";
 import { flakyTestName } from "./flaky.mjs";
 import { forYou, plainName } from "./plain-names.mjs";
@@ -39,7 +40,7 @@ import { baseRefOf, changeIdOf, changeMoveReason } from "./approval-carry.mjs";
 import { handledQuestions, likelySettledQuestions, pbDecisions, publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
 import { failedFinalChecks } from "./final-check-results.mjs";
 import { settledLine } from "./needs-you.mjs";
-import { findingPrint, followUpName, followUpNote, followUpPlace, inScope, leftNote, outsideNote, reworkDecision, samePrint } from "./rework-limits.mjs";
+import { findingPrint, followUpName, followUpNote, followUpPlace, inScope, leftNote, outsideNote, publishDefectDecision, reworkDecision, samePrint } from "./rework-limits.mjs";
 import { chainOf, readReworkLedger, ledgerKeyOf } from "./rework-ledger.mjs";
 import { parsePlan } from "./plan.mjs";
 import { notesOf, pbConfigChanges } from "./human-queue.mjs";
@@ -90,11 +91,18 @@ const REFRESH_WITH_COMMENT = { label: PUBLISH_LABEL, description: "Yes, update t
 export const REVIEW_FIRST_LABEL = "review first";
 const REVIEW_FIRST = { label: REVIEW_FIRST_LABEL, description: "No, have pb review the files resolved by hand in the base merge first; this question comes back after." };
 
+// Code defects the pull request drafter found that still stand (openDraftDefects) hold G:publish: the human is offered their
+// rework first, before publishing. The answer records no approval: the run asks for the rework (ledger defectRework), pb
+// gate eval queues it as a rework task of the unit, and the question comes back once the rework is done.
+export const REWORK_FIRST_LABEL = "rework first";
+const REWORK_FIRST = { label: REWORK_FIRST_LABEL, description: "No, have pb fix the likely defects the drafter found first; this question comes back after." };
+
 const optionsOf = (gate, { facts = {}, refresh = false } = {}) => {
   if (gate !== PUBLISH_GATE) return GATE_OPTIONS;
   const review = facts.reviewMerge === true ? [REVIEW_FIRST] : [];
-  if (postableComment(facts.coordination) === null || facts.commented === true) return [...PUBLISH_OPTIONS, ...review];
-  return [refresh ? REFRESH_WITH_COMMENT : PUBLISH_WITH_COMMENT, ...PUBLISH_OPTIONS.slice(1), ...review];
+  const rework = Array.isArray(facts.defects) && facts.defects.length > 0 ? [REWORK_FIRST] : [];
+  if (postableComment(facts.coordination) === null || facts.commented === true) return [...rework, ...PUBLISH_OPTIONS, ...review];
+  return [...rework, refresh ? REFRESH_WITH_COMMENT : PUBLISH_WITH_COMMENT, ...PUBLISH_OPTIONS.slice(1), ...review];
 };
 
 // After a human's stop at a gate, the question that asks them whether to go on: the way past their own stop, asked in the
@@ -291,7 +299,10 @@ const commentRows = (coordination, drafterNotes, commented) => {
   return [...row, ...noteRow(drafterNotes)];
 };
 
-const publishLines = ({ facts: { title, body, bodyAt, coordination, drafterNotes, commented, finalChecks }, fullAt }) => [...(typeof title === "string" ? [`Pull request: ${title}`] : []), ...bodyRows(body, fullAt, bodyAt), ...commentRows(coordination, drafterNotes, commented === true), ...localCheckLines(finalChecks, fullAt)];
+// A likely defect the drafter found in the code, one line each, where it is: the human judges the rework by it.
+const defectRows = (defects, fullAt) => (Array.isArray(defects) && defects.length > 0 ? folded(defects.map((gist) => `Likely defect the drafter found: ${doubtText(gist)}`), MAX_DOUBTS, fullAt) : []);
+
+const publishLines = ({ facts: { title, body, bodyAt, coordination, drafterNotes, commented, finalChecks, defects }, fullAt }) => [...(typeof title === "string" ? [`Pull request: ${title}`] : []), ...bodyRows(body, fullAt, bodyAt), ...defectRows(defects, fullAt), ...commentRows(coordination, drafterNotes, commented === true), ...localCheckLines(finalChecks, fullAt)];
 
 // "it" needs the title line before it to name the pull request.
 function publishAsk(refresh, titled) {
@@ -334,6 +345,7 @@ const PLAIN_WHYS = [
   [/cannot be read$/, "A step's result could not be read."],
   [/approval no longer holds/, (reason) => `Something changed since your last OK: ${reason.replace(/^.*approval no longer holds: /, "")}.`],
   [/^the PR lint /, "The pull request text has not passed its checks."],
+  [/^the pull request drafter found/, "The pull request drafter found likely defects in the code, which a check upheld. Pick rework first to have pb fix them before the pull request goes out."],
   [/^a pull request refresh is approved by a human/, "Updating a pull request always asks you."],
   [/^no lens record yet for the safety net/, "Not every task has had its safety-net review."],
   [/^questions for you are open/, "Doubts were set aside for you while the run went on."],
@@ -809,6 +821,48 @@ function draftUnfixedReason(root, ledger) {
   return left.length === 0 ? null : unfixedText(left, " in the pull request text");
 }
 
+// The code defects the pull request drafter reported in this attempt's first draft (draft-defects.mjs), each settled by
+// the refuter the pr-draft stage sent it: { survivors, refuted, unrefuted }, by the lens round's own rule. Read from the
+// returns the tap filed, never from what the session relays. A redraft fixes text, so the first draft's defects stand.
+export function draftDefectRound(root, ledger) {
+  const none = { survivors: [], refuted: [], unrefuted: [] };
+  if (ledger.stage?.name !== "pr-draft") return none;
+  const dir = artifactsDir(root);
+  const { attempt } = ledger.stage;
+  const fileOf = (role, item) => join(dir, `${buildKey({ stage: "pr-draft", role, item, round: 1, attempt })}.json`);
+  const draft = existsSync(fileOf("draft-pull-request", null)) ? parsedOrNull(fileOf("draft-pull-request", null)) : null;
+  const sent = defectFindings(draft?.defects);
+  if (sent.length === 0) return none;
+  const verdicts = sent.map(({ id }) => (existsSync(fileOf("refuter", id)) ? acceptVerdict(id, parsedOrNull(fileOf("refuter", id))) : null)).filter((verdict) => verdict !== null);
+  const { survivors, refuted, unrefuted } = settleLensRound({ refuting: true, uncovered: [], sent }, verdicts);
+  return { survivors, refuted, unrefuted };
+}
+
+// The drafter's defects that still hold G:publish: each one no refuter knocked down (one with no verdict stands too: a
+// defect is never dropped unseen), minus those an earlier publish already left for the human's review as notes
+// (rework-limits.mjs publishDefectDecision). None in a refresh, which has no unit to rework.
+export function openDraftDefects(root, ledger) {
+  if (isRefreshRun(ledger)) return [];
+  const { survivors, unrefuted } = draftDefectRound(root, ledger);
+  const standing = [...survivors, ...unrefuted];
+  if (standing.length === 0) return [];
+  let entries = [];
+  try {
+    entries = chainOf(readReworkLedger(root), ledgerKeyOf(readUnit(root))).entries;
+  } catch {
+    // no unit record to key the ledger by: nothing is known yet
+  }
+  const prints = standing.map(findingPrint);
+  const { known } = publishDefectDecision(entries, prints);
+  return standing.filter((_, i) => !known.includes(prints[i]));
+}
+
+export const DEFECTS_PREFIX = "the pull request drafter found";
+const draftDefectsReason = (root, ledger) => {
+  const open = openDraftDefects(root, ledger);
+  return open.length === 0 ? null : `${DEFECTS_PREFIX} ${counted(open.length, "likely defect")} in the code: ${open.map(findingGist).join("; ")}`;
+};
+
 // The outcome of each finding of a stage attempt's lens round, by id; null when the record cannot settle the round.
 function outcomesAt(dir, stage, ledger) {
   try {
@@ -1235,7 +1289,7 @@ const handDoneReason = (root) => {
   return titles.length === 0 ? null : `these tasks were done by hand and pb never reviewed them: ${titles.join(", ")}`;
 };
 
-export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && autoRun(ledger) && draftUnfixedReason(root, ledger) === null && unitHasLensRecords(readUnit(root)) && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && rewrittenBranch(readUnit(root)) === null;
+export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && autoRun(ledger) && draftUnfixedReason(root, ledger) === null && openDraftDefects(root, ledger).length === 0 && unitHasLensRecords(readUnit(root)) && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && rewrittenBranch(readUnit(root)) === null;
 
 // What the human reviews at G:publish outside auto: what pb decided for them while the run went on (its answers to the
 // unit's questions, the config changes it applied in the unit), the notes the rework limits left, and any question
@@ -1276,7 +1330,7 @@ export function endReviewFacts(root) {
 // Why the publish gate asks whatever the policy says, or null. Under auto it passes once autoPublishPasses holds; any other policy is left to policyReason.
 function publishReason(ledger, root, voided) {
   if (voided === null && autoPublishPasses(ledger, root)) return null;
-  return voided ?? draftUnfixedReason(root, ledger) ?? (autoRun(ledger) ? null : queueReason(ledger, root)) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? null : handResolved(readUnit(root)) ?? rewrittenBranch(readUnit(root))) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (autoRun(ledger) ? "no lens record yet for the safety net" : null);
+  return voided ?? draftUnfixedReason(root, ledger) ?? draftDefectsReason(root, ledger) ?? (autoRun(ledger) ? null : queueReason(ledger, root)) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? null : handResolved(readUnit(root)) ?? rewrittenBranch(readUnit(root))) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (autoRun(ledger) ? "no lens record yet for the safety net" : null);
 }
 
 const publishRecord = (ledger) => (Object.hasOwn(ledger.gates, PUBLISH_GATE) ? ledger.gates[PUBLISH_GATE] : undefined);
@@ -1456,6 +1510,7 @@ export function recordAnswer(ledger, name, answer, gates, binding = {}, answered
   const waited = waitedFor(ledger, name, answeredAt);
   if (answer === "redo") return reopenStage(keptWait(asked, name, waited), name, gates);
   if (name === PUBLISH_GATE && answer === REVIEW_FIRST_LABEL) return { ...keptWait(asked, name, waited), mergeReview: { asked: "human", at: answeredAt } };
+  if (name === PUBLISH_GATE && answer === REWORK_FIRST_LABEL) return { ...keptWait(asked, name, waited), defectRework: { asked: "human", at: answeredAt } };
   if (answer === PUBLISH_LABEL) return { ...asked, gates: { ...ledger.gates, [name]: { ...approvalRecord("human", binding), ...askedDoubts(ledger, name), ...waited } } };
   if (answer === KEEP_LOCAL_LABEL) return { ...asked, gates: { ...ledger.gates, [name]: { source: "human", answer: KEEP_LOCAL, ...waited } } };
   const recorded = { ...asked, gates: { ...ledger.gates, [name]: { source: "human", answer, ...(answer === "approve" ? askedDoubts(ledger, name) : {}), ...waited } } };
