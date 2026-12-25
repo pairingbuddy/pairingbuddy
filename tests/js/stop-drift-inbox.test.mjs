@@ -154,7 +154,20 @@ test("drifted session holding a routed entry is not announced done", () => {
 });
 
 test("drifted build on the prompt hook leaves a routed task or answer in the inbox for the restarted session", () => {
-  assert.fail("placeholder: not implemented");
+  const at = sessionWithRun("stop-drift-prompt-hook");
+  startOn(at, OLD);
+  deliver({
+    inboxDir: at.inboxDir,
+    deliveries: [
+      { session_id: at.session, task: "Task 10: Totals" },
+      { session_id: at.session, text: "Use the second design" },
+    ],
+  });
+
+  const told = hook("prompt-resume.mjs", at, NEW, { hook_event_name: "UserPromptSubmit", prompt: "what is left?" });
+
+  assert.doesNotMatch(JSON.stringify(told), /Task 10: Totals|Use the second design/);
+  assert.deepEqual(readInbox({ inboxDir: at.inboxDir, session_id: at.session }), [{ task: "Task 10: Totals" }, { text: "Use the second design" }]);
 });
 
 test("drifted build on SessionStart after compact or clear leaves routed entries in the inbox", () => {
