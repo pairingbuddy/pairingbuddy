@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { deliver, readInbox } from "../../shared-node/control-session.mjs";
+import { deliver, readInbox, readRecords } from "../../shared-node/control-session.mjs";
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { sha256 } from "./tap-fixture.mjs";
 
@@ -93,6 +93,16 @@ test("drifted build with no run root leaves a routed task in the inbox and does 
 
   assert.equal(told?.decision, undefined, JSON.stringify(told));
   assert.deepEqual(readInbox({ inboxDir: at.inboxDir, session_id: at.session }), [{ task: "Task 10: Totals" }]);
+});
+
+test("drifted build with nothing routed announces the session as done", () => {
+  const at = sessionWithRun("stop-drift-announces-done");
+  startOn(at, OLD);
+
+  stopOn(at, NEW);
+
+  const records = readRecords({ dir: join(at.home, ".pairingbuddy", "control", "records") });
+  assert.equal(records.find((record) => record.session_id === at.session)?.state, "done", JSON.stringify(records));
 });
 
 test("drifted build after the restart is told leaves a later routed task in the inbox and does not block", () => {
