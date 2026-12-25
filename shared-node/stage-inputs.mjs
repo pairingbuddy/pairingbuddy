@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { withoutFailing } from "./handoffs.mjs";
 import { pbBuild } from "./pb-build.mjs";
 import { configFileOf } from "./plan-store.mjs";
+import { readReady } from "./ready-stamp.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 const CONFIG_FILES = ["test-config.json", "git-config.json", "doc-config.json"];
@@ -38,8 +39,11 @@ export function readStageInputs(root, task) {
     // pb's own state is read on its own (config, guidance), and the run's records under it move with every step.
     const code = ["--", ".", ":(exclude).pairingbuddy"];
     tree = hash(`${git(root, ["status", "--porcelain=v1", "--untracked-files=all", ...code])}\0${git(root, ["diff", "HEAD", "--binary", ...code])}`);
-    // The environment: what git ignores, by name, a whole ignored folder as one (installed packages, a build's output).
-    env = hash(git(root, ["status", "--porcelain=v1", "--ignored", ...code]).split("\n").filter((line) => line.startsWith("!! ")).join("\n"));
+    // The environment: what git ignores, by name, a whole ignored folder as one (installed packages, a build's output), and
+    // when pb last ran the setup (ready-stamp.mjs): a reinstall keeps every name, yet it is a change.
+    const ignored = git(root, ["status", "--porcelain=v1", "--ignored", ...code]).split("\n").filter((line) => line.startsWith("!! ")).join("\n");
+    const setupAt = readReady(root)?.setupAt;
+    env = hash(typeof setupAt === "string" ? `${ignored}\0setup ${setupAt}` : ignored);
   } catch {
     [head, tree, env] = [head, null, null];
   }

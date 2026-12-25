@@ -83,6 +83,7 @@ JS_TEST_FILES = [
     "tests/js/check-red.test.mjs",
     "tests/js/futile-rerun-cli.test.mjs",
     "tests/js/worktree-ready.test.mjs",
+    "tests/js/ready-stamp.test.mjs",
     "tests/js/no-runner-no-build.test.mjs",
     "tests/js/every-test-id-has-a-runner.test.mjs",
     "tests/js/retry-caps.test.mjs",
