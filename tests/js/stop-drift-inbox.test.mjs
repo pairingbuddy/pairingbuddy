@@ -82,7 +82,17 @@ test("drifted build with a routed task and a routed answer leaves both in the in
 });
 
 test("drifted build with no run root leaves a routed task in the inbox and does not block", () => {
-  assert.fail("not implemented: drifted build with no run root keeps a routed task in the inbox");
+  const dir = tempDir("stop-drift-norun-repo-");
+  const home = tempDir("stop-drift-norun-home-");
+  execFileSync("git", ["init", "-q", "-b", "feat/x"], { cwd: dir });
+  const at = { dir, home, session: "stop-drift-no-run-root", inboxDir: join(home, ".pairingbuddy", "control", "inbox") };
+  startOn(at, OLD);
+  deliver({ inboxDir: at.inboxDir, deliveries: [{ session_id: at.session, task: "Task 10: Totals" }] });
+
+  const told = stopOn(at, NEW);
+
+  assert.equal(told?.decision, undefined, JSON.stringify(told));
+  assert.deepEqual(readInbox({ inboxDir: at.inboxDir, session_id: at.session }), [{ task: "Task 10: Totals" }]);
 });
 
 test("drifted build after the restart is told leaves a later routed task in the inbox and does not block", () => {
