@@ -119,7 +119,27 @@ test("drifted build after the restart is told leaves a later routed task in the 
 });
 
 test("self-hosted unit base with newer pb code tells the restart and leaves a routed task in the inbox", () => {
-  assert.fail("placeholder: not implemented");
+  const at = sessionWithRun("stop-drift-self-hosted");
+  const git = (...args) => String(execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: at.dir, encoding: "utf8" })).trim();
+  const commit = (path, text) => {
+    mkdirSync(join(at.dir, path, ".."), { recursive: true });
+    writeFileSync(join(at.dir, path), text);
+    git("add", path);
+    git("commit", "-q", "-m", path);
+    return git("rev-parse", "HEAD");
+  };
+  // The run's repo is pb's own, and its unstacked unit base holds pb code the running build lacks.
+  const running = commit(".claude-plugin/plugin.json", '{"name":"pairingbuddy"}\n');
+  const base = commit("hooks/newer.mjs", "export {};\n");
+  writeFileSync(join(at.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ baseSha: base }));
+  startOn(at, running);
+  deliver({ inboxDir: at.inboxDir, deliveries: [{ session_id: at.session, task: "Task 10: Totals" }] });
+
+  const told = stopOn(at, running);
+
+  assert.equal(told?.decision, undefined, JSON.stringify(told));
+  assert.match(String(told?.systemMessage), /move the pinned copy/, JSON.stringify(told));
+  assert.deepEqual(readInbox({ inboxDir: at.inboxDir, session_id: at.session }), [{ task: "Task 10: Totals" }]);
 });
 
 test("drifted session holding a routed entry is not announced done", () => {
