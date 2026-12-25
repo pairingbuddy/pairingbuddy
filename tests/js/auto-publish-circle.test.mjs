@@ -129,3 +129,45 @@ test("a parked publish whose G:publish auto cannot pass (files resolved by hand,
   assert.equal(switchOf(said.action), undefined, said.action);
   assert.match(said.action, /pb-questions/, said.action);
 });
+
+// A plan whose units are the parked ones, each with its one task done.
+const PLAN_PATH = ".pairingbuddy/plan.md";
+const PLAN = ["# Plan", "", "## Tasks", "", ...UNITS.flatMap((unit, n) => [`### Tracer ${n + 1}: ${unit}`, "", `#### PR: ${unit}`, "", `- [x] **Task ${unit}**`, "", `  Add ${unit}.`, ""])].join("\n");
+
+test("a parked publish held only by files resolved by hand, in a plan, is taken up under auto to review them, and the review is named next", () => {
+  const { repo } = fixture({ reason: "files resolved by hand in a merge of the base, which pb never reviewed: a.txt" });
+  writeFileSync(join(repo.dir, PLAN_PATH), PLAN);
+  for (const [n, unit] of UNITS.entries()) {
+    const id = idOf(unit, n);
+    const path = join(parkedRun(repo.dir, id), "unit.json");
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), plan: PLAN_PATH, baseMerges: [{ sha: "f".repeat(40), resolved: ["a.txt"] }] }));
+    const entryPath = join(parkedDir(repo.dir, id), "parked.json");
+    writeFileSync(entryPath, JSON.stringify({ ...JSON.parse(readFileSync(entryPath, "utf8")), plan: PLAN_PATH }));
+  }
+  record(repo.dir);
+
+  const first = status(repo);
+  assert.equal(switchOf(first.action), "001-alpha", first.action);
+  switchTo(repo, "001-alpha");
+  const said = status(repo);
+
+  assert.equal(switchOf(said.action), undefined, said.action);
+  assert.match(said.action, /resolved by hand in a\.txt[\s\S]*plan next/, said.action);
+  assert.doesNotMatch(said.action, /pb-questions/, said.action);
+});
+
+test("with a human, a parked publish held by files resolved by hand offers their review, and picking it takes the unit up for it", () => {
+  const { repo } = fixture({ reason: "files resolved by hand in a merge of the base, which pb never reviewed: a.txt" });
+  writeFileSync(join(repo.dir, PLAN_PATH), PLAN);
+  const id = idOf(UNITS[0], 0);
+  const path = join(parkedRun(repo.dir, id), "unit.json");
+  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), plan: PLAN_PATH, baseMerges: [{ sha: "f".repeat(40), resolved: ["a.txt"] }] }));
+
+  const picked = pbWithEnv(repo, asSession, "human", "parked", id, "review");
+
+  assert.equal(picked.code, 0, `${picked.stderr}${picked.stdout}`);
+  const ledger = JSON.parse(readFileSync(join(parkedRun(repo.dir, id), "task", "ledger.json"), "utf8"));
+  assert.equal(ledger.mergeReview?.asked, "human");
+  assert.equal(ledger.needsHuman, null);
+  assert.equal(switchOf(status(repo).action), id);
+});

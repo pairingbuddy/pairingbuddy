@@ -11,7 +11,7 @@ import { execFileSync } from "./pb-in-process.mjs";
 import { join } from "node:path";
 import { makeRepo, pb, env } from "./cli-repo-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
-import { writeLedger } from "../../shared-node/ledger.mjs";
+import { updateLedger, writeLedger } from "../../shared-node/ledger.mjs";
 
 // A repo with an open unit and one commit after the unit's base, so HEAD differs from baseSha.
 function repoWithOpenUnitAndCommits() {
@@ -650,4 +650,41 @@ test("snapshot_after_a_base_merge_mid_task_reads_the_task_s_own_changes_and_its_
   assert.match(diff, /^\+task and base$/m, "and its resolution of the conflict");
   assert.doesNotMatch(diff, /from-base\.txt|first-task\.txt/, "what the base brought in and the ended task are not");
   assert.equal(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8")).subjects, undefined, "intake reads its subject as one");
+});
+
+// The review of the files resolved by hand in a base merge reads only those files, as the merge left them against git's
+// own merge of its two parents (conflicts marked), whatever tasks ended since the merge.
+test("snapshot_of_a_merge_review_reads_only_the_files_resolved_by_hand_against_git_s_own_merge", () => {
+  const repo = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: 1, startedAt: null } } });
+  assert.equal(pb(repo, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
+  const git = (...args) => execFileSync("git", args, { cwd: repo.dir, env: env(), encoding: "utf8" }).trim();
+  const commit = (files, message) => {
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(repo.dir, name), text);
+    git("add", ...Object.keys(files));
+    git("commit", "-q", "-m", message);
+  };
+  const unitPath = join(repo.dir, ".pairingbuddy", "run", "unit.json");
+  const unit = JSON.parse(readFileSync(unitPath, "utf8"));
+  commit({ "a.txt": "task\n", "first-task.txt": "first\n" }, "first task");
+  git("switch", "-q", "-c", "base-work", unit.baseSha);
+  commit({ "from-base.txt": "base\n", "a.txt": "base\n" }, "base work");
+  git("push", "-q", "origin", "base-work:main");
+  git("switch", "-q", unit.branch);
+  assert.throws(() => git("merge", "-q", "origin/main"));
+  writeFileSync(join(repo.dir, "a.txt"), "task and base\n");
+  git("commit", "-q", "-a", "-m", "Merge base, resolved by hand");
+  const merge = git("rev-parse", "HEAD");
+  commit({ "later-task.txt": "later\n" }, "a later task");
+  writeFileSync(unitPath, JSON.stringify({ ...unit, tasks: [{ title: "later", headSha: git("rev-parse", "HEAD") }], baseMerges: [{ sha: merge, resolved: ["a.txt"] }] }));
+  updateLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), (ledger) => ({ ...ledger, taskType: "code_mend", task: `Mend 1 in x: review the files resolved by hand in the merge at ${merge.slice(0, 7)}` }));
+
+  const result = pb(repo, "snapshot");
+
+  assert.equal(result.code, 0, result.stderr);
+  const diff = readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8");
+  assert.match(diff, /^-<<<<<<< /m, "git's own merge marked the conflict");
+  assert.match(diff, /^\+task and base$/m, "the hand resolution is the subject");
+  assert.doesNotMatch(diff, /from-base\.txt|first-task\.txt|later-task\.txt/, "nothing but the files resolved by hand");
+  const changed = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "changed.json"), "utf8"));
+  assert.deepEqual(changed.map(({ path }) => path), ["a.txt"]);
 });

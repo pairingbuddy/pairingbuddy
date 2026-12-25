@@ -387,3 +387,47 @@ test("conflicts still marked come before a base that moved again: status names t
   assert.match(action, /left conflicts marked in same\.txt[\s\S]*plan next/, action);
   assert.doesNotMatch(action, /unit status/, action);
 });
+
+// ---------- files resolved by hand in a base merge, which pb never reviewed ----------
+
+const REVIEW_TITLE = /^Mend 1 in Export: review the files resolved by hand in the merge at [0-9a-f]{7}$/;
+function handResolvedUnit(options) {
+  const unit = idlePublishRun({ approve: false, ...options });
+  changeUnit(unit.repo, { baseMerges: [{ sha: headOf(unit.repo.dir), resolved: ["a.txt"] }] });
+  return unit;
+}
+
+test("under auto, files resolved by hand: status names plan next for their review, never a wait, and plan next adds it on the code mend route", () => {
+  const { repo } = handResolvedUnit({ mode: "auto" });
+  const action = statusAction(repo);
+  assert.match(action, /resolved by hand in a\.txt[\s\S]*plan next/, action);
+  assert.doesNotMatch(action, /pb-questions|gate eval/, action);
+  assertTaskNext(repo, REVIEW_TITLE);
+  assert.equal(readLedger(ledgerFile(repo)).taskType, "code_mend", "the review runs the code mend route: no intake, no G:type");
+});
+
+test("under auto, a G:publish question already asked about files resolved by hand gives way to their review", () => {
+  const { repo } = handResolvedUnit({ mode: "auto" });
+  updateLedger(ledgerFile(repo), (ledger) => ({ ...ledger, needsHuman: { gate: GATE, reason: "files resolved by hand in a merge of the base, which pb never reviewed: a.txt", seq: ledger.seq + 1 } }));
+  assert.match(statusAction(repo), /resolved by hand in a\.txt[\s\S]*plan next/);
+});
+
+test("with a human, files resolved by hand go to G:publish, whose question offers their review", () => {
+  const { repo } = handResolvedUnit();
+  assert.match(statusAction(repo), /gate eval/);
+  const asked = json(pb(repo, "gate", "eval"));
+  assert.ok(asked.question.options.some(({ label }) => label === "review first"), JSON.stringify(asked.question.options));
+});
+
+test("the human's pick of the review at G:publish: status names plan next, which adds it", () => {
+  const { repo } = handResolvedUnit();
+  updateLedger(ledgerFile(repo), (ledger) => ({ ...ledger, mergeReview: { asked: "human", at: "2026-12-25T10:00:00.000Z" } }));
+  assert.match(statusAction(repo), /resolved by hand in a\.txt[\s\S]*plan next/);
+  assertTaskNext(repo, REVIEW_TITLE);
+});
+
+test("once reviewed, the files resolved by hand hold nothing: no second review", () => {
+  const { repo } = handResolvedUnit({ mode: "auto" });
+  changeUnit(repo, { baseMerges: [{ sha: headOf(repo.dir), resolved: ["a.txt"], reviewed: { head: headOf(repo.dir) } }] });
+  assert.doesNotMatch(statusAction(repo), /resolved by hand/);
+});
