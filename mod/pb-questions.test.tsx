@@ -277,3 +277,137 @@ test('pb-questions says the stop is answered once the last question it raised is
 
   expect(result?.text).toBe('Pairing Buddy: answered 1 · 0 still open · /pb-questions to come back · tests of the task could not be built: answered · the session goes on')
 })
+
+// A config change pb applied while the run went on is offered here for the end review, with what it changed and why, so the
+// human keeps or reverses it in the dialog instead of typing a line.
+const configChange = { kind: 'proposal', n: 1, file: 'test-config.json', key: 'runners.frontend', old: null, new: { name: 'web', command: 'npm run test:web', test_directory: 'web/tests', file_pattern: '*.test.ts' }, reason: 'the frontend tests need their own runner', status: 'applied', by: 'pb', lines: { reverse: '!.pairingbuddy/bin/pb human config reverse 1' } }
+
+// The changes are the project's (shared-node/unit-files.mjs proposalsPathOf): offered with no unit or run record at all.
+const PROPOSALS = `${ROOT}/.pairingbuddy/run/proposals.json`
+const stored = JSON.stringify({ proposals: [configChange] })
+
+test('pb-questions offers a config change pb made with its summary, and Keep it runs pb human config keep', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(PROPOSALS, stored)
+  recordWrites(on)
+  const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
+  const asked = playDialogs(rig, ['Keep it'])
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(asked[0].question).toContain('pb changed the config: test-config.json › runners.frontend: nothing → npm run test:web, in web/tests, files *.test.ts. Why: the frontend tests need their own runner')
+  expect(asked[0].options).toEqual(['Keep it', 'Reverse it', 'Skip this one', 'Stop answering'])
+  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'config', 'keep', '1']])
+  expect(result?.text).toBe('Pairing Buddy: 1 config change reviewed')
+})
+
+// Run in a linked worktree, the changes are the main checkout's (shared-node/project-store.mjs): the project's store every
+// unit's worktree shares, so a change pb made in an earlier unit's worktree, since removed, is still offered.
+test('in a linked worktree, pb-questions offers the config change kept in the main checkout', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(`${ROOT}/.git`, 'gitdir: /work/main/.git/worktrees/project\n')
+  rig.served.set('/work/main/.git/worktrees/project/commondir', '../..\n')
+  rig.served.set('/work/main/.pairingbuddy/run/proposals.json', stored)
+  recordWrites(on)
+  const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
+  playDialogs(rig, ['Keep it'])
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'config', 'keep', '1']])
+  expect(result?.text).toBe('Pairing Buddy: 1 config change reviewed')
+})
+
+test('pb-questions offers the config change before the questions, and Reverse it runs pb human config reverse', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(UNIT, unitWith([question(1)]))
+  rig.served.set(PROPOSALS, stored)
+  recordWrites(on)
+  const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
+  const asked = playDialogs(rig, ['Reverse it', 'Stop answering'])
+  await start($)
+
+  await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(asked.map(a => a.header)).toEqual(['Config 1/1', 'Q 1 of 1'])
+  expect(asked[0].question, 'opens with the count FOR YOU shows: a change pb made needs no answer').toMatch(/^1 needs your answer\.\n\n/)
+  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'config', 'reverse', '1']])
+})
+
+// The one door: everything pb waits on the human for is asked here as plain choices with what it does and why, and picking
+// one runs the pb human verb, so no pb message hands the human a line to type (live, 2026-12-22: "WTF is it asking me to
+// do?"). The waits a refusal kept (run/human-wait.json) and the run's gate come after the config changes.
+const LEDGER = `${ROOT}/.pairingbuddy/run/task/ledger.json`
+const WAIT = `${ROOT}/.pairingbuddy/run/human-wait.json`
+const keptWait = (message: string, argv: string[], label: string) => JSON.stringify({ verb: 'plan next', message, lines: [`!.pairingbuddy/bin/pb human ${argv.join(' ')}`], actions: [{ label, argv }], at: '2026-12-22T10:00:00.000Z' })
+const ACTIONS: [string, string[], string, string][] = [
+  ['base', ['base', 'create', '--plan', 'docs/plan.md'], 'Create the base', 'Base 1 of 1'],
+  ['task', ['task', 'done', '3', '--plan', 'docs/plan.md'], 'I did task 3', 'Task 1 of 1'],
+  ['cut-test', ['cut-test', 't1', '--reason', 'needs a person'], 'Cut the test', 'Cut-test 1/1'],
+  ['accept', ['accept', '--legacy', 'Release', '--plan', 'docs/plan.md'], 'Accept', 'Accept 1/1'],
+]
+for (const [kind, argv, label, header] of ACTIONS) {
+  test(`pb-questions asks a kept ${kind} wait with its summary, and "${label}" runs pb human ${argv.join(' ')}`, HEAVY, async ($, on) => {
+    const rig = setupReplay(on)
+    rig.served.set(WAIT, keptWait(`pb waits on you for the ${kind} step`, argv, label))
+    recordWrites(on)
+    const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
+    const asked = playDialogs(rig, [label])
+    await start($)
+
+    const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+
+    expect(asked[0].question).toContain(`pb waits on you for the ${kind} step`)
+    expect(asked[0].options).toEqual([label, 'Skip this one', 'Stop answering'])
+    expect(asked[0].header).toBe(header)
+    expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', ...argv]])
+    expect(result?.text).toBe('Pairing Buddy: 1 of 1 waiting step answered')
+  })
+}
+
+test('pb-questions asks the gate that waits with its reason: Approve approves it, typed words send it back', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(LEDGER, JSON.stringify({ stop: null, needsHuman: { gate: 'G:publish', reason: 'the pull request is ready', seq: 1 } }))
+  recordWrites(on)
+  const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
+  const asked = playDialogs(rig, ['Approve'])
+  await start($)
+
+  await $.command.run({ command: 'pb-questions', args: '' })
+  playDialogs(rig, ['fix the title first'])
+  await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(asked[0].question).toContain('G:publish: the pull request is ready')
+  expect(asked[0].options).toEqual(['Approve', 'Skip this one', 'Stop answering'])
+  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'approve', 'G:publish'], ['human', 'approve', 'G:publish', 'fix the title first']])
+})
+
+test('pb-questions <kind> asks only the waits of that kind', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(UNIT, unitWith([configChange]))
+  rig.served.set(WAIT, keptWait('the base needs creating', ['base', 'create', '--plan', 'docs/plan.md'], 'Create the base'))
+  recordWrites(on)
+  recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
+  const asked = playDialogs(rig, ['Skip this one'])
+  await start($)
+
+  await $.command.run({ command: 'pb-questions', args: 'base' })
+
+  expect(asked.map(a => a.header)).toEqual(['Base 1 of 1'])
+})
+
+test('pb-questions done <n> records the task the human did at once, with no dialog', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  recordWrites(on)
+  const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
+  const asked = playDialogs(rig, [])
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: 'done 3' })
+
+  expect(asked.length).toBe(0)
+  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'task', 'done', '3']])
+  expect(result?.text).toBe('Pairing Buddy: done · pb human task done 3')
+})

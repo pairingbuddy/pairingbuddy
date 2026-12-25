@@ -9,7 +9,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
-import { withStageMaxAgents } from "./stage-cap-fixture.mjs";
 import { lensSlug } from "../../shared-node/keys.mjs";
 import { readLabel } from "../../shared-node/labels.mjs";
 import { writeLedger } from "../../shared-node/ledger.mjs";
@@ -169,9 +168,9 @@ test("code-scenarios-passes-the-snapshot-paths-to-lensAttack-as-config-corpus", 
 // pb refusing the snapshot is a step that failed; a reply the stage cannot use is one it could not read.
 for (const [name, relay, stop] of [
   ["a failing snapshot", { cli_exit_code: 1, cli_output: "pb: no unit is open" }, "step-failed"],
-  ["an output that is not JSON", { cli_exit_code: 0, cli_output: "done" }, "relay-unread"],
-  ["a result without paths", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) }, "relay-unread"],
-  ["a refused result", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, paths: [] }) }, "relay-unread"],
+  ["an output that is not JSON", { cli_exit_code: 0, cli_output: "done" }, "step-failed"],
+  ["a result without paths", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) }, "step-failed"],
+  ["a refused result", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, paths: [] }) }, "step-failed"],
 ]) {
   test(`code-scenarios-stops-before-the-lens-call-on-${name.replaceAll(" ", "-")}`, async () => {
     const calls = [];
@@ -191,25 +190,6 @@ test("code-scenarios-closing-task-tag-in-the-task-stays-inert", async () => {
   assert.equal(prompt.split("</task>").length - 1, 1, "only the real closing tag is in the prompt");
   assert.equal(JSON.parse(blockOf(prompt, "task")), task, "the escaped task decodes to the same value");
 });
-
-test("code-scenarios-bare-invocation-returns-not-started-without-agent", async () => {
-  const { calls, result } = await runScript(STAGE, { agent: async () => { throw new Error("agent called"); } });
-
-  assert.deepEqual(result, { started: false });
-  assert.equal(calls.length, 0);
-});
-
-for (const [name, args, reason] of [
-  ["task", { attempt: 1, pluginRoot: PLUGIN_ROOT }, "args.task is required"],
-  ["pluginRoot", { attempt: 1, task: "t" }, "args.pluginRoot is required"],
-]) {
-  test(`code-scenarios-missing-${name}-spawns-nothing`, async () => {
-    const { calls, result } = await runStage(args);
-
-    assert.deepEqual(result, { started: false, reason });
-    assert.equal(calls.length, 0);
-  });
-}
 
 // Scenario: scenarios-stage-wiring. The code-scenarios stage runs one lens through lensAttack after the enumerator.
 test("Recorded calls are the enumerator, then one pairingbuddy:lens call at the model the scenarios row names, then the runner; the stage return carries the lens result", async () => {
@@ -338,36 +318,33 @@ test("report-lists-finding-without-verdict-as-unrefuted", async () => {
   assert.deepEqual(report.survivors.map(({ id }) => id), [], "report.survivors does not hold it");
 });
 
-// Wiring: the stage fills lensAttack's caps from its lenses.json row, and its agent budget from stages.json.
+// Wiring: the stage fills lensAttack's findings cap from its lenses.json row; no count of refuters or agents cuts one.
 const SCENARIOS_ROW = contractOf(LENSES_CONTRACT).rows.find(({ row }) => row === "scenarios");
 const SCENARIOS_LENS = SCENARIOS_ROW.lenses[0].name;
-const manyFindings = (n) => Array.from({ length: n }, (_, i) => ({ ...finding(`claim ${i + 1}`), severity: "medium" }));
+const manyFindings = (n, severity = "high") => Array.from({ length: n }, (_, i) => ({ ...finding(`claim ${i + 1}`), severity }));
 const sentIdOf = (prompt) => /^Finding id: (.+)$/m.exec(prompt)[1];
 const answering = (findings) => async (prompt, { agentType }) => (agentType === "pairingbuddy:lens" ? { pb_key: "k", ambiguity: null, findings }
   : agentType === "pairingbuddy:refuter" ? { pb_key: "k", finding_id: sentIdOf(prompt), verdict: "survives", ambiguity: null } : agentType === "pairingbuddy:runner" ? relayed() : {});
 const countOf = (calls, agentType) => calls.filter(({ opts }) => opts.agentType === agentType).length;
 
-test("The built scenarios stage applies the row's maxFindingsPerLens and maxRefuters", async () => {
+test("The built scenarios stage applies the row's maxFindingsPerLens and refutes every high finding it keeps", async () => {
   const total = SCENARIOS_ROW.maxFindingsPerLens + 5;
 
   const { calls, result, logs } = await runStage(ARGS, answering(manyFindings(total)));
 
-  assert.equal(countOf(calls, "pairingbuddy:refuter"), SCENARIOS_ROW.maxRefuters, "one refuter per finding up to maxRefuters");
-  assert.equal(result.lensAttack.survivors.length, SCENARIOS_ROW.maxRefuters, "the refuted-nothing top findings survive");
-  assert.equal(result.lensAttack.unrefuted.length, SCENARIOS_ROW.maxFindingsPerLens - SCENARIOS_ROW.maxRefuters, "the findings kept past the refuter cut are unrefuted");
+  assert.equal(countOf(calls, "pairingbuddy:refuter"), SCENARIOS_ROW.maxFindingsPerLens, "one refuter per high finding kept");
+  assert.equal(result.lensAttack.survivors.length, SCENARIOS_ROW.maxFindingsPerLens, "the findings no refuter refuted survive");
+  assert.equal(result.lensAttack.unrefuted.length, 0, "no finding is past a refuter cut");
   assert.ok(logs.some((message) => message.includes("trimmed 5 finding(s)")), "the findings past maxFindingsPerLens are trimmed and logged");
 });
 
-test("The built scenarios stage gives lensAttack the stage's maxAgents less the enumerator, the lens and the runner's reserve", async (t) => {
-  // maxAgents 5: the enumerator, the snapshot runner and the finishing runner's reserve leave 2 for lensAttack, so one lens and one refuter.
-  const cappedPath = withStageMaxAgents(STAGE, "code-scenarios", 5, t);
+// Only a high finding is worth a refuter: the top findings that are not high stand as said and go to the fix.
+test("The built scenarios stage sends no refuter for a finding that is not high", async () => {
+  const { calls, result } = await runStage(ARGS, answering(manyFindings(SCENARIOS_ROW.maxFindingsPerLens, "medium")));
 
-  const { calls, result } = await runScript(cappedPath, { args: ARGS, agent: answering(manyFindings(4)) });
-
-  assert.equal(countOf(calls, "pairingbuddy:refuter"), 1, "one refuter fits the budget");
-  assert.equal(result.lensAttack.stopReason, "agent-budget");
-  assert.equal(result.lensAttack.unrefuted.length, 3, "the three findings left without a refuter are unrefuted");
-  assert.equal(countOf(calls, "pairingbuddy:runner"), 2, "the snapshot and the finishing runner both run");
+  assert.equal(countOf(calls, "pairingbuddy:refuter"), 0, "no refuter for a medium finding");
+  assert.equal(result.lensAttack.survivors.length, SCENARIOS_ROW.maxFindingsPerLens, "every finding kept stands and goes to the fix");
+  assert.equal(result.lensAttack.unrefuted.length, 0, "none is left unrefuted past a cut");
 });
 
 const keyOf = (prompt) => /Return pb_key exactly as: (\S+)/.exec(prompt)[1];
@@ -416,9 +393,8 @@ test("code-scenarios with a fixer that always comes back with nothing sets each 
   assert.ok(runners.every(({ prompt }) => !prompt.includes(" stage stop")), "no runner runs stage stop");
   assert.ok(blockOf(runners.at(-1).prompt, "commands").includes(" stage finish"), "the last runner finishes the stage");
 });
-// Test case: scenarios-attempt-cap-at-max-attempts
-test("code-scenarios caps its fixes after exactly maxAttempts rollbacks when every verdict is bad, and goes on", async () => {
-  const MAX_ATTEMPTS = contractOf(LENSES_CONTRACT).maxAttempts;
+// A review is fixed once and checked once: a fix the check turns down is rolled back, and the stage goes on.
+test("code-scenarios rolls back a fix the check turns down, tries no other, and goes on", async () => {
   const agent = async (prompt, opts) => {
     if (opts.agentType === "pairingbuddy:course-checker") return { pb_key: keyOf(prompt), finding_id: JSON.parse(blockOf(prompt, "findings"))[0].id, verdict: "wrong-direction", mistake: "wrong", what_went_wrong: "off course" };
     return fixLoopAgent({ fix: (fixPrompt) => ({ pb_key: keyOf(fixPrompt), ambiguity: "", scenarios: ONE_CASE }) })(prompt, opts);
@@ -428,10 +404,9 @@ test("code-scenarios caps its fixes after exactly maxAttempts rollbacks when eve
 
   const fixCalls = calls.filter(({ opts, prompt }) => opts.agentType === `pairingbuddy:${AGENT}` && prompt.includes("code-scenarios.fix."));
   const rollbacks = calls.filter(({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && prompt.includes(" rollback "));
-  assert.equal(MAX_ATTEMPTS, 5, "the contract's maxAttempts is 5");
-  assert.equal(result.stopReason ?? null, null, "the cap stops no run");
-  assert.equal(fixCalls.length, MAX_ATTEMPTS, "exactly maxAttempts fix agents");
-  assert.equal(rollbacks.length, MAX_ATTEMPTS, "exactly maxAttempts rollbacks");
+  assert.equal(result.stopReason ?? null, null, "a rejected fix stops no run");
+  assert.equal(fixCalls.length, 1, "one fix agent");
+  assert.equal(rollbacks.length, 1, "one rollback");
 });
 
 // Scenario: scenarios-first-course-check-model. The code-scenarios stage escalates the first course check to opus when the snapshot reports a prior rollback
@@ -470,26 +445,17 @@ test("code-scenarios asks the enumerator again, with the reason, when its return
   assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2", "the stage goes on with the return that has test cases");
 });
 
-// Final checks are pb's (live, a base-merge Mend, 2026-12-16): a return that lists the full suite or lint as a test case
-// is asked again, told to drop it.
-test("code-scenarios asks the enumerator again, telling it to drop a final check listed as a test case", async () => {
+// Final checks are pb's (live, a base-merge Mend, 2026-12-16): pb cuts a final check listed as a test case itself
+// (cutFinalCheckTests), so the return is taken as it is and never asked again.
+test("code-scenarios takes a return that lists a final check as a test case, asking nothing again", async () => {
   const ENUMERATOR = `pairingbuddy:${AGENT}`;
   const withSuite = [{ ...ONE_CASE[0], test_cases: [...ONE_CASE[0].test_cases, { test_case_id: "full-suite-passes", description: "the full suite passes" }] }];
-  let tries = 0;
-  const agent = async (prompt, opts) => {
-    if (opts.agentType === ENUMERATOR) {
-      tries += 1;
-      return { pb_key: keyOf(prompt), ambiguity: "", notes: "", scenarios: tries === 1 ? withSuite : ONE_CASE };
-    }
-    return standIn(prompt, opts);
-  };
+  const agent = async (prompt, opts) => (opts.agentType === ENUMERATOR ? { pb_key: keyOf(prompt), ambiguity: "", notes: "", scenarios: withSuite } : standIn(prompt, opts));
 
   const { calls, result } = await runStage(ARGS, agent);
 
-  const enumeratorCalls = calls.filter(({ opts }) => opts.agentType === ENUMERATOR);
-  assert.equal(enumeratorCalls.length, 2, "the return with a final check is asked again once");
-  assert.match(enumeratorCalls[1].prompt, /full-suite-passes is a final check pb runs itself.*drop it/, "the second try is told to drop it");
-  assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2");
+  assert.equal(calls.filter(({ opts }) => opts.agentType === ENUMERATOR).length, 1);
+  assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a2");
 });
 
 test("code-scenarios stops asking after its tries, reviews nothing, and leaves the refusal to stage finish", async () => {
@@ -559,26 +525,6 @@ test("code-scenarios given a bug fix's task type asks for the family on its firs
   assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2");
 });
 
-// An existing_test must name a test its file declared before the task. Live, T12c2 Task 131 (2026-12-16): a case named "a
-// direct old-path Agent call", a table row's label, and the build met it only mid-way, where it blocked the test list. pb
-// snapshot says so where the scenarios are made, and the enumerator is asked again with pb's words.
-test("code-scenarios asks the enumerator again, with pb's words, when an existing_test names no test", async () => {
-  const ENUMERATOR = `pairingbuddy:${AGENT}`;
-  const said = "the scenarios name older tests that are no tests: test case old-path: tests/js/gate.test.mjs holds a direct old-path Agent call only as other text (a table row's label, a describe block or a comment), not as a test of its own";
-  const agent = async (prompt, opts) => {
-    if (opts.agentType === ENUMERATOR) return { pb_key: keyOf(prompt), ambiguity: "", notes: "", scenarios: ONE_CASE };
-    if (opts.agentType === "pairingbuddy:runner" && prompt.includes(" snapshot")) return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: CORPUS, olderTests: said }) };
-    return standIn(prompt, opts);
-  };
-
-  const { calls, result } = await runStage(ARGS, agent);
-
-  const enumeratorCalls = calls.filter(({ opts }) => opts.agentType === ENUMERATOR);
-  assert.equal(enumeratorCalls.length, 2, "the return that names a label is asked again once");
-  assert.ok(blockOf(enumeratorCalls[1].prompt, "previous_refusal").includes(said), "the second try is told pb's words");
-  assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2", "the stage goes on with the new return");
-});
-
 // Scenario: fixes-keep-finish-valid. Live, T12a (2026-12-17): a fix took a bug fix's family out, and the stage could not
 // finish. The fix of a bug fix's scenarios is told to keep it, and a fix that drops it is rolled back, never checked.
 test("code-scenarios tells a bug fix's scenarios fix to keep the family, and sets aside a fix that drops it", async () => {
@@ -595,7 +541,8 @@ test("code-scenarios tells a bug fix's scenarios fix to keep the family, and set
   const fixes = calls.filter(({ opts, prompt }) => opts.agentType === `pairingbuddy:${AGENT}` && prompt.includes("code-scenarios.fix."));
   assert.match(fixes[0].prompt, /Never drop family without family_none_reason/, "the fix is told to keep the family");
   assert.equal(countOf(calls, "pairingbuddy:course-checker"), 0, "no fix that dropped the family is checked");
-  assert.ok(calls.some(({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && blockOf(prompt, "commands").includes(" rollback --artifact --from code-scenarios.fix.g1.")), "each such fix is set aside");
-  assert.match(blockOf(fixes[1].prompt, "what_went_wrong"), /family/, "the next try is told why");
+  assert.ok(calls.some(({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && blockOf(prompt, "commands").includes(" rollback --artifact --from code-scenarios.fix.g1.")), "the fix is set aside");
+  assert.equal(fixes.length, 1, "no other fix is tried");
+  assert.match(result.lensAttack.lessons.join(" "), /family/, "the review says why");
   assert.equal(result.stopReason ?? null, null, "the stage goes on to its finish");
 });

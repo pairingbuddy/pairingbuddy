@@ -6,21 +6,18 @@ export const meta = { name: 'code-spike-document', description: 'Internal stage,
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/lens-merge.mjs
 // pb-inline-module shared-node/limits.mjs
-// pb-inline-module shared-node/mistake-check.mjs
 // pb-inline-module shared-node/shell-word.mjs
 // pb-inline-module shared-node/spent-line.mjs
 // pb-inline RESULT_SCHEMA contracts/schemas/document-spike-result.schema.json
 // pb-inline LENSES contracts/lenses.json
 // pb-inline LENS_SCHEMA contracts/schemas/lens-result.schema.json
 // pb-inline REFUTER_SCHEMA contracts/schemas/refuter-verdict.schema.json
-// pb-inline STAGES contracts/stages.json
 // pb-inline COURSE_VERDICT_SCHEMA contracts/schemas/course-verdict.schema.json
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
 
-const missing = missingArgument();
-if (missing !== null) return missing;
-
 const stage = 'code-spike-document';
+const unstarted = await pbStart(stage);
+if (unstarted !== null) return unstarted;
 const role = 'document-spike';
 
 // One counter numbers every runner call in this stage, so no two calls share a key.
@@ -37,18 +34,17 @@ async function readState() {
 }
 
 const state = await readState();
-const stateRuns = runnerRound;
 if (state === null) {
-  const reason = unusableReplyStop(lastStateRun?.result);
+  const reason = STEP_STOPS.stepFailed;
   const runner = await runCommands(stage, [`stage stop ${reason}`], { round: nextRound() });
   return { started: true, stopReason: reason, runner };
 }
 
 phase(role);
 
-const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
+const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: pbArgs.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
-const paths = { spike: state.spike, findings: state.findings, human_guidance: '.pairingbuddy/human-guidance.json' };
+const paths = { spike: state.spike, findings: state.findings, human_guidance: homeOf('human-guidance.json') };
 
 const prompt = [
   'Write up the spike below. The paths are your inputs.',
@@ -70,16 +66,12 @@ const { run: snapshot, paths: corpus, rolledBack } = read;
 const draft = `.pairingbuddy/run/task/artifacts/${pbKey}.json`;
 
 // Spawns that are not lens agents: the state runners actually spawned, the writer and the snapshot runner (already spawned), and the runner for the write and finish (still to come).
-const reserved = stateRuns + 3;
-const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
-const agentBudget = maxAgents - reserved;
 
 const lensResult = await lensAttack({
-  stage, attempt: args.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus,
+  stage, attempt: pbArgs.attempt, ...wiredLensConfig(LENSES, stage), corpus,
   subject: { document: draft, spike: state.spike, findings: state.findings },
   schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
   checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack,
-  maxAttempts: LENSES.maxAttempts,
   fix: {
     mode: 'artifact',
     beforeKey: 'document',

@@ -17,6 +17,10 @@
       "type": "string",
       "description": "The key from the prompt, copied exactly"
     },
+    "pb_call": {
+      "type": "object",
+      "description": "Set by pb's hook as the return lands: pb's record of the checkpoint that judged it (the commands, and pb_ran, pb_docs, cli_exit_code and cli_output as a runner's return has them). The agent leaves it out"
+    },
     "ambiguity": {
       "type": "string",
       "description": "Only a question a human must answer before the work can be trusted, phrased as a question (such as whether to change behaviour to fix an issue, or what to do about an edit that was refused or failed), or an empty string. pb gate eval shows every non-empty one to the human as a doubt. Explanations of your choices go in notes, never here"
@@ -43,46 +47,6 @@
       "items": {
         "type": "string",
         "pattern": "^(?!/)"
-      }
-    },
-    "renamed": {
-      "type": "array",
-      "description": "Each test this fix renamed or split, so pb selects it by its new name from then on. Leave it out, or empty, when no test name changed. Only with a <test_id> in the prompt",
-      "items": {
-        "type": "object",
-        "required": [
-          "test_id",
-          "to"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "test_id": {
-            "type": "string",
-            "description": "The test_id of the renamed or split test, as the tests artifact gives it"
-          },
-          "to": {
-            "type": "array",
-            "minItems": 1,
-            "description": "Its new name, or one entry per test it was split into",
-            "items": {
-              "type": "object",
-              "required": [
-                "test_function"
-              ],
-              "additionalProperties": false,
-              "properties": {
-                "test_function": {
-                  "type": "string",
-                  "description": "The new test_function"
-                },
-                "test_file": {
-                  "type": "string",
-                  "description": "The new test_file, only when the test moved to another file"
-                }
-              }
-            }
-          }
-        }
       }
     }
   },

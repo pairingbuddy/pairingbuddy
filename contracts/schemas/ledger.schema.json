@@ -179,7 +179,7 @@
           ]
         },
         "inputs": {
-          "description": "What fed the stage at its start, as fingerprints (task, head, tree, build, config, guidance; null for a part that did not read). A stop on pb's own refusal with all of them unchanged is not rerun. May be absent.",
+          "description": "What fed the stage at its start, as fingerprints (task, head, tree, env, build, config, guidance; null for a part that did not read). A stop on pb's own refusal with all of them unchanged is not rerun. May be absent.",
           "type": "object",
           "additionalProperties": {
             "type": [
@@ -221,7 +221,15 @@
       }
     },
     "stopsCleared": {
-      "description": "How many stops or crashes pb stage fail cleared, per stage name. Under auto a stage's stop is cleared and the stage run again at most AUTO_CLEARS times (shared-node/auto-route.mjs), then its unit is set aside. May be absent.",
+      "description": "How many failed runs in a row with no progress pb stage fail cleared, per stage name: a run that left fewer failing tests than stageBest starts it over. Under auto a stage runs again until STALL_AFTER of them (shared-node/auto-route.mjs), then its unit is set aside. May be absent.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "stageBest": {
+      "description": "The fewest failing tests a failed run of the stage left, per stage name (shared-node/limits.mjs stallAfter). May be absent.",
       "type": "object",
       "additionalProperties": {
         "type": "integer",
@@ -236,7 +244,7 @@
       }
     },
     "finalChecks": {
-      "description": "The final checks (live, paid or manual runs) the session ran and recorded with pb final-check, newest last; a later record for an id replaces the earlier one. A failed one keeps G:task-end from passing by itself. May be absent.",
+      "description": "Final check results, the one store (shared-node/final-check-results.mjs), newest last; a later record for an id replaces the earlier one. A code run keeps the ones the session ran and recorded with pb final-check: a failed one keeps G:task-end from passing by itself. A publish run keeps the ones the unit's tasks named (pb final-check run, before the draft, with no question), each with its task, description, command, why and person, which the draft is told of; not run when it needs a person or pb could not run it, and then the draft lists it under How to test locally. May be absent.",
       "type": "array",
       "items": {
         "type": "object",
@@ -255,8 +263,27 @@
           "result": {
             "enum": [
               "pass",
-              "fail"
+              "fail",
+              "not run"
             ]
+          },
+          "task": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          },
+          "person": {
+            "const": true
+          },
+          "live": {
+            "const": true
+          },
+          "description": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
           },
           "note": {
             "type": "string"
@@ -668,7 +695,7 @@
       }
     },
     "sentBack": {
-      "description": "Each time a stage was handed what the stage before it should never have passed (scenarios with no test case) and sent the run back to rerun that stage: the stage it came from, the stage it went back to, and the seq of the write that did it. A second send-back to the same stage stops the run instead. pb stage back writes them. May be absent.",
+      "description": "Each time a stage was handed what the stage before it should never have passed (scenarios with no test case) and sent the run back to rerun that stage: the stage it came from, the stage it went back to, the seq of the write that did it, and what it left open (failing tests, gaps or unmet conditions), when known. A second send-back to the same stage that left no fewer open than the best before stops the run instead. pb stage back writes them. May be absent.",
       "type": "array",
       "items": {
         "type": "object",
@@ -689,6 +716,15 @@
           },
           "seq": {
             "type": "integer"
+          },
+          "open": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "resume": {
+            "description": "On a send-back to intake that mends a red suite no build before the stage left: the task and type the run resumes once the mend's build ends.",
+            "type": "object", "additionalProperties": false, "required": ["taskType", "task"],
+            "properties": { "taskType": { "type": "string", "minLength": 1 }, "task": { "type": "string" } }
           }
         }
       }
@@ -768,12 +804,36 @@
           },
           "reason": {
             "type": "string"
+          },
+          "withdrawn": {
+            "description": "Set when a later instruction withdrew the approval before it took effect (pb unit rework, pb gate withdraw): who withdrew it, when, and the HEAD it was withdrawn at. pb never passes the gate on its own again at that HEAD.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "by",
+              "at",
+              "headSha"
+            ],
+            "properties": {
+              "by": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              },
+              "headSha": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           }
         }
       }
     },
     "lenses": {
-      "description": "Lens records by name (the one the publish gate reads is \"safety-net\"). `pb stage finish` on a safety-net stage writes \"safety-net\": the stage, the attempt, the lenses that ran with their models, the counts of surviving, refuted and unrefuted findings, and the names of uncovered lenses. It holds no finding content. `pb stage finish` on the build writes \"deferred\": the low findings its cycles left for the safety net. May be absent.",
+      "description": "Lens records by name (the one the publish gate reads is \"safety-net\"). `pb stage finish` on a safety-net stage writes \"safety-net\": the stage, the attempt, the lenses that ran with their models, the counts of surviving, refuted and unrefuted findings, and the names of uncovered lenses. It holds no finding content. May be absent.",
       "type": "object",
       "properties": {
         "safety-net": {
@@ -815,33 +875,6 @@
               "type": "array",
               "items": {
                 "type": "string"
-              }
-            }
-          }
-        },
-        "deferred": {
-          "description": "The low findings the build's per-cycle reviews left unfixed (a side of a cycle's review whose findings were all low runs no fixer). `pb stage finish` on the build writes it from the cycles' recorded lens returns, every attempt's; the safety net's `pb snapshot` hands it to its review as .pairingbuddy/run/deferred-findings.json, first in the corpus.",
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["attempt", "item", "findings"],
-            "properties": {
-              "attempt": { "type": "integer", "minimum": 1 },
-              "item": { "type": "string" },
-              "findings": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "required": ["focus", "severity", "claim", "where"],
-                  "properties": {
-                    "focus": { "type": "string" },
-                    "rule": { "type": "string" },
-                    "severity": { "type": "string" },
-                    "title": { "type": "string" },
-                    "claim": { "type": "string" },
-                    "where": { "type": "string" }
-                  }
-                }
               }
             }
           }
@@ -986,7 +1019,7 @@
           }
         },
         "capped": {
-          "description": "Each stage whose fix attempts reached the cap (contracts/lenses.json maxAttempts): its stage, attempt and a plain reason naming the count. The fix loop stops fixing there and leaves the findings left as is; the run goes on.",
+          "description": "Each stage whose fixes were undone STALL_AFTER times in a row, since its last kept fix (the one stall rule, shared-node/limits.mjs): its stage, attempt and a plain reason naming the count. The fix loop stops fixing there and leaves the findings left as is; the run goes on.",
           "type": "array",
           "items": {
             "type": "object",
@@ -1246,11 +1279,6 @@
           }
         }
       }
-    },
-    "autoRetries": {
-      "description": "How many times pb took this unit up again on its own after its own failure set it aside (a stop past its reruns, a crash, a dead stage, a loop, a refusal). Past AUTO_RETRIES (shared-node/parked.mjs) the unit waits on the human. May be absent.",
-      "type": "integer",
-      "minimum": 0
     }
   }
 }

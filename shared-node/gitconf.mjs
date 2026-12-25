@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { remoteHeadFromFiles } from "./git-files.mjs";
+import { configFileOf } from "./plan-store.mjs";
 
 export class GitConfigRefused extends Error {}
 
@@ -10,9 +11,6 @@ export const DEFAULTS = {
   protected_branches: ["main", "master"],
   branch_template: "{type}/{slug}",
   config_globs: [],
-  // Finish before starting: at this many unfinished units (open + parked) no new plan unit opens; 0 turns the cap off
-  // (shared-node/unfinished-cap.mjs, whose UNFINISHED_UNITS_DEFAULT this matches).
-  unfinished_units: 3,
   commit: {
     red_commits: true,
     subject_template: "{type}: {subject}",
@@ -23,13 +21,13 @@ export const DEFAULTS = {
     title_template: "{type}: {summary}",
     base_branch: null,
     publish: "pr",
-    stack_depth: 3,
+    stack_depth: 100,
     lint: {},
     conventions: [],
   },
 };
 
-export const gitConfigPath = (root) => join(root, ".pairingbuddy", "git-config.json");
+export const gitConfigPath = (root) => configFileOf(root, "git-config.json");
 
 export function loadGitConfig(root) {
   const file = gitConfigPath(root);

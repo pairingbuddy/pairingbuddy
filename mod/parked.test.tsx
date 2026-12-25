@@ -79,6 +79,35 @@ test('/pb-questions asks about a parked unit first, and Publish records the appr
   expect(result?.text).toMatch(/1 parked unit answered/)
 })
 
+// The one approval at the end: the drafts pb opened under auto are one item, and Mark all ready runs pb human ready all.
+const draftsFile = { '.pairingbuddy/run/drafts.json': { drafts: [{ unit: 'Export', url: 'https://github.com/example/repo/pull/1', branch: 'feat/export' }, { unit: 'Import', url: 'https://github.com/example/repo/pull/2', branch: 'feat/import' }] } }
+
+test('/pb-questions offers the drafts as one item, and Mark all ready runs pb human ready all', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  serve(rig, draftsFile)
+  const runs = recordRuns(on)
+  const seen = playDialogs(rig, ['Mark all ready'])
+  await start($)
+
+  await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(seen[0]?.options).toEqual(['Mark all ready', 'Skip this one', 'Stop answering'])
+  expect(seen[0]?.question).toMatch(/Export, Import/)
+  expect(runs.filter(argv => argv[0] === 'node').map(argv => argv.slice(2))).toEqual([['human', 'ready', 'all']])
+})
+
+test('/pb-questions takes typed words on the drafts as the rework of one unit before it is marked ready', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  serve(rig, draftsFile)
+  const runs = recordRuns(on)
+  playDialogs(rig, ['Import: keep the old rounding'])
+  await start($)
+
+  await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(runs.filter(argv => argv[0] === 'node').map(argv => argv.slice(2))).toEqual([['human', 'ready', 'rework', 'Import: keep the old rounding']])
+})
+
 test('/pb-questions takes typed words for a parked unit as what to rework', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   serve(rig, parkedFiles)
@@ -109,15 +138,20 @@ test('/pb-questions takes typed words for a parked unit at G:type as a redo with
   expect(result?.text).toMatch(/1 parked unit answered/)
 })
 
-test('/pb-questions with only a parked unit waiting on a [HUMAN] task names it, with no unit open', HEAVY, async ($, on) => {
+// A parked unit's [HUMAN] task is the person's to do; once they did it, "I did it" records it (pb human parked <id> done).
+test('/pb-questions asks a parked unit waiting on a [HUMAN] task with "I did it", which records it done', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   serve(rig, { [`${PARKED}/parked.json`]: { id: '001-export', unit: 'Import', kind: 'human-task', branch: null, why: 'its first task, "[HUMAN] Pick the format", is a human task' } })
-  recordRuns(on)
+  const runs = recordRuns(on)
+  const seen = playDialogs(rig, ['I did it'])
   await start($)
 
   const result: any = await $.command.run({ command: 'pb-questions', args: '' })
 
-  expect(result?.text).toMatch(/1 parked unit waits for you: Import \(its first task, "\[HUMAN\] Pick the format", is a human task\)/)
+  expect(seen[0]?.question).toMatch(/"Import" waits for you: its first task, "\[HUMAN\] Pick the format", is a human task/)
+  expect(seen[0]?.options.slice(0, 1)).toEqual(['I did it'])
+  expect(runs.filter(argv => argv[0] === 'node').map(argv => argv.slice(2))).toEqual([['human', 'parked', '001-export', 'done']])
+  expect(result?.text).toMatch(/1 parked unit answered/)
 })
 
 // Live, 2026-12-16: "the same tests still fail" named no test, and offered Go on, which replays the same failure on the same
@@ -148,12 +182,13 @@ test('/pb-questions asks about a stopped parked unit with its evidence, no Go on
 })
 
 // Live, 2026-12-16: a unit set aside on a line only the human types asked "Go on", which answers nothing. The ask is that
-// line's own question, with its real answer wired to it.
+// line's own question, with its real answer wired to it. Outside auto mode only: in auto mode pb settles such a unit itself
+// (shared-node/parked-view.mjs settlesItself), so nobody is asked.
 test('/pb-questions asks the real question behind a unit set aside on a line only the human types, and records its answer', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   serve(rig, {
     [`${PARKED}/parked.json`]: { id: '001-export', unit: 'T9a One exploration', kind: 'decision', branch: 'feat/t9a', held: true, failure: 'pb handed the human a line only they type' },
-    [`${PARKED}/.pairingbuddy/run/task/ledger.json`]: SNAPSHOT_RUNNING,
+    [`${PARKED}/.pairingbuddy/run/task/ledger.json`]: { ...SNAPSHOT_RUNNING, policy: { mode: 'default', source: 'constant' } },
     [`${PARKED}/.pairingbuddy/run/human-wait.json`]: { verb: 'test', message: 'test-config.json changed since the run pinned it: type !pb human accept', lines: ['!pb human accept'], diff: '-  "timeout_seconds": 60\n+  "timeout_seconds": 600' },
   })
   const runs = recordRuns(on)

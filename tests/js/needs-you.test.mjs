@@ -104,22 +104,10 @@ describe("a set-aside doubt as an entry", () => {
 describe("tests that passed before their code", () => {
   const covered = (id, guard) => ({ kind: "covered", key: id, label: id, id, ...(guard ? { guard } : {}) });
 
-  test("to check by hand are one line with a count; a guard kept with no human stays its own decision", () => {
-    const { items } = needsYou([covered("a"), covered("b", "no-human"), covered("c"), covered("d", "existing")]);
+  test("to check by hand are one line with a count", () => {
+    const { items } = needsYou([covered("a"), covered("b"), covered("c", "existing")]);
 
-    assert.deepEqual(items.map(({ kind, count, id }) => [kind, count ?? id]), [["covered-group", 3], ["covered", "b"]]);
-  });
-});
-
-describe("a stall", () => {
-  test("stops being current once the run moved on after it", () => {
-    const { items, resolved } = needsYou([
-      { kind: "stall", key: "s1", label: "stalled at the review", standing: false },
-      { kind: "stall", key: "s2", label: "stalled at the build", standing: true },
-    ]);
-
-    assert.deepEqual(items.map((item) => item.label), ["stalled at the build"]);
-    assert.deepEqual(resolved.map(({ why }) => why), ["the run went on after it"]);
+    assert.deepEqual(items.map(({ kind, count, id }) => [kind, count ?? id]), [["covered-group", 3]]);
   });
 });
 
@@ -180,30 +168,6 @@ describe("what waits for you", () => {
 
   test("has no row when nothing waits", () => {
     assert.equal(forYouHead({ need: 0, settled: 0 }), null);
-  });
-});
-
-// Finish before starting: at the cap on unfinished units, with every one of them waiting on the human, the build waits and
-// FOR YOU says why no new unit opens.
-describe("the cap on unfinished units", () => {
-  test("at the cap with every unfinished unit waiting, the FOR YOU head says no new unit opens until one finishes", () => {
-    assert.equal(forYouHead({ need: 3, settled: 0, capped: 3 }), "3 units wait for you; no new unit until one finishes · /pb-questions");
-    assert.equal(forYouHead({ need: 1, settled: 0, capped: 1 }), "1 unit waits for you; no new unit until one finishes · /pb-questions");
-    assert.equal(forYouHead({ need: 3, settled: 0 }), "3 need your answer · /pb-questions");
-  });
-
-  test("forYou marks the cap only when it holds and every unfinished unit waits on the human", () => {
-    const parked = [{ unit: "T8a" }, { unit: "T8b" }, { unit: "T9a" }];
-    assert.equal(forYou({ parked, unfinished: { count: 3, cap: 3 } }).capped, 3);
-    assert.equal(forYou({ parked, unfinished: { count: 4, cap: 3 } }).capped, undefined, "an unfinished unit that does not wait can still move");
-    assert.equal(forYou({ parked, unfinished: { count: 3, cap: 4 } }).capped, undefined, "below the cap a new unit can open");
-    assert.equal(forYou({ parked, unfinished: { count: 3, cap: 0 } }).capped, undefined, "a cap of 0 is off");
-    assert.equal(forYou({ parked }).capped, undefined);
-  });
-
-  test("the band's marker says the cap holds when there is room for it, else the shorter forms", () => {
-    assert.equal(forYouMarker(3, 80, 3), "◆ 3 wait for you; no new unit · /pb-questions");
-    assert.equal(forYouMarker(3, 20, 3), "◆ 3 need you");
   });
 });
 

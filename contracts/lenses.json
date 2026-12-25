@@ -1,5 +1,4 @@
 {
-  "maxAttempts": 5,
   "rows": [
     {
       "row": "intake",
@@ -47,7 +46,6 @@
       "bias": true,
       "synth": true,
       "refute": "one",
-      "maxRefuters": 10,
       "maxFindingsPerLens": 10,
       "fix": "course-checker"
     },
@@ -80,7 +78,6 @@
       "bias": true,
       "synth": true,
       "refute": "one",
-      "maxRefuters": 10,
       "maxFindingsPerLens": 10,
       "fix": "course-checker"
     },
@@ -112,7 +109,6 @@
       ],
       "synth": true,
       "refute": "one",
-      "maxRefuters": 10,
       "maxFindingsPerLens": 10,
       "fix": "course-checker"
     },
@@ -139,7 +135,6 @@
         }
       ],
       "refute": "one",
-      "maxRefuters": 6,
       "maxFindingsPerLens": 10,
       "fix": "course-checker"
     },
@@ -166,23 +161,8 @@
         }
       ],
       "refute": "one",
-      "maxRefuters": 6,
       "maxFindingsPerLens": 10,
       "fix": "course-checker"
-    },
-    {
-      "row": "tdd",
-      "stage": "tdd",
-      "lenses": [],
-      "agents": [
-        {
-          "role": "lens",
-          "phase": "REFACTOR",
-          "item": "t3"
-        }
-      ],
-      "refute": "none",
-      "fix": "none"
     },
     {
       "row": "refactor-scope",
@@ -191,7 +171,7 @@
         {
           "name": "scope-serves-intent",
           "model": "sonnet",
-          "brief": "Check that every issue in the scope serves the refactoring the task states, that the scope leaves out nothing the task asks for, and that no issue would change behaviour."
+          "brief": "Check that every issue in the scope serves the refactoring the task states, that the scope leaves out nothing the task asks for, and that no issue would change behaviour. A file the scoped change will make fail that the scope leaves alone (a caller, test or fixture of something it deletes or renames) is a finding with breaks: true and where naming that file: it joins the scope."
         }
       ],
       "refute": "none",
@@ -253,7 +233,6 @@
         }
       ],
       "refute": "one",
-      "maxRefuters": 6,
       "maxFindingsPerLens": 10,
       "fix": "course-checker"
     },
@@ -292,7 +271,6 @@
         }
       ],
       "refute": "one",
-      "maxRefuters": 6,
       "maxFindingsPerLens": 10,
       "fix": "course-checker"
     },
@@ -321,7 +299,6 @@
         }
       ],
       "refute": "one",
-      "maxRefuters": 6,
       "maxFindingsPerLens": 10,
       "fix": "course-checker"
     },
@@ -346,7 +323,6 @@
         }
       ],
       "refute": "one",
-      "maxRefuters": 2,
       "maxFindingsPerLens": 10,
       "fix": "course-checker"
     },
@@ -362,7 +338,7 @@
         {
           "name": "existing-behaviour",
           "model": "sonnet",
-          "brief": "This change resolves the conflicts a merge of the base left marked. Check that the resolution keeps both sides: every behaviour the unit's own commits gave its code, and every behaviour the base brought in. Flag any either side had that the resolved code drops or changes, and any marker or half-merged line left."
+          "brief": "This change resolves the conflicts a merge of the base left marked. Check that the resolution keeps both sides: every behaviour the unit's own commits gave its code, and every behaviour the base brought in. Flag any either side had that the resolved code drops or changes, and any marker or half-merged line left. A Mend never resolves by taking one whole side, and a file the unit did not change takes the base's version: flag a file resolved to one side whole, and a file the unit did not change that differs from the base."
         },
         {
           "name": "corpus-misalignment",
@@ -376,7 +352,6 @@
         }
       ],
       "refute": "one",
-      "maxRefuters": 4,
       "maxFindingsPerLens": 10,
       "fix": "course-checker"
     },
@@ -487,39 +462,5 @@
       "refute": "none",
       "fix": "none"
     }
-  ],
-  "lightReview": {
-    "model": "sonnet",
-    "maxFocuses": 2,
-    "rule": {
-      "test": "test-quality",
-      "production": "code-smell"
-    },
-    "catalog": [
-      {
-        "name": "code-smell",
-        "brief": "Look for long functions, deep nesting, dead code, magic values and needless complexity. Do not suggest behaviour the tests do not require."
-      },
-      {
-        "name": "naming-and-domain",
-        "brief": "Look for names that hide intent or drift from the domain terms used elsewhere."
-      },
-      {
-        "name": "duplication-against-corpus",
-        "brief": "Look for logic that repeats something that already exists in the corpus or elsewhere in the change."
-      },
-      {
-        "name": "test-quality",
-        "brief": "Look for unclear test structure, missing or weak assertions, logic in tests, shared state and other test smells. Do not report missing scenarios or coverage gaps."
-      },
-      {
-        "name": "test-level",
-        "brief": "Look for a test at the wrong pyramid level, mocking what it should exercise or exercising what it should mock."
-      },
-      {
-        "name": "design-fit",
-        "brief": "Look for responsibilities, coupling and dependencies that do not fit the surrounding design. Do not suggest behaviour the tests do not require."
-      }
-    ]
-  }
+  ]
 }

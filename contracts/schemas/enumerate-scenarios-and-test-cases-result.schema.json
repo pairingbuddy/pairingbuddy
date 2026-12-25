@@ -14,6 +14,10 @@
       "type": "string",
       "description": "The key from the prompt, copied exactly"
     },
+    "pb_call": {
+      "type": "object",
+      "description": "Set by pb's hook as the return lands: pb's record of the snapshot that followed it (the commands, and pb_ran, pb_docs, cli_exit_code and cli_output as a runner's return has them). The agent leaves it out"
+    },
     "ambiguity": {
       "type": "string",
       "description": "Only a question a human must answer before the work can be trusted, phrased as a question (such as what the task wants where it does not say), which sends G:scenarios to a human, or an empty string. Explanations of your choices go in notes, never here"
@@ -121,7 +125,7 @@
     },
     "final_checks": {
       "type": "array",
-      "description": "Optional. Acceptance criteria only a live, paid or manual run can show (a smoke run against a real model, a cost cap, a deploy, a human verdict, a file of live-run results), so no test can pass them. They run at the end and are never built as tests",
+      "description": "Optional. Acceptance criteria only a live, paid or manual run can show (a smoke run against a real model, a cost cap, a deploy, a human verdict, a file of live-run results), so no test can pass them. pb runs each it can before the pull request; one that needs a person goes in the pull request's How to test locally. Never built as tests",
       "items": {
         "type": "object",
         "required": [
@@ -139,11 +143,15 @@
           },
           "command": {
             "type": "string",
-            "description": "The command a person runs for it, when the task or the repo names one"
+            "description": "The command pb runs for it, written from the description when the task or the repo names none; with needs_person, the exact steps and commands a person follows to test it locally. A check that needs no person and gives no command is refused"
           },
           "why": {
             "type": "string",
             "description": "Why no test can show it, with its cost or time when known"
+          },
+          "needs_person": {
+            "type": "boolean",
+            "description": "True when it needs a person, a paid service or an external account (a paid API, a real deploy, clicking through a UI, real credentials): pb does not run it, and the pull request lists its steps under How to test locally"
           }
         },
         "additionalProperties": false

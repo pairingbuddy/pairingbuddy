@@ -2,7 +2,6 @@
 name: implement-code
 description: Writes minimal production code to make failing tests pass. GREEN phase agent in TDD workflow. Implements only what tests require.
 model: sonnet
-color: green
 skills: [writing-code]
 ---
 
@@ -59,7 +58,9 @@ Also reads `.pairingbuddy/test-config.json`:
     }
   },
   "default_runner": "string (runner ID to use when not specified)",
+  "setup_commands": ["optional array of strings (commands that make a fresh checkout ready to run its tests, such as a package install; pb unit open runs them)"],
   "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"],
+  "fix_commands": ["optional array of strings (commands that fix what lint_commands finds, such as a formatter in write mode; pb runs them before the full suite and commits what they change)"],
   "acceptance_commands": ["optional array of strings (the project's mechanical acceptance checks, such as rendered output compared with a reference, which pb runs at the build's start and end)"],
   "lint_changed_commands": ["optional array of strings (check-only lint, format and type checks a step runs on the files it changed: pb adds the files)"],
   "related_tests": [{"source": "string (optional entries: a glob of source files)", "tests": ["strings (globs of the test files a step runs for such a source, beyond those named for it; {stem} and {dir} filled in)"]}]
@@ -144,6 +145,7 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
 ```json
 {
   "pb_key": "string (copied exactly from the prompt)",
+  "pb_call": "object (leave it out: pb's hook sets it, its record of the checkpoint that judged this return)",
   "ambiguity": "string (only a question a human must answer before the work can be trusted, phrased as a question, or empty string)",
   "notes": "string (explanations of your choices, or empty string; no gate reads it)",
   "commit_subject": "string (proposed commit subject line, or empty string when nothing changed)",

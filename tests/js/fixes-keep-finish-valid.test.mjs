@@ -1,7 +1,7 @@
 // Scenario: fixes-keep-finish-valid. A review's fix rewrites a stage's return, and the return it writes stands in place of
 // the one before. No fix is kept that the stage's finish would refuse: the fix loop judges every artifact fix with the
-// check the finish uses (handoffs.mjs fixKeepProblem), rolls a refused one back so the version before it stands, and gives
-// the next try the check's words. Live, T12a Mend 1 (2026-12-17): a scenarios fix dropped a bug fix's family, the finish
+// check the finish uses (handoffs.mjs fixKeepProblem), and rolls a refused one back so the version before it stands, its
+// words in the lessons. Live, T12a Mend 1 (2026-12-17): a scenarios fix dropped a bug fix's family, the finish
 // stopped on "name no family", and the whole attempt was lost.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -92,15 +92,16 @@ test("the finish sets aside only this attempt's fixes above the newest version t
 const WRAPPER_STAGE = [
   "export const meta = { name: 'keep-fix-wrapper', description: 'test wrapper' };",
   "// pb-inline-module shared-node/step-recovery.mjs",
+  "// pb-inline-module shared-node/limits.mjs",
   "// pb-inline-module shared-node/handoffs.mjs",
   "// pb-inline-module shared-node/keys.mjs",
   "// pb-inline-module shared-node/labels.mjs",
   "// pb-inline-module shared-node/lens-merge.mjs",
-  "// pb-inline-module shared-node/mistake-check.mjs",
   "// pb-inline-module shared-node/shell-word.mjs",
   "// pb-inline-module shared-node/spent-line.mjs",
   "// pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json",
   "",
+  "pbArgs = args;",
   "return await fixLoop(args.config, args.survivors);",
   "",
 ].join("\n");
@@ -123,7 +124,6 @@ const BEFORE = (stage) => `.pairingbuddy/run/task/artifacts/${stage}.first.-.r1.
 const configFor = (stage, { agent, taskType }) => ({
   stage,
   attempt: ATTEMPT,
-  maxAttempts: 5,
   checkSchema: readJson("contracts/schemas/course-verdict.schema.json"),
   fix: {
     mode: "artifact",
@@ -155,15 +155,20 @@ const runLoop = (stage, entry, fixes) => runScript(wrapperPath, { args: { config
 const callsOf = (calls, agentType) => calls.filter(({ opts }) => opts.agentType === agentType);
 
 for (const [stage, entry] of Object.entries(KEPT)) {
-  test(`${stage}: a fix that drops ${entry.field} is rolled back unchecked, and the next try is told why`, async () => {
-    const { calls, result } = await runLoop(stage, entry, [without(entry.valid, entry.field), entry.valid]);
+  test(`${stage}: a fix that drops ${entry.field} is rolled back unchecked, and the lessons say why`, async () => {
+    const { calls, result } = await runLoop(stage, entry, [without(entry.valid, entry.field)]);
 
     const runners = callsOf(calls, "pairingbuddy:runner");
     assert.deepEqual(runners.map(({ prompt }) => blockOf(prompt, "commands")), [`node /plugin/cli/pb.mjs rollback --artifact --from ${fixKey(stage, 1)}`], "the refused fix is set aside, so the version before it stands");
-    assert.equal(callsOf(calls, "pairingbuddy:course-checker").length, 1, "no checker judges the refused fix; the next one is checked");
-    const retry = callsOf(calls, `pairingbuddy:${entry.agent}`)[1];
-    assert.match(blockOf(retry.prompt, "what_went_wrong"), new RegExp(entry.field), `the retry is told the finish needs ${entry.field}`);
-    assert.equal(result.before, `.pairingbuddy/run/task/artifacts/${fixKey(stage, 2)}.json`, "the fix that keeps it stands");
+    assert.equal(callsOf(calls, `pairingbuddy:${entry.agent}`).length, 1, "a review is fixed once");
+    assert.ok(result.lessons.some((lesson) => new RegExp(entry.field).test(lesson)), `the lessons say the finish needs ${entry.field}: ${JSON.stringify(result.lessons)}`);
+  });
+
+  test(`${stage}: a fix that keeps ${entry.field} is checked and stands`, async () => {
+    const { calls, result } = await runLoop(stage, entry, [entry.valid]);
+
+    assert.equal(callsOf(calls, "pairingbuddy:course-checker").length, 1);
+    assert.equal(result.before, `.pairingbuddy/run/task/artifacts/${fixKey(stage, 1)}.json`, "the fix that keeps it stands");
   });
 
   test(`${stage}: when every fix drops ${entry.field}, none is kept and the stage's first return stands`, async () => {
@@ -172,6 +177,6 @@ for (const [stage, entry] of Object.entries(KEPT)) {
     assert.equal(callsOf(calls, "pairingbuddy:course-checker").length, 0, "no refused fix reaches a checker");
     assert.equal(result.before, BEFORE(stage), "the return before the fixes stands");
     assert.equal(result.final, undefined, "no fix's return is the stage's result");
-    assert.equal(result.stopReason, null, "the cap leaves the finding as is and stops nothing");
+    assert.equal(result.stopReason, null, "the finding is left as is and nothing stops");
   });
 }

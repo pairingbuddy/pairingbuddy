@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
-import { withStageMaxAgents } from "./stage-cap-fixture.mjs";
 
 // Control-flow tests for the built code-safety-net stage. The agents are recording stand-ins.
 const STAGE = fileURLToPath(new URL("../../workflows/code-safety-net.js", import.meta.url));
@@ -125,13 +124,6 @@ test("code-safety-net-docs-prompt-has-no-commit-instruction", async () => {
   assert.doesNotMatch(calls[1].prompt.split("<task>")[0], /commit(?!_subject)/i, "instructions never tell the agent to commit");
 });
 
-test("code-safety-net-bare-invocation-returns-not-started-without-agent", async () => {
-  const { calls, result } = await runScript(STAGE, { agent: async () => { throw new Error("agent called"); } });
-
-  assert.deepEqual(result, { started: false });
-  assert.equal(calls.length, 0);
-});
-
 test("code-safety-net-quotes-a-plugin-path-that-needs-it", async () => {
   const { calls } = await runStage({ ...ARGS, pluginRoot: "/plug in" });
 
@@ -152,17 +144,6 @@ test("code-safety-net-a-quoted-command-runs-in-a-real-shell", async (t) => {
   assert.equal(status, 1, stderr);
   assert.match(stderr, /no run here/, "the CLI ran, so the path reached it whole");
 });
-
-for (const [name, drop, reason] of [["task", { task: "" }, /task/], ["plugin-root", { pluginRoot: null }, /pluginRoot/]]) {
-  test(`code-safety-net-missing-${name}-returns-not-started-without-agent`, async () => {
-    const { calls, phases, result } = await runStage({ ...ARGS, ...drop }, async () => { throw new Error("agent called"); });
-
-    assert.equal(result.started, false);
-    assert.match(result.reason, reason);
-    assert.equal(calls.length, 0, "no agent is spawned");
-    assert.deepEqual(phases, [], "no phase starts");
-  });
-}
 
 test("code-safety-net-snapshot-runner-first", async () => {
   const { calls } = await runStage(ARGS, agentRelaying("new_feature", {}, ["CLAUDE.md"]));
@@ -196,6 +177,15 @@ test("code-safety-net-a-red-suite-with-no-build-to-send-back-to-stops-as-tests-r
 
   assert.match(blockOf(calls.at(-1).prompt, "commands"), /stage stop tests-red$/);
   assert.equal(result.stopReason, "tests-red");
+});
+
+test("code-safety-net-a-red-suite-whose-mends-stalled-goes-on-to-the-review-and-docs-with-no-stop", async () => {
+  const goOn = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, from: "code-safety-net", goOn: true, problem: "the full suite fails at the safety net" }) };
+  const { calls, result } = await runStage(ARGS, redSnapshotThen(goOn));
+
+  assert.equal(countOf(calls, "pairingbuddy:update-documentation"), 1, "the stage goes on to its end");
+  assert.ok(!calls.some(({ prompt, opts }) => opts.agentType === "pairingbuddy:runner" && / stage stop /.test(blockOf(prompt, "commands"))), "no stop");
+  assert.ok(result.stopReason !== "tests-red");
 });
 
 // A check red at the start that pb's own commit turned red is mended before the review: pb reverted it (the suite runs
@@ -317,7 +307,7 @@ test("code-safety-net-config-change-lenses", async () => {
 
 const keyOfPrompt = (prompt) => /^Return pb_key exactly as: (.+)$/m.exec(prompt)[1];
 const sentIdOf = (prompt) => /^Finding id: (.+)$/m.exec(prompt)[1];
-const manyFindings = (n) => Array.from({ length: n }, (_, i) => ({ rule: "a rule", severity: "medium", kind: "fix-here", claim: `claim ${i + 1}`, where: "src/x.mjs" }));
+const manyFindings = (n) => Array.from({ length: n }, (_, i) => ({ rule: "a rule", severity: "high", kind: "fix-here", claim: `claim ${i + 1}`, where: "src/x.mjs" }));
 const oneFinding = manyFindings(1);
 const attackingAgent = (taskType, findings = manyFindings(4)) => async (prompt, { agentType }) => {
   if (agentType === "pairingbuddy:runner") return runnerRole(prompt, agentType) === "checkpoint" ? { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) } : relayedSnapshot(taskType, ["CLAUDE.md"]);
@@ -328,27 +318,14 @@ const attackingAgent = (taskType, findings = manyFindings(4)) => async (prompt, 
   return {};
 };
 for (const taskType of ["config_change", "refactoring", "new_feature"]) {
-  test(`code-safety-net-refuter-cap-per-type (${taskType})`, async () => {
-    const { maxRefuters } = rowFor(taskType);
-    const { calls } = await runStage(ARGS, attackingAgent(taskType));
+  test(`code-safety-net-refutes-every-high-finding (${taskType})`, async () => {
+    const { calls, result } = await runStage(ARGS, attackingAgent(taskType));
 
-    const lensCount = countOf(calls, "pairingbuddy:lens");
-    assert.ok(lensCount * 4 > maxRefuters, "more findings than the cap are on offer");
-    assert.equal(countOf(calls, "pairingbuddy:refuter"), maxRefuters, "refuters equal the row's maxRefuters");
+    const high = [...result.lensAttack.survivors, ...result.lensAttack.refuted, ...result.lensAttack.unrefuted].filter(({ severity }) => severity === "high");
+    assert.ok(high.length > 6, "more high findings than any old cap are on offer");
+    assert.equal(countOf(calls, "pairingbuddy:refuter"), high.length, "one refuter per high finding, however many");
   });
 }
-
-test("code-safety-net-agent-budget-reserves-snapshot-docs-finish", async (t) => {
-  // maxAgents 7: the suite and snapshot runner, docs agent and finishing runner reserve 3, leaving 4 for lensAttack: three config_change lenses and one refuter.
-  const cappedPath = withStageMaxAgents(STAGE, "code-safety-net", 7, t);
-
-  const { calls, result } = await runScript(cappedPath, { args: ARGS, agent: attackingAgent("config_change") });
-
-  assert.equal(countOf(calls, "pairingbuddy:refuter"), 1, "one refuter fits the budget");
-  assert.equal(result.lensAttack.stopReason, "agent-budget");
-  assert.equal(countOf(calls, "pairingbuddy:update-documentation"), 1, "the docs agent still runs");
-  assert.equal(countOf(calls, "pairingbuddy:runner"), 2, "the suite and snapshot runner and the finishing runner both run");
-});
 
 // Names a runner call by the command it runs; other agents keep their agent type.
 // A refusal the fix loop does not read as the fixer's own miss (red tests, a hook, a refused return): the step failed.
@@ -481,7 +458,7 @@ test("Safety net fixers are told a fix that rewords what tests pin updates those
   const { calls } = await runStage(ARGS, twoGroupFixingAgent());
 
   const fixes = calls.filter(({ opts }) => FIXERS.includes(opts.agentType));
-  assert.equal(fixes.length, 2);
+  assert.equal(fixes.length, 1, "one fixer for the review");
   for (const { prompt } of fixes) {
     const instructions = prompt.split("<paths>")[0];
     assert.match(instructions, /tests check by its exact wording/i, instructions);
@@ -510,14 +487,16 @@ test("Safety net fixers are told to edit with the Edit tool, never sed -i, since
   }
 });
 
-test("Safety net fix agents are pairingbuddy:refactor-tests for the tests lens and pairingbuddy:refactor-code otherwise, in order lens round, fixes, docs, finish", async () => {
+// A review is fixed once: one fixer takes every finding that stands, whatever lens said it. Findings of the tests lens
+// alone go to refactor-tests; any other mix goes to refactor-code.
+test("Safety net fixes a review with one fixer, refactor-tests only for the tests lens alone, in order lens round, fix, docs, finish", async () => {
   const order = [];
   const { calls } = await runStage(ARGS, twoGroupFixingAgent(order));
 
   const fixes = calls.filter(({ opts }) => FIXERS.includes(opts.agentType));
-  assert.deepEqual(fixes.map(({ opts }) => opts.agentType), ["pairingbuddy:refactor-code", "pairingbuddy:refactor-tests"], "the code group goes to refactor-code and the tests group to refactor-tests");
-  assert.ok(/\.fix\.g1\./.test(keyOfPrompt(fixes[0].prompt)), "the first fix key has role fix and item g1");
-  assert.ok(/\.fix\.g2\./.test(keyOfPrompt(fixes[1].prompt)), "the second fix key has role fix and item g2");
+  assert.deepEqual(fixes.map(({ opts }) => opts.agentType), ["pairingbuddy:refactor-code"], "the code and tests findings go to one refactor-code fixer");
+  assert.ok(/\.fix\.g1\./.test(keyOfPrompt(fixes[0].prompt)), "the fix key has role fix and item g1");
+  assert.equal(JSON.parse(blockOf(fixes[0].prompt, "findings")).length, 2, "it is given both findings");
   const lastRefuterEnd = order.lastIndexOf("end pairingbuddy:refuter");
   const docsStart = order.indexOf("start pairingbuddy:update-documentation");
   const lastLensEnd = order.lastIndexOf("end pairingbuddy:lens");
@@ -537,8 +516,17 @@ test("Safety net fix agents are pairingbuddy:refactor-tests for the tests lens a
   }
   assert.ok(order.lastIndexOf("end pairingbuddy:update-documentation") < order.indexOf("start finishing"), "docs ends before the finishing runner starts");
 });
-// Test case: safety-net-attempt-cap-spawns-no-docs-or-finish
-test("On the attempt cap the safety net leaves the finding as is and goes on to its docs and finish", async () => {
+test("Safety net findings of the tests lens alone go to refactor-tests", async () => {
+  const agent = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:lens") return { pb_key: "k", ambiguity: null, findings: JSON.parse(blockOf(prompt, "lens")) === "tests" ? oneFinding : [] };
+    return twoGroupFixingAgent()(prompt, opts);
+  };
+  const { calls } = await runStage(ARGS, agent);
+
+  assert.deepEqual(calls.filter(({ opts }) => FIXERS.includes(opts.agentType)).map(({ opts }) => opts.agentType), ["pairingbuddy:refactor-tests"]);
+});
+// A fix the check turns down is rolled back once: its finding is left as is and the stage goes on to its docs and finish.
+test("A rejected fix leaves the finding as is and the safety net goes on to its docs and finish", async () => {
   let failedAttempts = 0;
   const agent = async (prompt, opts) => {
     const { agentType } = opts;
@@ -547,7 +535,7 @@ test("On the attempt cap the safety net leaves the finding as is and goes on to 
     if (role === "checkpoint") return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
     if (role === "rollback") {
       failedAttempts += 1;
-      return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, note: "what went wrong", failedAttempts, maxAttempts: 5, stopped: failedAttempts === 5 }) };
+      return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, note: "what went wrong", failedAttempts, maxAttempts: 3, stopped: failedAttempts === 3 }) };
     }
     if (agentType === "pairingbuddy:lens") return { pb_key: "k", ambiguity: null, findings: JSON.parse(blockOf(prompt, "lens")) === "config-fit" ? oneFinding : [] };
     if (agentType === "pairingbuddy:refuter") return { pb_key: "k", finding_id: sentIdOf(prompt), verdict: "survives", ambiguity: null };
@@ -559,13 +547,13 @@ test("On the attempt cap the safety net leaves the finding as is and goes on to 
   const { calls, result } = await runStage(ARGS, agent);
 
   const commandsOf = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner").map(({ prompt }) => blockOf(prompt, "commands"));
-  assert.equal(result.lensAttack.stopReason, null, "the cap stops no run");
-  assert.equal(result.lensAttack.capped, true, "the fixes are capped");
+  assert.equal(result.lensAttack.stopReason, null, "a rejected fix stops no run");
+  assert.equal(countOf(calls, "pairingbuddy:refactor-code"), 1, "no other fix is tried");
   assert.equal(result.stopReason ?? null, null, "the stage goes on");
   assert.equal(countOf(calls, "pairingbuddy:update-documentation"), 1, "the docs agent runs");
   assert.equal(commandsOf.some((c) => c.includes(" stage finish")), true, "the finishing runner runs");
   assert.equal(commandsOf.some((c) => c.includes(" stage stop")), false, "no stage stop runner");
-  assert.deepEqual(result.review.findings.map(({ outcome }) => outcome), ["left as is"], "the capped stage's return says its finding was left as is: every fix was undone");
+  assert.deepEqual(result.review.findings.map(({ outcome }) => outcome), ["left as is"], "the stage's return says its finding was left as is: the fix was undone");
 });
 // Test case: safety-net-unjudged-fix-never-stops (live T8a, 2026-12-12)
 test("A fix whose checkpoint pb refuses for no stated cause is set aside unjudged, and the safety net goes on to its finish", async () => {
@@ -616,30 +604,6 @@ test("A fix pb hands to the build as new behaviour sends the run back to the bui
   assert.equal(result.sentBack, "code-tdd");
   assert.equal(result.stopReason ?? null, null);
 });
-// Test case: safety-net-attempt-cap-unconfirmed-records-the-stop
-test("On an attempt cap the CLI did not confirm, the safety net's own count caps the fixes and the stage goes on", async () => {
-  const agent = async (prompt, opts) => {
-    const { agentType } = opts;
-    const role = runnerRole(prompt, agentType);
-    if (role === "snapshot") return relayedSnapshot("config_change", ["CLAUDE.md"]);
-    if (role === "checkpoint") return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
-    if (role === "rollback") return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
-    if (agentType === "pairingbuddy:lens") return { pb_key: "k", ambiguity: null, findings: JSON.parse(blockOf(prompt, "lens")) === "config-fit" ? oneFinding : [] };
-    if (agentType === "pairingbuddy:refuter") return { pb_key: "k", finding_id: sentIdOf(prompt), verdict: "survives", ambiguity: null };
-    if (agentType === "pairingbuddy:refactor-code") return { pb_key: keyOfPrompt(prompt), ambiguity: "", commit_subject: "fix it", files_changed: ["src/x.mjs"] };
-    if (agentType === "pairingbuddy:course-checker") return { pb_key: keyOfPrompt(prompt), finding_id: JSON.parse(blockOf(prompt, "findings"))[0].id, verdict: "wrong-direction", mistake: "wrong", what_went_wrong: "off course" };
-    return {};
-  };
-
-  const { calls, result } = await runStage(ARGS, agent);
-
-  const commandsOf = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner").map(({ prompt }) => blockOf(prompt, "commands"));
-  assert.equal(result.stopReason ?? null, null, "the stage goes on");
-  assert.equal(countOf(calls, "pairingbuddy:refactor-code"), 5, "exactly maxAttempts fix agents");
-  assert.equal(commandsOf.some((c) => c.includes(" stage stop")), false, "no stage stop runner");
-  assert.equal(commandsOf.some((c) => c.includes(" stage finish")), true, "the finishing runner runs");
-});
-
 // Fixture: a config_change run with one config-fit finding; the checker answers `verdicts` in order (then better) and rollbacks relay ok.
 const fixingAgent = (verdicts) => {
   let checks = 0;
@@ -647,7 +611,7 @@ const fixingAgent = (verdicts) => {
     const role = runnerRole(prompt, agentType);
     if (role === "snapshot") return relayedSnapshot("config_change", ["CLAUDE.md"]);
     if (role === "checkpoint") return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
-    if (role === "rollback") return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, note: "a lesson", failedAttempts: 1, maxAttempts: 5, stopped: false }) };
+    if (role === "rollback") return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, note: "a lesson", failedAttempts: 1, maxAttempts: 3, stopped: false }) };
     if (agentType === "pairingbuddy:lens") return { pb_key: "k", ambiguity: null, findings: JSON.parse(blockOf(prompt, "lens")) === "config-fit" ? oneFinding : [] };
     if (agentType === "pairingbuddy:refuter") return { pb_key: "k", finding_id: sentIdOf(prompt), verdict: "survives", ambiguity: null };
     if (agentType === "pairingbuddy:refactor-code") return { pb_key: keyOfPrompt(prompt), ambiguity: "", commit_subject: "fix it", files_changed: ["src/x.mjs"] };
@@ -659,17 +623,39 @@ const fixingAgent = (verdicts) => {
   };
 };
 // Test case: safety-net-fix-loop-runs-in-commit-mode
-test("The safety net's fix loop runs checkpoint --step fix --from the fix key after each fix and rolls back with rollback --from, with no --artifact, on a bad verdict", async () => {
-  const { calls } = await runStage(ARGS, fixingAgent(["wrong-direction", "better"]));
+test("The safety net's fix runs checkpoint --step fix --from the fix key and rolls back with rollback --from, with no --artifact, on a bad verdict", async () => {
+  const { calls } = await runStage(ARGS, fixingAgent(["wrong-direction"]));
 
   const fixKeys = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:refactor-code").map(({ prompt }) => keyOfPrompt(prompt));
   const loopCommands = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner").map(({ prompt }) => blockOf(prompt, "commands")).filter((c) => c.includes(" checkpoint --step fix") || c.includes(" rollback"));
-  assert.equal(fixKeys.length, 2, "the bad verdict retries the fix once");
+  assert.equal(fixKeys.length, 1, "the bad verdict is not tried again");
   assert.deepEqual(loopCommands, [
     `node ${PLUGIN_ROOT}/cli/pb.mjs checkpoint --step fix --from ${fixKeys[0]}`,
     `node ${PLUGIN_ROOT}/cli/pb.mjs rollback --from ${fixKeys[0]}`,
-    `node ${PLUGIN_ROOT}/cli/pb.mjs checkpoint --step fix --from ${fixKeys[1]}`,
-  ], "checkpoint after each fix, rollback from the first fix key, none with --artifact");
+  ], "checkpoint after the fix, rollback from its key, none with --artifact");
+});
+
+// pb's hook judges the fix as it returns and rolls it back as its check returns (their pb_call): no runner is spawned for
+// either, and the suite, the snapshot and the docs step ride on the stage's first call and the docs agent's return.
+test("The safety net's commands that rode on its agents spawn no runner", async () => {
+  const rode = (commands, docs) => ({ commands, cli_exit_code: 0, cli_output: "", pb_ran: docs.length, pb_docs: docs });
+  const base = fixingAgent(["wrong-direction"]);
+  const agent = async (prompt, opts) => {
+    const key = keyInPrompt(prompt);
+    if (opts.agentType === "pairingbuddy:runner" && key.split(".")[2] === "args") {
+      return { pb_key: key, ...rode(["stage args", "test --full", "snapshot"], [{ ok: true, args: ARGS, opening: ["test --full", "snapshot"] }, { ok: true }, { ok: true, paths: ["CLAUDE.md"], taskType: "config_change" }]) };
+    }
+    const returned = await base(prompt, opts);
+    if (opts.agentType === "pairingbuddy:refactor-code") return { ...returned, pb_call: rode([`checkpoint --step fix --from ${key}`], [{ ok: true }]) };
+    if (opts.agentType === "pairingbuddy:course-checker") return { ...returned, pb_call: rode([`rollback --from ${key.replace("course-checker", "fix")}`], [{ ok: true }]) };
+    if (opts.agentType === "pairingbuddy:update-documentation") return { pb_key: key, ambiguity: "", commit_subject: "docs", files_changed: [], pb_call: rode([`checkpoint --step docs --from ${key}`, "test --full", "stage finish"], [{ ok: true }, { ok: true }, { ok: true, finished: true, stage: "code-safety-net", attempt: 2 }]) };
+    return returned;
+  };
+
+  const { calls, result } = await runScript(STAGE, { args: ARGS, agent, pbArgs: null });
+
+  assert.equal(result.stopReason ?? null, null);
+  assert.deepEqual(calls.filter(({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && keyInPrompt(prompt).split(".")[2] !== "args").map(({ prompt }) => blockOf(prompt, "commands")), []);
 });
 // Test case: safety-net-fix-prompt-paths
 test("The safety net fix prompt's paths hold exactly the test config and the human guidance", async () => {
@@ -677,6 +663,14 @@ test("The safety net fix prompt's paths hold exactly the test config and the hum
 
   const fix = calls.find(({ opts }) => opts.agentType === "pairingbuddy:refactor-code");
   assert.deepEqual(JSON.parse(blockOf(fix.prompt, "paths")), { test_config: ".pairingbuddy/test-config.json", human_guidance: ".pairingbuddy/human-guidance.json" });
+});
+// A linked worktree with no config of its own: pb hands the main checkout's files as args.homes (plan-store.mjs homesOf).
+test("The safety net fix prompt's paths are the homes pb hands, for a linked worktree with no config of its own", async () => {
+  const homes = { "test-config.json": "/main/.pairingbuddy/test-config.json", "human-guidance.json": "/main/.pairingbuddy/human-guidance.json" };
+  const { calls } = await runStage({ ...ARGS, homes }, fixingAgent([]));
+
+  const fix = calls.find(({ opts }) => opts.agentType === "pairingbuddy:refactor-code");
+  assert.deepEqual(JSON.parse(blockOf(fix.prompt, "paths")), { test_config: homes["test-config.json"], human_guidance: homes["human-guidance.json"] });
 });
 // Test case: safety-net-unjudged-fix-return-is-the-finish
 test("The safety net with a fix it could never judge returns its finishing runner, not a stop", async () => {
@@ -732,24 +726,6 @@ for (const [label, rolledBack] of INVALID_ROLLED_BACK) {
   });
 }
 
-// Test case: safety-net-negative-rolled-back-does-not-raise-the-cap
-test("code-safety-net-negative-rolled-back-does-not-raise-the-cap", async () => {
-  const snapshot = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"], taskType: "config_change", rolledBack: -1 }) };
-  const base = fixingAgent(Array(20).fill("wrong-direction"));
-  const unconfirmedRollback = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
-  const agent = async (prompt, opts) => {
-    const role = opts.agentType === "pairingbuddy:runner" ? runnerRole(prompt, opts.agentType) : null;
-    if (role === "snapshot") return snapshot;
-    if (role === "rollback") return unconfirmedRollback;
-    return base(prompt, opts);
-  };
-
-  const { calls, result } = await runStage(ARGS, agent);
-
-  assert.equal(result.lensAttack.capped, true, "the fixes are capped");
-  assert.equal(countOf(calls, "pairingbuddy:refactor-code"), 5, "a negative rolledBack counts as 0, so exactly maxAttempts fix agents run");
-});
-
 // A cut test left in its file fails the full suite, so every fix would be refused for a failure it did not cause. The
 // stage takes it out first, and snapshots again so the review sees the tree without it.
 test("code-safety-net-removes-a-cut-test-the-snapshot-names-before-its-review", async () => {
@@ -799,5 +775,26 @@ test("code-safety-net-a-refused-cut-removal-goes-to-a-new-agent-with-the-refusal
   assert.equal(removers.length, 2, "a second remover tries");
   assert.match(removers[1].prompt, /still in tests\/test_a\.py/, "with the refusal");
   assert.equal(result.stopReason ?? null, null, "nothing stops");
+  assert.ok(calls.some(({ prompt }) => prompt.includes("stage finish")), "the stage finishes");
+});
+
+// pb's own bookkeeping never stops the stage: a cut test whose code no remover could take out is judged by the cut list
+// (the stage's full suite at its end still runs), and a snapshot that finds no suite of this attempt reads the run pb made.
+test("code-safety-net-goes-on-past-a-cut-removal-refused-on-every-try-and-a-snapshot-with-no-suite", async () => {
+  const cutPresent = [{ id: "t2", test_file: "tests/test_a.py", test_function: "test_t2" }];
+  const agent = async (prompt, { agentType }) => {
+    const pb_key = keyInPrompt(prompt);
+    if (agentType === "pairingbuddy:runner") {
+      if (prompt.includes(" snapshot")) return { pb_key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: [], taskType: "no_lenses", cutPresent, suiteRun: false }) };
+      if (prompt.includes("checkpoint --step cut")) return { pb_key, cli_exit_code: 1, cli_output: "pb: test t2 is still in tests/test_a.py, so nothing was committed" };
+      return { pb_key, cli_exit_code: 0, cli_output: "{\"ok\":true}" };
+    }
+    return { pb_key, ambiguity: "", commit_subject: "x", files_changed: [] };
+  };
+
+  const { calls, result } = await runStage(ARGS, agent);
+
+  assert.equal(result.stopReason ?? null, null, "nothing stops");
+  assert.ok(!calls.some(({ prompt }) => prompt.includes("stage stop")), "no stop is recorded");
   assert.ok(calls.some(({ prompt }) => prompt.includes("stage finish")), "the stage finishes");
 });

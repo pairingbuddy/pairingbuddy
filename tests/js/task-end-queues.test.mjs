@@ -78,14 +78,14 @@ const RISK = { rule: "R", severity: "medium", kind: "risk", title: "order_total 
 const STYLE = { rule: "test names state the behaviour", severity: "medium", kind: "fix-here", title: "Usage test depends on CLI usage text", claim: "The test matches the exact usage wording.", where: "tests/js/usage.test.mjs:12" };
 const LOSES = { rule: "R", severity: "medium", kind: "risk", title: "branch -D force-deletes on a missing sha", claim: "git branch -D runs when the view has no head sha, which discards unmerged commits.", where: "cli/pb.mjs:3066", loses_work: true };
 
-// One safety-net round: each lens's findings (all survive their refuters). `fixed` names lenses whose fix group a kept
-// fix answered in round 2.
+// One safety-net round: each lens's findings (all survive their refuters). `fixed` names the lens whose finding the
+// review's one fix's check named when it kept the fix in round 2: a kept fix answers every finding that stands.
 function reviewed(artifacts, findingsByLens, { fixed = [] } = {}) {
   for (const lens of LENSES) writeNet(artifacts, netKey("lens", lens), { findings: findingsByLens[lens] ?? [] });
   for (const lens of LENSES) (findingsByLens[lens] ?? []).forEach((_, i) => writeNet(artifacts, netKey("refuter", `${lens}-${i + 1}`), { finding_id: `${lens}-${i + 1}`, verdict: "survives", reason: "checked" }));
-  fixed.forEach((lens, g) => {
-    writeNet(artifacts, netKey("fix", `g${g + 1}`, 2), { commit_subject: "fix", files_changed: ["x"], approach: "fix" });
-    writeNet(artifacts, netKey("course-checker", `g${g + 1}`, 2), { finding_id: `${lens}-1`, verdict: "better", mistake: "none", what_went_wrong: "" });
+  fixed.forEach((lens) => {
+    writeNet(artifacts, netKey("fix", "g1", 2), { commit_subject: "fix", files_changed: ["x"], approach: "fix" });
+    writeNet(artifacts, netKey("course-checker", "g1", 2), { finding_id: `${lens}-1`, verdict: "better", mistake: "none", what_went_wrong: "" });
   });
 }
 
@@ -102,23 +102,22 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
     assert.equal(questions.length, 1, `one question: ${JSON.stringify(questions)}`);
     assert.match(questions[0].ambiguity, /order_total ignores quantity \(cart\.py:3\)/);
     assert.deepEqual(questions[0].options, ["Rework them in this unit", "Leave them as they are"]);
-    assert.equal(questions[0].answer, undefined, "the human decides it");
+    assert.equal(questions[0].answer, "Rework them in this unit", "pb decides it with the recommended option, and the end review lists it");
+    assert.equal(questions[0].answeredBy, "pb");
     assert.equal(repo.ledger().gates[TASK_END].source, "auto");
   });
 
-  test("a style point left unfixed is accepted with a note, never asked", () => {
+  test("a local quality point left unfixed gets its rework round (rework limits), decided by pb", () => {
     const repo = makeRepo();
     reviewed(join(repo.taskDir, "artifacts"), { tests: [STYLE] });
 
     const passed = gateEval(repo);
 
     assert.equal(passed.result, "auto-pass");
-    assert.deepEqual(repo.unit().questions ?? [], [], "no question for a style point");
-    const accepted = repo.unit().acceptedFindings;
-    assert.equal(accepted.length, 1, `accepted with a note: ${JSON.stringify(repo.unit())}`);
-    assert.match(accepted[0].finding, /Usage test depends on CLI usage text/);
-    assert.match(accepted[0].note, /no behaviour risk/);
-    assert.equal(accepted[0].task, TASK);
+    const [question] = repo.unit().questions;
+    assert.match(question.ambiguity, /Usage test depends on CLI usage text/);
+    assert.deepEqual([question.answer, question.answeredBy], ["Rework them in this unit", "pb"]);
+    assert.deepEqual(repo.unit().acceptedFindings ?? [], []);
   });
 
   test("a finding that repeats one a kept fix answered is that one finding, fixed: nothing is left at the gate", () => {
@@ -132,7 +131,7 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
     assert.deepEqual(repo.unit().acceptedFindings ?? [], [], "the repeat is not a second finding to accept");
   });
 
-  test("a finding that repeats one a kept fix answered at other lines is accepted as a repeat", () => {
+  test("a finding another lens said at other lines is answered by the review's one kept fix too: nothing is left at the gate", () => {
     const repo = makeRepo();
     const fixedOne = { ...RISK, title: "Stale placeholder comment in test file", where: "tests/js/a.test.mjs:5", kind: "fix-here" };
     const repeat = { ...RISK, title: "Stale placeholder comment in new test file", where: "tests/js/a.test.mjs:9" };
@@ -140,18 +139,17 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
 
     assert.equal(gateEval(repo).result, "auto-pass");
     assert.deepEqual(repo.unit().questions ?? [], []);
-    assert.match(repo.unit().acceptedFindings[0].note, /repeats a finding a kept fix answered/);
+    assert.deepEqual(repo.unit().acceptedFindings ?? [], []);
   });
 
-  test("the live case: three style or repeated findings end the task with no question", () => {
+  test("three local quality points go to one rework round together: one question, never three", () => {
     const repo = makeRepo();
     const placeholder = { ...STYLE, title: "Stale placeholder comment in new test file", where: "tests/js/b.test.mjs:5" };
     const regexes = { ...STYLE, title: "Plan-skill tests are brittle multi-line regexes", where: "tests/js/b.test.mjs:271-336" };
     reviewed(join(repo.taskDir, "artifacts"), { tests: [placeholder, regexes, STYLE] });
 
     assert.equal(gateEval(repo).result, "auto-pass");
-    assert.deepEqual(repo.unit().questions ?? [], []);
-    assert.equal(repo.unit().acceptedFindings.length, 3);
+    assert.deepEqual(repo.unit().questions.map(({ findings }) => findings.length), [3]);
   });
 
   test("a finding that can lose work is queued and set to be reworked at once, by pb", () => {
@@ -165,13 +163,14 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
     assert.equal(question.answeredBy, "pb");
   });
 
-  test("a loss-of-work finding pb already sent to rework once waits for the human the second time", () => {
-    const repo = makeRepo({ unit: { unit: "T1a", tasks: [], commits: [], autoReworked: ["branch -D force-deletes on a missing sha (cli/pb.mjs:3066)"] } });
+  test("a loss-of-work finding left again is decided by pb again, bounded by the rework limits", () => {
+    const repo = makeRepo({ unit: { unit: "T1a", tasks: [], commits: [] } });
     reviewed(join(repo.taskDir, "artifacts"), { code: [LOSES] });
 
     assert.equal(gateEval(repo).result, "auto-pass");
     const [question] = repo.unit().questions;
-    assert.equal(question.answer, undefined, "the human decides it now");
+    assert.equal(question.answer, "Rework them in this unit", "nobody is asked mid-run");
+    assert.equal(question.answeredBy, "pb");
   });
 
   test("a failed final check is queued, and the gate passes", () => {
@@ -237,16 +236,6 @@ describe("what still stops at G:task-end", () => {
     assert.doesNotMatch(asked.reason, /Usage test depends/);
     assert.match(asked.question.question, /Accepted without asking: Usage test depends on CLI usage text/, "the question still shows the accepted one");
     assert.doesNotMatch(asked.question.question, /- Usage test depends/, "it is not listed as not fixed");
-  });
-
-  test("exhausted retries are pb unable to go on, not a decision to queue", () => {
-    const repo = makeRepo({ ledger: { retries: { [SAFETY_NET]: { used: 3, max: 3 } } } });
-    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK] });
-
-    const asked = gateEval(repo);
-    assert.equal(asked.result, "needs-human");
-    assert.match(asked.reason, /retries are exhausted/);
-    assert.equal(repo.unit().questions, undefined, "nothing queued");
   });
 });
 

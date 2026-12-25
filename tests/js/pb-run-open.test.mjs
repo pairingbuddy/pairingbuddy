@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { startArgs } from "./start-args.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "./pb-in-process.mjs";
 import { createHash } from "node:crypto";
@@ -496,7 +497,7 @@ test("plain pb status gives no action, and any other argument is a usage error",
   assert.equal(Object.hasOwn(pbJson(pb(root, "status").stdout), "action"), false);
   const usage = pb(root, "status", "--nope");
   assert.equal(usage.status, 2);
-  assert.match(usage.stderr, /usage: pb status \[--action\]/);
+  assert.match(usage.stderr, /usage: pb status \[--action/);
   assert.equal(pb(root, "status", "--action", "x").status, 2);
 });
 
@@ -518,8 +519,8 @@ test("pb status --action gives the next action, whose args the gate takes", (t) 
   const { action, next } = pbJson(pb(root, "status", "--action").stdout);
 
   assert.deepEqual(next, { stage: "intake", attempt: 1 });
-  const args = JSON.parse(action.match(/with the args (\{.*\})\./)[1]);
-  assert.deepEqual(args, { attempt: 1, pluginRoot: PLUGIN, task: { description: "Set the port" } });
+  assert.match(action, /Start the workflow pairingbuddy:intake by name; pb fills in its args/);
+  assert.deepEqual(startArgs(root, "intake", PLUGIN), { attempt: 1, pluginRoot: PLUGIN, task: { description: "Set the port" } });
 });
 
 // ---------- a stop on a protected branch ----------
@@ -827,7 +828,7 @@ test("open-plan-only-with-kind-code", async (t) => {
   }
 });
 
-// run-open: runner selectors, checked before any agent runs
+// run-open: the unit record a run opens on
 
 // The unit pb unit open recorded, with the branch type it was opened with.
 function openUnit(root, type) {
@@ -835,36 +836,16 @@ function openUnit(root, type) {
   writeFileSync(unitPath(root), JSON.stringify({ unit: null, plan: null, tracer: null, branch: "feature/x", base: "main", baseSha: git(root, "rev-parse", "HEAD"), configHash: "", gitConfigHash: null, tasks: [], commits: [], type }));
 }
 
-test("open-refuses-a-feature-whose-runner-cannot-run-one-test-and-says-what-to-add", (t) => {
-  const root = makeRepo(t);
-  openUnit(root, "feat");
+// The task type is G:type's, once intake typed the task (gates.mjs selectorReason names the selector to add there, in
+// gate-type.test.mjs): run open guesses none from the branch's name, so a feature branch opens like any other.
+for (const type of ["feat", "fix", "chore"]) {
+  test(`open of a ${type} unit opens, whatever its runners can select`, (t) => {
+    const root = makeRepo(t);
+    openUnit(root, type);
 
-  const r = open(root);
-
-  assertCleanRefusal(r, /runner pytest has no selector_template/);
-  assert.ok(r.stderr.includes('"selector_template": ["{test_file}::{test_function}"]'), `it says what to add for pytest: ${r.stderr}`);
-  assert.ok(r.stderr.includes(".pairingbuddy/test-config.json"), "it names the file");
-  assert.equal(existsSync(runDir(root)), false, "no run was opened");
-});
-
-test("open-names-the-selector-to-add-for-node-and-for-a-mod", (t) => {
-  const runners = { js: { command: "node --test", test_directory: "tests", run_args: [] }, mod: { command: "node /p/cli/mod-test-one.mjs", test_directory: "mod", run_args: [] } };
-  const root = makeRepo(t, { config: `${JSON.stringify({ runners, default_runner: "js" })}\n` });
-  openUnit(root, "fix");
-
-  const r = open(root);
-
-  assertCleanRefusal(r, /runners js, mod have no selector_template/);
-  assert.ok(r.stderr.includes('runner js: "selector_template": ["--test-name-pattern=^{test_function}$", "{test_file}"]'), r.stderr);
-  assert.ok(r.stderr.includes('runner mod: "selector_template": ["{test_file}", "{test_function}"]'), r.stderr);
-});
-
-test("open-lets-a-chore-run-without-selectors", (t) => {
-  const root = makeRepo(t);
-  openUnit(root, "chore");
-
-  assert.equal(open(root).status, 0);
-});
+    assert.equal(open(root).status, 0);
+  });
+}
 
 // The curating-guidance skill records what it did with pb guidance record, onto the open unit, since no run is open yet
 // when it runs. The run takes it over, so the task's report can say what happened to the guidance.
@@ -893,7 +874,7 @@ test("run open takes the curation record off the unit", (t) => {
   assert.equal(JSON.parse(readFileSync(unitPath(dir), "utf8")).curated, undefined, "the next run never reads this task's record");
 });
 
-test("a doubt the curation left for the human becomes one of the open unit's questions for you", (t) => {
+test("a doubt the curation left for the human is decided by pb on the open unit's questions, for the end review", (t) => {
   const dir = makeRepo(t);
   writeFileSync(join(dir, ".pairingbuddy", "task.json"), `${JSON.stringify({ description: "Task 4: Baseline\n\nGoal: more" })}\n`);
   const doubt = "Entries 1 and 2 contradict: which test runner holds?";
@@ -903,5 +884,5 @@ test("a doubt the curation left for the human becomes one of the open unit's que
 
   assert.equal(r.status, 0, r.stderr);
   const { questions } = JSON.parse(readFileSync(unitPath(dir), "utf8"));
-  assert.deepEqual(questions, [{ gate: "guidance", task: "Task 4: Baseline", step: "guidance carried over", ambiguity: doubt }]);
+  assert.deepEqual(questions.map(({ answeredAt: _at, ...question }) => question), [{ gate: "guidance", task: "Task 4: Baseline", step: "guidance carried over", ambiguity: doubt, answer: "Go on as the task says", answeredBy: "pb", settled: "keep" }]);
 });

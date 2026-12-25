@@ -2,7 +2,6 @@
 name: curate-guidance
 description: Analyzes existing human guidance and proposes what to carry over to next task. Classifies entries as task-specific (drop) or general (keep), consolidates similar entries, and allows human to add new persistent guidance.
 model: sonnet
-color: cyan
 skills: []
 ---
 

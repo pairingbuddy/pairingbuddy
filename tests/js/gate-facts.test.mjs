@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
 
 import { gateFacts } from "../../shared-node/gate-facts.mjs";
 import { loadStages } from "../../shared-node/stages.mjs";
@@ -20,6 +21,14 @@ function makeRoot() {
   dirs.push(root);
   mkdirSync(join(root, ".pairingbuddy", "run", "task", "artifacts"), { recursive: true });
   return root;
+}
+
+// The root as a repo with one commit, and that commit: a full suite stands only on HEAD's content.
+function committed(root) {
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@e", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@e" } }).trim();
+  git("init", "-q");
+  git("commit", "-q", "--allow-empty", "-m", "seed");
+  return git("rev-parse", "HEAD");
 }
 
 const artifactsOf = (root) => join(root, ".pairingbuddy", "run", "task", "artifacts");
@@ -75,11 +84,12 @@ describe("G:scenarios", () => {
 
   test("gives the final checks that stand beside the tests: live or paid runs no test can pass, each with its command", () => {
     const root = makeRoot();
-    const finalChecks = [{ check_id: "s1-to-s6-live", description: "S1 to S6 pass live\n within their caps", command: "node tests/smoke/run.mjs S1-S6", why: "smoke runs against a real model, about $21" }];
+    const finalChecks = [{ check_id: "s1-to-s6-live", description: "S1 to S6 pass live\n within their caps", command: "node tests/smoke/run.mjs S1-S6", why: "smoke runs against a real model, about $21", needs_person: true }, { check_id: "boots", description: "the app boots", command: "make up" }];
     writeReturn(root, "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1", { scenarios: [scenario("order total", "sums")], final_checks: finalChecks });
 
     assert.deepEqual(gateFacts("G:scenarios", root, atStage("code-scenarios")).finalChecks, [
-      { description: "S1 to S6 pass live within their caps", command: "node tests/smoke/run.mjs S1-S6", why: "smoke runs against a real model, about $21" },
+      { id: "s1-to-s6-live", description: "S1 to S6 pass live within their caps", command: "node tests/smoke/run.mjs S1-S6", why: "smoke runs against a real model, about $21", person: true },
+      { id: "boots", description: "the app boots", command: "make up" },
     ]);
   });
 
@@ -103,7 +113,7 @@ describe("G:task-end", () => {
   test("gives the run's task as the goal, the changed files, the tests and whether the full suite passed", () => {
     const root = makeRoot();
     writeState(root, "run/changed.json", [{ path: "cart.py", status: "M" }, { path: "tests/test_cart.py", status: "A" }]);
-    const tests = { full: { stage: SAFETY_NET, attempt: 1, passed: true, head: "abc" }, perTest: { t1: { red: { done: true }, green: { done: true } }, t2: { red: { done: true } } } };
+    const tests = { full: { stage: SAFETY_NET, attempt: 1, passed: true, head: committed(root) }, perTest: { t1: { red: { done: true }, green: { done: true } }, t2: { red: { done: true } } } };
 
     const facts = gateFacts("G:task-end", root, atStage(SAFETY_NET, { tests, task: "Add order_total(lines) to cart.py.\n\nThe cart needs a total." }));
 
@@ -143,11 +153,11 @@ describe("G:task-end", () => {
   const finding = (claim, extra = {}) => ({ rule: "R", severity: "medium", kind: "fix-here", claim, where: "cart.py:3", ...extra });
 
   // The safety-net round of a new feature: the code lens found one issue, its refuter upheld it, and the check kept the fix;
-  // the docs-and-plan lens (the goal check) found one more that no refuter answered.
+  // the docs-and-plan lens (the goal check) found one more, high, that no refuter answered, so the fix was not given it.
   function reviewedRound(root, corpusFinding) {
     writeReturn(root, `${SAFETY_NET}.lens.code.r1.a1`, { findings: [finding("order_total ignores quantity. It sums prices only.")] });
     writeReturn(root, `${SAFETY_NET}.lens.tests.r1.a1`, { findings: [] });
-    writeReturn(root, `${SAFETY_NET}.lens.corpus-misalignment.r1.a1`, { findings: corpusFinding === undefined ? [] : [corpusFinding] });
+    writeReturn(root, `${SAFETY_NET}.lens.corpus-misalignment.r1.a1`, { findings: corpusFinding === undefined ? [] : [{ ...corpusFinding, severity: "high" }] });
     writeReturn(root, `${SAFETY_NET}.refuter.code-1.r1.a1`, { finding_id: "code-1", verdict: "survives" });
     writeReturn(root, `${SAFETY_NET}.fix.g1.r2.a1`, {});
     writeReturn(root, `${SAFETY_NET}.course-checker.g1.r2.a1`, { finding_id: "code-1", verdict: "better", mistake: "none", what_went_wrong: "" });

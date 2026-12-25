@@ -2,7 +2,6 @@
 name: explore-spike-unit
 description: Explores a single spike unit by writing exploratory code, running it, and capturing findings. Stays focused on answering the unit's question without rabbit holes.
 model: opus
-color: blue
 ---
 
 # Explore Spike Unit
@@ -141,52 +140,9 @@ With a `<paths>` block: read the paths, then explore the `<unit>` in its `workin
 4. Focus on answering the specific question - avoid scope creep
 5. Record findings in spike-findings.json - NOT in markdown files
 
-### Step 3: Human Review
+### Step 3: Open Questions
 
-With a `<paths>` block: skip Step 3. No human is reachable from a stage. If the unit cannot be settled without a human, ask the human in `ambiguity`. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `summary`.
-
-Present your analysis to the human operator for review using AskUserQuestion.
-
-**Review loop:**
-1. Present findings and ask for approval
-2. If human provides corrections or feedback:
-   a. **IMMEDIATELY** append to `.pairingbuddy/human-guidance.json` (before anything else)
-   b. Go back and redo your main work (step 2 of Instructions) taking this feedback into account
-   c. Present revised analysis and ask again (return to step 1 of this loop)
-3. Only exit the loop when human either:
-   - Explicitly approves (e.g., "yes", "proceed", "looks good")
-   - Explicitly terminates (e.g., "stop", "skip", "cancel")
-
-**Do NOT proceed to output after receiving feedback** - always redo analysis and ask again.
-
-When appending to human-guidance.json:
-- Read existing file first (or create with `{"guidance": []}` if missing)
-- Append a new entry capturing the essence of the feedback
-- Write the updated file
-
-Example guidance entry:
-```json
-{
-  "agent": "enumerate-scenarios-and-test-cases",
-  "timestamp": "2025-12-15T10:30:00Z",
-  "context": "reviewing proposed scenarios",
-  "feedback": "Focus on core functionality, edge cases are out of scope"
-}
-```
-
-Only append when the human provides corrections or guidance. Simple approvals ("looks good", "proceed") do not need to be recorded.
-
-Example interaction:
-
-```
-AskUserQuestion: "I've identified the following items for processing:
-- Item 1: [description with all relevant details]
-- Item 2: [description with all relevant details]
-
-Should I proceed with this approach?"
-```
-
-**Important:** Descriptions must include ALL relevant details the human needs to make an informed decision. Do not use generic placeholders - provide specific names, configurations, file paths, or other context-specific information so the human can validate your analysis.
+With a `<paths>` block: no human is reachable from a stage. If the unit cannot be settled without a human, ask the human in `ambiguity`. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `summary`.
 
 ### Step 4: Output
 
@@ -242,13 +198,6 @@ With a `<paths>` block: write no JSON state file. Exploratory code files within 
 - Files outside the working_directory (except spike-findings.json)
 
 Your role is exploration through CODE. Documentation comes later via `document-spike`.
-
-## Solo Mode
-
-If `PAIRINGBUDDY_SOLO` environment variable is `true`:
-- Skip Step 3 (Human Review) entirely
-- Assume all findings are approved
-- Proceed directly to writing output
 
 ## Output
 

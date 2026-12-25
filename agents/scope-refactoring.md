@@ -2,7 +2,6 @@
 name: scope-refactoring
 description: Translates refactoring task intent into targeted issues. Creates code-issues.json and/or test-issues.json based on what the user wants to refactor.
 model: sonnet
-color: cyan
 skills: [refactoring-code]
 ---
 
@@ -53,7 +52,9 @@ Also reads `.pairingbuddy/test-config.json`:
     }
   },
   "default_runner": "string (runner ID to use when not specified)",
+  "setup_commands": ["optional array of strings (commands that make a fresh checkout ready to run its tests, such as a package install; pb unit open runs them)"],
   "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"],
+  "fix_commands": ["optional array of strings (commands that fix what lint_commands finds, such as a formatter in write mode; pb runs them before the full suite and commits what they change)"],
   "acceptance_commands": ["optional array of strings (the project's mechanical acceptance checks, such as rendered output compared with a reference, which pb runs at the build's start and end)"],
   "lint_changed_commands": ["optional array of strings (check-only lint, format and type checks a step runs on the files it changed: pb adds the files)"],
   "related_tests": [{"source": "string (optional entries: a glob of source files)", "tests": ["strings (globs of the test files a step runs for such a source, beyond those named for it; {stem} and {dir} filled in)"]}]
@@ -100,53 +101,12 @@ With a `<paths>` block: read what the Input section says instead of the files ab
    - **Focus**: Code, tests, or both
 2. Search the codebase to locate target files
 3. Create issue entries for the specific refactoring requested
+4. Find what the change breaks: every caller, test and fixture of something the refactoring deletes or renames. Each is an issue in the scope (a test or fixture under `test_issues`), so this refactoring fixes it. Never leave a known break out of the scope
+5. When the work needs code that is not on this branch (a file or agent another piece of work adds), name that file or agent in `ambiguity`, so pb can place this work after it
 
-### Step 3: Human Review
+### Step 3: Open Questions
 
-With a `<paths>` block: skip Step 3. No human is reachable from a stage, and the human reviews at the `G:scope` gate. An empty list is a fine result when the task asks for nothing in that area. If the scope cannot be settled without a human, ask the human in `ambiguity`. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
-
-Present your analysis to the human operator for review using AskUserQuestion.
-
-**Review loop:**
-1. Present findings and ask for approval
-2. If human provides corrections or feedback:
-   a. **IMMEDIATELY** append to `.pairingbuddy/human-guidance.json` (before anything else)
-   b. Go back and redo your main work (step 2 of Instructions) taking this feedback into account
-   c. Present revised analysis and ask again (return to step 1 of this loop)
-3. Only exit the loop when human either:
-   - Explicitly approves (e.g., "yes", "proceed", "looks good")
-   - Explicitly terminates (e.g., "stop", "skip", "cancel")
-
-**Do NOT proceed to output after receiving feedback** - always redo analysis and ask again.
-
-When appending to human-guidance.json:
-- Read existing file first (or create with `{"guidance": []}` if missing)
-- Append a new entry capturing the essence of the feedback
-- Write the updated file
-
-Example guidance entry:
-```json
-{
-  "agent": "enumerate-scenarios-and-test-cases",
-  "timestamp": "2025-12-15T10:30:00Z",
-  "context": "reviewing proposed scenarios",
-  "feedback": "Focus on core functionality, edge cases are out of scope"
-}
-```
-
-Only append when the human provides corrections or guidance. Simple approvals ("looks good", "proceed") do not need to be recorded.
-
-Example interaction:
-
-```
-AskUserQuestion: "I've identified the following items for processing:
-- Item 1: [description with all relevant details]
-- Item 2: [description with all relevant details]
-
-Should I proceed with this approach?"
-```
-
-**Important:** Descriptions must include ALL relevant details the human needs to make an informed decision. Do not use generic placeholders - provide specific names, configurations, file paths, or other context-specific information so the human can validate your analysis.
+With a `<paths>` block: no human is reachable from a stage, and the human reviews at the `G:scope` gate. An empty list is a fine result when the task asks for nothing in that area. If the scope cannot be settled without a human, ask the human in `ambiguity`. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
 
 ### Step 4: Output
 
@@ -190,13 +150,6 @@ With a `<paths>` block: write no files. Your StructuredOutput return is the outp
 - `.pairingbuddy/test-issues.json` (for test refactoring)
 
 Do NOT create any other files. No /tmp files, no markdown files, no text files.
-
-## Solo Mode
-
-If `PAIRINGBUDDY_SOLO` environment variable is `true`:
-- Skip Step 3 (Human Review) entirely
-- Assume all findings are approved
-- Proceed directly to writing output
 
 ## Output
 

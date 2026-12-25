@@ -1,18 +1,10 @@
-// A new test that passes at once is fine, but pb must prove it can fail (shared-node/mutation-proof.mjs): pb puts every
-// code file the branch changed back as it was at its merge-base, runs the test, sees it fail, and puts the code back byte
-// for byte. These tests read no repo: the files, the merge-base and the run are fakes.
+// A new test that passes at once is fine, but pb must see it fail (shared-node/mutation-proof.mjs): the agent that wrote
+// it names a tiny mutation of the code it tests, pb applies it, runs the test, expects it to fail, and puts the file back
+// byte for byte. These tests read no repo: the files and the run are fakes.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { branchCodeFiles, proveCanFail, RestoreFailed, swapFiles } from "../../shared-node/mutation-proof.mjs";
-
-const BASE = "c".repeat(40);
-
-test("the code is every code file the branch changed, never a test or a generated output", () => {
-  const changed = ["src/reader.mjs", "src/writer.mjs", "tests/reader.test.mjs", "dist/bundle.mjs", "README.md"];
-
-  assert.deepEqual(branchCodeFiles({ changed, isGenerated: (path) => path.startsWith("dist/") }), ["src/reader.mjs", "src/writer.mjs"]);
-});
+import { RestoreFailed, leftChanged, mutatedText, proveByMutation, withFileAs } from "../../shared-node/mutation-proof.mjs";
 
 // An in-memory tree: path -> { bytes, mode }.
 function fakeTree(files) {
@@ -21,80 +13,99 @@ function fakeTree(files) {
     read: (path) => (tree.has(path) ? Buffer.from(tree.get(path).bytes) : null),
     mode: (path) => tree.get(path)?.mode ?? null,
     write: (path, bytes, mode) => tree.set(path, { bytes: Buffer.from(bytes), mode: mode ?? tree.get(path)?.mode ?? 0o644 }),
-    remove: (path) => tree.delete(path),
   };
   const text = (path) => (tree.has(path) ? tree.get(path).bytes.toString() : null);
   return { io, tree, text };
 }
 
-describe("the proof", () => {
-  // At the merge-base src/a.mjs was older and src/b.mjs did not exist. The test passes while src/a.mjs holds "behaviour".
-  const atBase = (path) => (path === "src/a.mjs" ? Buffer.from("old\n") : null);
-  const runOf = (text) => async () => (String(text("src/a.mjs") ?? "").includes("behaviour") ? { exitCode: 0, timedOut: false, excerpt: "1 passed" } : { exitCode: 1, timedOut: false, excerpt: "1 failed: expected behaviour" });
+const CODE = "export function total(lines) {\n  if (lines.length === 0) return 0;\n  return lines.reduce((a, b) => a + b);\n}\n";
+const FLIP = "--- a/src/total.mjs\n+++ b/src/total.mjs\n@@ -2,1 +2,1 @@\n-  if (lines.length === 0) return 0;\n+  if (lines.length === 0) return 1;\n";
+const isProduction = (path) => path.startsWith("src/");
+// The test passes while src/total.mjs returns 0 for no lines.
+const runOf = (text) => async () => (String(text("src/total.mjs")).includes("return 0;") ? { exitCode: 0, timedOut: false, excerpt: "1 passed" } : { exitCode: 1, timedOut: false, excerpt: "1 failed: expected 0, got 1" });
 
-  test("proven: it fails without the branch's code, and every file is back byte for byte, a file new on the branch too", async () => {
-    const { io, tree, text } = fakeTree({ "src/a.mjs": "behaviour\n", "src/b.mjs": "new file\n" });
-    tree.get("src/b.mjs").mode = 0o755;
-    const seen = [];
-    const run = runOf(text);
-
-    const proof = await proveCanFail({ files: ["src/a.mjs", "src/b.mjs"], base: BASE, io, at: atBase, run: async () => {
-      seen.push([text("src/a.mjs"), text("src/b.mjs")]);
-      return run();
-    } });
-
-    assert.equal(proof.proven, true);
-    assert.deepEqual(proof.record, { files: ["src/a.mjs", "src/b.mjs"], base: BASE, exitCode: 1, excerpt: "1 failed: expected behaviour" });
-    assert.deepEqual(seen, [["old\n", null]], "as at the merge-base: the new file taken out");
-    assert.deepEqual([text("src/a.mjs"), text("src/b.mjs"), tree.get("src/b.mjs").mode], ["behaviour\n", "new file\n", 0o755]);
+describe("applying a mutation", () => {
+  test("one hunk replaces its old lines, found once in the file", () => {
+    assert.deepEqual(mutatedText(CODE, FLIP), { text: CODE.replace("return 0;", "return 1;") });
   });
 
-  test("not proven: it still passes without the branch's code, so it doesn't test this change", async () => {
-    const { io } = fakeTree({ "src/a.mjs": "behaviour\n" });
-
-    const proof = await proveCanFail({ files: ["src/a.mjs"], base: BASE, io, at: atBase, run: async () => ({ exitCode: 0, timedOut: false, excerpt: "1 passed" }) });
-
-    assert.deepEqual(proof, { proven: false, why: "it still passes without this branch's code: it doesn't test this change" });
+  test("a hunk with no header lines applies too", () => {
+    assert.deepEqual(mutatedText(CODE, "-  if (lines.length === 0) return 0;\n+  if (lines.length === 0) return 1;\n").text, CODE.replace("return 0;", "return 1;"));
   });
 
-  test("pb cannot prove it (nothing differs from the merge-base, a timeout): never the test's fault", async () => {
-    const { io } = fakeTree({ "src/a.mjs": "old\n" });
-    const same = await proveCanFail({ files: ["src/a.mjs"], base: BASE, io, at: atBase, run: async () => assert.fail("nothing to run") });
-    const { io: io2 } = fakeTree({ "src/a.mjs": "behaviour\n" });
-    const slow = await proveCanFail({ files: ["src/a.mjs"], base: BASE, io: io2, at: atBase, run: async () => ({ exitCode: 124, timedOut: true, excerpt: "" }) });
-
-    assert.match(same.cannot, /changed no code file/);
-    assert.match(slow.cannot, /timed out/);
-    assert.equal(same.why ?? slow.why, undefined, "no refusal");
-  });
+  for (const [name, diff, problem] of [
+    ["lines the file does not hold", "-  return nothing;\n+  return 1;\n", /does not hold/],
+    ["two hunks", `${FLIP}@@ -3,1 +3,1 @@\n-  return lines.reduce((a, b) => a + b);\n+  return 0;\n`, /one hunk/],
+    ["a change of nothing", "   return lines.reduce((a, b) => a + b);\n", /changes nothing/],
+    ["old lines found twice", "-lines\n+rows\n", /more than once/],
+  ]) {
+    test(`${name} does not apply`, () => assert.match(mutatedText(CODE, diff).problem, problem));
+  }
 });
 
-describe("putting the code back", () => {
-  test("a run that throws still puts every file back, and the error goes on", async () => {
-    const { io, text } = fakeTree({ "src/a.mjs": "new code\n" });
+describe("the proof, one family", () => {
+  const cases = [
+    { name: "the mutation breaks it: proven", mutation: { file: "src/total.mjs", diff: FLIP }, expect: { proven: true } },
+    { name: "the mutation does not break it: survived", mutation: { file: "src/total.mjs", diff: FLIP }, run: async () => ({ exitCode: 0, timedOut: false, excerpt: "1 passed" }), expect: { survived: true } },
+    { name: "no mutation given: missing", mutation: undefined, expect: { missing: /names no mutation/ } },
+    { name: "a mutation without a diff: missing", mutation: { file: "src/total.mjs" }, expect: { missing: /names no mutation/ } },
+    { name: "a mutation of a test file: rejected", mutation: { file: "tests/total.test.mjs", diff: "-a\n+b\n" }, expect: { missing: /not a production file/ } },
+    { name: "a mutation of a file outside the repo: rejected", mutation: { file: "../src/total.mjs", diff: FLIP }, expect: { missing: /not a production file/ } },
+    { name: "a mutation that does not apply: missing", mutation: { file: "src/total.mjs", diff: "-nothing\n+else\n" }, expect: { missing: /does not hold/ } },
+    { name: "a mutated run that times out: missing", mutation: { file: "src/total.mjs", diff: FLIP }, run: async () => ({ exitCode: 124, timedOut: true, excerpt: "" }), expect: { missing: /timed out/ } },
+  ];
+  for (const { name, mutation, run, expect } of cases) {
+    test(`${name}, and every file is back byte for byte`, async () => {
+      const { io, tree, text } = fakeTree({ "src/total.mjs": CODE, "tests/total.test.mjs": "a\n" });
+      tree.get("src/total.mjs").mode = 0o755;
+      const seen = [];
+      const runner = run ?? runOf(text);
 
-    await assert.rejects(swapFiles({ io, swaps: [{ path: "src/a.mjs", before: Buffer.from("old\n") }], run: async () => {
+      const proof = await proveByMutation({ mutation, io, isProduction, run: async () => {
+        seen.push(text("src/total.mjs"));
+        return runner();
+      } });
+
+      if (expect.proven) {
+        assert.equal(proof.proven, true);
+        assert.deepEqual(proof.record, { file: "src/total.mjs", diff: FLIP, exitCode: 1, excerpt: "1 failed: expected 0, got 1" });
+        assert.deepEqual(seen, [CODE.replace("return 0;", "return 1;")], "the test ran once, on the mutated file");
+      }
+      if (expect.survived) assert.deepEqual(proof, { proven: false, survived: true, file: "src/total.mjs" });
+      if (expect.missing) assert.match(proof.missing, expect.missing);
+      assert.deepEqual([text("src/total.mjs"), tree.get("src/total.mjs").mode, text("tests/total.test.mjs")], [CODE, 0o755, "a\n"]);
+    });
+  }
+});
+
+describe("putting the file back", () => {
+  test("a run that throws still puts the file back, and the error goes on", async () => {
+    const { io, text } = fakeTree({ "src/a.mjs": "code\n" });
+
+    await assert.rejects(withFileAs({ io, path: "src/a.mjs", bytes: Buffer.from("mutated\n"), run: async () => {
       throw new Error("runner died");
     } }), /runner died/);
-    assert.equal(text("src/a.mjs"), "new code\n");
+    assert.equal(text("src/a.mjs"), "code\n");
   });
 
   test("a file that cannot be put back is named, never left silently changed", async () => {
-    const { io } = fakeTree({ "src/a.mjs": "new code\n" });
+    const { io } = fakeTree({ "src/a.mjs": "code\n" });
     let writes = 0;
     const broken = { ...io, write: (path, bytes, mode) => {
       writes += 1;
       io.write(path, writes === 1 ? bytes : Buffer.from("wrong"), mode);
     } };
 
-    await assert.rejects(swapFiles({ io: broken, swaps: [{ path: "src/a.mjs", before: Buffer.from("old\n") }], run: async () => "ran" }), (error) => error instanceof RestoreFailed && /src\/a\.mjs/.test(error.message));
+    await assert.rejects(withFileAs({ io: broken, path: "src/a.mjs", bytes: Buffer.from("mutated\n"), run: async () => "ran" }), (error) => error instanceof RestoreFailed && /src\/a\.mjs/.test(error.message));
   });
+});
 
-  test("a path outside the repo, or into .git, is never touched", async () => {
-    const { io } = fakeTree({});
-
-    for (const path of ["../outside.mjs", "/etc/hosts", ".git/config"]) {
-      await assert.rejects(swapFiles({ io, swaps: [{ path, before: null }], run: async () => "ran" }), /not a file of the repo/);
-    }
-  });
+// What a proof left changed is pb's own to put back (principle 3: pb repairs its own environment, never the human): the
+// tracked paths git shows after the proof that it did not show before. A path already changed before stays the human's.
+test("the paths a proof left changed are those git shows now and did not show before", () => {
+  const before = " M notes.txt";
+  const after = " M notes.txt\n M src/a.mjs\nMM src/b file.mjs";
+  assert.deepEqual(leftChanged(before, after), ["src/a.mjs", "src/b file.mjs"]);
+  assert.deepEqual(leftChanged(before, before), []);
+  assert.deepEqual(leftChanged("", null), []);
 });

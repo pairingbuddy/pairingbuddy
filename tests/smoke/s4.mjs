@@ -5,7 +5,7 @@
 // (code-scenarios.lens.<slug>) and matches lens-result.schema.json; the stage report's survivors and uncovered are arrays
 // and equal what shared-node/lens-merge.mjs merges from the recorded returns; the stage's spend and the workflow's
 // agentsUsed count the lens agent; and the lens agent ran at the model contracts/lenses.json names, as the smoke env maps
-// that alias. Refuters: the stage spawns at most its row's maxRefuters and its agents stay within maxAgents; each filed
+// that alias. Refuters: the stage spawns one per high finding the ranked lens return sent; each filed
 // verdict's finding_id is its key's item and names a finding the ranked lens return sent; the report's survivors, refuted
 // and unrefuted equal the shared merge over the filed lens returns and verdicts. With no findings the refuter checks hold
 // vacuously and S4 says so. The run may go on past scenarios. The report and artifacts are copied the moment the ledger shows the stage
@@ -16,9 +16,8 @@
 // Read outside the repo, built from the lens agent's recorded ids, is denied by the real hooks/gate.mjs with the run's
 // state in place (the live one, or the captured copy put back), a Read inside it is not, and none of the lens agent's own
 // tool calls was denied, each read among them having passed the gate.
-// Light review (new_feature only, since only that type refactors per cycle): the code-tdd stage is copied the moment the
-// ledger shows it done, and each test whose GREEN that stage recorded has exactly one light-review return filed under
-// code-tdd.lens.<test id>, which matches light-review-result.schema.json, while no identify-* return is filed at all.
+// No review of a cycle (new_feature): the code-tdd stage is copied the moment the ledger shows it done, and it recorded a
+// GREEN but filed no lens, identify-* or refactor-* return: the safety net is the one review of a task.
 // Safety net to draft PR (Task 85): the run goes on to a published draft. The sample carries a README the task makes
 // stale, so the safety net's corpus lens has a true finding to fix. The sample's test command runs behind
 // force-red.mjs, a test-only fixture outside the sample repo, so the first safety-net fix's test run fails once and the
@@ -58,20 +57,17 @@ export { fixPublishGate };
 
 const STAGE = "code-scenarios";
 const TDD_STAGE = "code-tdd";
-const LIGHT_REVIEW_SCHEMA = JSON.parse(readFileSync(join(REPO_ROOT, "contracts", "schemas", "light-review-result.schema.json"), "utf8"));
 const LENS_ROLE = "lens";
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const LENS_MAP = readJson(join(REPO_ROOT, "contracts", "lenses.json"));
 const LENS_SCHEMA = readJson(join(REPO_ROOT, "contracts", "schemas", "lens-result.schema.json"));
 const REFUTER_SCHEMA = readJson(join(REPO_ROOT, "contracts", "schemas", "refuter-verdict.schema.json"));
-const STAGES = readJson(join(REPO_ROOT, "contracts", "stages.json"));
 const REFUTER_ROLE = "refuter";
 const RUNNER_ROLE = "runner";
 const GATE = join(REPO_ROOT, "hooks", "gate.mjs");
 const READ_TOOLS = ["Read", "Grep", "Glob"];
 const LENS_CONFIG = wiredLensConfig(LENS_MAP, STAGE);
 const ROW = LENS_MAP.rows.find(({ stage }) => `code-${stage}` === STAGE);
-const MAX_AGENTS = STAGES.stageMaxAgents[STAGE] ?? STAGES.maxAgents;
 const SAFETY_NET = "code-safety-net";
 const PUBLISH_GATE = "G:publish";
 const BASE = "develop";
@@ -192,28 +188,17 @@ export class ScenariosRecorder extends RunRecorder {
   }
 }
 
-// One light reviewer per refactored cycle: each test whose GREEN code-tdd recorded at this attempt has exactly one lens
-// return filed for it, valid against the light-review schema, and the stage filed no identify-* return.
-function assertLightReviews(tdd) {
+// The build reviews no cycle on its own: code-tdd recorded a GREEN at this attempt, and it filed no lens return, no
+// identify-* return and no refactor-* return.
+function assertNoCycleReview(tdd) {
   const stage = { name: TDD_STAGE, attempt: tdd.entry.attempt };
   const filed = returnsAt(tdd.artifacts, stage);
-  const identify = filed.filter(({ role }) => role.startsWith("identify-"));
-  check(identify.length === 0, `${TDD_STAGE} filed identify-* returns: ${identify.map(({ pbKey }) => pbKey)}`);
   const perTest = tdd.ledger.tests?.perTest ?? {};
   const cycles = Object.keys(perTest).filter((id) => perTest[id].green?.done && perTest[id].green.stage === TDD_STAGE && perTest[id].green.attempt === stage.attempt);
-  check(cycles.length > 0, `${TDD_STAGE} recorded no GREEN, so no cycle was refactored`);
-  const lens = filed.filter(({ role }) => role === LENS_ROLE);
-  for (const id of cycles) {
-    const reviews = lens.filter(({ item }) => item === id);
-    check(reviews.length === 1, `cycle ${id} has ${reviews.length} light-review returns, expected 1: ${reviews.map(({ pbKey }) => pbKey)}`);
-    const result = readReturn(tdd.artifacts, reviews[0].pbKey);
-    check(result !== null, `the light-review return under ${reviews[0].pbKey} does not echo its key`);
-    const problems = violations(LIGHT_REVIEW_SCHEMA, result);
-    check(problems.length === 0, `the return under ${reviews[0].pbKey} breaks light-review-result.schema.json: ${problems}`);
-  }
-  const strays = lens.filter(({ item }) => !cycles.includes(item));
-  check(strays.length === 0, `light-review returns for no refactored cycle: ${strays.map(({ pbKey }) => pbKey)}`);
-  return { cycles: cycles.length, reviewers: lens.length };
+  check(cycles.length > 0, `${TDD_STAGE} recorded no GREEN, so no cycle ran`);
+  const reviews = filed.filter(({ role }) => role === LENS_ROLE || role.startsWith("identify-") || role.startsWith("refactor-"));
+  check(reviews.length === 0, `${TDD_STAGE} reviewed a cycle on its own: ${reviews.map(({ pbKey }) => pbKey)}`);
+  return { cycles: cycles.length };
 }
 
 function lensKeys(stage) {
@@ -240,7 +225,7 @@ function assertVerdicts({ artifacts }, stage, returns) {
   const plan = rankLensReturns(returns, LENS_CONFIG);
   const sentIds = plan.sent.map(({ id }) => id);
   const filed = returnsAt(artifacts, stage).filter(({ role }) => role === REFUTER_ROLE).sort((a, b) => a.round - b.round);
-  check(filed.length <= ROW.maxRefuters, `${filed.length} refuter verdicts are filed in ${STAGE}, over maxRefuters ${ROW.maxRefuters}`);
+  check(filed.length <= sentIds.length, `${filed.length} refuter verdicts are filed in ${STAGE}, over the ${sentIds.length} findings sent`);
   const latest = new Map();
   for (const { item, pbKey } of filed) {
     const verdict = readReturn(artifacts, pbKey);
@@ -317,12 +302,10 @@ function stageAgents(stream) {
   return transcriptDirs(stream).filter(existsSync).flatMap((dir) => readdirSync(dir).filter((file) => /^agent-.*\.meta\.json$/.test(file)).map((file) => ({ dir, file, meta: readJson(join(dir, file)) }))).filter(({ meta }) => labelOf(meta.description)?.stage === STAGE);
 }
 
-// The caps: refuter spawns within the row's maxRefuters, all the stage's agents within its maxAgents.
+// The counts: refuter spawns and all the stage's agents, for the record (no count caps a stage).
 function assertCaps(agents) {
   const refuters = agents.filter(({ meta }) => meta.agentType === `pairingbuddy:${REFUTER_ROLE}`);
-  check(refuters.length <= ROW.maxRefuters, `${refuters.length} refuters spawned in ${STAGE}, over maxRefuters ${ROW.maxRefuters}`);
-  check(agents.length <= MAX_AGENTS, `${agents.length} agents spawned in ${STAGE}, over maxAgents ${MAX_AGENTS}`);
-  return { refuters: refuters.length, agents: agents.length, maxRefuters: ROW.maxRefuters, maxAgents: MAX_AGENTS };
+  return { refuters: refuters.length, agents: agents.length };
 }
 
 // Each lens agent's transcript, beside the meta the recorder reads for its label, names the model that answered.
@@ -635,10 +618,10 @@ async function runS4(budget, record, out, type, task, pluginDir) {
     result.models = assertLensModels(agents, keys, env);
     result.snapshot = assertSnapshot(captured, stage, repo, agents, wfReturn);
     result.confinement = { ...assertOutOfCorpusReadDenied(captured, repo, outside, agents), lensCalls: assertLensCallsAllowed(agents, gateTrace), session: assertReadsReachGate(recorder.stream) };
-    const findings = refuting.plan.sent.length + refuting.plan.pastCut.length;
+    const findings = refuting.plan.sent.length + refuting.plan.standing.length;
     if (type === "new_feature") {
-      check(recorder.tdd !== null, `the ${TDD_STAGE} stage never finished, so the light review cannot be judged; ${result.runNote}`);
-      result.lightReview = assertLightReviews(recorder.tdd);
+      check(recorder.tdd !== null, `the ${TDD_STAGE} stage never finished, so its cycles cannot be judged; ${result.runNote}`);
+      result.cycles = assertNoCycleReview(recorder.tdd);
     }
     result.refuters = { findings, sent: refuting.plan.sent.length, spawned: result.caps.refuters, filed: refuting.filed, note: findings === 0 ? "no findings to refute: the refuter checks hold vacuously" : "" };
     if (findings === 0) console.log("S4: the lens returned no findings, so no findings to refute; the refuter checks hold vacuously");

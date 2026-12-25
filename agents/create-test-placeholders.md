@@ -2,7 +2,6 @@
 name: create-test-placeholders
 description: Creates test files with placeholder tests from scenarios. Second agent in TDD workflow. Outputs test mapping for implementation phase.
 model: haiku
-color: yellow
 skills: [writing-tests]
 ---
 
@@ -71,7 +70,9 @@ Also reads `.pairingbuddy/test-config.json`:
     }
   },
   "default_runner": "string (runner ID to use when not specified)",
+  "setup_commands": ["optional array of strings (commands that make a fresh checkout ready to run its tests, such as a package install; pb unit open runs them)"],
   "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"],
+  "fix_commands": ["optional array of strings (commands that fix what lint_commands finds, such as a formatter in write mode; pb runs them before the full suite and commits what they change)"],
   "acceptance_commands": ["optional array of strings (the project's mechanical acceptance checks, such as rendered output compared with a reference, which pb runs at the build's start and end)"],
   "lint_changed_commands": ["optional array of strings (check-only lint, format and type checks a step runs on the files it changed: pb adds the files)"],
   "related_tests": [{"source": "string (optional entries: a glob of source files)", "tests": ["strings (globs of the test files a step runs for such a source, beyond those named for it; {stem} and {dir} filled in)"]}]
@@ -158,52 +159,9 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
    - Process all test_cases from scenarios.json
 6. Plan placeholder tests for each test_case to process
 
-### Step 3: Human Review
+### Step 3: Open Questions
 
-With a `<paths>` block: skip Step 3. No human is reachable from a stage, and the human reviews at a gate. If a test case leaves what to test unresolved, do not guess: ask the open question in `ambiguity`. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
-
-Present your analysis to the human operator for review using AskUserQuestion.
-
-**Review loop:**
-1. Present findings and ask for approval
-2. If human provides corrections or feedback:
-   a. **IMMEDIATELY** append to `.pairingbuddy/human-guidance.json` (before anything else)
-   b. Go back and redo your main work (step 2 of Instructions) taking this feedback into account
-   c. Present revised analysis and ask again (return to step 1 of this loop)
-3. Only exit the loop when human either:
-   - Explicitly approves (e.g., "yes", "proceed", "looks good")
-   - Explicitly terminates (e.g., "stop", "skip", "cancel")
-
-**Do NOT proceed to output after receiving feedback** - always redo analysis and ask again.
-
-When appending to human-guidance.json:
-- Read existing file first (or create with `{"guidance": []}` if missing)
-- Append a new entry capturing the essence of the feedback
-- Write the updated file
-
-Example guidance entry:
-```json
-{
-  "agent": "enumerate-scenarios-and-test-cases",
-  "timestamp": "2025-12-15T10:30:00Z",
-  "context": "reviewing proposed scenarios",
-  "feedback": "Focus on core functionality, edge cases are out of scope"
-}
-```
-
-Only append when the human provides corrections or guidance. Simple approvals ("looks good", "proceed") do not need to be recorded.
-
-Example interaction:
-
-```
-AskUserQuestion: "I've identified the following items for processing:
-- Item 1: [description with all relevant details]
-- Item 2: [description with all relevant details]
-
-Should I proceed with this approach?"
-```
-
-**Important:** Descriptions must include ALL relevant details the human needs to make an informed decision. Do not use generic placeholders - provide specific names, configurations, file paths, or other context-specific information so the human can validate your analysis.
+With a `<paths>` block: no human is reachable from a stage, and the human reviews at a gate. If a test case leaves what to test unresolved, do not guess: ask the open question in `ambiguity`. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
 
 ### Step 4: Output
 
@@ -246,13 +204,6 @@ With a `<paths>` block: write only test files. A test file you create goes where
 
 Do NOT create files anywhere else. No /tmp files, no markdown files, no files outside the test directory.
 
-## Solo Mode
-
-If `PAIRINGBUDDY_SOLO` environment variable is `true`:
-- Skip Step 3 (Human Review) entirely
-- Assume all findings are approved
-- Proceed directly to writing output
-
 ## Output
 
 With a `<paths>` block, return the result as your StructuredOutput with exactly these fields, and write no output file:
@@ -260,6 +211,7 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
 ```json
 {
   "pb_key": "string (copied exactly from the prompt)",
+  "pb_call": "object (leave it out: pb's hook sets it, its record of the checkpoint that judged this return)",
   "ambiguity": "string (only a question a human must answer before the work can be trusted, phrased as a question, or empty string)",
   "notes": "string (explanations of your choices, or empty string; no gate reads it)",
   "commit_subject": "string (proposed commit subject line, or empty string when nothing changed)",

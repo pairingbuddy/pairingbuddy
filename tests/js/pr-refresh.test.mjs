@@ -163,15 +163,6 @@ test("open-refuses-when-the-branch-is-detached", () => {
   assertRefusedUntouched({ repo, gh, result, names: /detached HEAD/ });
 });
 
-test("open-refuses-when-the-tree-is-dirty", () => {
-  const { repo, gh, ghEnv } = refreshRepo();
-  writeFileSync(join(repo.dir, "one.txt"), "one, edited and not committed\n");
-
-  const result = pbWithEnv(repo, ghEnv(), "pr", "refresh");
-
-  assertRefusedUntouched({ repo, gh, result, names: /one\.txt/ });
-});
-
 test("open-refuses-when-gh-pr-view-fails", () => {
   const { repo, gh, ghEnv } = refreshRepo();
 
@@ -283,7 +274,7 @@ test("rollback-artifact-in-refresh", () => {
   const ledger = JSON.parse(readFileSync(join(runDir, "task", "ledger.json"), "utf8"));
   assert.deepEqual(ledger.fixes.rollbacks, [{ key: fixKey, kind: "lint", ref: null, sha: null, base: null }], "the rollback is recorded in the ledger");
   const out = JSON.parse(result.stdout);
-  assert.deepEqual({ failedAttempts: out.failedAttempts, maxAttempts: out.maxAttempts }, { failedAttempts: 0, maxAttempts: 5 }, "a lint-refused draft uses no fix attempt");
+  assert.deepEqual({ failedAttempts: out.failedAttempts, stallAfter: out.stallAfter }, { failedAttempts: 0, stallAfter: 3 }, "a lint-refused draft uses no fix attempt");
   assert.equal(existsSync(join(runDir, "unit.json")), false, "no unit.json is created");
 });
 

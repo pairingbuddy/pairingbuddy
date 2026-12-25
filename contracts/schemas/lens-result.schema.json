@@ -33,7 +33,8 @@
           "title": { "type": "string", "maxLength": 60, "description": "The gist of the finding in at most 60 characters, like a commit subject" },
           "claim": { "type": "string", "description": "What is wrong, in one or two sentences, grounded in evidence the agent read" },
           "where": { "type": "string", "description": "A file path with an optional line, or the subject item" },
-          "loses_work": { "type": "boolean", "description": "True when the change can lose the human's work or data (a force delete or overwrite, a discarded commit or file, a safety guard that fails open); such a finding blocks whatever its rule and severity" }
+          "loses_work": { "type": "boolean", "description": "True when the change can lose the human's work or data (a force delete or overwrite, a discarded commit or file, a safety guard that fails open); such a finding blocks whatever its rule and severity" },
+          "breaks": { "type": "boolean", "description": "True when the planned change will make a file it leaves alone fail (a caller, test or fixture of something it deletes or renames), with where naming that file; such a finding joins the work to fix, never left as is" }
         }
       }
     }

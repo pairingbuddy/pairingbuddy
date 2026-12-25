@@ -6,12 +6,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { goOnHelps } from "../../shared-node/ask-evidence.mjs";
-import { STAGE_TRIES, autoDecide, isSelfFault, retryOnNewBuild } from "../../shared-node/auto-route.mjs";
+import { STALL_AFTER, autoDecide, isSelfFault, retryOnNewBuild } from "../../shared-node/auto-route.mjs";
 import { INPUT_PARTS, futileRerun } from "../../shared-node/futile-rerun.mjs";
 import { parkedWait } from "../../shared-node/parked-view.mjs";
 import { STOP_CODES } from "../../shared-node/stop-codes.mjs";
 
-const inputs = { task: "t1", head: "h1", tree: "w1", build: "b1", config: "c1", guidance: "g1" };
+const inputs = { task: "t1", head: "h1", tree: "w1", env: "e1", build: "b1", config: "c1", guidance: "g1" };
 
 test("a stop with every input the same as the last failed try is a futile rerun, whatever its code, and says what must change", () => {
   for (const code of STOP_CODES) {
@@ -38,27 +38,27 @@ test("a stage that recorded no inputs at its start (an older run), or an input p
 
 // ---------- the route: no attempt offered, the human asked with the evidence ----------
 
-const futileHold = { kind: "stop", code: "commit-plan-unusable", futile: true, why: "its run stopped: the config change changed nothing" };
+const futileHold = { kind: "stop", code: "step-failed", futile: true, why: "its run stopped: the config change changed nothing" };
 
 test("under auto a futile stop is never rerun, even with every rerun left: it is set aside for the human", () => {
   const decided = autoDecide({ hold: futileHold, clears: 0, park: null });
 
   assert.deepEqual(decided, { do: "park", futile: true });
   assert.deepEqual(autoDecide({ hold: { ...futileHold, futile: false }, clears: 0 }), { do: "retry" }, "the same stop with a changed input is rerun");
-  assert.ok(STAGE_TRIES > 1);
+  assert.ok(STALL_AFTER > 1);
 });
 
 test("a futile stop is not pb's own failure to retry later on its own: only a new pb build takes it up again", () => {
   assert.equal(isSelfFault(futileHold), false);
   assert.equal(isSelfFault({ ...futileHold, futile: false }), true);
-  const entry = { kind: "decision", held: true, futile: { code: "commit-plan-unusable", why: "x" }, pbBuild: "b1" };
-  const ledger = { stop: { code: "commit-plan-unusable" }, needsHuman: null };
+  const entry = { kind: "decision", held: true, futile: { code: "step-failed", why: "x" }, pbBuild: "b1" };
+  const ledger = { stop: { code: "step-failed" }, needsHuman: null };
   assert.equal(retryOnNewBuild(entry, ledger, "b2"), true);
   assert.equal(retryOnNewBuild(entry, ledger, "b1"), false);
 });
 
 test("Go on is not offered for a futile stop on the same pb, and is once pb changed", () => {
-  const stop = { code: "commit-plan-unusable", reason: "the config change changed nothing" };
+  const stop = { code: "missing-artifact", reason: "the config change changed nothing" };
   const entry = { kind: "decision", futile: { code: stop.code, why: "nothing changed since the last try" }, pbBuild: "b1" };
 
   assert.equal(goOnHelps({ entry, stop, build: "b1" }).helps, false);
@@ -67,7 +67,7 @@ test("Go on is not offered for a futile stop on the same pb, and is once pb chan
 });
 
 test("the parked ask about a futile stop shows the stop and why pb did not rerun it, and offers only guidance", () => {
-  const stop = { code: "commit-plan-unusable", reason: "commit-plan-unusable: the config change changed nothing", why: "config change: the config change changed nothing", seq: 3 };
+  const stop = { code: "step-failed", reason: "step-failed: the config change changed nothing", why: "config change: the config change changed nothing", seq: 3 };
   const entry = { id: "p1", unit: "T12a", kind: "decision", held: true, pbBuild: "b1", futile: { code: stop.code, why: "nothing changed since the last try: config change: the config change changed nothing" } };
 
   const wait = parkedWait(entry, { stop, needsHuman: null }, { build: "b1" });
@@ -78,7 +78,7 @@ test("the parked ask about a futile stop shows the stop and why pb did not rerun
 });
 
 test("a run parked after its stop was cleared shows the stop the park recorded", () => {
-  const stop = { code: "commit-plan-unusable", reason: "commit-plan-unusable: the config change changed nothing" };
+  const stop = { code: "step-failed", reason: "step-failed: the config change changed nothing" };
   const entry = { id: "p1", unit: "T12a", kind: "decision", held: true, pbBuild: "b1", stopRecord: stop };
 
   const wait = parkedWait(entry, { stop: null, needsHuman: null }, { build: "b1" });

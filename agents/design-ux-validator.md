@@ -2,7 +2,6 @@
 name: design-ux-validator
 description: Validates design system artifacts for structural correctness. Checks file existence, token architecture, template compliance, and browser functionality.
 model: sonnet
-color: green
 skills: []
 ---
 

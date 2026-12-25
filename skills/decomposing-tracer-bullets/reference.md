@@ -21,7 +21,7 @@ The key insight: **each tracer bullet is a complete, working feature** — not a
 Every slice states two things in the human's terms:
 
 - **Demo:** what the human can do at its end that they could not before. "Run the export against my local database and open the full report file", not "report writer module done".
-- **Entry point:** how it is run. `report-export --out nightly.csv`, the nightly job in staging, `GET /reports/nightly`, the reports page. Never only the test suite.
+- **Entry point:** how it is run. `report-export --out nightly.csv`, the nightly job run on its schedule, `GET /reports/nightly`, the reports page. Never only the test suite.
 
 The proposal shown to the human leads with these, slice by slice. The code each slice takes comes after, as its tasks.
 
@@ -30,6 +30,8 @@ The proposal shown to the human leads with these, slice by slice. The code each 
 ### 1. End-to-End Through All Layers
 
 Every tracer bullet must touch all the layers it will eventually need. If the feature involves UI, API, business logic, and storage, then TB1 touches all four — even if it only handles the simplest possible case.
+
+End to end means through the real code paths, not through main or staging. Each external service the work talks to (an API, webhooks or events, sending email) sits behind a fake built on its known behaviour: contract tests, recorded responses or fakes, so the suite proves the integration without the live service.
 
 **Right:** TB1 handles a single item, happy path, through all layers.
 **Wrong:** TB1 builds all the database models. TB2 builds all the API endpoints. TB3 builds the UI.
@@ -41,17 +43,13 @@ Each TB adds the minimum needed to deliver its goal. TB1 is the simplest useful 
 ### 3. YAGNI Alignment
 
 You can stop after any TB and have something that works. This means:
-- TB1 is independently deployable
+- TB1 works on its own, proven by its tests (it is not deployed: nothing reaches main or staging before feature parity)
 - Each subsequent TB adds value but is not required
 - If requirements change after TB3, you haven't wasted work on TB7
 
 ### 4. Verification at the End
 
-Every TB ends with a verification task. This might be:
-- Automated e2e tests
-- Integration tests
-- Manual verification steps
-- A combination
+Every TB ends with an automated verification task: e2e tests, integration tests, browser checks (Playwright), a scripted run of its entry point, or a combination. What truly needs a person waits for the plan's one final `[HUMAN]` task.
 
 The verification task is a first-class task in the plan, not an afterthought.
 
@@ -71,7 +69,7 @@ TB1 should be the absolute simplest end-to-end path:
 
 ### Follow the Human's Order
 
-When the human's goal names stages, the slices follow them in that order. "First a command I run locally, then the same thing on a schedule in staging, then send the file automatically" is three slices, in that order, each a widening of the same path. If the order is unclear, brainstorming confirms it before decomposition starts.
+When the human's goal names stages, the slices follow them in that order. "First a command I run locally, then the same thing on a schedule, then send the file automatically" is three slices, in that order, each a widening of the same path. If the order is unclear, brainstorming confirms it before decomposition starts. A stage in a shared environment such as staging is built and proven by tests on the branch; deploying it there waits for the plan's final task.
 
 ### Add One Dimension Per TB
 
@@ -88,9 +86,9 @@ Each subsequent TB widens or hardens the same path by exactly one new dimension:
 
 This is illustrative — the actual dimensions depend on the feature.
 
-### Natural Deployment Points
+### Natural Stopping Points
 
-TB boundaries should align with points where you could deploy and get value. Ask: "If we stopped here, would users benefit?" If yes, it's a good boundary.
+TB boundaries should align with points where the work would give value once it ships. Ask: "If we stopped here, would users benefit?" If yes, it's a good boundary. Shipping itself waits: nothing reaches the main branch until the new work is at feature parity with what main already does, so a TB boundary is never a merge to main or a deploy.
 
 ### Independent Value
 
@@ -118,10 +116,6 @@ If the feature involves both reading and writing data, start with read. Reading 
 
 Build the core feature before adding extensions, plugins, or configurability. Extensions are separate TBs.
 
-### Manual Before Automated
-
-If something can be done manually first (e.g., data migration, configuration), do it manually in TB1. Automating it is a separate TB.
-
 ## Anti-Patterns
 
 ### Slicing by Code Change or by Layer
@@ -143,10 +137,10 @@ None of these says what the human can run. "Logger cleanup" and "migration" are 
 | TB | Demo | Entry point |
 |----|------|-------------|
 | TB1 | Run the export against my local database and open the full report file | `report-export --out nightly.csv` |
-| TB2 | See last night's file in the shared staging folder, written by the scheduled job, which retries, catches up a missed run and alerts on failure | the nightly export job in staging |
-| TB3 | The stored file reaches its recipients without anyone sending it | the job's delivery step, checked in the recipients' inbox |
+| TB2 | See last night's file in the output folder, written by the scheduled job, which retries, catches up a missed run and alerts on failure | the nightly export job, run on its schedule |
+| TB3 | The stored file reaches its recipients without anyone sending it | the job's delivery step, checked against a fake mail service built on the real one's known behaviour |
 
-The migration and the logger cleanup are tasks inside TB1, whose path needs them. The spike is a task inside the slice whose path needs its answer.
+The migration and the logger cleanup are tasks inside TB1, whose path needs them. None of the slices merges to main or deploys: the one staging run, with the job deployed there, is the plan's final task. The spike is a task inside the slice whose path needs its answer.
 
 A cross-cutting fix is a slice of its own only when it is independently shippable value the human can run.
 
@@ -182,6 +176,12 @@ Every TB must have a verification task that proves it works end-to-end.
 
 **Right:** Every TB ends with a concrete verification that demonstrates working functionality: the human runs its entry point on the real path.
 
+### Shipping Before Feature Parity
+
+**Wrong:** TB1 merges to main and deploys to staging so the next slices can build on it there.
+
+Main and the shared environment break while pieces are missing. Every slice is built and proven on its own stacked branch instead, the plan ends with green builds and open pull requests, and the one staging run is the plan's final task. Only what that run finds is fixed after it.
+
 ## Inline Spikes
 
 When a TB depends on a technical unknown, insert a spike task before the implementation, inside that TB. A spike is never a slice of its own:
@@ -191,7 +191,7 @@ When a TB depends on a technical unknown, insert a spike task before the impleme
 3. **Spike completes:** Answer informs the implementation approach
 4. **Continue with implementation:** Now you know how to proceed
 
-Spikes are time-boxed. If the spike doesn't resolve the unknown, escalate to the human for a decision.
+Spikes are time-boxed. If the spike doesn't resolve the unknown, the implementation takes the safest option it found and pb re-plans from there.
 
 ## Relationship to TDD
 
@@ -201,4 +201,4 @@ Tracer bullets and TDD are complementary:
 - **Task level:** Each task within a TB follows RED-GREEN-REFACTOR
 - **Verification task:** May include e2e tests that exercise the full TB path
 
-The TB verification task is itself a first-class task that goes through the TDD workflow. It may produce integration tests, e2e tests, or define manual verification steps — determined at execution time based on what makes sense for the specific TB.
+The TB verification task is itself a first-class task that goes through the TDD workflow. It produces automated checks (integration tests, e2e tests, browser checks, scripted runs), chosen at execution time for the specific TB.

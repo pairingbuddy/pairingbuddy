@@ -1,21 +1,21 @@
 // A change must never make the full suite run fewer tests unseen (live, plan task 132a, 2026-12-17: 43 ported test files
 // landed outside the node runner's folder, the file that used to run them was deleted, and the task end, the safety net
 // and publish all passed). The task's baseline keeps the suite's reach (which test files a runner takes, and which look
-// like tests but none takes) and each run's test count; a full run is judged against both. The family, each a problem:
-// - unreached: a test file the task added (or moved, or ported) where no configured runner reaches it;
-// - lost: a test file a runner reached before the task that none reaches now (deleted, moved out, or the runner config
-//   narrowed), and no reached file of the same name took its place;
-// - count: the suite runs fewer tests than at the baseline (a wrapper that runs less than its folder holds shows only here).
-// A loss or a fall is fine only when something the human approved in the task names the removal. Pure: pb records and judges with it alike.
+// like tests but none takes) and each run's test count; a full run is judged against both. The intent is that nothing is
+// lost, not that every file stays where it was:
+// - unreached: a test file the task added (or moved, or ported) where no configured runner reaches it: red, no test in it
+//   runs;
+// - count: the suite runs fewer tests than at the baseline (a wrapper that runs less than its folder holds shows only here);
+// - lost: a test file a runner reached before the task that none reaches now, named only when the count fell or cannot be
+//   read. Tests moved, merged or renamed on purpose leave the count as it was, and that is no loss.
+// A loss or a fall may be the task's own removal, which only the human can say: each is a doubt G:publish lists, and the
+// human's answer there settles it. Pure: pb records and judges with it alike.
 import { matchesGlob } from "./glob-match.mjs";
-import { isTestFileOf } from "./test-run.mjs";
+import { USUAL_TEST_FILE, isTestFileOf } from "./test-run.mjs";
 
 const LINT_RUNNER = "lint";
 // How many files a message names before it says how many more.
 const SHOWN = 10;
-
-// The usual test file names, as test-run.mjs reads them for a runner with no file_pattern.
-const USUAL_TEST_FILE = /(?:^|\/)(?:test_[^/]*\.py|[^/]*_test\.(?:py|go)|[^/]*\.(?:test|spec)\.[cm]?[jt]sx?)$/;
 // Folders no test runner of the project's own is meant to reach.
 const NOT_THE_PROJECTS = /(?:^|\/)(?:node_modules|\.[^/]+)\//;
 
@@ -73,53 +73,20 @@ function countsByRunner(runs) {
   return counts;
 }
 
-// ---------- what the task states it removes ----------
-
-const REMOVAL = /\b(?:remov\w*|delet\w*|drop\w*|retir\w*|cut)\b/i;
-const MENTIONS_TESTS = /\btests?\b/i;
-const tokensOf = (line) => line.split(/\s+/).map((word) => word.replace(/^[`'"(\[]+/, "").replace(/[`'")\],.:;!?]+$/, "")).filter(Boolean);
-const baseName = (path) => path.split("/").at(-1);
-
-// Whether a line names the file: its path, its name, a folder it is in (a word with a slash), or its extension.
-function names(token, file) {
-  if (token === file || token === baseName(file)) return true;
-  if (token.includes("/")) return file.startsWith(`${token.replace(/\/+$/, "")}/`);
-  return /^\.\w+$/.test(token) && file.endsWith(token);
-}
-
-// Whether the task states the removal of a file: one line both says remove (delete, drop, retire, cut) and names it.
-export function statesRemoval(task, file) {
-  return String(task ?? "").split("\n").some((line) => REMOVAL.test(line) && tokensOf(line).some((token) => names(token, file)));
-}
-
-// Whether the task states that tests go: a line that says remove and says tests.
-const statesTestsRemoved = (task) => String(task ?? "").split("\n").some((line) => REMOVAL.test(line) && MENTIONS_TESTS.test(line));
-
-// The human-approved records of the task, as lines a removal is read from: the task text with the human's answers, the
-// tidy-up list's test issues (approved at G:scope, or the task says tests go), and each test the human cut.
-export function approvedText(task, { scope, cuts } = {}) {
-  const issues = scope?.approved === true || statesTestsRemoved(task) ? (scope?.issues ?? []) : [];
-  const lines = [...issues.map(({ file, issue_type: type, description }) => `${type} ${file} ${description ?? ""}`), ...(cuts ?? []).map(({ selector }) => `cut ${selector?.test_file ?? ""}`)];
-  return [String(task ?? ""), ...lines.map((line) => line.replace(/\s+/g, " "))].join("\n");
-}
-
 // ---------- the judgment ----------
-
-// A test file's name with its test marks taken off, so test_hook_rules.py and hook-rules.test.mjs are the same test.
-const stemOf = (path) => baseName(path).toLowerCase().replace(/^test_/, "").replace(/(?:[._-](?:test|spec))?(?:\.[cm]?[jt]sx?|\.py|\.go|\.rb)$/, "").replace(/_test$/, "").replace(/_/g, "-");
 
 const listed = (files) => files.slice(0, SHOWN).join(", ") + (files.length > SHOWN ? `, and ${files.length - SHOWN} more` : "");
 const reachOf = (config) => Object.entries(config?.runners ?? {}).map(([id, runner]) => `${id} (${runner.test_directory}, ${runner.file_pattern ?? "the usual test names"})`).join("; ");
 
-// The problems of a full run against the task's baseline, [] when the suite still runs all it ran. baseline: the task's
-// baseline record ({ runs, reach }); runs: the full run's; reach: suiteReach now; task, approvals: see approvedText; config:
-// the runners now. A part the baseline did not record (no reach, a count a run does not say) judges nothing.
-export function shrinkProblems({ baseline, runs, reach, task, approvals, config }) {
+// What a full run left out against the task's baseline, [] when the suite still runs all it ran. baseline: the task's
+// baseline record ({ runs, reach }); runs: the full run's; reach: suiteReach now; cuts: the tests the human cut, whose own
+// file and count are theirs to lose; config: the runners now. A part the baseline did not record (no reach, a count a run
+// does not say) judges nothing. Each is { kind: "unreached" | "lost" | "count", text }.
+export function shrinkProblems({ baseline, runs, reach, cuts = [], config }) {
   if (!Array.isArray(baseline?.runs)) return [];
-  const approved = approvedText(task, approvals);
   const problems = [];
+  const count = countFall(baseline.runs, runs, cuts, config);
   const before = baseline.reach;
-  let lostStated = false;
   if (before !== undefined && reach !== undefined) {
     // A baseline past a base merge on a green unit (baseline.mjs greenBefore) knows only the files of that green point: a
     // test file the merge brought where no runner reaches it is unreached for this task to settle.
@@ -128,37 +95,48 @@ export function shrinkProblems({ baseline, runs, reach, task, approvals, config 
     const unreached = reach.unreached.filter((file) => !known.has(file));
     if (unreached.length > 0) problems.push({ kind: "unreached", files: unreached, text: `${unreached.length} test ${unreached.length === 1 ? "file is" : "files are"} where no configured runner reaches ${unreached.length === 1 ? "it" : "them"}: ${listed(unreached)}. The runners reach: ${reachOf(config)}. Move them where a runner reaches them, or fix the file names` });
     const now = new Set(reach.reached);
-    const newcomers = new Set(reach.reached.filter((file) => !before.reached.includes(file)).map(stemOf));
-    const gone = before.reached.filter((file) => !now.has(file) && !newcomers.has(stemOf(file)));
-    const unstated = gone.filter((file) => !statesRemoval(approved, file));
-    lostStated = gone.length > 0 && unstated.length === 0;
-    if (unstated.length > 0) {
+    const cutFiles = new Set(cuts.map(({ selector }) => selector?.test_file));
+    // Files gone while the count holds were moved, merged or renamed: no loss.
+    const gone = count === null ? [] : before.reached.filter((file) => !now.has(file) && !cutFiles.has(file));
+    if (gone.length > 0) {
       const still = new Set(reach.unreached);
-      const shown = unstated.map((file) => (still.has(file) ? `${file} (still there, no runner reaches it)` : file));
-      problems.push({ kind: "lost", files: unstated, text: `${unstated.length} test ${unstated.length === 1 ? "file" : "files"} a runner ran before the task ${unstated.length === 1 ? "is" : "are"} no longer run, and nothing the human approved in the task removes ${unstated.length === 1 ? "it" : "them"}: ${listed(shown)}. Put ${unstated.length === 1 ? "it" : "them"} back where a runner reaches ${unstated.length === 1 ? "it" : "them"}, or port ${unstated.length === 1 ? "it" : "them"} to a file a runner reaches` });
+      const shown = gone.map((file) => (still.has(file) ? `${file} (still there, no runner reaches it)` : file));
+      problems.push({ kind: "lost", files: gone, text: `${gone.length} test ${gone.length === 1 ? "file" : "files"} a runner ran before the task ${gone.length === 1 ? "is" : "are"} no longer run: ${listed(shown)}` });
     }
   }
-  const then = countsByRunner(baseline.runs);
+  if (count) problems.push(count);
+  return problems;
+}
+
+// The one check of the intent, nothing lost: the count problem when the suite runs fewer tests than at the baseline (less
+// the human's cuts), null when it runs as many, undefined when a run does not say its count.
+function countFall(baselineRuns, runs, cuts, config) {
+  const then = countsByRunner(baselineRuns);
   const nowCounts = countsByRunner(runs);
   const runnersNow = new Set(Object.keys(config?.runners ?? {}));
   const readable = [...then.values()].every((n) => n !== null) && [...then.keys()].every((id) => !runnersNow.has(id) || (nowCounts.has(id) && nowCounts.get(id) !== null)) && [...nowCounts.values()].every((n) => n !== null);
-  if (readable && then.size > 0) {
-    const ids = [...new Set([...then.keys(), ...nowCounts.keys()])].sort();
-    const total = (counts) => sum(ids.map((id) => counts.get(id) ?? 0));
-    const [was, is] = [total(then), total(nowCounts)];
-    if (is < was && !lostStated && !statesTestsRemoved(approved)) {
-      const per = ids.map((id) => `${id} ${then.get(id) ?? 0} → ${nowCounts.get(id) ?? 0}`).join(", ");
-      problems.push({ kind: "count", before: was, after: is, text: `the full suite runs fewer tests: ${was} tests before the task, ${is} now (${per}), and nothing the human approved in the task removes tests. Bring the missing tests back into the suite` });
-    }
-  }
-  return problems;
+  if (!readable || then.size === 0) return undefined;
+  const ids = [...new Set([...then.keys(), ...nowCounts.keys()])].sort();
+  const total = (counts) => sum(ids.map((id) => counts.get(id) ?? 0));
+  const [was, is] = [total(then), total(nowCounts)];
+  if (is >= was - cuts.length) return null;
+  const per = ids.map((id) => `${id} ${then.get(id) ?? 0} → ${nowCounts.get(id) ?? 0}`).join(", ");
+  return { kind: "count", before: was, after: is, text: `the suite runs ${was - is} fewer tests: ${was} before the task, ${is} now (${per})` };
 }
 
 // The problems in one text, for a refusal or a mend.
 export const shrinkText = (problems) => `The suite shrank: ${problems.map(({ text }) => text).join("; ")}.`;
 
-// A full record judged for a shrink: it does not pass, and keeps the problems as its evidence. Untouched with none.
+// The doubt G:publish lists for what a suite lost, which the human's answer there settles.
+export const shrankDoubt = (shrank) => `${[...shrank].sort((a, b) => (b.kind === "count") - (a.kind === "count")).map(({ text }) => text).join("; ")}. Did the task mean to remove these tests?`;
+
+// A full record judged against the task's baseline. A test file no runner reaches fails it, with the problems as its
+// evidence (shrink); a lost file or a lower count leaves it as it was, kept beside it (shrank) as a doubt for G:publish.
+// Untouched with none.
 export function judgedShrink(record, facts) {
   const problems = shrinkProblems({ ...facts, runs: record.runs });
-  return problems.length === 0 ? record : { ...record, passed: false, shrink: problems };
+  const shrink = problems.filter(({ kind }) => kind === "unreached");
+  const shrank = problems.filter(({ kind }) => kind !== "unreached");
+  if (problems.length === 0) return record;
+  return { ...record, ...(shrink.length > 0 ? { passed: false, shrink } : {}), ...(shrank.length > 0 ? { shrank } : {}) };
 }

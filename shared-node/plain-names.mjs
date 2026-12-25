@@ -19,8 +19,6 @@ const PLAIN_NAMES = {
   "G:publish": "your OK to publish",
   "G:scope": "your OK on what to tidy up",
   "G:unit": "your OK on this experiment",
-  // the wait a changed test-config raises (shared-node/config-wait.mjs)
-  "config-changed": "the test settings changed: check and accept them",
   "config-approval": "your OK on the config change",
   // agents
   "apply-config-change": "changing the config",
@@ -58,23 +56,18 @@ const PLAIN_NAMES = {
   "design-ux-gallery-generator": "building the gallery",
   // stop codes
   "missing-artifact": "a step didn't write its file",
-  "commit-plan-unusable": "the commit plan was unusable",
   "commit-failed": "the commit failed",
-  "no-selector-template": "can't run one test on its own",
+  "config-cannot-run": "the test config can't run these tests",
   "human-stopped": "you asked it to stop",
   "attempt-cap": "it ran out of fix attempts",
-  "agent-budget": "the agent budget ran out",
   "step-failed": "a step kept failing",
-  "relay-unread": "pb's reply could not be read",
-  "pr-label-missing": "a PR label is not in the repo",
   "tests-red": "the tests were not green",
   "gate-off": "safety checks are off",
   "pb-changed": "pb changed under this session",
   "pb-crash": "pb hit a bug of its own",
   "check-failed": "pb's own test check failed",
   "tests-not-built": "tests of the task could not be built",
-  "blocked": "a step needs your word to go on",
-  "check-red": "a check was red at the start",
+  "blocked": "someone else pushed to the branch",
   // task types
   "config_change": "config change",
   "bug_fix": "bug fix",
@@ -110,8 +103,6 @@ const PLAIN_NAMES = {
   "config-fit": "fit with the config",
   "scope-serves-intent": "scope fits the goal",
   "claims-against-recorded-evidence": "claims checked against evidence",
-  // the one lens of a cycle's light review
-  "light-review": "quick review",
 };
 
 export function plainName(id) {
@@ -139,6 +130,7 @@ export function stageRun(attempt) {
   return `run ${attempt} (restarted ${restarts === 1 ? "once" : `${restarts} times`})`;
 }
 
-// A stage's fixes: how many were tried, kept or undone, and how many were undone of the most the stage allows before it
-// stops. Told as fixes, never "attempt", so it is not taken for a run of the stage.
-export const fixesLine = ({ attempts, rolledBack, maxAttempts }) => `fixes: ${attempts} tried, undone: ${rolledBack} of ${maxAttempts} allowed`;
+// A stage's fixes: how many its run tried, kept or undone, and how many were undone in a row (since its last kept fix),
+// which is what the one stall rule stops fixing on (stallAfter, shared-node/limits.mjs). The tries are never set against
+// the limit: a kept fix is progress, so the tries may pass it. Told as fixes, never "attempt", so it is not taken for a run.
+export const fixesLine = ({ attempts, rolledBack, stallAfter }) => `fixes: ${attempts} tried, ${rolledBack} undone in a row (pb stops fixing at ${stallAfter})`;

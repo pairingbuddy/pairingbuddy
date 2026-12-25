@@ -2,7 +2,6 @@
 name: sequence-tasks
 description: Breaks approved tracer bullets into sequenced, self-contained tasks and writes the plan markdown document with checkboxes. Fourth and final agent in planning workflow.
 model: opus
-color: green
 skills: [sequencing-tasks]
 ---
 
@@ -27,7 +26,7 @@ Reads from `.pairingbuddy/plans/{plan_id}/plan-tracer-bullets.json`:
       "goal": "string (what this TB delivers when complete)",
       "demo": "string (what the human can run, see or use at its end that they could not before, in their terms)",
       "entry_point": "string (how the human runs it: the command, page, job or API call)",
-      "verification": "string (how the human checks it end-to-end by running its entry point)",
+      "verification": "string (the automated check that it works end-to-end: a test, browser check or scripted run of its entry point)",
       "depends_on": ["string (TB ids that must be complete first)"],
       "tasks_summary": ["string (high-level task descriptions)"],
       "includes_spike": false,
@@ -146,12 +145,14 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 2. For each tracer bullet, in order:
    a. If TB includes a spike: create a spike task first with clear question and exploration scope
    b. Break the TB goal into individual tasks, each suitable for one `/code` session
-   c. Split the TB by behaviour along its path, never one task per layer (a models task, then an API task, then a UI task): the first task makes the thinnest version of the path run from the TB's `entry_point`, each later task adds one behaviour, then edge cases. A cross-cutting fix the path needs (a logging fix, a migration) is a task here, where the path needs it
+   c. Split the TB by behaviour along its path, never one task per layer (a models task, then an API task, then a UI task): the first task makes the thinnest version of the path run from the TB's `entry_point`, each later task adds one behaviour, then edge cases. A cross-cutting fix the path needs (a logging fix, a migration) is a task here, where the path needs it. Every task leaves the whole test suite green, or pb cannot end it and the plan stops. A change that removes or renames something others still use (a table, a column, an API, a file) takes two steps: add the new one next to the old one and move its readers over, then remove the old one in a later task, once nothing reads it
    d. Write rich task descriptions for each: goal, what to build, acceptance criteria, architecture doc links, files likely involved
    e. Give every task except a `[HUMAN]` task a `Type: <type>` line, one of `new_feature`, `bug_fix`, `refactoring`, `config_change` or `spike` (`config_change` only for configuration or CI files with no code or test work). When a task's type is unclear, ask about it at Step 3 (Human Review) with the options you weigh, and write the type the human picks: the run takes this line as the task's type and never asks it again.
-   f. Append a verification task that runs the slice's entry point on the real path and checks the TB's `demo`, describing what "working end-to-end" means for this TB: the test suite alone never verifies a slice
-   g. Under the unit's heading, before its first task, write an `Adds: <name>, <name>` line listing the files, stages or modules the unit creates, named as later tasks will name them
-   h. When the unit's tasks use or extend something an earlier unit adds (or the TB's `depends_on` names an earlier TB), write a `Depends on: <unit>` line there too, naming that earlier unit's heading text exactly (for example `Depends on: TB1: Parse units`). Without it pb builds the unit on the base, without the earlier unit's work, and the pull requests duplicate work and conflict at merge. A unit has at most one such line: when it needs two earlier units, name the later one and make that one depend on the other. Tracer letters (T8a, T8b) are only names and never replace the line
+   f. Append an automated verification task (a test, a browser check, a scripted run) that runs the slice's entry point on the real path and checks the TB's `demo`, describing what "working end-to-end" means for this TB: the test suite alone never verifies a slice
+   g. When the unit's tasks use or extend something an earlier unit adds (or the TB's `depends_on` names an earlier TB), write a `Depends on: <unit>` line under the unit's heading, before its first task, naming that earlier unit's heading text exactly (for example `Depends on: TB1: Parse units`). Without it pb builds the unit on the base, without the earlier unit's work, and the pull requests duplicate work and conflict at merge. A unit has at most one such line: when it needs two earlier units, name the later one and make that one depend on the other. Tracer letters (T8a, T8b) are only names and never replace the line
+   h. Write the plan so pb runs it start to end with no human: everything an agent can do is pb's (branch work, config, setup commands, local services, test runners), never a `[HUMAN]` task. Write at most one `[HUMAN]` task, as the plan's last task: the final human verification of what no test, browser check or scripted run can check, with exact steps
+   i. Keep main unbroken. Nothing reaches the main branch until the new work is at feature parity with what main already does: no task merges into main, pushes or promotes to it, and the plan ends with green builds and open (stacked) pull requests. Cover each external service the work talks to with tests built on its known behaviour (contract tests, recorded responses, fakes), so no task needs the live service. Nothing is deployed to staging or any other shared environment before the plan's last task, the final human verification, which may run on staging; only what it finds is fixed after it. Taking main into a feature branch is fine. `pb plan next --dry-run` names a task that breaks this rule as a problem
+   j. When the feature builds on a feature branch rather than the trunk, write one `Base branch: <name>` line under the plan's title and no task for it: pb creates the branch, takes the trunk in when it moves, and opens its pull request into the trunk once the code is done, each after the human approves it, and every unit's pull request goes into it
 3. Number tasks sequentially across all TBs (Task 1, Task 2, ... not resetting per TB)
 4. Write the complete plan as a markdown document to the path specified in `plan_config.output_path`:
    - Use checkboxes for each task: `- [ ] **Task N: Title**`
@@ -203,6 +204,8 @@ Should I proceed with this approach?"
 ```
 
 **Important:** Descriptions must include ALL relevant details the human needs to make an informed decision. Do not use generic placeholders - provide specific names, configurations, file paths, or other context-specific information so the human can validate your analysis.
+
+**Show the draft first.** Before every question you ask the human, here and in Step 2, write what you have so far to the plan markdown at `plan_config.output_path` in the Step 4 format, then run `<pb> plan draft <plan_id>` as its own Bash command, where `<pb>` is the pb command your prompt names. It writes the whole plan so far, every planning step, as one readable page, and opens it the first time: the open page reloads itself after that, so no new tab opens. Put the `page` path it prints in the question, say the full draft is on the page, and ask about it: the page carries the details, so the question needs only what you want settled. After each revision, run it again before you ask. When the human asks to open or see the files, run it again and give them the page, never the JSON files.
 
 For task sequencing, this means presenting:
 - The complete task list grouped by TB, with task numbers, each TB led by its demo and entry point

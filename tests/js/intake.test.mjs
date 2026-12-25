@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import { buildKey } from "../../shared-node/keys.mjs";
 import { buildLabel } from "../../shared-node/labels.mjs";
 import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
-import { withStageMaxAgents } from "./stage-cap-fixture.mjs";
 
 const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "add a retry to the uploader" } };
 // Resolved only inside a test, so this file loads before the built bundle exists.
@@ -64,15 +63,6 @@ test("intake-ends-with-the-runner", async () => {
   assert.equal(phases.at(-1), "runner");
   assert.equal(result.runner.pbKey, "intake.runner.-.r2.a1", "the result carries the runner's return");
 });
-test("intake-missing-task-returns-not-started-without-agent", async () => {
-  const { calls, result, phases } = await runScript(stagePath(), { args: { attempt: 1, pluginRoot: ARGS.pluginRoot }, agent: async () => { throw new Error("agent called"); } });
-
-  assert.equal(result.started, false);
-  assert.match(result.reason, /task/, "the reason names the missing task");
-  assert.equal(calls.length, 0, "no agent is spawned");
-  assert.deepEqual(phases, [], "no phase starts");
-});
-
 test("lens-runs-once-at-sonnet-no-refuter", async () => {
   const classified = (prompt) => ({ pb_key: keyInPrompt(prompt), ambiguity: "", task_type: "new_feature", confidence: "certain", rationale: "the task adds behaviour" });
   const relayed = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"] }) };
@@ -133,35 +123,37 @@ test("course-checker-follows-fix", async () => {
   assert.ok(checkerAt > types.lastIndexOf("pairingbuddy:classify-task"), "the course checker runs after the classify-task fixer");
   assert.deepEqual(JSON.parse(blockOf(calls[checkerAt].prompt, "diff")), { before, after }, "the checker reads the before and after classification paths");
 });
-test("rejected-fix-rolled-back-and-retried-with-note", async () => {
-  const verdicts = ["wrong-direction", "better"];
-  const base = fixLoopAgent();
-  const noted = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, note: "the fixer kept the wrong type" }) };
-  const agent = async (prompt, opts) => (opts.agentType === "pairingbuddy:course-checker" ? fixLoopAgent({ verdict: verdicts.shift() })(prompt, opts)
-    : opts.agentType === "pairingbuddy:runner" && prompt.includes(" rollback ") ? noted : base(prompt, opts));
-
-  const { calls } = await runScript(stagePath(), { args: ARGS, agent });
+// A review is fixed once and checked once: a fix the check turns down is rolled back, its findings are left as is, and
+// the stage goes on to its finish. No second fixer runs.
+test("rejected-fix-rolled-back-once-and-the-stage-goes-on", async () => {
+  const { calls, result } = await runScript(stagePath(), { args: ARGS, agent: fixLoopAgent({ verdict: "wrong-direction" }) });
 
   const rollbacks = rollbacksOf(calls);
   assert.equal(rollbacks.length, 1, "one rollback runs");
   assert.ok(blockOf(rollbacks[0].prompt, "commands").includes("rollback --artifact"), "the rollback is the artifact mode");
   assert.ok(rollbacks[0].prompt.includes("intake.fix.g1.r2.a1"), "the rollback names the fix key");
-  const fixers = fixersOf(calls);
-  assert.equal(fixers.length, 2, "a second fixer runs after the rollback");
-  assert.ok(calls.indexOf(rollbacks[0]) < calls.indexOf(fixers[1]), "the second fixer runs after the rollback");
-  assert.ok(fixers[1].prompt.includes("the fixer kept the wrong type"), "the second fixer's prompt carries the what-went-wrong note");
-});
-test("attempt-cap-leaves-the-findings-and-goes-on", async () => {
-  const MAX_ATTEMPTS = 5;
-
-  const { calls, result } = await runScript(stagePath(), { args: ARGS, agent: fixLoopAgent({ verdict: "wrong-direction" }) });
-
-  assert.equal(result.stopReason ?? null, null, "the cap stops no run");
-  assert.equal(rollbacksOf(calls).length, MAX_ATTEMPTS, "five rollbacks run");
-  assert.equal(fixersOf(calls).length, MAX_ATTEMPTS, "no sixth fixer runs");
+  assert.equal(fixersOf(calls).length, 1, "no second fixer runs");
+  assert.equal(result.stopReason ?? null, null, "a rejected fix stops no run");
+  assert.deepEqual(result.review.findings.map(({ outcome }) => outcome), ["left as is"]);
   const runners = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner");
   assert.ok(!runners.some(({ prompt }) => blockOf(prompt, "commands").includes("stage stop")), "no runner stops the stage");
 });
+
+// pb rolls a fix back as its check returns (the check's pb_call), so no runner is spawned for the rollback.
+test("a rollback that rode on the course check spawns no runner", async () => {
+  const base = fixLoopAgent({ verdict: "wrong-direction" });
+  const agent = async (prompt, opts) => {
+    const returned = await base(prompt, opts);
+    if (opts.agentType !== "pairingbuddy:course-checker") return returned;
+    return { ...returned, pb_call: { commands: ["rollback --artifact --from intake.fix.g1.r2.a1"], cli_exit_code: 0, cli_output: "", pb_ran: 1, pb_docs: [{ ok: true }] } };
+  };
+
+  const { calls, result } = await runScript(stagePath(), { args: ARGS, agent });
+
+  assert.equal(rollbacksOf(calls).length, 0);
+  assert.equal(result.stopReason ?? null, null);
+});
+
 test("cap-counts-prior-rollbacks-from-snapshot", async () => {
   const snapshot = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"], rolledBack: 4 }) };
 
@@ -205,17 +197,23 @@ test("result-is-the-kept-reclassification-behind-the-review", async () => {
   assert.deepEqual(result.review.findings.map(({ outcome }) => outcome), ["fixed"], "the finding the kept fix answered reads fixed");
   assert.equal(result.result.task_type, "bug_fix", "the result is the classification the fix kept, not the first one");
 });
-test("agent-cap-counts-classifier-snapshot-and-finishing-runner", async (t) => {
-  // maxAgents 7: the classifier, the snapshot runner and the finishing runner reserve 3 and the lens takes one, leaving 3,
-  // one short of the 4 a fix attempt needs; one reserve fewer would let the fixer run.
-  const CAP = 7;
-  const cappedPath = withStageMaxAgents(stagePath(), "intake", CAP, t);
+// pb runs the baseline on the stage's first call (its opening commands), and the snapshot on the classifier's return
+// (its pb_call): the only runner left is the stage's finish.
+test("intake-runs-its-baseline-on-the-first-call-and-its-snapshot-on-the-classifier", async () => {
+  const opened = { cli_exit_code: 0, cli_output: "", pb_ran: 2, pb_docs: [{ ok: true, args: ARGS, opening: ["test --baseline"] }, { ok: true }] };
+  const agent = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:runner" && keyInPrompt(prompt).split(".")[2] === "args") return { pb_key: keyInPrompt(prompt), ...opened };
+    if (opts.agentType === "pairingbuddy:classify-task") {
+      return { pb_key: keyInPrompt(prompt), ambiguity: "", task_type: "new_feature", confidence: "certain", rationale: "r", pb_call: { commands: ["snapshot"], cli_exit_code: 0, cli_output: "", pb_ran: 1, pb_docs: [{ ok: true, paths: ["CLAUDE.md"] }] } };
+    }
+    return quietAgent(prompt, opts);
+  };
 
-  const { calls, result } = await runScript(cappedPath, { args: ARGS, agent: fixLoopAgent() });
+  const { calls, result } = await runScript(stagePath(), { args: ARGS, agent, pbArgs: null });
 
-  assert.ok(calls.length <= CAP, `the stage never exceeds its cap of ${CAP}, spawned ${calls.map(({ opts }) => opts.agentType).join(" | ")}`);
-  assert.equal(fixersOf(calls).length, 0, "no fixer fits the budget");
-  assert.equal(result.lensAttack.stopReason, "agent-budget");
+  const runners = calls.filter(({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && keyInPrompt(prompt).split(".")[2] !== "args");
+  assert.deepEqual(runners.map(({ prompt }) => blockOf(prompt, "commands").split("\n").map((line) => line.split(" ").slice(2).join(" "))), [["stage finish"]]);
+  assert.equal(result.stopReason ?? null, null);
 });
 
 test("intake-with-a-stated-type-runs-no-classifier-and-no-lens", async () => {

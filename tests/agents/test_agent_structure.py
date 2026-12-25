@@ -59,14 +59,14 @@ def test_agent_registered_in_plugin_json(agent_name):
 
 @pytest.mark.parametrize("agent_name", get_agent_names())
 def test_agent_has_required_frontmatter_fields(agent_name):
-    """Agent must have name, description, model, and color in frontmatter."""
+    """Agent must have name, description and model in frontmatter."""
     agent_file = AGENTS_DIR / f"{agent_name}.md"
     if not agent_file.exists():
         pytest.skip(f"Agent file not found: {agent_file}")
 
     post = frontmatter.load(agent_file)
 
-    for field in ["name", "description", "model", "color"]:
+    for field in ["name", "description", "model"]:
         assert field in post.metadata, f"Missing frontmatter field: {field}"
 
 
@@ -101,18 +101,16 @@ def test_agent_description_valid(agent_name):
 
 
 @pytest.mark.parametrize("agent_name", get_agent_names())
-def test_agent_color_matches_config(agent_name):
-    """Agent color must match the expected value from agent-config.yaml."""
+def test_agent_declares_no_color(agent_name):
+    """No agent declares a colour: Claude Code would show its name on a coloured badge."""
     agent_file = AGENTS_DIR / f"{agent_name}.md"
     if not agent_file.exists():
         pytest.skip(f"Agent file not found: {agent_file}")
 
-    config = load_agent_config()
-    expected_color = config["agents"][agent_name]["color"]
-
     post = frontmatter.load(agent_file)
-    assert post.metadata.get("color") == expected_color, (
-        f"Agent color '{post.metadata.get('color')}' doesn't match expected '{expected_color}'"
+    assert "color" not in post.metadata, "Agent frontmatter must not declare a color"
+    assert "color" not in load_agent_config()["agents"][agent_name], (
+        "agent-config.yaml must not define a color for the agent"
     )
 
 

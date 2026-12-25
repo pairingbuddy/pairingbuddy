@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { StackRefused, dependencyChainOf, stackFor } from "../../shared-node/stack.mjs";
+import { StackRefused, dependencyChainOf, partParentDoubt, stackFor } from "../../shared-node/stack.mjs";
 
 const unit = (name, { pr = null, dependsOn = null } = {}) => ({ unit: name, pr, dependsOn });
 
@@ -119,7 +119,8 @@ describe("stacking-rule", () => {
     );
   });
 
-  describe("unknown-pr-state-is-refused", () => {
+  // A PR state gh did not give is pb's own read to make again, never the human's decision.
+  describe("unknown-pr-state-is-refused-for-a-retry", () => {
     const cases = [
       { name: "a DRAFT state", prs: prLine("DRAFT") },
       { name: "a PR url missing from prs", prs: {} },
@@ -129,11 +130,8 @@ describe("stacking-rule", () => {
       test(name, () => {
         const attempt = () => stackFor({ units: alphaThenBeta(), unit: "Beta", prs, stackDepth: 3 });
 
-        assert.throws(
-          attempt,
-          refusedNaming("Alpha"),
-          "an unknown dependency PR state is refused with a StackRefused naming the dependency unit",
-        );
+        assert.throws(attempt, refusedNaming("Alpha"), "an unknown dependency PR state is refused with a StackRefused naming the dependency unit");
+        assert.throws(attempt, (error) => /pb reads it again/.test(error.message) && !/a human decides/.test(error.message), "pb reads it again; no human decides");
       });
     }
   });
@@ -219,6 +217,18 @@ describe("parked-dependency-stacks-on-its-local-branch", () => {
     const decision = stackFor({ units: twoUnits(), unit: "Beta", prs: {}, parked, stackDepth: 0 });
 
     assert.deepEqual(decision, { stop: { gate: "G:next-unit", reason: "stack-depth", unit: "Beta", depth: 1, cap: 0 } });
+  });
+
+  // Principle 4: a parked dependency that is not green blocks nothing. Its dependant stacks on its last green commit, and
+  // the dependant's unit carries a doubt saying what it lacks.
+  test("a parked dependency that is not green is stacked on at its last green commit, with a doubt", () => {
+    const decision = stackFor({ units: twoUnits(), unit: "Beta", prs: {}, parked: { Alpha: { branch: "pb/alpha", at: "abc123" } }, stackDepth: 3 });
+
+    assert.deepEqual(decision, { stackOn: { unit: "Alpha", branch: "pb/alpha", local: true, depth: 1, at: "abc123" } });
+    const doubt = partParentDoubt(decision.stackOn);
+    assert.match(doubt.ambiguity, /Alpha did not get fully green/);
+    assert.match(doubt.ambiguity, /abc123/);
+    assert.equal(partParentDoubt({ unit: "Alpha", branch: "pb/alpha", local: true, depth: 1 }), null, "a green parent leaves no doubt");
   });
 
   test("a parked dependency whose own dependency has an open PR counts both", () => {

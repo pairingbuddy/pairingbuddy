@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { MAX_TRIES } from "../../shared-node/limits.mjs";
+import { STALL_AFTER } from "../../shared-node/limits.mjs";
 import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 
 // Control-flow tests for the built code-refactor-apply stage. The agents are recording stand-ins, and a runner stand-in
@@ -58,6 +58,16 @@ function standIn({ steps = STEPS, runner = () => undefined, worker = () => undef
 }
 
 const runStage = (options, args = ARGS) => runScript(stagePath(), { args, agent: standIn(options) });
+
+// pb's hook runs a step's checkpoint as its agent returns (pb_call in the return), so the step spawns no runner.
+test("apply-a-step-pb-checked-as-its-agent-returned-spawns-no-runner", async () => {
+  const { calls, result } = await runStage({
+    worker: (agentType, pb_key) => ({ pb_key, ambiguity: "", commit_subject: "refactor: x", files_changed: ["a.py"], approach: "rename", pb_call: { commands: [`checkpoint --step refactor-step --from ${pb_key}`], cli_exit_code: 0, cli_output: "", pb_ran: 1, pb_docs: [{ ok: true, committed: true }] } }),
+  });
+
+  assert.deepEqual(stepsOf(calls).filter((step) => step.startsWith("runner")), ["runner [refactor state]", "runner [stage finish]"]);
+  assert.equal(result.stopReason, null);
+});
 
 test("apply-runs-state-then-each-step-then-finish", async () => {
   const key1 = "code-refactor-apply.refactor-code.step1.r1.a1";
@@ -148,17 +158,17 @@ test("apply-retries-a-lost-agent-at-the-next-round-without-a-checkpoint", async 
 const refusedCheckpoint = (text) => ({ cli_exit_code: 1, cli_output: text, pb_ran: 1, pb_docs: [null] });
 const isStep1Checkpoint = (command) => command.startsWith("checkpoint") && command.includes(".step1.");
 
-test("apply-stops-step-failed-after-max-tries", async () => {
+// A refactoring step refused on every try is left as is: the task's end lists undone steps.
+test("apply-leaves-a-step-refused-on-every-try-as-is-and-goes-on", async () => {
   const { calls, result } = await runStage({
     runner: ([command]) => (isStep1Checkpoint(command) ? refusedCheckpoint("pb: the tests failed, so nothing was committed: exit codes 1") : undefined),
   });
 
   const step1Spawns = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:refactor-code");
-  assert.equal(step1Spawns.length, MAX_TRIES, "step1 is tried exactly MAX_TRIES times");
-  assert.equal(calls.some(({ opts }) => opts.agentType === "pairingbuddy:refactor-tests"), false, "step2 is never spawned");
-  assert.deepEqual(commandsOf(calls.at(-1).prompt), ["stage stop step-failed"], "the last call is the stop runner");
-  assert.equal(calls.some(({ prompt }) => prompt.includes("stage finish")), false, "the stage does not finish");
-  assert.equal(result.stopReason, "step-failed");
+  assert.equal(step1Spawns.length, STALL_AFTER, "step1 is tried exactly STALL_AFTER times");
+  assert.equal(calls.some(({ opts }) => opts.agentType === "pairingbuddy:refactor-tests"), true, "step2 goes on");
+  assert.ok(calls.some(({ prompt }) => prompt.includes("stage finish")), "the stage finishes");
+  assert.equal(result.stopReason, null);
 });
 
 const RUN_STOPPED_REFUSALS = ["pb: the run stopped: the commit could not be signed", "pb: the run has stopped: the commit could not be signed"];
@@ -175,7 +185,7 @@ for (const refusal of RUN_STOPPED_REFUSALS) {
 // pb refusing the state is a step that failed; an answer the stage cannot use is one it could not read.
 const UNUSABLE_STATE_REPLIES = {
   "pb refused": [{ cli_exit_code: 1, cli_output: "pb: no scope" }, "step-failed"],
-  "steps is not an array": [{ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, steps: "not-an-array" }) }, "relay-unread"],
+  "steps is not an array": [{ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, steps: "not-an-array" }) }, "step-failed"],
 };
 for (const [name, [reply, stop]] of Object.entries(UNUSABLE_STATE_REPLIES)) {
   test(`apply-stops-on-an-unusable-refactor-state: ${stop}: ${name}`, async () => {
@@ -188,20 +198,6 @@ for (const [name, [reply, stop]] of Object.entries(UNUSABLE_STATE_REPLIES)) {
     assert.equal(result.stopReason, stop);
   });
 }
-
-test("apply-stops-agent-budget-at-cap", async () => {
-  const stages = JSON.parse(readFileSync(new URL("../../contracts/stages.json", import.meta.url), "utf8"));
-  const cap = stages.stageMaxAgents["code-refactor-apply"] ?? stages.maxAgents;
-  const manySteps = Array.from({ length: cap }, (_, i) => ({ item: `step${i}`, role: "refactor-code", issue: { ...ISSUE_1, description: `d${i}` } }));
-
-  const { calls, result } = await runStage({ steps: manySteps });
-
-  assert.equal(calls.length, cap, "the stop itself is the last spawn the cap allows");
-  assert.equal(result.spawned, cap, "spawned counts every spawn up to the cap");
-  assert.deepEqual(commandsOf(calls.at(-1).prompt), ["stage stop agent-budget"], "the last spawn is the stop runner");
-  assert.equal(result.stopReason, "agent-budget", "the stage stops with agent-budget");
-  assert.equal(calls.some(({ prompt }) => prompt.includes("stage finish")), false, "the stage does not finish");
-});
 
 test("apply-reruns-a-lost-checkpoint-runner-with-the-same-commands-at-the-next-round", async () => {
   const key1 = "code-refactor-apply.refactor-code.step1.r1.a1";

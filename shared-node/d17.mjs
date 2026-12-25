@@ -540,8 +540,9 @@ function allowedForSubagent(call, kinds) {
 }
 
 // Reads one call, as toolCalls found it, into the kinds the table has rows for; empty when it is not a table command. For
-// a subagent during a run (strict) every call that is not on the allowlist also reads as outside it.
-export function classify(call, { strict = false } = {}) {
+// a subagent during a run (strict) every call that is not on the allowlist also reads as outside it. Whether a gh call
+// posts text nobody saw is another question, repo-boundary.mjs commentDenial.
+export function tableKinds(call, { strict = false } = {}) {
   const kinds = call.name === "git" ? classifyGit(call) : classifyGh(call);
   if (!strict || allowedForSubagent(call, kinds)) return kinds;
   return [...kinds, { kind: "outside-allowlist" }];
@@ -663,7 +664,7 @@ export function d17Denial({ command, cwd, runState, isSubagent }) {
   const strict = isSubagent && runState !== "none";
   for (const found of toolCalls(command, ["git", "gh"], recognizes)) {
     const call = withWholeTreePaths(found, cwd);
-    const invocation = classify(call, { strict });
+    const invocation = tableKinds(call, { strict });
     if (invocation.length === 0) continue;
     const facts = needsFacts(runState, context) && invocation.some(({ kind }) => kind === "push") ? branchFacts(call, cwd) : keptBranchFacts(call, cwd, invocation);
     const verdict = decide({ runState, context, invocation, ...facts });

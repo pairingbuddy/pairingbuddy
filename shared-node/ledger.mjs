@@ -39,7 +39,7 @@ export const ADOPT_RECENT_MS = 10 * 60_000;
 
 // Whether the owner was seen within ADOPT_RECENT_MS.
 export const seenRecently = (lastSeen) => ownerAgeMs(lastSeen) < ADOPT_RECENT_MS;
-const TOP_KEYS = ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "gitConfigHash", "policy", "stage", "stages", "gates", "tests", "commits", "checkRed", "humanCommits", "stopsCleared", "finalChecks", "retries", "spend", "stop", "needsHuman", "acceptances", "configAcceptances", "checkpoints", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects", "autoRetries"];
+const TOP_KEYS = ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "gitConfigHash", "policy", "stage", "stages", "gates", "tests", "commits", "checkRed", "humanCommits", "stopsCleared", "stageBest", "finalChecks", "retries", "spend", "stop", "needsHuman", "acceptances", "configAcceptances", "checkpoints", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects"];
 
 // A ledger the CLI reports as a refusal rather than a crash.
 export class LedgerRefused extends Error {}
@@ -101,7 +101,7 @@ const isNullableTimestamp = (v) => v === null || (typeof v === "string" && ISO_T
 // A reviewer's doubt also names the stage it reviewed; a unit question G:publish asks names the task that raised it.
 // Each optional field is checked on its own, so no mix of them is refused.
 const DOUBT_OPTIONAL = { stage: isNonEmptyString, task: isNonEmptyString, options: (x) => Array.isArray(x) && x.every(isNonEmptyString) };
-const isDoubt = (v) => isObject(v) && isNonEmptyString(v.step) && isNonEmptyString(v.ambiguity) && Object.keys(v).every((key) => key === "step" || key === "ambiguity" || DOUBT_OPTIONAL[key]?.(v[key]) === true);
+const isDoubt = (v) => isObject(v) && isNonEmptyString(v.step) && isNonEmptyString(v.ambiguity) && Object.entries(DOUBT_OPTIONAL).every(([key, test]) => v[key] === undefined || test(v[key]));
 const isDoubts = (v) => Array.isArray(v) && v.length > 0 && v.every(isDoubt);
 
 function checkObject(value, path, shape, errors, { closed = true, optional = [] } = {}) {
@@ -127,23 +127,43 @@ function checkNullableObject(value, path, shape, errors, options) {
 }
 
 // One final check's result as the session recorded it with pb final-check: a live, paid or manual run it did itself.
-const isFinalCheck = (x) => isObject(x) && isString(x.id) && x.id !== "" && ["pass", "fail"].includes(x.result) && isString(x.note) && isString(x.at);
+const isFinalCheck = (x) => isObject(x) && isString(x.id) && x.id !== "" && ["pass", "fail", "not run"].includes(x.result) && isString(x.note) && isString(x.at);
 
 // A turn a session with no human ended while the next step was its own to take, after the Stop hook told it again.
 // A comment pb publish held back after an auto pass (cli/pb.mjs holdComment).
-const isHeldComment = (x) => x !== null && typeof x === "object" && !Array.isArray(x) && Object.keys(x).length === 4 && ["url", "text", "file", "command"].every((key) => typeof x[key] === "string" && x[key] !== "");
+const isHeldComment = (x) => isObject(x) && ["url", "text", "file", "command"].every((key) => isNonEmptyString(x[key]));
 
-const isStall = (x) => isObject(x) && isNonEmptyString(x.action) && isString(x.at) && isNonEmptyString(x.session) && (x.seq === undefined || Number.isInteger(x.seq)) && Object.keys(x).length === (x.seq === undefined ? 3 : 4);
+const isStall = (x) => isObject(x) && isNonEmptyString(x.action) && isString(x.at) && isNonEmptyString(x.session) && (x.seq === undefined || Number.isInteger(x.seq));
 
-const isRedStart = (x) => isObject(x) && isNonEmptyString(x.stage) && Number.isInteger(x.attempt) && isNonEmptyString(x.head) && isString(x.signature) && Object.keys(x).length === 4;
+const isRedStart = (x) => isObject(x) && isNonEmptyString(x.stage) && Number.isInteger(x.attempt) && isNonEmptyString(x.head) && isString(x.signature);
 const isMend = (x) => isObject(x) && isNonEmptyString(x.stage) && Number.isInteger(x.attempt) && ["revert", "fix"].includes(x.action) && (x.commit === undefined || x.commit === null || isNonEmptyString(x.commit)) && (x.revert === undefined || isNonEmptyString(x.revert));
-const isCheckRed = (x) => isObject(x) && Object.keys(x).every((key) => ["greenAt", "starts", "mends"].includes(key))
+const isCheckRed = (x) => isObject(x)
   && (x.greenAt === undefined || (isObject(x.greenAt) && Object.values(x.greenAt).every(isNonEmptyString)))
   && (x.starts === undefined || (Array.isArray(x.starts) && x.starts.every(isRedStart)))
   && (x.mends === undefined || (Array.isArray(x.mends) && x.mends.every(isMend)));
 
-// A stage that sent the run back to the stage before it: from, to, and the seq of the write that did it.
-const isSentBack = (x) => isObject(x) && isNonEmptyString(x.from) && isNonEmptyString(x.to) && Number.isInteger(x.seq) && Object.keys(x).length === 3;
+// A stage that sent the run back to the stage before it: from, to, the seq of the write that did it, and what it left open.
+const isResume = (x) => isObject(x) && isNonEmptyString(x.taskType) && isString(x.task);
+const isSentBack = (x) => isObject(x) && isNonEmptyString(x.from) && isNonEmptyString(x.to) && Number.isInteger(x.seq) && (x.open === undefined || isCount(x.open)) && (x.resume === undefined || isResume(x.resume));
+const isCounts = (x) => isObject(x) && Object.values(x).every(isCount);
+
+// The keys of the entries checked above as a whole: any other key is reported by its path, as checkObject reports one, so the
+// check stays as strict as the schema and upgradeLedger drops the key from state an earlier pb wrote.
+const ENTRY_KEYS = [
+  ["needsHuman.doubts.*", ["step", "ambiguity", ...Object.keys(DOUBT_OPTIONAL)]], ["heldComment", ["url", "text", "file", "command"]],
+  ["stalls.*", ["action", "at", "session", "seq"]], ["checkRed", ["greenAt", "starts", "mends"]], ["checkRed.starts.*", ["stage", "attempt", "head", "signature"]],
+  ["sentBack.*", ["from", "to", "seq", "open", "resume"]], ["sentBack.*.resume", ["taskType", "task"]],
+];
+function checkEntryKeys(value, [first, ...rest], at, keys, errors) {
+  if (first === undefined) {
+    if (isObject(value)) for (const key of Object.keys(value)) if (!keys.includes(key)) errors.push({ path: `${at}.${key}`, message: "is not allowed" });
+    return;
+  }
+  const children = first !== "*" ? [[first, value?.[first]]] : Array.isArray(value) ? value.map((child, i) => [String(i), child]) : [];
+  for (const [key, child] of children) checkEntryKeys(child, rest, at ? `${at}.${key}` : key, keys, errors);
+}
+
+const OPTIONAL_KEYS = ["humanCommits", "stopsCleared", "stageBest", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects", "checkRed"];
 
 export function validateLedger(ledger) {
   const errors = [];
@@ -165,8 +185,9 @@ export function validateLedger(ledger) {
     tests: [isObject, "an object"],
     commits: [(x) => Array.isArray(x) && x.every(isString), "an array of strings"],
     humanCommits: [(x) => Array.isArray(x) && x.every(isString), "an array of strings"],
-    stopsCleared: [(x) => x !== null && typeof x === "object" && !Array.isArray(x) && Object.values(x).every((n) => Number.isInteger(n) && n >= 0), "an object of counts per stage"],
-    finalChecks: [(x) => Array.isArray(x) && x.every(isFinalCheck), "an array of { id, result pass|fail, note, at }"],
+    stopsCleared: [isCounts, "an object of counts per stage"],
+    stageBest: [isCounts, "an object of counts per stage"],
+    finalChecks: [(x) => Array.isArray(x) && x.every(isFinalCheck), "an array of { id, result pass|fail|not run, note, at }"],
     retries: [isObject, "an object"],
     spend: [() => true, ""],
     stop: [() => true, ""],
@@ -174,7 +195,6 @@ export function validateLedger(ledger) {
     acceptances: [Array.isArray, "an array"],
     configAcceptances: [Array.isArray, "an array"],
     checkpoints: [Array.isArray, "an array"],
-    configApproval: [() => true, ""],
     lenses: [isObject, "an object"], // pb stage finish writes "safety-net" (counts and lens names, no finding content); the schema documents it
     fixes: [isObject, "an object"],
     voidedGates: [Array.isArray, "an array"],
@@ -195,11 +215,10 @@ export function validateLedger(ledger) {
     // What a check inside a step said on the step's last try, recorded instead of refused (docs/design/strict-at-the-edges.md).
     advice: [(x) => Array.isArray(x) && x.every((entry) => isObject(entry) && isNonEmptyString(entry.stage) && Number.isInteger(entry.attempt) && isNonEmptyString(entry.step) && (entry.item === null || isString(entry.item)) && isString(entry.text) && Number.isInteger(entry.seq)), "an array of { stage, attempt, step, item, text, seq }"],
     // The subject pieces each stage attempt's review read (pb snapshot), from which every surface rebuilds its coverage record.
-    autoRetries: [(x) => Number.isInteger(x) && x >= 0, "a whole number, 0 or more"],
-    // Checks red at a stage's start (shared-node/check-red.mjs): where each check last passed, each red start, each mend.
+    // Checks red at a stage's start (shared-node/check-red.mjs): where each check last passed, and each red start.
     checkRed: [isCheckRed, "{ greenAt: run key to HEAD, starts: [{ stage, attempt, head, signature }], mends: [{ stage, attempt, action revert|fix, commit?, revert? }] }"],
     subjects: [(x) => Array.isArray(x) && x.every((entry) => isObject(entry) && isNonEmptyString(entry.stage) && Number.isInteger(entry.attempt) && Array.isArray(entry.pieces) && entry.pieces.every(isString)), "an array of { stage, attempt, pieces }"],
-  }, errors, { optional: ["humanCommits", "stopsCleared", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects", "autoRetries", "checkRed"] });
+  }, errors, { optional: OPTIONAL_KEYS });
   if (!isObject(ledger)) return { valid: false, errors };
 
   for (const key of TOP_KEYS) {
@@ -259,7 +278,10 @@ export function validateLedger(ledger) {
         break;
       case "voidedGates":
         if (Array.isArray(ledger.voidedGates)) {
-          ledger.voidedGates.forEach((v, i) => checkObject(v, `voidedGates.${i}`, { gate: [isNonEmptyString, "a non-empty string"], record: [isObject, "an object"], reason: [isString, "a string"] }, errors));
+          ledger.voidedGates.forEach((v, i) => {
+            checkObject(v, `voidedGates.${i}`, { gate: [isNonEmptyString, "a non-empty string"], record: [isObject, "an object"], reason: [isString, "a string"], withdrawn: [isObject, "an object"] }, errors, { optional: ["withdrawn"] });
+            if (isObject(v?.withdrawn)) checkObject(v.withdrawn, `voidedGates.${i}.withdrawn`, { by: [isString, "a string"], at: [isString, "a string"], headSha: [(x) => x === null || isString(x), "a string or null"] }, errors);
+          });
         }
         break;
       case "gateWaits":
@@ -283,9 +305,6 @@ export function validateLedger(ledger) {
           }, errors));
         }
         break;
-      case "configApproval":
-        checkObject(ledger.configApproval, "configApproval", { source: [(x) => x === "human-cli" || x === "human", "human-cli or human"] }, errors);
-        break;
       case "guidance":
         checkObject(ledger.guidance, "guidance", {
           mode: [(x) => x === "auto" || x === "human", "auto or human"], kept: [isCount, "a non-negative integer"], dropped: [isCount, "a non-negative integer"],
@@ -302,6 +321,7 @@ export function validateLedger(ledger) {
         break;
     }
   }
+  for (const [path, keys] of ENTRY_KEYS) checkEntryKeys(ledger, path.split("."), "", keys, errors);
   if (Object.hasOwn(ledger, "kind") && Object.hasOwn(ledger, "taskType")) {
     const mismatchedKind = PR_KINDS.find((kind) => (ledger.kind === kind) !== (ledger.taskType === kind));
     if (mismatchedKind) errors.push({ path: "taskType", message: `must be "${mismatchedKind}" exactly when kind is "${mismatchedKind}"` });
@@ -460,9 +480,30 @@ export function readLedger(path) {
   if (ledger.sha !== computeSha(ledger)) {
     throw new LedgerShaMismatch(`ledger ${path} sha mismatch: the file was edited outside deterministic code`);
   }
-  const { valid, errors } = validateLedger(ledger);
+  return upgradeLedger(ledger, path);
+}
+
+// State an earlier pb wrote always reads: the one upgrade point every read goes through, so the next write keeps the result.
+// A field this pb does not know is dropped. An optional field this pb cannot read is dropped too and kept as advice, so pb
+// goes on without it. Only a required field that does not read still refuses.
+function upgradeLedger(ledger, path) {
+  const upgraded = structuredClone(ledger);
+  const notes = [];
+  for (const { path: at, message } of validateLedger(ledger).errors) {
+    const keys = at.split(".");
+    if (message === "is not allowed") {
+      const last = keys.pop();
+      delete keys.reduce((node, key) => node?.[key], upgraded)?.[last];
+    } else if (OPTIONAL_KEYS.includes(keys[0]) && Object.hasOwn(upgraded, keys[0])) {
+      delete upgraded[keys[0]];
+      notes.push(`${at} ${message}`);
+    }
+  }
+  const { valid, errors } = validateLedger(upgraded);
   if (!valid) throw new LedgerUnreadable(`ledger ${path} is invalid: ${describeErrors(errors)}`);
-  return ledger;
+  if (notes.length === 0) return upgraded;
+  const note = (text) => ({ stage: upgraded.stage.name || "read", attempt: upgraded.stage.attempt, step: "read", item: null, text: `An earlier pb wrote ${text}; pb went on without it`, seq: upgraded.seq });
+  return { ...upgraded, advice: [...(upgraded.advice ?? []), ...notes.map(note)] };
 }
 
 // Writes `ledger` as the successor of the disk ledger (diskSeq, 0 when there is none).

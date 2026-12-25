@@ -2,20 +2,33 @@
 // No record, a failed one, or one at another HEAD is never green. The step tier records into tests.checkpoint, which no
 // end reads, so it can only ever show here as no record.
 import { suiteGreen } from "./baseline.mjs";
+import { stalled } from "./limits.mjs";
 
 // The node of a task type's graph whose evidence holds the full suite (tests:full); null for a type that runs none.
 export function fullSuiteStage(graph) {
   return graph?.nodes?.find((node) => (node.evidence ?? []).includes("tests:full"))?.name ?? null;
 }
 
-// How a recorded full suite stands for HEAD: "missing", "failed", "moved" (it ran on other content), or "green". A run
-// at another commit with HEAD's tree stands: committing exactly what the suite ran on keeps it.
+// How a recorded full suite stands for HEAD: "missing", "moved" (it ran on other content), "failed", or "green". A run at
+// another commit with HEAD's tree stands: committing exactly what the suite ran on keeps it. The one reader of whether
+// the suite is green on HEAD: task end, a stage's finish, the gates, publish and the unit's end all read it here.
 export function fullRunStanding(full, head, headTree) {
   if (full === undefined || full === null) return "missing";
-  if (!suiteGreen(full)) return "failed";
-  if (full.head === head) return "green";
-  return typeof full.tree === "string" && full.tree === headTree ? "green" : "moved";
+  const onHead = full.head === head || (typeof full.tree === "string" && typeof headTree === "string" && full.tree === headTree);
+  if (!onHead) return "moved";
+  return suiteGreen(full) ? "green" : "failed";
 }
+
+// The newest of these recorded suites that ran on HEAD's content (fullRunStanding), or null when none did.
+export function suiteAtHead(records, head, headTree) {
+  return records.filter((record) => ["green", "failed"].includes(fullRunStanding(record, head, headTree))).at(-1) ?? null;
+}
+
+// The full suites a unit recorded, oldest first: each task's at its end, the one after a base merge, then the publish run's own.
+export const unitSuites = (unit, runSuite = null) => [...(unit?.tasks ?? []).map((task) => task?.fullSuite), unit?.rebaseSuite, runSuite].filter((suite) => suite !== null && suite !== undefined);
+
+// A recorded suite as a unit or a publish keeps it: whether it is green (suiteGreen), and the head and tree it ran on.
+export const suiteSummary = (record) => (record === undefined || record === null ? null : { passed: suiteGreen(record), head: record.head, ...(typeof record.tree === "string" ? { tree: record.tree } : {}) });
 
 // A full suite pb already ran on this very tree under this config, which pb test --full keeps rather than run again: a
 // passing full run, or the baseline (the caller judges it against itself). A failing full run runs again, as a human who
@@ -32,12 +45,17 @@ export function reusableFull({ full, baseline } = {}, { tree, configHash }) {
 export function lastTaskGreen(unit, head, runCommits) {
   const last = unit?.tasks?.at(-1);
   if (typeof last?.headSha !== "string" || last.headSha !== head || (runCommits ?? []).length > 0) return false;
-  return suiteGreen(last.fullSuite) && last.fullSuite.head === last.headSha;
+  return fullRunStanding(last.fullSuite, last.headSha, null) === "green";
 }
 
-// The newest full-suite result recorded at `head`: a task's at its end, the one after a base merge, then the publish run's
-// own. Null when none ran there.
-export function suiteAtHead(unit, runSuite, head) {
-  const suites = [...(unit?.tasks ?? []).map((task) => task.fullSuite), unit?.rebaseSuite, runSuite].filter((suite) => suite?.head === head);
-  return suites.at(-1) ?? null;
+// The newest commit a unit's code was green at (principle 4: a unit that is not green is stacked on here, never at its red
+// tip): its newest task whose own full suite passed at its head, else the commit the unit opened on; null with neither.
+export function lastGreenSha(unit) {
+  const green = [...(unit?.tasks ?? [])].reverse().find((task) => typeof task?.headSha === "string" && fullRunStanding(task.fullSuite, task.headSha, null) === "green");
+  return green?.headSha ?? unit?.baseSha ?? null;
 }
+
+// Whether the early full suite runs after this GREEN (tests.early: { counts, outside }, undefined before its first run). It
+// runs after the task's first GREEN, and again after each GREEN while failures outside the task are left and its runs make
+// progress (the one stall rule, limits.mjs: counts is how many failed outside after each run).
+export const earlySuiteDue = (early) => early === undefined || (early.outside.length > 0 && !stalled(early.counts ?? []));

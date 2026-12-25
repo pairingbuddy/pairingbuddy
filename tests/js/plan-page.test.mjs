@@ -311,7 +311,4 @@ test("the page marks the task running now and the parked unit waiting for you wi
 
   const idle = renderPlanPage({ ...live, building: undefined, open: undefined, openPr: undefined });
   assert.match(idle, /<a href="#now">nothing running · next: Task 120<\/a>/, "with nothing running, the header says so and names the next task");
-
-  const capped = renderPlanPage({ ...live, building: undefined, open: undefined, openPr: undefined, cap: { count: 3, cap: 3 } });
-  assert.match(capped, /nothing running · no new unit: 3 unfinished, cap 3/, "while the cap holds new work, the header says why no new unit opens");
 });

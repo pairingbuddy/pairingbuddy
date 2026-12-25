@@ -2,7 +2,8 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./pb-in-process.mjs";
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 
 import { gateQuestion } from "../../shared-node/gates.mjs";
@@ -48,17 +49,9 @@ const askedRepo = () => makeRepo({
 
 // Every stopping path, set up and run once. Each entry returns the repo it stopped and the result of the command that stopped it.
 const STOPPING_PATHS = {
-  "stage stop agent-budget": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "stop", "agent-budget") }; },
   "stage stop step-failed": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "stop", "step-failed") }; },
-  "stage stop attempt-cap": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "stop", "attempt-cap") }; },
   "stage stop tests-red": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "stop", "tests-red") }; },
-  "stage stop relay-unread": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "stop", "relay-unread") }; },
   "stage finish with no artifact": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "finish") }; },
-  "commit plan that shows no change": () => {
-    const repo = makeRepo();
-    writeArtifact(repo, CONFIG_KEY, returnOf(CONFIG_KEY, { files_changed: ["a.txt"], ambiguity: "Which timeout should change?" }));
-    return { repo, result: pb(repo, "checkpoint", "--step", "config", "--from", CONFIG_KEY) };
-  },
   "commit that git refuses": () => {
     const repo = makeRepo();
     writeFileSync(join(repo.dir, "a.txt"), "changed\n");
@@ -77,7 +70,7 @@ const STOPPING_PATHS = {
 };
 const stopOn = (name) => STOPPING_PATHS[name]();
 
-const COVERED_REASONS = ["agent-budget", "attempt-cap", "relay-unread", "step-failed", "tests-red"];
+const COVERED_REASONS = ["step-failed", "tests-red"];
 
 describe("stage-stop-writes-code-per-reason", () => {
   test("the reasons covered are the reasons that exist", () => {
@@ -97,7 +90,7 @@ describe("stage-stop-writes-code-per-reason", () => {
 
 test("stage-stop-first-stop-stands", () => {
   // Guards that a second stop leaves the first stop's code (not only its reason) unchanged.
-  const { repo, result: setup } = stopOn("stage stop agent-budget");
+  const { repo, result: setup } = stopOn("stage stop tests-red");
   assert.equal(setup.code, 0, `setup: first pb stage stop, stderr: ${setup.stderr}`);
   const first = repo.ledger().stop;
 
@@ -105,7 +98,7 @@ test("stage-stop-first-stop-stands", () => {
 
   assert.equal(result.code, 0, `second pb stage stop, stderr: ${result.stderr}`);
   const { stop } = repo.ledger();
-  assert.equal(stop.code, "agent-budget", "the first stop's code stands");
+  assert.equal(stop.code, "tests-red", "the first stop's code stands");
   assert.deepEqual(stop, first, "the first stop is unchanged");
 });
 
@@ -119,14 +112,6 @@ test("stage-finish-missing-artifact-writes-code", () => {
 });
 
 describe("or-stop-failure-writes-code", () => {
-  test("a commit plan that shows no change writes commit-plan-unusable", () => {
-    const { repo, result } = stopOn("commit plan that shows no change");
-
-    assert.equal(result.code, 1, `pb checkpoint of a config change that changed nothing and asks, stderr: ${result.stderr}`);
-    const { stop } = repo.ledger();
-    assert.notEqual(stop, null, `the plan failure stops the run: ${result.stderr}`);
-    assert.equal(stop.code, "commit-plan-unusable", "stop.code names the unusable commit plan");
-  });
 
   test("a commit that git refuses writes commit-failed", () => {
     const { repo, result } = stopOn("commit that git refuses");
@@ -137,14 +122,30 @@ describe("or-stop-failure-writes-code", () => {
     assert.equal(stop.code, "commit-failed", "stop.code names the failed commit");
   });
 
-  test("a runner with no selector template writes no-selector-template", () => {
+  test("a runner with no selector template writes config-cannot-run", () => {
     const { repo, result } = stopOn("runner with no selector template");
 
     assert.equal(result.code, 1, `pb checkpoint with a runner that has no selector_template, stderr: ${result.stderr}`);
     const { stop } = repo.ledger();
     assert.notEqual(stop, null, `the unselectable runner stops the run: ${result.stderr}`);
-    assert.equal(stop.code, "no-selector-template", "stop.code names the missing selector template");
+    assert.equal(stop.code, "config-cannot-run", "stop.code names the missing selector template");
   });
+});
+
+// A runner with no selector whose command pb knows is no stop: pb writes the selector itself (as it adds a runner a test
+// file lacks), and the end review lists the change. Only a runner pb cannot work out still stops, as above.
+test("a runner with no selector template whose command pb knows gets one from pb, recorded, and the build goes on", () => {
+  const config = JSON.stringify({ source_directory: ".", runners: { [RUNNER_WITHOUT_SELECTOR]: { name: "fake", command: "python -m pytest", test_directory: "tests", file_pattern: "*.py", run_args: [] } }, default_runner: RUNNER_WITHOUT_SELECTOR });
+  const repo = makeRepo({ ledger: { taskType: "bug_fix", configHash: createHash("sha256").update(config).digest("hex"), stage: { name: "code-tdd", status: "active", runId: "wf_1", attempt: ATTEMPT, startedAt: null } } });
+  writeFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), config);
+  const row = { test_id: "t1", test_case_id: "c", scenario_id: "s", runner_id: RUNNER_WITHOUT_SELECTOR, test_file: "tests/test_a.py", test_function: "test_t1" };
+  writeArtifact(repo, TESTS_KEY, returnOf(TESTS_KEY, { commit_subject: "add placeholders", tests: [row] }));
+
+  const result = pb(repo, "checkpoint", "--step", "placeholders", "--from", TESTS_KEY);
+
+  assert.notEqual(repo.ledger().stop?.code, "config-cannot-run", `no stop on the config: ${result.stderr}`);
+  const written = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), "utf8"));
+  assert.deepEqual(written.runners[RUNNER_WITHOUT_SELECTOR].selector_template, ["{test_file}::{test_function}"]);
 });
 
 test("human-stop-answer-writes-code", () => {
@@ -179,20 +180,12 @@ describe("reason-text-unchanged", () => {
     return stop.reason;
   };
 
-  test("stage stop agent-budget", () => {
-    assert.equal(reasonOf("stage stop agent-budget"), "agent-budget: the stage spawned its maxAgents, and a re-run keeps every test already done");
-  });
-
   test("stage stop step-failed", () => {
-    assert.equal(reasonOf("stage stop step-failed"), "step-failed: a step of the stage failed past its retries, and a re-run keeps every test already done");
+    assert.equal(reasonOf("stage stop step-failed"), "step-failed: a step of the stage failed past its retries, or pb had no usable answer to it, and a re-run keeps every test already done");
   });
 
   test("stage finish with no artifact", () => {
     assert.equal(reasonOf("stage finish with no artifact"), `stage code-config cannot finish at attempt ${ATTEMPT}: artifact:apply-config-change has no return at attempt ${ATTEMPT}; checkpoint:config has no checkpoint at attempt ${ATTEMPT}`);
-  });
-
-  test("commit plan that shows no change", () => {
-    assert.equal(reasonOf("commit plan that shows no change"), "the config change changed nothing: Which timeout should change?. pb stage fail clears this");
   });
 
   test("commit that git refuses", () => {
@@ -200,7 +193,7 @@ describe("reason-text-unchanged", () => {
   });
 
   test("runner with no selector template", () => {
-    assert.equal(reasonOf("runner with no selector template"), `runner ${RUNNER_WITHOUT_SELECTOR} has no selector_template in test-config.json, so RED cannot speak for one test. Tell the human, who owns that file. pb stage fail clears this`);
+    assert.equal(reasonOf("runner with no selector template"), `runner ${RUNNER_WITHOUT_SELECTOR} has no selector_template in test-config.json, so RED cannot speak for one test, and the unit is set aside. pb stage fail clears this`);
   });
 
   test("human answering stop", () => {

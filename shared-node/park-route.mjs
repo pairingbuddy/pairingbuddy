@@ -2,25 +2,25 @@
 // other work can go on, take a parked unit up at a task boundary, open the plan's next unit past the parked ones, or wait
 // on the human when nothing else can go on. It reads the run, the parked store, the plan and git; it writes nothing.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { planFileOf } from "./plan-store.mjs";
-import { readGitConfig } from "./gitconf.mjs";
-import { capHolds, capOf, capReason, capWaitWords, unfinishedCount } from "./unfinished-cap.mjs";
 
 import { PUBLISH_GATE, isPublishApproved, publishApproval } from "./gates.mjs";
 import { isPublishRun } from "./ledger.mjs";
 import { parkingStep } from "./parking.mjs";
-import { entryFacts, parkedAnswerBlock, parkedEntries } from "./parked.mjs";
+import { entryFacts, parkedEntries } from "./parked.mjs";
 import { parkedPaths } from "./parked-paths.mjs";
+import { autoNow } from "./session-mode.mjs";
 import { ROUTES } from "./parked-view.mjs";
+import { skipHeld, skippedPlanOf, skippedPlanUnits } from "./route-skip.mjs";
 import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
+import { unitOfBranch } from "./plan-text.mjs";
 import { dependencyChainOf } from "./stack.mjs";
 import { isStageActive } from "./stages.mjs";
 import { unitPlanTasks } from "./next-unit.mjs";
-import { CONFLICT_TASKS, baseTakeInMoves, conflictsPastTasks, suiteMendsSpent, tasksForConflicts } from "./unit-end.mjs";
-import { SUITE_MENDS } from "./auto-route.mjs";
+import { baseTakeInMoves, conflictsPastTasks, suiteMendsSpent, tasksForConflicts } from "./unit-end.mjs";
 import { pbCommand } from "./verbs.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 
@@ -46,15 +46,23 @@ function planRead(root, plan) {
   }
 }
 
-// Whether the unit's last ended task is where HEAD stands, with no commit since in the open run: finished, green code.
-function greenAtLastTask(root, unitFile, ledger) {
-  const last = unitFile.tasks?.at(-1)?.headSha;
-  if (typeof last !== "string" || (ledger !== null && (ledger.commits ?? []).length > 0)) return false;
+// The reason pb gives when it retires an orphaned unit itself.
+export const ORPHAN_WHY = "its unit is no longer in the plan";
+
+// A parked unit is orphaned when its own plan reads and no longer holds its unit: no heading of that name, and no PR line
+// naming its branch (a renamed heading pb can tell is the same unit). A plan that is missing or reads with problems, or a
+// unit with no plan of its own, tells nothing: it is not orphaned.
+export function isOrphaned(root, entry) {
+  if (!inRepo(entry?.plan) || typeof entry.unit !== "string") return false;
+  let text;
   try {
-    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === last;
+    text = readFileSync(planFileOf(root, entry.plan), "utf8");
   } catch {
     return false;
   }
+  const { units, problems } = parsePlan(text);
+  if (problems.length > 0 || units.some(({ unit }) => unit === entry.unit)) return false;
+  return unitOfBranch(text, entry.branch) === null;
 }
 
 const cleanTree = (root) => {
@@ -87,11 +95,23 @@ function waitOf(ledger, unitFile, units, forced = null) {
 }
 
 // The parking rule's inputs, read from the root: the open unit, the parked entries and the plan's next task past them.
-export function parkingFacts(root, ledger, forced = null) {
-  const entries = parkedEntries(root);
+// auto: pb's verdict for the session now, from a caller that knows it (a hook reads the session's permission mode); read
+// once here when not given (session-mode.mjs autoNow: the open run's ledger, else the session's record).
+export function parkingFacts(root, ledger, forced = null, { auto: given } = {}) {
+  // An orphaned unit (isOrphaned) takes no route and holds nothing: only pb unit drop moves it, out of the queue.
+  const all = parkedEntries(root);
+  // One the session held with a skip (its retiring was the step it judged wrong) stays parked for the human to decide.
+  const orphans = all.filter((entry) => !skipHeld(entry) && isOrphaned(root, entry)).map(({ id, unit }) => ({ id, unit }));
+  const entries = all.filter((entry) => !orphans.some(({ id }) => id === entry.id));
+  const facts = parkingFactsOf(root, ledger, forced, given, entries, all);
+  return facts === null ? null : { ...facts, orphans, auto: facts.auto ?? (orphans.length === 0 ? false : (given ?? autoNow(root, ledger))) };
+}
+
+function parkingFactsOf(root, ledger, forced, given, entries, all) {
   const unitFile = jsonOr(join(root, ".pairingbuddy", "run", "unit.json"), null);
-  if (entries.length === 0 && unitFile === null) return null;
-  const plan = unitFile?.plan ?? entries.at(-1)?.plan;
+  const skipped = skippedPlanUnits(root);
+  if (all.length === 0 && unitFile === null && skipped.length === 0) return null;
+  const plan = unitFile?.plan ?? (entries.at(-1) ?? all.at(-1))?.plan ?? skippedPlanOf(root);
   const { units, problems: planProblems } = planRead(root, plan);
   const waitedAsIs = unitFile === null && ledger === null ? null : waitOf(ledger, unitFile, units, unitFile === null ? null : forced);
   // A publish run with its base to take in, or that base's conflicts to resolve, waits on nobody: pb's own step comes first.
@@ -100,56 +120,23 @@ export function parkingFacts(root, ledger, forced = null) {
   const unresolved = waited !== null && waited.busy !== true && unitFile !== null && conflictsPastTasks(root, unitFile, tasksForConflicts(root, unitFile)).length > 0;
   // So is a full suite still red at HEAD after the cap of Mend tasks.
   const redPastMends = !unresolved && waited !== null && waited.busy !== true && unitFile !== null && suiteMendsSpent(root, unitFile, ledger?.tests?.full);
-  const wait = unresolved ? { kind: "decision", why: `its base merge left conflicts marked that ${CONFLICT_TASKS} tasks could not resolve` } : redPastMends ? { kind: "decision", why: `its full suite still fails at HEAD after ${SUITE_MENDS} Mend tasks` } : waited;
-  // A decision on a unit whose last task ended green, with nothing after it, holds up none of its dependants.
-  const green = wait?.kind === "decision" && unitFile !== null && greenAtLastTask(root, unitFile, ledger);
-  const active = wait === null ? null : { unit: unitFile?.unit ?? null, kind: wait.kind, busy: wait.busy === true, waiting: wait.why !== undefined, why: wait.why, approved: wait.approved === true, green };
-  const facts = entries.map((entry) => ({ ...entryFacts(root, entry, units), why: parkedPaths(entry.why, entry.id) }));
-  const parkedNames = [...facts.map(({ unit }) => unit), ...(active?.waiting && active.unit ? [active.unit] : [])];
+  const wait = unresolved ? { kind: "decision", why: "its base merge left conflicts marked that the tasks which tried could not resolve" } : redPastMends ? { kind: "decision", why: "its full suite still fails at HEAD after its Mend tasks made no progress" } : waited;
+  const active = wait === null ? null : { unit: unitFile?.unit ?? null, kind: wait.kind, busy: wait.busy === true, waiting: wait.why !== undefined, why: wait.why, approved: wait.approved === true };
+  const auto = entries.length === 0 ? false : (given ?? autoNow(root, ledger));
+  const facts = entries.map((entry) => ({ ...entryFacts(root, entry, units, { auto }), why: parkedPaths(entry.why, entry.id) }));
+  const parkedNames = [...facts.map(({ unit }) => unit), ...(active?.waiting && active.unit ? [active.unit] : []), ...skipped];
   const context = { plan, openUnit: active?.waiting ? null : unitFile, parked: parkedNames };
-  // Units that wait on the human for more than their approval block what depends on them; a unit that depends on one is
-  // passed over, so the plan's next independent unit is found (chaos soak, 2026-12-13: Report sat unbuilt behind Import,
-  // which depended on a unit waiting on a decision).
-  const blockers = new Set([...facts.filter(({ kind, green: done }) => kind !== "publish" && done !== true).map(({ unit }) => unit), ...(active?.waiting && active.kind !== "publish" && !active.green && active.unit ? [active.unit] : [])]);
-  const planNext = units === null ? null : nextIndependent(units, context, blockers);
-  return { active, entries: facts, planNext, plan, planProblems, cap: configuredCap(root) };
+  // No parked unit blocks the plan (principle 4, shared-node/parking.mjs): the next task past the parked units starts.
+  const planNext = units === null ? null : nextPastParked(units, context);
+  return { active, entries: facts, planNext, plan, planProblems, skipped, ...(entries.length === 0 ? {} : { auto }) };
 }
 
-// The cap on unfinished units git-config.json sets (shared-node/unfinished-cap.mjs), read without writing the file: a file
-// missing or refused leaves the default.
-function configuredCap(root) {
-  try {
-    return capOf(readGitConfig(root));
-  } catch {
-    return capOf(null);
-  }
-}
-
-// The cap on unfinished units as it stands now: { count, cap, holds }, with reason while it holds. The open unit and every
-// parked one count, but a unit only queued for its first [HUMAN] task, never opened.
-export function unfinishedCap(root) {
-  const entries = parkedEntries(root).map((entry) => (entry.kind === "human-task" && typeof entry.branch !== "string" ? { queued: true } : {}));
-  const count = unfinishedCount({ open: existsSync(join(root, ".pairingbuddy", "run", "unit.json")), entries });
-  const cap = configuredCap(root);
-  const holds = capHolds({ count, cap });
-  return { count, cap, holds, ...(holds ? { reason: capReason({ count, cap }) } : {}) };
-}
-
-// The plan's next task past the parked units, passing over any unit that depends on a blocked one; null with none.
-function nextIndependent(units, context, blockers) {
-  const passed = [...context.parked];
-  for (let tries = 0; tries <= units.length; tries += 1) {
-    const ctx = { ...context, parked: passed };
-    const stepped = planStep(units, ctx);
-    const past = stepped?.next ? null : stepPastHuman(units, ctx, stepped?.stop);
-    const next = past ?? stepped?.next ?? null;
-    if (next === null || next === undefined) return null;
-    const chain = dependencyChainOf(units, next.unit).map(({ unit }) => unit);
-    if (!chain.some((name) => blockers.has(name))) return { unit: next.unit, title: next.title, chain };
-    blockers.add(next.unit);
-    passed.push(next.unit);
-  }
-  return null;
+// The plan's next task past the parked units, stepping past a [HUMAN] task that does not block the rest; null with none.
+function nextPastParked(units, context) {
+  const stepped = planStep(units, context);
+  const next = (stepped?.next ? null : stepPastHuman(units, context, stepped?.stop)) ?? stepped?.next ?? null;
+  if (next === null || next === undefined) return null;
+  return { unit: next.unit, title: next.title, chain: dependencyChainOf(units, next.unit).map(({ unit }) => unit) };
 }
 
 const unitsWord = (n) => (n === 1 ? "1 unit" : `${n} units`);
@@ -157,17 +144,25 @@ const unitsWord = (n) => (n === 1 ? "1 unit" : `${n} units`);
 // The action for the parked units, with whether only the human moves the run on from it; null when the normal next action
 // stands. ledger is the open run's (null with none).
 // forced: under auto, the wait a hold stands for when the rule would not see it on its own ({ kind, why }), else null.
-export function parkingAction(root, ledger, forced = null) {
-  const facts = parkingFacts(root, ledger, forced);
+export function parkingAction(root, ledger, forced = null, options = {}) {
+  const facts = parkingFacts(root, ledger, forced, options);
   if (facts === null) return null;
-  const { active, entries, planNext, plan, cap } = facts;
-  const step = parkingStep({ active, entries, planNext, cap });
-  if (step === null) return null;
+  const { active, entries, planNext, orphans, auto } = facts;
+  // Under auto pb retires an orphaned unit itself, at any point no task runs: it touches no branch and no tree.
+  if (orphans.length > 0 && auto && !active?.busy) {
+    const [orphan] = orphans;
+    return { do: "drop", holds: false, action: `Parked unit "${orphan.unit}" names a unit its plan no longer has, so no route takes it up again. Run ${pbCommand(`unit drop ${orphan.id} '${ORPHAN_WHY}'`)}: pb retires it, keeping its branch and its commits as they are, with nothing deleted or pushed, and records why; then run ${pbCommand("status --action")} and go on.` };
+  }
+  // Plan units the session skipped, with nothing else left, are the human's: pb says so instead of going quiet.
+  const step = parkingStep({ active, entries, planNext }) ?? (active === null && planNext === null && facts.skipped.length > 0 ? { do: "wait", waiting: [] } : null);
+  // With a human present the orphaned units are named with the one command that retires each, beside what goes on.
+  const note = orphans.map(({ id, unit }) => ` Parked unit "${unit}" names a unit its plan no longer has, so pb takes it up no more: the human retires it with ${pbCommand(`unit drop ${id} '<why>'`)}.`).join("");
+  if (step === null) return note === "" || active ? null : { do: "orphans", holds: false, action: `No parked unit can go on.${note} Then go on to the workflow.` };
   const said = stepAction(root, ledger, step, facts);
-  return said === null ? null : { do: step.do, ...said };
+  return said === null ? null : { do: step.do, ...said, action: `${said.action}${note}` };
 }
 
-function stepAction(root, ledger, step, { active, entries, planNext, plan, planProblems = [] }) {
+function stepAction(root, ledger, step, { active, entries, planNext, plan, planProblems = [], skipped = [] }) {
   const goOn = `then run ${pbCommand("status --action")} and go on.`;
   if (step.do === "park") {
     // pb unit park puts away what the run left uncommitted and leaves the human's own changes where they are.
@@ -183,12 +178,9 @@ function stepAction(root, ledger, step, { active, entries, planNext, plan, planP
   if (step.do === "plan-next") {
     return { holds: false, action: `No unit is open, and the plan has work that does not wait on the human: ${unitsWord(entries.length)} parked for the human stay where they are. Run ${pbCommand(`plan next ${plan}`)}, then open the unit and the run for its next task, "${planNext.title}", as it says, and go on with the plan.` };
   }
-  const waiting = entries.filter(({ waiting: waits }) => waits);
+  const waiting = [...entries.filter(({ waiting: waits }) => waits), ...skipped.map((unit) => ({ unit, why: "set aside by a skip" }))];
   const each = waiting.map(({ unit, why }) => `"${unit}"${why ? ` (${why})` : ""}`).join(", ");
-  // Finish before starting: the plan has a unit to start, but the cap on unfinished units holds it.
-  if (step.capped) return { holds: true, action: `${capWaitWords(waiting.length)}: ${each}. ${capReason(step.capped)}. Nothing was pushed. Tell the human in plain words that ${capWaitWords(waiting.length)}, and to type /pb-questions to answer them, then end the turn.${parkedAnswerBlock(root, waiting.map(({ id }) => id))}` };
   // A plan that does not read is why nothing else is found: the human hears that too, not only the units that wait.
   const broken = planProblems.length === 0 ? "" : ` The plan ${plan} reads with problems, so pb cannot look past them for other work: ${planProblems.slice(0, 3).join("; ")}.`;
-  // Each waiting unit's own lines go with it, so no one guesses pb human approve, which answers only the open unit.
-  return { holds: true, action: `${unitsWord(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} on the human, and nothing else in the plan can go on without them: ${each}.${broken} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer them, then end the turn.${parkedAnswerBlock(root, waiting.map(({ id }) => id))}` };
+  return { holds: true, action: `${unitsWord(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} on the human, and nothing else in the plan can go on without them: ${each}.${broken} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer them, then end the turn.` };
 }

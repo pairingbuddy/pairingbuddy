@@ -6,6 +6,7 @@
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -46,6 +47,14 @@ const parkedIds = (repo) => (existsSync(parkedDir(repo)) ? readdirSync(parkedDir
 const entryOf = (repo, id) => JSON.parse(readFileSync(join(parkedDir(repo), id, "parked.json"), "utf8"));
 const parkedUnitOf = (repo, id) => JSON.parse(readFileSync(join(parkedDir(repo), id, ".pairingbuddy", "run", "unit.json"), "utf8"));
 const branchTip = (repo, branch) => git(repo, "rev-parse", `refs/heads/${branch}`);
+
+// A ledger as an older pb left it: fields this pb no longer knows, signed as that pb signed it.
+const canonical = (v) => (Array.isArray(v) ? `[${v.map(canonical).join(",")}]`
+  : v !== null && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}` : JSON.stringify(v));
+function writtenByOlderPb(path, extra) {
+  const { sha, ...content } = { ...JSON.parse(readFileSync(path, "utf8")), ...extra };
+  writeFileSync(path, JSON.stringify({ ...content, sha: createHash("sha256").update(canonical(content)).digest("hex") }));
+}
 
 function park(repo) {
   const parked = json(pb(repo, "unit", "park"));
@@ -170,6 +179,33 @@ test("the human approves a parked unit from outside the session; pb takes it up 
   assert.match(statusAction(repo), new RegExp(`Run node \\S+ unit switch ${importId}\\b`), "the unit set aside is taken up again");
 });
 
+test("a parked unit whose ledger an older pb wrote, with fields since retired, is switched to and the fields are gone", () => {
+  const { repo } = waitingAtPublish();
+  const exportId = park(repo);
+  buildNextUnit(repo, "import", "Task B");
+  assert.equal(pb(repo, "human", "parked", exportId, "publish").code, 0);
+  const parkedLedger = join(parkedDir(repo), exportId, ".pairingbuddy", "run", "task", "ledger.json");
+  writtenByOlderPb(parkedLedger, { autoRetries: 1, configApproval: { asked: true } });
+
+  json(pb(repo, "unit", "switch", exportId));
+
+  const after = JSON.parse(readFileSync(ledgerFile(repo), "utf8"));
+  assert.equal(Object.hasOwn(after, "autoRetries") || Object.hasOwn(after, "configApproval"), false, "the retired fields are dropped");
+});
+
+test("a switch that fails is never named again for the same cause, and the open unit stays open", () => {
+  const { repo } = waitingAtPublish();
+  const exportId = park(repo);
+  buildNextUnit(repo, "import", "Task B");
+  assert.equal(pb(repo, "human", "parked", exportId, "publish").code, 0);
+  writeFileSync(join(parkedDir(repo), exportId, ".pairingbuddy", "run", "task", "ledger.json"), "{ not json");
+
+  assert.notEqual(pb(repo, "unit", "switch", exportId).code, 0);
+
+  assert.doesNotMatch(statusAction(repo), new RegExp(`unit switch ${exportId}\\b`));
+  assert.equal(readUnitRecord(repo).unit, "Import");
+});
+
 test("a child never publishes before its parent", () => {
   const { repo } = waitingAtPublish();
   park(repo);
@@ -252,14 +288,14 @@ test("a unit waiting on a [HUMAN] task is parked when the next unit does not dep
 
 // Conflicts a base merge left marked, still there after two tasks tried them, are the human's: the unit is parked like any
 // other decision, and the build goes on with the next unit.
-test("a unit whose merge conflicts two tasks could not resolve is parked when the next unit does not depend on it", () => {
+test("a unit whose merge conflicts the tasks that tried could not resolve is parked when the next unit does not depend on it", () => {
   const { repo } = waitingAtPublish(unitPlan({ importDepends: false }));
   writeFileSync(join(repo.dir, "same.txt"), "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> origin/main\n");
   git(repo, "add", "same.txt");
   git(repo, "commit", "-q", "-m", "merge with conflicts marked");
   const sha = headOf(repo.dir);
   changeUnit(repo, { mergeConflicts: [{ sha, target: "origin/main", files: ["same.txt"] }] });
-  const mends = [1, 2].map((k) => `- [x] **Mend ${k} in Export: resolve the conflicts the merge of origin/main left at ${sha.slice(0, 7)}**`).join("\n\n");
+  const mends = [1, 2, 3].map((k) => `- [x] **Mend ${k} in Export: resolve the conflicts the merge of origin/main left at ${sha.slice(0, 7)}**`).join("\n\n");
   writeFileSync(planFile(repo), readFileSync(planFile(repo), "utf8").replace("  Add the export.\n", `  Add the export.\n\n${mends}\n`));
 
   assert.match(statusAction(repo), /Run node \S+ unit park\b/);
@@ -302,6 +338,29 @@ test("a unit parked on a decision whose last task has no full suite on record is
   changeUnit(repo, { tasks: unit.tasks.map((task) => ({ ...task, fullSuite: null })) });
 
   assert.equal(entryOf(repo, parkAtTaskEndGate(repo)).green, undefined);
+});
+
+// Principle 4: a unit that cannot get fully green never blocks the plan. Its dependant opens on its last green commit, never
+// its red tip, and carries a doubt pb decided, for the end review.
+test("the next unit that depends on a parked unit that is not green opens on its last green commit, with a doubt", () => {
+  const { repo, branch } = waitingAtPublish();
+  const green = headOf(repo.dir);
+  const unit = readUnitRecord(repo);
+  changeUnit(repo, { tasks: unit.tasks.map((task) => ({ ...task, headSha: green, fullSuite: { passed: true, head: green } })) });
+  writeFileSync(join(repo.dir, "half.txt"), "half done\n");
+  git(repo, "add", "half.txt");
+  git(repo, "commit", "-q", "-m", "wip: half of the next task");
+  const entry = entryOf(repo, parkAtTaskEndGate(repo));
+  assert.equal(entry.greenSha, green, "the park keeps the last green commit");
+
+  const opened = json(pb(repo, "unit", "open", "--type", "chore", "--slug", "import", "--plan", PLAN_PATH));
+
+  assert.equal(opened.base, branch);
+  const next = readUnitRecord(repo);
+  assert.equal(next.baseSha, green, "built on the last green commit, not the red tip");
+  assert.equal(next.stackedOn.at, green);
+  assert.match(next.questions.at(-1).ambiguity, /Export did not get fully green/);
+  assert.equal(next.questions.at(-1).answeredBy, "pb");
 });
 
 test("the same unit parked twice keeps its place in the queue by when it was first parked", () => {

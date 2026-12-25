@@ -236,10 +236,9 @@ const ORDER_NOTE = `<p class="order-note">Tracer bullets are listed in the order
 // openPr: the open unit's pull request; waiting: the names of the parked units that wait on the human. Every row's state is
 // planNow's, the pane's own rule; the page opens at the row running now, else, with nothing running, the next task, else
 // where the plan is, and its header says which.
-// cap: the cap on unfinished units as it stands; while it holds, the header says no new unit opens.
 // taskPage: the task page written beside this one (shared-node/task-page.mjs), which the task being built links to.
-export function renderPlanPage({ plan, states = [], open, openPr, building, publishing = false, path, subjects = {}, waiting = [], cap, taskPage } = {}) {
-  const drawn = planNow({ units: plan?.units ?? [], states, open, openPr, building, publishing, planPath: path, waiting, cap });
+export function renderPlanPage({ plan, states = [], open, openPr, building, publishing = false, path, subjects = {}, waiting = [], taskPage } = {}) {
+  const drawn = planNow({ units: plan?.units ?? [], states, open, openPr, building, publishing, planPath: path, waiting });
   const units = drawn.units;
   const idle = nothingRunningLine(drawn, 0);
   const at = drawn.now?.task != null ? drawn.now : idle !== null && drawn.next ? drawn.next : planFocus(units, building);

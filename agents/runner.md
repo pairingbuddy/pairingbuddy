@@ -2,7 +2,6 @@
 name: runner
 description: Runs the pb CLI commands given in the prompt, in order, and returns the exit code of the last one. pb keeps what each command printed and hands it to the stage itself, so this agent never relays or judges anything. Used by workflow stages.
 model: haiku
-color: green
 skills: []
 tools: Bash
 ---

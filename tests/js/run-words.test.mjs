@@ -41,7 +41,8 @@ test("run-words: the status says the stage's run and its fixes in plain words, e
 
   const { say } = runStatus(CONTRACT, ledger, NO_ARTIFACTS);
 
-  assert.equal(say, "safety-net review: run 6 (restarted 5 times) · fixes: 4 tried, undone: 1 of 5 allowed");
+  // The undo of g1 round 2 came before the kept fixes after it, so none is undone in a row (the one stall rule).
+  assert.equal(say, "safety-net review: run 6 (restarted 5 times) · fixes: 4 tried, 0 undone in a row (pb stops fixing at 3)");
 });
 
 test("run-words: a stage that tried no fix says only its run", () => {

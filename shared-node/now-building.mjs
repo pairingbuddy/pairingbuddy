@@ -1,7 +1,6 @@
 // The TESTS and TEST rows' data: folds per-test progress into marks (done, covered, current, waiting); the pane fits and words
-// them (shared-node/test-words.mjs says a covered test "already passed"). Pure; no node: imports.
+// them (shared-node/test-words.mjs says a covered test "needed no new code"). Pure; no node: imports.
 import { currentStep, elapsed, stageOf, waitedBetween } from "./glance.mjs";
-import { PHASES, refactorsPerCycle } from "./labels.mjs";
 
 const SHOWN = 3;
 
@@ -13,7 +12,7 @@ export function progressRow({ tests, perTest, spawns, stage, settled = false }) 
     const id = test.test_id;
     const done = Boolean(perTest?.[id]?.green?.passed);
     const covered = Boolean(perTest?.[id]?.covered?.done);
-    // The test a step is on is current until the next test's step starts, though its GREEN passed: REFACTOR is still its cycle.
+    // The test a step is on is current until the next test's step starts, though its GREEN passed.
     return { id, mark: id === current ? "current" : done ? "done" : covered ? "covered" : "waiting" };
   });
   if (entries.length <= SHOWN) return { entries };
@@ -48,15 +47,15 @@ export function testCounts({ tests, perTest }) {
 // band name a test so; its whole scenario sentence is the report's SCENARIOS'.
 export const shortName = (testId) => String(testId).replace(/[-_]/g, " ");
 
-// The RED/GREEN/REFACTOR marker as data the pane colours: a tick before the steps this test passed, a bullet before the
-// current step, a chevron before the steps to come. No steps at all when the current step names no phase of the cycle.
+// The RED/GREEN marker as data the pane colours: a tick before the steps this test passed, a bullet before the current
+// step, a chevron before the steps to come. No steps at all when the current step names no phase of the cycle.
+const CYCLE_PHASES = ["RED", "GREEN"];
 export function cycleMarker({ spawns, ledger }) {
   const current = currentStep(spawns, stageOf(ledger))?.phase;
-  const phases = refactorsPerCycle(ledger?.taskType) ? PHASES : PHASES.filter((name) => name !== "REFACTOR");
-  const at = phases.indexOf(current);
+  const at = CYCLE_PHASES.indexOf(current);
   if (at < 0) return { steps: [] };
   const mark = (index) => (index < at ? "✓" : index === at ? "●" : "›");
-  return { steps: phases.map((name, index) => ({ name, lit: name === current, mark: mark(index) })) };
+  return { steps: CYCLE_PHASES.map((name, index) => ({ name, lit: name === current, mark: mark(index) })) };
 }
 
 // How long the current step has run, as a run-time clock; unknown when the spawn or the clock carries no time.

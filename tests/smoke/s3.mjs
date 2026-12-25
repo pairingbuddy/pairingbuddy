@@ -39,14 +39,13 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { recordAnswer } from "../../shared-node/gates.mjs";
-import { addQuestions } from "../../shared-node/questions.mjs";
 import { DEFAULTS } from "../../shared-node/gitconf.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
 import { readDraftArtifact } from "../../shared-node/pr-lint-run.mjs";
 import { FAKE_PR_URL, flagValues, installGhShim } from "../js/gh-shim.mjs";
 import { BUDGET_USD, Budget, REPO_ROOT, SmokeError, cleanEnv, readLedgerOrNull, runClaude, sessionOf } from "./claude-run.mjs";
 import { RunRecorder } from "./run-recorder.mjs";
-import { RECORDINGS, TASK, assertControlFlow, claudeEnv, codeLedger, codeSnapshots, gateToAnswer, git, makeS2Repo, position, runLog } from "./s2.mjs";
+import { RECORDINGS, TASK, assertControlFlow, claudeEnv, codeLedger, gateToAnswer, git, makeS2Repo, position, runLog } from "./s2.mjs";
 
 const BASE = "develop";
 const UNIT = { type: "fix", slug: "apply-discount" };
@@ -119,7 +118,7 @@ export function fixPublishGate(repo, outcome) {
     const path = join(dir, "run", "unit.json");
     const unit = readJson(path);
     if ((unit.questions ?? []).some(({ ambiguity }) => ambiguity === PUBLISH_GATE_ASK_REASON)) return;
-    writeFileSync(path, `${JSON.stringify(addQuestions(unit, { gate: "G:task-end", task: "smoke setup", doubts: [{ step: "setup", ambiguity: PUBLISH_GATE_ASK_REASON }] }), null, 2)}\n`);
+    writeFileSync(path, `${JSON.stringify({ ...unit, questions: [...(unit.questions ?? []), { gate: "G:task-end", task: "smoke setup", step: "setup", ambiguity: PUBLISH_GATE_ASK_REASON }] }, null, 2)}\n`);
     return;
   }
   // "pass" opens no question here; holdPublishGate answers each one the model defers.
@@ -320,7 +319,7 @@ async function runS3({ budgetUsd, record, out, pluginDir }) {
     result.runs.run1 = runSummary(current.budget, current.recorder);
     const task = codeLedger(current.recorder.snapshots);
     check(task !== null, "no code run was seen");
-    assertControlFlow(task, runLog(repo), { snapshots: codeSnapshots(current.recorder.snapshots), agents: current.recorder.spawns(), humanApprovals: result.humanApprovals });
+    assertControlFlow(task, runLog(repo), { agents: current.recorder.spawns(), humanApprovals: result.humanApprovals });
     check(existsSync(ledgerOf(repo)), "no publish run is open after run 1");
     const unit = readJson(join(runDirOf(repo), "unit.json"));
     assertUnitRecord(repo, remote, unit);

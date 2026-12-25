@@ -12,38 +12,32 @@ export const STATES = {
   writing: { words: "writing test", look: "running" },
   red: { words: "RED", look: "running" },
   green: { words: "GREEN", look: "running" },
-  refactor: { words: "refactor", look: "running" },
   done: { words: "done", look: "done" },
   already: { words: ALREADY_PASSED, look: "done" },
   cut: { words: "cut", look: "todo" },
   stopped: { words: "stopped", look: "failed" },
 };
 
-// A test pb kept itself, its first pass before any code shown to nobody, and one existing tests stand for.
-const GUARD_WHY = {
-  "no-human": "it passed before any code twice, so with no one to ask it was kept as a guard: check it",
-  human: "it passed before any code again, and was kept as you chose",
-};
-
+// A test existing tests stand for, or one that passed at once.
 function alreadyWhy(covered) {
   if (covered.guard === "existing") {
     const names = (Array.isArray(covered.existing) ? covered.existing : []).map(({ test_function: name }) => name).filter(Boolean);
     return `existing tests already check this${names.length ? `: ${names.join(", ")}` : ""}`;
   }
   // A record from before pb's proof says only that it passed.
-  return GUARD_WHY[covered.guard] ?? (covered.proof ? ALREADY_PASSED_WHY : "it passed before any new code, so no new code was needed");
+  return covered.proof ? ALREADY_PASSED_WHY : "it passed before any new code, so no new code was needed";
 }
 
-const PHASE_STATE = { RED: "writing", GREEN: "green", REFACTOR: "refactor" };
-const PHASE_WHY = { writing: "writing the test, which must fail first", green: "writing the code that makes it pass", refactor: "it passes; tidying the code and the tests" };
+const PHASE_STATE = { RED: "writing", GREEN: "green" };
+const PHASE_WHY = { writing: "writing the test, which must fail first", green: "writing the code that makes it pass" };
 
 // One test's state and why. cut: the cut entry for it; current: the step a run is on ({ item, phase }); halted: the run's stop,
 // which lands on its item, else on the current test, unless it passes; started: whether a step already ran on it.
 function stateOf(id, { record = {}, cut, current, halted, started }) {
   if (cut) return { state: "cut", why: `cut by ${cut.by === "pb" ? "pb" : "you"}${cut.reason ? `: ${cut.reason}` : ""}` };
   const isCurrent = current?.item === id;
-  // A passed GREEN counts as done before an already passed mark, as the pane's count (testCounts) has it.
-  if (record.green?.passed === true) return isCurrent && current.phase === "REFACTOR" ? { state: "refactor", why: PHASE_WHY.refactor } : { state: "done", why: "it failed first, then passed with the new code" };
+  // A passed GREEN counts as done before a needed-no-new-code mark, as the pane's count (testCounts) has it.
+  if (record.green?.passed === true) return { state: "done", why: "it failed first, then passed with the new code" };
   if (record.covered?.done === true) return { state: "already", why: alreadyWhy(record.covered) };
   if (halted && (halted.item ?? current?.item) === id) return { state: "stopped", why: halted.why ?? halted.reason ?? "the run stopped on this test" };
   if (isCurrent && PHASE_STATE[current.phase]) return { state: PHASE_STATE[current.phase], why: PHASE_WHY[PHASE_STATE[current.phase]] };
@@ -81,8 +75,8 @@ export function taskTests({ tree, rows, tests = {}, current = null, halted = nul
     now: current?.item === id,
     ...extra,
   });
-  // The one count, the pane's: its tests (a case with no test yet is none), the cut ones off, by testCounts.
-  const countOf = (own) => testCounts({ tests: own.filter((r) => r.id !== null && r.state !== "cut").map((r) => ({ test_id: r.id })), perTest });
+  // The one count, the pane's: its tests (a case with no test yet is none), the cut ones off and counted, by testCounts.
+  const countOf = (own) => ({ ...testCounts({ tests: own.filter((r) => r.id !== null && r.state !== "cut").map((r) => ({ test_id: r.id })), perTest }), cut: own.filter((r) => r.state === "cut").length });
   const placed = new Set();
   const scenarios = (Array.isArray(tree) ? tree : []).map((scenario) => ({
     id: scenario.id,
@@ -131,7 +125,7 @@ export function testGroupsHtml(model, { detail, classes, anchor, settled = false
     const { total, done, covered } = group.counts;
     const finished = total > 0 && done + covered === total && !group.rows.some((r) => r.id === null);
     const open = !finished || group.rows.some((r) => r.now);
-    const words = total > 0 ? countSentence({ total, done, covered, settled }) : "no tests yet";
+    const words = total > 0 ? countSentence({ ...group.counts, settled }) : "no tests yet";
     const state = finished ? "done" : group.rows.some((r) => STATES[r.state].look === "failed") ? "failed" : group.rows.some((r) => STATES[r.state].look === "running") ? "running" : "todo";
     return `<div class="tt-group is-${state}"><details${open ? " open" : ""}>\n<summary><h3>${escape(group.description)}</h3> <span class="tt-count">${escape(words)}</span></summary>\n${group.rows.map((r) => rowHtml(r, { detail, classes, anchor })).join("\n")}\n</details></div>`;
   });

@@ -5,6 +5,7 @@
 import { readFileSync } from "fs";
 import { isAbsolute, join, dirname } from "path";
 import { fileURLToPath } from "url";
+import { isAutoMode } from "../shared-node/auto-mode.mjs";
 
 const pluginRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const skillPath = join(pluginRoot, "skills", "using-pairingbuddy", "SKILL.md");
@@ -51,7 +52,6 @@ function readPayload() {
 
 // A failure here must not cost the session the skill above.
 // Under auto (or claude -p) the next action is the hold's automatic route, as pb status --action and the Stop hook say it.
-const noHumanAnswers = (mode) => mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
 
 // A new Claude Code process loads this build's workflows, mod and hooks: pb keeps which build that is for the session, so
 // a pb call on another build later (the plugin checkout moved under the session) holds the run until a restart
@@ -85,7 +85,7 @@ async function openRunReport({ cwd, session_id: sessionId, source, permission_mo
       recordSessionStart(root, sessionId);
     }
     const { readRun, runReport } = await import("../shared-node/next-action.mjs");
-    return runReport(readRun(pluginRoot, root, { auto: noHumanAnswers(mode) }), sessionId);
+    return runReport(readRun(pluginRoot, root, { auto: isAutoMode(mode) }), sessionId);
   } catch {
     return null;
   }
@@ -114,14 +114,23 @@ try {
 
 // Only a hook sees the environment and the permission mode, so it tells the session when nobody can answer a question:
 // under the auto policy, the auto permission mode, or `claude -p`. A skill reads this instead of running Bash.
-if (noHumanAnswers(payload.permission_mode)) {
+if (isAutoMode(payload.permission_mode)) {
   parts.push(
     "",
     "<pairingbuddy-no-human>",
     "No human answers in this session (auto mode, the auto policy or claude -p). Ask nothing: where a Pairing Buddy skill checks for a human, this is the answer.",
-    "A turn you end waits for good, since nobody answers it. When you doubt the next step pb names (a fix it made, a deletion, a publish), do not hold the run on it: set the doubt aside with pb question add --text and the question in single quotes (one with a single quote: write it under .pairingbuddy/run/input/ and pass --text-file <path>), then do the step. pb's gates decide what needs the human, and the human reads the question in the report and at the next gate that asks them. A stop pb names is not a doubt: at a [HUMAN] task, the plan done, or a line only the human types, do not file a question about it; report it and end the turn. Under auto the run ends only when pb status --action says nothing can go on: then tell the human to type /pb-questions and end the turn.",
+    "A turn you end waits for good, since nobody answers it. When you doubt the next step pb names (a fix it made, a deletion, a publish), do not hold the run on it: set the doubt aside with pb question add --text and the question in single quotes (one with a single quote: write it under .pairingbuddy/run/input/ and pass --text-file <path>), then do the step. pb's gates decide what needs the human, and the human reads the question in the report and at the next gate that asks them. A stop pb names is not a doubt: at a [HUMAN] task or a line only the human types, do not file a question about it. If pb's step is wrong (it names a unit the plan no longer has, state the human changed, or a step that cannot work in pb as it stands), do not stop and do not work around pb by hand: run pb status --action --skip '<why the named step is wrong>'; pb sets that step aside without touching a commit or a branch, records it for the human, and names the next step. A gap in pb is reported with pb question add while you go on. Under auto the run ends only when pb status --action says nothing can go on (the plan done, or every remaining unit waiting on something only the human can do): then tell the human to type /pb-questions and end the turn. Never end the turn while anything can go on.",
     "</pairingbuddy-no-human>"
   );
+}
+
+// The session's verdict, kept where it survives with no run open (shared-node/session-mode.mjs). A session start always
+// writes, so no record older than this session's start stands for it.
+try {
+  const { recordSessionModeFromHook } = await import("../shared-node/session-mode.mjs");
+  recordSessionModeFromHook(payload, { force: true });
+} catch {
+  // A verdict pb cannot record leaves the parked units waiting, as before.
 }
 
 await recordLoadedBuild(payload);

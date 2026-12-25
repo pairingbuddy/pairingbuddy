@@ -2,11 +2,6 @@
 export default {
   "v": 1,
   "defaultTaskType": "config_change",
-  "maxAgents": 1000,
-  "stageMaxAgents": {
-    "code-tdd": 600,
-    "pr-draft": 40
-  },
   "migratedTypes": [
     "config_change",
     "bug_fix",

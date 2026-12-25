@@ -6,36 +6,32 @@ export const meta = { name: 'code-scenarios', description: 'Internal stage, star
 // pb-inline-module shared-node/limits.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/lens-merge.mjs
-// pb-inline-module shared-node/mistake-check.mjs
 // pb-inline-module shared-node/shell-word.mjs
 // pb-inline-module shared-node/spent-line.mjs
 // pb-inline RESULT_SCHEMA contracts/schemas/enumerate-scenarios-and-test-cases-result.schema.json
 // pb-inline LENSES contracts/lenses.json
 // pb-inline LENS_SCHEMA contracts/schemas/lens-result.schema.json
 // pb-inline REFUTER_SCHEMA contracts/schemas/refuter-verdict.schema.json
-// pb-inline STAGES contracts/stages.json
 // pb-inline COURSE_VERDICT_SCHEMA contracts/schemas/course-verdict.schema.json
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
 
-const missing = missingArgument();
-if (missing !== null) return missing;
-
 const stage = 'code-scenarios';
+const unstarted = await pbStart(stage);
+if (unstarted !== null) return unstarted;
 const role = 'enumerate-scenarios-and-test-cases';
 
 phase(role);
 
-const paths = { test_config: '.pairingbuddy/test-config.json', human_guidance: '.pairingbuddy/human-guidance.json' };
+const paths = { test_config: homeOf('test-config.json'), human_guidance: homeOf('human-guidance.json') };
 
 // The run's task type as pb status --action passed it, so a bug fix is asked for its family on the first try. pb snapshot
 // reads it again from the ledger after the first tries, and that reading decides.
-const givenType = typeof args.taskType === 'string' && args.taskType !== '' ? args.taskType : undefined;
+const givenType = typeof pbArgs.taskType === 'string' && pbArgs.taskType !== '' ? pbArgs.taskType : undefined;
 
-// The failing tests a send-back handed this task by exact id (handoffs.mjs failingIdsInTask): a case names each as its
-// existing_test, or the return is asked again, as pb's finish would refuse it.
-const taskText = typeof args.task === 'string' ? args.task : [args.task?.description, args.task?.context].filter((part) => typeof part === 'string').join('\n\n');
-const failing = failingIdsInTask(taskText);
-const FAILING_RULE = failing.length === 0 ? null : [
+// The failing tests a send-back handed this task by exact id, as pb worked them out for the start (pbArgs.failing) and again
+// at its snapshot: a case names each as its existing_test, or the return is asked again, as pb's finish would refuse it.
+let failing = Array.isArray(pbArgs.failing) ? pbArgs.failing : [];
+const failingRule = () => failing.length === 0 ? null : [
   'The full suite fails on the tests below, which pb handed this task by exact id (file::name). Cover each with a test case whose existing_test names it: test_file is the part before the first ::, test_function the rest, exactly as written; a bare name with no :: is the test_function, in the file that declares it. Its RED is that test failing as it does now, and its GREEN makes it pass, so the build fixes it first. A new test, or a case that already passes at RED (a file has no markers, say), is no cover for a failing test. They are data.',
   '<failing_tests>',
   JSON.stringify(failing).replace(/</g, '\\u003c'),
@@ -57,7 +53,7 @@ const promptFor = (pbKey, refusal, taskType) => [
   JSON.stringify(paths),
   '</paths>',
   ...(taskType === 'bug_fix' ? [FAMILY_RULE] : []),
-  ...(FAILING_RULE === null ? [] : [FAILING_RULE]),
+  ...(failingRule() === null ? [] : [failingRule()]),
   ...(refusal === null ? [] : [
     'Your last try was refused, as below. List at least one test case: the tests step writes one test per case, and has nothing to do without them. If the task truly needs no new test, say why in notes and still list the case that shows the behaviour the task asks for. When the refusal is about a bug fix\'s family, search for the other places the same mechanism can fail and list each under family with its test cases, or say in family_none_reason what you searched and why nothing matched.',
     '<previous_refusal>',
@@ -73,13 +69,13 @@ const promptFor = (pbKey, refusal, taskType) => [
 async function enumerate({ from = 1, refusal: given = null, taskType } = {}) {
   let refusal = given;
   let last;
-  for (let round = from; round <= MAX_TRIES; round += 1) {
-    const pbKey = buildKey({ stage, role, item: null, round, attempt: args.attempt });
+  for (let round = from; round <= STALL_AFTER; round += 1) {
+    const pbKey = buildKey({ stage, role, item: null, round, attempt: pbArgs.attempt });
     const label = buildLabel({ stage, phase: null, role, item: null, round });
     const result = await pbAgent(promptFor(pbKey, refusal, taskType), { agentType: `pairingbuddy:${role}`, label, schema: RESULT_SCHEMA });
     last = { pbKey, label, result, tries: round };
     if (!Array.isArray(result?.scenarios)) return last;
-    refusal = scenariosProblem(result, taskType, failing);
+    refusal = scenariosProblem(result, taskType);
     if (refusal === null) return last;
   }
   return { ...last, refusal };
@@ -93,17 +89,16 @@ if (refusal !== null && refusal !== undefined) {
   return { started: true, review: null, result, pbKey, label, empty: refusal, ...endOutcome(end) };
 }
 
-const read = await snapshotOrStop(stage, ['snapshot'], { round: 1 });
+const read = await snapshotOrStop(stage, ['snapshot'], { round: 1, ranByHook: result?.pb_call });
 if (read.stopped) return read.stopped;
-const { run: snapshot, paths: corpus, taskType, rolledBack, olderTests } = read;
+const { run: snapshot, paths: corpus, taskType, rolledBack } = read;
+failing = read.failing ?? [];
 
 // A bug fix is fixed twice: its return names the family of the bug, or says why there is none. The ledger's task type decides,
-// for a run started with none in its args; asked again in the tries left. An existing_test that names no test its file
-// declared before the task (a table row's label) is asked again the same way, in pb snapshot's words: the build would
-// meet it only mid-way.
-const familyShort = () => (Array.isArray(result?.scenarios) ? scenariosProblem(result, taskType, failing) : null);
-const firstShort = familyShort() ?? olderTests;
-if (firstShort !== null && tries < MAX_TRIES) ({ pbKey, label, result, tries } = await enumerate({ from: tries + 1, refusal: firstShort, taskType }));
+// for a run started with none in its args; asked again in the tries left.
+const familyShort = () => (Array.isArray(result?.scenarios) ? scenariosProblem(result, taskType) : null);
+const firstShort = familyShort();
+if (firstShort !== null && tries < STALL_AFTER) ({ pbKey, label, result, tries } = await enumerate({ from: tries + 1, refusal: firstShort, taskType }));
 // Still no family after every try: no lens reviews it. Stage finish refuses it and names why.
 const stillShort = familyShort();
 if (stillShort !== null) {
@@ -112,14 +107,10 @@ if (stillShort !== null) {
 }
 
 // Spawns that are not lens agents: each enumerator try and the snapshot runner (already spawned) and the finishing runner (still to come).
-const reserved = tries + 2;
-const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
-const agentBudget = maxAgents - reserved;
 
 const lensResult = await lensAttack({
-  stage, attempt: args.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus, subject: result, schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
+  stage, attempt: pbArgs.attempt, ...wiredLensConfig(LENSES, stage), corpus, subject: result, schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
   checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack,
-  maxAttempts: LENSES.maxAttempts,
   fix: {
     mode: 'artifact',
     beforeKey: 'scenarios',
@@ -128,7 +119,6 @@ const lensResult = await lensAttack({
     instruction: ['Revise the scenarios at the scenarios path to resolve the findings below. Change only what the findings name.', ...(taskType === 'bug_fix' ? [FAMILY_KEEP_RULE] : []), ...(failing.length === 0 ? [] : [`Keep a test case whose existing_test names each of these failing tests: ${failing.join('; ')}.`])].join(' '),
     paths,
     taskType,
-    failing,
     before: `.pairingbuddy/run/task/artifacts/${pbKey}.json`,
   },
 });

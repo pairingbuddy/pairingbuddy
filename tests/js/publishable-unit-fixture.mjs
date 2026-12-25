@@ -95,13 +95,13 @@ export function unitWithRecordedPr(extraPr = {}) {
 
 // A task record as pb task end appends it, built by the real writer from a ledger with a finished safety-net, valid
 // gate sources and a green full suite at head. over replaces fields.
-export const taskRecord = (head, over = {}) => ({
+export const taskRecord = (head, over = {}, tree = undefined) => ({
   ...newTaskRecord({
     ledger: {
       task: "Task A",
       stages: [{ name: "code-config", attempt: 1 }, { name: SAFETY_NET, attempt: 1 }],
       gates: { "G:task-end": { source: "auto" } },
-      tests: { full: { passed: true, head } },
+      tests: { full: { passed: true, head, ...(tree === undefined ? {} : { tree }) } },
     },
     headSha: head,
   }),
@@ -154,11 +154,12 @@ function buildPublishableUnit({ tasks, fullSuite, approval = "tap", baseBranch, 
     assert.equal(lint.code, 0, `pr lint: ${lint.stderr}`);
   }
   const head = headOf(repo.dir);
-  const records = (tasks ?? [{}]).map((entry) => taskRecord(head, entry));
+  const tree = git(repo, "rev-parse", "HEAD^{tree}");
+  const records = (tasks ?? [{}]).map((entry) => taskRecord(head, entry, tree));
   const last = records.at(-1);
   if (last !== undefined && fullSuite !== undefined) {
     if (fullSuite === null) delete last.fullSuite;
-    else last.fullSuite = { ...fullSuite, head: fullSuite.head ?? head };
+    else last.fullSuite = { ...fullSuite, head: fullSuite.head ?? head, ...(fullSuite.head === undefined ? { tree } : {}) };
   }
   changeUnit(repo, { tasks: records });
   if (approval === "tap") approvedThroughTap(repo);
@@ -221,17 +222,18 @@ export function statusAction(repo) {
 const hookPayload = (repo, base, over) => ({ ...base, session_id: SESSION, cwd: repo.dir, ...over });
 
 function startWorkflow(repo, mode) {
-  const args = JSON.parse(/with the args (\{.*\})\./.exec(statusAction(repo))[1]);
+  assert.match(statusAction(repo), /pairingbuddy:pr-draft by name/);
   const { agent_id: _id, agent_type: _type, ...base } = fixture("pretooluse-workflow.json");
-  const toolInput = { name: "pairingbuddy:pr-draft", args };
+  const toolInput = { name: "pairingbuddy:pr-draft" };
   const { status, stdout, stderr } = spawnSync(process.execPath, [join(ROOT, "hooks", "gate-boot.mjs")], {
     cwd: repo.dir, input: JSON.stringify(hookPayload(repo, base, { permission_mode: mode, tool_name: "Workflow", tool_input: toolInput })),
     env: env({ PAIRINGBUDDY_GATE_POLICY: undefined }), encoding: "utf8",
   });
   assert.equal(status, 0, `the gate hook: ${stderr}`);
   // Under auto a stage start that passes the stage-order checks is allowed outright; with a human the prompt stays theirs.
-  const decision = stdout === "" ? null : JSON.parse(stdout).hookSpecificOutput.permissionDecision;
-  assert.equal(decision, mode === "auto" ? "allow" : null, "the gate hook lets the pr-draft workflow start");
+  // Either way the stage reads its args from pb at its start (shared-node/stage-args.mjs).
+  const { permissionDecision: decision } = JSON.parse(stdout).hookSpecificOutput;
+  assert.equal(decision, mode === "auto" ? "allow" : "ask", "the gate hook lets the pr-draft workflow start");
   const posted = { ...base, tool_name: "Workflow", tool_input: toolInput, tool_response: { runId: "wf_pr_draft" } };
   runTap(repo, hookPayload(repo, posted, { hook_event_name: "PostToolUse" }));
 }

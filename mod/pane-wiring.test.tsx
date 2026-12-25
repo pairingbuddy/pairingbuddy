@@ -64,7 +64,7 @@ test('marker-lights-the-live-phase-in-its-colour', HEAVY, async ($, on) => {
   })
   await start($)
   // Fixed colours, never theme keys: a theme that maps success to blue cannot turn GREEN blue.
-  const steps = [['RED', 'implement-tests', '#e5534b'], ['GREEN', 'implement-code', '#3fb950'], ['REFACTOR', 'refactor-code', '#4c8dff']]
+  const steps = [['RED', 'implement-tests', '#e5534b'], ['GREEN', 'implement-code', '#3fb950']]
   for (const [phase, role, colour] of steps) {
     await $.agent.spawn({ prompt: 'p', description: `pb1 code-tdd ${phase} ${role} ${ID} r1`, subagentType: `pairingbuddy:${role}`, workflow: { runId: 'wf_1', agentIndex: 1 } })
     const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
@@ -75,8 +75,8 @@ test('marker-lights-the-live-phase-in-its-colour', HEAVY, async ($, on) => {
     expect(lit!.props.color, `${phase}: the live phase is drawn in its colour`).toBe(colour)
     expect(lit!.props.bold, `${phase}: the live phase is bold`).toBe(true)
     const others = nodes.filter(node => /^[✓›](RED|GREEN|REFACTOR)$/.test(node.text))
-    expect(others.length, `${phase}: the other two phases are drawn`).toBe(2)
-    expect(others.every(node => node.props.dimColor === true && node.props.color === undefined), `${phase}: the other phases are dim`).toBe(true)
+    expect(others.length, `${phase}: the other phase is drawn, and no REFACTOR`).toBe(1)
+    expect(others.every(node => node.props.dimColor === true && node.props.color === undefined), `${phase}: the other phase is dim`).toBe(true)
   }
 })
 
@@ -178,7 +178,7 @@ test('replay-matches-recorded-run', HEAVY, async ($, on) => {
 
   // Calm run, g-open-1: after the last RED/GREEN cycle the ledger has one test with a passing GREEN and three covered (RED passed straight away).
   const calmCycleDone = shownOf(calmSteps.find(step => step.shown.some(text => text.startsWith('✓ 4 of 4 pass'))), 'a step showing \'✓ 4 of 4 pass\'')
-  expect(calmCycleDone, 'once the build is over, the count says all four pass and three already passed').toContain('✓ 4 of 4 pass (3 already passed)')
+  expect(calmCycleDone, 'once the build is over, the count says all four pass and three needed no new code').toContain('✓ 4 of 4 pass (3 needed no new code)')
   expect(calmSteps.flatMap(step => step.shown).some(text => text.includes('REFACTOR')), 'a bug_fix run has no REFACTOR step').toBe(false)
   // In the safety-net review no test is current: TEST reads a dash and no phase is lit.
   const review = at(calmSteps, 'spawn', 'pb1 code-safety-net - update-documentation - r1')
@@ -191,7 +191,7 @@ test('replay-matches-recorded-run', HEAVY, async ($, on) => {
   expect(green, 'RED is no longer lit, and shows as passed').toContain('✓RED')
   const thirdTry = at(loopingSteps, 'spawn', 'pb1 code-tdd RED implement-tests zero-percent-keeps-full-price r3')
   expect(thirdTry, 'the RED step is the lit one').toContain('●RED')
-  expect(thirdTry.some(text => text.includes('try 3 of 3 · last try before it asks you')), `STATUS tells the last try before it asks: ${JSON.stringify(thirdTry)}`).toBe(true)
+  expect(thirdTry.some(text => text.endsWith('· try 3')), `STATUS counts the try, with no cap while nothing says it stalls: ${JSON.stringify(thirdTry)}`).toBe(true)
   // Each try's result is the report's to tell; the pane has no tries line.
   expect(ledgerAt(loopingSteps, 139.689).some(text => text.includes('try 1 at RED')), 'no tries line in the pane').toBe(false)
   expect(loopingSteps.flatMap(step => step.shown).some(text => text.includes('REFACTOR')), 'a bug_fix run has no REFACTOR step').toBe(false)
@@ -237,31 +237,10 @@ test('from-polled-without-tests-complete-is-incomplete', HEAVY, async () => {
   expect(inputs.testsComplete).toBe(false)
 })
 
-test('a-test-in-refactor-shows-once-as-the-current-line', HEAVY, async ($, on) => {
-  mock.clock(on, { now: Date.parse('2026-11-04T08:20:00.000Z') })
-  const ID = 'order-total-sums-two-lines'
-  const passed = { stage: 'code-tdd', attempt: 1, done: true, passed: true, exitCodes: [0], timedOut: false, excerpt: '' }
-  engine(on, {
-    ...SNAPSHOT_RUNNING,
-    taskType: 'new_feature',
-    stage: { name: 'code-tdd', status: 'active', runId: null, attempt: 1, startedAt: '2026-11-04T08:19:00.000Z' },
-    tests: { perTest: { [ID]: { selector: { runner_id: 'pytest', test_file: 'tests/test_order.py', test_function: ID }, red: { ...passed, exitCodes: [1] }, green: passed } } },
-  })
-  await start($)
-  await $.agent.spawn({ prompt: 'p', description: 'd', name: `pb1 code-tdd REFACTOR refactor-code ${ID} r1`, subagentType: 'pairingbuddy:refactor-code' })
-
-  const lines = await paneLines($)
-
-  const row = lines.slice(lines.findIndex(line => line.startsWith('TESTS')), lines.findIndex(line => line.startsWith('REVIEW')))
-  const tests = row.filter(line => line.includes('order total sums two lines'))
-  expect(tests, `the test still in its cycle shows once, as the current line: ${JSON.stringify(lines)}`).toHaveLength(1)
-  expect(tests[0], 'that line is the current one, with its marker').toMatch(/^TESTS {4}▸ order total sums two lines {2}✓RED ✓GREEN ●REFACTOR/)
-})
-
 test('an-ended-run-shows-its-last-test-done-not-current', HEAVY, () => {
   const ID = 'order-total'
   const ledger = { taskType: 'new_feature', stage: { name: 'code-tdd', status: 'done' }, tests: { perTest: { [ID]: { green: { passed: true } } } } }
-  const spawns = [{ kind: 'workflow_agent' as const, name: `pb1 code-tdd REFACTOR refactor-code ${ID} r1` }]
+  const spawns = [{ kind: 'workflow_agent' as const, name: `pb1 code-tdd GREEN implement-code ${ID} r1` }]
 
   const view = buildEndedView({ ledger, spawns, tests: [ID], testsComplete: true, now: undefined })
 

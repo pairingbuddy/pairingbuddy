@@ -86,8 +86,8 @@ function writePrBody(taskDir, parsed, body) {
 
 const hasStage = (ledger) => Boolean(ledger.stage?.name);
 
-const belongsToStage = (stage, toolInput) =>
-  toolInput?.name === `pairingbuddy:${stage.name}` && toolInput?.args?.attempt === stage.attempt;
+// The stage reads its attempt from pb at its start, so the call's relayed args name no run: only the stage's name does.
+const belongsToStage = (stage, toolInput) => toolInput?.name === `pairingbuddy:${stage.name}`;
 
 function tapWorkflow({ readLedger, updateLedger }, taskDir, ledgerPath, toolInput, toolResponse) {
   const runId = toolResponse?.runId;
@@ -171,28 +171,15 @@ function tapTyped(modules, root, ledgerPath, ledger, toolResponse) {
   if (landed) addTypedNote(root, ledger, writtenFor(ledger, toolResponse) ?? typed, gates);
 }
 
-// The answer lands only while the same wait still asks. A file no test run can use is no acceptance: the wait stands and the hook says why.
+// The answer lands only while the same wait still asks.
 function tapWaitAnswer(modules, root, ledgerPath, ledger, answer) {
   const { isHumanWait, recordWaitAnswer, updateLedger } = modules;
   const asked = ledger.needsHuman;
   const gates = runGates(modules, ledger);
-  let accepted = null;
   try {
-    updateLedger(ledgerPath, (current) => {
-      if (current.needsHuman?.seq !== asked.seq || !isHumanWait(current)) return current;
-      const next = recordWaitAnswer(current, answer, { root, gates });
-      accepted = next.configAcceptances?.length > (current.configAcceptances?.length ?? 0) ? next.configAcceptances.at(-1) : null;
-      return next;
-    });
+    updateLedger(ledgerPath, (current) => (current.needsHuman?.seq !== asked.seq || !isHumanWait(current) ? current : recordWaitAnswer(current, answer, { root, gates })));
   } catch (e) {
     say(`Pairing Buddy did not record the answer "${answer}": ${e.message}. The run still waits on the human.`);
-    return;
-  }
-  if (accepted === null) return;
-  try {
-    modules.acceptConfigInUnit(root, accepted);
-  } catch (e) {
-    say(`Pairing Buddy recorded "${answer}", but ${e.message}.`);
   }
 }
 
@@ -235,13 +222,13 @@ try {
   const { parseKey } = await import("../shared-node/keys.mjs");
   const { isPublishRun, readLedger, updateLedger } = await import("../shared-node/ledger.mjs");
   const { pbCommand } = await import("../shared-node/verbs.mjs");
-  const { acceptConfigInUnit, clearQuestionsInUnit, closeUnit, endRun, keepRun } = await import("../shared-node/unit-files.mjs");
+  const { clearQuestionsInUnit, closeUnit, endRun, keepRun } = await import("../shared-node/unit-files.mjs");
   const { findSessionRoot } = await import("../shared-node/run-root.mjs");
   const { loadStages, runTypeOf } = await import("../shared-node/stages.mjs");
   const { isHumanWait, recordWaitAnswer } = await import("../shared-node/human-waits.mjs");
   const input = JSON.parse(readFileSync(0, "utf8"));
   const root = findSessionRoot(input.cwd, input.session_id);
-  if (root !== null) tapRun({ acceptConfigInUnit, clearQuestionsInUnit, isHumanWait, recordWaitAnswer, KEEP_LOCAL_LABEL, PUBLISH_LABEL, appendRedoFeedback, closeUnit, endRun, keepRun, gateAnswer, gatesFor, isBindingRefusal, isPublishRun, loadStages, parseKey, pbCommand, publishBinding, readLedger, recordAnswer, addTypedNote, recordTyped, typedAnswerOf, writtenFor, updateLedger, runTypeOf }, root, input);
+  if (root !== null) tapRun({ clearQuestionsInUnit, isHumanWait, recordWaitAnswer, KEEP_LOCAL_LABEL, PUBLISH_LABEL, appendRedoFeedback, closeUnit, endRun, keepRun, gateAnswer, gatesFor, isBindingRefusal, isPublishRun, loadStages, parseKey, pbCommand, publishBinding, readLedger, recordAnswer, addTypedNote, recordTyped, typedAnswerOf, writtenFor, updateLedger, runTypeOf }, root, input);
 } catch {
   // not a run situation
 }

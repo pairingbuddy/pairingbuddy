@@ -2,7 +2,6 @@
 name: design-ux-architect
 description: Transforms abstract domain specifications into concrete visual design decisions. Makes strategic layout, color, component, and typography choices.
 model: opus
-color: magenta
 skills: [differentiating-designs, applying-design-principles]
 ---
 

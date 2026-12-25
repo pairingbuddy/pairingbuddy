@@ -8,7 +8,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { STAGE_TRIES, HARD, HOLD_KINDS, HOLD_ROUTES, PARK, RETRY, STOP_ROUTES, autoDecide, routeOf } from "../../shared-node/auto-route.mjs";
+import { STALL_AFTER, HARD, HOLD_KINDS, HOLD_ROUTES, PARK, RETRY, STOP_ROUTES, autoDecide, routeOf } from "../../shared-node/auto-route.mjs";
 import { STAGE_STOP_REASONS, STOP_CODES } from "../../shared-node/stop-codes.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
@@ -19,13 +19,13 @@ test("every stop code pb can write has an automatic route", () => {
 });
 
 test("every kind of hold has a route", () => {
-  for (const kind of HOLD_KINDS) assert.ok([RETRY, PARK, HARD].includes(HOLD_ROUTES[kind]) || kind === "stop", `${kind} has a route`);
+  for (const kind of HOLD_KINDS) assert.ok([RETRY, PARK, HARD, "decide"].includes(HOLD_ROUTES[kind]) || kind === "stop", `${kind} has a route`);
   assert.deepEqual(Object.keys(HOLD_ROUTES).sort(), [...HOLD_KINDS].filter((kind) => kind !== "stop").sort());
 });
 
-test("only the human's own word (a stop or a pause), a guard that is off, pb changed under the session, an unreadable run or their own changes hold the run outright", () => {
+test("only the human's own word (a stop or a pause), a guard that is off, pb changed under the session or an unreadable run hold the run outright", () => {
   const hard = [...Object.entries(STOP_ROUTES), ...Object.entries(HOLD_ROUTES)].filter(([, route]) => route === HARD).map(([name]) => name).sort();
-  assert.deepEqual(hard, ["answered-stop", "gate-off", "human-stopped", "human-stopped-question", "own-changes", "paused", "pb-changed", "pb-changed", "unreadable"]);
+  assert.deepEqual(hard, ["answered-stop", "gate-off", "human-stopped", "human-stopped-question", "paused", "pb-changed", "pb-changed", "unreadable"]);
 });
 
 // Every way a source names a stop code: a ledger stop's code, a stage stop command, and the reason a stage halts with (which
@@ -69,9 +69,9 @@ test("a stop pb can rerun is rerun while the stage has tries left; the stop of i
   const hold = { kind: "stop", code: "step-failed", why: "a step failed" };
   assert.equal(routeOf(hold), RETRY);
   assert.equal(autoDecide({ hold, clears: 0, park: "park" }).do, "retry");
-  assert.equal(autoDecide({ hold, clears: STAGE_TRIES - 2, park: "park" }).do, "retry");
-  assert.deepEqual(autoDecide({ hold, clears: STAGE_TRIES - 1, park: "park" }), { do: "park", spent: true });
-  assert.deepEqual(autoDecide({ hold, clears: STAGE_TRIES - 1, park: null }), { do: "park", spent: true }, "set aside for the human's decision even with no other work to go on");
+  assert.equal(autoDecide({ hold, clears: STALL_AFTER - 2, park: "park" }).do, "retry");
+  assert.deepEqual(autoDecide({ hold, clears: STALL_AFTER - 1, park: "park" }), { do: "park", spent: true });
+  assert.deepEqual(autoDecide({ hold, clears: STALL_AFTER - 1, park: null }), { do: "park", spent: true }, "set aside for the human's decision even with no other work to go on");
 });
 
 test("a crash is cleared and the step runs again, like a stop pb can rerun", () => {
@@ -80,7 +80,7 @@ test("a crash is cleared and the step runs again, like a stop pb can rerun", () 
 });
 
 test("a decision for the human sets the unit aside while other work can go on, and waits only when none can", () => {
-  for (const hold of [{ kind: "gate", gate: "G:publish" }, { kind: "stop", code: "blocked" }, { kind: "human-line" }, { kind: "refused" }, { kind: "loop" }, { kind: "answered-gate" }]) {
+  for (const hold of [{ kind: "gate", gate: "G:publish" }, { kind: "stop", code: "blocked" }, { kind: "human-line" }, { kind: "refused" }, { kind: "loop" }]) {
     assert.equal(routeOf(hold), PARK, JSON.stringify(hold));
     assert.equal(autoDecide({ hold, clears: 0, park: "park" }).do, "park");
     assert.equal(autoDecide({ hold, clears: 0, park: null }).do, "wait");
@@ -88,7 +88,7 @@ test("a decision for the human sets the unit aside while other work can go on, a
 });
 
 test("a hard hold waits on the human whatever else could go on", () => {
-  for (const hold of [{ kind: "stop", code: "human-stopped" }, { kind: "stop", code: "gate-off" }, { kind: "unreadable" }, { kind: "own-changes" }]) {
+  for (const hold of [{ kind: "stop", code: "human-stopped" }, { kind: "stop", code: "gate-off" }, { kind: "unreadable" }]) {
     assert.equal(autoDecide({ hold, clears: 0, park: "park" }).do, "wait", JSON.stringify(hold));
   }
 });

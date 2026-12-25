@@ -5,7 +5,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { TestRunRefused, failedRunsText, filesForm, fullSuitePlans, ownFilePlan, passBudget, runPlan, runPlans, selectedPlans, settledRuns } from "../../shared-node/test-run.mjs";
+import { TestRunRefused, failedRunsText, filesForm, fullSuitePlans, ownFilePlan, passBudget, runPlan, runPlans, selectedPlans, settledRuns, testPlan } from "../../shared-node/test-run.mjs";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,6 +35,19 @@ test("files_form in test-config.json overrides what the template says", () => {
   assert.throws(() => ownFilePlan(config({ r: runner({ files_form: "many" }) }), { runner_id: "r", test_file: "tests/a.test.x" }), TestRunRefused);
 });
 
+// Live, 2026-12-22: a test named with `*` and `()` went unescaped into a -t regex, matched nothing, and a passing test
+// read "not built" 12 times. A name in a pattern flag's value is escaped; a name the runner reads literally is not.
+test("a test name goes into its runner's selector in the form that runner reads it", () => {
+  const name = "sums (a + b) * 2 [ok]? .|$^";
+  const words = (r) => testPlan(config({ r }), { runner_id: "r", test_id: "t", test_file: "tests/a.test.x", test_function: name }).argv;
+  const escaped = String.raw`sums \(a \+ b\) \* 2 \[ok\]\? \.\|\$\^`;
+  assert.deepEqual(words(runner({ selector_template: ["{test_file}", "-t", "{test_function}"] })), ["run-tests", "tests/a.test.x", "-t", escaped], "vitest/jest -t takes a regex");
+  assert.deepEqual(words(NODE), ["node", "--test", `--test-name-pattern=^${escaped}$`, "tests/a.test.x"], "node's pattern flag takes a regex");
+  assert.deepEqual(words(runner({ selector_template: ["-run", "^{test_function}$"] })), ["run-tests", "-run", `^${escaped}$`], "go -run takes a regex");
+  assert.deepEqual(words(MOD), ["node", "cli/mod-test-one.mjs", "tests/a.test.x", name], "a bare name word is read literally");
+  assert.deepEqual(words(runner({ selector_template: ["{test_file}::{test_function}"] })), ["run-tests", `tests/a.test.x::${name}`], "a pytest node id is read literally");
+});
+
 // A test's own file: what pb runs when a run of the test alone cannot be read.
 const ownFile = (cfg, id, file) => ownFilePlan(cfg, { runner_id: id, test_file: file }).argv;
 
@@ -52,7 +65,7 @@ test("the selected tests of a pair-form runner run one by one, never as one argv
   const key = "code-tdd.create-test-placeholders.-.r1.a1";
   const row = (id, file) => ({ test_id: id, test_case_id: id, scenario_id: "s1", runner_id: "mod", test_file: file, test_function: id });
   writeFileSync(join(dir, "artifacts", `${key}.json`), JSON.stringify({ pb_key: key, tests: [row("t0", "mod/a.test.tsx"), row("t1", "mod/b.test.tsx")] }));
-  const { plans } = selectedPlans(config({ mod: MOD }), join(dir, "artifacts"), { name: "code-tdd", attempt: 1 });
+  const { plans } = selectedPlans(config({ mod: MOD }), join(dir, "artifacts"), { stage: { name: "code-tdd", attempt: 1 }, stages: [], tests: {} });
   assert.deepEqual(plans.map(({ argv }) => argv), [["node", "cli/mod-test-one.mjs", "mod/a.test.tsx", "t0"], ["node", "cli/mod-test-one.mjs", "mod/b.test.tsx", "t1"]]);
 });
 

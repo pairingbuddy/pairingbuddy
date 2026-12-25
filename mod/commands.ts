@@ -8,7 +8,7 @@ export const MOD_COMMANDS = [
   { name: 'pb-task', hint: 'task', description: 'Write the current Pairing Buddy task, its scenarios and test cases, as a page and open it' },
   { name: 'pb-plan', hint: 'plan', description: 'Write the whole Pairing Buddy plan as a page and open it (with no plan, the current task)' },
   { name: 'pb-report', hint: 'report', description: 'Write the Pairing Buddy run report and open it' },
-  { name: 'pb-questions', hint: undefined, description: 'See or answer the questions Pairing Buddy set aside for you' },
+  { name: 'pb-questions', hint: undefined, description: 'Answer everything Pairing Buddy waits on you for: questions, approvals, steps only you do' },
 ] as const
 
 // The control session's command lives apart from MOD_COMMANDS: every session registers MOD_COMMANDS at start and names

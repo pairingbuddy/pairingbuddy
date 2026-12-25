@@ -4,6 +4,7 @@
 // any more (docs/design/strict-at-the-edges.md): tests/js/step-scenarios.test.mjs routes those. Recovery paths added one at a time once
 // combined badly live (Task 115d2, 2026-12-05); one rule now covers them (shared-node/attempt-start.mjs). Against the
 // built stages and the real pb CLI.
+import { STALL_AFTER } from "../../shared-node/limits.mjs";
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -24,8 +25,8 @@ const commandsOf = (prompt) => blockOf(prompt, "commands").split("\n").map((line
 const UNREAD = { cli_exit_code: 0, cli_output: "the runner said something else" };
 
 // The runner relays pb's reply as the stand-in says: a reply of its own, a throw (the workflow dies), or pb's real one.
-function withRunner(repo, act, runner) {
-  const real = agents(repo, act);
+function withRunner(repo, act, runner, hookless = undefined) {
+  const real = agents(repo, act, undefined, { hookless });
   return async (prompt, opts) => {
     if (opts.agentType !== "pairingbuddy:runner") return real(prompt, opts);
     const reply = runner(commandsOf(prompt));
@@ -91,8 +92,8 @@ const isGreenOfT0 = (commands) => commands.some((line) => line.startsWith("check
 const BUILD_STOPS = [
   {
     kind: "a reply from pb the stage can never read",
-    code: "relay-unread",
-    first: (repo) => runScript(STAGE_SCRIPT, { ...stageArgs(1), agent: withRunner(repo, stand(repo, greenWithHelper(repo)).act, (commands) => (isGreenOfT0(commands) ? UNREAD : undefined)) }),
+    code: "step-failed",
+    first: (repo) => runScript(STAGE_SCRIPT, { ...stageArgs(1), agent: withRunner(repo, stand(repo, greenWithHelper(repo)).act, (commands) => (isGreenOfT0(commands) ? UNREAD : undefined), (key) => key.startsWith("code-tdd.implement-code.t0.")) }),
   },
   {
     // The session's workflow died after GREEN's agent returned and before its checkpoint: the stage is still active, with
@@ -155,6 +156,36 @@ for (const { kind, code, first } of BUILD_STOPS) {
   });
 }
 
+// A restart on the same branch with a test already built (live, 3.5-hour task: 7 restarts, each one walking 15 built tests
+// RED to GREEN again): pb carries the list it accepted, proves the built test in its one recheck, and builds only the rest.
+test("build: a restart after t0 was built carries the list, proves t0 in one recheck, and builds only t1", async () => {
+  const repo = buildRepo();
+  const s = stand(repo);
+  for (const [role, key, step] of [["create-test-placeholders", "code-tdd.create-test-placeholders.-.r1.a1", "placeholders"], ["implement-tests", "code-tdd.implement-tests.t0.r1.a1", "red"], ["implement-code", "code-tdd.implement-code.t0.r1.a1", "green"]]) {
+    repo.artifact(key, s.act(role, key, ""));
+    pb(repo, "checkpoint", "--step", step, "--from", key);
+  }
+  pb(repo, "stage", "fail");
+  const next = startNamed(repo);
+  const state = pb(repo, "tdd", "state");
+  assert.deepEqual(state.carry, ["t0", "t1"]);
+  assert.equal(state.recheckFirst, true, "the built test is proven before anything else");
+
+  const roles = [];
+  const real = agents(repo, s.act);
+  const again = await runScript(STAGE_SCRIPT, { ...stageArgs(next.attempt), agent: async (prompt, opts) => {
+    roles.push(opts.agentType === "pairingbuddy:runner" ? commandsOf(prompt).join(" && ") : `${opts.agentType.replace("pairingbuddy:", "")} ${keyInPrompt(prompt).split(".")[2]}`);
+    return real(prompt, opts);
+  } });
+
+  assert.equal(again.result.stopReason ?? null, null, JSON.stringify(repo.ledger().stop));
+  assert.ok(!roles.some((role) => role.startsWith("create-test-placeholders")), roles.join("\n"));
+  assert.ok(!roles.some((role) => role.endsWith(" t0")), `t0 is not built again: ${roles.join("\n")}`);
+  assert.equal(roles.find((role) => role.endsWith(" t1")), "implement-tests t1", "t1 is built, RED first");
+  assert.equal(roles.filter((role) => role === "tdd recheck").length, 1, "one batched proof");
+  assert.equal(repo.ledger().tests.recheck.passed, true);
+});
+
 // ---------- the safety net ----------
 
 // A build that ended green, then the safety net from a green start, as in stage-leaves-no-edits.
@@ -177,7 +208,7 @@ const docsWith = (repo, act) => (role, key, prompt) => {
 const NET_STOPS = [
   {
     kind: "a reply from pb the stage can never read",
-    code: "relay-unread",
+    code: "step-failed",
     first: (repo, act) => runScript(SAFETY_NET_SCRIPT, { ...stageArgs(1), agent: withRunner(repo, docsWith(repo, act), (commands) => (commands.at(-1) === "snapshot" ? UNREAD : undefined)) }),
     // Nothing changed since the try is no rerun (shared-node/futile-rerun.mjs): the human's answer is the change.
     human: (repo) => repo.write(".pairingbuddy/human-guidance.json", JSON.stringify({ guidance: [{ text: "the runner is back" }] })),
@@ -186,10 +217,13 @@ const NET_STOPS = [
     kind: "a workflow that died after its docs edit (crash)",
     code: null,
     first: async (repo, act) => {
-      const agent = withRunner(repo, docsWith(repo, act), (commands) => {
-        if (commands.some((line) => line.startsWith("checkpoint --step docs"))) throw new Error("the session's workflow died");
-        return undefined;
-      });
+      // The docs agent edits the tree, and the workflow dies before its return reaches pb, so nothing rides on it.
+      const real = withRunner(repo, docsWith(repo, act), () => undefined);
+      const agent = async (prompt, opts) => {
+        if (opts.agentType !== "pairingbuddy:update-documentation") return real(prompt, opts);
+        repo.write("CHANGELOG.md", "# Changelog\n- the change\n");
+        throw new Error("the session's workflow died");
+      };
       try {
         return await runScript(SAFETY_NET_SCRIPT, { ...stageArgs(1), agent });
       } catch (e) {
@@ -201,7 +235,7 @@ const NET_STOPS = [
     kind: "a red suite with the send-back already spent",
     code: "tests-red",
     first: async (repo, act) => {
-      updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, sentBack: [...(ledger.sentBack ?? []), { from: "code-safety-net", to: "code-tdd", seq: ledger.seq }] }));
+      updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, sentBack: [...(ledger.sentBack ?? []), ...Array.from({ length: STALL_AFTER - 1 }, () => ({ from: "code-safety-net", to: "code-tdd", seq: ledger.seq }))] }));
       repo.write("tests/fixture.mjs", "export const fixture = 'rewritten';\n");
       git(repo.dir, "commit", "-q", "-am", "a later commit broke the fixture");
       return runScript(SAFETY_NET_SCRIPT, { ...stageArgs(1), agent: agents(repo, docsWith(repo, act)) });
@@ -239,9 +273,9 @@ for (const { kind, code, first, human } of NET_STOPS) {
 }
 
 // ---------- the safety net's real findings outlast its fixes ----------
-// Live, 2026-12-08 (Task 115d2): the safety net found real problems, its fixes were rolled back up to the cap, the stage
-// finished, and G:task-end passed under auto, so the task was ticked done with every problem left in the code. Now
-// G:task-end asks; the human's redo reruns the review on a fresh cap, and a fix that sticks lets the task end.
+// Live, 2026-12-08 (Task 115d2): the safety net found real problems, its fixes were rolled back, the stage finished, and
+// G:task-end passed under auto, so the task was ticked done with every problem left in the code. Now G:task-end asks; the
+// human's redo reruns the review, and a fix that sticks lets the task end.
 
 const REAL_FINDING = { rule: "R", severity: "high", kind: "fix-here", title: "Totals ignore quantity", claim: "order_total never multiplies by quantity.", where: "src.mjs:1" };
 
@@ -261,17 +295,17 @@ const realFindingWith = (repo, act, verdict) => (role, key, prompt) => {
 
 // With a human at the session (outside auto) G:task-end asks; under auto with a unit open the problem waits on the unit's
 // questions instead (task-end-queues.test.mjs).
-test("safety net: real findings its capped fixes left make G:task-end ask the human; redo gets a fresh cap and a fix that sticks ends the task", async () => {
+test("safety net: real findings its rolled-back fix left make G:task-end ask the human; redo and a fix that sticks end the task", async () => {
   const { repo, act } = await greenNet();
   updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, policy: { mode: "default", source: "permission_mode" } }));
 
   const first = await runScript(SAFETY_NET_SCRIPT, { ...stageArgs(1), agent: agents(repo, realFindingWith(repo, act, "wrong-direction")) });
 
-  const capped = repo.ledger();
-  assert.equal(capped.stop, null, `the cap stops no run: ${JSON.stringify(capped.stop)} ${JSON.stringify(first.result).slice(0, 300)}`);
-  assert.equal(capped.stages.at(-1).status, "done", "the stage finishes with the finding left as is");
-  assert.equal(capped.fixes.capped?.length, 1, "the cap is recorded");
-  assert.deepEqual(status(repo), [], "every rejected fix was rolled back");
+  const left = repo.ledger();
+  assert.equal(left.stop, null, `a rejected fix stops no run: ${JSON.stringify(left.stop)} ${JSON.stringify(first.result).slice(0, 300)}`);
+  assert.equal(left.stages.at(-1).status, "done", "the stage finishes with the finding left as is");
+  assert.equal(left.fixes.rollbacks?.length, 1, "the one fix was rolled back");
+  assert.deepEqual(status(repo), [], "the rejected fix was rolled back");
   const asked = pb(repo, "gate", "eval");
   assert.equal(asked.result, "needs-human", `G:task-end asks the human: ${JSON.stringify(asked)}`);
   assert.match(asked.reason, /^the review left 1 real problem unfixed: Totals ignore quantity \(src\.mjs:1\)/);
@@ -293,8 +327,8 @@ test("safety net: real findings its capped fixes left make G:task-end ask the hu
 });
 
 // Live, 2026-12-08: a fix that answered two of its group's findings was rolled back whole because the checker found it
-// missed a third. A partial fix stands; the retry is given the missed finding, and once it sticks the task can end.
-test("safety net: a fix that answered part of its group is kept, the retry answers the rest, and G:task-end passes", async () => {
+// missed a third. A partial fix stands, and the review is not fixed again.
+test("safety net: a fix that answered part of its findings is kept, and no second fix runs", async () => {
   const { repo, act } = await greenNet();
   updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, policy: { mode: "auto", source: "permission_mode" } }));
   const second = { ...REAL_FINDING, title: "Totals ignore discounts", claim: "order_total never applies the discount.", where: "src.mjs:2" };
@@ -316,7 +350,6 @@ test("safety net: a fix that answered part of its group is kept, the retry answe
   const ledger = repo.ledger();
   assert.equal(ledger.stop, null, JSON.stringify(ledger.stop));
   assert.deepEqual(ledger.fixes?.rollbacks ?? [], [], "the partial fix was not rolled back");
-  assert.equal(checks, 2, "one partial fix, one retry");
-  assert.equal(git(repo.dir, "log", "--format=%s", "-3").split("\n").filter((subject) => subject.endsWith("count quantity")).length, 2, "both fix commits stand");
-  assert.equal(pb(repo, "gate", "eval").result, "auto-pass");
+  assert.equal(checks, 1, "one fix, checked once");
+  assert.equal(git(repo.dir, "log", "--format=%s", "-3").split("\n").filter((subject) => subject.endsWith("count quantity")).length, 1, "the fix commit stands");
 });

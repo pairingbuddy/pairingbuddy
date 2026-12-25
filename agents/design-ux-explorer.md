@@ -2,7 +2,6 @@
 name: design-ux-explorer
 description: Establishes domain grounding and design intent before any generation work. Explores product domain to create differentiated designs.
 model: opus
-color: cyan
 skills: [differentiating-designs]
 ---
 

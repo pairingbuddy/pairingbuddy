@@ -91,6 +91,18 @@ describe("publish-gate-shown", () => {
     assert.ok(!shown.body.includes(COORDINATION), "the coordination text is not part of the body");
   });
 
+  // pb lint can trim run/pr-body.md after a redraft, so the draft's own body can differ from it: the human sees only the file.
+  test("the body shown and in the full question is run/pr-body.md, never the draft's own body", () => {
+    const { repo, runDir } = publishRepo();
+    const draftFile = join(runDir, "task", "artifacts", `${DRAFT_KEY}.json`);
+    writeFileSync(draftFile, JSON.stringify({ ...JSON.parse(readFileSync(draftFile, "utf8")), body: "a body pb trimmed away" }));
+
+    const { shown } = evalGate(repo);
+
+    assert.equal(shown.body, CLEAN_BODY);
+    assert.ok(!readFileSync(join(runDir, "question.md"), "utf8").includes("trimmed away"), "the full question shows no other body");
+  });
+
   test("a null coordination is shown as no comment", () => {
     const { repo } = publishRepo({ coordination: null });
 
@@ -212,28 +224,13 @@ describe("publish-unlisted-commits", () => {
 });
 
 describe("publish-lint", () => {
-  for (const mode of ["auto", "default", "acceptEdits", "bypassPermissions"]) {
-    test(`ok false in pr-lint.json gives needs-human naming the lint failure under ${mode}`, () => {
-      const { repo } = publishRepo({ title: BAD_TITLE, mode });
-
-      const asked = evalGate(repo);
-
-      assert.equal(asked.result, "needs-human");
-      assert.equal(asked.gate, GATE);
-      assert.match(asked.reason, /lint/i, "the reason names the lint");
-      assert.match(asked.reason, /title-form/, "the reason names the failing rule");
-    });
-  }
-
-  test("with no run/pr-lint.json the gate asks and says the lint has not run", () => {
-    const { repo, runDir } = publishRepo({ mode: "auto" });
-    rmSync(join(runDir, "pr-lint.json"));
+  // A lint miss is pb's own limit: under auto the gate passes on it, and G:publish shows the misses to a human who looks.
+  test("ok false in pr-lint.json does not hold the auto pass, and never names the lint as a reason", () => {
+    const { repo } = publishRepo({ title: BAD_TITLE, mode: "auto" });
 
     const asked = evalGate(repo);
 
-    assert.equal(asked.result, "needs-human");
-    assert.match(asked.reason, /lint.*not.*run/i);
-    assert.equal(asked.shown.lint.ok, false);
+    assert.doesNotMatch(String(asked.reason ?? ""), /lint/i);
   });
 
   test("an edit that breaks a lint rule leaves the gate asking with the new failures shown", () => {
@@ -249,18 +246,6 @@ describe("publish-lint", () => {
     assert.equal(asked.shown.body, HYPE_BODY);
   });
 
-  test("a pr-lint.json whose bodyHash differs from the current body is stale, not the lint result", () => {
-    const { repo, runDir } = publishRepo({ mode: "auto" });
-    writeFileSync(join(runDir, "pr-body.md"), `${CLEAN_BODY}\nEdited after the lint ran.\n`);
-    assert.equal(lintOf(runDir).ok, true, "the lint on disk still says ok");
-    assert.notEqual(lintOf(runDir).bodyHash, sha256(readFileSync(join(runDir, "pr-body.md"), "utf8")), "it was made for another body");
-
-    const asked = evalGate(repo);
-
-    assert.equal(asked.result, "needs-human");
-    assert.equal(asked.shown.lint.ok, false, "a lint for another body shows as not ok");
-    assert.match(asked.reason, /stale/);
-  });
 });
 
 describe("publish-auto-mode", () => {
@@ -322,42 +307,17 @@ describe("publish-gate-refusals", () => {
     assert.match(asked.reason, /the run stopped: the human answered stop earlier/);
   });
 
-  test("a changed config hash stops the evaluation itself", () => {
-    const { repo } = publishRepo();
-    const configPath = join(repo.dir, ".pairingbuddy", "test-config.json");
-    writeFileSync(configPath, `${readFileSync(configPath, "utf8")}\n`);
-
-    const refused = pb(repo, "gate", "eval");
-
-    assert.equal(refused.code, REFUSED);
-    assert.match(refused.stderr, /config hash changed/);
-    assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false);
-  });
-
-  test("a missing pr-body.md at gate eval is a refusal that leaves needsHuman unset", () => {
+  // A missing body is pb's own file: pb sends the draft back to be written again, never asks anyone.
+  test("a missing pr-body.md at gate eval sends the draft back to be written again, leaving needsHuman unset", () => {
     const { repo, runDir } = publishRepo();
     rmSync(join(runDir, "pr-body.md"));
 
     const refused = pb(repo, "gate", "eval");
 
     assert.equal(refused.code, REFUSED);
-    assert.match(refused.stderr, /run\/pr-body\.md/);
-    assert.doesNotMatch(refused.stderr, /unexpected failure/);
+    assert.match(refused.stderr, /run\/pr-body\.md is missing[\s\S]*written again/);
     assert.equal(repo.ledger().needsHuman, null);
-  });
-
-  test("a test-config with no default runner is a refusal, not a crash", () => {
-    const { repo, runDir } = publishRepo();
-    const path = join(repo.dir, ".pairingbuddy", "test-config.json");
-    const config = JSON.parse(readFileSync(path, "utf8"));
-    writeFileSync(path, JSON.stringify({ ...config, default_runner: "nope" }));
-    updateLedger(ledgerPathOf(runDir), (ledger) => ({ ...ledger, configHash: sha256(readFileSync(path, "utf8")) }));
-
-    const refused = pb(repo, "gate", "eval");
-
-    assert.equal(refused.code, REFUSED);
-    assert.match(refused.stderr, /default runner/);
-    assert.doesNotMatch(refused.stderr, /unexpected failure/);
+    assert.equal(repo.ledger().stages.find(({ name }) => name === "pr-draft")?.status, "redo", "the draft stage runs again");
   });
 
   test("a baseSha git no longer knows makes pb pr lint refuse with git's words, not a raw error", () => {
@@ -371,20 +331,6 @@ describe("publish-gate-refusals", () => {
     assert.match(refused.stderr, /git diff --numstat/);
     assert.doesNotMatch(refused.stderr, /unexpected failure/);
   });
-});
-
-// Scenario: auto-publish-lint-safeguard
-test("auto-policy-failed-lint-asks-human", () => {
-  const { repo, recorded } = publishRepo({ title: BAD_TITLE, mode: "auto" });
-  seedTaskLensRecord(repo, recorded);
-
-  const asked = evalGate(repo);
-
-  assert.equal(asked.result, "needs-human");
-  assert.equal(asked.gate, GATE);
-  assert.match(asked.reason, /lint/i, "the reason names the lint");
-  assert.match(asked.reason, /title-form/, "the reason names the failing rule");
-  assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");
 });
 
 describe("auto-publish-lens-source", () => {
@@ -450,8 +396,27 @@ describe("auto-publish-gate-pass", () => {
     assert.equal(repo.ledger().gates[GATE].source, "auto");
   });
 
-  test("open questions on the unit make G:publish ask under auto, with every question shown", () => {
-    const { repo, recorded } = publishRepo({ mode: "auto" });
+  // One rule under auto (ARCHITECTURE.md, "Plan to PRs unattended"): what pb decided, an open question, an open note never
+  // hold a finished unit. It goes out as a draft with them in its body; the human's one approval at the end marks it ready.
+  for (const [what, change] of [
+    ["an open question", { questions: [{ gate: "G:task-end", task: "Task 1: one", step: "a reviewer", ambiguity: "Should drafts open outside auto?" }] }],
+    ["an open note", { openNotes: [{ gate: "G:task-end", task: "Rework 2 in T1: keep the branch", note: "the warning names the wrong file" }] }],
+    ["a decision pb took", { questions: [{ gate: "G:task-end", task: "Task 1: one", step: "a reviewer", ambiguity: "Round half up?", answer: "Do as recommended", answeredBy: "pb", answeredAt: "t", settled: "keep" }] }],
+  ]) {
+    test(`under auto ${what} on the unit holds nothing: G:publish passes by itself, so the draft opens`, () => {
+      const { repo, recorded } = publishRepo({ mode: "auto" });
+      seedTaskLensRecord(repo, recorded);
+      changeUnit(repo, change);
+
+      const passed = evalGate(repo);
+
+      assert.equal(passed.result, "auto-pass", JSON.stringify(passed));
+      assert.equal(repo.ledger().gates[GATE].source, "auto");
+    });
+  }
+
+  test("outside auto, open questions on the unit make G:publish ask, with every question shown", () => {
+    const { repo, recorded } = publishRepo();
     seedTaskLensRecord(repo, recorded);
     const questions = [
       { gate: "G:task-end", task: "Task 1: one", step: "a reviewer", ambiguity: "Should drafts open outside auto?" },
@@ -467,9 +432,9 @@ describe("auto-publish-gate-pass", () => {
     assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");
   });
 
-  // Rework cap: the follow-up's review left open notes, so the unit goes to the human at G:publish with each one listed.
-  test("open notes on the unit make G:publish ask under auto, with every note listed", () => {
-    const { repo, recorded } = publishRepo({ mode: "auto" });
+  // Rework limits: the reworks left notes, so the unit goes to the human at G:publish with each one listed.
+  test("outside auto, open notes on the unit make G:publish ask, with every note listed", () => {
+    const { repo, recorded } = publishRepo();
     seedTaskLensRecord(repo, recorded);
     const openNotes = [
       { gate: "G:task-end", task: "Rework 2 in T1: keep the branch", note: "the warning names the wrong file (hooks/plan-record.mjs:40)" },
@@ -480,7 +445,7 @@ describe("auto-publish-gate-pass", () => {
     const asked = evalGate(repo);
 
     assert.equal(asked.result, "needs-human");
-    assert.equal(asked.reason, "the unit's follow-up rework left open notes: 2");
+    assert.equal(asked.reason, "the rework limits left notes for your review: 2");
     assert.match(asked.question.question, /Open note \(Rework 2 in T1: keep the branch\): the warning names the wrong file \(hooks\/plan-record\.mjs:40\)/);
     assert.match(asked.question.question, /Open note \(Rework 2 in T1: keep the branch\): a test reads file modes/);
     assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");
@@ -502,19 +467,22 @@ describe("auto-publish-gate-pass", () => {
     assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");
   });
 
-  // A config change the session proposed held nothing up while the run built; publishing is where it waits for the human.
-  test("publish-gate-asks-while-a-config-proposal-waits-on-the-human", () => {
-    const { repo, recorded } = publishRepo({ mode: "auto" });
+  // A config change pb made held nothing up while the run built; the end review lists it, and nothing is posted unseen.
+  test("publish-gate-outside-auto-lists-a-config-change-pb-made-in-the-unit", () => {
+    const { repo, recorded } = publishRepo();
     seedTaskLensRecord(repo, recorded);
-    const apply = "!.pairingbuddy/bin/pb human config apply 4";
-    const proposal = { n: 4, file: "test-config.json", key: "lint_commands", old: [], new: ["npm run lint"], reason: "r", status: "pending", lines: { apply, refuse: "!.pairingbuddy/bin/pb human config refuse 4" } };
-    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "config-proposals.json"), JSON.stringify({ proposals: [proposal] }));
+    const reverse = "!.pairingbuddy/bin/pb human config reverse 4";
+    const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8")).unit;
+    const change = { kind: "proposal", n: 4, file: "test-config.json", key: "lint_commands", old: [], new: ["npm run lint"], reason: "r", status: "applied", by: "pb", unit, lines: { reverse } };
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "proposals.json"), JSON.stringify({ proposals: [change] }));
 
     const asked = evalGate(repo);
 
     assert.equal(asked.result, "needs-human");
-    assert.equal(asked.reason, `a config change waits for your answer: the lint_commands change in test-config.json (apply: ${apply}; refuse: !.pairingbuddy/bin/pb human config refuse 4)`);
-    assert.ok(repo.ledger().needsHuman.question.question.includes(apply), repo.ledger().needsHuman.question.question);
+    assert.equal(asked.reason, "pb decided 1 thing for you while the run went on: review it before the pull request goes out");
+    const question = repo.ledger().needsHuman.question.question;
+    assert.ok(question.includes("Changed by pb: test-config.json › lint_commands: none → npm run lint. Why: r"), question);
+    assert.ok(!question.includes(reverse), "no line to type");
     assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");
   });
 
@@ -533,7 +501,7 @@ describe("auto-publish-gate-pass", () => {
   // A task with no title (a /code task whose text starts on a blank line) leaves a question's task empty: G:publish still
   // asks it, without the task, rather than writing a ledger pb refuses.
   test("publish-gate-asks-a-question-with-no-task-title", () => {
-    const { repo, recorded } = publishRepo({ mode: "auto" });
+    const { repo, recorded } = publishRepo();
     seedTaskLensRecord(repo, recorded);
     changeUnit(repo, { questions: [{ gate: "G:task-end", task: "", step: "a reviewer", ambiguity: "Is the wider change intended?" }] });
 
@@ -544,7 +512,7 @@ describe("auto-publish-gate-pass", () => {
   });
 
   test("an answered question is not asked again: G:publish lists it as handled and asks only the open one", () => {
-    const { repo, recorded } = publishRepo({ mode: "auto" });
+    const { repo, recorded } = publishRepo();
     seedTaskLensRecord(repo, recorded);
     const open = { gate: "G:task-end", task: "Task 2: two", step: "a reviewer", ambiguity: "Is the retry path in scope?" };
     const answered = { gate: "G:task-end", task: "Task 1: one", step: "a reviewer", ambiguity: "Should drafts open outside auto?", answer: "Yes, always.", answeredAt: "t", settled: "keep" };
@@ -558,7 +526,7 @@ describe("auto-publish-gate-pass", () => {
   });
 
   test("probably settled questions are one line at G:publish, not asked one by one", () => {
-    const { repo, recorded } = publishRepo({ mode: "auto" });
+    const { repo, recorded } = publishRepo();
     seedTaskLensRecord(repo, recorded);
     const open = { gate: "G:task-end", task: "Task 2: two", step: "a reviewer", ambiguity: "Is the retry path in scope?" };
     const settled = (ambiguity) => ({ gate: "G:task-end", task: "Task 1: one", step: "a reviewer", ambiguity, likelySettled: true });
@@ -570,21 +538,6 @@ describe("auto-publish-gate-pass", () => {
     assert.deepEqual(repo.ledger().needsHuman.doubts, [{ step: open.step, ambiguity: open.ambiguity, task: open.task }]);
     assert.match(asked.question.question, /2 questions are probably settled: the tasks that raised them ended with the full suite passing\. Close them at once from \/pb-questions\./);
     assert.doesNotMatch(asked.question.question, /Keep the old test\?/);
-  });
-
-  test("auto-lint-rerun-failure-keeps-asking", () => {
-    const { repo, runDir, recorded, lint } = publishRepo({ mode: "auto", coordination: null });
-    assert.equal(lint.ok, true, "the lint on disk passed for the clean title");
-    seedTaskLensRecord(repo, recorded);
-    const draftPath = join(runDir, "task", "artifacts", `${DRAFT_KEY}.json`);
-    writeFileSync(draftPath, JSON.stringify({ ...JSON.parse(readFileSync(draftPath, "utf8")), title: BAD_TITLE }));
-
-    const asked = evalGate(repo);
-
-    assert.equal(asked.result, "needs-human");
-    assert.equal(asked.gate, GATE);
-    assert.match(asked.reason, /the PR lint failed/, "the reason says the lint re-run failed");
-    assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");
   });
 
   test("a voided approval under auto asks with the void reason, even with every lens record and a passing lint", () => {

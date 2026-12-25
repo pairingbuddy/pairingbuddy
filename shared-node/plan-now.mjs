@@ -4,8 +4,8 @@
 // block anchored on the plan's first unticked task, in a parked unit, and nothing said what ran; parked units waiting on the
 // human read as work queued.
 import { cutAtWord } from "./lens-round.mjs";
+import { taskDone } from "./plan.mjs";
 import { firstUnticked, holdsBuilding, humanWords, STATE_SEPARATOR, unitWords, WAITING_ON_PERSON } from "./plan-window.mjs";
-import { capHolds, capLine } from "./unfinished-cap.mjs";
 
 // Each row's state, one fixed-width mark each: running now, waiting for the human (the FOR YOU row's ◆), queued (parked,
 // to do, or not reached yet) and done.
@@ -45,15 +45,13 @@ const sameFile = (a, b) => typeof a === "string" && typeof b === "string" && a.r
 // The run's task is now: the plan's unticked task of that title, else, for an open unit whose tasks are not this plan's (one
 // opened from a review), a row of its own after its plan unit's tasks, or under a heading of its own, first, when no plan
 // unit is it. A run whose task is in no plan and with no open unit marks nothing.
-// cap: { count, cap } of the cap on unfinished units (unfinished-cap.mjs). While it holds, a task in a unit not open is not
-// next, since no new unit opens: capped is that { count, cap } then, for the first line to say.
-export function planNow({ units = [], states = [], open, openPr, building, publishing = false, planPath, waiting = [], cap } = {}) {
+export function planNow({ units = [], states = [], open, openPr, building, publishing = false, planPath, waiting = [] } = {}) {
   const at = openUnitIndex(units, open, openPr);
   const resolved = open && at !== -1 ? { ...open, unit: units[at].unit } : open;
   const shaped = units.map((unit, index) => ({ ...unit, state: states[index], tasks: [...unit.tasks] }));
   let now = null;
-  const planned = building ? shaped.findIndex((unit) => unit.tasks.some((task) => !task.checked && task.title === building)) : -1;
-  if (planned !== -1) now = { unit: planned, task: shaped[planned].tasks.findIndex((task) => !task.checked && task.title === building) };
+  const planned = building ? shaped.findIndex((unit) => unit.tasks.some((task) => !taskDone(task) && task.title === building)) : -1;
+  if (planned !== -1) now = { unit: planned, task: shaped[planned].tasks.findIndex((task) => !taskDone(task) && task.title === building) };
   else if (building && open && !sameFile(open.plan, planPath)) {
     const own = { title: building, checked: false, human: false, body: "", added: true };
     if (at !== -1) now = { unit: at, task: shaped[at].tasks.push(own) - 1 };
@@ -71,14 +69,12 @@ export function planNow({ units = [], states = [], open, openPr, building, publi
     const words = unitWords(unit.state, (at !== -1 && index === at) || holdsBuilding(unit, building), publishing);
     if (holdsNow) return { ...unit, tasks, row: "now", words: now.task === null ? PUBLISHING_WORDS : NOW_WORDS };
     if (waits.has(unit.unit)) return { ...unit, tasks, row: "waits", words: WAITS_WORDS };
-    const done = DONE_STATES.has(unit.state) || (unit.state === undefined && unit.tasks.length > 0 && unit.tasks.every((task) => task.checked));
+    const done = DONE_STATES.has(unit.state) || (unit.state === undefined && unit.tasks.length > 0 && unit.tasks.every(taskDone));
     return { ...unit, tasks, row: done ? "done" : "queued", words };
   });
   const running = Boolean(building) || publishing;
   const next = running ? null : nextTask(drawn);
-  // Finish before starting: the next task is in a new unit, and the cap holds new work.
-  const heldByCap = next !== null && capHolds(cap ?? {}) && !(resolved && at !== -1 && next.unit === at);
-  return { units: drawn, now, running, next: heldByCap ? null : next, open: resolved, ...(heldByCap ? { capped: { count: cap.count, cap: cap.cap } } : {}) };
+  return { units: drawn, now, running, next, open: resolved };
 }
 
 // A task's row: done when ticked, now for the run's task, waits for you for the [HUMAN] task the plan stands on, else
@@ -96,19 +92,18 @@ function taskRow(task, isNow, reached) {
 function nextTask(units) {
   for (const [u, unit] of units.entries()) {
     if (unit.row === "waits" || unit.row === "done" || unit.state === "parked") continue;
-    const t = unit.tasks.findIndex((task) => !task.checked && !task.skipped);
+    const t = unit.tasks.findIndex((task) => !taskDone(task));
     if (t !== -1 && !unit.tasks[t].human) return { unit: u, task: t };
   }
   return null;
 }
 
-// The PLAN block's first line when nothing runs: "nothing running · next: <task id>", or, while the cap on unfinished units
-// holds new work, "nothing running · no new unit: 3 unfinished, cap 3"; cut at a word to `width` with an ellipsis, never
+// The PLAN block's first line when nothing runs: "nothing running · next: <task id>"; cut at a word to `width` with an ellipsis, never
 // ending on its separator; null while a task runs.
 export function nothingRunningLine(plan, width) {
   if (plan.running) return null;
   const next = plan.next && plan.units[plan.next.unit].tasks[plan.next.task];
-  const said = next ? `next: ${taskId(next.title)}` : plan.capped ? capLine(plan.capped) : null;
+  const said = next ? `next: ${taskId(next.title)}` : null;
   const whole = said ? `${NOTHING_RUNNING}${STATE_SEPARATOR}${said}` : NOTHING_RUNNING;
   if (!(width > 0) || [...whole].length <= width) return whole;
   if (width <= 1) return "…";

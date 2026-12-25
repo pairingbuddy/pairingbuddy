@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { MAX_TRIES } from "../../shared-node/limits.mjs";
+import { STALL_AFTER } from "../../shared-node/limits.mjs";
 import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 
 // Control-flow tests for the built code-spike-unit stage. The agents are recording stand-ins, and a runner stand-in
@@ -99,8 +99,8 @@ test("stage-refused-checkpoint-retries-then-stops", async () => {
   const spawns = explorerSpawns(calls);
   assert.deepEqual(
     spawns.map(({ prompt }) => pbKeyOf(prompt)),
-    Array.from({ length: MAX_TRIES }, (_, i) => `code-spike-unit.explore-spike-unit.u1.r${i + 1}.a1`),
-    "the explorer is spawned MAX_TRIES times at rounds r1..rN",
+    Array.from({ length: STALL_AFTER }, (_, i) => `code-spike-unit.explore-spike-unit.u1.r${i + 1}.a1`),
+    "the explorer is spawned STALL_AFTER times at rounds r1..rN",
   );
   assert.doesNotMatch(spawns[0].prompt, /previous_refusal/, "the first spawn carries no refusal");
   spawns.slice(1).forEach(({ prompt }, i) => {
@@ -162,14 +162,14 @@ test("stage-state-relay-safeguards", async (t) => {
     assert.equal(result.stopReason, null, "the stage still finished");
   });
 
-  await t.test("a state lacking spike is not accepted: relay-unread", async () => {
+  await t.test("a state lacking spike is not accepted: step-failed", async () => {
     const { ok, taskType, units, explored, next } = STATE_REPLY;
 
     const { calls, result } = await runStage({ runner: (command) => (command === "spike state" ? { cli_exit_code: 0, cli_output: JSON.stringify({ ok, taskType, units, explored, next }) } : undefined) });
 
     assert.equal(spikeStateCalls(calls), 1, "pb's own answer is not asked for again");
     assert.equal(explorerSpawns(calls).length, 0, "no explorer was spawned");
-    assert.equal(result.stopReason, "relay-unread");
+    assert.equal(result.stopReason, "step-failed");
     assert.deepEqual(result.units, [], "no unit was reached");
   });
 });
@@ -190,7 +190,7 @@ test("stage-explore-safeguards", async (t) => {
   await t.test("a refusal with exit code 2 counts as refused", async () => {
     const { calls, result } = await runStage({ runner: (command) => (isCheckpoint(command) ? { cli_exit_code: 2, cli_output: "pb: it broke" } : undefined) });
 
-    assert.equal(explorerSpawns(calls).length, MAX_TRIES, "the explorer is tried MAX_TRIES times");
+    assert.equal(explorerSpawns(calls).length, STALL_AFTER, "the explorer is tried STALL_AFTER times");
     assert.equal(result.stopReason, "step-failed");
   });
 
@@ -209,25 +209,8 @@ test("stage-explore-safeguards", async (t) => {
 
     const { calls, result } = await runStage({ runner: (command) => (isCheckpoint(command) ? refusedCheckpoint(refusal) : undefined) });
 
-    assert.equal(explorerSpawns(calls).length, MAX_TRIES, "the unit is retried");
+    assert.equal(explorerSpawns(calls).length, STALL_AFTER, "the unit is retried");
     assert.equal(result.stopReason, "step-failed");
     assert.ok(runnerCommands(calls).includes("stage stop step-failed"), "the stop is recorded");
   });
-});
-
-test("stage-agent-budget-stops-and-still-records-the-stop", async (t) => {
-  const built = readFileSync(stagePath(), "utf8");
-  const original = "const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;";
-  assert.ok(built.includes(original), "the built stage reads its cap from the inlined contract");
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pb-spike-budget-")));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const path = join(dir, "code-spike-unit.js");
-  writeFileSync(path, built.replace(original, "const maxAgents = 3;"));
-
-  const { calls, result } = await runScript(path, { args: ARGS, agent: standIn() });
-
-  assert.equal(result.stopReason, "agent-budget");
-  assert.deepEqual(stepsOf(calls).slice(0, 2), ["runner [spike state]", `${EXPLORER} ${unitKey(1)}`], "the cap is hit after the explorer, before the checkpoint");
-  assert.deepEqual(commandsOf(calls.at(-1).prompt), ["stage stop agent-budget"], "the reserved last spawn records the stop");
-  assert.equal(calls.length, 3, "the stage never overruns its cap");
 });

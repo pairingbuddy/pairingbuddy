@@ -8,7 +8,7 @@ import { describe, test } from "node:test";
 
 import { ATTEMPT, makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { INTAKE_DONE, workStages } from "./ledger-fixture.mjs";
-import { ATTEMPT_CAP, HUMAN_STOPPED, STAGE_STOP_REASONS } from "../../shared-node/stop-codes.mjs";
+import { HUMAN_STOPPED, STAGE_STOP_REASONS } from "../../shared-node/stop-codes.mjs";
 import { pbJson } from "./pb-json.mjs";
 import { processStart } from "../../shared-node/owner-process.mjs";
 import { withoutPaths } from "./path-words.mjs";
@@ -76,7 +76,7 @@ describe("human-adopt", () => {
     assert.match(result.stderr, /\b3 minutes ago\b/, "it says how many minutes ago the owner was last seen");
     assert.ok(result.stderr.includes(lastSeen), "it shows the lastSeen time");
     assert.match(result.stderr, /close (that|the|it)\b[^\n]*first|close[^\n]*session[^\n]*first/i, "it says to close that session first");
-    assert.match(result.stderr, /human adopt --force/, "it names the same line retyped with --force");
+    assert.match(result.stderr, /"Adopt the run anyway" in \/pb-questions/, "it names the same line retyped with --force");
     assert.ok(readFileSync(ledgerPath).equals(before), "the ledger bytes are unchanged");
   });
 
@@ -103,7 +103,7 @@ describe("human-adopt", () => {
 
     assert.equal(result.code, 1, `exits 1: stdout ${result.stdout}, stderr ${result.stderr}`);
     assert.match(result.stderr, new RegExp(`first-session[^\\n]*process ${process.pid}[^\\n]*still runs`), "it names the session and its live process");
-    assert.match(result.stderr, /human adopt --force/, "it names the same line retyped with --force");
+    assert.match(result.stderr, /"Adopt the run anyway" in \/pb-questions/, "it names the same line retyped with --force");
     assert.ok(readFileSync(ledgerPath).equals(before), "the ledger bytes are unchanged");
   });
 
@@ -150,7 +150,7 @@ describe("human-adopt", () => {
   test("adopt-keeps-a-stop", () => {
     const owner = "first-session";
     const lastSeen = new Date(Date.now() - 20 * 60_000).toISOString();
-    const stop = { code: ATTEMPT_CAP, reason: STAGE_STOP_REASONS[ATTEMPT_CAP], seq: 0 };
+    const stop = { code: "step-failed", reason: STAGE_STOP_REASONS["step-failed"], seq: 0 };
     const repo = makeRepo({ ledger: { owner: { sessionId: owner, lastSeen }, stop } });
     const activeName = repo.ledger().stage.name;
 

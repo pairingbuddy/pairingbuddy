@@ -2,9 +2,9 @@
 // surface shows an entry another has already let go. An entry stops being current once it is answered, cleared,
 // superseded by a later event, or ended with its task; the report then lists it under a short "resolved" list instead.
 // Pure, with no node: imports, so the mod can load it.
+import { kindOf } from "./human-queue.mjs";
 import { holdsDoubt } from "./questions.mjs";
 import { cutAtWord } from "./lens-round.mjs";
-import { capHolds, capWaitWords } from "./unfinished-cap.mjs";
 import { DECISION_STOPS, HUMAN_STOPPED } from "./stop-codes.mjs";
 import { ANSWERED_NEXT } from "./glance.mjs";
 
@@ -12,9 +12,9 @@ const listed = (unit) => (Array.isArray(unit?.questions) ? unit.questions : []);
 const isAnswered = (question) => typeof question?.answer === "string";
 
 // The unit's questions as what they ask of the human: the open ones to ask one by one, the open ones a task that ended
-// green probably settled (closed at once from /pb-questions), and the answered ones, which need nothing more.
+// green probably settled (closed at once from /pb-questions), and the answered ones, which need nothing more. Only questions.
 export function unitNeeds(unit) {
-  const questions = listed(unit);
+  const questions = listed(unit).filter((entry) => kindOf(entry) === "question");
   const open = questions.filter((question) => !isAnswered(question));
   return {
     ask: open.filter((question) => question.likelySettled !== true),
@@ -39,17 +39,14 @@ export function questionCounts(unit) {
 // choice in /pb-questions closes. names: what needs the human, parked units first, then each question's doubt.
 // questions: the unit's question list (answered ones are left out here); parked: the parked units' waits (parked-view.mjs);
 // unitName: the open unit's name, which a question raised between tasks is named by.
-// unfinished: { count, cap } of the cap on unfinished units (unfinished-cap.mjs); capped, the number of parked units that
-// wait, is set only while the cap holds and every unfinished unit waits on the human, so no new unit opens until one finishes.
 // stop: the open run's stop, when one stands; then stopState says where it stands (stopStanding) and, once answered, what
 // comes next, so no surface calls an answered stop "waiting for you".
-export function forYou({ questions = [], parked = [], unitName, unfinished, stop = null } = {}) {
+export function forYou({ questions = [], parked = [], unitName, stop = null } = {}) {
   const { ask, settled } = unitNeeds({ questions });
   const waits = Array.isArray(parked) ? parked : [];
   const names = counted([...waits.map((wait) => oneLine(wait?.unit)), ...ask.map((question) => questionLabel(question, unitName))].filter(Boolean));
-  const capped = waits.length > 0 && capHolds(unfinished ?? {}) && waits.length >= unfinished.count;
   const standing = stopStanding(stop, questions);
-  return { need: waits.length + ask.length, settled: settled.length, names, ...(capped ? { capped: waits.length } : {}), ...(standing === null ? {} : { stopState: { standing, ...(standing === ANSWERED ? { next: ANSWERED_NEXT } : {}) } }) };
+  return { need: waits.length + ask.length, settled: settled.length, names, ...(standing === null ? {} : { stopState: { standing, ...(standing === ANSWERED ? { next: ANSWERED_NEXT } : {}) } }) };
 }
 
 // ---------- a stop the human answered ----------
@@ -121,9 +118,7 @@ export function forYouSummary({ need, settled }) {
 
 // The FOR YOU row's first line, or null when nothing waits (then there is no row). With only probably settled questions it
 // is their line, with where to close them.
-// At the cap with every unfinished unit waiting (capped), it says no new unit opens until one finishes.
-export function forYouHead({ need, settled, capped = 0 }) {
-  if (capped > 0) return `${capWaitWords(capped)} · ${ANSWER_WHERE}`;
+export function forYouHead({ need, settled }) {
   if (need > 0) return `${needWords(need)} your answer · ${ANSWER_WHERE}`;
   return settled > 0 ? `${settled} ${SETTLED_WORDS} · ${ANSWER_WHERE}` : null;
 }
@@ -158,13 +153,11 @@ export function forYouNames(names, width) {
   return [...`+${names.length} more`].slice(0, room).join("");
 }
 
-// The band's marker while something needs the human: the longest form that fits the room, else none. At the cap with every
-// unfinished unit waiting (capped), its longest form says no new unit opens.
+// The band's marker while something needs the human: the longest form that fits the room, else none.
 const MARK = "◆";
-export function forYouMarker(need, room, capped = 0) {
+export function forYouMarker(need, room) {
   if (!(need > 0)) return "";
-  const cap = capped > 0 ? [`${MARK} ${capped} wait for you; no new unit · ${ANSWER_WHERE}`] : [];
-  const forms = [...cap, `${MARK} ${needWords(need)} you · ${ANSWER_WHERE}`, `${MARK} ${needWords(need)} you`, `${MARK} ${need}`];
+  const forms = [`${MARK} ${needWords(need)} you · ${ANSWER_WHERE}`, `${MARK} ${needWords(need)} you`, `${MARK} ${need}`];
   return forms.find((form) => !(room > 0) || cells(form) <= room) ?? forms.at(-1);
 }
 
@@ -178,14 +171,10 @@ export function deferredStanding({ ambiguity }, unit) {
   return question.likelySettled === true ? "settled" : "ask";
 }
 
-// A test pb kept as a regression guard because no human was there to ask (report.mjs NO_HUMAN_GUARD).
-const NO_HUMAN_GUARD = "no-human";
-
 // Why an entry stopped needing the human, in the words the report's resolved list shows.
 export const RESOLVED_WHY = {
   reviewedAgain: "the review ran again later",
   answered: "you answered it",
-  wentOn: "the run went on after it",
 };
 
 // The latest round of each review, by stage: a finding of an earlier round of the same review was looked at again.
@@ -221,13 +210,11 @@ export function needsYou(entries = [], { unit = null } = {}) {
     const standing = entry.kind === "deferred" ? deferredStanding(entry, unit) : null;
     if (standing === "answered") resolved.push({ ...entry, why: RESOLVED_WHY.answered });
     else if (standing === "settled") continue;
-    else if (entry.kind === "stall" && entry.standing === false) resolved.push({ ...entry, why: RESOLVED_WHY.wentOn });
     else if (entry.kind === "finding" && entry.round < latest.get(entry.stage)) resolved.push({ ...entry, why: RESOLVED_WHY.reviewedAgain });
     else items.push(entry);
   }
   // Findings a task left as is when it ended under the auto policy: the pull request's gate asks over them, so here they are one line.
   const findingsLeft = grouped(items, "findings-left", items.filter((item) => item.kind === "finding" && item.taskEnded === "auto"));
-  // Tests that passed before their code, to look over by hand: one line, the names in the report's TESTS. A test kept as a
-  // guard with no human to ask is a decision, so it stays its own entry.
-  return { items: grouped(findingsLeft, "covered-group", findingsLeft.filter((item) => item.kind === "covered" && item.guard !== NO_HUMAN_GUARD)), resolved };
+  // Tests that passed before their code, to look over by hand: one line, the names in the report's TESTS.
+  return { items: grouped(findingsLeft, "covered-group", findingsLeft.filter((item) => item.kind === "covered")), resolved };
 }

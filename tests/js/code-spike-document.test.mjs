@@ -81,7 +81,7 @@ test("stage-runs-state-agent-lens-write-finish", async () => {
 const keyOf = (prompt) => /Return pb_key exactly as: (\S+)/.exec(prompt)[1];
 const sentIdOf = (prompt) => /^Finding id: (.+)$/m.exec(prompt)[1];
 
-test("stage-fix-loop-capped-at-five-attempts", async () => {
+test("stage-fix-is-tried-once-and-a-rolled-back-fix-leaves-the-first-draft", async () => {
   const agent = async (prompt, opts) => {
     if (opts.agentType === LENS) return { pb_key: pbKeyOf(prompt), ambiguity: null, findings: [{ rule: "a rule", severity: "high", claim: "a claim", where: "section u1" }] };
     if (opts.agentType === "pairingbuddy:refuter") return { pb_key: pbKeyOf(prompt), finding_id: sentIdOf(prompt), verdict: "survives", ambiguity: null };
@@ -94,25 +94,18 @@ test("stage-fix-loop-capped-at-five-attempts", async () => {
   const { calls, result } = await runScript(stagePath(), { args: ARGS, agent });
 
   const fixCalls = calls.filter(({ prompt, opts }) => opts.agentType === WRITER && pbKeyOf(prompt).startsWith("code-spike-document.fix."));
-  assert.deepEqual(
-    fixCalls.map(({ prompt }) => pbKeyOf(prompt)),
-    [2, 3, 4, 5, 6].map((n) => `code-spike-document.fix.g1.r${n}.a1`),
-    "exactly five fix attempts by the document-spike agent",
-  );
-  assert.deepEqual(
-    fixCalls.map(({ prompt }) => JSON.parse(blockOf(prompt, "paths")).document),
-    Array.from({ length: 5 }, () => DRAFT_PATH),
-    "every fix gets the standing document: the course checker rolls each fix back, so that stays the first draft",
-  );
-  assert.equal(result.stopReason ?? null, null, "the cap stops no run: the first draft stands and its finding is left as is");
+  assert.deepEqual(fixCalls.map(({ prompt }) => pbKeyOf(prompt)), ["code-spike-document.fix.g1.r2.a1"], "one fix by the document-spike agent");
+  assert.equal(JSON.parse(blockOf(fixCalls[0].prompt, "paths")).document, DRAFT_PATH, "the fix gets the first draft");
+  assert.equal(result.stopReason ?? null, null, "a rolled-back fix stops no run: the first draft stands and its finding is left as is");
   const commands = calls.filter(({ opts }) => opts.agentType === RUNNER).flatMap(({ prompt }) => commandsOf(prompt));
   assert.ok(!commands.some((command) => command.includes("stage stop")), `no stage stop runs: ${commands.join(" | ")}`);
 });
 // A call pb has no record of: the runner ran nothing, or came back before pb answered. It runs again, up to its reruns.
 const NEVER_ANSWERED = { cli_exit_code: 0, cli_output: "" };
-const RERUNS = 8;
+// Reruns until they stall: STALL_AFTER tries in a row that leave the same commands unanswered (shared-node/limits.mjs).
+const RERUNS = 3;
 
-test("stage-state-pb-never-answered-runs-again-then-relay-unread", async () => {
+test("stage-state-pb-never-answered-runs-again-then-step-failed", async () => {
   const agent = async (prompt, opts) => {
     if (opts.agentType === RUNNER && commandsOf(prompt)[0] === "spike state") return NEVER_ANSWERED;
     return standIn(prompt, opts);
@@ -122,10 +115,10 @@ test("stage-state-pb-never-answered-runs-again-then-relay-unread", async () => {
 
   assert.deepEqual(
     stepsOf(calls),
-    [...Array.from({ length: 1 + RERUNS }, () => "runner [spike state]"), "runner [stage stop relay-unread]"],
-    "spike state runs again while pb has no answer, then the stage stops relay-unread, with no document-spike, lens or fix agent",
+    [...Array.from({ length: 1 + RERUNS }, () => "runner [spike state]"), "runner [stage stop step-failed]"],
+    "spike state runs again while pb has no answer, then the stage stops step-failed, with no document-spike, lens or fix agent",
   );
-  assert.equal(result.stopReason, "relay-unread");
+  assert.equal(result.stopReason, "step-failed");
 });
 
 const runnerKeysOf = (calls) => calls.filter(({ opts }) => opts.agentType === RUNNER).map(({ prompt }) => pbKeyOf(prompt));
@@ -152,7 +145,7 @@ test("stage-runner-pb-keys-are-unique-when-pb-never-answered-the-first-state", a
 
 // Late safeguards: the state relay's shape check, and the agent cap counting every non-lens spawn.
 
-test("stage-state-without-a-findings-array-stops-relay-unread", async () => {
+test("stage-state-without-a-findings-array-stops-step-failed", async () => {
   const { findings, ...withoutFindings } = SPIKE_STATE;
   const agent = async (prompt, opts) => {
     if (opts.agentType === RUNNER && commandsOf(prompt)[0] === "spike state") return { pb_key: pbKeyOf(prompt), cli_exit_code: 0, cli_output: JSON.stringify(withoutFindings) };
@@ -163,32 +156,8 @@ test("stage-state-without-a-findings-array-stops-relay-unread", async () => {
 
   assert.deepEqual(
     stepsOf(calls),
-    ["runner [spike state]", "runner [stage stop relay-unread]"],
-    "a state with ok and spike but no findings array is unusable: relay-unread, with no writer",
+    ["runner [spike state]", "runner [stage stop step-failed]"],
+    "a state with ok and spike but no findings array is unusable: step-failed, with no writer",
   );
-  assert.equal(result.stopReason, "relay-unread");
-});
-
-test("stage-agent-cap-counts-state-writer-snapshot-and-the-final-runner", async (t) => {
-  const built = readFileSync(stagePath(), "utf8");
-  const original = "const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;";
-  assert.ok(built.includes(original), "the built stage reads its cap from the inlined contract");
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pb-spike-doc-budget-")));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  // The smallest cap at which the writer, the snapshot, the lens and the final runner leave less than a fix attempt costs, yet one runner short of the arithmetic would let it run.
-  const CAP = 8;
-  const path = join(dir, "code-spike-document.js");
-  writeFileSync(path, built.replace(original, `const maxAgents = ${CAP};`));
-
-  const agent = async (prompt, opts) => {
-    if (opts.agentType === LENS) return { pb_key: pbKeyOf(prompt), ambiguity: null, findings: [{ rule: "a rule", severity: "high", claim: "a claim", where: "section u1" }] };
-    if (opts.agentType === "pairingbuddy:refuter") return { pb_key: pbKeyOf(prompt), finding_id: sentIdOf(prompt), verdict: "survives", ambiguity: null };
-    return standIn(prompt, opts);
-  };
-
-  const { calls } = await runScript(path, { args: ARGS, agent });
-
-  assert.ok(calls.length <= CAP, `the stage never exceeds its cap of ${CAP}, spawned ${calls.length}: ${stepsOf(calls).join(" | ")}`);
-  assert.deepEqual(calls.map(({ opts }) => opts.agentType), [RUNNER, WRITER, RUNNER, LENS, RUNNER], "no fix attempt fits once the state runner, writer, snapshot, lens and final runner are counted");
-  assert.deepEqual(commandsOf(calls.at(-1).prompt), ["spike write", "stage finish"], "the reserved final runner still runs");
+  assert.equal(result.stopReason, "step-failed");
 });

@@ -11,7 +11,7 @@ import { buildReport } from "../../shared-node/stage-run.mjs";
 import { makeRepo as makeCliRepo, pb as pbCli } from "./cli-repo-fixture.mjs";
 import { rollbackHeading, parseFixNotes } from "../../shared-node/fix-notes.mjs";
 
-const MAX_ATTEMPTS = JSON.parse(readFileSync(new URL("../../contracts/lenses.json", import.meta.url), "utf8")).maxAttempts;
+import { STALL_AFTER } from "../../shared-node/limits.mjs";
 
 // Writes a ledger that is ready for `pb task end`: config hash matches, stages done, task-end gate passed.
 function makeReadyToEndTask(repo, doneStage) {
@@ -28,7 +28,7 @@ function makeReadyToEndTask(repo, doneStage) {
 }
 
 // Test case: build-report-fixes-block
-test("buildReport returns fixes {attempts, rolledBack, maxAttempts, lessons} with attempts counted as distinct fix keys across checkpoints and rollbacks", () => {
+test("buildReport returns fixes {attempts, rolledBack, stallAfter, lessons} with attempts counted as the standing run's distinct fix keys across checkpoints and rollbacks", () => {
   const run = mkdtempSync(join(tmpdir(), "fix-reporting-"));
   try {
     const artifacts = join(run, "task", "artifacts");
@@ -56,14 +56,14 @@ test("buildReport returns fixes {attempts, rolledBack, maxAttempts, lessons} wit
     const report = buildReport(ledger, artifacts);
 
     assert.deepEqual(report.fixes, {
-      attempts: 3,
+      attempts: 2,
       rolledBack: 1,
-      maxAttempts: MAX_ATTEMPTS,
+      stallAfter: STALL_AFTER,
       lessons: [
         { number: 1, key: earlier, text: "the first fix broke the parser" },
         { number: 2, key: rolled, text: "the second fix removed a test" },
       ],
-    }, "fixes counts this stage's distinct fix keys, the rollbacks of its standing attempt (the ones the cap counts), and carries the cap and the lessons");
+    }, "fixes counts the standing run's distinct fix keys (the earlier run's fix was put away with it), its undos since the last kept fix (the ones the stall rule counts), and carries the limit and the lessons");
   } finally {
     rmSync(run, { recursive: true, force: true });
   }
@@ -129,7 +129,7 @@ test("pb status shows fixes for the current stage in the same shape", () => {
   assert.deepEqual(JSON.parse(result.stdout).fixes, {
     attempts: 1,
     rolledBack: 1,
-    maxAttempts: MAX_ATTEMPTS,
+    stallAfter: STALL_AFTER,
     lessons: [{ number: 1, key, text: "the fix broke the parser" }],
   }, "status carries the same fixes block as the report");
 });

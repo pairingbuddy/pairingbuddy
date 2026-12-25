@@ -229,7 +229,7 @@ test("real CLI: a RED that passes after an earlier GREEN and changes nothing is 
 
 // ---------- the family: a RED of a rebuilt test never stands on its placeholder ----------
 
-test("real CLI: a rebuilt test still at its placeholder is refused at a RED that changed nothing: a placeholder never stands as a written test", async () => {
+test("real CLI: a rebuilt test still at its placeholder is refused at RED as failing for the wrong reason: a placeholder never stands as a written test", async () => {
   const repo = repoWithRegistry();
   liveState(repo);
   pb(repo, "stage", "fail");
@@ -240,5 +240,5 @@ test("real CLI: a rebuilt test still at its placeholder is refused at a RED that
 
   assert.notEqual(lazy.result.stopReason ?? null, null);
   assert.equal(repo.ledger().stop.code, "tests-not-built", "the build's end leaves it to the human, never as a written test");
-  assert.match(JSON.stringify(repo.ledger().advice), /changed nothing at RED, so it is still the placeholder/);
+  assert.match(JSON.stringify(repo.ledger().advice), /fails for the wrong reason: it is still the placeholder/);
 });

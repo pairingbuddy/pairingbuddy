@@ -10,8 +10,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { tickPlanBox } from "../../shared-node/plan-boxes.mjs";
-import { mainCheckoutFrom, pickPlanHome } from "../../shared-node/plan-home.mjs";
-import { choosePlan, createPlan, LEGACY_PLAN_DIR, listPlans, planFileOf, planMdRef, planSlug, uniquePlanId } from "../../shared-node/plan-store.mjs";
+import { mainCheckoutFrom, pickPlanHome, sessionCheckout } from "../../shared-node/plan-home.mjs";
+import { choosePlan, createPlan, homesOf, LEGACY_PLAN_DIR, listPlans, planFileOf, planMdRef, planSlug, uniquePlanId } from "../../shared-node/plan-store.mjs";
 
 const tempDir = () => realpathSync(mkdtempSync(join(tmpdir(), "plan-store-")));
 
@@ -47,6 +47,15 @@ describe("where a plan is read", () => {
     assert.equal(pickPlanHome({ root: "/w/a", main: "/w/main", here: false, there: true }), "/w/main");
     assert.equal(pickPlanHome({ root: "/w/a", main: "/w/main", here: false, there: false }), "/w/a");
     assert.equal(pickPlanHome({ root: "/w/a", main: null, here: false, there: false }), "/w/a");
+  });
+
+  test("a session is the checkout it is in now: the linked worktree at or above its cwd, else its root", async () => {
+    const dotGits = { "/w/main/worktrees/b": "gitdir: /w/main/.git/worktrees/b\n", "/w/main/mod": "gitdir: /w/main/.git/modules/mod\n" };
+    const dotGitAt = async (dir) => dotGits[dir] ?? null;
+    assert.equal(await sessionCheckout({ cwd: "/w/main/worktrees/b/src", root: "/w/main", dotGitAt }), "/w/main/worktrees/b");
+    assert.equal(await sessionCheckout({ cwd: "/w/main/src", root: "/w/main", dotGitAt }), "/w/main");
+    assert.equal(await sessionCheckout({ cwd: "/w/main/mod/src", root: "/w/main", dotGitAt }), "/w/main", "a submodule is no worktree");
+    assert.equal(await sessionCheckout({ cwd: "/elsewhere", root: "/w/main", dotGitAt }), "/w/main");
   });
 });
 
@@ -120,6 +129,21 @@ describe("the plan store", () => {
     assert.equal(planFileOf(linked, made.plan), join(main, made.plan));
     assert.deepEqual(listPlans(linked).map(({ id }) => id), ["search"]);
     assert.equal(createPlan(linked, "Search").dir, join(main, ".pairingbuddy", "plans", "search-2"), "a plan made in a worktree lands in the main checkout's store");
+  });
+});
+
+describe("where a persistent .pairingbuddy file is read", () => {
+  test("a linked worktree with none of its own has the main checkout's as its home; one with its own keeps it", () => {
+    const main = tempDir();
+    mkdirSync(join(main, ".pairingbuddy"));
+    for (const file of ["test-config.json", "git-config.json"]) writeFileSync(join(main, ".pairingbuddy", file), "{}\n");
+    const linked = linkedWorktree(main, "a");
+    mkdirSync(join(linked, ".pairingbuddy"));
+    writeFileSync(join(linked, ".pairingbuddy", "git-config.json"), "{}\n");
+
+    // The human's guidance is the main checkout's even before it has one, so the answers kept there outlive the worktree.
+    assert.deepEqual(homesOf(linked), { "test-config.json": join(main, ".pairingbuddy", "test-config.json"), "human-guidance.json": join(main, ".pairingbuddy", "human-guidance.json") });
+    assert.deepEqual(homesOf(main), {});
   });
 });
 

@@ -4,32 +4,23 @@ import { KEY_TOKEN } from "./keys.mjs";
 const MODEL_ALIASES = ["sonnet", "opus"];
 
 const KEY_RULE = 'does not fit the key rule (lowercase letters, digits, "-" or "_", at most 64)';
-const CAPS = ["maxRefuters", "maxFindingsPerLens"];
+const CAPS = ["maxFindingsPerLens"];
 const isPositiveInt = (n) => Number.isInteger(n) && n > 0;
 
-// A refuting row must name both caps. Any cap a row does name, refuting or not, must be a positive integer, so a 0 cannot drop every finding.
+// A refuting row must name its findings cap. Any cap a row does name, refuting or not, must be a positive integer, so a 0 cannot drop every finding.
 function capProblems(row) {
   const refutes = row.refute !== undefined && row.refute !== "none";
   return CAPS.filter((cap) => (refutes || row[cap] !== undefined) && !isPositiveInt(row[cap])).map((cap) => `${row.row}: ${cap} must be a positive integer${refutes ? " (a refuting row needs it)" : ""}`);
 }
 
-// The optional maxAttempts, when named, must be a positive integer.
+// The fixes' limit is the one stall rule (STALL_AFTER in shared-node/limits.mjs), never a cap of the lens map: a second
+// number could be exceeded, or disagree with what pb status shows.
 function maxAttemptsProblems(contract) {
-  if (contract.maxAttempts === undefined || isPositiveInt(contract.maxAttempts)) return [];
-  return ["maxAttempts must be a positive integer"];
-}
-
-// The optional lightReview block: catalog names fit the key rule, and each rule focus names a catalog entry.
-function lightReviewProblems(block) {
-  if (block === undefined) return [];
-  const names = (block.catalog ?? []).map(({ name }) => name);
-  const badNames = names.filter((name) => !KEY_TOKEN.test(name)).map((name) => `lightReview: catalog entry ${name} name ${KEY_RULE}`);
-  const badFocus = Object.entries(block.rule ?? {}).filter(([, focus]) => !names.includes(focus)).map(([kind, focus]) => `lightReview: rule ${kind} focus ${focus} is not in the catalog`);
-  return [...badNames, ...badFocus];
+  return contract.maxAttempts === undefined ? [] : ["maxAttempts is retired: the fixes' limit is the one stall rule, STALL_AFTER in shared-node/limits.mjs"];
 }
 
 export function lensMapProblems(contract) {
-  return [...maxAttemptsProblems(contract), ...lightReviewProblems(contract.lightReview), ...contract.rows.flatMap((row) => {
+  return [...maxAttemptsProblems(contract), ...contract.rows.flatMap((row) => {
     if (!Array.isArray(row.lenses)) return [`${row.row}: needs a lenses list`];
     if (row.wiresAll !== undefined && typeof row.wiresAll !== "boolean") return [`${row.row}: wiresAll must be a boolean`];
     return [...capProblems(row), ...row.lenses.flatMap((lens) => {
