@@ -162,11 +162,15 @@ async function tellNextAction() {
     if ((await sessionRunRoot(payload)) !== null) await endedForDrift(payload);
     return;
   }
+  // Before the inbox is taken, run root or not: on a drifted build a routed entry stays there for the restarted session.
+  if (await endedForDrift(payload)) {
+    endingPayload = payload;
+    return;
+  }
   if (await continueWithRoutedTask(payload)) return;
   endingPayload = payload;
   const root = await sessionRunRoot(payload);
   if (root === null) return;
-  if (await endedForDrift(payload)) return;
   if (isAutoMode(payload.permission_mode)) {
     autoPayload = payload;
     return tellUnderAuto(payload, root);
