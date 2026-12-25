@@ -63,6 +63,35 @@ test("done record stores the session cwd and the wake runs there", async () => {
   }
 });
 
-test("edge 3 a done session is woken in the folder it started in after it changed directory", () => {
-  assert.fail("not implemented: the wake must run in the session's start folder, not the folder it changed to during the session");
+test("edge 3 a done session is woken in the folder it started in after it changed directory", async () => {
+  const home = mkdtempSync(join(tmpdir(), "session-records-home-"));
+  const start = mkdtempSync(join(tmpdir(), "session-records-start-"));
+  const moved = join(start, "moved");
+  const sender = mkdtempSync(join(tmpdir(), "session-records-sender-"));
+  const bin = mkdtempSync(join(tmpdir(), "session-records-bin-"));
+  const wakeLog = join(bin, "wake.log");
+  const env = { ...process.env, HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}`, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const woken = () => (existsSync(wakeLog) ? readFileSync(wakeLog, "utf8") : "");
+  const hook = (script, payload) => spawnSync(process.execPath, [script], { cwd: home, env, input: JSON.stringify({ session_id: "s1", ...payload }), encoding: "utf8" });
+
+  try {
+    // A stand-in claude: it only records the folder it was started in and its arguments, so no real session starts.
+    writeFileSync(join(bin, "claude"), `#!/bin/sh\necho "$(pwd -P) $*" >> "${wakeLog}"\n`);
+    chmodSync(join(bin, "claude"), 0o755);
+    mkdirSync(moved);
+
+    hook(SESSION_START, { cwd: start, source: "startup" });
+    // The session has since changed directory, so its Stop payload names the new folder.
+    hook(STOP, { cwd: moved, hook_event_name: "Stop" });
+    spawnSync(process.execPath, [PB, "human", "control-route", "task", "s1", "Start Task 150"], { cwd: sender, env, encoding: "utf8" });
+    const deadline = Date.now() + 1500;
+    while (Date.now() < deadline && !woken().includes("\n")) await new Promise((resolve) => setTimeout(resolve, 20));
+
+    assert.ok(woken().startsWith(`${realpathSync(start)} --resume s1 `), `the wake runs in the folder the session started in, not the one it changed to: ${woken()}`);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(start, { recursive: true, force: true });
+    rmSync(sender, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
+  }
 });
