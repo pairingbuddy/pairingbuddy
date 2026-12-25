@@ -220,6 +220,7 @@ JS_TEST_FILES = [
     "tests/js/auto-settles-parked.test.mjs",
     "tests/js/auto-session-parked.test.mjs",
     "tests/js/auto-publish-circle.test.mjs",
+    "tests/js/no-run-null-ledger.test.mjs",
     "tests/js/merge-review.test.mjs",
     "tests/js/orphaned-parked.test.mjs",
     "tests/js/stale-stops-clear.test.mjs",
