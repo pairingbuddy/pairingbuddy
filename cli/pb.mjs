@@ -31,7 +31,7 @@ import { typedRule } from "../shared-node/typed-answer.mjs";
 import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs, seenRecently, LedgerRefused, LedgerShaMismatch, NoHandEdit, acceptLedger, readLedger, updateLedger, writeLedger } from "../shared-node/ledger.mjs";
 import { adoptNeedsForce, ownerProcessAlive } from "../shared-node/stranded.mjs";
 import { ownerProbe } from "../shared-node/owner-process.mjs";
-import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
+import { DEFAULTS as GIT_DEFAULTS, GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
 import { remoteOf } from "../shared-node/git-files.mjs";
 import { isChangelogPath, keepBothChangelog } from "../shared-node/changelog-merge.mjs";
@@ -97,7 +97,7 @@ import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus,
 import { ConfigHashChanged, NoRunnerTakes, TestRunRefused, exampleFor, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, withFileRunner, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, skippedRerun, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
 import { pendingFinalChecks, unitFinalChecks, withFinalChecks } from "../shared-node/final-check-results.mjs";
-import { isLiveCheck, taskFinalChecks, withOpenChecks } from "../shared-node/plan-checks.mjs";
+import { isLiveCheck, mainBeforeParityProblems, taskFinalChecks, withOpenChecks } from "../shared-node/plan-checks.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
 import { FINDINGS_FILE, allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
@@ -5143,8 +5143,22 @@ function planNext(args) {
   const states = unitStates(units, context);
   const summaries = units.map((u, i) => unitSummary(u, states[i]));
   const reportedStop = stop && { ...stop, says: planStopMessage(root, plan, stop) };
-  // The plan check also names a [HUMAN] task before the plan's last: a plan is written so pb runs it with no human.
-  return { ok: true, dryRun: true, plan, units: summaries, stop: reportedStop, next, problems: [...problems, ...humanTaskProblems(units)] };
+  // The plan check also names a [HUMAN] task before the plan's last: a plan is written so pb runs it with no human. And a
+  // task before the final verification that reaches main or a shared environment: main is never broken.
+  const parity = mainBeforeParityProblems(units, { mainBranches: mainBranchesOf(root) });
+  return { ok: true, dryRun: true, plan, units: summaries, stop: reportedStop, next, problems: [...problems, ...humanTaskProblems(units), ...parity] };
+}
+
+// The branches main stands for: git-config's protected branches and the remote's default. The plan check only reads:
+// with no git-config.json yet, or one it cannot read, the defaults stand.
+function mainBranchesOf(root) {
+  let gitConfig = GIT_DEFAULTS;
+  try {
+    if (existsSync(gitConfigPath(root))) gitConfig = readGitConfig(root);
+  } catch {
+    gitConfig = GIT_DEFAULTS;
+  }
+  return [...protectedBranches(gitConfig, defaultBranchOf(root, gitConfig.remote))];
 }
 
 // The task that makes a red full suite at HEAD pass, put into the unit's plan once for that HEAD, until the Mends done stall

@@ -24,7 +24,7 @@ Every slice states its **demo** (in the human's terms, what they can do at its e
 
 | Principle | Meaning |
 |-----------|---------|
-| **End-to-end** | Each TB delivers something that works through all layers |
+| **End-to-end** | Each TB delivers something that works through all layers: the real code paths, with external services behind tested fakes, never through main or staging |
 | **Runnable** | Each TB ends in a demo the human runs, sees or uses, through a named entry point |
 | **The human's order** | Slices follow the order the human's own goal implies (local first, then the environment, then the automation) |
 | **Fixes ride along** | A cross-cutting fix (logging, a migration, a rename) is a task inside the slice whose path needs it, never a slice |
@@ -33,6 +33,15 @@ Every slice states its **demo** (in the human's terms, what they can do at its e
 | **YAGNI** | You can stop after any TB and have something useful |
 | **Verified** | Each TB ends with an automated verification task: no person needed until the plan's one final `[HUMAN]` task |
 | **Learning flows forward** | What you learn in TB1 informs TB2 |
+
+### Main Stays Unbroken
+
+Nothing reaches the main branch until the new work is at feature parity with what main already does, so no slice merges to main, promotes or deploys while pieces are missing.
+Every task is built and proven on its own stacked branch, and the run ends with green builds and open pull requests.
+Confidence comes from the test pyramid: every external service the work talks to (an API, webhooks or events, sending email) is covered by tests built on its known behaviour, with contract tests, recorded responses or fakes, so the suite proves the integration without the live service.
+Nothing is deployed to staging or any other shared environment before the plan's final task, the one human sanity check at the end.
+Only what that last staging run finds (a bug, a gap in coverage) is fixed after it; everything else is done before.
+Taking main into a feature branch is fine: it brings main's work in and breaks nothing.
 
 ### Slice Ordering Patterns
 
@@ -52,6 +61,8 @@ Every slice states its **demo** (in the human's terms, what they can do at its e
 | Infrastructure before features | Building foundations without proving they support anything |
 | Gold-plating early TBs | Wasted effort if assumptions are wrong |
 | TBs that can't be verified independently | No confidence that the slice works |
+| A slice that merges to main or deploys to staging | Main or the shared environment breaks while pieces are missing; main gets the work only at feature parity |
+| A slice proven only against a live external service | The suite cannot prove it alone; cover the service with contract tests, recorded responses or fakes |
 
 ### Inline Spikes
 
