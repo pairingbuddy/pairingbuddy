@@ -20,7 +20,7 @@ import { parsePlan } from "./plan.mjs";
 import { HUMAN_WAIT_FILE } from "./human-wait.mjs";
 import { pbBuild } from "./pb-build.mjs";
 import { skippedPlanUnits } from "./route-skip.mjs";
-import { autoAnswersGate, autoGateCause, autoPublishCause, autoPublishes, firstPendingTask, humanTaskStanding, isHeld, parkedAnswers, parkedRoute, parkedWait, publishStanding, replyWord, settleCause, settlesItself, staleRoute } from "./parked-view.mjs";
+import { autoAnswersGate, autoGateCause, autoPublishCause, autoPublishes, firstPendingTask, humanTaskStanding, isHeld, mergeReviewCause, parkedAnswers, parkedRoute, parkedWait, publishStanding, replyWord, reviewsMerge, settleCause, settlesItself, staleRoute } from "./parked-view.mjs";
 import { autoNow } from "./session-mode.mjs";
 import { unitSuites } from "./full-suite.mjs";
 import { recheckCause, staleCause, staleStop } from "./stale-stop.mjs";
@@ -311,7 +311,10 @@ export function entryFacts(root, entry, units, { auto: given } = {}) {
     const route = standing.needsWork ? "work" : standing.approved ? "approved" : null;
     // In auto mode a unit that waits only on its approval goes out as a draft (parked-view.mjs autoPublishes): pb takes
     // it up as it takes an approved one, once per head.
-    if (route === null && autoPublishes(entry, ledger, { auto })) return { ...facts, waiting: false, approved: true, needsWork: false, cause: autoPublishCause(entry), route: "auto-publish" };
+    if (route === null && autoPublishes(entry, ledger, { auto, unit: unitFile })) return { ...facts, waiting: false, approved: true, needsWork: false, cause: autoPublishCause(entry), route: "auto-publish" };
+    // Held only by files resolved by hand that pb never reviewed: under auto, or at the human's pick, pb takes it up to
+    // review them (parked-view.mjs reviewsMerge), work of the kind a Mend is, once per head.
+    if (route === null && reviewsMerge(entry, ledger, { auto, unit: unitFile })) return { ...facts, waiting: false, approved: false, needsWork: true, work: "mend", cause: mergeReviewCause(entry), route: "merge-review" };
     return { ...facts, waiting: standing.waiting, approved: standing.approved, needsWork: standing.needsWork, ...(standing.work !== null ? { work: standing.work } : {}), ...(standing.cause !== null ? { cause: standing.cause } : {}), ...(route !== null ? { route } : {}) };
   }
   if (entry.kind === "decision") {

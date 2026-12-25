@@ -39,7 +39,7 @@ export const ADOPT_RECENT_MS = 10 * 60_000;
 
 // Whether the owner was seen within ADOPT_RECENT_MS.
 export const seenRecently = (lastSeen) => ownerAgeMs(lastSeen) < ADOPT_RECENT_MS;
-const TOP_KEYS = ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "gitConfigHash", "policy", "stage", "stages", "gates", "tests", "commits", "checkRed", "humanCommits", "stopsCleared", "stageBest", "finalChecks", "retries", "spend", "stop", "needsHuman", "acceptances", "configAcceptances", "checkpoints", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects"];
+const TOP_KEYS = ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "gitConfigHash", "policy", "stage", "stages", "gates", "tests", "commits", "checkRed", "humanCommits", "stopsCleared", "stageBest", "finalChecks", "retries", "spend", "stop", "needsHuman", "acceptances", "configAcceptances", "checkpoints", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "mergeReview", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects"];
 
 // A ledger the CLI reports as a refusal rather than a crash.
 export class LedgerRefused extends Error {}
@@ -150,7 +150,7 @@ const isCounts = (x) => isObject(x) && Object.values(x).every(isCount);
 // The keys of the entries checked above as a whole: any other key is reported by its path, as checkObject reports one, so the
 // check stays as strict as the schema and upgradeLedger drops the key from state an earlier pb wrote.
 const ENTRY_KEYS = [
-  ["needsHuman.doubts.*", ["step", "ambiguity", ...Object.keys(DOUBT_OPTIONAL)]], ["heldComment", ["url", "text", "file", "command"]],
+  ["needsHuman.doubts.*", ["step", "ambiguity", ...Object.keys(DOUBT_OPTIONAL)]], ["heldComment", ["url", "text", "file", "command"]], ["mergeReview", ["asked", "at"]],
   ["stalls.*", ["action", "at", "session", "seq"]], ["checkRed", ["greenAt", "starts", "mends"]], ["checkRed.starts.*", ["stage", "attempt", "head", "signature"]],
   ["sentBack.*", ["from", "to", "seq", "open", "resume"]], ["sentBack.*.resume", ["taskType", "task"]],
 ];
@@ -163,7 +163,7 @@ function checkEntryKeys(value, [first, ...rest], at, keys, errors) {
   for (const [key, child] of children) checkEntryKeys(child, rest, at ? `${at}.${key}` : key, keys, errors);
 }
 
-const OPTIONAL_KEYS = ["humanCommits", "stopsCleared", "stageBest", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects", "checkRed"];
+const OPTIONAL_KEYS = ["humanCommits", "stopsCleared", "stageBest", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "mergeReview", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects", "checkRed"];
 
 export function validateLedger(ledger) {
   const errors = [];
@@ -204,6 +204,8 @@ export function validateLedger(ledger) {
     idleWaits: [Array.isArray, "an array"],
     stalls: [(x) => Array.isArray(x) && x.every(isStall), "an array of { action, at, session, seq? }"],
     heldComment: [isHeldComment, "{ url, text, file, command }, each a non-empty string"],
+    // The human picked "review first" at G:publish (gates.mjs REVIEW_FIRST_LABEL): pb reviews the files resolved by hand first.
+    mergeReview: [(x) => isObject(x) && x.asked === "human" && isNonEmptyString(x.at), "{ asked: \"human\", at }"],
     sentBack: [(x) => Array.isArray(x) && x.every(isSentBack), "an array of { from, to, seq }"],
     runId: [(x) => isString(x) && x !== "", "a non-empty string"],
     guidance: [isObject, "an object"],

@@ -58,9 +58,9 @@ const autoWithHandDone = ({ approval, planHandDone }) => {
 const LISTED_FILES = 8;
 
 // Why the unit's base merges need a human: the files written by hand in them, which no review has seen. Null when every
-// merge was git's own.
+// merge was git's own, or pb's review of the files resolved by hand in it ended (reviewed: unit-end.mjs withMergeReviewed).
 export function handResolved(unit) {
-  const files = [...new Set((unit.baseMerges ?? []).flatMap((merge) => merge.resolved))];
+  const files = [...new Set((unit.baseMerges ?? []).filter((merge) => merge.reviewed === undefined).flatMap((merge) => merge.resolved))];
   if (files.length === 0) return null;
   const more = files.length > LISTED_FILES ? ` and ${files.length - LISTED_FILES} more` : "";
   return `files resolved by hand in a merge of the base, which pb never reviewed: ${list(files.slice(0, LISTED_FILES))}${more}`;

@@ -23,7 +23,7 @@ import { judgedShrink, shrankDoubt, shrinkText, suiteReach } from "../shared-nod
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, leftChanged, proofDoubtText, proveByMutation, sendBackText } from "../shared-node/mutation-proof.mjs";
 import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
-import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, fixedReviewFindings, runLaterFixJudge, suiteGreenAtHead, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish, withdrawApproval, withdrawnStanding } from "../shared-node/gates.mjs";
+import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, REVIEW_FIRST_LABEL, acting, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, fixedReviewFindings, runLaterFixJudge, suiteGreenAtHead, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish, withdrawApproval, withdrawnStanding } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
 import { writeDecision } from "../shared-node/task-decision.mjs";
@@ -129,7 +129,7 @@ import { mergeRefOfTask } from "../shared-node/ref-merge-task.mjs";
 import { releasedBySwitch } from "../shared-node/movable.mjs";
 import { pbTypeLine, statedOf, statedType } from "../shared-node/stated-type.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, isConflictMendTitle, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone } from "../shared-node/unit-end.mjs";
+import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, isConflictMendTitle, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, reviewedMergeOf, withMergeReviewed } from "../shared-node/unit-end.mjs";
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, handedLines, humanCommand, humanLine, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, taskDoneCommand, typedCommand } from "../shared-node/verbs.mjs";
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
@@ -169,7 +169,7 @@ export const USAGE = {
   "gate eval": "pb gate eval",
   "gate withdraw": "pb gate withdraw <gate> '<why>'",
   "human approve": "pb human approve <gate> ['<your words>']   (words in place of a choice never approve: the step goes back with them as guidance)",
-  "human parked": "pb human parked list | pb human parked <id> <answer> | pb human parked <id> rework '<what to change>' | pb human parked <id> redo '<your words>'   (a parked unit's own wait, while another unit builds: publish|keep-local, approve|redo|stop, go-on|stay-stopped; words typed in place of a choice go with the answer they land as: rework, redo, go-on; pb human approve answers only the open unit)",
+  "human parked": "pb human parked list | pb human parked <id> <answer> | pb human parked <id> rework '<what to change>' | pb human parked <id> redo '<your words>'   (a parked unit's own wait, while another unit builds: publish|keep-local, review (pb reviews the files resolved by hand in its base merge first, then asks again), approve|redo|stop, go-on|stay-stopped; words typed in place of a choice go with the answer they land as: rework, redo, go-on; pb human approve answers only the open unit)",
   "human abandon": "pb human abandon",
   "human reopen": "pb human reopen --plan <plan.md>",
   "human cut-test": "pb human cut-test <test_id>... --reason '<why>'",
@@ -650,6 +650,8 @@ function endOpenRun(root, ledger, because) {
 // files are prose that no test runner reads as a test, or when the task is a conflict Mend with nothing left to resolve on
 // the branch (it only verifies); null otherwise, so intake types the task.
 function lightMendTypeOf(root, task, configHash = validatedConfigHash(root)) {
+  // The review of a base merge's files resolved by hand is reviewing only: the code mend route, its safety net alone.
+  if (task !== null && isMergeReviewTitle(task.description)) return CODE_MEND_TYPE;
   const unit = existsSync(unitPathOf(root)) ? readOpenUnit(root) : null;
   if (unit === null || task === null || !isConflictMendTitle(task.description)) return null;
   const merge = pendingMendMerge(root, unit);
@@ -967,7 +969,9 @@ function gateEval(args) {
     const facts = gate === PUBLISH_GATE ? { shown: { headSha: shown.headSha, changeId: shown.changeId, base: shown.base, target: shown.target } } : {};
     // The facts go into the stored text, so the session cannot change or misreport what the human judges by.
     // The body is named by its file, the exact bytes that go out, since a real body does not fit the question box.
-    const asked = gate === PUBLISH_GATE ? { title: shown.title, body: shown.body, bodyAt: resolve(prBodyPath(root)), coordination: shown.comment, drafterNotes: shown.drafterNotes, commented: !isRefreshRun(open) && readUnit(root)?.pr?.commented === true, ...gateFacts(gate, root, open, contract), ...endReviewFacts(root) } : gateFacts(gate, root, open, contract);
+    // Files resolved by hand that pb can review in the unit's plan: the question offers that review beside publishing them.
+    const reviewMerge = gate === PUBLISH_GATE && !isRefreshRun(open) && unitOpen && mergeReviewDue(root, readUnit(root), open, true) !== null ? { reviewMerge: true } : {};
+    const asked = gate === PUBLISH_GATE ? { title: shown.title, body: shown.body, bodyAt: resolve(prBodyPath(root)), coordination: shown.comment, drafterNotes: shown.drafterNotes, commented: !isRefreshRun(open) && readUnit(root)?.pr?.commented === true, ...gateFacts(gate, root, open, contract), ...endReviewFacts(root), ...reviewMerge } : gateFacts(gate, root, open, contract);
     const shape = { reason, taskType: open.taskType, refresh: isRefreshRun(open), facts: asked };
     question = gateQuestion(gate, { ...shape, fullAt });
     full = fullQuestion(gate, shape);
@@ -5205,6 +5209,9 @@ function planNext(args) {
     if (answered.length > 0) return { ok: true, plan, next: null, answered, settle: SETTLE_WORDS };
     // A unit whose tasks are done but whose full suite fails at HEAD gets a task that makes it pass.
     if (stop?.reason === "unpublished" && open?.kind !== "code" && addMendTask(root, open)) ({ context, next, stop } = planStepOf(plan));
+    // So does one whose base merges hold files resolved by hand pb never reviewed, under auto or at the human's pick: the
+    // task that reviews them.
+    if (stop?.reason === "unpublished" && open?.kind !== "code" && addMergeReviewTask(root, open)) ({ context, next, stop } = planStepOf(plan));
     let ended = null;
     if (next && idlePublish) {
       ended = endIdlePublishRun(root);
@@ -5255,6 +5262,22 @@ function addMendTask(root, open) {
   // Past its cap of Mend tasks the suite that stays red is the human's decision (pb status --action sets the unit aside).
   if (stalled(suiteMendsDone(parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks ?? []))) return false;
   const { text: taskText } = mendTask(unit.unit, nextMendNumber(root, unit, titles), failed);
+  writePlanText(planPath, insertTaskInUnit(text, unit.unit, taskText));
+  return true;
+}
+
+// The task that reviews the files resolved by hand in a base merge (unit-end.mjs mergeReviewTask), put into the unit's
+// plan once per merge, under auto or once the human picked the review at G:publish (mergeReviewDue). True when added.
+function addMergeReviewTask(root, open) {
+  const unit = readOpenUnit(root);
+  if (unit === null) return false;
+  const ledger = open?.kind === "publish" && existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null;
+  const merge = mergeReviewDue(root, unit, ledger, autoNow(root, ledger));
+  if (merge === null) return false;
+  const planPath = planFileOf(root, unit.plan);
+  const text = readFileSync(planPath, "utf8");
+  const titles = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks.map(({ title }) => title) ?? [];
+  const { text: taskText } = mergeReviewTask(unit.unit, nextMendNumber(root, unit, titles), merge);
   writePlanText(planPath, insertTaskInUnit(text, unit.unit, taskText));
   return true;
 }
@@ -5580,6 +5603,9 @@ function appendTaskRecord(opened) {
   const last = unit.tasks.at(-1);
   if (last?.title === record.title && last?.headSha === record.headSha) return;
   unit.tasks.push(record);
+  // The review of a base merge's files resolved by hand ended: its merge is reviewed at the task's head, findings fixed
+  // or left as doubts by the rework limits, so G:publish no longer holds the unit for it (unit-end.mjs withMergeReviewed).
+  if (isMergeReviewTitle(record.title)) unit.baseMerges = withMergeReviewed(unit, record.title, record.headSha).baseMerges;
   // The run's mark (pb run open) is now its task's record.
   delete unit.openedFromReview;
   unit.commits = [...new Set([...unit.commits, ...commits])];
@@ -8164,6 +8190,12 @@ function humanParked(args) {
       const children = childrenOf(root, entry.unit);
       if (children.length > 0) throw new Refusal(`${children.map((name) => `"${name}"`).join(" and ")} ${children.length === 1 ? "stacks" : "stack"} on "${entry.unit}", so keeping it local would leave ${children.length === 1 ? "that unit" : "them"} with nothing to stack on. Nothing was recorded: publish it, or rework it`);
     }
+    // Review them first (parked-view.mjs REVIEW_CHOICE): no approval is recorded; pb takes the unit up to review the files
+    // resolved by hand in its base merge, and asks again after.
+    if (choice === "review") {
+      updateLedger(ledgerPath, (current) => recordAnswer(current, PUBLISH_GATE, REVIEW_FIRST_LABEL, gates));
+      return { ok: true, id, unit: entry.unit, answer: choice };
+    }
     updateLedger(ledgerPath, (current) => recordAnswer(current, PUBLISH_GATE, choice === "publish" ? PUBLISH_LABEL : KEEP_LOCAL_LABEL, gates, choice === "publish" ? entry.binding ?? {} : {}));
     if (choice === "publish") clearQuestionsInUnit(parkedRootOf(root, id));
     return { ok: true, id, unit: entry.unit, answer: choice };
@@ -8443,10 +8475,14 @@ function snapshot(args) {
   // What a base merge brought in is never the subject; a Mend's resolution of its conflicts is (ownStart).
   const holds = (sha, of) => isAncestor(root, sha, of);
   const earlier = earlierRoundOf({ ledger, stage: SAFETY_NET_STAGE, holds });
-  const base = ownStart(root, earlier?.head ?? reviewBaseOf({ unit: subject, ledger }));
+  // The review of a base merge's files resolved by hand reads just those files, against git's own merge of the merge's two
+  // parents (conflicts marked): the hand resolution and anything after it in them. Its later rounds read what changed since.
+  const review = earlier === null ? mergeReviewSubject(root, subject, ledger) : null;
+  const base = review?.base ?? ownStart(root, earlier?.head ?? reviewBaseOf({ unit: subject, ledger }));
+  const only = review === null ? [] : ["--", ...review.files];
   const runDir = join(root, ".pairingbuddy", "run");
-  const { diff, pieces } = writeSubjectPieces(runDir, git(subjectDiffArgv(base)), () => git(subjectStatArgv(base)), `${base}..HEAD`);
-  const changed = parseChanged(git(changedArgv(base)));
+  const { diff, pieces } = writeSubjectPieces(runDir, git([...subjectDiffArgv(base), ...only]), () => git([...subjectStatArgv(base), ...only]), `${base}..HEAD`);
+  const changed = parseChanged(git([...changedArgv(base), ...only]));
   const tracked = parseTracked(git(trackedFilesArgv()));
   const nearest = nearestFiles(tracked, changed.map((c) => c.path));
   const named = namedFiles(tracked, ledger?.task);
@@ -8473,6 +8509,17 @@ function snapshot(args) {
   // left tests for cases they no longer hold.
   const current = ledger !== null && isStageActive(ledger) && ledger.stage.name === SAFETY_NET_STAGE ? cutOffTaskTests(root, ledgerPath, ledger) : ledger;
   return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name, { sinceKept: true, artifactsDir: artifactsDirOf(root) }), cutPresent: current === null ? [] : cutTestRows(root, current), ...suite, ...atStage, ...(failing.length === 0 ? {} : { failing }), pieces, paths };
+}
+
+// What a merge review's snapshot reads ({ base: the tree git's own merge of its parents makes, files: the files resolved
+// by hand }), or null for any other run, or a merge whose parents or merge git cannot read here.
+function mergeReviewSubject(root, unit, ledger) {
+  if (ledger?.kind !== "code") return null;
+  const merge = reviewedMergeOf(unit, ledger.task);
+  if (merge === null || (merge.resolved ?? []).length === 0) return null;
+  const [ours, theirs] = [tryGit(root, ["rev-parse", "--verify", "--quiet", `${merge.sha}^1`]), tryGit(root, ["rev-parse", "--verify", "--quiet", `${merge.sha}^2`])];
+  const base = ours === null || theirs === null ? null : mergeTreeOf(root, ours, theirs);
+  return base === null ? null : { base, files: merge.resolved };
 }
 
 // The unit record told short (unitSummary, under a fixed size), which the pull request's lenses read in place of the whole
