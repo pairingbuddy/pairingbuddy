@@ -96,5 +96,14 @@ test("drifted build with no run root leaves a routed task in the inbox and does 
 });
 
 test("drifted build after the restart is told leaves a later routed task in the inbox and does not block", () => {
-  assert.fail("not implemented: later stops on a drifted build keep a routed task in the inbox");
+  const at = sessionWithRun("stop-drift-already-told");
+  startOn(at, OLD);
+  const first = stopOn(at, NEW);
+  assert.match(String(first?.systemMessage), /pb was updated/, JSON.stringify(first));
+  deliver({ inboxDir: at.inboxDir, deliveries: [{ session_id: at.session, task: "Task 10: Totals" }] });
+
+  const later = stopOn(at, NEW);
+
+  assert.equal(later?.decision, undefined, JSON.stringify(later));
+  assert.deepEqual(readInbox({ inboxDir: at.inboxDir, session_id: at.session }), [{ task: "Task 10: Totals" }]);
 });
