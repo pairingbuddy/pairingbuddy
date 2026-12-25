@@ -95,7 +95,3 @@ test("edge 3 a done session is woken in the folder it started in after it change
     rmSync(bin, { recursive: true, force: true });
   }
 });
-
-test("done record cwd is the session folder and a routed task wakes there", () => {
-  assert.fail("not implemented: the done record stores the Stop payload cwd and a routed task wakes in that folder");
-});
