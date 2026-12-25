@@ -22,8 +22,9 @@ const PR_KINDS = ["publish", "refresh"];
 export const ROLLBACK_KINDS = ["commit", "red", "artifact", "repeated", "hook", "lint", "unjudged", "check-red"];
 
 // The one predicate for a publish run: kind and taskType agree (the validator holds them to it), so either says it.
-export const isPublishRun = (ledger) => ledger.kind === "publish";
-export const isRefreshRun = (ledger) => ledger.kind === "refresh";
+// A null ledger is no run open (a task end has just removed it): neither a publish run nor a refresh run.
+export const isPublishRun = (ledger) => ledger?.kind === "publish";
+export const isRefreshRun = (ledger) => ledger?.kind === "refresh";
 
 // The ledger's "no owner" shape: a run nobody has claimed yet.
 export const UNOWNED = { sessionId: null, lastSeen: null };
