@@ -1555,6 +1555,35 @@ test("edge 1 a Stop that blocks the turn end to run the next pb step leaves the 
   }
 });
 
-test("edge 2 a new human prompt records the session as working so a task routed while busy is refused", () => {
-  assert.fail("not implemented: a new human prompt must record the session as working before any tool finishes");
+test("edge 2 a new human prompt records the session as working so a task routed while busy is refused", async () => {
+  const { announce, writeRecord, readRecords } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, mkdirSync, existsSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const { bin, wakeLog, env } = standInClaude({ ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "cli" });
+  const controlDir = join(home, ".pairingbuddy", "control");
+  const recordsDir = join(controlDir, "records");
+
+  try {
+    mkdirSync(recordsDir, { recursive: true });
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "s1", goal: "Task 141", state: "done", now: new Date().toISOString(), cwd }) });
+
+    spawnSync("node", [join(root, "hooks", "prompt-resume.mjs")], { cwd, env, input: JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: "s1", cwd, prompt: "now fix the other bug" }), encoding: "utf8" });
+    const state = readRecords({ dir: recordsDir }).find((r) => r.session_id === "s1")?.state;
+    const routed = spawnSync("node", [join(root, "cli", "pb.mjs"), "human", "control-route", "task", "s1", "Start Task 142"], { cwd, env, encoding: "utf8" });
+
+    assert.equal(state, "working", "a session the human just prompted is recorded as working before any tool finishes");
+    assert.match(routed.stdout, /still working/i, "a task routed to the busy session is refused");
+    assert.equal(existsSync(join(controlDir, "inbox", "s1.jsonl")), false, "the refused task leaves no inbox entry");
+    assert.equal(existsSync(wakeLog), false, "the refused task wakes no second claude on the busy session");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
+  }
 });
