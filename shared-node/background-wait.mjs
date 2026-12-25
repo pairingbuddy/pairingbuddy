@@ -19,7 +19,7 @@ export function pbWorkInFlight(backgroundTasks) {
   return inFlight(backgroundTasks).filter(isPbTask);
 }
 
-// Whether a background agent still runs: its session is not done yet, though its turn may end.
+// Whether a background agent or workflow still runs: its session is not done yet, though its turn may end.
 export function agentInFlight(backgroundTasks) {
-  return inFlight(backgroundTasks).some((task) => task.type === "subagent");
+  return inFlight(backgroundTasks).some((task) => task.type === "subagent" || task.type === "workflow");
 }
