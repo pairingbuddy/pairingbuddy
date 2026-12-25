@@ -48,7 +48,7 @@ function publishedPlan(root, sessionId) {
 
 // The plan's step for the unit open as `openUnit`: { next, stop } from planStep, or null when the plan does not read or has
 // format problems.
-function planStepFor(root, plan, openUnit) {
+export function planStepFor(root, plan, openUnit) {
   let text;
   try {
     text = readFileSync(planFileOf(root, plan), "utf8");

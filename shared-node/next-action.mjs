@@ -29,6 +29,7 @@ import { readDriftMarker } from "./session-build.mjs";
 import { futileRerun } from "./futile-rerun.mjs";
 import { readStageInputs } from "./stage-inputs.mjs";
 import { answeredLine } from "./glance.mjs";
+import { SKIP_RULE } from "./route-skip.mjs";
 
 const STAGE_SILENT_MINUTES = Math.round(STAGE_SILENT_MS / 60_000);
 
@@ -242,7 +243,7 @@ function unlessRefused(action, root) {
 // owner is null with no owner, and for a ledger that cannot say who owns it.
 // A unit open with no run: the session carries the guidance over and opens the next run. Only a session with no human is
 // told, since with a human the session may be rightly waiting on their answer there.
-export const UNIT_WITH_NO_RUN = "A unit is open with no run, and no human answers in this session. Do not wait for one: take the guidance step's no-human path (carry the guidance over as it stands and record it), then run pb status --action and go on with what it says, as opening the next task's run. A stop pb names is not a doubt: at a [HUMAN] task, the plan done, or a line only the human types, do not file a question about it; report it and end the turn.";
+export const UNIT_WITH_NO_RUN = `A unit is open with no run, and no human answers in this session. Do not wait for one: take the guidance step's no-human path (carry the guidance over as it stands and record it), then run pb status --action and go on with what it says, as opening the next task's run. ${SKIP_RULE}`;
 
 // humanHolds: only the human moves the run on from here (a stop, a gate or a line waiting on them, a ledger pb cannot
 // read), so a session that ends its turn is right to wait. Otherwise the next step is the session's own to take.
