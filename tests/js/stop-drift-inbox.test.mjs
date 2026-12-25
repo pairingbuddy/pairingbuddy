@@ -1,11 +1,84 @@
-import { test } from "node:test";
+import "./isolated-tmpdir.mjs";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "./pb-in-process.mjs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { deliver, readInbox } from "../../shared-node/control-session.mjs";
+import { writeLedger } from "../../shared-node/ledger.mjs";
+import { sha256 } from "./tap-fixture.mjs";
 
 // Rework of T15: on a drifted pb build the Stop hook ends the turn before it takes the control inbox,
 // so a routed task or answer stays in the inbox for the restarted session.
 
+const OLD = "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const NEW = "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
+const CONFIG_TEXT = '{"runners":{}}\n';
+
+const tempDirs = [];
+after(() => {
+  for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+});
+
+const tempDir = (prefix) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  tempDirs.push(dir);
+  return dir;
+};
+
+// A session with its own home (so its own control inbox) and a run it owns, so it has a run root.
+function sessionWithRun(session) {
+  const dir = tempDir("stop-drift-repo-");
+  const home = tempDir("stop-drift-home-");
+  execFileSync("git", ["init", "-q", "-b", "feat/x"], { cwd: dir });
+  const taskDir = join(dir, ".pairingbuddy", "run", "task");
+  mkdirSync(join(taskDir, "artifacts"), { recursive: true });
+  writeFileSync(join(dir, ".pairingbuddy", "test-config.json"), CONFIG_TEXT);
+  const stage = { name: "code-tdd", status: "done", runId: "wf_tdd", attempt: 1, startedAt: "2026-12-14T09:00:00.000Z" };
+  writeLedger(join(taskDir, "ledger.json"), {
+    v: 1, seq: 0, sha: "0".repeat(64), kind: "code", taskType: "bug_fix",
+    owner: { sessionId: session, lastSeen: new Date().toISOString() }, task: "Task 9: Rounding", plan: { path: "", title: "" }, configHash: sha256(CONFIG_TEXT),
+    policy: { mode: "auto", source: "permission_mode" }, tree: { at: {} },
+    stage, stages: [stage], gates: {}, tests: {}, commits: [], retries: {}, spend: { agents: 0, tokens: 0 },
+    stop: null, needsHuman: null,
+  });
+  return { dir, home, session, inboxDir: join(home, ".pairingbuddy", "control", "inbox") };
+}
+
+function hook(name, at, build, payload) {
+  const { PAIRINGBUDDY_GATE_POLICY: _p, CLAUDE_CODE_ENTRYPOINT: _e, ...env } = process.env;
+  const result = spawnSync(process.execPath, [join(ROOT, "hooks", name)], {
+    cwd: at.dir,
+    env: { ...env, HOME: at.home, CLAUDE_PLUGIN_ROOT: ROOT, PAIRINGBUDDY_SOLO: "", PB_BUILD: build },
+    input: JSON.stringify({ cwd: at.dir, session_id: at.session, permission_mode: "default", ...payload }),
+    encoding: "utf8",
+  });
+  return result.stdout.trim() === "" ? null : JSON.parse(result.stdout);
+}
+
+// SessionStart records the loaded build and takes the inbox itself, so entries are delivered only after it.
+const startOn = (at, build) => hook("session-start.mjs", at, build, { hook_event_name: "SessionStart", source: "startup" });
+const stopOn = (at, build) => hook("stop.mjs", at, build, { hook_event_name: "Stop", stop_hook_active: false });
+
 test("drifted build with a routed task and a routed answer leaves both in the inbox and does not block", () => {
-  assert.fail("not implemented: drifted build keeps a routed task and a routed answer in the inbox");
+  const at = sessionWithRun("stop-drift-task-and-answer");
+  startOn(at, OLD);
+  deliver({
+    inboxDir: at.inboxDir,
+    deliveries: [
+      { session_id: at.session, task: "Task 10: Totals" },
+      { session_id: at.session, text: "Use the second design" },
+    ],
+  });
+
+  const told = stopOn(at, NEW);
+
+  assert.equal(told?.decision, undefined, JSON.stringify(told));
+  assert.deepEqual(readInbox({ inboxDir: at.inboxDir, session_id: at.session }), [{ task: "Task 10: Totals" }, { text: "Use the second design" }]);
 });
 
 test("drifted build with no run root leaves a routed task in the inbox and does not block", () => {
