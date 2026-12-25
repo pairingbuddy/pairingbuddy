@@ -117,3 +117,19 @@ test("drifted build after the restart is told leaves a later routed task in the 
   assert.equal(later?.decision, undefined, JSON.stringify(later));
   assert.deepEqual(readInbox({ inboxDir: at.inboxDir, session_id: at.session }), [{ task: "Task 10: Totals" }]);
 });
+
+test("self-hosted unit base with newer pb code tells the restart and leaves a routed task in the inbox", () => {
+  assert.fail("placeholder: not implemented");
+});
+
+test("drifted session holding a routed entry is not announced done", () => {
+  assert.fail("placeholder: not implemented");
+});
+
+test("drifted build on the prompt hook leaves a routed task or answer in the inbox for the restarted session", () => {
+  assert.fail("placeholder: not implemented");
+});
+
+test("drifted build on SessionStart after compact or clear leaves routed entries in the inbox", () => {
+  assert.fail("placeholder: not implemented");
+});
