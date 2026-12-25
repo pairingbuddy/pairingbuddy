@@ -135,6 +135,7 @@ import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeI
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, handedLines, humanCommand, humanLine, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, taskDoneCommand, typedCommand } from "../shared-node/verbs.mjs";
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
+import { PB_GAPS_FILE, recordPbGap } from "../shared-node/pb-gaps.mjs";
 import { baseStep, baseStepWords, isBranchWork, planBaseOf, withBasePr } from "../shared-node/plan-base.mjs";
 import { checkRedText, fixProposal, mendChoice, redCause, redChecks, redSignature, sameRedStart, withGreenChecks } from "../shared-node/check-red.mjs";
 import { readStageInputs } from "../shared-node/stage-inputs.mjs";
@@ -191,7 +192,7 @@ export const USAGE = {
   "plan slices": "pb plan slices [<plan id>]",
   "plan draft": "pb plan draft [<plan id>] [--no-open]",
   "question settle": "pb question settle <n> --rework | --run | --restack | --keep",
-  "question add": "pb question add [--recommend '<what you would do, which pb takes as its answer>'] --text <one plain line on what is decided and why it matters, then the details> | --text-file <path|->",
+  "question add": "pb question add [--recommend '<what you would do, which pb takes as its answer>'] --text <one plain line on what is decided and why it matters, then the details> | --text-file <path|->   (a gap in pb itself, not in the project: pb question add --pb-gap --text <what is wrong in pb>, which goes to pb's gaps record and never into the task)",
   "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> | --value-file <path|-> --reason <words> | --reason-file <path|->   (a file under .pairingbuddy/run/input/, written with the Write tool, holds a value the Bash guard refuses inline)",
   checks: "pb checks",
   "final-check": "pb final-check <id> --pass|--fail --note <what happened> | --note-file <path|-> | pb final-check run",
@@ -1669,8 +1670,12 @@ function questionAdd(args) {
   // --recommend '<a rework inside this unit>': the way on the session recommends, which pb takes as its answer.
   const r = before.indexOf("--recommend");
   const recommend = r === -1 ? null : String(before[r + 1] ?? "").trim();
-  const flags = r === -1 ? before : [...before.slice(0, r), ...before.slice(r + 2)];
-  if (at === -1 || said === "" || recommend === "" || flags.length > 0) throw new UsageError(usage);
+  const rest = r === -1 ? before : [...before.slice(0, r), ...before.slice(r + 2)];
+  // --pb-gap: the doubt is a gap in pb itself, not in the project, so it takes no recommendation for the project.
+  const pbGap = rest.includes("--pb-gap");
+  const flags = rest.filter((flag) => flag !== "--pb-gap");
+  if (at === -1 || said === "" || recommend === "" || flags.length > 0 || (pbGap && recommend !== null)) throw new UsageError(usage);
+  if (pbGap) return pbGapAdd(said);
   const text = recommend === null ? said : `${said} Recommended: ${recommend}`;
   const root = toplevel();
   const path = ledgerPathOf(root);
@@ -1692,6 +1697,18 @@ function questionAdd(args) {
   if (takes) takeRecommended(root, path);
   const { answer } = added.questions[n - 1];
   return { ok: true, added: true, n, answer, action: `pb decided it: ${answer}. ${takes ? "The stop is cleared and the stage runs again with it as guidance. " : ""}It is written into the task, and the end review lists it. Run ${pbCommand("status --action")} and go on.` };
+}
+
+// pb question add --pb-gap --text <words>: a gap in pb itself (a step that cannot work, a check pb lacks, a wrong route),
+// which is no decision about the project. It goes to pb's own gaps record (pb-gaps.mjs), kept with the reports, never into
+// the unit's questions or its task: it holds nothing, and the unit's end review lists it for the human to pass on.
+function pbGapAdd(text) {
+  const root = toplevel();
+  const unit = unitIsOpen(root) ? readOpenUnit(root) : null;
+  const ledger = unit !== null && existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null;
+  const task = ledger === null ? null : taskTitleOf(ledger) || null;
+  const count = recordPbGap(root, { text, unit: typeof unit?.unit === "string" ? unit.unit : null, task });
+  return { ok: true, pbGap: true, recorded: count, action: `The gap in pb is recorded in .pairingbuddy/reports/${PB_GAPS_FILE}, apart from the project's work: it is no question and holds nothing, and the unit's end review lists it. Run ${pbCommand("status --action")} and go on.` };
 }
 
 // The option a question offers for the rework the session recommends (--recommend): picking it asks for that rework.
@@ -5723,7 +5740,8 @@ function appendTaskRecord(opened) {
   unit.tasks.push(record);
   // The review of a base merge's files resolved by hand ended: its merge is reviewed at the task's head, findings fixed
   // or left as doubts by the rework limits, so G:publish no longer holds the unit for it (unit-end.mjs withMergeReviewed).
-  if (isMergeReviewTitle(record.title)) unit.baseMerges = withMergeReviewed(unit, record.title, record.headSha).baseMerges;
+  // A review whose lenses could not see the files reviewed nothing: the merge stays unreviewed.
+  if (isMergeReviewTitle(record.title)) unit.baseMerges = withMergeReviewed(unit, record.title, record.headSha, record.lenses?.["safety-net"]?.unreviewed ?? []).baseMerges;
   // The run's mark (pb run open) is now its task's record.
   delete unit.openedFromReview;
   unit.commits = [...new Set([...unit.commits, ...commits])];
@@ -8615,17 +8633,22 @@ function snapshot(args) {
   const earlier = earlierRoundOf({ ledger, stage: SAFETY_NET_STAGE, holds });
   // The review of a base merge's files resolved by hand reads just those files, against git's own merge of the merge's two
   // parents (conflicts marked): the hand resolution and anything after it in them. Its later rounds read what changed since.
-  const review = earlier === null ? mergeReviewSubject(root, subject, ledger) : null;
+  const reviewed = mergeUnderReview(root, subject, ledger);
+  const review = earlier === null && reviewed !== null && reviewed.mergeTree !== null ? { base: reviewed.mergeTree, files: reviewed.merge.resolved } : null;
   const base = review?.base ?? ownStart(root, earlier?.head ?? reviewBaseOf({ unit: subject, ledger }));
   const only = review === null ? [] : ["--", ...review.files];
   const runDir = join(root, ".pairingbuddy", "run");
+  // A lens has no git: every version a merge review compares is written for it to read, first in its corpus.
+  const versions = writeMergeVersions(root, runDir, reviewed);
+  const familyPaths = writeFamilyClaim(root, runDir, ledger);
   const { diff, pieces } = writeSubjectPieces(runDir, git([...subjectDiffArgv(base), ...only]), () => git([...subjectStatArgv(base), ...only]), `${base}..HEAD`);
   const changed = parseChanged(git([...changedArgv(base), ...only]));
   const tracked = parseTracked(git(trackedFilesArgv()));
   const nearest = nearestFiles(tracked, changed.map((c) => c.path));
   const named = namedFiles(tracked, ledger?.task);
   const corpus = buildCorpus(insideRepo(root, [...inRepoDocs(root), ...conventionPaths(root), "CLAUDE.md", ...named, ...nearest]), (p) => existsSync(join(root, p)));
-  const paths = withEarlierRound(runDir, corpus, earlier === null ? null : earlierRoundNote(root, ledger, earlier));
+  const own = [...versions.paths, ...familyPaths];
+  const paths = [...own, ...withEarlierRound(runDir, corpus, earlier === null ? null : earlierRoundNote(root, ledger, earlier)).filter((path) => !own.includes(path))];
   replaceFiles([[join(runDir, SUBJECT_DIFF_FILE), diff], [join(runDir, CHANGED_FILE), jsonText(changed)], [join(runDir, CORPUS_FILE), jsonText({ paths })]]);
   // The task's done conditions as pb judges them, for the review's done-conditions lens: a code run's stage review only.
   if (ledger !== null && !isPublishRun(ledger) && !isRefreshRun(ledger)) writeFileSync(join(runDir, DONE_CONDITIONS_FILE), jsonText({ conditions: doneConditionRows(root, ledger).map(shownRow), ...acceptanceRowsOf(ledger) }));
@@ -8646,18 +8669,78 @@ function snapshot(args) {
   // The safety net removes cut tests before its review, so pb takes its own cuts first: a build that read stale scenarios
   // left tests for cases they no longer hold.
   const current = ledger !== null && isStageActive(ledger) && ledger.stage.name === SAFETY_NET_STAGE ? cutOffTaskTests(root, ledgerPath, ledger) : ledger;
-  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name, { sinceKept: true, artifactsDir: artifactsDirOf(root) }), cutPresent: current === null ? [] : cutTestRows(root, current), ...suite, ...atStage, ...(failing.length === 0 ? {} : { failing }), pieces, paths };
+  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name, { sinceKept: true, artifactsDir: artifactsDirOf(root) }), cutPresent: current === null ? [] : cutTestRows(root, current), ...suite, ...atStage, ...(failing.length === 0 ? {} : { failing }), pieces, ...(versions.manifest === null ? {} : { mergeReview: versions.manifest }), paths };
 }
 
-// What a merge review's snapshot reads ({ base: the tree git's own merge of its parents makes, files: the files resolved
-// by hand }), or null for any other run, or a merge whose parents or merge git cannot read here.
-function mergeReviewSubject(root, unit, ledger) {
+// The base merge a merge review's run reviews, read in git ({ merge, ours, theirs, mergeBase, mergeTree }: its two
+// parents, their merge base or null, and the tree git's own merge of them makes, conflicts marked, or null), or null for
+// any other run, or a merge whose parents git cannot read here.
+function mergeUnderReview(root, unit, ledger) {
   if (ledger?.kind !== "code") return null;
   const merge = reviewedMergeOf(unit, ledger.task);
   if (merge === null || (merge.resolved ?? []).length === 0) return null;
   const [ours, theirs] = [tryGit(root, ["rev-parse", "--verify", "--quiet", `${merge.sha}^1`]), tryGit(root, ["rev-parse", "--verify", "--quiet", `${merge.sha}^2`])];
-  const base = ours === null || theirs === null ? null : mergeTreeOf(root, ours, theirs);
-  return base === null ? null : { base, files: merge.resolved };
+  if (ours === null || theirs === null) return null;
+  return { merge, ours, theirs, mergeBase: tryGit(root, ["merge-base", ours, theirs]) || null, mergeTree: mergeTreeOf(root, ours, theirs) };
+}
+
+// A bug fix's family claim as the standing scenarios return makes it ({ from: that return's key, family,
+// family_none_reason }), written for the family lens, which a build with no Glob leaves unable to list the artifacts
+// folder that holds it. Returns the paths written: none for any other task type or with no scenarios return, which
+// removes an earlier claim.
+const FAMILY_FILE = "family.json";
+function writeFamilyClaim(root, runDir, ledger) {
+  rmSync(join(runDir, FAMILY_FILE), { force: true });
+  if (ledger?.taskType !== "bug_fix") return [];
+  const dir = artifactsDirOf(root);
+  const key = scenariosKey(dir, ledger);
+  const standing = key === null ? null : readReturn(dir, key);
+  if (standing === null) return [];
+  writeFileSync(join(runDir, FAMILY_FILE), jsonText({ from: key, family: Array.isArray(standing.family) ? standing.family : [], family_none_reason: typeof standing.family_none_reason === "string" ? standing.family_none_reason : "" }));
+  return [`.pairingbuddy/run/${FAMILY_FILE}`];
+}
+
+// A file's bytes at a commit or tree, or null where it has no such file.
+function blobAt(root, rev, path) {
+  if (rev === null) return null;
+  try {
+    return execFileSync("git", ["show", `${rev}:${path}`], { cwd: unitGitCwd(root), stdio: ["ignore", "pipe", "ignore"], maxBuffer: OUTPUT_MAX_BUFFER });
+  } catch {
+    return null;
+  }
+}
+
+// Every version a merge review compares, written under the run folder for its lenses and refuters, which read files and
+// run no git: per file resolved by hand, the result the merge committed (merged), its version at the merge's first parent
+// (parent1, the unit's side) and second (parent2, what the base brought in), at their merge base (base), and git's own
+// merge of the two with its conflicts marked (gitMerge). A version a side lacks is null. The manifest names them all.
+// Returns { manifest, paths }: the manifest's path and every path written, the manifest first; none for any other run,
+// which removes what an earlier merge review left.
+const MERGE_REVIEW_FILE = "merge-review.json";
+const MERGE_REVIEW_DIR = "merge-review";
+function writeMergeVersions(root, runDir, reviewed) {
+  rmSync(join(runDir, MERGE_REVIEW_FILE), { force: true });
+  rmSync(join(runDir, MERGE_REVIEW_DIR), { recursive: true, force: true });
+  if (reviewed === null) return { manifest: null, paths: [] };
+  const { merge, ours, theirs, mergeBase, mergeTree } = reviewed;
+  const relRun = ".pairingbuddy/run";
+  const written = [];
+  const files = merge.resolved.map((path, i) => {
+    const folder = `${MERGE_REVIEW_DIR}/${i + 1}-${basename(path).replace(/[^\w.-]/g, "_")}`;
+    mkdirSync(join(runDir, folder), { recursive: true });
+    const versionOf = (name, rev) => {
+      const bytes = blobAt(root, rev, path);
+      if (bytes === null) return null;
+      writeFileSync(join(runDir, folder, name), bytes);
+      const at = `${relRun}/${folder}/${name}`;
+      written.push(at);
+      return at;
+    };
+    return { path, merged: versionOf("merged", merge.sha), parent1: versionOf("parent-1", ours), parent2: versionOf("parent-2", theirs), base: versionOf("base", mergeBase), gitMerge: versionOf("git-merge", mergeTree) };
+  });
+  writeFileSync(join(runDir, MERGE_REVIEW_FILE), jsonText({ merge: merge.sha, parent1: ours, parent2: theirs, mergeBase, files }));
+  const manifest = `${relRun}/${MERGE_REVIEW_FILE}`;
+  return { manifest, paths: [manifest, ...written] };
 }
 
 // The unit record told short (unitSummary, under a fixed size), which the pull request's lenses read in place of the whole

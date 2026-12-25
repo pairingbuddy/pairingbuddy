@@ -23,6 +23,7 @@ import { acceptVerdict, findingOutcomes, lensOfFinding, lensOfPart } from "./len
 import { isPassed } from "./gate-passed.mjs";
 import { flakyTestName } from "./flaky.mjs";
 import { forYou, plainName } from "./plain-names.mjs";
+import { unitPbGaps } from "./pb-gaps.mjs";
 import { HUMAN_STOPPED } from "./stop-codes.mjs";
 import { GitConfigRefused, gitConfigPath, readGitConfig } from "./gitconf.mjs";
 import { isRefreshRun } from "./ledger.mjs";
@@ -327,6 +328,7 @@ const PLAIN_WHYS = [
   [/^a decide finding survived/, "A review found something only you can decide."],
   [/^a lens is uncovered/, "One review did not get done."],
   [/^an unrefuted high-severity finding/, "A serious review finding is still open."],
+  [/could not see what (it was|they were) asked to review/, "A review could not see what it was asked to check, so the task was not reviewed there. Approve only to accept it unreviewed; redo runs the review again."],
   [/^the refactoring left \d+ refactoring steps? undone/, "Some refactoring steps could not land: each broke the tests on every try and was put away. Approve to end the task without them, or tell the session what to change."],
   [/^the review left \d+ real problems? unfixed/, "The review found real problems it could not fix. Approve only to accept them as they are; redo runs the review again with fresh fix tries."],
   [/cannot be read$/, "A step's result could not be read."],
@@ -403,11 +405,15 @@ const acceptedLine = ({ task, finding, note }) => `Accepted without asking${task
 const noteLine = ({ task, note }) => `Open note${task ? ` (${task})` : ""}: ${doubtText(note)}`;
 // A config change pb applied in the unit (approval-summary.mjs): the run went on with it, and the human keeps or reverses it.
 const changeLine = (summary) => `Changed by pb: ${doubtText(summary)}`;
-const handledLines = ({ handled, changes, settled, accepted, notes } = {}, fullAt) => [
+// A gap a session found in pb itself (pb question add --pb-gap, pb-gaps.mjs): no question and no hold, listed so the human
+// can pass it on.
+const pbGapLine = ({ task, text }) => `Gap in pb${task ? ` (${taskTitle(task)})` : ""}: ${doubtText(text)}`;
+const handledLines = ({ handled, changes, settled, accepted, notes, pbGaps } = {}, fullAt) => [
   ...(Array.isArray(handled) && handled.length > 0 ? folded(handled.map(handledLine), MAX_DOUBTS, fullAt) : []),
   ...(Array.isArray(changes) && changes.length > 0 ? folded(changes.map(changeLine), MAX_DOUBTS, fullAt) : []),
   ...(Array.isArray(accepted) && accepted.length > 0 ? folded(accepted.map(acceptedLine), MAX_DOUBTS, fullAt) : []),
   ...(Array.isArray(notes) && notes.length > 0 ? folded(notes.map(noteLine), MAX_DOUBTS, fullAt) : []),
+  ...(Array.isArray(pbGaps) && pbGaps.length > 0 ? folded(pbGaps.map(pbGapLine), MAX_DOUBTS, fullAt) : []),
   ...(Number.isInteger(settled) && settled > 0 ? [settledLine(settled)] : []),
 ];
 
@@ -768,6 +774,29 @@ export const carriedReviewDoubt = (ledger, left) => ({
 const UNFIXED_PREFIX = "the review left";
 const unfixedText = (left, where = "") => `${UNFIXED_PREFIX} ${counted(left.length, "real problem")} unfixed${where}: ${left.map(findingGist).join("; ")}`;
 
+// The lenses of the task's reviews that said they could not see what they were asked to review (lens-merge.mjs
+// unreviewed), by stage: they checked nothing, so their empty findings are no pass. Live: every lens of a merge review
+// said it could not run git, none compared the file with the merge's parents, and G:task-end passed under auto.
+export function unreviewedLenses(root, ledger, contract) {
+  const dir = artifactsDir(root);
+  return reviewedStages(ledger, contract).flatMap((stage) => {
+    if (!returnsAt(dir, stage).some(({ role }) => role === "lens")) return [];
+    try {
+      return lensRoundAt(dir, stage, ledger.taskType, undefined, ledger).unreviewed ?? [];
+    } catch {
+      return [];
+    }
+  });
+}
+const lensNames = (lenses) => [...new Set(lenses)].map((lens) => plainName(lens) ?? lens).join(", ");
+export const unreviewedText = (lenses) => `${new Set(lenses).size === 1 ? "a review" : "reviews"} could not see what ${new Set(lenses).size === 1 ? "it was" : "they were"} asked to review, so the task was not reviewed there: ${lensNames(lenses)}`;
+
+// A task whose review could not see its subject was not reviewed: G:task-end never passes it as reviewed.
+function unreviewedReason(root, ledger, contract) {
+  const lenses = unreviewedLenses(root, ledger, contract);
+  return lenses.length === 0 ? null : unreviewedText(lenses);
+}
+
 function unfixedReason(root, ledger, contract) {
   const { queued } = triageUnfixed(artifactsDir(root), ledger, contract, runLaterFixJudge(root, ledger));
   return queued.length === 0 ? null : unfixedText(queued);
@@ -1033,7 +1062,7 @@ function finalCheckReason(ledger) {
 
 // The reasons only one gate has, by gate name.
 const GATE_REASONS = {
-  [TASK_END_GATE]: ({ root, ledger, contract }) => finalCheckReason(ledger) ?? unfixedReason(root, ledger, contract) ?? undoneRefactorReason(ledger, root),
+  [TASK_END_GATE]: ({ root, ledger, contract }) => finalCheckReason(ledger) ?? unreviewedReason(root, ledger, contract) ?? unfixedReason(root, ledger, contract) ?? undoneRefactorReason(ledger, root),
   [SCOPE_GATE]: ({ root, ledger }) => scopeReason(root, ledger),
   [TYPE_GATE]: ({ root, ledger, contract }) => typeReason(root, ledger, contract),
   [PUBLISH_GATE]: ({ root, ledger, voided }) => publishReason(ledger, root, voided),
@@ -1109,7 +1138,10 @@ function taskEndFindings(root, ledger, contract) {
   const { queued, accepted } = triageUnfixed(artifactsDir(root), ledger, contract, runLaterFixJudge(root, ledger));
   const failed = failedFinalChecks(ledger).map(({ id, note }) => ({ title: `final check ${id} failed (${String(note ?? "").trim() || "no note"})`, where: "", severity: "high" }));
   const undone = undoneRefactorReason(ledger, root);
-  const found = [...queued, ...accepted.filter(({ note }) => note === ACCEPTED_STYLE).map(({ finding }) => finding), ...decideFindings(root, ledger), ...failed, ...(undone === null ? [] : [{ title: undone, where: "", severity: "medium" }])];
+  // A review that could not see its subject is work left (serious): under auto it gets another round like any real problem.
+  const unreviewed = unreviewedLenses(root, ledger, contract);
+  const blind = unreviewed.length === 0 ? [] : [{ title: unreviewedText(unreviewed), where: "", severity: "high" }];
+  const found = [...queued, ...accepted.filter(({ note }) => note === ACCEPTED_STYLE).map(({ finding }) => finding), ...decideFindings(root, ledger), ...failed, ...blind, ...(undone === null ? [] : [{ title: undone, where: "", severity: "medium" }])];
   const candidates = [];
   for (const finding of found) {
     const print = findingPrint(finding);
@@ -1236,7 +1268,8 @@ export function endReviewFacts(root) {
   const settled = likelySettledQuestions(unit).filter(({ gate }) => gate !== "plan").length;
   const accepted = Array.isArray(unit.acceptedFindings) ? unit.acceptedFindings.map(({ task, finding, note }) => ({ task, finding, note })) : [];
   const notes = notesOf(unit).map(({ task, note }) => ({ task, note }));
-  const kept = { doubts, handled, changes, accepted, notes };
+  const pbGaps = unitPbGaps(root, unit.unit).map(({ task, text }) => ({ ...(typeof task === "string" ? { task } : {}), text }));
+  const kept = { doubts, handled, changes, accepted, notes, pbGaps };
   return { ...Object.fromEntries(Object.entries(kept).filter(([, list]) => list.length > 0)), ...(settled === 0 ? {} : { settled }) };
 }
 

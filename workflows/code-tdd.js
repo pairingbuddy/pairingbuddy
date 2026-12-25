@@ -746,7 +746,7 @@ const SETTLED_ANSWERS_RULE = 'The human\'s answers are settled: a task line endi
 const pbAgent = (prompt, options) => agent(`${toolRuleFor(options?.agentType)}\n${PATH_RULE}\n\n${prompt}`, options);
 
 // The corpus is what pb snapshot found: the last document of the call that names paths, since the step may run another
-// pb command first. A snapshot that failed, or a call with no such document, is no corpus: null. Returns { paths, taskType, rolledBack, cutPresent, pieces }: the paths to attack, the task type pb snapshot printed beside them
+// pb command first. A snapshot that failed, or a call with no such document, is no corpus: null. Returns { paths, taskType, rolledBack, cutPresent, pieces, mergeReview }: the paths to attack, the task type pb snapshot printed beside them
 // (for choosing the lens row), and rolledBack, the stage's rollbacks already made as printed (0 unless a non-negative integer).
 function snapshotResult(relay) {
   const isCorpus = (doc) => doc?.ok === true && Array.isArray(doc.paths) && doc.paths.every((p) => typeof p === 'string');
@@ -763,7 +763,9 @@ function snapshotResult(relay) {
   const suiteRun = typeof printed.suiteRun === 'boolean' ? printed.suiteRun : null;
   // The subject's pieces, each a reviewer reads whole; none when pb did not list them.
   const pieces = Array.isArray(printed.pieces) && printed.pieces.every((p) => typeof p === 'string') ? printed.pieces : [];
-  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun, pieces };
+  // A merge review's versions of each file resolved by hand, which pb wrote for reviewers that run no git; null otherwise.
+  const mergeReview = typeof printed.mergeReview === 'string' && printed.mergeReview !== '' ? printed.mergeReview : null;
+  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun, pieces, mergeReview };
 }
 
 // Runs a stage's snapshot step and reads its corpus, or stops the stage as step-failed (pb refused it, or never answered
