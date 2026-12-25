@@ -353,7 +353,8 @@ pairingbuddy/
     ├── solo-progress.log         # Solo mode progress history (append-only, timestamped)
     ├── hooks/                    # Hook state (injection timestamps per session)
     ├── run/                      # The run's state; in the main checkout also the project's store:
-    │   │                         #   proposals.json, drafts.json, rework-ledger.json (shared-node/project-store.mjs)
+    │   │                         #   proposals.json, drafts.json, rework-ledger.json (shared-node/project-store.mjs),
+    │   │                         #   session-mode.json: the session's auto verdict with no run open (shared-node/session-mode.mjs)
     ├── plans/                    # One folder per plan, main checkout only (isolated from /code cleanup)
     │   └── {plan_id}/            # Slug of the plan's title, made unique by pb plan new
     │       ├── plan.json         # id, title, the plan MD

@@ -12,6 +12,7 @@ import { isPublishRun } from "./ledger.mjs";
 import { parkingStep } from "./parking.mjs";
 import { entryFacts, parkedEntries } from "./parked.mjs";
 import { parkedPaths } from "./parked-paths.mjs";
+import { autoNow } from "./session-mode.mjs";
 import { ROUTES } from "./parked-view.mjs";
 import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
 import { dependencyChainOf } from "./stack.mjs";
@@ -73,7 +74,9 @@ function waitOf(ledger, unitFile, units, forced = null) {
 }
 
 // The parking rule's inputs, read from the root: the open unit, the parked entries and the plan's next task past them.
-export function parkingFacts(root, ledger, forced = null) {
+// auto: pb's verdict for the session now, from a caller that knows it (a hook reads the session's permission mode); read
+// once here when not given (session-mode.mjs autoNow: the open run's ledger, else the session's record).
+export function parkingFacts(root, ledger, forced = null, { auto: given } = {}) {
   const entries = parkedEntries(root);
   const unitFile = jsonOr(join(root, ".pairingbuddy", "run", "unit.json"), null);
   if (entries.length === 0 && unitFile === null) return null;
@@ -88,7 +91,8 @@ export function parkingFacts(root, ledger, forced = null) {
   const redPastMends = !unresolved && waited !== null && waited.busy !== true && unitFile !== null && suiteMendsSpent(root, unitFile, ledger?.tests?.full);
   const wait = unresolved ? { kind: "decision", why: "its base merge left conflicts marked that the tasks which tried could not resolve" } : redPastMends ? { kind: "decision", why: "its full suite still fails at HEAD after its Mend tasks made no progress" } : waited;
   const active = wait === null ? null : { unit: unitFile?.unit ?? null, kind: wait.kind, busy: wait.busy === true, waiting: wait.why !== undefined, why: wait.why, approved: wait.approved === true };
-  const facts = entries.map((entry) => ({ ...entryFacts(root, entry, units), why: parkedPaths(entry.why, entry.id) }));
+  const auto = entries.length === 0 ? false : (given ?? autoNow(root, ledger));
+  const facts = entries.map((entry) => ({ ...entryFacts(root, entry, units, { auto }), why: parkedPaths(entry.why, entry.id) }));
   const parkedNames = [...facts.map(({ unit }) => unit), ...(active?.waiting && active.unit ? [active.unit] : [])];
   const context = { plan, openUnit: active?.waiting ? null : unitFile, parked: parkedNames };
   // No parked unit blocks the plan (principle 4, shared-node/parking.mjs): the next task past the parked units starts.
@@ -109,8 +113,8 @@ const unitsWord = (n) => (n === 1 ? "1 unit" : `${n} units`);
 // The action for the parked units, with whether only the human moves the run on from it; null when the normal next action
 // stands. ledger is the open run's (null with none).
 // forced: under auto, the wait a hold stands for when the rule would not see it on its own ({ kind, why }), else null.
-export function parkingAction(root, ledger, forced = null) {
-  const facts = parkingFacts(root, ledger, forced);
+export function parkingAction(root, ledger, forced = null, options = {}) {
+  const facts = parkingFacts(root, ledger, forced, options);
   if (facts === null) return null;
   const { active, entries, planNext } = facts;
   const step = parkingStep({ active, entries, planNext });

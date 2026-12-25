@@ -2,6 +2,7 @@
 // recorded by the gate hook and read here from the ledger, so no caller can supply it. Node built-ins only.
 import { holdFrom } from "./auto-route.mjs";
 import { autoRunOf } from "./auto-mode.mjs";
+import { VOIDED_PUBLISH_LEAD, withdrawnAtHead } from "./parked-view.mjs";
 import { handDoneTitles } from "./plan.mjs";
 import { unitPlanTasks } from "./next-unit.mjs";
 import { configFileOf, planFileOf } from "./plan-store.mjs";
@@ -1274,7 +1275,7 @@ export const isPublishApproved = (ledger) => {
 // Why a G:publish approval no longer matches the current binding, or null when it still does. It binds the unit's own
 // change (approval-carry.mjs changeMoveReason), never the HEAD commit.
 export function staleBindingReason(record, current) {
-  if (!isBound(record)) return "the G:publish approval no longer holds: it carries no binding to the unit's change or run/pr-body.md";
+  if (!isBound(record)) return `${VOIDED_PUBLISH_LEAD}: it carries no binding to the unit's change or run/pr-body.md`;
   const moved = (name, was, now) => (was === now ? [] : [`${name} changed from ${was ?? "none"} to ${now}`]);
   const head = changeMoveReason(record, current);
   const changes = [
@@ -1286,7 +1287,7 @@ export function staleBindingReason(record, current) {
     ...moved("base", record.base, current.base),
     ...moved("target", record.target, current.target),
   ];
-  return changes.length === 0 ? null : `the G:publish approval no longer holds: ${changes.join(" and ")}`;
+  return changes.length === 0 ? null : `${VOIDED_PUBLISH_LEAD}: ${changes.join(" and ")}`;
 }
 
 // A human or auto approval that no longer matches HEAD, run/pr-body.md or the draft's title and labels does not stand. Null when
@@ -1319,8 +1320,8 @@ export function withdrawApproval(ledger, gate, { reason, by, headSha = null, at 
 // same work would apply the withdrawn approval again. Only the human answering again moves it; new work (another HEAD)
 // is judged afresh.
 export function withdrawnStanding(ledger, gate, headSha) {
-  const last = (ledger?.voidedGates ?? []).findLast((entry) => entry.gate === gate && entry.withdrawn !== undefined);
-  if (last === undefined || typeof headSha !== "string" || last.withdrawn.headSha !== headSha) return null;
+  if (!withdrawnAtHead(ledger, gate, headSha)) return null;
+  const last = ledger.voidedGates.findLast((entry) => entry.gate === gate && entry.withdrawn !== undefined);
   return `its approval was ${last.reason}, and nothing changed since, so pb does not pass it again on its own`;
 }
 

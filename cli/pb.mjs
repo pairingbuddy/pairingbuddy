@@ -81,6 +81,7 @@ import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
 import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
 import { autoRunOf, isAutoMode } from "../shared-node/auto-mode.mjs";
+import { SESSION_RECORD_SOURCE, autoNow } from "../shared-node/session-mode.mjs";
 import { HARD, STALL_AFTER, routeOf as holdRouteOf, conflictRunStep, pausedOver, retryCause, sendBackMayGo, dirtyHold, takeBaseHold, takeInStep, takeInWay, triesSpentAt, withStageTry } from "../shared-node/auto-route.mjs";
 import { clearPause, limitHold, readPause, writePause } from "../shared-node/pause.mjs";
 import { noteBuildDrift, readDriftMarker } from "../shared-node/session-build.mjs";
@@ -107,7 +108,7 @@ import { failingCount, refusalSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
 import { baseMoveOf, markSettled, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedDirOf, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, settledEntries, staleStopOf, unparkRun, writeEntry } from "../shared-node/parked.mjs";
 import { staleClearing, staleStop, staleWords } from "../shared-node/stale-stop.mjs";
-import { answerWord, firstPendingTask, greenWorkAt, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk, settlesItself, staleRoute } from "../shared-node/parked-view.mjs";
+import { answerWord, autoGateCause, firstPendingTask, greenWorkAt, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk, settlesItself, staleRoute } from "../shared-node/parked-view.mjs";
 import { lineChoices } from "../shared-node/ask-evidence.mjs";
 import { pbBuild } from "../shared-node/pb-build.mjs";
 import { parkedPaths } from "../shared-node/parked-paths.mjs";
@@ -1609,7 +1610,7 @@ function restackSettle(root, n, how) {
   const act = question === undefined || typeof question.answer !== "string" || question.settled !== undefined ? null : answerAct(question);
   if (act?.does !== "restack" || typeof act.onto !== "string") return null;
   if (settleVerbOf(question, how) !== "restack") return null;
-  const auto = isAutoMode(undefined) || autoRunOf(existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null);
+  const auto = autoHere(root);
   if (question.answeredBy === "pb" && !auto) {
     const { answer: _answer, answeredBy: _by, answeredAt: _at, ...open } = question;
     const unit = readUnitOrRefuse(root);
@@ -4779,10 +4780,12 @@ function noRunAnswerAsIs() {
   } catch {
     return { ok: true, run: null, action: NO_RUN_ACTION };
   }
-  const parked = unitStatusRunning(root) ? null : parkingAction(root, null);
+  // The parked units are judged on the session's record (session-mode.mjs autoNow): with no run open no ledger carries
+  // the auto verdict, and an env var set on this call is no one's word, so it takes no unit up.
+  const parked = unitStatusRunning(root) ? null : parkingAction(root, null, null, { auto: autoNow(root, null) });
   // Under auto a wait on the human with no run open is where nothing can go on, as readRun says it with a run open: the
   // night watch then ends on it, instead of resuming a session that can only stall (the cap's wait, every unit waiting).
-  const auto = isAutoMode(undefined);
+  const auto = autoHere(root);
   if (parked !== null) return { ok: true, run: null, action: parked.action, ...(parked.holds ? { humanHolds: true, ...(auto ? { nothingCanGoOn: true } : {}) } : {}) };
   const conflicts = unitConflictAction(root);
   if (conflicts !== null) return { ok: true, run: null, action: conflicts };
@@ -5309,7 +5312,7 @@ function clearStaleParkedStops(root) {
     try {
       const path = parkedLedgerPath(root, entry.id);
       const ledger = existsSync(path) ? readLedger(path) : null;
-      if (!autoRunOf(ledger)) continue;
+      if (!autoNow(root, ledger)) continue;
       const context = parkedContext(root, entry);
       if (parkedRoute(entry, ledger, context)?.route === "stale-stop" && context.stale?.stale === true) clearStaleParkedStop(root, entry, context.stale);
     } catch {
@@ -6258,8 +6261,9 @@ function refuseDroppedMerge(root, unit, lead, gitConfig) {
 // The open unit's record when there is one, else null.
 const openUnitOrNull = (root) => (existsSync(unitPathOf(root)) ? readUnitOrRefuse(root) : null);
 
-// Whether this session runs in auto mode (auto-mode.mjs): the policy the gate hook recorded on the run, or pb's own env.
-const autoHere = (root) => isAutoMode(undefined) || autoRunOf(existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null);
+// Whether this session runs in auto mode (auto-mode.mjs): pb's own env (claude -p, a Solo run), else the one reader
+// (session-mode.mjs autoNow): the policy the gate hook recorded on the open run, or with no run open the session's record.
+const autoHere = (root) => isAutoMode(undefined) || autoNow(root, null);
 
 // The task that brings back the base's work a merge dropped, put first among the unit's tasks still to do, once per
 // merge. { title, added }, or null when the unit has no plan to hold it.
@@ -7657,7 +7661,11 @@ async function unitSwitch(args) {
   const stale = staleSwitch(root, entry);
   // The cause it is taken up for is recorded on it before anything that can fail, so no route offers it again for that
   // cause, whether it comes back parked or the switch fails: status never names the same switch in a loop.
-  recordOffer(root, id, offerCause(root, entry));
+  const cause = offerCause(root, entry);
+  recordOffer(root, id, cause);
+  // pb's verdict for the session, read before anything moves (session-mode.mjs autoNow): the open run's, or with no run
+  // open the session's record. The unit's run takes it on, so its gates are judged as this session's are.
+  const sessionAuto = autoNow(root, null);
   const staleCleared = stale?.route === "stale-stop" && stale.judged?.stale === true ? clearStaleParkedStop(root, entry, stale.judged) : entry.staleCleared;
   // A unit with no green work has nothing to publish: pb records it as a doubt and goes on, its branch where it is.
   if (settling !== null && greenWorkAt(settling.unit) === null) return settleUnpublished(root, entry, settling);
@@ -7682,6 +7690,11 @@ async function unitSwitch(args) {
   if (existsSync(ledgerPathOf(root))) {
     // A G:publish question nobody answered is stale once the unit moved: gate eval asks again with what stands now.
     updateLedger(ledgerPathOf(root), (ledger) => (ledger.needsHuman?.gate === PUBLISH_GATE ? { ...ledger, needsHuman: null } : ledger));
+    // Taken up in auto mode, the run is under the auto policy (G:publish passes as a draft, pb answers G:type), whatever
+    // the session it was parked in said; the gate hook records the session's own verdict at its next call.
+    if (sessionAuto) updateLedger(ledgerPathOf(root), (ledger) => (autoRunOf(ledger) ? ledger : { ...ledger, policy: { mode: "auto", source: SESSION_RECORD_SOURCE } }));
+    // A gate question taken up for pb to answer (parked-view.mjs autoAnswersGate) goes, so gate eval judges it under auto.
+    updateLedger(ledgerPathOf(root), (ledger) => (typeof ledger.needsHuman?.gate === "string" && cause === autoGateCause(entry, ledger.needsHuman.gate) ? { ...ledger, needsHuman: null } : ledger));
     // A G:type question on a Mend whose type pb pins is pb's: the run goes on along the Mend's route (movable.mjs typePinned).
     pinMendRoute(root);
     // The human said go on from /pb-questions: the stop (or crash) is cleared as pb stage fail clears it, and the stage gets
@@ -7846,7 +7859,8 @@ function humanParked(args) {
   const gates = ledger === null ? [] : gatesFor(loadStages(PLUGIN_ROOT), ledger.taskType);
   // Words go with the answer typed words land as there (the one rule, shared-node/typed-answer.mjs), and only with it.
   // A unit pb takes up again on its own is asked nothing, and still takes the human's words as go-on with them.
-  const context = parkedContext(root, entry);
+  // The human answers here, so their answer is read as theirs whatever pb would do in auto mode.
+  const context = parkedContext(root, entry, { auto: false });
   // A publish unit pb does not take up on its own waits for the approval, whether or not its ledger still asks it.
   const asksPublish = entry.kind === "publish" && parkedRoute(entry, ledger, context) === null;
   if (asksPublish && ledger === null && choice !== "rework") throw new Refusal(`"${entry.unit}" has no run left in its parked copy, so pb cannot record ${choice} on it. Nothing was recorded: run ${pbCommand(`unit switch ${id}`)}, and pb drafts its pull request and asks again`);

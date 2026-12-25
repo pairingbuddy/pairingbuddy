@@ -4,8 +4,9 @@
 // once the unit is taken up, so only what is shown of a parked unit is mapped. Pure, with no imports, so the mod can load it.
 
 // What stays in the root's run/ when a unit is parked: the repo's own files and the session's, not the unit's. The config
-// record is config-known.mjs's KNOWN_FILE, and parked-place.json what a unit taken up again carries of its queue place.
-const STAYS = new Set([".gitignore", "home-repo.json", "config-known.json", "jobs", "parked-place.json"]);
+// record is config-known.mjs's KNOWN_FILE, parked-place.json what a unit taken up again carries of its queue place, and
+// session-mode.json the session's auto verdict (session-mode.mjs SESSION_MODE_FILE).
+const STAYS = new Set([".gitignore", "home-repo.json", "config-known.json", "jobs", "parked-place.json", "session-mode.json"]);
 export const staysInRun = (name) => STAYS.has(name) || name.startsWith("stop-notice-");
 
 // A run/ path's first name (trailing punctuation dropped), or the unit's task.json; never one already under parked/<id>/.

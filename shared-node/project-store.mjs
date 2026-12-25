@@ -7,12 +7,14 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from "node:path";
 import { mainCheckoutOf } from "./plan-store.mjs";
 
-// Every file the store holds, by name: the config proposals, the drafts pb opened and the rework ledger. No run's or
-// unit's end removes them (unit-files.mjs).
+// Every file the store holds, by name: the config proposals, the drafts pb opened, the rework ledger and the session's
+// auto verdict (session-mode.mjs, which writes it with no merge: only the newest verdict counts). No run's or unit's end
+// removes them (unit-files.mjs).
 export const PROPOSALS_FILE = "proposals.json";
 export const DRAFTS_FILE = "drafts.json";
 export const REWORK_LEDGER_FILE = "rework-ledger.json";
-export const PROJECT_RUN_FILES = [PROPOSALS_FILE, DRAFTS_FILE, REWORK_LEDGER_FILE];
+export const SESSION_MODE_FILE = "session-mode.json";
+export const PROJECT_RUN_FILES = [PROPOSALS_FILE, DRAFTS_FILE, REWORK_LEDGER_FILE, SESSION_MODE_FILE];
 
 // The root whose .pairingbuddy/ is the project's: the main checkout of root's repo, else root itself (the main checkout, a
 // folder that is no checkout, as a parked unit's root, or a worktree of a bare repo, which has no main checkout).

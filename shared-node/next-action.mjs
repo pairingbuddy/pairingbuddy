@@ -214,9 +214,10 @@ export function actionFor(contract, ledger, root, pluginRoot) {
 // The parked units' step (shared-node/park-route.mjs): a unit waiting on the human is set aside while other work can go on,
 // and a parked one the human answered is taken up at a task boundary. Never throws: a store it cannot read leaves the
 // normal next action standing.
-function parkedAction(root, ledger, forced = null) {
+// options.auto: the caller's verdict for the session (readRun's auto), else read from the run or the session's record.
+function parkedAction(root, ledger, forced = null, options = {}) {
   try {
-    return parkingAction(root, ledger, forced);
+    return parkingAction(root, ledger, forced, options);
   } catch {
     return null;
   }
@@ -255,7 +256,8 @@ function readRunAsIs(pluginRoot, root, { auto = false } = {}) {
   const taskDir = join(root, ".pairingbuddy", "run", "task");
   const ledgerPath = join(taskDir, "ledger.json");
   if (!existsSync(ledgerPath)) {
-    const parked = unitStatusRunning(root) ? null : parkedAction(root, null);
+    // With no run open, the parked units are judged on the caller's verdict for the session: a hook knows it.
+    const parked = unitStatusRunning(root) ? null : parkedAction(root, null, null, { auto });
     const base = { root, taskDir, running: unitStatusRunning(root), owner: null, lastSeen: null, status: null, action: parked?.action ?? unpublishedAction(root), humanHolds: parked?.holds ?? false };
     return auto ? autoRun(base, null, null, root, pluginRoot) : base;
   }
@@ -307,7 +309,7 @@ function autoVerdict(humanHeld, contract, ledger, root, pluginRoot) {
   if (hold === null) return null;
   const stage = ledger?.stage?.name || "-";
   const clears = ledger?.stopsCleared?.[stage] ?? 0;
-  const parked = parkedAction(root, ledger, forcedPark(hold));
+  const parked = parkedAction(root, ledger, forcedPark(hold), { auto: true });
   return { hold, clears, parked, decided: autoDecide({ hold, clears, park: parked?.do === "park" ? "park" : null }) };
 }
 

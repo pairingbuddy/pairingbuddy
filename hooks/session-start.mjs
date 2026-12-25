@@ -105,6 +105,15 @@ if (isAutoMode(payload.permission_mode)) {
   );
 }
 
+// The session's verdict, kept where it survives with no run open (shared-node/session-mode.mjs). A session start always
+// writes, so no record older than this session's start stands for it.
+try {
+  const { recordSessionModeFromHook } = await import("../shared-node/session-mode.mjs");
+  recordSessionModeFromHook(payload, { force: true });
+} catch {
+  // A verdict pb cannot record leaves the parked units waiting, as before.
+}
+
 await recordLoadedBuild(payload);
 const runReportText = await openRunReport(payload);
 if (runReportText !== null) parts.push("", "<pairingbuddy-run>", runReportText, "</pairingbuddy-run>");
