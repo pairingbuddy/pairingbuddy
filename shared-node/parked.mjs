@@ -311,7 +311,7 @@ export function entryFacts(root, entry, units, { auto: given } = {}) {
     const route = standing.needsWork ? "work" : standing.approved ? "approved" : null;
     // In auto mode a unit that waits only on its approval goes out as a draft (parked-view.mjs autoPublishes): pb takes
     // it up as it takes an approved one, once per head.
-    if (route === null && autoPublishes(entry, ledger, { auto })) return { ...facts, waiting: false, approved: true, needsWork: false, cause: autoPublishCause(entry), route: "auto-publish" };
+    if (route === null && autoPublishes(entry, ledger, { auto, unit: unitFile })) return { ...facts, waiting: false, approved: true, needsWork: false, cause: autoPublishCause(entry), route: "auto-publish" };
     return { ...facts, waiting: standing.waiting, approved: standing.approved, needsWork: standing.needsWork, ...(standing.work !== null ? { work: standing.work } : {}), ...(standing.cause !== null ? { cause: standing.cause } : {}), ...(route !== null ? { route } : {}) };
   }
   if (entry.kind === "decision") {

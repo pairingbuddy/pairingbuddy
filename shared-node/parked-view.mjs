@@ -8,6 +8,7 @@ import { parkedPaths } from "./parked-paths.mjs";
 import { recheckCause, staleCause } from "./stale-stop.mjs";
 import { unitOfBranch } from "./plan-text.mjs";
 import { parsePlan } from "./plan.mjs";
+import { handResolved, rewrittenBranch } from "./publish.mjs";
 import { answeredQuestions } from "./questions.mjs";
 import { dependencyChainOf } from "./stack.mjs";
 import { typedRule } from "./typed-answer.mjs";
@@ -233,8 +234,12 @@ const laterInstruction = (entry, ledger, gate) => withdrawnAtHead(ledger, gate, 
 // (shared-node/drafts.mjs), kept for the one approval at the end: pb unit switch hands G:publish to the auto policy, which
 // passes it once its own checks hold. Once per head (autoPublishCause): one that comes back parked waits on the human.
 export const autoPublishCause = (entry) => `auto-publish:${entry?.head ?? ""}`;
+// One the auto policy can never pass (files resolved by hand in a base merge that pb never reviewed, or a fix branch that
+// publishing would force-push: gates.mjs autoPublishPasses) is the human's: taking it up would only park it back.
+// context.unit: the unit's record.
 export function autoPublishes(entry, ledger, context = {}) {
   if (isHeld(entry) || entry?.kind !== "publish" || !autoNowIn(context) || ledger?.stop) return false;
+  if (context.unit != null && (handResolved(context.unit) !== null || rewrittenBranch(context.unit) !== null)) return false;
   return !laterInstruction(entry, ledger, "G:publish") && !offeredFor(entry, autoPublishCause(entry));
 }
 
