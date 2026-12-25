@@ -1521,3 +1521,11 @@ test("the control commands refuse a wrong command line with a usage error", asyn
     rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+test("edge 1 a Stop that blocks the turn end to run the next pb step leaves the session recorded as not done", () => {
+  assert.fail("not implemented: a Stop that blocks the turn's end for the next pb step must not record the session as done");
+});
+
+test("edge 2 a new human prompt records the session as working so a task routed while busy is refused", () => {
+  assert.fail("not implemented: a new human prompt must record the session as working before any tool finishes");
+});

@@ -62,3 +62,7 @@ test("done record stores the session cwd and the wake runs there", async () => {
     rmSync(bin, { recursive: true, force: true });
   }
 });
+
+test("edge 3 a done session is woken in the folder it started in after it changed directory", () => {
+  assert.fail("not implemented: the wake must run in the session's start folder, not the folder it changed to during the session");
+});
