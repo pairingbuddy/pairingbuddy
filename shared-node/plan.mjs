@@ -32,6 +32,9 @@ const HAND_DONE = /^Done by hand: accepted$/m;
 // The line pb human task skip writes there (plan-boxes.mjs SKIPPED_LINE), with the reason, or pb's own when it settled the
 // unit in auto mode (SKIPPED_BY_PB_LINE).
 const SKIPPED = /^Skipped by (the human|pb):/m;
+// The line pb unit merge writes under a merge task's box once the merge is recorded and the suite green (plan-boxes.mjs
+// MERGED_BY_PB_LINE): the task is pb's own, so it needs no task record.
+const MERGED_BY_PB = /^Merged by pb:/m;
 
 export { isHumanTitle };
 
@@ -119,7 +122,7 @@ export const taskDone = ({ checked, skipped }) => checked === true || skipped ==
 export const handDoneTitles = (tasks) => (tasks ?? []).filter((task) => task.handDone).map(({ title }) => title);
 
 // Whether the human's own record of a task stands: pb human task done's mark, or a [HUMAN] task's ticked box.
-export const humanRecorded = (task) => task.handDone === true || (task.human && task.checked === true);
+export const humanRecorded = (task) => task.handDone === true || (task.mergedByPb === true && task.checked === true) || (task.human && task.checked === true);
 
 // A task still to do: unticked, and not one the human held or dropped.
 const isPending = (task) => !taskDone(task);
@@ -315,6 +318,7 @@ export function parsePlan(text) {
   closeBody();
   for (const task of units.flatMap((u) => u.tasks)) {
     if (HAND_DONE.test(task.body)) task.handDone = true;
+    if (MERGED_BY_PB.test(task.body)) task.mergedByPb = true;
     if (!task.checked && SKIPPED.test(task.body)) task.skipped = true;
   }
   const misplaced = directUnits.filter(({ owner }) => groupedTracers.has(owner)).map(({ opened }) => opened);

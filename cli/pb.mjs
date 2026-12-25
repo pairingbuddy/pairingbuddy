@@ -37,7 +37,7 @@ import { remoteOf } from "../shared-node/git-files.mjs";
 import { isChangelogPath, keepBothChangelog } from "../shared-node/changelog-merge.mjs";
 import { GENERATOR_TIMEOUT_MS, GeneratedRefused, REBUILD_SUBJECT, declaredGenerators, generatorFailedSuite, generatorsOf, isGeneratedOf, mendSweep, mergeSplit, rebuildDue } from "../shared-node/generated-files.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
-import { PlanRefused, boxesUnder, checkboxes, planFile, planLocation, replaceFile, tickPlanBox, withHandDone, withSkipped, withTicked, writePlanText, writePrLine } from "../shared-node/plan-boxes.mjs";
+import { PlanRefused, boxesUnder, checkboxes, planFile, planLocation, replaceFile, tickPlanBox, withHandDone, withMergedByPb, withSkipped, withTicked, writePlanText, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { humanTasksLeft, insertTaskInUnit, replaceTask } from "../shared-node/plan-text.mjs";
 import { choosePlan, configFileOf, createPlan, listPlans, planDirOf, planFileOf } from "../shared-node/plan-store.mjs";
 import { sliceProblems } from "../shared-node/slice-check.mjs";
@@ -58,7 +58,7 @@ import { unitCandidates, unitNamed } from "../shared-node/unit-names.mjs";
 import { SPIKE_SETUP_FILE, abandonRun, proposalsPathOf, readProposals, readQueue, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, settleVerbOf, closeUnit, decideInUnit, deferQuestionsInUnit, queueAtGate, queuePathOf, takePlanQuestions, endRun, keepRun, KEPT_RUNS, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, earlierRoundOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
-import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackTo, rollbackUncommitted } from "../shared-node/rollback.mjs";
+import { MERGE_SETTLE, MergeInProgress, RollbackRefused, mergeInProgress, pathsOfCommit, removeCreated, rollbackCommitted, rollbackTo, rollbackUncommitted } from "../shared-node/rollback.mjs";
 import { normalizeApproach } from "../shared-node/mistake-check.mjs";
 import { addedSkipMarkers, onlyResolvesConflicts, taskOwnStart } from "../shared-node/skip-markers.mjs";
 import { configDiff } from "../shared-node/config-seen.mjs";
@@ -123,7 +123,8 @@ import { stageDead, stageLimit } from "../shared-node/stage-liveness.mjs";
 import { nextStalledRuns, watchDecision, watchGate } from "../shared-node/watch.mjs";
 import { headlessEnv } from "../shared-node/headless-env.mjs";
 import { changedSince, dirtyOids, runLeftovers, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
-import { attemptPutAway, putAwayAtStart, putAwayStopped } from "../shared-node/attempt-start.mjs";
+import { attemptPutAway, putAwayAtStart, putAwayStopped, recordMergeDoubt } from "../shared-node/attempt-start.mjs";
+import { mergeRefOfTask } from "../shared-node/ref-merge-task.mjs";
 import { releasedBySwitch } from "../shared-node/movable.mjs";
 import { pbTypeLine, statedOf, statedType } from "../shared-node/stated-type.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
@@ -148,6 +149,7 @@ export const USAGE = {
   "unit fix": "pb unit fix (with the pull request's branch checked out)",
   "unit status": "pb unit status",
   "unit rebase": "pb unit rebase [--onto <unit>]",
+  "unit merge": "pb unit merge <ref> | pb unit merge --continue | pb unit merge --abort",
   "unit park": "pb unit park [[<unit>] --hold '<why it waits for the human>']",
   "unit rework": "pb unit rework <unit> [--onto <unit>] '<what to change>'",
   "unit switch": "pb unit switch <parked id>",
@@ -221,6 +223,7 @@ export const EFFECTS = {
   "gate withdraw": "Withdraws the open run's answer at a gate, the human's or pb's own, before it took effect (no stage after the gate has started): the record leaves the gates and is kept in voidedGates with the reason, the gate comes due again, and pb asks the human at it, never passing it on its own again on the same HEAD. Refused once a later stage started.",
   "unit switch": "Takes a parked unit up again, named by its parked id, plan title or branch (as every verb that takes a unit names it): the open unit, if any, is parked first, and the parked unit's run comes back with its branch checked out. Once the human said go on, or pb changed since it stopped, its stop is cleared and its stage runs again, keeping every test done. In auto mode a unit set aside on a refusal or a loop that no retry can move is settled instead: its stuck run ends, its branch goes back to its ended tasks (the rest kept under a rollback ref), its open tasks are skipped by pb and named as a decision pb made, and it goes on to publish as a draft; with no ended task it publishes nothing and pb status lists it. Refused on a dirty tree.",
   "unit rebase": "Takes the moved base into the unit's branch now: by a merge once the branch was pushed, holds a merge or has commits of its own, so no pushed or recorded commit is rewritten; else by a rebase. Conflicts stay marked for the Mend. Refused on a dirty tree, off the unit's branch, or while the take-in is held. With --onto <unit>, moves the unit onto another unit's branch instead (a restack), the same way: that branch's head is merged into the unit, so no commit is rewritten and a branch holding base merges moves too; its record and pull request base name the new base, and a branch pb pushed before is pushed again as a fast-forward. A conflict is committed marked for the Mend, as a base merge's, and nothing is pushed until it is mended. The other unit is named by its plan title, parked id, branch, or pull request URL or number, whether it is parked, published or only planned. Refused while a task's run is open, on a dirty tree, or off the unit's branch.",
+  "unit merge": "Brings any ref (main, origin/main, another branch) into the open unit's branch the way pb takes a moved base in: fetched, merged as a merge commit (the unit's own commits stay as they are, none rewritten), a conflict committed marked for the Mend task (which pb plan next adds first), a merge that dropped the ref's work undone, and the merge recorded among the unit's base merges (baseMerges, refMerges), so publish, the safety net and the review see it. A ref that names the unit's base is a take-in, as pb unit rebase. With no marker left, the full suite runs at HEAD, and on green the plan's merge task for the ref (\"Bring main into the branch\") is ticked. pb runs such a task with this verb: pb plan next names it, and pb run open refuses to hand it to a stage. --continue settles a merge started by hand (MERGE_HEAD) the same way; --abort drops it. A stage's start or stop never puts a merge in progress away: it refuses and names --continue. Refused while a task's run is open, on a dirty tree, off the unit's branch, or while an earlier merge's conflicts are marked.",
   "stage fail": "Clears the run's stop, crash or dead stage and closes the active stage as failed, so it runs again at its next attempt, keeping every test already done. Commits stay; what the stopped stage left uncommitted is put away at once under a rollback ref (nothing is lost), and the next attempt redoes the work. Refused on the human's own stop.",
   "stage release": "Frees a stage start the gate marked but no workflow took up: the stage stays active at its attempt and restarts there. Nothing else changes.",
   "stage back": "Sends the run back to rerun the stage upstream once: this stage's attempt is void, the upstream stage runs again past its last attempt, and its gate comes due again. A red suite no build before the stage left goes to intake as a bug fix, and the task resumes its own type at this stage once that build ends; once those mends stall, the stage goes on with the suite a doubt at G:publish. Commits stay; what the attempt left uncommitted is put away under a rollback ref.",
@@ -443,9 +446,19 @@ function claimRun({ root, kind, taskType, task, configHash, plan = { path: "", t
 
 // The plan's next task as the run's task (title, blank line, body) and the plan reference the ledger keeps, with the
 // open unit read once here, before the claim.
+// A plan task whose job is to bring a ref into the branch (ref-merge-task.mjs) is pb's own, never a stage's: { mergeRef,
+// action } naming pb unit merge for it, else {}.
+function mergeTaskRoute(next) {
+  const ref = next ? mergeRefOfTask(next) : null;
+  if (ref === null) return {};
+  return { mergeRef: ref, action: `"${next.title}" brings ${ref} into the branch, which pb does itself: run ${pbCommand(`unit merge ${shellWord(ref)}`)}, not pb run open. It ticks the task once the suite is green; a conflict adds the Mend task first, then pb plan next again.` };
+}
+
 function planTask(plan) {
   const { next, context, units } = steppedPlan(plan);
   if (!next) throw new Refusal(`the plan ${plan} has no task left, ${NO_RUN_OPENED}`);
+  const merge = mergeTaskRoute(next);
+  if (merge.mergeRef !== undefined) throw new Refusal(`"${next.title}" brings ${merge.mergeRef} into the branch, which pb does itself, never a stage, ${NO_RUN_OPENED}. Run ${pbCommand(`unit merge ${shellWord(merge.mergeRef)}`)}: it ticks the task once the suite is green, and a conflict adds the Mend task first`);
   if (context.openUnit === null) {
     throw new Refusal(`a plan task runs inside a unit, and no unit is open, ${NO_RUN_OPENED}. Open one with ${pbCommand("unit open --type <type> --slug <slug>")}`);
   }
@@ -5136,7 +5149,7 @@ function planNext(args) {
     if (stop?.reason === "unpublished" && open?.kind === "publish") return { ok: true, plan, next: null, stop, openRun };
     if (stop) throw new Refusal(planStopMessage(root, plan, stop));
     assertOpenRunTakes(open, next, context.plan);
-    return { ok: true, plan, next, ...(openRun && { openRun }), ...(ended && { endedPublishRun: ended }) };
+    return { ok: true, plan, next, ...mergeTaskRoute(next), ...(openRun && { openRun }), ...(ended && { endedPublishRun: ended }) };
   }
   const { root, units, problems, context } = readPlanContext(plan);
   const { next, stop } = planStep(units, context);
@@ -5638,11 +5651,14 @@ function assertDoneConditionsMet(root, path, ledger) {
 }
 
 // The commits past the unit's base, oldest first. One rule for "nothing to publish", in gate eval and in pb publish.
-const unitCommits = (root, unit) => runGit(root, ["rev-list", "--reverse", ...ownRange(unit.baseSha, unit.fixBase)]).split("\n").filter(Boolean);
+const unitCommits = (root, unit) => runGit(root, ["rev-list", "--reverse", ...ownRange(unit.baseSha, unit.fixBase, unit.refMerges)]).split("\n").filter(Boolean);
 
 // The unit's own commits past baseSha. A fix unit that took its PR's base in by a merge has the base's commits past its
 // PR head too, so its base tip (fixBase) is left out; after a rebase fixBase is under baseSha and leaves nothing out.
-const ownRange = (baseSha, fixBase) => [`${baseSha}..HEAD`, ...(typeof fixBase === "string" ? [`^${fixBase}`] : [])];
+// The unit's own range: past its base, and past what each ref pb unit merge brought in (refMerges), so that ref's commits
+// are never read as the unit's own or a human's.
+const ownRange = (baseSha, fixBase, refMerges = []) => [`${baseSha}..HEAD`, ...(typeof fixBase === "string" ? [`^${fixBase}`] : []), ...refShas(refMerges).map((sha) => `^${sha}^2`)];
+const refShas = (refMerges) => (Array.isArray(refMerges) ? refMerges : []).map(({ sha }) => sha).filter((sha) => typeof sha === "string" && sha !== "");
 
 // The labels of the plan boxes under the unit's heading, and planUnticked, the unticked [HUMAN] ones (pb task end ticks
 // an agent box, a person ticks a human one). Both are null with no plan, no heading to go by, or no such heading;
@@ -5652,7 +5668,8 @@ function unitPlan(root, unit) {
   try {
     const tasks = readUnitPlanTasks(root, unit);
     // A task the human skipped is no part of the unit: it needs no record and no tick.
-    const skipped = new Set(tasks.filter((task) => task.skipped === true).map(({ title }) => title));
+    // Nor does a merge task pb ran itself (pb unit merge): it needs no record.
+    const skipped = new Set(tasks.filter((task) => task.skipped === true || (task.mergedByPb === true && task.checked === true)).map(({ title }) => title));
     const boxes = boxesUnder(readFileSync(planFileOf(root, unit.plan), "utf8"), unit.unit)?.filter(({ label }) => !skipped.has(label));
     return { planBoxes: boxes?.map(({ label }) => label) ?? null, planUnticked: boxes ? humanTasksLeft(boxes) : null, planHandDone: handDoneTitles(tasks), planProblem: null };
   } catch (e) {
@@ -6696,9 +6713,9 @@ async function baselineAgain(root) {
 // unit's commits, in order, and are marked in humanCommits. A run's own commits join at task end, so a run open adopts nothing.
 function adoptHumanCommits(root, unit) {
   if (openRunOf(root) !== null) return [];
-  const range = ownRange(unit.baseSha, unit.fixBase);
+  const range = ownRange(unit.baseSha, unit.fixBase, unit.refMerges);
   const adopted = runGit(root, ["rev-list", "--reverse", ...range], { context: "nothing was written" }).split("\n").filter((sha) => sha && !unit.commits.includes(sha));
-  const { foreignMerges, baseMerges } = mergesIn(root, range, [unit.baseSha, unit.fixBase]);
+  const { foreignMerges, baseMerges } = mergesIn(root, range, [unit.baseSha, unit.fixBase], unit.refMerges);
   if (adopted.length > 0) refusingAs(() => remapCommits({ recorded: [], range: [], foreignMerges }));
   const withAdopted = adopted.length === 0 ? unit : { ...unit, commits: [...unit.commits, ...adopted], humanCommits: [...(unit.humanCommits ?? []), ...adopted] };
   // A base merge the record missed (an older pb wrote none) is recorded once git shows it, with or without adoption.
@@ -6736,6 +6753,136 @@ function unitRestack(args) {
   if (args.length !== 2 || typeof onto !== "string" || onto === "" || onto.startsWith("--")) throw usageError("unit rebase");
   return restackUnit(toplevel(), onto);
 }
+
+// ---------- pb unit merge: any ref into the open unit's branch ----------
+// A plan task like "Bring main into the <unit> branch" cannot run in a stage: a stage's start or stop puts the run's
+// uncommitted changes away, and with them a half-done git merge (live, 2026-12-25: an empty merge, then a loop of wiped
+// retries). pb brings the ref in itself, with the base take-in's own machinery: fetched, merged (mergeTargetIn), a
+// conflict committed marked for the Mend task (mergeLeavingConflicts), a merge that dropped the ref's work undone
+// (undoOwnDroppedMerge), and the merge recorded on the unit as a base merge (baseMerges, for publish, the safety net and
+// the review) and in refMerges (so the ref's commits are never read as the unit's own). A ref that names the unit's base
+// is a take-in: pb unit rebase. With no marker left, the full suite runs and the plan's merge task for the ref is ticked
+// once it is green. Refused while a task's run is open (a stage among them), on a dirty tree, or off the unit's branch.
+// --continue settles a merge started by hand (MERGE_HEAD) the same way; --abort drops it.
+async function unitMerge(args = []) {
+  const root = toplevel();
+  if (args.length === 1 && args[0] === "--abort") return abortMerge(root);
+  if (args.length === 1 && args[0] === "--continue") return continueMerge(root);
+  if (args.length !== 1 || args[0].startsWith("-") || args[0] === "") throw usageError("unit merge");
+  const ref = args[0];
+  const unit = readUnitOrRefuse(root);
+  const gitConfig = loadGitConfigOrRefuse(root);
+  refuseUnitMerge(root, unit, `run ${pbCommand(`unit merge ${shellWord(ref)}`)} again`);
+  fetchOrRefuse(root, gitConfig.remote);
+  const target = mergeTargetOf(root, ref, gitConfig.remote);
+  if (target === baseTarget(unit, gitConfig, unit.base)) return unitRebase([]);
+  if (isAncestor(root, target, "HEAD")) return mergedRefDone(root, ref, { already: true });
+  const before = headOf(root);
+  // Always a merge commit (--no-ff), so the ref's commits are told from the unit's own by refMerges.
+  mergeLeavingConflicts(root, unit, target, `git merge ${target} failed`);
+  return recordRefMerge(root, unit, { ref, target, before });
+}
+
+// What stands in the way of pb bringing a ref in; again: how to try again once it is cleared.
+function refuseUnitMerge(root, unit, again) {
+  if (mergeInProgress(root) !== null) throw new Refusal(`a merge is already in progress in the unit's tree. Run ${MERGE_SETTLE}. Nothing was touched`);
+  if (branchHoldingRun(root) !== null) throw new Refusal(`a task's run is open, and a stage's start or stop would put a merge in progress away: pb brings the ref in between tasks. Nothing was touched`);
+  const branch = currentBranch(root);
+  if (branch !== unit.branch) throw new Refusal(`HEAD is on ${branch ?? "a detached HEAD"}, not the unit's branch ${unit.branch}. Nothing was touched`);
+  const held = dirtyHold(remainingFiles(root), "merged", `then ${again}`);
+  if (held !== null) throw new Refusal(held);
+  const marked = conflictFilesLeft(root, unit);
+  if (marked.length > 0) throw new Refusal(`conflicts an earlier merge left are still marked in ${marked.join(", ")}: the Mend task resolves them first (${pbCommand(`plan next ${unit.plan ?? ""}`).trim()}). Nothing was touched`);
+  refuseDroppedMerge(root, unit, "the ref was not merged, and nothing was touched");
+}
+
+// What git merges for a ref: the remote's fresh tip when the remote has a branch by that name, else the ref as given.
+function mergeTargetOf(root, ref, remote) {
+  if (!ref.startsWith(`${remote}/`) && tryGit(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/${ref}^{commit}`]) !== null) return `${remote}/${ref}`;
+  if (tryGit(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]) !== null) return ref;
+  throw new Refusal(`"${ref}" names no branch or commit, here or on ${remote}. Nothing was touched`);
+}
+
+// The merge pb made recorded on the unit (baseMerges, refMerges, mergeConflicts as mergeTargetIn left them), the generated
+// files rebuilt, then the suite and the tick when no marker is left.
+async function recordRefMerge(root, unit, { ref, target, before }) {
+  const merged = readUnitOrRefuse(root);
+  const head = headOf(root);
+  if (head === before || tryGit(root, ["rev-parse", "--verify", "--quiet", "HEAD^2"]) === null) return mergedRefDone(root, ref, { already: true });
+  const mend = (merged.mergeConflicts ?? []).filter(({ sha }) => !(unit.mergeConflicts ?? []).some((known) => known.sha === sha)).flatMap(({ files }) => files);
+  const record = { ...withBaseMerges(root, merged, [head]), refMerges: [...(merged.refMerges ?? []), { sha: head, ref, target, at: new Date().toISOString() }] };
+  const rebuilt = rebuildAfterTakeIn(root, record, { tookIn: true });
+  writeJsonAtomic(unitPathOf(root), withRebuild(record, rebuilt));
+  if (mend.length > 0) {
+    addConflictMendTask(root);
+    return { ok: true, merged: true, ref, target, head, mend, next: `The merge left conflicts marked in ${mend.join(", ")}: the Mend task resolves them. Run ${pbCommand(`plan next ${unit.plan ?? ""}`).trim()}` };
+  }
+  return { ...(await mergedRefDone(root, ref, { head })), merged: true, target, ...rebuilt.notes };
+}
+
+// A ref that is in the branch, with no marker left: the full suite at HEAD, recorded on the unit, and on green the plan's
+// merge task for the ref ticked with pb's line under it. A red suite is refused after it is recorded: pb plan next adds
+// the Mend that makes it pass.
+async function mergedRefDone(root, ref, { already = false, head = headOf(root) } = {}) {
+  const unit = readUnitOrRefuse(root);
+  const suite = await rebaseSuiteOf(root, unit);
+  writeJsonAtomic(unitPathOf(root), { ...readUnitOrRefuse(root), rebaseSuite: suite.rebaseSuite });
+  if (!suiteGreen(suite.rebaseSuite)) throw new Refusal(`${ref} is in the branch, and the full suite failed at HEAD ${head.slice(0, 7)}: the merge task stays open, and ${pbCommand("status --action")} names the way on. ${suite.text}`);
+  const ticked = tickMergeTask(root, unit, ref, head);
+  return { ok: true, merged: false, ...(already ? { already: true } : {}), ref, head, rebaseSuite: suite.rebaseSuite, ...(ticked === null ? {} : { ticked }) };
+}
+
+// The unit's next task still to do, when it is a merge task for ref (ref-merge-task.mjs), ticked with pb's line under it.
+// Its title, or null when there is none.
+function tickMergeTask(root, unit, ref, head) {
+  if (typeof unit.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string") return null;
+  const planPath = planFileOf(root, unit.plan);
+  const text = readFileSync(planPath, "utf8");
+  const task = (parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks ?? []).find((t) => !taskDone(t));
+  if (task === undefined || !sameRef(mergeRefOfTask(task), ref)) return null;
+  writePlanText(planPath, withMergedByPb(text, { path: unit.plan, title: task.title }, `${ref} is in the branch at ${head.slice(0, 12)}, and the full suite passed there`));
+  return task.title;
+}
+
+// Two names of one ref: main and origin/main alike.
+const sameRef = (a, b) => typeof a === "string" && typeof b === "string" && a.replace(/^origin\//, "") === b.replace(/^origin\//, "");
+
+// pb unit merge --abort: the merge in progress dropped, the tree back to HEAD.
+function abortMerge(root) {
+  if (mergeInProgress(root) === null) throw new Refusal("no merge is in progress, so there is nothing to abort. Nothing was touched");
+  runGit(root, ["merge", "--abort"], { context: "the merge is left in progress" });
+  return { ok: true, aborted: true, head: headOf(root) };
+}
+
+// pb unit merge --continue: a merge started by hand settled as pb's own: committed when nothing is left conflicting (and
+// undone if it dropped the other side's work), else committed with the conflicts marked for the Mend task; then recorded.
+async function continueMerge(root) {
+  const mergeHead = mergeInProgress(root);
+  if (mergeHead === null) throw new Refusal(`no merge is in progress, so there is nothing to continue. To bring a ref in, run ${pbCommand("unit merge <ref>")}. Nothing was touched`);
+  const unit = readUnitOrRefuse(root);
+  const branch = currentBranch(root);
+  if (branch !== unit.branch) throw new Refusal(`HEAD is on ${branch ?? "a detached HEAD"}, not the unit's branch ${unit.branch}. Nothing was touched`);
+  if (existsSync(ledgerPathOf(root)) && isStageActive(readLedger(ledgerPathOf(root)))) throw new Refusal(`a stage is running: the merge is settled between stages. Nothing was touched`);
+  const named = /^Merge (?:remote-tracking )?(?:branch|commit) '([^']+)'/.exec(readMergeMsg(root))?.[1];
+  const ref = named !== undefined && tryGit(root, ["rev-parse", "--verify", "--quiet", `${named}^{commit}`]) === mergeHead ? named : mergeHead.slice(0, 12);
+  const before = headOf(root);
+  const conflicted = (tryGit(root, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n").filter(Boolean);
+  if (conflicted.length > 0) settleStoppedMerge(root, unit, ref, { before, failed: "git stopped the merge" });
+  else {
+    runGit(root, ["commit", "-q", "--no-edit"], { context: "the merge is left in progress" });
+    undoOwnDroppedMerge(root, unit, before);
+  }
+  return recordRefMerge(root, unit, { ref, target: mergeHead, before });
+}
+
+const readMergeMsg = (root) => {
+  const dir = tryGit(root, ["rev-parse", "--absolute-git-dir"]);
+  try {
+    return dir === null ? "" : readFileSync(join(dir, "MERGE_MSG"), "utf8");
+  } catch {
+    return "";
+  }
+};
 
 // ---------- what a name names: one resolver for every verb that takes a unit ----------
 // shared-node/unit-names.mjs unitNamed over what pb knows of each unit (its plan title and PR line, its parked id and
@@ -6949,14 +7096,21 @@ function rebaseOntoBase(root, unit, gitConfig, result) {
 // CHANGELOG.md where each side only added entries under [Unreleased] is resolved by pb first (keepBothChangelogs): with
 // nothing else conflicting the merge is committed as any other, and no task is needed.
 function mergeLeavingConflicts(root, unit, target, why) {
-  const generators = generatorsOf(loadGitConfigOrRefuse(root));
   const before = headOf(root);
   const merged = spawnSync("git", ["merge", "--no-ff", "--no-edit", target], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   if (merged.status === 0) return undoOwnDroppedMerge(root, unit, before);
+  settleStoppedMerge(root, unit, target, { before, failed: (merged.stderr || merged.stdout).trim().split("\n").at(-1) || why });
+}
+
+// A merge git stopped on (MERGE_HEAD set), settled as pb settles its own: the conflicts pb resolves are resolved, the rest
+// committed marked for the Mend task and recorded in unit.mergeConflicts. before: HEAD before the merge; failed: git's
+// last words, for a merge that stopped with no conflicting file.
+function settleStoppedMerge(root, unit, target, { before, failed }) {
+  const generators = generatorsOf(loadGitConfigOrRefuse(root));
   const conflicted = (tryGit(root, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n").filter(Boolean);
   if (conflicted.length === 0) {
     spawnSync("git", ["merge", "--abort"], { cwd: unitGitCwd(root), stdio: "ignore" });
-    throw new Refusal(`the merge of ${target} into ${unit.branch} failed with no conflicting file to resolve, so it was aborted and the branch is as it was: ${(merged.stderr || merged.stdout).trim().split("\n").at(-1) || why}`);
+    throw new Refusal(`the merge of ${target} into ${unit.branch} failed with no conflicting file to resolve, so it was aborted and the branch is as it was: ${failed}`);
   }
   const kept = keepBothChangelogs(root, conflicted);
   // Generated files are never the Mend's: each takes the base's side now and is rebuilt once no source holds a marker. A
@@ -7063,8 +7217,8 @@ function remappedUnit(root, unit, result, gitConfig) {
 // rule's own refusals as they are, an UnmatchedCommit among them.
 function remapOf(root, unit, result, gitConfig) {
   const gitLines = (args) => runGit(root, args, { context: "nothing was written" }).split("\n").filter(Boolean);
-  const range = ownRange(result.baseSha, result.fixBase ?? unit.fixBase);
-  const { foreignMerges, baseMerges } = mergesIn(root, range, [result.baseSha, unit.baseSha, result.fixBase, unit.fixBase]);
+  const range = ownRange(result.baseSha, result.fixBase ?? unit.fixBase, unit.refMerges);
+  const { foreignMerges, baseMerges } = mergesIn(root, range, [result.baseSha, unit.baseSha, result.fixBase, unit.fixBase], unit.refMerges);
   // A base taken in by a merge rewrote nothing: every recorded commit keeps its sha, and the rest of the range is adopted.
   if (keptByMerge({ recorded: unit.commits, headContains: (sha) => isAncestor(root, sha, "HEAD") })) {
     remapCommits({ recorded: [], range: [], foreignMerges });
@@ -7113,11 +7267,13 @@ const baseTarget = (unit, gitConfig, base) => (unit.stackedOn?.local === true ? 
 
 // The merge commits of a range, told apart: a two-parent merge with at most one parent outside the base brings the base
 // in; every other merge brings in something pb never saw.
-function mergesIn(root, range, bases) {
+function mergesIn(root, range, bases, refMerges = []) {
   const baseShas = [...new Set(bases.filter((sha) => typeof sha === "string"))];
   const onBase = (sha) => baseShas.some((base) => isAncestor(root, sha, base));
   const merges = runGit(root, ["rev-list", "--merges", "--parents", ...range], { context: "nothing was written" }).split("\n").filter(Boolean).map((line) => line.split(" "));
-  const bringsBase = ([, ...parents]) => parents.length === 2 && parents.filter((parent) => !onBase(parent)).length <= 1;
+  // A ref pb unit merge brought in (unit.refMerges) counts as a base merge: pb made it and checked it as one.
+  const known = new Set(refShas(refMerges));
+  const bringsBase = ([sha, ...parents]) => known.has(sha) || (parents.length === 2 && parents.filter((parent) => !onBase(parent)).length <= 1);
   return { baseMerges: merges.filter(bringsBase).map(([sha]) => sha).reverse(), foreignMerges: merges.filter((merge) => !bringsBase(merge)).map(([sha]) => sha) };
 }
 
@@ -8674,7 +8830,7 @@ function keptTypeOf(root, attempt, task) {
 export const VERBS = {
   rollback,
   snapshot,
-  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit rework": unitRework, "gate withdraw": gateWithdraw, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
+  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit merge": unitMerge, "unit park": unitPark, "unit rework": unitRework, "gate withdraw": gateWithdraw, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
   "run open": runOpen, "run retask": runRetask, "run end": runEnd, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human ready": humanReady, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, "human base": humanBase, test: runTests, checkpoint,
   "plan next": planNext, "plan new": planNew, "plan list": planList, "plan slices": planSlices, "plan draft": planDraft,"question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
@@ -9098,7 +9254,7 @@ function keepCall(key, words, atExit) {
 // The stage attempt a long verb belongs to, so a later attempt never collects an earlier one's run; with no run open (pb unit
 // status between runs) the job is the repo's. A suite run is also tied to the commit and the working tree it ran on, so a
 // changed tree runs it again. A checkpoint is not: it moves HEAD itself, and its words name the one return it commits.
-const TREE_KEYED = new Set(["test", "unit status", "unit rebase"]);
+const TREE_KEYED = new Set(["test", "unit status", "unit rebase", "unit merge"]);
 function jobScope(name) {
   try {
     const root = findRunRoot(process.cwd()) ?? toplevel();
@@ -9153,6 +9309,8 @@ export async function runCli(args, { atExit = (fn) => process.on("exit", fn), jo
     return null;
   } catch (e) {
     const expected = e instanceof Refusal || e instanceof UsageError || e instanceof LedgerRefused || e instanceof TestRunRefused || e instanceof CheckpointRefused || e instanceof PlanRefused || e instanceof RollbackRefused;
+    // A put-away refused over a merge in progress leaves a doubt on the open unit (attempt-start.mjs recordMergeDoubt).
+    if (e instanceof MergeInProgress) recordMergeDoubt(findRunRoot(process.cwd()) ?? process.cwd(), { stage: words.slice(0, 2).join(" ") });
     console.error(`pb: ${expected ? e.message : `unexpected failure: ${e.message}`}`);
     return e instanceof UsageError ? 2 : 1;
   }

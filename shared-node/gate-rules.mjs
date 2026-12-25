@@ -29,6 +29,7 @@ import { FILE_FORMS, INPUT_DIR, literalWordsDenial } from "./file-forms.mjs";
 import { shellWord } from "./shell-word.mjs";
 import { STAGE_STOP_REASONS } from "./stop-codes.mjs";
 import { cleanAttemptLedger } from "./attempt-start.mjs";
+import { MergeInProgress } from "./rollback.mjs";
 import { readStageInputs } from "./stage-inputs.mjs";
 import { taskText } from "./run-task.mjs";
 import { nextStart } from "./next-start.mjs";
@@ -341,6 +342,7 @@ function startStage(ledgerPath, stage, graph, payload, scripts) {
     try {
       clean = { ...cleanAttemptLedger(graph.root, ledger, { stage, attempt }), task };
     } catch (e) {
+      if (e instanceof MergeInProgress) throw new Denied(`Cannot start ${workflowName(stage)}: ${e.message}, then start it again.`);
       throw new Denied(`Cannot start ${workflowName(stage)} from the last commit: pb could not put away what the run left uncommitted (${e.message}). Run git status, then pb status, and report it to the human.`);
     }
     // What feeds the stage, as it starts: a stop with all of it unchanged is no rerun (futile-rerun.mjs).
@@ -582,7 +584,7 @@ const QUOTED_QUESTION = /^question add (?:--recommend '[^'\n]+' )?--text '[^'\n]
 const QUOTED_PROPOSAL = new RegExp(String.raw`^config propose (?:test|git)-config\.json [A-Za-z0-9_.]+ (?:'[^'\n]*'|--value-file ${PLAIN_PATH}) (?:--reason '[^'\n]+'|--reason-file ${PLAIN_PATH})$`);
 
 // Before a run exists the main context starts or inspects one with these, so they need no prompt either.
-const NO_RUN_VERBS = ["status", "unit open", "unit status", "unit rebase", "run open", "plan next", "plan new", "plan list", "plan slices", "plan draft", "question settle", "question add", "guidance record"];
+const NO_RUN_VERBS = ["status", "unit open", "unit status", "unit rebase", "unit merge", "run open", "plan next", "plan new", "plan list", "plan slices", "plan draft", "question settle", "question add", "guidance record"];
 
 // With no run open, the reason to allow the main context's exact pb command, or null.
 export function noRunAllowReason(payload) {
