@@ -87,7 +87,14 @@ async function tellUnderAuto(payload, root) {
   }
   if (said !== "block") return;
   const { SKIP_RULE } = await import("../shared-node/route-skip.mjs");
-  process.stdout.write(JSON.stringify({ decision: "block", reason: `Pairing Buddy run at ${root}. ${noHumanRule(SKIP_RULE)} Next step: ${run.action}` }));
+  block(`Pairing Buddy run at ${root}. ${noHumanRule(SKIP_RULE)} Next step: ${run.action}`);
+}
+
+// The turn goes on: a session whose end is blocked is not done.
+let blocked = false;
+function block(reason) {
+  blocked = true;
+  process.stdout.write(JSON.stringify({ decision: "block", reason }));
 }
 
 // The turn ends: this session announces itself to the control session as done and ready for the next task.
@@ -130,7 +137,7 @@ async function tellNextAction() {
   const { pbWorkInFlight } = await import("../shared-node/background-wait.mjs");
   if (pbWorkInFlight(payload.background_tasks).length > 0) return;
   if (await continueWithRoutedTask(payload)) return;
-  await announceDone(payload);
+  endingPayload = payload;
   const cwd = typeof payload.cwd === "string" && isAbsolute(payload.cwd) ? payload.cwd : process.cwd();
   const { findSessionHome, findSessionRoot } = await import("../shared-node/run-root.mjs");
   // With no run and no unit open there is no run root: with no human, the repo the session published from may still have
@@ -147,7 +154,7 @@ async function tellNextAction() {
   if (!forSession(run, payload.session_id)) return;
   if (await endedForNewPb(payload, root)) return;
   if (!decide(run, payload.session_id, payload.stop_hook_active === true)) return;
-  process.stdout.write(JSON.stringify({ decision: "block", reason: `Pairing Buddy run at ${root}. ${run.action}` }));
+  block(`Pairing Buddy run at ${root}. ${run.action}`);
 }
 
 // A hook that keeps failing blocks until its blocks stall (shared-node/limits.mjs, each one a try with no progress), so its own
@@ -175,11 +182,14 @@ function clearFailedBlocks(sessionId) {
 // Under auto a hook that fails must not let the turn end with work left: nobody would come back to it. It blocks once with
 // the one step that always holds, reading pb's next step again. A session with a human loses nothing to silence.
 let autoPayload = null;
+// Set once the turn may end: it is announced as done only after nothing has blocked it.
+let endingPayload = null;
 try {
   if (process.env.PAIRINGBUDDY_SOLO !== "true") await tellNextAction();
   if (autoPayload !== null) clearFailedBlocks(autoPayload.session_id);
 } catch (e) {
   if (autoPayload !== null && (await failedBlocksLeft(autoPayload.session_id))) {
-    process.stdout.write(JSON.stringify({ decision: "block", reason: `Pairing Buddy's Stop hook failed (${String(e?.message ?? e).slice(0, 200)}), so it could not tell whether work is left. Run pb status --action (node ${PLUGIN}/cli/pb.mjs status --action) and do what it says; end the turn only when it says nothing can go on.` }));
+    block(`Pairing Buddy's Stop hook failed (${String(e?.message ?? e).slice(0, 200)}), so it could not tell whether work is left. Run pb status --action (node ${PLUGIN}/cli/pb.mjs status --action) and do what it says; end the turn only when it says nothing can go on.`);
   }
 }
+if (endingPayload !== null && !blocked) await announceDone(endingPayload);
