@@ -539,6 +539,8 @@ export function buildReport(ledger, artifactsDir, lensMap = LENS_MAP) {
     refuted: [...found.refuted, ...merged.refuted],
     unrefuted: [...found.unrefuted, ...merged.unrefuted],
     uncovered: [...found.uncovered, ...uncovered],
+    // The lenses that said they could not see what they were asked to review: G:task-end holds the task as not reviewed.
+    unreviewed: merged.unreviewed ?? [],
     gaps: [...found.gaps, ...coverageGaps(current, returns)],
   };
   const { finisher, ...spent } = stageSpentRead(ledger);
@@ -579,6 +581,7 @@ export function lensRecordOf(ledger, report, lensMap = LENS_MAP) {
     refuted: report.refuted.length,
     unrefuted: report.unrefuted.length,
     uncovered: report.uncovered,
+    unreviewed: report.unreviewed ?? [],
   };
 }
 

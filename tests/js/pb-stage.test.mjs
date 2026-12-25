@@ -1253,6 +1253,7 @@ test("stage_finish_writes_safety_net_lens_record", () => {
     refuted: 0,
     unrefuted: 1,
     uncovered: ["corpus-misalignment", "done-conditions"],
+    unreviewed: [],
   });
   for (const claim of claims) assert.ok(!JSON.stringify(record).includes(claim), "the record holds no finding content");
   assert.ok(!JSON.stringify(record).includes("secret-place"), "the record holds no finding location");

@@ -82,7 +82,7 @@ const FIX = {
   paths: { test_config: homeOf('test-config.json'), human_guidance: homeOf('human-guidance.json') },
 };
 
-let { paths: corpus, taskType, rolledBack, suiteRed, pieces } = snapshot;
+let { paths: corpus, taskType, rolledBack, suiteRed, pieces, mergeReview } = snapshot;
 
 // A check red at the start whose commit is pb's own is never the human's first (shared-node/check-red.mjs): pb stage back
 // reverts pb's lone review fix, or hands the check's error to a fixer as the stage's first work, and the suite runs again.
@@ -101,7 +101,7 @@ if (suiteRed) {
     }
     snapshot = await suiteThenSnapshot(MENDED_ROUND);
     if (snapshot.stopped) return snapshot.stopped;
-    ({ paths: corpus, taskType, rolledBack, suiteRed, pieces } = snapshot);
+    ({ paths: corpus, taskType, rolledBack, suiteRed, pieces, mergeReview } = snapshot);
     // Still red: pb is asked once more, and holds the stop it raises (its own mend did not turn the check green).
     if (suiteRed) back = await runCommands(stage, ['stage back'], { round: SUITE_RED_ROUND, item: 'mended' });
   }
@@ -119,7 +119,8 @@ const lensResult = await lensAttack({
   priorRollbacks: redFix === null ? rolledBack : redFix.failedAttempts,
   ...(redFix === null ? {} : { priorAttempts: redFix.attempts }),
   corpus,
-  subject: { subject_diff: '.pairingbuddy/run/subject.diff', changed: '.pairingbuddy/run/changed.json' },
+  // A merge review's reviewers run no git: the versions pb wrote of each file resolved by hand are part of their subject.
+  subject: { subject_diff: '.pairingbuddy/run/subject.diff', changed: '.pairingbuddy/run/changed.json', ...(mergeReview === null || mergeReview === undefined ? {} : { merge_review: mergeReview }) },
   pieces,
   schema: LENS_SCHEMA,
   refuterSchema: REFUTER_SCHEMA,

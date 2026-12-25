@@ -3,10 +3,11 @@
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { GO_ON_ANSWER } from "../../shared-node/questions.mjs";
+import { endReviewFacts, gateQuestion, PUBLISH_GATE } from "../../shared-node/gates.mjs";
 import { makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
 
@@ -88,4 +89,64 @@ test("a plan question with 20 already kept is kept in full too, decided by pb", 
   assert.equal(kept.questions[20].ambiguity, "Split the tracer?");
   assert.equal(kept.questions[20].answeredBy, "pb");
   assert.equal(Object.hasOwn(kept, "questionsMore"), false);
+});
+
+// Live: a session filed a gap in pb itself with pb question add, and it landed in the unit's task as a decision for the
+// human. A gap in pb is no decision about the project: --pb-gap records it in pb's own gaps record, kept with the reports,
+// and the unit's questions and task stay as they were.
+const gapsPath = (repo) => join(repo.dir, ".pairingbuddy", "reports", "pb-gaps.json");
+
+test("a gap in pb goes to pb's gaps record, never into the unit's questions or task", () => {
+  const repo = makeRepo();
+  openUnit(repo);
+
+  const { code, stdout, stderr } = pb(repo, "question", "add", "--pb-gap", "--text", "The", "merge", "review", "lenses", "cannot", "run", "git");
+
+  assert.equal(code, 0, stderr);
+  const said = pbJson(stdout);
+  assert.equal(said.pbGap, true);
+  assert.equal(said.added, undefined, "no question was added");
+  assert.match(said.action, /gap in pb/i);
+  assert.doesNotMatch(said.action, /written into the task|pb decided/);
+  assert.equal(unitOf(repo).questions, undefined, "the unit holds no question for it");
+  const { gaps } = JSON.parse(readFileSync(gapsPath(repo), "utf8"));
+  assert.equal(gaps.length, 1);
+  assert.equal(gaps[0].text, "The merge review lenses cannot run git");
+  assert.equal(gaps[0].unit, "TB1");
+  assert.equal(typeof gaps[0].at, "string");
+});
+
+test("gaps in pb add up in the record, between units too", () => {
+  const repo = makeRepo();
+
+  assert.equal(pb(repo, "question", "add", "--pb-gap", "--text", "First", "gap").code, 0);
+  openUnit(repo);
+  assert.equal(pb(repo, "question", "add", "--pb-gap", "--text", "Second", "gap").code, 0);
+
+  const { gaps } = JSON.parse(readFileSync(gapsPath(repo), "utf8"));
+  assert.deepEqual(gaps.map(({ text, unit }) => [text, unit ?? null]), [["First gap", null], ["Second gap", "TB1"]]);
+  assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "plan-questions.json")), false, "no plan question either");
+});
+
+// The unit's end review lists the gaps its sessions found in pb, so the human can pass them on: a line apart, never a
+// question, and nothing that holds the publish.
+test("the unit's end review lists its gaps in pb, apart from its questions", () => {
+  const repo = makeRepo();
+  openUnit(repo);
+  assert.equal(pb(repo, "question", "add", "--pb-gap", "--text", "The", "lenses", "cannot", "run", "git").code, 0);
+
+  const facts = endReviewFacts(repo.dir);
+  const review = gateQuestion(PUBLISH_GATE, { reason: "pb decided 1 thing for you while the run went on", facts }).question;
+
+  assert.deepEqual(facts.pbGaps.map(({ text }) => text), ["The lenses cannot run git"]);
+  assert.equal(facts.doubts, undefined, "it is no question");
+  assert.match(review, /Gap in pb[^\n]*: The lenses cannot run git/, review);
+});
+
+test("a gap in pb takes no recommendation: there is nothing in the project to rework", () => {
+  const repo = makeRepo();
+  openUnit(repo);
+
+  assert.notEqual(pb(repo, "question", "add", "--pb-gap", "--recommend", "Fix pb", "--text", "A gap").code, 0);
+  assert.equal(unitOf(repo).questions, undefined);
 });

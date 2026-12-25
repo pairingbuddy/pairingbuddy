@@ -183,6 +183,19 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
     assert.match(question.ambiguity, /timed out/);
   });
 
+  // A review that could not see its subject is work left, never a pass: it gets a rework round like a real problem.
+  test("a review whose lens could not see its subject is queued to be reworked, never passed as reviewed", () => {
+    const repo = makeRepo();
+    const artifacts = join(repo.taskDir, "artifacts");
+    reviewed(artifacts, {});
+    writeNet(artifacts, netKey("lens", "code"), { findings: [], could_not_review: true, not_checked: "I could not run git" });
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+    const [question] = repo.unit().questions;
+    assert.match(question.ambiguity, /could not see what it was asked to review/);
+    assert.equal(question.answer, "Rework them in this unit");
+  });
+
   test("a refactoring step left undone is queued, and the gate passes", () => {
     const repo = makeRepo({ ledger: { checkpoints: [{ step: "refactor-step", stage: "code-refactor-apply", key: "code-refactor-apply.step.extract-total.r1.a1", attempt: 1, leftAsIs: "refused 3 times" }] } });
     reviewed(join(repo.taskDir, "artifacts"), {});
@@ -270,5 +283,24 @@ describe("the review of the files resolved by hand in a base merge", () => {
     const schema = JSON.parse(readFileSync(new URL("../../contracts/schemas/unit.schema.json", import.meta.url), "utf8"));
     assert.equal(schema.properties.baseMerges.items.properties.reviewed?.type, "object", "the unit schema names the record");
     assert.deepEqual(violations(schema, repo.unit()).filter((line) => line.startsWith("$.baseMerges")), [], "the merges validate against the unit schema");
+  });
+
+  // Live: every lens said it could not run git, and the merge was still recorded as reviewed.
+  test("its task's end leaves the merge unreviewed when lenses of its review could not see the files", async () => {
+    const { handResolved } = await import("../../shared-node/publish.mjs");
+    const repo = makeRepo();
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "merge"], { cwd: repo.dir });
+    const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo.dir, encoding: "utf8" }).trim();
+    const title = `Mend 1 in T1a: review the files resolved by hand in the merge at ${head.slice(0, 7)}`;
+    const record = { stage: SAFETY_NET, attempt: 1, lenses: [], survivors: 0, refuted: 0, unrefuted: 0, uncovered: ["code"], unreviewed: ["code"] };
+    writeLedger(repo.ledgerPath, makeLedger({ seq: 1, task: title, taskType: "code_mend", stages: [{ name: SAFETY_NET, status: "done", attempt: 1 }], gates: { [TASK_END]: { source: "auto" } }, lenses: { "safety-net": record } }));
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "T1a", tasks: [], commits: [], baseMerges: [{ sha: head, resolved: ["a.mjs"] }] }));
+    recordGreenFullSuite(repo.dir, repo.ledgerPath);
+
+    const ended = runPb(repo, ["task", "end"]);
+
+    assert.equal(ended.code, 0, `the task ends: ${ended.stdout} ${ended.stderr}`);
+    assert.deepEqual(repo.unit().baseMerges, [{ sha: head, resolved: ["a.mjs"] }]);
+    assert.match(handResolved(repo.unit()), /a\.mjs/, "G:publish still holds the files for the human");
   });
 });

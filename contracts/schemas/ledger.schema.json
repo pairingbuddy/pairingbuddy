@@ -843,7 +843,7 @@
       }
     },
     "lenses": {
-      "description": "Lens records by name (the one the publish gate reads is \"safety-net\"). `pb stage finish` on a safety-net stage writes \"safety-net\": the stage, the attempt, the lenses that ran with their models, the counts of surviving, refuted and unrefuted findings, and the names of uncovered lenses. It holds no finding content. May be absent.",
+      "description": "Lens records by name (the one the publish gate reads is \"safety-net\"). `pb stage finish` on a safety-net stage writes \"safety-net\": the stage, the attempt, the lenses that ran with their models, the counts of surviving, refuted and unrefuted findings, the names of uncovered lenses, and of those that could not see their subject (unreviewed). It holds no finding content. May be absent.",
       "type": "object",
       "properties": {
         "safety-net": {
@@ -882,6 +882,13 @@
               "minimum": 0
             },
             "uncovered": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "unreviewed": {
+              "description": "The lenses that said they could not see what they were asked to review (could_not_review): the task was not reviewed there.",
               "type": "array",
               "items": {
                 "type": "string"
