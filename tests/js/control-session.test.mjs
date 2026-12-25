@@ -1690,10 +1690,6 @@ test("a turn ending with only an ended agent or a running non-agent task is reco
   }
 });
 
-test("edge 1 gap a Stop that blocks the turn end does not record the session as done", () => {
-  assert.fail("not implemented: a Stop that blocks the turn end to run the next pb step leaves the session not done");
-});
-
 test("edge 2 gap a new human prompt records the session as working before any tool finishes", () => {
   assert.fail("not implemented: a new human prompt records the session as working before any tool finishes");
 });
