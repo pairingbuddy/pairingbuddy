@@ -2,7 +2,7 @@ import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "./pb-in-process.mjs";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -152,6 +152,31 @@ test("drifted session holding a routed entry is not announced done", () => {
   const records = readRecords({ dir: join(at.home, ".pairingbuddy", "control", "records") });
   assert.notEqual(records.find((record) => record.session_id === at.session)?.state, "done", JSON.stringify(records));
 });
+
+test("drifted session holding a routed entry beside an unreadable inbox line is not announced done", () => {
+  const at = sessionWithRun("stop-drift-held-bad-line");
+  startOn(at, OLD);
+  deliver({ inboxDir: at.inboxDir, deliveries: [{ session_id: at.session, task: "Task 10: Totals" }] });
+  appendFileSync(join(at.inboxDir, `${at.session}.jsonl`), "{not json\n");
+
+  stopOn(at, NEW);
+
+  const records = readRecords({ dir: join(at.home, ".pairingbuddy", "control", "records") });
+  assert.notEqual(records.find((record) => record.session_id === at.session)?.state, "done", JSON.stringify(records));
+});
+
+for (const source of ["compact", "clear"]) {
+  test(`matching build on SessionStart after ${source} delivers a routed task and takes it from the inbox`, () => {
+    const at = sessionWithRun(`stop-drift-same-build-${source}`);
+    startOn(at, OLD);
+    deliver({ inboxDir: at.inboxDir, deliveries: [{ session_id: at.session, task: "Task 10: Totals" }] });
+
+    const told = hook("session-start.mjs", at, OLD, { hook_event_name: "SessionStart", source });
+
+    assert.match(JSON.stringify(told), /Task 10: Totals/);
+    assert.deepEqual(readInbox({ inboxDir: at.inboxDir, session_id: at.session }), []);
+  });
+}
 
 test("drifted build on the prompt hook leaves a routed task or answer in the inbox for the restarted session", () => {
   const at = sessionWithRun("stop-drift-prompt-hook");

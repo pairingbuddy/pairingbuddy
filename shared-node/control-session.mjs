@@ -144,13 +144,24 @@ export function deliver({ inboxDir, deliveries }) {
   }
 }
 
-export function readInbox({ inboxDir, session_id }) {
-  const file = inboxFile(inboxDir, session_id);
-  if (!existsSync(file)) return [];
+// An unreadable line is skipped, so it never hides the entries beside it.
+function inboxEntries(file) {
   return readFileSync(file, "utf8")
     .split("\n")
     .filter(Boolean)
-    .map((line) => JSON.parse(line));
+    .flatMap((line) => {
+      try {
+        return [JSON.parse(line)];
+      } catch {
+        return [];
+      }
+    });
+}
+
+export function readInbox({ inboxDir, session_id }) {
+  const file = inboxFile(inboxDir, session_id);
+  if (!existsSync(file)) return [];
+  return inboxEntries(file);
 }
 
 export function clearInbox({ inboxDir, session_id }) {
@@ -164,16 +175,7 @@ export function takeInbox({ inboxDir, session_id }) {
   if (!existsSync(file)) return [];
   const claimed = `${file}.${process.pid}.claimed`;
   renameSync(file, claimed);
-  const entries = readFileSync(claimed, "utf8")
-    .split("\n")
-    .filter(Boolean)
-    .flatMap((line) => {
-      try {
-        return [JSON.parse(line)];
-      } catch {
-        return [];
-      }
-    });
+  const entries = inboxEntries(claimed);
   rmSync(claimed, { force: true });
   return entries;
 }
