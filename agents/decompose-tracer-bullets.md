@@ -128,9 +128,10 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 6. Put every cross-cutting fix (a logging fix, a migration, a rename, a refactor) inside the slice whose path needs it, as one of its tasks, never as a slice of its own, unless it is independently shippable value the human can run
 7. For each unknown with `suggested_action: "spike"`, mark the TB whose path needs the answer as including a spike and describe what the spike needs to answer: a spike is a task inside that slice, never a slice of its own
 8. Ensure each TB ends with a clear verification description: the automated check (a test, a browser check, a scripted run) that the slice works end-to-end by running its entry point on the real path, not only the tests. pb runs the plan with no human, so what truly needs a person waits for the plan's one final `[HUMAN]` task, never a slice
-9. Ensure each TB is independently valuable (YAGNI — you can stop after any TB)
-10. For each TB, provide a high-level list of tasks (details will be expanded by the sequence-tasks agent)
-11. Set dependencies between TBs (which must complete before which)
+9. Keep main unbroken. Nothing reaches the main branch until the new work is at feature parity with what main already does, so no TB merges to main, promotes or deploys while pieces are missing: every slice is built and proven on its own stacked branch, and the plan ends with green builds and open pull requests. End to end means through the real code paths, with every external service the work talks to (an API, webhooks or events, sending email) behind fakes built on its known behaviour: contract tests, recorded responses or fakes prove the integration without the live service. A slice for an environment builds and tests what the environment needs, and nothing is deployed to staging or any other shared environment before the plan's final task, the one human sanity check at the end; only what that last staging run finds is fixed after it. Taking main into a feature branch is fine
+10. Ensure each TB is independently valuable (YAGNI — you can stop after any TB)
+11. For each TB, provide a high-level list of tasks (details will be expanded by the sequence-tasks agent)
+12. Set dependencies between TBs (which must complete before which)
 
 ### Step 3: Human Review
 

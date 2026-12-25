@@ -91,3 +91,42 @@ export function withOpenChecks(text, open) {
   }
   return current;
 }
+
+// Main is never broken: nothing reaches the main branch or a shared environment until the new work is at feature parity
+// with what main already does. Every task is built and proven on its own (stacked) branch; the one staging run is the
+// plan's final verification, its last task. One problem per earlier task whose title or body merges, pushes, lands or
+// promotes into a main branch, or deploys, promotes or releases to staging or production. Taking main into a feature
+// branch ("merge main into the branch") is no problem, nor a sentence that says the work does not reach main. A writing
+// check for the plan check (pb plan next --dry-run), never a stop. mainBranches: the branches main stands for (git-config's
+// protected branches and the remote's default).
+const escaped = (word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const NEGATED = /\b(?:not|never|no|nothing|don't|doesn't|won't|without|until)\b/i;
+const SHARED_ENV = /\b(?:deploy\w*|promot\w*|release\w*|roll\w*\s+out|ship\w*|push\w*)\b[^.;\n]{0,40}?\b(?:to|on|onto|into)\s+(?:the\s+)?(?:a\s+)?(?:staging|production|prod|shared\s+environment)\b/i;
+const mainPattern = (mainBranches) => {
+  const names = [...new Set(mainBranches.filter((name) => typeof name === "string" && name.trim() !== "").map((name) => escaped(name.trim())))];
+  if (names.length === 0) return null;
+  return new RegExp(`\\b(?:merg\\w*|push\\w*|land\\w*|promot\\w*|ship\\w*)\\b[^.;\\n]{0,40}?\\b(?:to|into|onto|on)\\s+(?:the\\s+)?\`?(?:[\\w.-]+\\/)?(?:${names.join("|")})\`?(?![\\w/-])`, "i");
+};
+
+// Whether a sentence of text matches the pattern with no negating word before the match.
+const saysPlainly = (text, pattern) =>
+  text.split(/[.;\n]+/).some((sentence) => {
+    const match = pattern.exec(sentence);
+    return match !== null && !NEGATED.test(sentence.slice(0, match.index));
+  });
+
+const PARITY_FIX =
+  "nothing reaches main or a shared environment until the work is at feature parity with what main already does: keep it on its stacked branches, prove it with tests (contract tests, recorded responses or fakes for external services), and leave the one staging check to the plan's final task";
+
+export function mainBeforeParityProblems(units, { mainBranches = ["main", "master"] } = {}) {
+  const main = mainPattern(mainBranches);
+  return units
+    .flatMap((unit) => unit.tasks)
+    .slice(0, -1)
+    .flatMap(({ title, body }) => {
+      const text = `${title}\n${body ?? ""}`;
+      if (main !== null && saysPlainly(text, main)) return [`the task "${title}" merges into the main branch before the plan's final verification; ${PARITY_FIX}`];
+      if (saysPlainly(text, SHARED_ENV)) return [`the task "${title}" deploys to a shared environment before the plan's final verification; ${PARITY_FIX}`];
+      return [];
+    });
+}

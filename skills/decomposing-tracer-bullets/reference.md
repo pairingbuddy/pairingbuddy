@@ -21,7 +21,7 @@ The key insight: **each tracer bullet is a complete, working feature** — not a
 Every slice states two things in the human's terms:
 
 - **Demo:** what the human can do at its end that they could not before. "Run the export against my local database and open the full report file", not "report writer module done".
-- **Entry point:** how it is run. `report-export --out nightly.csv`, the nightly job in staging, `GET /reports/nightly`, the reports page. Never only the test suite.
+- **Entry point:** how it is run. `report-export --out nightly.csv`, the nightly job run on its schedule, `GET /reports/nightly`, the reports page. Never only the test suite.
 
 The proposal shown to the human leads with these, slice by slice. The code each slice takes comes after, as its tasks.
 
@@ -30,6 +30,8 @@ The proposal shown to the human leads with these, slice by slice. The code each 
 ### 1. End-to-End Through All Layers
 
 Every tracer bullet must touch all the layers it will eventually need. If the feature involves UI, API, business logic, and storage, then TB1 touches all four — even if it only handles the simplest possible case.
+
+End to end means through the real code paths, not through main or staging. Each external service the work talks to (an API, webhooks or events, sending email) sits behind a fake built on its known behaviour: contract tests, recorded responses or fakes, so the suite proves the integration without the live service.
 
 **Right:** TB1 handles a single item, happy path, through all layers.
 **Wrong:** TB1 builds all the database models. TB2 builds all the API endpoints. TB3 builds the UI.
@@ -41,7 +43,7 @@ Each TB adds the minimum needed to deliver its goal. TB1 is the simplest useful 
 ### 3. YAGNI Alignment
 
 You can stop after any TB and have something that works. This means:
-- TB1 is independently deployable
+- TB1 works on its own, proven by its tests (it is not deployed: nothing reaches main or staging before feature parity)
 - Each subsequent TB adds value but is not required
 - If requirements change after TB3, you haven't wasted work on TB7
 
@@ -67,7 +69,7 @@ TB1 should be the absolute simplest end-to-end path:
 
 ### Follow the Human's Order
 
-When the human's goal names stages, the slices follow them in that order. "First a command I run locally, then the same thing on a schedule in staging, then send the file automatically" is three slices, in that order, each a widening of the same path. If the order is unclear, brainstorming confirms it before decomposition starts.
+When the human's goal names stages, the slices follow them in that order. "First a command I run locally, then the same thing on a schedule, then send the file automatically" is three slices, in that order, each a widening of the same path. If the order is unclear, brainstorming confirms it before decomposition starts. A stage in a shared environment such as staging is built and proven by tests on the branch; deploying it there waits for the plan's final task.
 
 ### Add One Dimension Per TB
 
@@ -84,9 +86,9 @@ Each subsequent TB widens or hardens the same path by exactly one new dimension:
 
 This is illustrative — the actual dimensions depend on the feature.
 
-### Natural Deployment Points
+### Natural Stopping Points
 
-TB boundaries should align with points where you could deploy and get value. Ask: "If we stopped here, would users benefit?" If yes, it's a good boundary.
+TB boundaries should align with points where the work would give value once it ships. Ask: "If we stopped here, would users benefit?" If yes, it's a good boundary. Shipping itself waits: nothing reaches the main branch until the new work is at feature parity with what main already does, so a TB boundary is never a merge to main or a deploy.
 
 ### Independent Value
 
@@ -135,10 +137,10 @@ None of these says what the human can run. "Logger cleanup" and "migration" are 
 | TB | Demo | Entry point |
 |----|------|-------------|
 | TB1 | Run the export against my local database and open the full report file | `report-export --out nightly.csv` |
-| TB2 | See last night's file in the shared staging folder, written by the scheduled job, which retries, catches up a missed run and alerts on failure | the nightly export job in staging |
-| TB3 | The stored file reaches its recipients without anyone sending it | the job's delivery step, checked in the recipients' inbox |
+| TB2 | See last night's file in the output folder, written by the scheduled job, which retries, catches up a missed run and alerts on failure | the nightly export job, run on its schedule |
+| TB3 | The stored file reaches its recipients without anyone sending it | the job's delivery step, checked against a fake mail service built on the real one's known behaviour |
 
-The migration and the logger cleanup are tasks inside TB1, whose path needs them. The spike is a task inside the slice whose path needs its answer.
+The migration and the logger cleanup are tasks inside TB1, whose path needs them. None of the slices merges to main or deploys: the one staging run, with the job deployed there, is the plan's final task. The spike is a task inside the slice whose path needs its answer.
 
 A cross-cutting fix is a slice of its own only when it is independently shippable value the human can run.
 
@@ -173,6 +175,12 @@ Early TBs exist to prove the path works. Polish comes later. If your assumptions
 Every TB must have a verification task that proves it works end-to-end.
 
 **Right:** Every TB ends with a concrete verification that demonstrates working functionality: the human runs its entry point on the real path.
+
+### Shipping Before Feature Parity
+
+**Wrong:** TB1 merges to main and deploys to staging so the next slices can build on it there.
+
+Main and the shared environment break while pieces are missing. Every slice is built and proven on its own stacked branch instead, the plan ends with green builds and open pull requests, and the one staging run is the plan's final task. Only what that run finds is fixed after it.
 
 ## Inline Spikes
 
