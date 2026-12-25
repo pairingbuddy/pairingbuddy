@@ -1690,6 +1690,31 @@ test("a turn ending with only an ended agent or a running non-agent task is reco
   }
 });
 
-test("edge 5 gap a turn ending under a running background workflow that is not pb's is not recorded as done", () => {
-  assert.fail("not implemented: a turn ending under a running background workflow that is not pb's is not recorded as done");
+test("edge 5 gap a turn ending under a running background workflow that is not pb's is not recorded as done", async () => {
+  const { announce, writeRecord, readRecords } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, mkdirSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "cli" };
+  const recordsDir = join(home, ".pairingbuddy", "control", "records");
+  const workflow = { id: "w1", type: "workflow", status: "running", name: "deep-research", description: "Research the question" };
+
+  try {
+    mkdirSync(recordsDir, { recursive: true });
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "s1", goal: "Task 141", state: "working", now: new Date().toISOString(), cwd }) });
+
+    const stopped = spawnSync("node", [join(root, "hooks", "stop.mjs")], { cwd, env, input: JSON.stringify({ session_id: "s1", cwd, background_tasks: [workflow] }), encoding: "utf8" });
+    const state = readRecords({ dir: recordsDir }).find((r) => r.session_id === "s1")?.state;
+
+    assert.equal(stopped.status, 0, "the Stop hook runs to its end");
+    assert.equal(state, "working", "a session whose background workflow still runs is not recorded as done");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
