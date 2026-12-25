@@ -1627,10 +1627,6 @@ test("edge 2 a new human prompt records the session as working so a task routed 
   }
 });
 
-test("edge 2 gap placeholder a new human prompt records the session as working before any tool finishes", () => {
-  assert.fail("not implemented: a new human prompt must record the session as working so a routed task is refused");
-});
-
 test("edge 4 gap placeholder a turn ending under a running background agent is not recorded as done", () => {
   assert.fail("not implemented: a turn that ends while a background agent runs must not record the session as done");
 });
