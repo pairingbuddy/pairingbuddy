@@ -7,7 +7,9 @@ export function writeRecord({ dir, record }) {
   const file = join(dir, `${encodeURIComponent(record.session_id)}.json`);
   // Written beside the record and renamed over it, so a reader never sees a half-written file.
   const temp = `${file}.${process.pid}.tmp`;
-  writeFileSync(temp, JSON.stringify(record));
+  // The folder first recorded stays: it is where the session started, the one a wake can resume it in.
+  const cwd = readRecord(file)?.cwd;
+  writeFileSync(temp, JSON.stringify(cwd === undefined ? record : { ...record, cwd }));
   renameSync(temp, file);
 }
 
