@@ -1627,6 +1627,31 @@ test("edge 2 a new human prompt records the session as working so a task routed 
   }
 });
 
-test("edge 4 gap placeholder a turn ending under a running background agent is not recorded as done", () => {
-  assert.fail("not implemented: a turn that ends while a background agent runs must not record the session as done");
+test("edge 4 gap placeholder a turn ending under a running background agent is not recorded as done", async () => {
+  const { announce, writeRecord, readRecords } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, mkdirSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "cli" };
+  const recordsDir = join(home, ".pairingbuddy", "control", "records");
+  const agent = { id: "a1", type: "subagent", status: "running", agent_type: "general-purpose", description: "Explore the codebase" };
+
+  try {
+    mkdirSync(recordsDir, { recursive: true });
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "s1", goal: "Task 141", state: "working", now: new Date().toISOString(), cwd }) });
+
+    const stopped = spawnSync("node", [join(root, "hooks", "stop.mjs")], { cwd, env, input: JSON.stringify({ session_id: "s1", cwd, background_tasks: [agent] }), encoding: "utf8" });
+    const state = readRecords({ dir: recordsDir }).find((r) => r.session_id === "s1")?.state;
+
+    assert.equal(stopped.status, 0, "the Stop hook runs to its end");
+    assert.equal(state, "working", "a session whose background agent still runs is not recorded as done");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
