@@ -1555,6 +1555,45 @@ test("edge 1 a Stop that blocks the turn end to run the next pb step leaves the 
   }
 });
 
+test("edge 1 the attended next step block and the failed hook block leave the session not done too", async () => {
+  const { readRecords } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { spawnSync, execFileSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "control-session-cwd-")));
+  // TMPDIR is the test's own: the failed hook counts its blocks in the temp folder.
+  const env = { ...process.env, HOME: home, TMPDIR: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "cli" };
+  const stop = (payload, extraEnv = {}) =>
+    spawnSync("node", [join(root, "hooks", "stop.mjs")], { cwd, env: { ...env, ...extraEnv }, input: JSON.stringify({ cwd, background_tasks: [], ...payload }), encoding: "utf8" });
+  const stateOf = (id) => readRecords({ dir: join(home, ".pairingbuddy", "control", "records") }).find((r) => r.session_id === id)?.state;
+
+  try {
+    execFileSync("git", ["init", "-q"], { cwd });
+    mkdirSync(join(cwd, ".pairingbuddy", "run"), { recursive: true });
+    writeFileSync(join(cwd, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ branch: "feat/x", tasks: [] }));
+    // A run whose ledger cannot be read: an attended session is told so, the cheapest next step there is.
+    mkdirSync(join(cwd, ".pairingbuddy", "run", "task"), { recursive: true });
+    writeFileSync(join(cwd, ".pairingbuddy", "run", "task", "ledger.json"), "{");
+
+    mkdirSync(join(home, ".pairingbuddy", "control", "records"), { recursive: true });
+
+    const attended = JSON.parse(stop({ session_id: "s1" }).stdout || "{}");
+    const failed = JSON.parse(stop({ session_id: "s2", permission_mode: "auto" }, { PAIRINGBUDDY_TEST_STOP_HOOK_THROW: "1" }).stdout || "{}");
+
+    assert.equal(attended.decision, "block", "the Stop hook blocks an attended turn's end to tell the next step");
+    assert.equal(stateOf("s1"), undefined, "an attended session told its next step is not recorded as done");
+    assert.match(failed.reason ?? "", /Stop hook failed/, "the failed Stop hook blocks the turn's end");
+    assert.equal(stateOf("s2"), undefined, "a session blocked by the failed hook is not recorded as done");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test("edge 2 a new human prompt records the session as working so a task routed while busy is refused", async () => {
   const { announce, writeRecord, readRecords } = await import("../../shared-node/control-session.mjs");
   const { mkdtempSync, rmSync, mkdirSync, existsSync } = await import("node:fs");
