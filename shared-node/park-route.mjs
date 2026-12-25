@@ -19,7 +19,7 @@ import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
 import { unitOfBranch } from "./plan-text.mjs";
 import { dependencyChainOf } from "./stack.mjs";
 import { isStageActive } from "./stages.mjs";
-import { unitPlanTasks } from "./next-unit.mjs";
+import { unitPlanTasks, unitReadyToPublish } from "./next-unit.mjs";
 import { baseTakeInMoves, conflictsPastTasks, suiteMendsSpent, tasksForConflicts } from "./unit-end.mjs";
 import { pbCommand } from "./verbs.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
@@ -107,6 +107,10 @@ export function parkingFacts(root, ledger, forced = null, { auto: given } = {}) 
   return facts === null ? null : { ...facts, orphans, auto: facts.auto ?? (orphans.length === 0 ? false : (given ?? autoNow(root, ledger))) };
 }
 
+// With no run open (ledger null), whether the open unit has a finished task its plan says is ready to publish: the state
+// pb status --action answers by opening the publish run.
+const awaitsPublishRun = (root, ledger, unitFile) => ledger === null && unitFile?.tasks?.length > 0 && unitReadyToPublish(root, unitFile);
+
 function parkingFactsOf(root, ledger, forced, given, entries, all) {
   const unitFile = jsonOr(join(root, ".pairingbuddy", "run", "unit.json"), null);
   const skipped = skippedPlanUnits(root);
@@ -125,7 +129,8 @@ function parkingFactsOf(root, ledger, forced, given, entries, all) {
   // Under auto an open publish run nothing waits on is pb's to send out as a draft: G:publish passes under the auto policy,
   // or asks with its reason and the unit is parked on it once. It goes out first, never set aside for the next parked
   // unit's switch (live, 2026-12-25: each unit taken up to publish was set aside at once for the next, in a circle).
-  const ownDraft = auto && wait?.kind === "aside" && isPublishRun(ledger);
+  // So is a unit whose task is done with no run open (a task end has just removed it): its publish run opens next.
+  const ownDraft = auto && wait?.kind === "aside" && (isPublishRun(ledger) || awaitsPublishRun(root, ledger, unitFile));
   const active = wait === null ? null : { unit: unitFile?.unit ?? null, kind: wait.kind, busy: wait.busy === true, waiting: wait.why !== undefined, why: wait.why, approved: wait.approved === true || ownDraft };
   const facts = entries.map((entry) => ({ ...entryFacts(root, entry, units, { auto }), why: parkedPaths(entry.why, entry.id) }));
   const parkedNames = [...facts.map(({ unit }) => unit), ...(active?.waiting && active.unit ? [active.unit] : []), ...skipped];
