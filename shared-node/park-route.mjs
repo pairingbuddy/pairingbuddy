@@ -121,8 +121,12 @@ function parkingFactsOf(root, ledger, forced, given, entries, all) {
   // So is a full suite still red at HEAD after the cap of Mend tasks.
   const redPastMends = !unresolved && waited !== null && waited.busy !== true && unitFile !== null && suiteMendsSpent(root, unitFile, ledger?.tests?.full);
   const wait = unresolved ? { kind: "decision", why: "its base merge left conflicts marked that the tasks which tried could not resolve" } : redPastMends ? { kind: "decision", why: "its full suite still fails at HEAD after its Mend tasks made no progress" } : waited;
-  const active = wait === null ? null : { unit: unitFile?.unit ?? null, kind: wait.kind, busy: wait.busy === true, waiting: wait.why !== undefined, why: wait.why, approved: wait.approved === true };
   const auto = entries.length === 0 ? false : (given ?? autoNow(root, ledger));
+  // Under auto an open publish run nothing waits on is pb's to send out as a draft: G:publish passes under the auto policy,
+  // or asks with its reason and the unit is parked on it once. It goes out first, never set aside for the next parked
+  // unit's switch (live, 2026-12-25: each unit taken up to publish was set aside at once for the next, in a circle).
+  const ownDraft = auto && wait?.kind === "aside" && isPublishRun(ledger);
+  const active = wait === null ? null : { unit: unitFile?.unit ?? null, kind: wait.kind, busy: wait.busy === true, waiting: wait.why !== undefined, why: wait.why, approved: wait.approved === true || ownDraft };
   const facts = entries.map((entry) => ({ ...entryFacts(root, entry, units, { auto }), why: parkedPaths(entry.why, entry.id) }));
   const parkedNames = [...facts.map(({ unit }) => unit), ...(active?.waiting && active.unit ? [active.unit] : []), ...skipped];
   const context = { plan, openUnit: active?.waiting ? null : unitFile, parked: parkedNames };
