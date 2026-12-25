@@ -1522,8 +1522,37 @@ test("the control commands refuse a wrong command line with a usage error", asyn
   }
 });
 
-test("edge 1 a Stop that blocks the turn end to run the next pb step leaves the session recorded as not done", () => {
-  assert.fail("not implemented: a Stop that blocks the turn's end for the next pb step must not record the session as done");
+test("edge 1 a Stop that blocks the turn end to run the next pb step leaves the session recorded as not done", async () => {
+  const { announce, writeRecord, readRecords } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { spawnSync, execFileSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "control-session-cwd-")));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "cli" };
+  const recordsDir = join(home, ".pairingbuddy", "control", "records");
+
+  try {
+    // A unit open with no run: with no human, the Stop hook blocks the turn's end with pb's next step.
+    execFileSync("git", ["init", "-q"], { cwd });
+    mkdirSync(join(cwd, ".pairingbuddy", "run"), { recursive: true });
+    writeFileSync(join(cwd, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ branch: "feat/x", tasks: [] }));
+    mkdirSync(recordsDir, { recursive: true });
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "s1", goal: "Task 141", state: "working", now: new Date().toISOString() }) });
+
+    const stopped = spawnSync("node", [join(root, "hooks", "stop.mjs")], { cwd, env, input: JSON.stringify({ session_id: "s1", cwd, permission_mode: "auto", background_tasks: [] }), encoding: "utf8" });
+    const told = JSON.parse(stopped.stdout || "{}");
+    const state = readRecords({ dir: recordsDir }).find((r) => r.session_id === "s1")?.state;
+
+    assert.equal(told.decision, "block", "the Stop hook blocks the turn's end to run the next pb step");
+    assert.equal(state, "working", "a session whose turn end is blocked goes on working, so it is not recorded as done");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("edge 2 a new human prompt records the session as working so a task routed while busy is refused", () => {
