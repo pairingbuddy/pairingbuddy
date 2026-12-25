@@ -9310,7 +9310,7 @@ function readControlSent() {
   }
 }
 
-// An idle or permission-blocked session runs no hook, so it would never read its inbox: resume it once, in the background.
+// A done session is idle and would not read its inbox: resume it once, in the background. A live one gets no second claude.
 function wakeSession(session_id, cwd) {
   try {
     const child = spawn("claude", ["--resume", session_id, "-p", "A routed answer or task is waiting in your control inbox."], { cwd: cwd ?? process.cwd(), env: { ...process.env, PAIRINGBUDDY_CONTROL_WAKE: "1" }, detached: true, stdio: "ignore" });
@@ -9330,7 +9330,7 @@ async function controlRoute(args) {
   const records = await controlRecords();
   const routed = route({ records, now: new Date().toISOString(), ...target });
   deliver({ inboxDir: join(CONTROL_DIR, "inbox"), deliveries: routed.deliveries });
-  for (const { session_id } of routed.deliveries) wakeSession(session_id, records.find((record) => record.session_id === session_id)?.cwd);
+  if (kind === "task") for (const { session_id } of routed.deliveries) wakeSession(session_id, records.find((record) => record.session_id === session_id)?.cwd);
   if (routed.sent?.length) {
     mkdirSync(CONTROL_DIR, { recursive: true });
     // Only the latest send per session is kept: an older one would show as received for a later state of the same session.
