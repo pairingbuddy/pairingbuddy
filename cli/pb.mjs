@@ -9313,7 +9313,7 @@ function readControlSent() {
 // A done session is idle and would not read its inbox: resume it once, in the background. A live one gets no second claude.
 function wakeSession(session_id, cwd) {
   try {
-    const child = spawn("claude", ["--resume", session_id, "-p", "A routed answer or task is waiting in your control inbox."], { cwd: cwd ?? process.cwd(), env: { ...process.env, PAIRINGBUDDY_CONTROL_WAKE: "1" }, detached: true, stdio: "ignore" });
+    const child = spawn("claude", ["--resume", session_id, "-p", "A routed task is waiting in your control inbox."], { cwd: cwd ?? process.cwd(), env: { ...process.env, PAIRINGBUDDY_CONTROL_WAKE: "1" }, detached: true, stdio: "ignore" });
     child.on("error", () => {});
     child.unref();
   } catch {

@@ -1326,7 +1326,7 @@ test("edge 25 stale rule covers working only and inbox claims skip bad lines and
   }
 });
 
-test("edge 26 routed answer or task wakes an idle or permission blocked session", async () => {
+test("edge 26 a routed task wakes an idle session and a routed answer wakes no permission blocked one", async () => {
   const { announce, writeRecord, readInbox } = await import("../../shared-node/control-session.mjs");
   const { mkdtempSync, rmSync, mkdirSync, writeFileSync, chmodSync, existsSync, readFileSync } = await import("node:fs");
   const { spawnSync } = await import("node:child_process");
