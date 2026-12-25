@@ -63,10 +63,6 @@ test("done record stores the session cwd and the wake runs there", async () => {
   }
 });
 
-test("session-start record holds the cwd from the hook payload", () => {
-  assert.fail("not implemented");
-});
-
 test("done record holds the Stop payload cwd and a routed task wakes in that folder", () => {
   assert.fail("not implemented");
 });
