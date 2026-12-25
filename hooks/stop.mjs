@@ -100,6 +100,8 @@ function block(reason) {
 // The turn ends: this session announces itself to the control session as done and ready for the next task.
 async function announceDone(payload) {
   try {
+    const { agentInFlight } = await import("../shared-node/background-wait.mjs");
+    if (agentInFlight(payload.background_tasks)) return;
     const { announce, writeRecord, readRecords, sessionGoal } = await import("../shared-node/control-session.mjs");
     const { homedir } = await import("node:os");
     const dir = join(homedir(), ".pairingbuddy", "control", "records");

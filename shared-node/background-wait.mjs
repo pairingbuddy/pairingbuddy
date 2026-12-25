@@ -9,8 +9,17 @@ const isPbTask = (task) =>
   (task.type === "workflow" && typeof task.name === "string" && task.name.startsWith("pairingbuddy:")) ||
   (task.type === "shell" && typeof task.command === "string" && /cli\/pb\.mjs\b/.test(task.command));
 
+const inFlight = (backgroundTasks) => {
+  if (!Array.isArray(backgroundTasks)) return [];
+  return backgroundTasks.filter((task) => task !== null && typeof task === "object" && !ENDED.has(String(task.status ?? "").toLowerCase()));
+};
+
 // The in-flight pb tasks among them; an input that is not a list holds none.
 export function pbWorkInFlight(backgroundTasks) {
-  if (!Array.isArray(backgroundTasks)) return [];
-  return backgroundTasks.filter((task) => task !== null && typeof task === "object" && !ENDED.has(String(task.status ?? "").toLowerCase()) && isPbTask(task));
+  return inFlight(backgroundTasks).filter(isPbTask);
+}
+
+// Whether a background agent still runs: its session is not done yet, though its turn may end.
+export function agentInFlight(backgroundTasks) {
+  return inFlight(backgroundTasks).some((task) => task.type === "subagent");
 }
