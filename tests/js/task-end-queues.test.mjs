@@ -285,6 +285,27 @@ describe("the review of the files resolved by hand in a base merge", () => {
     assert.deepEqual(violations(schema, repo.unit()).filter((line) => line.startsWith("$.baseMerges")), [], "the merges validate against the unit schema");
   });
 
+  // A merge made after the review task was written (pb run open took the moved base in) joined the review: its snapshot
+  // listed it in merge-review.json, so the task's end records it reviewed too, and no second review is added after.
+  test("its task's end records every merge its review was given, the ones that joined it too", async () => {
+    const { handResolved } = await import("../../shared-node/publish.mjs");
+    const repo = makeRepo();
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "merge"], { cwd: repo.dir });
+    const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo.dir, encoding: "utf8" }).trim();
+    const joined = "e".repeat(40);
+    const title = `Mend 1 in T1a: review the files resolved by hand in the merge at ${head.slice(0, 7)}`;
+    writeLedger(repo.ledgerPath, makeLedger({ seq: 1, task: title, taskType: "code_mend", stages: [{ name: SAFETY_NET, status: "done", attempt: 1 }], gates: { [TASK_END]: { source: "auto" } } }));
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "T1a", tasks: [], commits: [], baseMerges: [{ sha: head, resolved: ["a.mjs"] }, { sha: joined, resolved: ["b.mjs"] }] }));
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "merge-review.json"), JSON.stringify({ merges: [{ merge: head, files: [] }, { merge: joined, files: [] }] }));
+    recordGreenFullSuite(repo.dir, repo.ledgerPath);
+
+    const ended = runPb(repo, ["task", "end"]);
+
+    assert.equal(ended.code, 0, `the task ends: ${ended.stdout} ${ended.stderr}`);
+    assert.deepEqual(repo.unit().baseMerges.map(({ reviewed }) => reviewed), [{ head }, { head }]);
+    assert.equal(handResolved(repo.unit()), null);
+  });
+
   // Live: every lens said it could not run git, and the merge was still recorded as reviewed.
   test("its task's end leaves the merge unreviewed when lenses of its review could not see the files", async () => {
     const { handResolved } = await import("../../shared-node/publish.mjs");

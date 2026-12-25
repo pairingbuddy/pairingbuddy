@@ -34,7 +34,7 @@ import { ownerProbe } from "../shared-node/owner-process.mjs";
 import { DEFAULTS as GIT_DEFAULTS, GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
 import { remoteOf } from "../shared-node/git-files.mjs";
-import { isChangelogPath, keepBothChangelog } from "../shared-node/changelog-merge.mjs";
+import { isChangelogPath, isKeptBothChangelog, keepBothChangelog } from "../shared-node/changelog-merge.mjs";
 import { GENERATOR_TIMEOUT_MS, GeneratedRefused, REBUILD_SUBJECT, declaredGenerators, generatorFailedSuite, generatorsOf, isGeneratedOf, mendSweep, mergeSplit, rebuildDue } from "../shared-node/generated-files.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
 import { PlanRefused, boxesUnder, checkboxes, planFile, planLocation, replaceFile, tickPlanBox, withHandDone, withMergedByPb, withSkipped, withTicked, writePlanText, writePrLine } from "../shared-node/plan-boxes.mjs";
@@ -131,7 +131,7 @@ import { mergeRefOfTask } from "../shared-node/ref-merge-task.mjs";
 import { releasedBySwitch } from "../shared-node/movable.mjs";
 import { pbTypeLine, statedOf, statedType } from "../shared-node/stated-type.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, isConflictMendTitle, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, reviewedMergeOf, withMergeReviewed } from "../shared-node/unit-end.mjs";
+import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, isConflictMendTitle, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMergeReviewed } from "../shared-node/unit-end.mjs";
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, handedLines, humanCommand, humanLine, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, taskDoneCommand, typedCommand } from "../shared-node/verbs.mjs";
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
@@ -5405,18 +5405,19 @@ function addMendTask(root, open) {
   return true;
 }
 
-// The task that reviews the files resolved by hand in a base merge (unit-end.mjs mergeReviewTask), put into the unit's
-// plan once per merge, under auto or once the human picked the review at G:publish (mergeReviewDue). True when added.
+// The one task that reviews the files resolved by hand in every base merge waiting on a review (unit-end.mjs
+// mergeReviewTask), put into the unit's plan once per merge, under auto or once the human picked the review at G:publish
+// (mergeReviewDue). True when added.
 function addMergeReviewTask(root, open) {
   const unit = readOpenUnit(root);
   if (unit === null) return false;
   const ledger = open?.kind === "publish" && existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null;
-  const merge = mergeReviewDue(root, unit, ledger, autoNow(root, ledger));
-  if (merge === null) return false;
+  const merges = mergeReviewDue(root, unit, ledger, autoNow(root, ledger));
+  if (merges === null) return false;
   const planPath = planFileOf(root, unit.plan);
   const text = readFileSync(planPath, "utf8");
   const titles = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks.map(({ title }) => title) ?? [];
-  const { text: taskText } = mergeReviewTask(unit.unit, nextMendNumber(root, unit, titles), merge);
+  const { text: taskText } = mergeReviewTask(unit.unit, nextMendNumber(root, unit, titles), merges);
   writePlanText(planPath, insertTaskInUnit(text, unit.unit, taskText));
   return true;
 }
@@ -5707,7 +5708,9 @@ function readUnitForRecord(root, ledger) {
   const headSha = headOf(root);
   if (headSha === null) throw new Refusal("there is no commit yet, so the task cannot end. Nothing was touched");
   const lessons = taskLessons(root);
-  return { path, unit, record: newTaskRecord({ ledger, headSha, lessons, ...taskScenarios(root, ledger), fromReview: unit.openedFromReview === true }), commits: ledger.commits, humanCommits: ledger.humanCommits ?? [] };
+  // The merges a merge review was given (its snapshot's manifest): the ones its title names and the ones that joined it.
+  const reviewedMerges = isMergeReviewTitle(ledger.task) ? mergesInReviewManifest(root) : [];
+  return { path, unit, record: newTaskRecord({ ledger, headSha, lessons, ...taskScenarios(root, ledger), fromReview: unit.openedFromReview === true }), commits: ledger.commits, humanCommits: ledger.humanCommits ?? [], reviewedMerges };
 }
 
 // From the task's standing scenarios: a bug fix's family, so the pull request can say where else the bug was tested (null
@@ -5738,14 +5741,14 @@ function configuredCommands(root, ledger) {
 // A retry after a crash finds its own record last, and appends nothing more.
 function appendTaskRecord(opened) {
   if (opened === null) return;
-  const { path, unit, record, commits, humanCommits } = opened;
+  const { path, unit, record, commits, humanCommits, reviewedMerges = [] } = opened;
   const last = unit.tasks.at(-1);
   if (last?.title === record.title && last?.headSha === record.headSha) return;
   unit.tasks.push(record);
-  // The review of a base merge's files resolved by hand ended: its merge is reviewed at the task's head, findings fixed
-  // or left as doubts by the rework limits, so G:publish no longer holds the unit for it (unit-end.mjs withMergeReviewed).
-  // A review whose lenses could not see the files reviewed nothing: the merge stays unreviewed.
-  if (isMergeReviewTitle(record.title)) unit.baseMerges = withMergeReviewed(unit, record.title, record.headSha, record.lenses?.["safety-net"]?.unreviewed ?? []).baseMerges;
+  // The review of base merges' files resolved by hand ended: every merge it was given is reviewed at the task's head,
+  // findings fixed or left as doubts by the rework limits, so G:publish no longer holds the unit for them (unit-end.mjs
+  // withMergeReviewed). A review whose lenses could not see the files reviewed nothing: the merges stay unreviewed.
+  if (isMergeReviewTitle(record.title)) unit.baseMerges = withMergeReviewed(unit, record.title, record.headSha, record.lenses?.["safety-net"]?.unreviewed ?? [], reviewedMerges).baseMerges;
   // The run's mark (pb run open) is now its task's record.
   delete unit.openedFromReview;
   unit.commits = [...new Set([...unit.commits, ...commits])];
@@ -7524,16 +7527,52 @@ function mergesIn(root, range, bases, refMerges = []) {
 }
 
 // The unit's base merges, each with the files whose merged content is not what git would have made by itself: those were
-// written by hand, so no review has seen them.
+// written by hand, so no review has seen them (resolved), except the ones pb resolved itself (pbResolved, splitResolved).
+// A record an older pb wrote, with pb's own union among its files resolved by hand, is judged again (live: each such
+// merge asked for a review, and the review's own take-in of the moved base made the next one).
 function withBaseMerges(root, unit, shas) {
-  const known = unit.baseMerges ?? [];
+  const before = unit.baseMerges ?? [];
+  const rejudged = before.map((merge) => (merge.pbResolved === undefined && merge.reviewed === undefined && (merge.resolved ?? []).some(isChangelogPath) ? { ...merge, ...splitResolved(root, merge.sha, merge.resolved) } : merge));
   // pb's own base merges (mergeConflicts) count once HEAD holds them, also one at or under baseSha an older pb left unrecorded.
   const own = (unit.mergeConflicts ?? []).map(({ sha }) => sha).filter((sha) => typeof sha === "string" && isAncestor(root, sha, "HEAD"));
-  const fresh = [...new Set([...own, ...shas])].filter((sha) => !known.some((merge) => merge.sha === sha)).map((sha) => ({
+  const fresh = [...new Set([...own, ...shas])].filter((sha) => !rejudged.some((merge) => merge.sha === sha)).map((sha) => ({
     sha,
-    resolved: runGit(root, ["log", "-1", "--remerge-diff", "--name-only", "--format=", sha], { context: "nothing was written" }).split("\n").filter(Boolean),
+    ...splitResolved(root, sha, runGit(root, ["log", "-1", "--remerge-diff", "--name-only", "--format=", sha], { context: "nothing was written" }).split("\n").filter(Boolean)),
   }));
-  return fresh.length === 0 ? unit : { ...unit, baseMerges: [...known, ...fresh] };
+  return fresh.length === 0 && rejudged.every((merge, i) => merge === before[i]) ? unit : { ...unit, baseMerges: [...rejudged, ...fresh] };
+}
+
+// A merge's files that differ from git's own merge, told apart: a CHANGELOG.md whose committed text is the union pb's
+// rule makes of the two sides over their merge base (changelog-merge.mjs isKeptBothChangelog, checked on git's diff3 merge
+// of the three versions) was resolved by pb (pbResolved); every other file was resolved by hand. pbResolved is there
+// whenever a CHANGELOG.md was among the files, so the record is judged once.
+function splitResolved(root, sha, files) {
+  if (!files.some(isChangelogPath)) return { resolved: files };
+  const pbResolved = files.filter((file) => isChangelogPath(file) && isPbUnion(root, sha, file));
+  return { resolved: files.filter((file) => !pbResolved.includes(file)), pbResolved };
+}
+
+// Whether a merge's text of `file` is pb's own union of its two parents' (changelog-merge.mjs isKeptBothChangelog). False
+// where a side or the merge base lacks the file, as pb's rule then leaves git's markers.
+function isPbUnion(root, sha, file) {
+  const [ours, theirs] = [tryGit(root, ["rev-parse", "--verify", "--quiet", `${sha}^1`]), tryGit(root, ["rev-parse", "--verify", "--quiet", `${sha}^2`])];
+  const mergeBase = ours === null || theirs === null ? null : tryGit(root, ["merge-base", ours, theirs]) || null;
+  const versions = [ours, mergeBase, theirs, sha].map((rev) => blobAt(root, rev, file));
+  if (versions.some((bytes) => bytes === null)) return false;
+  const dir = mkdtempSync(join(tmpdir(), "pb-union-"));
+  try {
+    const [oursPath, basePath, theirsPath] = ["ours", "base", "theirs"].map((name, i) => {
+      const path = join(dir, name);
+      writeFileSync(path, versions[i]);
+      return path;
+    });
+    const merged = spawnSync("git", ["merge-file", "-p", "--diff3", "-L", "ours", "-L", "base", "-L", "theirs", oursPath, basePath, theirsPath], { cwd: unitGitCwd(root), encoding: "utf8", maxBuffer: OUTPUT_MAX_BUFFER });
+    // merge-file exits with the number of conflicts it left (capped at 127); anything else is an error.
+    if (merged.error || merged.status === null || merged.status > 127) return false;
+    return isKeptBothChangelog(merged.stdout, versions[3].toString("utf8"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // The full suite at the rebased HEAD, recorded as passed and the head it ran at; a failed one also keeps each failing run
@@ -8635,18 +8674,18 @@ function snapshot(args) {
   // What a base merge brought in is never the subject; a Mend's resolution of its conflicts is (ownStart).
   const holds = (sha, of) => isAncestor(root, sha, of);
   const earlier = earlierRoundOf({ ledger, stage: SAFETY_NET_STAGE, holds });
-  // The review of a base merge's files resolved by hand reads just those files, against git's own merge of the merge's two
-  // parents (conflicts marked): the hand resolution and anything after it in them. Its later rounds read what changed since.
-  const reviewed = mergeUnderReview(root, subject, ledger);
-  const review = earlier === null && reviewed !== null && reviewed.mergeTree !== null ? { base: reviewed.mergeTree, files: reviewed.merge.resolved } : null;
-  const base = review?.base ?? ownStart(root, earlier?.head ?? reviewBaseOf({ unit: subject, ledger }));
-  const only = review === null ? [] : ["--", ...review.files];
+  // The review of base merges' files resolved by hand reads just those files, each merge's against git's own merge of its
+  // two parents (conflicts marked): the hand resolution and anything after it in them. Its later rounds read what changed since.
+  const reviewed = mergesUnderReview(root, subject, ledger);
+  const review = earlier === null && reviewed.length > 0 && reviewed.every(({ mergeTree }) => mergeTree !== null) ? reviewed.map(({ merge, mergeTree }) => ({ base: mergeTree, only: ["--", ...merge.resolved] })) : null;
+  const parts = review ?? [{ base: ownStart(root, earlier?.head ?? reviewBaseOf({ unit: subject, ledger })), only: [] }];
   const runDir = join(root, ".pairingbuddy", "run");
   // A lens has no git: every version a merge review compares is written for it to read, first in its corpus.
   const versions = writeMergeVersions(root, runDir, reviewed);
   const familyPaths = writeFamilyClaim(root, runDir, ledger);
-  const { diff, pieces } = writeSubjectPieces(runDir, git([...subjectDiffArgv(base), ...only]), () => git([...subjectStatArgv(base), ...only]), `${base}..HEAD`);
-  const changed = parseChanged(git([...changedArgv(base), ...only]));
+  const gitEach = (argvOf) => parts.map(({ base, only }) => git([...argvOf(base), ...only])).join("");
+  const { diff, pieces } = writeSubjectPieces(runDir, gitEach(subjectDiffArgv), () => gitEach(subjectStatArgv), parts.map(({ base }) => `${base}..HEAD`).join(", "));
+  const changed = [...new Map(parts.flatMap(({ base, only }) => parseChanged(git([...changedArgv(base), ...only]))).map((row) => [row.path, row])).values()];
   const tracked = parseTracked(git(trackedFilesArgv()));
   const nearest = nearestFiles(tracked, changed.map((c) => c.path));
   const named = namedFiles(tracked, ledger?.task);
@@ -8676,16 +8715,20 @@ function snapshot(args) {
   return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name, { sinceKept: true, artifactsDir: artifactsDirOf(root) }), cutPresent: current === null ? [] : cutTestRows(root, current), ...suite, ...atStage, ...(failing.length === 0 ? {} : { failing }), pieces, ...(versions.manifest === null ? {} : { mergeReview: versions.manifest }), paths };
 }
 
-// The base merge a merge review's run reviews, read in git ({ merge, ours, theirs, mergeBase, mergeTree }: its two
-// parents, their merge base or null, and the tree git's own merge of them makes, conflicts marked, or null), or null for
-// any other run, or a merge whose parents git cannot read here.
-function mergeUnderReview(root, unit, ledger) {
-  if (ledger?.kind !== "code") return null;
-  const merge = reviewedMergeOf(unit, ledger.task);
-  if (merge === null || (merge.resolved ?? []).length === 0) return null;
-  const [ours, theirs] = [tryGit(root, ["rev-parse", "--verify", "--quiet", `${merge.sha}^1`]), tryGit(root, ["rev-parse", "--verify", "--quiet", `${merge.sha}^2`])];
-  if (ours === null || theirs === null) return null;
-  return { merge, ours, theirs, mergeBase: tryGit(root, ["merge-base", ours, theirs]) || null, mergeTree: mergeTreeOf(root, ours, theirs) };
+// The base merges a merge review's run reviews, each read in git ({ merge, ours, theirs, mergeBase, mergeTree }: its two
+// parents, their merge base or null, and the tree git's own merge of them makes, conflicts marked, or null): the ones its
+// title names, then every other merge HEAD holds with files resolved by hand and no review, which joins it (a merge pb run
+// open made when it took the moved base in, after the task was written: never a review task of its own after this one).
+// [] for any other run; a merge whose parents git cannot read here is left out.
+function mergesUnderReview(root, unit, ledger) {
+  if (ledger?.kind !== "code" || !isMergeReviewTitle(ledger.task)) return [];
+  const named = reviewedMergesOf(unit, ledger.task);
+  const joining = mergesNeedingReview(unit, [ledger.task]).filter(({ sha }) => isAncestor(root, sha, "HEAD"));
+  return [...named, ...joining].filter((merge) => (merge.resolved ?? []).length > 0).flatMap((merge) => {
+    const [ours, theirs] = [tryGit(root, ["rev-parse", "--verify", "--quiet", `${merge.sha}^1`]), tryGit(root, ["rev-parse", "--verify", "--quiet", `${merge.sha}^2`])];
+    if (ours === null || theirs === null) return [];
+    return [{ merge, ours, theirs, mergeBase: tryGit(root, ["merge-base", ours, theirs]) || null, mergeTree: mergeTreeOf(root, ours, theirs) }];
+  });
 }
 
 // A bug fix's family claim as the standing scenarios return makes it ({ from: that return's key, family,
@@ -8715,22 +8758,44 @@ function blobAt(root, rev, path) {
 }
 
 // Every version a merge review compares, written under the run folder for its lenses and refuters, which read files and
-// run no git: per file resolved by hand, the result the merge committed (merged), its version at the merge's first parent
-// (parent1, the unit's side) and second (parent2, what the base brought in), at their merge base (base), and git's own
-// merge of the two with its conflicts marked (gitMerge). A version a side lacks is null. The manifest names them all.
-// Returns { manifest, paths }: the manifest's path and every path written, the manifest first; none for any other run,
-// which removes what an earlier merge review left.
+// run no git: per merge under review and per file resolved by hand in it, the result the merge committed (merged), its
+// version at the merge's first parent (parent1, the unit's side) and second (parent2, what the base brought in), at their
+// merge base (base), and git's own merge of the two with its conflicts marked (gitMerge). A version a side lacks is null.
+// The manifest lists the merges ({ merges: [{ merge, parent1, parent2, mergeBase, files }] }), and pb task end records
+// each of them reviewed. Returns { manifest, paths }: the manifest's path and every path written, the manifest first;
+// none for any other run, which removes what an earlier merge review left.
 const MERGE_REVIEW_FILE = "merge-review.json";
 const MERGE_REVIEW_DIR = "merge-review";
 function writeMergeVersions(root, runDir, reviewed) {
   rmSync(join(runDir, MERGE_REVIEW_FILE), { force: true });
   rmSync(join(runDir, MERGE_REVIEW_DIR), { recursive: true, force: true });
-  if (reviewed === null) return { manifest: null, paths: [] };
-  const { merge, ours, theirs, mergeBase, mergeTree } = reviewed;
+  if (reviewed.length === 0) return { manifest: null, paths: [] };
   const relRun = ".pairingbuddy/run";
   const written = [];
-  const files = merge.resolved.map((path, i) => {
-    const folder = `${MERGE_REVIEW_DIR}/${i + 1}-${basename(path).replace(/[^\w.-]/g, "_")}`;
+  const merges = reviewed.map((each) => ({ merge: each.merge.sha, parent1: each.ours, parent2: each.theirs, mergeBase: each.mergeBase, files: mergeFileVersions(root, runDir, each, written) }));
+  writeFileSync(join(runDir, MERGE_REVIEW_FILE), jsonText({ merges }));
+  const manifest = `${relRun}/${MERGE_REVIEW_FILE}`;
+  return { manifest, paths: [manifest, ...written] };
+}
+
+// The shas of the merges the open run's merge review was given (its snapshot's manifest), or [] when it wrote none or
+// none that reads.
+function mergesInReviewManifest(root) {
+  let manifest = null;
+  try {
+    manifest = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", MERGE_REVIEW_FILE), "utf8"));
+  } catch {
+    return [];
+  }
+  return Array.isArray(manifest?.merges) ? manifest.merges.map((each) => each?.merge).filter((sha) => typeof sha === "string") : [];
+}
+
+// One merge's versions of each file resolved by hand in it (writeMergeVersions), under a folder of its own; each path
+// written is pushed onto `written`.
+function mergeFileVersions(root, runDir, { merge, ours, theirs, mergeBase, mergeTree }, written) {
+  const relRun = ".pairingbuddy/run";
+  return merge.resolved.map((path, i) => {
+    const folder = `${MERGE_REVIEW_DIR}/${String(merge.sha).slice(0, 7)}/${i + 1}-${basename(path).replace(/[^\w.-]/g, "_")}`;
     mkdirSync(join(runDir, folder), { recursive: true });
     const versionOf = (name, rev) => {
       const bytes = blobAt(root, rev, path);
@@ -8742,9 +8807,6 @@ function writeMergeVersions(root, runDir, reviewed) {
     };
     return { path, merged: versionOf("merged", merge.sha), parent1: versionOf("parent-1", ours), parent2: versionOf("parent-2", theirs), base: versionOf("base", mergeBase), gitMerge: versionOf("git-merge", mergeTree) };
   });
-  writeFileSync(join(runDir, MERGE_REVIEW_FILE), jsonText({ merge: merge.sha, parent1: ours, parent2: theirs, mergeBase, files }));
-  const manifest = `${relRun}/${MERGE_REVIEW_FILE}`;
-  return { manifest, paths: [manifest, ...written] };
 }
 
 // The unit record told short (unitSummary, under a fixed size), which the pull request's lenses read in place of the whole

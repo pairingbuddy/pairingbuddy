@@ -5,7 +5,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { handResolved } from "../../shared-node/publish.mjs";
-import { isMergeReviewTitle, mergeNeedingReview, mergeReviewTask, withMergeReviewed } from "../../shared-node/unit-end.mjs";
+import { isMergeReviewTitle, mergeNeedingReview, mergesNeedingReview, mergeReviewTask, reviewedMergesOf, withMergeReviewed } from "../../shared-node/unit-end.mjs";
 import { REVIEW_CHOICE, parkedAnswers, parkedRoute, parkedWait } from "../../shared-node/parked-view.mjs";
 import { PUBLISH_GATE, REVIEW_FIRST_LABEL, gateQuestion, recordAnswer } from "../../shared-node/gates.mjs";
 
@@ -48,6 +48,69 @@ describe("which merge needs its review", () => {
 
   test("none once the merge is recorded as reviewed", () => {
     assert.equal(mergeNeedingReview({ baseMerges: [merged({ reviewed: { head: OTHER } })] }, []), null);
+  });
+});
+
+// Live: three merges each waited for the Mend before it to end before pb found it. One review covers them all.
+describe("one review for every merge waiting on one", () => {
+  const THIRD = "c".repeat(40);
+  const second = { sha: OTHER, resolved: ["src/c.mjs"] };
+
+  test("every merge with files resolved by hand and no review, in order", () => {
+    const unit = { baseMerges: [merged(), { sha: THIRD, resolved: [] }, second] };
+
+    assert.deepEqual(mergesNeedingReview(unit, ["Task A"]).map(({ sha }) => sha), [SHA, OTHER]);
+  });
+
+  test("none once a review task names them", () => {
+    const unit = { baseMerges: [merged(), second] };
+    const { title } = mergeReviewTask("Export", 1, [merged(), second]);
+
+    assert.deepEqual(mergesNeedingReview(unit, [title]), []);
+  });
+
+  test("a merge only pb resolved (its own CHANGELOG union) needs no review", () => {
+    const unit = { baseMerges: [{ sha: SHA, resolved: [], pbResolved: ["CHANGELOG.md"] }] };
+
+    assert.deepEqual(mergesNeedingReview(unit, []), []);
+    assert.equal(handResolved(unit), null);
+  });
+
+  test("the task names each merge and lists its files under it", () => {
+    const { title, text } = mergeReviewTask("Export", 3, [merged(), second]);
+
+    assert.equal(title, `Mend 3 in Export: review the files resolved by hand in the merges at ${SHA.slice(0, 7)}, ${OTHER.slice(0, 7)}`);
+    assert.ok(isMergeReviewTitle(title));
+    assert.match(text, new RegExp(`${SHA.slice(0, 7)}[^\\n]*src/a\\.mjs, src/b\\.mjs`));
+    assert.match(text, new RegExp(`${OTHER.slice(0, 7)}[^\\n]*src/c\\.mjs`));
+  });
+
+  test("the task's title names its merges back", () => {
+    const unit = { baseMerges: [merged(), second] };
+    const { title } = mergeReviewTask("Export", 3, [merged(), second]);
+
+    assert.deepEqual(reviewedMergesOf(unit, title).map(({ sha }) => sha), [SHA, OTHER]);
+  });
+
+  test("its end records every merge it names as reviewed", () => {
+    const unit = { baseMerges: [merged(), second] };
+    const { title } = mergeReviewTask("Export", 1, [merged(), second]);
+
+    const after = withMergeReviewed(unit, title, THIRD);
+
+    assert.deepEqual(after.baseMerges.map(({ reviewed }) => reviewed), [{ head: THIRD }, { head: THIRD }]);
+    assert.equal(handResolved(after), null);
+  });
+
+  // A merge made after the task was written (pb run open took the moved base in) joins the open review: its snapshot
+  // gave the lenses that merge's files too, so its end records it beside the ones the title names.
+  test("its end also records the merges its review was given beyond its title", () => {
+    const unit = { baseMerges: [merged(), second] };
+    const { title } = mergeReviewTask("Export", 1, merged());
+
+    const after = withMergeReviewed(unit, title, THIRD, [], [OTHER]);
+
+    assert.deepEqual(after.baseMerges.map(({ reviewed }) => reviewed), [{ head: THIRD }, { head: THIRD }]);
   });
 });
 
