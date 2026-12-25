@@ -39,3 +39,7 @@ test("no reader keeps its own definition of auto mode", () => {
     .map(({ name }) => name);
   assert.deepEqual(own, []);
 });
+
+test("shared claude -p reader is true only for the sdk-cli entrypoint", () => {
+  assert.fail("not implemented: the shared claude -p reader in shared-node/auto-mode.mjs");
+});
