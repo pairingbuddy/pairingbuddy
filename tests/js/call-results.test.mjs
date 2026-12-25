@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { OPENING, appendCallResult, judgingCommands, printedDoc, readCallResults, runnerReturn, splitCall, withoutCall } from "../../shared-node/call-results.mjs";
+import { OPENING, appendCallResult, judgingCommands, openingKey, printedDoc, readCallResults, runnerReturn, splitCall, withoutCall } from "../../shared-node/call-results.mjs";
 
 const KEY = "code-tdd.runner.t1.r1.a1";
 
@@ -144,6 +144,15 @@ test("a course check that does not keep its fix rolls the fix back", () => {
 
 test("a stage's opening commands ride on its first call", () => {
   assert.deepEqual(OPENING, { intake: ["test --baseline"], "code-tdd": ["tdd state"], "code-safety-net": ["test --full", "snapshot"] });
+});
+
+// Live: a safety net that stopped red was run again three times, and each attempt read attempt 1's suite and snapshot,
+// since the call that reads the args always has attempt 1 in its key: no attempt after the first ran the suite.
+test("a stage's opening commands are kept under the attempt pb runs, so a later attempt runs them again", () => {
+  assert.equal(openingKey("code-safety-net.runner.args.r1.a1", 1), "code-safety-net.runner.args.r1.a1");
+  assert.equal(openingKey("code-safety-net.runner.args.r1.a1", 4), "code-safety-net.runner.args.r1.a4");
+  assert.equal(openingKey("intake.runner.args.r1.a1", 2), "intake.runner.args.r1.a2");
+  assert.equal(openingKey("code-tdd.runner.args.r1.a1", undefined), "code-tdd.runner.args.r1.a1", "no attempt on record: the key as asked");
 });
 
 test("a return no rule names, or a key that is no key, names no command", () => {
