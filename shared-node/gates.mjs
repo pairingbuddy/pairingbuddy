@@ -83,10 +83,17 @@ const PUBLISH_OPTIONS = [
 const PUBLISH_WITH_COMMENT = { label: PUBLISH_LABEL, description: "Yes, push the branch, send the pull request and post the comment above as you." };
 const REFRESH_WITH_COMMENT = { label: PUBLISH_LABEL, description: "Yes, update the pull request and post the comment above as you." };
 
+// Files resolved by hand in a merge of the base hold G:publish (publish.mjs handResolved): beside publishing them as they
+// are, the human may have pb review them first (unit-end.mjs mergeReviewTask). The answer records no approval: the run
+// asks for the review (ledger mergeReview), and the question comes back once it ends.
+export const REVIEW_FIRST_LABEL = "review first";
+const REVIEW_FIRST = { label: REVIEW_FIRST_LABEL, description: "No, have pb review the files resolved by hand in the base merge first; this question comes back after." };
+
 const optionsOf = (gate, { facts = {}, refresh = false } = {}) => {
   if (gate !== PUBLISH_GATE) return GATE_OPTIONS;
-  if (postableComment(facts.coordination) === null || facts.commented === true) return PUBLISH_OPTIONS;
-  return [refresh ? REFRESH_WITH_COMMENT : PUBLISH_WITH_COMMENT, ...PUBLISH_OPTIONS.slice(1)];
+  const review = facts.reviewMerge === true ? [REVIEW_FIRST] : [];
+  if (postableComment(facts.coordination) === null || facts.commented === true) return [...PUBLISH_OPTIONS, ...review];
+  return [refresh ? REFRESH_WITH_COMMENT : PUBLISH_WITH_COMMENT, ...PUBLISH_OPTIONS.slice(1), ...review];
 };
 
 // After a human's stop at a gate, the question that asks them whether to go on: the way past their own stop, asked in the
@@ -1415,6 +1422,7 @@ export function recordAnswer(ledger, name, answer, gates, binding = {}, answered
   const asked = { ...ledger, needsHuman: null };
   const waited = waitedFor(ledger, name, answeredAt);
   if (answer === "redo") return reopenStage(keptWait(asked, name, waited), name, gates);
+  if (name === PUBLISH_GATE && answer === REVIEW_FIRST_LABEL) return { ...keptWait(asked, name, waited), mergeReview: { asked: "human", at: answeredAt } };
   if (answer === PUBLISH_LABEL) return { ...asked, gates: { ...ledger.gates, [name]: { ...approvalRecord("human", binding), ...askedDoubts(ledger, name), ...waited } } };
   if (answer === KEEP_LOCAL_LABEL) return { ...asked, gates: { ...ledger.gates, [name]: { source: "human", answer: KEEP_LOCAL, ...waited } } };
   const recorded = { ...asked, gates: { ...ledger.gates, [name]: { source: "human", answer, ...(answer === "approve" ? askedDoubts(ledger, name) : {}), ...waited } } };

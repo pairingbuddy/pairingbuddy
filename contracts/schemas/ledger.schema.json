@@ -608,6 +608,16 @@
         }
       }
     },
+    "mergeReview": {
+      "description": "The human picked \"review first\" at G:publish: pb reviews the files resolved by hand in the unit's base merges (a Mend task the plan gains) before the question comes back. May be absent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["asked", "at"],
+      "properties": {
+        "asked": { "type": "string", "enum": ["human"] },
+        "at": { "type": "string", "format": "date-time" }
+      }
+    },
     "heldComment": {
       "description": "A comment pb publish did not post after an auto pass, since no human saw it: its PR, exact text, the file that keeps it, and the gh line the human can run to post it. May be absent.",
       "type": "object",

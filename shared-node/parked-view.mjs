@@ -16,11 +16,13 @@ import { typedRule } from "./typed-answer.mjs";
 export const PUBLISH_CHOICE = "Publish";
 export const KEEP_LOCAL_CHOICE = "Keep it local";
 export const GO_ON_CHOICE = "Go on";
+// A publish held by files resolved by hand: pb reviews them first (reviewsMerge), and asks again after.
+export const REVIEW_CHOICE = "Review them first";
 
 // The word pb human parked takes for a choice shown here; typed words for a unit waiting to publish are a rework.
 // A human task's one choice, once the person did it: pb records it done, which ticks its box.
 export const DID_IT_CHOICE = "I did it";
-export const CHOICE_WORDS = { [PUBLISH_CHOICE]: "publish", [KEEP_LOCAL_CHOICE]: "keep-local", [GO_ON_CHOICE]: "go-on", [DID_IT_CHOICE]: "done" };
+export const CHOICE_WORDS = { [PUBLISH_CHOICE]: "publish", [KEEP_LOCAL_CHOICE]: "keep-local", [GO_ON_CHOICE]: "go-on", [DID_IT_CHOICE]: "done", [REVIEW_CHOICE]: "review" };
 
 const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
 
@@ -28,7 +30,7 @@ const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
 export const TASK_DONE_ANSWER = "done";
 
 // How the ask names each answer: a choice's label, or the words the ask says it in.
-export const ANSWER_NAMES = { publish: PUBLISH_CHOICE, "keep-local": KEEP_LOCAL_CHOICE, "go-on": GO_ON_CHOICE, done: DID_IT_CHOICE, rework: "type what should change" };
+export const ANSWER_NAMES = { publish: PUBLISH_CHOICE, "keep-local": KEEP_LOCAL_CHOICE, "go-on": GO_ON_CHOICE, done: DID_IT_CHOICE, review: REVIEW_CHOICE, rework: "type what should change" };
 
 // The word pb human parked takes for a question's choice: its label in lower case, one word ("Go on" is go-on).
 export const answerWord = (label) => String(label).trim().toLowerCase().replace(/\s+/g, "-");
@@ -53,7 +55,7 @@ export function parkedAnswers(entry, ledger, context = {}) {
     const { hold: _hold, ...free } = entry;
     return [...new Set(["go-on", "rework", ...parkedAnswers(free, ledger, context)])];
   }
-  if (entry?.kind === "publish" && parkedRoute(entry, ledger, context) === null) return ["publish", "keep-local", "rework"];
+  if (entry?.kind === "publish" && parkedRoute(entry, ledger, context) === null) return ["publish", "keep-local", ...(reviewOffered(entry, ledger, context) ? ["review"] : []), "rework"];
   if (entry?.kind === "decision" && ledger?.needsHuman) {
     const labels = (ledger.needsHuman.question?.options ?? []).map(({ label }) => label).filter((label) => typeof label === "string");
     const words = labels.length > 0 ? labels.map(answerWord) : ["approve", "redo", "stop"];
@@ -124,7 +126,9 @@ function waitOf(entry, ledger, context) {
   if (entry?.kind === "publish") {
     const stored = ledger?.needsHuman?.gate === "G:publish" ? ledger.needsHuman.question?.question : undefined;
     const asked = parkedQuestionText(oneLine(currentCommentWording(ownLines(stored ?? entry.question?.question ?? ""))), entry, "G:publish");
-    return { ...base, what: "its pull request waits for your approval", ask: `"${base.unit}" is ready and waits for your approval to publish it. ${asked}\n\nPick ${PUBLISH_CHOICE} or ${KEEP_LOCAL_CHOICE}, or type what should change first: pb reworks it, then asks again.`, options: [PUBLISH_CHOICE, KEEP_LOCAL_CHOICE], typed: PUBLISH_TYPED };
+    const review = reviewOffered(entry, ledger, context);
+    const pick = review ? `Pick ${PUBLISH_CHOICE}, ${KEEP_LOCAL_CHOICE} or ${REVIEW_CHOICE} (pb reviews the files resolved by hand in its base merge, then asks again)` : `Pick ${PUBLISH_CHOICE} or ${KEEP_LOCAL_CHOICE}`;
+    return { ...base, what: "its pull request waits for your approval", ask: `"${base.unit}" is ready and waits for your approval to publish it. ${asked}\n\n${pick}, or type what should change first: pb reworks it, then asks again.`, options: [PUBLISH_CHOICE, KEEP_LOCAL_CHOICE, ...(review ? [REVIEW_CHOICE] : [])], typed: PUBLISH_TYPED };
   }
   if (entry?.kind === "decision" && ledger?.needsHuman) {
     const options = (ledger.needsHuman.question?.options ?? []).map(({ label }) => label).filter((label) => typeof label === "string");
@@ -161,6 +165,7 @@ export const ROUTES = {
   settle: "pb set it aside on a refusal or a loop and no retry brings anything new, so in auto mode pb settles it itself: it keeps the unit's green work, names the open part as a doubt in the draft pull request, and goes on",
   "auto-publish": "no human answers in this session (auto mode), so pb takes it up to publish it as a draft pull request, kept for the one approval at the end that marks the drafts ready",
   "auto-gate": "no human answers in this session (auto mode), so pb takes it up and answers its gate question itself, as it does in an open run under auto, recording the answer for the end review",
+  "merge-review": "files were resolved by hand in a merge of its base and pb never reviewed them, so pb takes it up to review just those files (a task that checks the merge kept both sides' work), then it goes on to publish",
 };
 const routed = (route, why = ROUTES[route]) => ({ route, why });
 
@@ -243,6 +248,23 @@ export function autoPublishes(entry, ledger, context = {}) {
   return !laterInstruction(entry, ledger, "G:publish") && !offeredFor(entry, autoPublishCause(entry));
 }
 
+// A parked publish held only by files resolved by hand in a base merge pb never reviewed is taken up for pb's review of
+// them (unit-end.mjs mergeReviewTask), never left waiting on the human: under auto, or once the human picked the review at
+// its G:publish question (ledger mergeReview). The review is a task in the unit's plan, so a unit with no plan waits as
+// before; a fix branch publishing would force-push stays the human's. Once per head (mergeReviewCause).
+export const mergeReviewCause = (entry) => `merge-review:${entry?.head ?? ""}`;
+const hasPlan = (unit) => typeof unit?.plan === "string" && unit.plan !== "";
+export function reviewsMerge(entry, ledger, context = {}) {
+  if (isHeld(entry) || entry?.kind !== "publish" || ledger?.stop) return false;
+  if (!autoNowIn(context) && ledger?.mergeReview === undefined) return false;
+  const unit = context.unit;
+  if (!hasPlan(unit) || handResolved(unit) === null || rewrittenBranch(unit) !== null) return false;
+  return (ledger?.mergeReview !== undefined || !laterInstruction(entry, ledger, "G:publish")) && !offeredFor(entry, mergeReviewCause(entry));
+}
+
+// The human may pick the review at a parked unit's publish question when the files resolved by hand could be reviewed.
+const reviewOffered = (entry, ledger, context) => !isHeld(entry) && !ledger?.stop && hasPlan(context.unit) && handResolved(context.unit) !== null && rewrittenBranch(context.unit) === null;
+
 // In auto mode pb answers a gate's question itself (gates.mjs askReason: G:type takes the classifier's type, a continue
 // gate sets its decisions aside on the unit's questions), so a unit parked at one is taken up and the gate judged again
 // under auto. Never G:publish (autoPublishes), a wait after the human's own answer (go-on), a withdrawn answer, a stop, or
@@ -304,7 +326,8 @@ export function parkedRoute(entry, ledger, context = {}) {
     const standing = publishStanding(entry, ledger, { answered: answeredQuestions(context.unit).length > 0, first });
     if (standing.needsWork) return routed("work");
     if (standing.approved) return routed("approved");
-    return autoPublishes(entry, ledger, context) ? routed("auto-publish") : null;
+    if (autoPublishes(entry, ledger, context)) return routed("auto-publish");
+    return reviewsMerge(entry, ledger, context) ? routed("merge-review") : null;
   }
   if (entry?.kind === "decision") {
     if (ledger?.needsHuman) return autoAnswersGate(entry, ledger, context) ? routed("auto-gate") : null;

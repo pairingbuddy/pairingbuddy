@@ -15,7 +15,7 @@ import { FINISH_VERBS, refusedAction, standingRefusal } from "./refused-verb.mjs
 import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
 import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
-import { baseTakeInMoves, baseTakeInRoute, conflictMendAction, unitEndRoute } from "./unit-end.mjs";
+import { baseTakeInMoves, baseTakeInRoute, conflictMendAction, mergeReviewRoute, unitEndRoute } from "./unit-end.mjs";
 import { parkingAction } from "./park-route.mjs";
 import { nextStart } from "./next-start.mjs";
 import { HARD, STAGE_SILENT_MS, STALL_AFTER, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed, pausedOver, routeOf, triesSpentAt } from "./auto-route.mjs";
@@ -149,6 +149,9 @@ export function nextAction(contract, ledger, root, pluginRoot) {
   if (isPublishRun(ledger) && (ledger.needsHuman === null || !waitsOnHuman(ledger, root))) {
     const takeIn = baseTakeInRoute(root);
     if (takeIn !== null) return takeIn;
+    // Under auto a G:publish wait on files resolved by hand gives way to pb's review of them (unit-end.mjs mergeReviewRoute).
+    const review = ledger.needsHuman === null ? null : mergeReviewRoute(root, ledger);
+    if (review !== null) return review;
   }
   if (ledger.needsHuman !== null) {
     const { gate, reason } = ledger.needsHuman;
@@ -370,8 +373,9 @@ function waitAction(root, why) {
   return `Nothing can go on without the human: ${why}.${others} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer, then end the turn.`;
 }
 
-// A publish run's wait at G:publish yields to the base take-in (or its conflicts) pb itself does first: no human holds it.
-const waitsOnHuman = (ledger, root) => ledger.needsHuman !== null && !(isPublishRun(ledger) && ledger.needsHuman.gate === PUBLISH_GATE && baseTakeInMoves(root));
+// A publish run's wait at G:publish yields to the base take-in (or its conflicts) pb itself does first, and under auto to
+// its review of files resolved by hand: no human holds it.
+const waitsOnHuman = (ledger, root) => ledger.needsHuman !== null && !(isPublishRun(ledger) && ledger.needsHuman.gate === PUBLISH_GATE && (baseTakeInMoves(root) || mergeReviewRoute(root, ledger) !== null));
 
 const humanHolds = (contract, ledger, root) =>
   ledger.stop !== null || waitsOnHuman(ledger, root) || answeredGate(gatesFor(contract, ledger.taskType), ledger) !== undefined || humanLineAction(ledger, root) !== undefined;
