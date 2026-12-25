@@ -11,7 +11,8 @@
 // the end is blocked with the next step while work can move, and the loop guard ends a step told again and again.
 // A failure stays silent for a session with a human; under auto it blocks with the way back (see the end). Built-ins only outside a run.
 // A turn that ends while pb's own work runs in the background (background_tasks: a pb stage workflow, a shell running pb's
-// CLI) is a wait in every mode: its completion starts the next turn, so the hook tells nothing (shared-node/background-wait.mjs).
+// CLI) is a wait in every mode: its completion starts the next turn, so the hook tells no next step
+// (shared-node/background-wait.mjs). Only the restart notice for a pb update still shows, where the session has a run.
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
@@ -137,7 +138,7 @@ async function holdsRoutedEntry(payload) {
 }
 
 // Self-hosted, a routed entry would push the session on with the old pb as a next step would: the lag ends the turn first,
-// and the entry stays in the inbox.
+// and the entry stays in the inbox. The lag is told once per base commit, so only that stop holds the entry.
 async function endedForNewPbWithRouted(payload) {
   if (isClaudeP() || !(await holdsRoutedEntry(payload))) return false;
   try {
@@ -185,7 +186,9 @@ async function tellNextAction() {
     return;
   }
   // Before the inbox is taken, run root or not: on a drifted build a routed entry stays there for the restarted session.
-  if ((await endedForDrift(payload)) || (await endedForNewPbWithRouted(payload))) {
+  // With no run and nothing routed there is nothing to hold, so no restart is told.
+  const driftMatters = (await holdsRoutedEntry(payload)) || (await sessionRunRoot(payload)) !== null;
+  if ((driftMatters && (await endedForDrift(payload))) || (await endedForNewPbWithRouted(payload))) {
     // A session still holding a routed entry has work waiting: it is not done.
     if (!(await holdsRoutedEntry(payload))) endingPayload = payload;
     return;
