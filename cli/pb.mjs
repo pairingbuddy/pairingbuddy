@@ -106,13 +106,13 @@ import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../s
 import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, MISSING_ARTIFACT, CONFIG_CANNOT_RUN, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
 import { failingCount, refusalSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
-import { baseMoveOf, markSettled, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedDirOf, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, settledEntries, staleStopOf, unparkRun, writeEntry } from "../shared-node/parked.mjs";
+import { baseMoveOf, markSettled, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedDirOf, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, retireEntry, retiredRootOf, settledEntries, staleStopOf, unparkRun, writeEntry } from "../shared-node/parked.mjs";
 import { staleClearing, staleStop, staleWords } from "../shared-node/stale-stop.mjs";
 import { answerWord, autoGateCause, firstPendingTask, greenWorkAt, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk, settlesItself, staleRoute } from "../shared-node/parked-view.mjs";
 import { lineChoices } from "../shared-node/ask-evidence.mjs";
 import { pbBuild } from "../shared-node/pb-build.mjs";
 import { parkedPaths } from "../shared-node/parked-paths.mjs";
-import { parkingAction, parkingFacts } from "../shared-node/park-route.mjs";
+import { isOrphaned, parkingAction, parkingFacts } from "../shared-node/park-route.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
 import { readyProblem, runnerFor } from "../shared-node/ready.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, valueAt, withValue } from "../shared-node/config-propose.mjs";
@@ -153,6 +153,7 @@ export const USAGE = {
   "unit park": "pb unit park [[<unit>] --hold '<why it waits for the human>']",
   "unit rework": "pb unit rework <unit> [--onto <unit>] '<what to change>'",
   "unit switch": "pb unit switch <parked id>",
+  "unit drop": "pb unit drop <unit> '<why>'",
   "git doctor": "pb git doctor",
   "human watch": "pb human watch --session <session id> [--plugin-dir <dir>] [--hours <n>]",
   "human pause": "pb human pause",
@@ -221,6 +222,7 @@ export const EFFECTS = {
   "unit park": "Sets the open unit aside under .pairingbuddy/parked/: its run moves there and its branch stays where it is; nothing is pushed. What the run left uncommitted is put away under a rollback ref; the human's own changes refuse it. Parks a unit waiting on the human, between tasks, or stopped with no stage running (its stop is kept for the human's ask); refused while a stage runs. pb unit switch takes it up again. Parking alone holds nothing: a unit whose next step needs no one (its G:publish approved, say) is taken up again at the next task boundary and goes on, publish included. With --hold '<why>' it stays parked whatever its next step, its reason shown in /pb-questions, until the human picks go on there or pb unit rework adds the work it waits for. pb unit park <unit> --hold '<why>' holds a unit already parked, where it is: no route takes it up (status, the stop hook, a task boundary, an approved publish, pb settling it); the unit is named by its plan title, parked id, branch, or pull request URL or number.",
   "unit rework": "Sends a unit that is approved but not published yet (open, or parked) back for rework, as a later instruction from the human: its G:publish approval, the human's or pb's own, is withdrawn and kept in the ledger's voidedGates with the reason, and pb never passes G:publish again on that same HEAD on its own. A rework task is added to the unit through the rework ledger (past the ceiling it is a note for the human's review instead), and an idle publish run ends, kept for the report; pb status then routes to the rework, not to publish. With --onto <unit> the unit is first moved onto that unit's branch as pb unit rebase --onto moves it (a parked unit is taken up first, as pb unit switch takes it; what the move would refuse is refused before that, and a refusal after it puts the unit back parked as it was, with the unit set aside open again); a conflict is left marked for the Mend, which runs first, and the rework task names the files. Each unit is named by any of its names, as pb unit rebase --onto names it. A draft already out is refused: pb human ready rework asks for its rework. Refused while a task's run is open.",
   "gate withdraw": "Withdraws the open run's answer at a gate, the human's or pb's own, before it took effect (no stage after the gate has started): the record leaves the gates and is kept in voidedGates with the reason, the gate comes due again, and pb asks the human at it, never passing it on its own again on the same HEAD. Refused once a later stage started.",
+  "unit drop": "Retires a parked unit for good, named by its parked id, plan title, branch, or pull request URL or number: its entry moves from .pairingbuddy/parked/ to .pairingbuddy/retired/, kept for the report with why it went and who decided (pb under auto, else the human). Its branch and its commits stay as they are; nothing is deleted or pushed. The open unit with no run open is parked first. Refused for the open unit while a run is open in it, and for a unit whose pull request is open and not a draft. A parked unit whose plan no longer holds its unit (its heading removed, or renamed with no PR line naming its branch) takes no route: under auto pb status sends pb to retire it with this verb, and with a human present it names this verb.",
   "unit switch": "Takes a parked unit up again, named by its parked id, plan title or branch (as every verb that takes a unit names it): the open unit, if any, is parked first, and the parked unit's run comes back with its branch checked out. Once the human said go on, or pb changed since it stopped, its stop is cleared and its stage runs again, keeping every test done. In auto mode a unit set aside on a refusal or a loop that no retry can move is settled instead: its stuck run ends, its branch goes back to its ended tasks (the rest kept under a rollback ref), its open tasks are skipped by pb and named as a decision pb made, and it goes on to publish as a draft; with no ended task it publishes nothing and pb status lists it. Refused on a dirty tree.",
   "unit rebase": "Takes the moved base into the unit's branch now: by a merge once the branch was pushed, holds a merge or has commits of its own, so no pushed or recorded commit is rewritten; else by a rebase. Conflicts stay marked for the Mend. Refused on a dirty tree, off the unit's branch, or while the take-in is held. With --onto <unit>, moves the unit onto another unit's branch instead (a restack), the same way: that branch's head is merged into the unit, so no commit is rewritten and a branch holding base merges moves too; its record and pull request base name the new base, and a branch pb pushed before is pushed again as a fast-forward. A conflict is committed marked for the Mend, as a base merge's, and nothing is pushed until it is mended. The other unit is named by its plan title, parked id, branch, or pull request URL or number, whether it is parked, published or only planned. Refused while a task's run is open, on a dirty tree, or off the unit's branch.",
   "unit merge": "Brings any ref (main, origin/main, another branch) into the open unit's branch the way pb takes a moved base in: fetched, merged as a merge commit (the unit's own commits stay as they are, none rewritten), a conflict committed marked for the Mend task (which pb plan next adds first), a merge that dropped the ref's work undone, and the merge recorded among the unit's base merges (baseMerges, refMerges), so publish, the safety net and the review see it. A ref that names the unit's base is a take-in, as pb unit rebase. With no marker left, the full suite runs at HEAD, and on green the plan's merge task for the ref (\"Bring main into the branch\") is ticked. pb runs such a task with this verb: pb plan next names it, and pb run open refuses to hand it to a stage. --continue settles a merge started by hand (MERGE_HEAD) the same way; --abort drops it. A stage's start or stop never puts a merge in progress away: it refuses and names --continue. Refused while a task's run is open, on a dirty tree, off the unit's branch, or while an earlier merge's conflicts are marked.",
@@ -4734,6 +4736,14 @@ function artifactCheck(args) {
 // A human at a terminal reads plain lines (statusText); a pipe, as a model's Bash call is, and --json get the JSON.
 const NO_RUN_ACTION = "No run is open: no run here, so go on to the workflow.";
 
+// Whether every plan pb keeps reads and none holds the draft's unit, by its heading or a PR line naming its branch (the
+// rule park-route.mjs isOrphaned keeps for a parked unit). No plan, or one that does not read, tells nothing: false.
+function draftPlanLost(root, draft) {
+  const plans = listPlans(root);
+  if (plans.length === 0) return false;
+  return plans.every(({ plan }) => isOrphaned(root, { plan, unit: draft.unit, branch: draft.branch }));
+}
+
 // The open unit's way on while conflict markers hold publish; null with no unit or nothing marked.
 function unitConflictAction(root) {
   try {
@@ -4802,7 +4812,8 @@ function noRunAnswerAsIs() {
   if (parked !== null) return { ok: true, run: null, action: parked.action, ...(parked.holds ? { humanHolds: true, ...(auto ? { nothingCanGoOn: true } : {}) } : {}) };
   const conflicts = unitConflictAction(root);
   if (conflicts !== null) return { ok: true, run: null, action: conflicts };
-  const rework = existsSync(unitPathOf(root)) ? undefined : readDrafts(root).find((draft) => typeof draft.rework === "string");
+  // A draft rework on a unit no plan holds any more does not hold the plan's next unit up (draftPlanLost).
+  const rework = existsSync(unitPathOf(root)) ? undefined : readDrafts(root).find((draft) => typeof draft.rework === "string" && !draftPlanLost(root, draft));
   if (rework !== undefined) return { ok: true, run: null, action: `The human asked to rework the draft ${rework.url} of ${rework.unit} before it is marked ready: ${rework.rework}. Run git switch ${rework.branch}, then ${pbCommand("unit fix")}, then run that rework as a task (${pbCommand("run open --kind task")}), end it and publish: the fix goes to the same draft` };
   if (unitHasFinishedTask(root)) return { ok: true, run: null, action: `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` };
   // A dirty file with no run open is the human's: pb never touches it, and it holds nothing up.
@@ -7552,6 +7563,39 @@ function holdParkedUnit(root, entry, reason) {
 // voidedGates with the reason (gates.mjs withdrawApproval), and pb never passes that gate again on its own at the same
 // HEAD (gates.mjs withdrawnStanding): only the human answering again, or new work, moves it.
 
+// pb unit drop <unit> '<why>': a parked unit retired for good (parked.mjs retireEntry), kept for the report with why and
+// who decided. Its branch and commits stay; nothing is deleted or pushed. The open unit, with no run open in it, is parked
+// first; with a run open it is refused, as is a unit whose pull request is open and not a draft.
+function unitDrop(args) {
+  const [name, ...words] = args;
+  const why = words.join(" ").trim();
+  if (typeof name !== "string" || name === "" || name.startsWith("--") || why === "") throw usageError("unit drop");
+  const root = toplevel();
+  const named = unitByName(root, name);
+  const entry = readEntry(root, name) ?? named?.entry ?? null;
+  const open = entry === null && named?.candidate.open === true;
+  if (open && existsSync(ledgerPathOf(root))) throw new Refusal(`a task's run is open in "${named.unit}", so it is not retired. Nothing was touched: end or abandon the run first`);
+  if (entry === null && !open) throw new Refusal(`"${name}" is not a parked unit, so nothing was retired. Nothing was touched: ${pbCommand("human parked list")} names the parked units`);
+  const url = named?.candidate.pr ?? entry?.pr?.url ?? null;
+  if (typeof url === "string" && url !== "") refuseOpenReadyPr(root, named?.unit ?? entry?.unit ?? name, url);
+  const id = entry?.id ?? parkOpenUnit(root).parked;
+  const by = autoNow(root, null) ? "pb" : "human";
+  retireEntry(root, id, { at: new Date().toISOString(), why, by });
+  const kept = JSON.parse(readFileSync(join(retiredRootOf(root, id), "parked.json"), "utf8"));
+  return { ok: true, retired: id, unit: kept.unit ?? kept.branch ?? null, branch: kept.branch ?? null, why, by, next: `Run ${pbCommand("status --action")} and go on: the unit's branch and commits stay as they were, and nothing was pushed` };
+}
+
+// A unit whose pull request is open for review (not a draft) is not retired: that pull request would be left with no unit.
+function refuseOpenReadyPr(root, unit, url) {
+  let view;
+  try {
+    view = JSON.parse(gh(root, ["pr", "view", "--json", "state,isDraft", "--", url]));
+  } catch (e) {
+    throw new Refusal(`pb cannot tell whether the pull request ${url} of "${unit}" is a draft (${String(e?.message ?? e).split("\n")[0]}), so it is not retired. Nothing was touched`);
+  }
+  if (view?.state === "OPEN" && view.isDraft !== true) throw new Refusal(`"${unit}" has an open pull request ${url} that is not a draft, so it is not retired: that pull request is up for review. Nothing was touched: close it or turn it back into a draft first`);
+}
+
 // pb unit rework <unit> [--onto <other unit>] '<what to change>': a publish-approved, not yet published unit (open or
 // parked) goes back for rework. Its G:publish approval is withdrawn with the reason, a rework task is added to the unit
 // through the rework ledger like any settled rework, and pb status then routes to the rework, never to publish. With
@@ -8844,7 +8888,7 @@ function keptTypeOf(root, attempt, task) {
 export const VERBS = {
   rollback,
   snapshot,
-  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit merge": unitMerge, "unit park": unitPark, "unit rework": unitRework, "gate withdraw": gateWithdraw, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
+  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit merge": unitMerge, "unit park": unitPark, "unit rework": unitRework, "gate withdraw": gateWithdraw, "unit switch": unitSwitch, "unit drop": unitDrop, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
   "run open": runOpen, "run retask": runRetask, "run end": runEnd, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human ready": humanReady, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, "human base": humanBase, test: runTests, checkpoint,
   "plan next": planNext, "plan new": planNew, "plan list": planList, "plan slices": planSlices, "plan draft": planDraft,"question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };

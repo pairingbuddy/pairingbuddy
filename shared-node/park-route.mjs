@@ -15,6 +15,7 @@ import { parkedPaths } from "./parked-paths.mjs";
 import { autoNow } from "./session-mode.mjs";
 import { ROUTES } from "./parked-view.mjs";
 import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
+import { unitOfBranch } from "./plan-text.mjs";
 import { dependencyChainOf } from "./stack.mjs";
 import { isStageActive } from "./stages.mjs";
 import { unitPlanTasks } from "./next-unit.mjs";
@@ -42,6 +43,25 @@ function planRead(root, plan) {
   } catch (e) {
     return { units: null, problems: [`it does not read: ${e.message}`] };
   }
+}
+
+// The reason pb gives when it retires an orphaned unit itself.
+export const ORPHAN_WHY = "its unit is no longer in the plan";
+
+// A parked unit is orphaned when its own plan reads and no longer holds its unit: no heading of that name, and no PR line
+// naming its branch (a renamed heading pb can tell is the same unit). A plan that is missing or reads with problems, or a
+// unit with no plan of its own, tells nothing: it is not orphaned.
+export function isOrphaned(root, entry) {
+  if (!inRepo(entry?.plan) || typeof entry.unit !== "string") return false;
+  let text;
+  try {
+    text = readFileSync(planFileOf(root, entry.plan), "utf8");
+  } catch {
+    return false;
+  }
+  const { units, problems } = parsePlan(text);
+  if (problems.length > 0 || units.some(({ unit }) => unit === entry.unit)) return false;
+  return unitOfBranch(text, entry.branch) === null;
 }
 
 const cleanTree = (root) => {
@@ -77,10 +97,18 @@ function waitOf(ledger, unitFile, units, forced = null) {
 // auto: pb's verdict for the session now, from a caller that knows it (a hook reads the session's permission mode); read
 // once here when not given (session-mode.mjs autoNow: the open run's ledger, else the session's record).
 export function parkingFacts(root, ledger, forced = null, { auto: given } = {}) {
-  const entries = parkedEntries(root);
+  // An orphaned unit (isOrphaned) takes no route and holds nothing: only pb unit drop moves it, out of the queue.
+  const all = parkedEntries(root);
+  const orphans = all.filter((entry) => isOrphaned(root, entry)).map(({ id, unit }) => ({ id, unit }));
+  const entries = all.filter((entry) => !orphans.some(({ id }) => id === entry.id));
+  const facts = parkingFactsOf(root, ledger, forced, given, entries, all);
+  return facts === null ? null : { ...facts, orphans, auto: facts.auto ?? (orphans.length === 0 ? false : (given ?? autoNow(root, ledger))) };
+}
+
+function parkingFactsOf(root, ledger, forced, given, entries, all) {
   const unitFile = jsonOr(join(root, ".pairingbuddy", "run", "unit.json"), null);
-  if (entries.length === 0 && unitFile === null) return null;
-  const plan = unitFile?.plan ?? entries.at(-1)?.plan;
+  if (all.length === 0 && unitFile === null) return null;
+  const plan = unitFile?.plan ?? (entries.at(-1) ?? all.at(-1))?.plan;
   const { units, problems: planProblems } = planRead(root, plan);
   const waitedAsIs = unitFile === null && ledger === null ? null : waitOf(ledger, unitFile, units, unitFile === null ? null : forced);
   // A publish run with its base to take in, or that base's conflicts to resolve, waits on nobody: pb's own step comes first.
@@ -97,7 +125,7 @@ export function parkingFacts(root, ledger, forced = null, { auto: given } = {}) 
   const context = { plan, openUnit: active?.waiting ? null : unitFile, parked: parkedNames };
   // No parked unit blocks the plan (principle 4, shared-node/parking.mjs): the next task past the parked units starts.
   const planNext = units === null ? null : nextPastParked(units, context);
-  return { active, entries: facts, planNext, plan, planProblems };
+  return { active, entries: facts, planNext, plan, planProblems, ...(entries.length === 0 ? {} : { auto }) };
 }
 
 // The plan's next task past the parked units, stepping past a [HUMAN] task that does not block the rest; null with none.
@@ -116,11 +144,18 @@ const unitsWord = (n) => (n === 1 ? "1 unit" : `${n} units`);
 export function parkingAction(root, ledger, forced = null, options = {}) {
   const facts = parkingFacts(root, ledger, forced, options);
   if (facts === null) return null;
-  const { active, entries, planNext } = facts;
+  const { active, entries, planNext, orphans, auto } = facts;
+  // Under auto pb retires an orphaned unit itself, at any point no task runs: it touches no branch and no tree.
+  if (orphans.length > 0 && auto && !active?.busy) {
+    const [orphan] = orphans;
+    return { do: "drop", holds: false, action: `Parked unit "${orphan.unit}" names a unit its plan no longer has, so no route takes it up again. Run ${pbCommand(`unit drop ${orphan.id} '${ORPHAN_WHY}'`)}: pb retires it, keeping its branch and its commits as they are, with nothing deleted or pushed, and records why; then run ${pbCommand("status --action")} and go on.` };
+  }
   const step = parkingStep({ active, entries, planNext });
-  if (step === null) return null;
+  // With a human present the orphaned units are named with the one command that retires each, beside what goes on.
+  const note = orphans.map(({ id, unit }) => ` Parked unit "${unit}" names a unit its plan no longer has, so pb takes it up no more: the human retires it with ${pbCommand(`unit drop ${id} '<why>'`)}.`).join("");
+  if (step === null) return note === "" || active ? null : { do: "orphans", holds: false, action: `No parked unit can go on.${note} Then go on to the workflow.` };
   const said = stepAction(root, ledger, step, facts);
-  return said === null ? null : { do: step.do, ...said };
+  return said === null ? null : { do: step.do, ...said, action: `${said.action}${note}` };
 }
 
 function stepAction(root, ledger, step, { active, entries, planNext, plan, planProblems = [] }) {

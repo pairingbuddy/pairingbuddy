@@ -108,6 +108,24 @@ const isSettled = (entry) => entry?.settled !== null && typeof entry?.settled ==
 export const settledEntries = (root) => allEntries(root).filter(isSettled);
 export const markSettled = (root, id, settled) => writeEntry(root, id, () => ({ settled }));
 
+// The retired units: parked units taken out of the queue for good (pb unit drop), kept for the report under
+// .pairingbuddy/retired/<id>/ as they were parked, their parked.json carrying retired: { at, why, by } (by: "pb" under auto,
+// else "human"). Nothing is deleted: the branch and its commits stay where they were, and nothing is pushed.
+export const RETIRED_DIR = [".pairingbuddy", "retired"];
+export const retiredRootOf = (root, id) => join(root, ...RETIRED_DIR, id);
+export function retireEntry(root, id, retired) {
+  writeEntry(root, id, () => ({ retired }));
+  const dir = join(root, ...RETIRED_DIR);
+  mkdirSync(dir, { recursive: true });
+  try {
+    writeFileSync(join(dir, ".gitignore"), "*\n", { flag: "wx" });
+  } catch (e) {
+    if (e.code !== "EEXIST") throw e;
+  }
+  rmSync(retiredRootOf(root, id), { recursive: true, force: true });
+  renameSync(parkedRootOf(root, id), retiredRootOf(root, id));
+}
+
 export const parkedUnitNames = (root) => parkedEntries(root).map(({ unit }) => unit).filter((name) => typeof name === "string");
 // The parked units waiting on the human for more than their approval: what depends on them waits too (shared-node/plan.mjs).
 // A decision on green code (its last task ended green, nothing after) blocks none of its dependants: they stack on it.
