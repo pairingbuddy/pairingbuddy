@@ -178,7 +178,7 @@ export const USAGE = {
   "human adopt": "pb human adopt [--force]",
   "human accept": "pb human accept [--legacy <unit> --plan <plan.md>]",
   "human answer": "pb human answer <question number> '<your answer>' | pb human answer settled",
-  "human config": "pb human config keep|reverse <n> | show [<n>]",
+  "human config": "pb human config keep <n>... | reverse <n> | show [<n>]",
   "human leak": "pb human leak allow all | refuse",
   "human ready": "pb human ready all | pb human ready rework '<unit>: <what to change>'",
   "human task": "pb human task done <task number or title> [--plan <plan.md>] | pb human task skip <task number or title> ['<reason>'] [--plan <plan.md>]",
@@ -1799,23 +1799,38 @@ function applyConfigChange(root, file, key, proposed, reason) {
 }
 
 // pb human config keep|reverse <n>: the human's end review of change n pb applied. Keep leaves it as it is and off the
-// review; reverse puts its old value back, known to every pin as the change was. pb human config show [<n>]: the changes
-// pb applied that wait for the review (or change n), each with what it changed and why. It only reads, so the session may
-// run it too.
+// review; reverse puts its old value back, known to every pin as the change was. Keep takes several numbers at once
+// (/pb-questions "Keep all"), each recorded as kept on its own, and touches none unless every one waits for the review.
+// pb human config show [<n>]: the changes pb applied that wait for the review (or change n), each with what it changed
+// and why. It only reads, so the session may run it too.
 function humanConfig(args) {
-  const [action, number] = args;
+  const [action, number, ...more] = args;
   const n = Number(number);
   if (action === "show" && args.length <= 2 && (number === undefined || Number.isInteger(n))) return { ok: true, changes: pbConfigChanges(readQueue(toplevel())).filter((one) => number === undefined || one.n === n) };
-  if (!["keep", "reverse"].includes(action) || !Number.isInteger(n) || args.length !== 2) throw usageError("human config");
+  const ns = [number, ...more].map(Number);
+  if (!["keep", "reverse"].includes(action) || number === undefined || !ns.every(Number.isInteger) || (action === "reverse" && more.length > 0)) throw usageError("human config");
   const root = toplevel();
-  const proposal = readProposals(root).find((one) => one.n === n);
-  if (proposal === undefined) throw new Refusal(`there is no config change ${n}. Nothing was touched`);
-  if (proposal.status !== "applied") throw new Refusal(`config change ${n} is ${proposal.status}, so there is nothing to ${action}. Nothing was touched`);
+  const proposals = readProposals(root);
+  for (const each of ns) {
+    const found = proposals.find((one) => one.n === each);
+    if (found === undefined) throw new Refusal(`there is no config change ${each}. Nothing was touched`);
+    if (found.status !== "applied") throw new Refusal(`config change ${each} is ${found.status}, so there is nothing to ${action}. Nothing was touched`);
+  }
+  if (action === "keep" && more.length > 0) return keepAll(root, ns);
   if (action === "keep") return finishProposal(root, n, { status: "kept", keptAt: new Date().toISOString() });
+  const proposal = proposals.find((one) => one.n === n);
   const path = configFileOf(root, proposal.file);
   const own = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
   writeConfigFile(root, proposal.file, putBack(own, proposal.key, proposal.old ?? null));
   return finishProposal(root, n, { status: "reversed", reversedAt: new Date().toISOString() });
+}
+
+// Every change of ns kept in one write, each with its own keptAt, as one keep at a time would leave them.
+function keepAll(root, ns) {
+  const keptAt = new Date().toISOString();
+  const proposals = readProposals(root).map((one) => (ns.includes(one.n) ? { ...one, status: "kept", keptAt } : one));
+  writeJsonAtomic(proposalsPathOf(root), { proposals });
+  return { ok: true, proposals: ns.map((each) => proposals.find((one) => one.n === each)) };
 }
 
 function finishProposal(root, n, outcome) {

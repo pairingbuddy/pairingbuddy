@@ -194,3 +194,33 @@ test("changes outlive the run: their numbers stand, a new one gets a new number,
   assert.equal(JSON.parse(gitConfigText(repo)).pr.title_template, "{type}: {summary}");
   assert.equal(JSON.parse(gitConfigText(repo)).branch_template, "b/{slug}", "B stays applied");
 });
+
+// Live: a human answered nine identical "Keep it" questions, one runner each. Keep takes every number at once, each change
+// recorded as kept on its own, so the end review still lists each one.
+test("keep takes several changes at once and records each as kept, as one keep would", () => {
+  const repo = makeRepo({ configGlobs: [] });
+  const propose = (key, value) => JSON.parse(pb(repo, "config", "propose", "git-config.json", key, value, "--reason", "r").stdout).proposal.n;
+  const [a, b, c] = [propose("pr.title_template", "A {summary}"), propose("branch_template", "b/{slug}"), propose("pr.body_template", "C")];
+
+  const { code, stdout, stderr } = pb(repo, "human", "config", "keep", String(a), String(c));
+
+  assert.equal(code, 0, stderr);
+  assert.deepEqual(JSON.parse(stdout).proposals.map(({ n, status }) => [n, status]), [[a, "kept"], [c, "kept"]]);
+  const stored = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "proposals.json"), "utf8")).proposals;
+  assert.deepEqual(stored.map(({ n, status }) => [n, status]), [[a, "kept"], [b, "applied"], [c, "kept"]]);
+  assert.ok(stored.filter(({ status }) => status === "kept").every(({ keptAt }) => Number.isFinite(Date.parse(keptAt))));
+});
+
+test("keep of several touches nothing when one of them is no change waiting for review", () => {
+  const repo = makeRepo({ configGlobs: [] });
+  const propose = (key, value) => JSON.parse(pb(repo, "config", "propose", "git-config.json", key, value, "--reason", "r").stdout).proposal.n;
+  const [a, b] = [propose("pr.title_template", "A {summary}"), propose("branch_template", "b/{slug}")];
+  assert.equal(pb(repo, "human", "config", "keep", String(b)).code, 0);
+
+  const { code, stderr } = pb(repo, "human", "config", "keep", String(a), String(b));
+
+  assert.equal(code, 1);
+  assert.match(stderr, new RegExp(`config change ${b} is kept.*Nothing was touched`));
+  assert.equal(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "proposals.json"), "utf8")).proposals[0].status, "applied");
+  assert.notEqual(pb(repo, "human", "config", "reverse", String(a), String(b)).code, 0, "reverse stays one change at a time");
+});
