@@ -16,7 +16,8 @@ try {
     // The pause below does not depend on it.
   }
   const { clearPause, isGoOn, readPause } = await import("../shared-node/pause.mjs");
-  const human = process.env.CLAUDE_CODE_ENTRYPOINT !== "sdk-cli";
+  const { isClaudeP } = await import("../shared-node/auto-mode.mjs");
+  const human = !isClaudeP();
   const contexts = [];
   if (human && isGoOn(payload.prompt)) {
     try {

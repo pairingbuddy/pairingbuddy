@@ -35,7 +35,7 @@ const sources = (folder) =>
 test("no reader keeps its own definition of auto mode", () => {
   const own = [...sources("hooks"), ...sources("shared-node"), ...sources("cli")]
     .filter(({ name }) => name !== "shared-node/auto-mode.mjs")
-    .filter(({ text }) => /noHumanAnswers|isAutoRun|permission_mode\s*===\s*"auto"|policy\??\.mode\s*[!=]==\s*"auto"|PAIRINGBUDDY_GATE_POLICY === "auto"|=== "sdk-cli"/.test(text))
+    .filter(({ text }) => /noHumanAnswers|isAutoRun|permission_mode\s*===\s*"auto"|policy\??\.mode\s*[!=]==\s*"auto"|PAIRINGBUDDY_GATE_POLICY === "auto"|[!=]==\s*"sdk-cli"/.test(text))
     .map(({ name }) => name);
   assert.deepEqual(own, []);
 });
