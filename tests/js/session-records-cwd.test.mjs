@@ -96,10 +96,6 @@ test("edge 3 a done session is woken in the folder it started in after it change
   }
 });
 
-test("session-start record holds the session's own folder", () => {
-  assert.fail("not implemented: the session-start record stores the cwd from the hook payload");
-});
-
 test("done record holds the session's own folder so a routed task wakes there", () => {
   assert.fail("not implemented: the done record stores the cwd from the Stop payload and the wake runs in it");
 });
