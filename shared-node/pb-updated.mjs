@@ -6,8 +6,10 @@
 // - Self-host: the project is pb's own repo (the same plugin name) and the unit's base holds commits to pb's code that the
 //   running build lacks. A stacked unit's base is the plan's own work, so only an unstacked base counts, and only when
 //   the repo holds the running build, so git can tell. HEAD is left out: it always holds the unit's own commits.
-// Each update is told once per session (keyed by the build or commit it moves to), so the hook cannot loop on it: the next
-// stop on the same update blocks with the next step as before. A notice that cannot be kept tells nothing.
+// Each update is told once per session (keyed by the build or commit it moves to), so the hook cannot loop on it. A build
+// that still differs lets every later stop end too, told or not (pbDriftEnd): a background stage that ends wakes the
+// session, and a block then would start the next stage on the old build. A self-host lag told once blocks with the next
+// step again, since the session's own build is unchanged. A notice that cannot be kept tells nothing.
 // Hooks import this, so it uses only built-ins.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -75,11 +77,17 @@ export function selfHostLag({ root, pluginDir, running }) {
   return count !== null && Number(count) > 0 ? { from: running, to: unit.baseSha } : null;
 }
 
-// The words that end the turn for a restart, or null to tell the next step as before. running: the build on disk.
-export function pbUpdateNotice({ root, sessionId, pluginDir, running }) {
+// While the build on disk is not the build the session loaded, every stop ends the turn: { words } tells the update the
+// first time for that build, and null words after, so a session a background stage woke is never pushed on before the
+// restart. Null when the builds match: the hook goes on as before. running: the build on disk.
+export function pbDriftEnd({ sessionId, running }) {
   const drift = buildDrift({ loaded: sessionBuildOf(sessionId), running });
-  if (drift !== null) return firstTell(sessionId, `build:${drift.to}`) ? pbUpdatedWords(drift) : null;
+  if (drift === null) return null;
+  return { words: firstTell(sessionId, `build:${drift.to}`) ? pbUpdatedWords(drift) : null };
+}
+
+// Self-host only: the words that end the turn for a restart, once per base commit, or null to tell the next step as before.
+export function selfHostNotice({ root, sessionId, pluginDir, running }) {
   const lag = selfHostLag({ root, pluginDir, running });
-  if (lag !== null) return firstTell(sessionId, `base:${lag.to}`) ? selfHostWords(lag) : null;
-  return null;
+  return lag !== null && firstTell(sessionId, `base:${lag.to}`) ? selfHostWords(lag) : null;
 }

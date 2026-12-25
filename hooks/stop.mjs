@@ -59,12 +59,24 @@ const noHumanRule = (skipRule) => `No human answers in this session, so a turn t
 // turn or not. It lets the turn end only when pb shows nothing can go on, or no step is the session's (a stage is running,
 // another session owns the run). The loop guard (shared-node/auto-loop.mjs): the same state told STALL_AFTER times is a
 // loop, which sets the unit aside; told twice that many times, the end goes through.
-// Where the hook would tell the next step, a pb build newer than the session's (or, self-hosted, a unit base with pb code
-// the running build lacks) ends the turn instead, with the restart for the human, once per update (shared-node/pb-updated.mjs).
-async function endedForNewPb(payload, root) {
-  const { pbUpdateNotice } = await import("../shared-node/pb-updated.mjs");
+// A pb build on disk newer than the session's ends every turn, in any mode, before anything could block: the restart is
+// told once per build, and every later stop (a background stage that ended or was killed wakes the session) ends quietly,
+// so nothing pushes the session on before the restart (shared-node/pb-updated.mjs pbDriftEnd).
+async function endedForDrift(payload) {
+  const { pbDriftEnd } = await import("../shared-node/pb-updated.mjs");
   const { pbBuild } = await import("../shared-node/pb-build.mjs");
-  const words = pbUpdateNotice({ root, sessionId: payload.session_id, pluginDir: PLUGIN, running: pbBuild(PLUGIN) });
+  const end = pbDriftEnd({ sessionId: payload.session_id, running: pbBuild(PLUGIN) });
+  if (end === null) return false;
+  if (end.words !== null) process.stdout.write(JSON.stringify({ systemMessage: end.words }));
+  return true;
+}
+
+// Self-hosted, where the hook would tell the next step, a unit base with pb code the running build lacks ends the turn
+// instead, with the restart for the human, once per base commit (shared-node/pb-updated.mjs selfHostNotice).
+async function endedForNewPb(payload, root) {
+  const { selfHostNotice } = await import("../shared-node/pb-updated.mjs");
+  const { pbBuild } = await import("../shared-node/pb-build.mjs");
+  const words = selfHostNotice({ root, sessionId: payload.session_id, pluginDir: PLUGIN, running: pbBuild(PLUGIN) });
   if (words === null) return false;
   process.stdout.write(JSON.stringify({ systemMessage: words }));
   return true;
@@ -98,6 +110,7 @@ async function tellNextAction() {
   // the plan's next unit for it.
   const root = findSessionRoot(cwd, payload.session_id) ?? (isAutoMode(payload.permission_mode) ? findSessionHome(cwd, payload.session_id) : null);
   if (root === null) return;
+  if (await endedForDrift(payload)) return;
   // pb's own work still running in the background starts the next turn when it ends: the turn ends as a wait.
   const { pbWorkInFlight } = await import("../shared-node/background-wait.mjs");
   if (pbWorkInFlight(payload.background_tasks).length > 0) return;

@@ -14,7 +14,7 @@ import { LedgerShaMismatch, ownerAgeMs, readLedger, updateLedger } from "./ledge
 import { d17Denial } from "./d17.mjs";
 import { sessionProcess } from "./owner-process.mjs";
 import { readPause } from "./pause.mjs";
-import { driftAsk } from "./build-drift.mjs";
+import { restartFirstWords } from "./build-drift.mjs";
 import { pbBuild } from "./pb-build.mjs";
 import { noteBuildDrift } from "./session-build.mjs";
 import { commonDirectory, findRepo } from "./git-files.mjs";
@@ -400,7 +400,7 @@ function checkWorkflow({ ledgerPath, ledger, graph, payload }) {
     // The session runs another pb build than this one (the plugin checkout moved under it): no stage starts or resumes on
     // a mix of the two. Nothing changes, so a restart on this build goes on where the run held.
     const drift = noteBuildDrift(dirname(dirname(dirname(dirname(ledgerPath)))), payload.session_id, () => pbBuild());
-    if (drift !== null) throw new Denied(driftAsk(drift, `no stage ${stage}`));
+    if (drift !== null) throw new Denied(restartFirstWords(drift));
     if (toolInput.resumeFromRunId !== undefined) {
       resumeStage(ledgerPath, stage, payload, scripts);
       return;
