@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { isChangelogPath, keepBothChangelog } from "../../shared-node/changelog-merge.mjs";
+import { isChangelogPath, isKeptBothChangelog, keepBothChangelog } from "../../shared-node/changelog-merge.mjs";
 
 const block = ({ ours, base = [], theirs }) => ["<<<<<<< ours", ...ours, "||||||| base", ...base, "=======", ...theirs, ">>>>>>> theirs"];
 const doc = (...lines) => lines.flat().join("\n");
@@ -75,5 +75,25 @@ describe("isChangelogPath", () => {
     assert.equal(isChangelogPath("CHANGELOG.txt"), false);
     assert.equal(isChangelogPath("docs/OLD-CHANGELOG.md"), false);
     assert.equal(isChangelogPath("src/changelog.mjs"), false);
+  });
+});
+
+// A base merge's CHANGELOG.md that pb's own rule made (each side only added lines under [Unreleased]) is pb's resolution,
+// not one written by hand: the merged text is checked against the rule run again on git's diff3 merge of the two sides.
+describe("isKeptBothChangelog", () => {
+  const marked = doc(HEAD, block({ ours: ["- Unit fix."], theirs: ["- Base fix."] }), TAIL);
+
+  test("the merged text is the union the rule makes: pb's", () => {
+    assert.equal(isKeptBothChangelog(marked, doc(HEAD, "- Unit fix.", "- Base fix.", TAIL)), true);
+  });
+
+  test("a merged text the rule would not make (the base's entry dropped, or the sides swapped) is written by hand", () => {
+    assert.equal(isKeptBothChangelog(marked, doc(HEAD, "- Unit fix.", TAIL)), false);
+    assert.equal(isKeptBothChangelog(marked, doc(HEAD, "- Base fix.", "- Unit fix.", TAIL)), false);
+  });
+
+  test("a conflict outside the rule is never pb's, whatever the merged text", () => {
+    const reworded = doc(HEAD, block({ base: ["- Old."], ours: ["- Old, reworded."], theirs: ["- Old.", "- B."] }), TAIL);
+    assert.equal(isKeptBothChangelog(reworded, doc(HEAD, "- Old, reworded.", "- B.", TAIL)), false);
   });
 });
