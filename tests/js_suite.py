@@ -191,6 +191,7 @@ JS_TEST_FILES = [
     "tests/js/curating-guidance-skill.test.mjs",
     "tests/js/sequencing-tasks-skill.test.mjs",
     "tests/js/plan-runs-unattended.test.mjs",
+    "tests/js/plan-parity-before-main.test.mjs",
     "tests/js/refactor-scope-contracts.test.mjs",
     "tests/js/refactor-step-checkpoint.test.mjs",
     "tests/js/runner-command-forms.test.mjs",
