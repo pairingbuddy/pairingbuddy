@@ -1356,13 +1356,14 @@ test("edge 26 routed answer or task wakes an idle or permission blocked session"
     const answered = pb("control-route", "answer", "q1", "yes");
     const tasked = pb("control-route", "task", "s2", "Start Task 150");
     const deadline = Date.now() + 1500;
-    while (Date.now() < deadline && !(/s1/.test(woken()) && /s2/.test(woken()))) await new Promise((resolve) => setTimeout(resolve, 50));
+    // The answer was routed first, so a wake for s1 would be logged by the time the one for s2 is.
+    while (Date.now() < deadline && !/s2/.test(woken())) await new Promise((resolve) => setTimeout(resolve, 50));
 
     assert.equal(answered.deliveries.length, 1, "the answer is still delivered to the inbox of the session blocked on a permission prompt");
     assert.equal(tasked.deliveries.length, 1, "the task is still delivered to the inbox of the idle done session");
-    assert.match(woken(), /--resume s1\b/, "routing an answer wakes the session that asked, without waiting for its next hook");
     assert.match(woken(), /--resume s2\b/, "routing a task wakes the idle done session, without waiting for its next hook");
-    assert.equal(readInbox({ inboxDir, session_id: "s1" }).length, 1, "waking leaves the answer in the inbox for the woken session to take once");
+    assert.doesNotMatch(woken(), /--resume s1\b/, "an asking session is live, so routing its answer starts no second claude on it");
+    assert.equal(readInbox({ inboxDir, session_id: "s1" }).length, 1, "the answer stays in the inbox for the live session to take");
   } finally {
     rmSync(home, { recursive: true, force: true });
     rmSync(cwd, { recursive: true, force: true });
