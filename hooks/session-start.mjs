@@ -104,7 +104,15 @@ try {
   const inbox = { inboxDir: join(controlDir, "inbox"), session_id: String(payload.session_id) };
   // The `claude --resume -p` wake process is not the human's session: it leaves the entries for the human's session.
   // The wake process pb starts for a routed entry is the one exception: it exists to take that entry.
-  const delivered = isClaudeP() && process.env.PAIRINGBUDDY_CONTROL_WAKE !== "1" ? [] : takeInbox(inbox);
+  // Compaction and /clear keep the process: on a drifted build a routed entry stays in the inbox for the restarted session.
+  let drifted = false;
+  if (payload.source === "compact" || payload.source === "clear") {
+    const { buildDrift } = await import("../shared-node/build-drift.mjs");
+    const { pbBuild } = await import("../shared-node/pb-build.mjs");
+    const { sessionBuildOf } = await import("../shared-node/session-build.mjs");
+    drifted = buildDrift({ loaded: sessionBuildOf(payload.session_id), running: pbBuild() }) !== null;
+  }
+  const delivered = drifted || (isClaudeP() && process.env.PAIRINGBUDDY_CONTROL_WAKE !== "1") ? [] : takeInbox(inbox);
   if (delivered.length > 0) {
     parts.push("", "<pairingbuddy-control-inbox>", ...delivered.map((entry) => JSON.stringify(entry)), "</pairingbuddy-control-inbox>");
   }
