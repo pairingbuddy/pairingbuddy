@@ -28,6 +28,7 @@ JS_TEST_FILES = [
     "tests/js/human-pause.test.mjs",
     "tests/js/build-drift.test.mjs",
     "tests/js/stop-pb-updated.test.mjs",
+    "tests/js/quiet-on-update.test.mjs",
     "tests/js/parse-check.test.mjs",
     "tests/js/headless-wait.test.mjs",
     "tests/js/no-outside-publish-instructions.test.mjs",

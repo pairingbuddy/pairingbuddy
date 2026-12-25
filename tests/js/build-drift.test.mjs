@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { HARD, routeOf } from "../../shared-node/auto-route.mjs";
-import { RESTART_ALERT, RESTART_FIX, RESTART_HEAD, buildDrift, driftAsk, driftOver, driftWhy, shortBuild, withBuildDrift } from "../../shared-node/build-drift.mjs";
+import { RESTART_ALERT, RESTART_FIX, RESTART_HEAD, buildDrift, driftAsk, driftOver, driftWhy, restartFirstWords, shortBuild, withBuildDrift } from "../../shared-node/build-drift.mjs";
 import { noteBuildDrift, readDriftMarker, recordSessionBuild, sessionBuildOf } from "../../shared-node/session-build.mjs";
 import { waitingText } from "../../shared-node/glance.mjs";
 import { plainName } from "../../shared-node/plain-names.mjs";
@@ -63,10 +63,10 @@ const sourcesUnder = (dir) => readdirSync(join(SOURCE_ROOT, dir), { recursive: t
   .map((entry) => join(entry.parentPath, entry.name))
   .filter((path) => !/\/(node_modules|testing|fixtures)\//.test(path));
 
-test("no source spells the restart line except the shared constant", () => {
+test("no source spells the restart line except the shared constants", () => {
   const spelled = ["shared-node", "cli", "hooks", "mod"].flatMap(sourcesUnder).filter((path) => readFileSync(path, "utf8").includes("/restart"));
   assert.deepEqual(spelled.map((path) => path.slice(SOURCE_ROOT.length + 1)), ["shared-node/build-drift.mjs"]);
-  assert.equal(readFileSync(join(SOURCE_ROOT, "shared-node", "build-drift.mjs"), "utf8").split("/restart").length - 1, 1, "build-drift.mjs spells it once, in RESTART_FIX");
+  assert.equal(readFileSync(join(SOURCE_ROOT, "shared-node", "build-drift.mjs"), "utf8").split("/restart").length - 1, 2, "build-drift.mjs spells it twice: RESTART_FIX and the refusal of a start (restartFirstWords)");
 });
 
 test("the views read a drift marker as a stop with the restart as its fix", () => {
@@ -98,7 +98,7 @@ test("the views' restart stop leads with the restart head", () => {
   assert.equal(withBuildDrift({ stop: null }, { from: OLD, to: NEW }).stop.head, RESTART_HEAD);
 });
 
-test("a drift holds the run for the human like a pause, and lets a running stage finish", () => {
+test("a drift holds the run for the human like a pause, and names the restart as the only step, a stage running or not", () => {
   const marker = { from: OLD, to: NEW };
   assert.equal(routeOf({ kind: "pb-changed" }), HARD);
 
@@ -110,7 +110,10 @@ test("a drift holds the run for the human like a pause, and lets a running stage
   assert.doesNotMatch(held.action, /pairingbuddy:code-tdd/);
 
   const running = { running: true, action: "Wait for its workflow.", humanHolds: false };
-  assert.equal(driftOver(running, marker).action, running.action);
+  const whileRunning = driftOver(running, marker);
+  assertAsksTheAlert(whileRunning.action);
+  assert.equal(whileRunning.running, true, "the stage still shows as running");
+  assert.equal(whileRunning.nothingCanGoOn, true);
   assert.equal(driftOver(running, null), running);
 });
 
@@ -192,13 +195,12 @@ test("a stage start on another build than the session loaded is refused, the run
 
   const refused = startStage(repo, NEW);
   assert.equal(refused?.hookSpecificOutput?.permissionDecision, "deny", JSON.stringify(refused));
-  assertAsksTheAlert(refused.hookSpecificOutput.permissionDecisionReason);
-  assert.match(refused.hookSpecificOutput.permissionDecisionReason, /pb changed under this session \(1111111 → 2222222\)/);
+  assert.equal(refused.hookSpecificOutput.permissionDecisionReason, restartFirstWords({ from: OLD, to: NEW }));
   const held = status(repo, NEW);
   assert.equal(held.nothingCanGoOn, true);
   assertAsksTheAlert(held.action);
 
   hook("session-start.mjs", repo, { hook_event_name: "SessionStart", source: "resume" }, NEW);
   assert.doesNotMatch(status(repo, NEW).action ?? "", /restart/);
-  assert.doesNotMatch(JSON.stringify(startStage(repo, NEW)), /pb changed/, "the gate judges the stage start on its own rules again");
+  assert.doesNotMatch(JSON.stringify(startStage(repo, NEW)), /pb changed|pb was updated/, "the gate judges the stage start on its own rules again");
 });

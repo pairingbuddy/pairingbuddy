@@ -46,6 +46,14 @@ async function stageArgsRecords(root, key, { OPENING, openingKey, readCallResult
   return [{ words: ["stage", "args"], exitCode: 0, output: `${JSON.stringify(doc)}\n`, doc }, ...readCallResults(root, kept)];
 }
 
+// Once the session's pb build is not the build on disk, a stage launched anyway is handed no args and runs no opening
+// command, so it does not start (shared-node/quiet-on-update.mjs): the record says the restart line. Null on the same build.
+async function refusedArgs(root, sessionId) {
+  const { refuseOnDrift } = await import("../shared-node/quiet-on-update.mjs");
+  const words = refuseOnDrift({ sessionId, root });
+  return words === null ? null : [{ words: ["stage", "args"], exitCode: 1, output: `${JSON.stringify({ ok: false, error: words })}\n`, doc: { ok: false, error: words } }];
+}
+
 // The commands that ride on a return, under its key. A key pb already answered under is not run again: the agent called
 // StructuredOutput once more.
 function judge(root, input, commands, { readCallResults }) {
@@ -72,7 +80,7 @@ try {
   const pbKey = toolInput?.pb_key;
   const root = input.tool_name === "StructuredOutput" && typeof pbKey === "string" ? findSessionRoot(input.cwd, input.session_id) : null;
   if (input.agent_type === RUNNER_AGENT && input.tool_name === "StructuredOutput" && typeof pbKey === "string") {
-    const records = root === null ? [] : asksStageArgs(pbKey) ? await stageArgsRecords(root, pbKey, results) : readCallResults(root, pbKey);
+    const records = root === null ? [] : asksStageArgs(pbKey) ? ((await refusedArgs(root, input.session_id)) ?? (await stageArgsRecords(root, pbKey, results))) : readCallResults(root, pbKey);
     answer(runnerReturn(toolInput, records));
   } else if (root !== null && ownsKey(input.agent_type, pbKey)) {
     const commands = judgingCommands(pbKey, toolInput);

@@ -87,6 +87,7 @@ import { SESSION_RECORD_SOURCE, autoNow } from "../shared-node/session-mode.mjs"
 import { HARD, STALL_AFTER, routeOf as holdRouteOf, conflictRunStep, pausedOver, retryCause, sendBackMayGo, dirtyHold, takeBaseHold, takeInStep, takeInWay, triesSpentAt, withStageTry } from "../shared-node/auto-route.mjs";
 import { clearPause, limitHold, readPause, writePause } from "../shared-node/pause.mjs";
 import { noteBuildDrift, readDriftMarker } from "../shared-node/session-build.mjs";
+import { driftOver } from "../shared-node/build-drift.mjs";
 import { parseProblem, parseRefusalText } from "../shared-node/parse-check.mjs";
 import { autoParkInfo, futileOf, runStatus, stageStopOf, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
@@ -4967,6 +4968,12 @@ function unitHasFinishedTask(root) {
 function noRunAnswer() {
   const root = pauseRoot();
   const answer = { ...noRunAnswerAsIs(), ...settledOf(root) };
+  // A session on another pb build than this one (the marker its hooks left) is told the restart and nothing else.
+  const drift = root === null ? null : readDriftMarker(root);
+  if (drift !== null) {
+    const { running: _running, ...held } = driftOver({ running: false }, drift);
+    if (held.pbChanged === true) return { ...answer, ...held };
+  }
   const pause = root === null ? null : readPause(root);
   if (pause === null) return answer;
   const { ok, run, ...rest } = answer;
