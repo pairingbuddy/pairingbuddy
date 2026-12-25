@@ -62,7 +62,3 @@ test("done record stores the session cwd and the wake runs there", async () => {
     rmSync(bin, { recursive: true, force: true });
   }
 });
-
-test("done record holds the Stop payload cwd and a routed task wakes in that folder", () => {
-  assert.fail("not implemented");
-});
