@@ -214,6 +214,21 @@ describe("RED", IN_PARALLEL, () => {
     assert.deepEqual(repo.ledger().commits, [repo.head()]);
   });
 
+  // A placeholder is never an implemented test (shared-node/placeholder-test.mjs): pb reads the test's own lines, so a RED
+  // that changed its file but left this test's placeholder body, or wrote an assertion that is always true, is refused
+  // before anything runs, however the file changed since the placeholders step.
+  for (const [what, body] of [["its placeholder body", 'throw new Error("not implemented");'], ["an assertion that is always true", "expect(true).toBe(true);"]]) {
+    test(`a RED that leaves ${what} in its test is refused before it runs`, () => {
+      const repo = makeRepo();
+      const seed = repo.head();
+      repo.write("tests/a.mjs", `it("t0", () => {\n  expect(read()).toBe(1);\n});\n\nit("t1", () => {\n  ${body}\n});\n`);
+      writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+
+      assertRefused(repo, seed, step(repo, "red", redKey()), /test t1 fails for the wrong reason: it is still a placeholder in tests\/a\.mjs/);
+      assert.deepEqual(repo.runs(), [], "nothing ran");
+    });
+  }
+
   // Final checks are pb's (live, a base-merge Mend, 2026-12-16): a test that runs the project's own suite from inside it
   // is refused before it runs, and so is one over its runner's max_test_seconds.
   test("a test that spawns the runner's own command with no selector is refused before it runs", () => {
@@ -1515,6 +1530,47 @@ describe("a selected test its runner skips", IN_PARALLEL, () => {
     writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "cover the crash", files_changed: ["tests/a.mjs"] }));
 
     assertRefused(repo, repo.head(), step(repo, "red", redKey()), /test t1 ran no test: its runner skipped t1/);
+  });
+
+  // Live (2026-12-25): a RED whose test skips unless an opt-in variable is set was refused as skipped on every try, 40 RED
+  // agents in all, and nothing named what it lacked. pb reads the guard and names the variable on the first try, and the
+  // step's tries end at once: no new try can set it.
+  const GUARDED = 'describe.skipIf(!process.env.LOCAL_STORES)("store", () => {\n  it("t1", () => {\n    expect(read()).toBe(1);\n  });\n});\n';
+
+  test("RED whose test skips on a variable no full_env gives names it on the first try, ends its tries, and records the blocker", () => {
+    const repo = makeRepo({ outcomes: { "tests/a.mjs::t1": { skipUnless: "LOCAL_STORES", then: 1 } } });
+    repo.write("tests/a.mjs", GUARDED);
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+
+    const refused = step(repo, "red", redKey());
+
+    assertRefused(repo, repo.head(), refused, /skips it unless LOCAL_STORES is set, and no full_env of runner fake/);
+    assert.match(refused.stderr, /runners\.fake\.full_setup_commands/, "it says how test-config.json can give it");
+    assert.match(refused.stderr, /^pb: nothing new: /m, "the step's tries end here");
+    assert.deepEqual(repo.ledger().tests.perTest.t1.red.blocked.missing, ["LOCAL_STORES"]);
+  });
+
+  test("with full_setup_commands, pb starts what the test needs before it runs it again under full_env", () => {
+    const repo = makeRepo({ runnerConfig: { full_env: { LOCAL_STORES: "1" }, full_setup_commands: ["node .git/setup.mjs"] }, outcomes: { "tests/a.mjs::t1": { skipUnless: "LOCAL_STORES", then: 1 } } });
+    repo.write(".git/setup.mjs", 'import { writeFileSync } from "node:fs";\nwriteFileSync(".git/service-up", "1");\n');
+    repo.write("tests/a.mjs", GUARDED);
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+
+    assertPasses(step(repo, "red", redKey()));
+
+    assert.equal(existsSync(join(repo.dir, ".git", "service-up")), true, "the setup ran");
+    assert.equal(repo.ledger().tests.perTest.t1.red.done, true);
+  });
+
+  test("a test still skipped under its full_env is blocked on what is not running, with the setup's error", () => {
+    const repo = makeRepo({ runnerConfig: { full_env: { LOCAL_STORES: "1" }, full_setup_commands: ["node -e process.exit(3)"] }, outcomes: { "tests/a.mjs::t1": { skipUnless: "STORES_UP", then: 1 } } });
+    repo.write("tests/a.mjs", GUARDED);
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+
+    const refused = step(repo, "red", redKey());
+
+    assertRefused(repo, repo.head(), refused, /still skipped under its runner's full_env \(LOCAL_STORES\), so what it needs is not running: the setup command node -e process\.exit\(3\) failed/);
+    assert.match(refused.stderr, /^pb: nothing new: /m);
   });
 
   test("with full_env in test-config.json, the skipped test runs there and that run judges RED and GREEN", () => {

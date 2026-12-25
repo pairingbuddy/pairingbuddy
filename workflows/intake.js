@@ -1804,6 +1804,8 @@ const PROGRESSED = /^pb: progress: /m;
 const REPEATED = /^pb: nothing new: /m;
 const progressLine = (state) => {
   if (state?.progressed === true) return `\npb: progress: this try left ${state.best} failing, fewer than any try before, so the step's tries start over`;
+  // A test that needs an environment the run does not give: no new try can change that (shared-node/env-guard.mjs).
+  if (state?.blocked === true) return "\npb: nothing new: the test needs an environment this run does not give, so no new try can change it, and the step's tries end here";
   return state?.repeated === true ? "\npb: nothing new: this try repeats the one before it while nothing that feeds the step changed, so the step's tries end here" : '';
 };
 const triesAfter = (tries, refusal) => (PROGRESSED.test(refusal ?? '') ? 0 : REPEATED.test(refusal ?? '') ? Infinity : tries + 1);
