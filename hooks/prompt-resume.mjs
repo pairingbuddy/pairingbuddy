@@ -49,10 +49,16 @@ try {
       const { takeInbox } = await import("../shared-node/control-session.mjs");
       const { homedir } = await import("node:os");
       const { join } = await import("node:path");
-      const routed = takeInbox({ inboxDir: join(homedir(), ".pairingbuddy", "control", "inbox"), session_id: String(payload.session_id) })
-        .map((entry) => entry.task ?? entry.text)
-        .filter((text) => typeof text === "string");
-      contexts.push(...routed);
+      const { buildDrift } = await import("../shared-node/build-drift.mjs");
+      const { pbBuild } = await import("../shared-node/pb-build.mjs");
+      const { sessionBuildOf } = await import("../shared-node/session-build.mjs");
+      // On a drifted build a routed entry stays in the inbox for the restarted session, as at the Stop hook.
+      if (buildDrift({ loaded: sessionBuildOf(payload.session_id), running: pbBuild() }) === null) {
+        const routed = takeInbox({ inboxDir: join(homedir(), ".pairingbuddy", "control", "inbox"), session_id: String(payload.session_id) })
+          .map((entry) => entry.task ?? entry.text)
+          .filter((text) => typeof text === "string");
+        contexts.push(...routed);
+      }
     } catch {
       // A bad inbox never costs the human their prompt or their pause lift.
     }
