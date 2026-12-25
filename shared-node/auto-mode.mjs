@@ -5,8 +5,11 @@
 // the CLI's one reader of both). Outside auto mode a stop is fine: Claude Code asks the human anyway.
 export const POLICY_ENV = "PAIRINGBUDDY_GATE_POLICY";
 
+// claude -p: the session runs through the sdk-cli entrypoint.
+export const isClaudeP = (env = process.env) => env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
+
 export const isAutoMode = (mode, env = process.env) =>
-  mode === "auto" || env[POLICY_ENV] === "auto" || env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli" || env.PAIRINGBUDDY_SOLO === "true";
+  mode === "auto" || env[POLICY_ENV] === "auto" || isClaudeP(env) || env.PAIRINGBUDDY_SOLO === "true";
 
 // The CLI never sees the session's permission mode, and an env var set on a Bash call is no one's word: it reads the
 // verdict the gate hook recorded on the run's ledger.
