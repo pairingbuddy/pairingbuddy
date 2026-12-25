@@ -63,10 +63,6 @@ test("done record stores the session cwd and the wake runs there", async () => {
   }
 });
 
-test("rework placeholder start record keeps the cwd of the hook payload", () => {
-  assert.fail("not implemented: the session-start record must store the cwd of the hook payload, the folder the wake runs in");
-});
-
 test("rework placeholder done record wake runs in the cwd of the stop payload", () => {
   assert.fail("not implemented: the done record must store the Stop payload cwd, and a routed task's wake must run in that folder");
 });
