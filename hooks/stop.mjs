@@ -126,6 +126,21 @@ async function announceDone(payload) {
   }
 }
 
+// Self-hosted, a routed entry would push the session on with the old pb as a next step would: the lag ends the turn first,
+// and the entry stays in the inbox.
+async function endedForNewPbWithRouted(payload) {
+  if (isClaudeP()) return false;
+  try {
+    const { readInbox } = await import("../shared-node/control-session.mjs");
+    const { homedir } = await import("node:os");
+    if (readInbox({ inboxDir: join(homedir(), ".pairingbuddy", "control", "inbox"), session_id: String(payload.session_id) }).length === 0) return false;
+    const root = await sessionRunRoot(payload);
+    return root !== null && (await endedForNewPb(payload, root));
+  } catch {
+    return false;
+  }
+}
+
 // A task or answer the control session routed to this session continues the turn with its text, and the session announces working.
 async function continueWithRoutedTask(payload) {
   // A claude -p session has no human's session to take the entry: it stays in the inbox.
@@ -163,7 +178,7 @@ async function tellNextAction() {
     return;
   }
   // Before the inbox is taken, run root or not: on a drifted build a routed entry stays there for the restarted session.
-  if (await endedForDrift(payload)) {
+  if ((await endedForDrift(payload)) || (await endedForNewPbWithRouted(payload))) {
     endingPayload = payload;
     return;
   }
