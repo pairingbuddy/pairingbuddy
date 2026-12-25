@@ -95,3 +95,7 @@ test("edge 3 a done session is woken in the folder it started in after it change
     rmSync(bin, { recursive: true, force: true });
   }
 });
+
+test("edge 3 gap placeholder a done session is woken in its start folder after a directory change", () => {
+  assert.fail("not implemented: a done session must be woken in the folder it started in, not the folder it changed to");
+});
