@@ -1655,3 +1655,37 @@ test("edge 4 gap placeholder a turn ending under a running background agent is n
     rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+test("a turn ending with only an ended agent or a running non-agent task is recorded as done", async () => {
+  const { announce, writeRecord, readRecords } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, mkdirSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "cli" };
+  const recordsDir = join(home, ".pairingbuddy", "control", "records");
+  const tasks = {
+    "ended-agent": { id: "a1", type: "subagent", status: "completed", agent_type: "general-purpose", description: "Explore the codebase" },
+    "log-tail": { id: "b1", type: "shell", status: "running", command: "tail -f server.log", description: "Tail the server log" },
+  };
+
+  try {
+    mkdirSync(recordsDir, { recursive: true });
+    for (const [session_id, task] of Object.entries(tasks)) {
+      writeRecord({ dir: recordsDir, record: announce({ session_id, goal: "Task 141", state: "working", now: new Date().toISOString(), cwd }) });
+
+      const stopped = spawnSync("node", [join(root, "hooks", "stop.mjs")], { cwd, env, input: JSON.stringify({ session_id, cwd, background_tasks: [task] }), encoding: "utf8" });
+      const state = readRecords({ dir: recordsDir }).find((r) => r.session_id === session_id)?.state;
+
+      assert.equal(stopped.status, 0, "the Stop hook runs to its end");
+      assert.equal(state, "done", `a session with only ${session_id} in the background is recorded as done`);
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
