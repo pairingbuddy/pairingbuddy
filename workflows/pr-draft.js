@@ -12,7 +12,8 @@ const RESULT_SCHEMA = {
     "labels",
     "base",
     "coordination",
-    "drafter_notes"
+    "drafter_notes",
+    "defects"
   ],
   "properties": {
     "pb_key": {
@@ -54,7 +55,46 @@ const RESULT_SCHEMA = {
         "string",
         "null"
       ],
-      "description": "The drafter's notes for the human about how the draft was made, shown at the publish question and never posted, or null when there are none"
+      "description": "The drafter's notes for the human about how the draft was made, shown at the publish question and never posted, or null when there are none. A suspected defect in the code goes in defects, never here"
+    },
+    "defects": {
+      "type": "array",
+      "description": "Likely defects in the unit's code the drafter saw while reading the diff, each one a finding on pb's fix path (a refuter checks it, and one that stands is reworked before the pull request goes out); empty when there are none",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "line",
+          "what",
+          "why"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The file the defect is in, as the diff names it"
+          },
+          "line": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "The line it is at, or null when not known"
+          },
+          "what": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What is wrong, in one sentence"
+          },
+          "why": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Why it is wrong: what goes wrong when the code runs, read from the diff"
+          }
+        },
+        "additionalProperties": false
+      }
     }
   },
   "additionalProperties": false
@@ -645,6 +685,68 @@ const LENS_SCHEMA = {
   },
   "additionalProperties": false
 };
+const REFUTER_SCHEMA = {
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Refuter Verdict",
+  "description": "Return of a refuter: the finding it attacked and whether that finding stood. The finding id is the same value as the item in its pb_key and label, so a verdict joins to its finding without reading text",
+  "type": "object",
+  "required": [
+    "pb_key",
+    "finding_id",
+    "verdict",
+    "reason",
+    "ambiguity",
+    "not_checked"
+  ],
+  "properties": {
+    "pb_key": {
+      "type": "string",
+      "description": "The key from the prompt, copied exactly"
+    },
+    "finding_id": {
+      "type": "string",
+      "pattern": "^(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*-[1-9][0-9]*$",
+      "description": "The finding this refuter attacked: the item in its pb_key"
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "survives",
+        "refuted"
+      ],
+      "description": "survives: the attack failed and the finding stands. refuted: the assumption it stood on does not hold"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Why the verdict holds, in plain words: what the attack found. For refuted, the stage report shows it as the reason the finding was dropped"
+    },
+    "ambiguity": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Only a question a human must answer before the work can be trusted, phrased as a question about the finding, in plain words to the human, or null. It stops the gate. What you could not read or check goes in not_checked, and an explanation of the verdict is not a question, so it never goes here"
+    },
+    "ambiguity_options": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Up to three short answers you suggest for your ambiguity, which the human may pick instead of typing one. Leave it out when you have no ambiguity or no likely answer"
+    },
+    "not_checked": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "What the refuter could not read or check, so its verdict does not cover it, or null. It goes to the report, never to the gate"
+    }
+  },
+  "additionalProperties": false
+};
 const RUNNER_SCHEMA = {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Runner Result",
@@ -1016,6 +1118,26 @@ async function lensAttack(config) {
   if (plan.duplicates.length > 0) log(`${plan.duplicates.length} finding(s) said again by another lens or part go on once`);
   // Every high finding gets a refuter: no count of agents cuts one.
   const attacked = plan.refuting ? plan.sent : [];
+  const { verdicts, accepted } = await refuteFindings(config, attacked);
+  const settled = settleLensRound(plan, accepted);
+  settled.unrefuted.forEach(({ id }) => log(`finding ${id} left unrefuted with no refuter verdict`));
+  const fixed = config.fix !== undefined ? await fixLoop(config, settled.survivors) : null;
+  const stopReason = fixed?.stopReason ?? null;
+  // review is what the session reports from: each finding's end, by the rule the gate reads too. survivors and the other lists are the round before any fix.
+  // What a lens or refuter said it could not read or check is a gap in the review, never a doubt for the human.
+  // What a part said about pieces it skipped is answered by the coverage record: its retry read them, or the record's line
+  // names what nobody read. The stage report, the pane and the HTML report read the same record.
+  const limits = [...results.filter((_, i) => !answered.has(parts[i].lens.name)), ...verdicts]
+    .filter((said) => typeof said?.not_checked === 'string' && said.not_checked.trim() !== '')
+    .map(({ not_checked }) => `a reviewer could not check: ${not_checked.trim()}`);
+  const review = { findings: findingOutcomes(settled, fixed?.keptLenses ?? []), notCovered: [...settled.uncovered, ...unreadLines, ...limits] };
+  return { review, ...settled, agentsUsed: results.length + attacked.length + (fixed?.spawned ?? 0), ...(fixed === null ? {} : { attempts: fixed.attempts, lessons: fixed.lessons, final: fixed.final, handedToBuild: fixed.handedToBuild ?? 0 }), stopReason };
+}
+
+// One refuter per finding, each on opus, keyed by the finding's id: the lens attack's high findings, and the code defects
+// the pull request drafter reports (pr-draft). Config fields read: stage, attempt, subject, corpus, refuterSchema
+// (optional). Returns { verdicts, accepted }: every refuter's return, and the verdicts acceptVerdict let through.
+async function refuteFindings(config, attacked) {
   const refuterKeyOf = (finding) => buildKey({ stage: config.stage, role: 'refuter', item: finding.id, round: 1, attempt: config.attempt });
   // The input of agents/refuter.md: pb_key, the finding id, the finding (claim, where, rule), the subject, the task and the corpus, as data.
   // The task lets a refuter check a finding about a scenario's facts against the task text. The corpus is the lens's file list, so a
@@ -1049,19 +1171,7 @@ async function lensAttack(config) {
   })));
   // A verdict counts only for the finding its refuter was sent; a refuter that returned none, or another finding's id, files nothing.
   const accepted = verdicts.map((verdict, i) => acceptVerdict(attacked[i].id, verdict)).filter((verdict) => verdict !== null);
-  const settled = settleLensRound(plan, accepted);
-  settled.unrefuted.forEach(({ id }) => log(`finding ${id} left unrefuted with no refuter verdict`));
-  const fixed = config.fix !== undefined ? await fixLoop(config, settled.survivors) : null;
-  const stopReason = fixed?.stopReason ?? null;
-  // review is what the session reports from: each finding's end, by the rule the gate reads too. survivors and the other lists are the round before any fix.
-  // What a lens or refuter said it could not read or check is a gap in the review, never a doubt for the human.
-  // What a part said about pieces it skipped is answered by the coverage record: its retry read them, or the record's line
-  // names what nobody read. The stage report, the pane and the HTML report read the same record.
-  const limits = [...results.filter((_, i) => !answered.has(parts[i].lens.name)), ...verdicts]
-    .filter((said) => typeof said?.not_checked === 'string' && said.not_checked.trim() !== '')
-    .map(({ not_checked }) => `a reviewer could not check: ${not_checked.trim()}`);
-  const review = { findings: findingOutcomes(settled, fixed?.keptLenses ?? []), notCovered: [...settled.uncovered, ...unreadLines, ...limits] };
-  return { review, ...settled, agentsUsed: results.length + attacked.length + (fixed?.spawned ?? 0), ...(fixed === null ? {} : { attempts: fixed.attempts, lessons: fixed.lessons, final: fixed.final, handedToBuild: fixed.handedToBuild ?? 0 }), stopReason };
+  return { verdicts, accepted };
 }
 
 // Prompt data helpers. A value goes into a prompt as one JSON string with "<" escaped, so it cannot close its XML-ish tag or pass for an instruction.
@@ -2227,6 +2337,43 @@ function mergeLensReturns(returns, config, verdicts = []) {
   return settleLensRound(rankLensReturns(returns, config), verdicts);
 }
 
+// The code defects the pull request drafter reports (draft-pull-request-result.schema.json defects: file, line, what, why),
+// as the findings pb's fix path takes. The drafter reads the unit's whole diff, so it may see a defect the reviews missed;
+// it says so in this structured field, never in prose pb would have to parse. Each defect is a high finding of the
+// drafter lens: the pr-draft stage sends it to a refuter (lens-merge.mjs settleLensRound settles the verdicts), and what
+// stands holds G:publish and is weighed by the rework limits (rework-limits.mjs publishDefectDecision). Pure, with no
+// imports, so the bundler can inline it into the pr-draft workflow.
+
+// The lens a defect's finding id names: `drafter-<n>`, the same id rule a lens finding follows, so a refuter's key carries it.
+const DEFECT_LENS = 'drafter';
+
+const text = (value) => (typeof value === 'string' ? value.trim() : '');
+
+// The drafter's defects as findings, in the order it gave them; a defect with no file, what or why is no finding.
+function defectFindings(defects) {
+  if (!Array.isArray(defects)) return [];
+  return defects
+    .filter((defect) => text(defect?.file) !== '' && text(defect?.what) !== '' && text(defect?.why) !== '')
+    .map((defect, i) => ({
+      id: `${DEFECT_LENS}-${i + 1}`,
+      title: text(defect.what),
+      claim: `${text(defect.what)}. Why: ${text(defect.why)}`,
+      where: Number.isInteger(defect.line) && defect.line > 0 ? `${text(defect.file)}:${defect.line}` : text(defect.file),
+      rule: 'a code defect the pull request drafter found in the unit diff',
+      severity: 'high',
+      kind: 'fix-here',
+    }));
+}
+
+const gistOf = ({ title, where }) => `${title} (${where})`;
+const counted = (n) => (n === 1 ? 'a likely defect' : `${n} likely defects`);
+
+// The question the defects are set aside as, on the unit: what G:publish shows and the rework task's title is made from.
+const defectsAmbiguity = (findings) => `The pull request drafter found ${counted(findings.length)} in the code: ${findings.map(gistOf).join('; ')}. Should they be reworked?`;
+
+// The answer that reworks them: each defect with where it is and why, so the rework task carries all of it.
+const defectReworkAnswer = (findings) => `Rework: fix ${findings.length === 1 ? 'this defect' : 'these defects'} the pull request drafter found, each with a test: ${findings.map(({ claim, where }) => `${where}: ${claim}`).join('; ')}`;
+
 // One shell word for a path or an argument, unchanged when a shell would read it as it stands. Workflow bundles inline
 // this file, so it imports nothing.
 const SHELL_SAFE = /^[\w@%+=:,./-]+$/;
@@ -2309,6 +2456,17 @@ for (let tries = 0; tries < STALL_AFTER && result === null; tries += 1) {
 const read = await snapshotOrStop(stage, ['snapshot'], { round: ROUND.snapshot, ranByHook: rideSlice(result?.pb_call, 0, 1) });
 if (read.stopped) return read.stopped;
 const { run: snapshot, paths: corpus, rolledBack, suiteMissing } = read;
+
+// The code defects the drafter reported are findings on pb's fix path: each is high, so each gets a refuter, which reads the
+// unit's diff. What stands never stops this stage: G:publish weighs it under the rework limits (gates.mjs draftDefectRound
+// reads the same returns), and a defect is fixed by a rework of the unit's code, never by a redraft.
+const defectsSent = defectFindings(result?.defects);
+const defectRound = defectsSent.length === 0 ? null : await (async () => {
+  const subject = { subject_diff: '.pairingbuddy/run/subject.diff', changed: '.pairingbuddy/run/changed.json', unit_summary: '.pairingbuddy/run/unit-summary.json' };
+  const { accepted } = await refuteFindings({ stage, attempt: pbArgs.attempt, subject, corpus, refuterSchema: REFUTER_SCHEMA }, defectsSent);
+  const { survivors, refuted, unrefuted } = settleLensRound({ refuting: true, uncovered: [], sent: defectsSent }, accepted);
+  return { survivors, refuted, unrefuted };
+})();
 
 const draftPath = `.pairingbuddy/run/task/artifacts/${pbKey}.json`;
 const PR_BODY = '.pairingbuddy/run/pr-body.md';
@@ -2416,4 +2574,4 @@ const end = endState({ review: reviewOf(lintUnfixed ? null : lensResult.review),
 // The one PR body is run/pr-body.md, which pb lint may trim: the return names that file and carries no body of its own.
 const { body: _body, ...kept } = end.result ?? {};
 const { final: _final, ...attack } = lensResult;
-return { started: true, ...end, result: { ...kept, bodyAt: PR_BODY }, pbKey, label, snapshot, lint, lensAttack: attack, ...endOutcome(ended) };
+return { started: true, ...end, result: { ...kept, bodyAt: PR_BODY }, pbKey, label, snapshot, lint, lensAttack: attack, ...(defectRound === null ? {} : { defects: defectRound }), ...endOutcome(ended) };

@@ -6,11 +6,13 @@ export const meta = { name: 'pr-draft', description: 'Internal stage, started by
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/limits.mjs
 // pb-inline-module shared-node/lens-merge.mjs
+// pb-inline-module shared-node/draft-defects.mjs
 // pb-inline-module shared-node/shell-word.mjs
 // pb-inline-module shared-node/spent-line.mjs
 // pb-inline RESULT_SCHEMA contracts/schemas/draft-pull-request-result.schema.json
 // pb-inline LENSES contracts/lenses.json
 // pb-inline LENS_SCHEMA contracts/schemas/lens-result.schema.json
+// pb-inline REFUTER_SCHEMA contracts/schemas/refuter-verdict.schema.json
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
 // pb-inline COURSE_VERDICT_SCHEMA contracts/schemas/course-verdict.schema.json
 
@@ -59,6 +61,17 @@ for (let tries = 0; tries < STALL_AFTER && result === null; tries += 1) {
 const read = await snapshotOrStop(stage, ['snapshot'], { round: ROUND.snapshot, ranByHook: rideSlice(result?.pb_call, 0, 1) });
 if (read.stopped) return read.stopped;
 const { run: snapshot, paths: corpus, rolledBack, suiteMissing } = read;
+
+// The code defects the drafter reported are findings on pb's fix path: each is high, so each gets a refuter, which reads the
+// unit's diff. What stands never stops this stage: G:publish weighs it under the rework limits (gates.mjs draftDefectRound
+// reads the same returns), and a defect is fixed by a rework of the unit's code, never by a redraft.
+const defectsSent = defectFindings(result?.defects);
+const defectRound = defectsSent.length === 0 ? null : await (async () => {
+  const subject = { subject_diff: '.pairingbuddy/run/subject.diff', changed: '.pairingbuddy/run/changed.json', unit_summary: '.pairingbuddy/run/unit-summary.json' };
+  const { accepted } = await refuteFindings({ stage, attempt: pbArgs.attempt, subject, corpus, refuterSchema: REFUTER_SCHEMA }, defectsSent);
+  const { survivors, refuted, unrefuted } = settleLensRound({ refuting: true, uncovered: [], sent: defectsSent }, accepted);
+  return { survivors, refuted, unrefuted };
+})();
 
 const draftPath = `.pairingbuddy/run/task/artifacts/${pbKey}.json`;
 const PR_BODY = '.pairingbuddy/run/pr-body.md';
@@ -166,4 +179,4 @@ const end = endState({ review: reviewOf(lintUnfixed ? null : lensResult.review),
 // The one PR body is run/pr-body.md, which pb lint may trim: the return names that file and carries no body of its own.
 const { body: _body, ...kept } = end.result ?? {};
 const { final: _final, ...attack } = lensResult;
-return { started: true, ...end, result: { ...kept, bodyAt: PR_BODY }, pbKey, label, snapshot, lint, lensAttack: attack, ...endOutcome(ended) };
+return { started: true, ...end, result: { ...kept, bodyAt: PR_BODY }, pbKey, label, snapshot, lint, lensAttack: attack, ...(defectRound === null ? {} : { defects: defectRound }), ...endOutcome(ended) };

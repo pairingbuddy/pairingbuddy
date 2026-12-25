@@ -3,7 +3,7 @@
   "title": "Draft Pull Request Result",
   "description": "Return of the draft-pull-request agent: the pb key it was given, and the pull request title, body, labels, base branch and the coordination comment for text that is true only while the PR is open",
   "type": "object",
-  "required": ["pb_key", "title", "body", "labels", "base", "coordination", "drafter_notes"],
+  "required": ["pb_key", "title", "body", "labels", "base", "coordination", "drafter_notes", "defects"],
   "properties": {
     "pb_key": {
       "type": "string",
@@ -36,7 +36,22 @@
     },
     "drafter_notes": {
       "type": ["string", "null"],
-      "description": "The drafter's notes for the human about how the draft was made, shown at the publish question and never posted, or null when there are none"
+      "description": "The drafter's notes for the human about how the draft was made, shown at the publish question and never posted, or null when there are none. A suspected defect in the code goes in defects, never here"
+    },
+    "defects": {
+      "type": "array",
+      "description": "Likely defects in the unit's code the drafter saw while reading the diff, each one a finding on pb's fix path (a refuter checks it, and one that stands is reworked before the pull request goes out); empty when there are none",
+      "items": {
+        "type": "object",
+        "required": ["file", "line", "what", "why"],
+        "properties": {
+          "file": { "type": "string", "minLength": 1, "description": "The file the defect is in, as the diff names it" },
+          "line": { "type": ["integer", "null"], "minimum": 1, "description": "The line it is at, or null when not known" },
+          "what": { "type": "string", "minLength": 1, "description": "What is wrong, in one sentence" },
+          "why": { "type": "string", "minLength": 1, "description": "Why it is wrong: what goes wrong when the code runs, read from the diff" }
+        },
+        "additionalProperties": false
+      }
     }
   },
   "additionalProperties": false
