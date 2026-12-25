@@ -11,6 +11,7 @@ import { parseKey } from "./keys.mjs";
 import { isTestPath } from "./related-tests.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 import { stagePaths } from "./stage-paths.mjs";
+import { leftoverText, renameLeftovers } from "./rename-leftovers.mjs";
 
 // config and fix exist to change something, so their return must account for any change that is not there
 // (provesChange). tests says what must run before the commit: the whole suite on its fast tier (full: config, which
@@ -391,6 +392,7 @@ const SCOPE_CHECKS = {
 // throwaway index, so the real index stays untouched.
 // whole: the status of the whole tree. paths are file paths as that status names them, so its entries for them are the
 // ones a status of those paths alone would give.
+// Returns the pairs, [{ from, to }].
 function renamedFrom(root, paths, whole) {
   const deleted = whole.filter(({ index, worktree }) => index === " " && worktree === "D").map(({ path }) => path);
   const added = whole.filter(({ path, index }) => paths.includes(path) && (index === "?" || index === "A")).map(({ path }) => path);
@@ -409,11 +411,11 @@ function renamedFrom(root, paths, whole) {
     // Not stagePaths: nothing here is committed, and every path is untracked or an unstaged deletion, which git add takes.
     inScratch("add", "--", ...added, ...deleted);
     const fields = inScratch("diff", "--cached", "-M", "--name-status", "-z", "HEAD", "--", ...added, ...deleted).split("\0");
-    const olds = [];
+    const pairs = [];
     for (let i = 0; i < fields.length; i += fields[i]?.startsWith("R") ? 3 : 2) {
-      if (fields[i]?.startsWith("R") && added.includes(fields[i + 2]) && deleted.includes(fields[i + 1])) olds.push(fields[i + 1]);
+      if (fields[i]?.startsWith("R") && added.includes(fields[i + 2]) && deleted.includes(fields[i + 1])) pairs.push({ from: fields[i + 1], to: fields[i + 2] });
     }
-    return olds;
+    return pairs;
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -433,7 +435,33 @@ export function planCommit(root, artifactsDir, step, key, { alreadyCommitted = f
   const message = commitMessage(step, artifact.commit_subject, taskType, paths, issueKeyLeads(root));
   const whole = statusEntries(root);
   assertNothingElseStaged(whole, listed);
-  return { paths: [...paths, ...renamedFrom(root, paths, whole)], message };
+  const renames = renamedFrom(root, paths, whole);
+  assertNoRenameLeftovers(root, step, renames, scope);
+  return { paths: [...new Set([...paths, ...renames.map(({ from }) => from)])], message };
+}
+
+// The files a step can change, for the lines that still name a file it renamed: a step that may change any file is held
+// to every line; GREEN never to its own test file, which only RED writes; a tests refactor only to the test directories.
+// The other steps (placeholders, RED, a cut, a spike) are not judged.
+const LEFTOVER_REACH = {
+  mend: () => true,
+  fix: () => true,
+  docs: () => true,
+  config: () => true,
+  green: (path, scope) => typeof scope?.testFile !== "string" || path !== normalize(scope.testFile),
+  "refactor-step": (path, scope) => scope?.role !== REFACTOR_TESTS_ROLE || (scope.testDirectories ?? []).some((directory) => isInside(path, directory)),
+};
+
+// A step that renames or renumbers a file takes every reference to its old path with it (rename-leftovers.mjs): a line
+// it left naming the old path refuses the step, so its next try points each at the new one (live, 2026-12-25: a
+// renumbered decision record's test still opened the old path and failed with ENOENT).
+function assertNoRenameLeftovers(root, step, renames, scope) {
+  const reach = LEFTOVER_REACH[step];
+  if (reach === undefined || renames.length === 0) return;
+  const left = renameLeftovers(root, renames, { mayChange: (path) => reach(path, scope) });
+  if (left.length === 0) return;
+  const count = left.reduce((n, { lines }) => n + lines.length, 0);
+  throw new CheckpointRefused(`this step renames ${left.map(leftoverText).join("; ")}: ${count === 1 ? "that line still names" : "those lines still name"} the old path, so nothing was committed. Point each at the new path (a link, an import, a test that opens the file by path), list those files too, and return again`);
 }
 
 // ---------- the commit ----------

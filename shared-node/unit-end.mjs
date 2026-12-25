@@ -27,6 +27,7 @@ import { droppedBaseMerges, droppedText } from "./dropped-base-work.mjs";
 import { knownTaskTitles, nextTaskNumber } from "./task-numbers.mjs";
 import { autoRunOf } from "./auto-mode.mjs";
 import { rewrittenBranch } from "./publish.mjs";
+import { leftoverText } from "./rename-leftovers.mjs";
 
 const gitOr = (root, args) => {
   try {
@@ -190,21 +191,30 @@ const conflictSuffix = (merge) => `left at ${short(merge.sha)}`;
 // drops the other side's work, live 2026-12-24).
 export const KEEP_BOTH_SIDES = "Keep both sides' intent: never resolve by taking one whole side (no `git checkout --ours` or `--theirs` of a whole file both sides changed, no merge made again with `-s ours`), and a file the unit did not change takes the base's version.";
 
-// The task that resolves a merge's marked conflicts, as the suite's mend task is written.
+// A merge that brings a file with the unit's own file's number (a decision record, a migration) is often settled by
+// renumbering one of them: every reference to the old path goes with it (live, 2026-12-25: a renumbered record's test
+// still opened the old path). pb refuses a step that leaves one (checkpoint.mjs assertNoRenameLeftovers).
+export const RENAMES_CARRY = "A file the Mend renames or renumbers takes every reference to its old path with it: search the whole tree for the old file name and point each link, import and test that opens it by path at the new one. pb refuses a step that leaves one.";
+
+// The task that resolves a merge's marked conflicts, as the suite's mend task is written. merge.renamed: the renames the
+// merge brought whose old paths the tree still names (rename-leftovers.mjs), [{ from, to, lines }].
 export function conflictMendTask(unitName, k, merge) {
   const title = `Mend ${k} in ${String(unitName).replace(/\s+/g, " ").trim()}: resolve the conflicts the merge of ${merge.target} ${conflictSuffix(merge)}`;
   const deleted = merge.deleted ?? [];
   const marked = (merge.files ?? []).filter((file) => !deleted.includes(file));
+  const renamed = Array.isArray(merge.renamed) ? merge.renamed.filter(({ lines }) => Array.isArray(lines) && lines.length > 0) : [];
   const text = [
     `- [ ] **${title}**`,
     "",
-    `  **Goal:** The merge of ${merge.target} into the unit (${short(merge.sha)}) left conflicts git could not settle, marked in their files. Resolve each one so the unit keeps both its own change and what ${merge.target} brought in. ${KEEP_BOTH_SIDES}`,
+    `  **Goal:** The merge of ${merge.target} into the unit (${short(merge.sha)}) left conflicts git could not settle, marked in their files. Resolve each one so the unit keeps both its own change and what ${merge.target} brought in. ${KEEP_BOTH_SIDES} ${RENAMES_CARRY}`,
     "",
     ...(marked.length === 0 ? [] : [`  **Files with conflict markers:** ${marked.join(", ")}.`, ""]),
     ...(deleted.length === 0 ? [] : [`  ${deletedText(merge.target, deleted)}`, ""]),
+    ...(renamed.length === 0 ? [] : [`  **Files the merge renamed whose old paths are still named:** ${renamed.map(leftoverText).join("; ")}.`, ""]),
     "  **Acceptance criteria:**",
     ...(marked.length === 0 ? [] : ["  - No conflict marker (<<<<<<<, =======, >>>>>>>) is left in those files."]),
     ...(deleted.length === 0 ? [] : [`  - ${deleted.join(", ")} ${deleted.length === 1 ? "is" : "are"} deleted again, as the unit had ${deleted.length === 1 ? "it" : "them"}.`]),
+    ...(renamed.length === 0 ? [] : ["  - No line still names an old path the merge renamed: each points at its new one."]),
     `  - ${FINAL_CHECK_CRITERION}`,
     "",
   ].join("\n");
@@ -578,7 +588,7 @@ export function pendingMendMerge(root, unit, { ref = "HEAD" } = {}) {
   return newest;
 }
 
-export const MEND_CONTEXT = `Keep both the unit's change and what the base brought in, and leave no marker. ${KEEP_BOTH_SIDES} ${FINAL_CHECK_CRITERION}`;
+export const MEND_CONTEXT = `Keep both the unit's change and what the base brought in, and leave no marker. ${KEEP_BOTH_SIDES} ${RENAMES_CARRY} ${FINAL_CHECK_CRITERION}`;
 
 // A unit's pb-named next step with no plan to hold it: the Mend of its pending conflict merge, else its settled rework no
 // task has run yet, as a run's task ({ description, context }), or null. A plan unit's are tasks in its plan.

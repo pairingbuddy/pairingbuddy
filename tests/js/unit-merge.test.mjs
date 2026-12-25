@@ -120,6 +120,26 @@ describe("pb unit merge <ref>", () => {
     assert.ok(mendAt !== -1 && mendAt < plan.indexOf(MERGE_TITLE), "the Mend task comes first");
   });
 
+  test("with conflicts: a file the ref renamed whose old path the unit still names is recorded, and its Mend task names the line", () => {
+    const { repo, branch } = mergeRepo({ conflict: true });
+    const record = "# 7. X\n\nStatus: accepted\n\n## Decision\n\nNo record is changed in place, by anyone, ever.\n";
+    const cut = commitFile(repo, "0007-x.md", record, "the unit's record");
+    commitFile(repo, "reads.txt", "opens 0007-x.md\n", "a test that opens the record by path");
+    commitFile(repo, "shared.txt", "the unit's side\n", "the unit's side");
+    git(repo, "checkout", "-q", "-b", "renumber", cut);
+    git(repo, "mv", "0007-x.md", "0008-x.md");
+    commitFile(repo, "shared.txt", "the ref's side\n", "renumber the record, and the ref's side");
+    git(repo, "push", "-q", "origin", "renumber");
+    git(repo, "checkout", "-q", branch);
+    git(repo, "branch", "-q", "-D", "renumber");
+
+    const result = pb(repo, "unit", "merge", "renumber");
+
+    assert.equal(result.code, 0, outputOf(result));
+    assert.deepEqual(readUnit(repo).mergeConflicts?.at(-1)?.renamed, [{ from: "0007-x.md", to: "0008-x.md", lines: ["reads.txt:1"] }]);
+    assert.match(planOf(repo), /0007-x\.md → 0008-x\.md \(still named at reads\.txt:1\)/);
+  });
+
   test("refused on a dirty tree, and nothing is touched", () => {
     const { repo } = mergeRepo();
     writeFileSync(join(repo.dir, "second.txt"), "changed\n");

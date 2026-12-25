@@ -125,6 +125,20 @@ export function asksStageArgs(pbKey) {
   }
 }
 
+// Where a stage's opening commands are kept: under its first call's key with the attempt pb runs. The stage cannot know its
+// attempt before it reads its args, so that call always carries attempt 1; kept under it, a later attempt was handed
+// attempt 1's records and ran nothing (live, 2026-12-25: three safety-net attempts each read attempt 1's red suite and
+// stopped tests-red in seconds, never running it). A key that does not parse, or no attempt, is kept as asked.
+export function openingKey(pbKey, attempt) {
+  if (!Number.isInteger(attempt) || attempt < 1) return pbKey;
+  try {
+    const key = parseKey(pbKey);
+    return `${key.stage}.${key.role}.${key.item ?? "-"}.r${key.round}.a${attempt}`;
+  } catch {
+    return pbKey;
+  }
+}
+
 // The fix a course checker judged: the same item and round, under the fix role.
 const fixKeyOf = (key) => `${key.stage}.fix.${key.item}.r${key.round}.a${key.attempt}`;
 

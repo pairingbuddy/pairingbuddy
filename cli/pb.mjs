@@ -140,6 +140,7 @@ import { PB_GAPS_FILE, recordPbGap } from "../shared-node/pb-gaps.mjs";
 import { baseStep, baseStepWords, isBranchWork, planBaseOf, withBasePr } from "../shared-node/plan-base.mjs";
 import { checkRedText, fixProposal, mendChoice, redCause, redChecks, redSignature, sameRedStart, withGreenChecks } from "../shared-node/check-red.mjs";
 import { readStageInputs } from "../shared-node/stage-inputs.mjs";
+import { renameLeftovers, renamesBetween } from "../shared-node/rename-leftovers.mjs";
 import { stagePaths } from "../shared-node/stage-paths.mjs";
 import { droppedBaseMerges, droppedBaseWork, droppedText, restoreTask, restoreTitle } from "../shared-node/dropped-base-work.mjs";
 
@@ -7422,9 +7423,11 @@ function settleStoppedMerge(root, unit, target, { before, failed }) {
   stageToCommit(root, conflicted, "the merge is left in progress");
   runGit(root, ["commit", "--no-verify", "-q", "-m", `Merge ${target} into ${unit.branch}, conflicts left marked for the unit's next task\n\nMarked: ${files.join(", ")}`], { context: "the merge is left in progress" });
   const sha = headOf(root);
+  // The renames the merge brought whose old paths the tree still names: the Mend points each at its new path.
+  const renamed = typeof before === "string" ? renameLeftovers(root, renamesBetween(root, before, sha)) : [];
   const current = readUnitOrRefuse(root);
   // at: when, so publish caps the take-ins that leave a Mend from base movement alone (publish-take-in.mjs).
-  writeJsonAtomic(unitPathOf(root), { ...current, mergeConflicts: [...(current.mergeConflicts ?? []), { sha, target, files, ...(deleted.length === 0 ? {} : { deleted }), at: new Date().toISOString() }] });
+  writeJsonAtomic(unitPathOf(root), { ...current, mergeConflicts: [...(current.mergeConflicts ?? []), { sha, target, files, ...(deleted.length === 0 ? {} : { deleted }), ...(renamed.length === 0 ? {} : { renamed }), at: new Date().toISOString() }] });
   freshenMendTasks(root);
 }
 

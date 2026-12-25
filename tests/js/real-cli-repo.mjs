@@ -44,6 +44,8 @@ let outcomes = JSON.parse(readFileSync(".git/outcomes.json", "utf8"));
 let messages = outcomes.messages ?? {};
 // needsFiles: a test that passes only while each named file holds its text (a test that uses a shared fixture).
 const needsFiles = outcomes.needsFiles ?? {};
+const opens = outcomes.opens ?? [];
+delete outcomes.opens;
 const registry = outcomes.registry;
 delete outcomes.registry;
 const movedTo = outcomes.inFile ?? {};
@@ -120,6 +122,13 @@ if (registry !== undefined) {
   messages[registry.test] = "AssertionError: add these to " + registry.list + ": " + unlisted.join(", ");
 }
 for (const [name, wanted] of Object.entries(needsFiles)) outcomes[name] = wanted.every(([path, text]) => readText(path).includes(text)) ? 0 : 1;
+// opens: tests that open the file their own file names on an "opens <path>" line, and fail with ENOENT once it is gone, as
+// a test still on a renamed path does.
+for (const name of opens) {
+  const target = /^opens (.+)$/m.exec(readText(name.split("::")[0]))?.[1] ?? "";
+  outcomes[name] = target !== "" && existsSync(target) ? 0 : 1;
+  messages[name] = "Error: ENOENT: no such file or directory, open '" + target + "'";
+}
 for (const [name, lines] of Object.entries(versions)) {
   const held = readText(name.split("::")[0]).split("\\n");
   const hit = Object.entries(lines).find(([line]) => held.includes(line));
