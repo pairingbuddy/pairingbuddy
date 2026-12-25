@@ -1,15 +1,10 @@
 #!/usr/bin/env node
 // pb: deterministic workflow CLI. Verbs live in the VERBS table; later tasks add more.
 import { postableComment, postedLine } from "../shared-node/pr-comment.mjs";
-<<<<<<< HEAD
-import { fullRunStanding, fullSuiteStage, lastTaskGreen, reusableFull } from "../shared-node/full-suite.mjs";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
-=======
 import { changeMoveReason } from "../shared-node/approval-carry.mjs";
 import { earlySuiteDue, fullRunStanding, fullSuiteStage, lastGreenSha, lastTaskGreen, reusableFull, suiteAtHead, suiteSummary, unitSuites } from "../shared-node/full-suite.mjs";
 import { laterFixJudge } from "../shared-node/stale-findings.mjs";
-import { execFileSync, spawnSync } from "node:child_process";
->>>>>>> origin/feature/deterministic-workflows
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, chmodSync, cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -8951,15 +8946,9 @@ function keptTypeOf(root, attempt, task) {
 export const VERBS = {
   rollback,
   snapshot,
-<<<<<<< HEAD
-  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human control-view": controlView, "human control-route": controlRoute, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
-  "run open": runOpen, "run retask": runRetask, "run end": runEnd, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, test: runTests, checkpoint,
-  "plan next": planNext, "plan new": planNew, "plan list": planList, "plan slices": planSlices, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
-=======
-  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit merge": unitMerge, "unit park": unitPark, "unit rework": unitRework, "gate withdraw": gateWithdraw, "unit switch": unitSwitch, "unit drop": unitDrop, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
+  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit merge": unitMerge, "unit park": unitPark, "unit rework": unitRework, "gate withdraw": gateWithdraw, "unit switch": unitSwitch, "unit drop": unitDrop, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human control-view": controlView, "human control-route": controlRoute, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
   "run open": runOpen, "run retask": runRetask, "run end": runEnd, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human ready": humanReady, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, "human base": humanBase, test: runTests, checkpoint,
   "plan next": planNext, "plan new": planNew, "plan list": planList, "plan slices": planSlices, "plan draft": planDraft,"question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
->>>>>>> origin/feature/deterministic-workflows
 };
 
 const CONTROL_DIR = join(homedir(), ".pairingbuddy", "control");

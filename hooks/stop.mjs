@@ -124,14 +124,7 @@ async function tellNextAction() {
   // the plan's next unit for it.
   const root = findSessionRoot(cwd, payload.session_id) ?? (isAutoMode(payload.permission_mode) ? findSessionHome(cwd, payload.session_id) : null);
   if (root === null) return;
-<<<<<<< HEAD
-  if (noHumanAnswers(payload)) {
-=======
-  // pb's own work still running in the background starts the next turn when it ends: the turn ends as a wait.
-  const { pbWorkInFlight } = await import("../shared-node/background-wait.mjs");
-  if (pbWorkInFlight(payload.background_tasks).length > 0) return;
   if (isAutoMode(payload.permission_mode)) {
->>>>>>> origin/feature/deterministic-workflows
     autoPayload = payload;
     return tellUnderAuto(payload, root);
   }
