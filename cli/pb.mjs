@@ -115,7 +115,9 @@ import { pbBuild } from "../shared-node/pb-build.mjs";
 import { parkedPaths } from "../shared-node/parked-paths.mjs";
 import { isOrphaned, parkingAction, parkingFacts } from "../shared-node/park-route.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
-import { readyProblem, runnerFor } from "../shared-node/ready.mjs";
+import { derivedSetup, readyProblem, runSetup, runnerFor } from "../shared-node/ready.mjs";
+import { linearSince, readReady, readyMove, readyStamp, writeReady } from "../shared-node/ready-stamp.mjs";
+import { isResolutionError } from "../shared-node/resolution-error.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, valueAt, withValue } from "../shared-node/config-propose.mjs";
 import { stallAfter, stalled, stalledTries, withTry } from "../shared-node/limits.mjs";
 import { progressLine, refusalRoute } from "../shared-node/step-recovery.mjs";
@@ -2059,7 +2061,9 @@ function refuseSuiteOnMarkedConflicts(root) {
 // (rebuildAfterTakeIn): every full suite pb runs or judges (pb test --full and --baseline, a checkpoint's, the rebase
 // suite) comes through here, so none fails on a generator's sync check (live, 2026-12-18: T8c's safety net, mid-task,
 // failed it three times and parked). Called before HEAD and the tree are read, so the run records the rebuilt ones.
+// The checkout is made ready first: a HEAD that moved since pb last made it ready reruns the setup (freshenReady).
 function fullSuiteFresh(config, root) {
+  freshenReady(root, "the checkout moved since pb last made it ready, and a full suite was about to run");
   rebuildStale(root);
   recordRebuild(root, fixChecks(root, config));
   return fullSuitePlans(config, root);
@@ -2092,9 +2096,112 @@ async function suiteRecord(plans, root, stage) {
 // suite runs once, and so does a failure that would not count anyway (counts(run) false: the baseline's, a placeholder's),
 // so a red that changes nothing costs no rerun (settledRuns).
 // tolerant: a runner that cannot start is a run that says so (pb's own check judges it), not a refusal.
+// A red on a package or module that did not resolve, with no setup since HEAD last moved, reruns the setup once and the
+// suite again (staleInstallRerun), before anything reads the red: a mend, the futile-rerun guard, a park.
 async function settledSuiteRecord(plans, root, stage, counts = () => true, { tolerant = false } = {}) {
   refuseSuiteOnMarkedConflicts(root);
-  return runRecord(plans, await settledRuns(plans, root, tolerant ? tolerantRun : runPlan, counts), stage);
+  const settle = () => settledRuns(plans, root, tolerant ? tolerantRun : runPlan, counts);
+  const runs = await settle();
+  const reinstalled = staleInstallRerun(root, runs);
+  if (reinstalled === null) return runRecord(plans, runs, stage);
+  return { ...runRecord(plans, await settle(), stage), reinstalled };
+}
+
+// ---------- the checkout made ready again ----------
+//
+// One checkout can run every unit, pb switching it between their branches; installed packages and built folders are left
+// from the branch before (live: a unit whose branch added a workspace dependency failed every full run on "Cannot find
+// package", mends could not fix it, and the futile-rerun guard parked it). pb keeps the stamp of the state it last made
+// ready (shared-node/ready-stamp.mjs) and reruns the setup when the checkout no longer matches it: after any pb command
+// that moves HEAD (main), before every full suite (fullSuiteFresh), and once per HEAD on a red that is a resolution error.
+
+// The checkout's setup: its setup_commands, else what pb derives from its lock files (derived). Null with no test config.
+function setupOf(root) {
+  let config;
+  try {
+    config = JSON.parse(readFileSync(configFileOf(root, "test-config.json"), "utf8"));
+  } catch {
+    return null;
+  }
+  if (Array.isArray(config?.setup_commands)) return { commands: config.setup_commands, derived: false };
+  return { commands: derivedSetup(unitGitCwd(root)), derived: true };
+}
+
+// The stamp of a checkout the setup just ran in, at its HEAD (error: the setup failed there, so it is not run again at it).
+const setupRan = (now, prev, error) => ({ ...now, setupHead: now.head, setupAt: new Date().toISOString(), setups: (prev?.setups ?? 0) + 1, ...(error === undefined ? {} : { failed: error }) });
+
+// What a stamp keeps of the setup's last run when only HEAD moved.
+const setupFields = (prev) => Object.fromEntries(["setupHead", "setupAt", "setups"].filter((key) => prev?.[key] !== undefined).map((key) => [key, prev[key]]));
+
+// Runs the setup in the unit's checkout and records the stamp of what it made ready, where and when it ran. A setup pb
+// derived that worked is applied as setup_commands, as pb applies every config change it derives (the end review lists
+// it). Returns { ran, at, why, error? }, or null when no setup is known (the stamp is recorded all the same).
+function rerunSetup(root, why) {
+  const cwd = unitGitCwd(root);
+  const now = readyStamp(cwd);
+  if (now === null) return null;
+  const prev = readReady(root);
+  const setup = setupOf(root);
+  if (setup === null || setup.commands.length === 0) {
+    writeReady(root, { ...setupFields(prev), ...now });
+    return null;
+  }
+  const failed = runSetup(cwd, { setup_commands: setup.commands });
+  if (failed === null && setup.derived) applyConfigChange(root, "test-config.json", "setup_commands", setup.commands, why);
+  writeReady(root, setupRan(now, prev, failed?.error));
+  return { ran: setup.commands, at: now.head, why, ...(failed === null ? {} : { error: failed.error }) };
+}
+
+// The checkout compared with the stamp of the state pb last made ready: the setup reruns when a lock file, a manifest or
+// HEAD's tree differs (readyMove), else the stamp follows HEAD. Returns what rerunSetup ran, or null. Never stops a verb.
+function freshenReady(root, why) {
+  try {
+    if (!existsSync(configFileOf(root, "test-config.json"))) return null;
+    const cwd = unitGitCwd(root);
+    const prev = readReady(root);
+    const now = readyStamp(cwd);
+    const linear = typeof prev?.head === "string" && now !== null && prev.head !== now.head && prev.deps === now.deps && prev.tree !== now.tree && linearSince(cwd, prev, now);
+    const move = readyMove({ prev, now, linear });
+    if (move === null) return null;
+    if (move === "stamp") {
+      writeReady(root, { ...setupFields(prev), ...now });
+      return null;
+    }
+    return rerunSetup(root, why);
+  } catch {
+    return null;
+  }
+}
+
+// A red full run whose failure is a resolution error ("Cannot find package", "ERR_MODULE_NOT_FOUND"), with no setup run
+// since HEAD last moved: pb reruns the setup, once per HEAD, and records it as a doubt it decided (principle 4). The setup's
+// run is a changed input (stage-inputs.mjs), so the rerun after it is never judged futile. Returns what ran, or null.
+function staleInstallRerun(root, runs) {
+  const cause = runs.filter(failed).map((run) => String(run.excerpt ?? "")).find(isResolutionError);
+  if (cause === undefined) return null;
+  const head = headOf(root);
+  if (typeof head !== "string" || readReady(root)?.setupHead === head) return null;
+  let rerun = null;
+  try {
+    rerun = rerunSetup(root, "a red suite on a package or module that did not resolve: the installed packages or builds were stale");
+  } catch {
+    return null;
+  }
+  if (rerun === null) return null;
+  recordReinstallDoubt(root, rerun, cause);
+  return rerun;
+}
+
+function recordReinstallDoubt(root, rerun, cause) {
+  if (!unitIsOpen(root)) return;
+  try {
+    const line = (cause.split("\n").find(isResolutionError) ?? "").trim().slice(0, 300);
+    const outcome = rerun.error === undefined ? "" : `, which failed: ${rerun.error}`;
+    const doubt = { step: "the full suite", ambiguity: `The suite failed on a package or module that did not resolve (${line}) at ${String(rerun.at).slice(0, 12)}, with no setup run since HEAD last moved. pb ran the setup again (${rerun.ran.join(", then ")})${outcome} and ran the suite again before anything mended it: stale installed packages or builds are not the code's failure.` };
+    writeJsonAtomic(unitPathOf(root), decideInUnit(root, JSON.parse(readFileSync(unitPathOf(root), "utf8")), { gate: "G:next-unit", task: "running the suite", doubts: [doubt] }));
+  } catch {
+    // The suite's record says it all the same (reinstalled).
+  }
 }
 
 // The repo's files as they stand: tracked and untracked but not ignored, the ones still on disk.
@@ -7557,21 +7664,41 @@ function unitOpen(args) {
 // The unit's checkout made ready before its first step (shared-node/ready.mjs). One pb cannot make ready opens its unit all
 // the same, with the problem as a doubt pb decided (principle 4): its first test run stops on it and sets the unit aside,
 // the units that do not depend on it go on, and the end review lists it. Returns the problem's words, or null when ready.
+// The checkout it made ready is stamped (shared-node/ready-stamp.mjs), so a later move of HEAD knows whether to set it up
+// again; with no setup to run, the stamp is compared as after any move (freshenReady).
 function readyDoubt(root, configHash) {
   const config = readTestConfig(root, configHash);
   const problem = readyProblem(root, config);
-  if (problem === null) return null;
-  // pb runs the install it detected itself; once it makes the checkout ready, the unit opens and the setup_commands it ran
-  // are applied at once, as pb decides every config change it derives, and the end review lists them. Only a checkout pb
-  // cannot make ready is the human's.
-  if (problem.install !== undefined && readyProblem(root, { ...config, setup_commands: [problem.install] }) === null) {
-    applyConfigChange(root, "test-config.json", "setup_commands", [problem.install], "a fresh checkout has no installed packages, so its tests cannot start");
+  if (problem === null) {
+    if (Array.isArray(config.setup_commands)) stampSetup(root);
+    else freshenReady(root, "pb unit open checked out a state other than the one pb last made ready");
     return null;
   }
-  const said = `the checkout cannot run its tests: ${problem.error}${problem.install === undefined ? "" : `, and pb's own ${problem.install} did not make it ready`}`;
+  // pb runs the setup it derived itself; once it makes the checkout ready, the unit opens and the setup_commands it ran
+  // are applied at once, as pb decides every config change it derives, and the end review lists them. Only a checkout pb
+  // cannot make ready is the human's.
+  const derived = problem.setup ?? [];
+  if (derived.length > 0 && readyProblem(root, { ...config, setup_commands: derived }) === null) {
+    applyConfigChange(root, "test-config.json", "setup_commands", derived, "a fresh checkout has no installed packages, so its tests cannot start");
+    stampSetup(root);
+    return null;
+  }
+  const said = `the checkout cannot run its tests: ${problem.error}${derived.length === 0 ? "" : `, and pb's own ${derived.join(", then ")} did not make it ready`}`;
+  if (Array.isArray(config.setup_commands) || derived.length > 0) stampSetup(root, problem.error);
   const doubt = { step: "pb unit open", ambiguity: `${said[0].toUpperCase()}${said.slice(1)}. pb opened the unit all the same, so the units that do not depend on it go on; set setup_commands in .pairingbuddy/test-config.json, or make the checkout ready by hand.` };
   writeJsonAtomic(unitPathOf(root), decideInUnit(root, JSON.parse(readFileSync(unitPathOf(root), "utf8")), { gate: "G:next-unit", task: "opening the unit", doubts: [doubt] }));
   return said;
+}
+
+// The stamp of the checkout pb just ran the setup in (error: the setup failed there). Never stops pb unit open.
+function stampSetup(root, error) {
+  try {
+    const now = readyStamp(unitGitCwd(root));
+    if (now === null) return;
+    writeReady(root, setupRan(now, readReady(root), error));
+  } catch {
+    // The next move of HEAD compares with the stamp before it.
+  }
 }
 
 // pb unit fix: a unit on a published branch whose pull request is still open, for a fix the PR needs (its CI failed, a
@@ -9352,9 +9479,38 @@ async function main(argv) {
   healHumanQueue(findRunRoot(process.cwd()));
   const recovered = recoverQuestionsInUnit();
   checkRunBuild();
+  const watched = watchHead();
   const result = await runVerb(name, rest);
-  const shown = recovered !== null && result !== null && typeof result === "object" && !(result instanceof PlainText) && !Array.isArray(result) ? { ...result, questionsRecovered: recovered } : result;
+  const readied = watched === null ? null : readyAfterMove(watched, name);
+  const object = result !== null && typeof result === "object" && !(result instanceof PlainText) && !Array.isArray(result);
+  const shown = object ? { ...result, ...(recovered === null ? {} : { questionsRecovered: recovered }), ...(readied === null ? {} : { setupRerun: readied }) } : result;
   console.log(shown instanceof PlainText ? shown.text : JSON.stringify(shown));
+}
+
+// Where HEAD stands before a verb in a run with a test config: its commit and its branch, read in the unit's checkout.
+// Every pb verb that moves HEAD (unit open, switch, merge, rebase and restack, rework --onto, a base take-in, a commit)
+// is then followed by the ready check (readyAfterMove), without any verb having to call it.
+function watchHead() {
+  try {
+    const root = findRunRoot(process.cwd());
+    if (root === null || !existsSync(configFileOf(root, "test-config.json"))) return null;
+    return { root, at: headAndBranch(root) };
+  } catch {
+    return null;
+  }
+}
+
+const headAndBranch = (root) => tryGit(root, ["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"]);
+
+// After a verb moved HEAD or the branch, the checkout is compared with the stamp of the state pb last made ready, and the
+// setup reruns when they differ (freshenReady). Returns what ran, or null.
+function readyAfterMove({ root, at }, name) {
+  try {
+    if (headAndBranch(root) === at) return null;
+    return freshenReady(root, `pb ${name} moved HEAD to a state other than the one pb last made ready`);
+  } catch {
+    return null;
+  }
 }
 
 // An older pb kept questions past 20 only as a count (unit.json questionsMore). Before any verb reads the unit, pb rebuilds
