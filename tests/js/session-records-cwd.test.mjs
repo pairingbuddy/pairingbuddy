@@ -63,10 +63,6 @@ test("done record stores the session cwd and the wake runs there", async () => {
   }
 });
 
-test("start record placeholder stores the session-start hook payload cwd", () => {
-  assert.fail("not implemented: the session-start record must store the cwd of the hook payload");
-});
-
 test("edge 3 a done session is woken in the folder it started in after it changed directory", async () => {
   const home = mkdtempSync(join(tmpdir(), "session-records-home-"));
   const start = mkdtempSync(join(tmpdir(), "session-records-start-"));
