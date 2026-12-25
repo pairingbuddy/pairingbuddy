@@ -20,6 +20,9 @@ export function pbWorkInFlight(backgroundTasks) {
 }
 
 // Whether a background agent or workflow still runs: its session is not done yet, though its turn may end.
+// A shell is not counted, finite or not: a build cannot be told apart from a log tail that never ends, and counting both
+// would refuse every task routed to a session that left one running. The known limit: under a finite one the session reads
+// as done, so a task routed then wakes it.
 export function agentInFlight(backgroundTasks) {
   return inFlight(backgroundTasks).some((task) => task.type === "subagent" || task.type === "workflow");
 }
