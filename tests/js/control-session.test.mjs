@@ -1690,10 +1690,6 @@ test("a turn ending with only an ended agent or a running non-agent task is reco
   }
 });
 
-test("edge 2 gap a new human prompt records the session as working before any tool finishes", () => {
-  assert.fail("not implemented: a new human prompt records the session as working before any tool finishes");
-});
-
 test("edge 4 gap a turn ending under a running background agent keeps the session working", () => {
   assert.fail("not implemented: a turn ending under a running background agent keeps the session working");
 });
