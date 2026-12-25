@@ -98,7 +98,7 @@ async function announceDone(payload) {
     const dir = join(homedir(), ".pairingbuddy", "control", "records");
     // A session whose question is still open is waiting for an answer, not done.
     if (readRecords({ dir }).some((r) => r.session_id === String(payload.session_id) && r.state === "asking")) return;
-    const record = announce({ session_id: String(payload.session_id), goal: sessionGoal({ cwd: payload.cwd }), state: "done", now: new Date().toISOString() });
+    const record = announce({ session_id: String(payload.session_id), goal: sessionGoal({ cwd: payload.cwd }), state: "done", now: new Date().toISOString(), cwd: payload.cwd });
     writeRecord({ dir, record });
   } catch {
     // announcing is best effort: the session's own pane still asks
