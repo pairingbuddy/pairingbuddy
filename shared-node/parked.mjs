@@ -19,6 +19,7 @@ import { offeredFor, retryCause } from "./auto-route.mjs";
 import { parsePlan } from "./plan.mjs";
 import { HUMAN_WAIT_FILE } from "./human-wait.mjs";
 import { pbBuild } from "./pb-build.mjs";
+import { skippedPlanUnits } from "./route-skip.mjs";
 import { autoAnswersGate, autoGateCause, autoPublishCause, autoPublishes, firstPendingTask, humanTaskStanding, isHeld, parkedAnswers, parkedRoute, parkedWait, publishStanding, replyWord, settleCause, settlesItself, staleRoute } from "./parked-view.mjs";
 import { autoNow } from "./session-mode.mjs";
 import { unitSuites } from "./full-suite.mjs";
@@ -126,7 +127,8 @@ export function retireEntry(root, id, retired) {
   renameSync(parkedRootOf(root, id), retiredRootOf(root, id));
 }
 
-export const parkedUnitNames = (root) => parkedEntries(root).map(({ unit }) => unit).filter((name) => typeof name === "string");
+// A plan unit the session set aside with a skip (route-skip.mjs) counts as parked for the plan: pb looks past it.
+export const parkedUnitNames = (root) => [...parkedEntries(root).map(({ unit }) => unit).filter((name) => typeof name === "string"), ...skippedPlanUnits(root)];
 // The parked units waiting on the human for more than their approval: what depends on them waits too (shared-node/plan.mjs).
 // A decision on green code (its last task ended green, nothing after) blocks none of its dependants: they stack on it.
 

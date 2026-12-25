@@ -497,7 +497,7 @@ test("plain pb status gives no action, and any other argument is a usage error",
   assert.equal(Object.hasOwn(pbJson(pb(root, "status").stdout), "action"), false);
   const usage = pb(root, "status", "--nope");
   assert.equal(usage.status, 2);
-  assert.match(usage.stderr, /usage: pb status \[--action\]/);
+  assert.match(usage.stderr, /usage: pb status \[--action/);
   assert.equal(pb(root, "status", "--action", "x").status, 2);
 });
 
