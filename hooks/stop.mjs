@@ -126,14 +126,21 @@ async function announceDone(payload) {
   }
 }
 
-// Self-hosted, a routed entry would push the session on with the old pb as a next step would: the lag ends the turn first,
-// and the entry stays in the inbox.
-async function endedForNewPbWithRouted(payload) {
-  if (isClaudeP()) return false;
+async function holdsRoutedEntry(payload) {
   try {
     const { readInbox } = await import("../shared-node/control-session.mjs");
     const { homedir } = await import("node:os");
-    if (readInbox({ inboxDir: join(homedir(), ".pairingbuddy", "control", "inbox"), session_id: String(payload.session_id) }).length === 0) return false;
+    return readInbox({ inboxDir: join(homedir(), ".pairingbuddy", "control", "inbox"), session_id: String(payload.session_id) }).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+// Self-hosted, a routed entry would push the session on with the old pb as a next step would: the lag ends the turn first,
+// and the entry stays in the inbox.
+async function endedForNewPbWithRouted(payload) {
+  if (isClaudeP() || !(await holdsRoutedEntry(payload))) return false;
+  try {
     const root = await sessionRunRoot(payload);
     return root !== null && (await endedForNewPb(payload, root));
   } catch {
@@ -179,7 +186,8 @@ async function tellNextAction() {
   }
   // Before the inbox is taken, run root or not: on a drifted build a routed entry stays there for the restarted session.
   if ((await endedForDrift(payload)) || (await endedForNewPbWithRouted(payload))) {
-    endingPayload = payload;
+    // A session still holding a routed entry has work waiting: it is not done.
+    if (!(await holdsRoutedEntry(payload))) endingPayload = payload;
     return;
   }
   if (await continueWithRoutedTask(payload)) return;
