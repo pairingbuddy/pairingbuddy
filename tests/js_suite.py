@@ -216,6 +216,7 @@ JS_TEST_FILES = [
     "tests/js/plan-questions.test.mjs",
     "tests/js/plan-to-prs-unattended.test.mjs",
     "tests/js/auto-settles-parked.test.mjs",
+    "tests/js/auto-session-parked.test.mjs",
     "tests/js/stale-stops-clear.test.mjs",
     "tests/js/one-stall-rule.test.mjs",
     "tests/js/auto-decides.test.mjs",

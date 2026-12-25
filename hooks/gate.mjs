@@ -357,6 +357,19 @@ function pbRepoTop(cwd) {
   }
 }
 
+// The session's auto verdict, kept where it survives with no run open (shared-node/session-mode.mjs): the main context's
+// calls carry the session's permission_mode, so each records it in the project's store, where pb works. Never changes a
+// decision: any failure here is ignored.
+async function noteSessionMode(payload, cwd, sessionRoot) {
+  if (payload === null || isSubagent(payload)) return;
+  try {
+    const { recordSessionModeFromHook } = await import("../shared-node/session-mode.mjs");
+    recordSessionModeFromHook({ ...payload, cwd }, sessionRoot === null ? {} : { root: sessionRoot });
+  } catch {
+    // The run's own ledger still carries the verdict while a run is open.
+  }
+}
+
 const BOUNDARY_TOOLS = ["Bash", ...Object.keys(TARGET_KEYS)];
 
 async function crossRepoDenial(payload, cwd, targets, homeRoot) {
@@ -405,6 +418,7 @@ try {
   const cwd = canonicalPath(workingDirectory(payload));
   const sessionRoot = findSessionRoot(cwd, payload?.session_id);
   if (sessionRoot !== null) runRoots.add(sessionRoot);
+  await noteSessionMode(payload, cwd, sessionRoot);
   const targets = targetPaths(payload, cwd);
   const reads = readPaths(payload, cwd);
   targets.forEach(addRunRoot);
