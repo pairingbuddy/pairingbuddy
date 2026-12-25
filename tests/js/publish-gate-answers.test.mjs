@@ -361,8 +361,9 @@ describe("publish-keep-local", () => {
     assert.equal(existsSync(join(runDir, "pr-lint.json")), false);
     assert.equal(existsSync(unitFile(repo)), false);
     assert.equal(existsSync(join(runDir, "task")), false, "the publish run is removed");
-    // The session's auto verdict is the project's, not the unit's (shared-node/session-mode.mjs): it stays.
-    assert.deepEqual(readdirSync(runDir).filter((name) => name !== "session-mode.json").sort(), [".gitignore"]);
+    // The session's auto verdict is the project's, not the unit's (shared-node/session-mode.mjs): it stays. So does the
+    // stamp of the state pb last made the checkout ready in (shared-node/ready-stamp.mjs).
+    assert.deepEqual(readdirSync(runDir).filter((name) => name !== "session-mode.json" && name !== "ready.json").sort(), [".gitignore"]);
   });
 
   test("a cleanup the tap cannot finish is said through the hook, not swallowed", (t) => {

@@ -24,6 +24,7 @@ import { autoAnswersGate, autoGateCause, autoPublishCause, autoPublishes, firstP
 import { autoNow } from "./session-mode.mjs";
 import { unitSuites } from "./full-suite.mjs";
 import { recheckCause, staleCause, staleStop } from "./stale-stop.mjs";
+import { readReady } from "./ready-stamp.mjs";
 import { humanCommand, taskDoneCommand } from "./verbs.mjs";
 import { staysInRun } from "./parked-paths.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
@@ -67,7 +68,8 @@ export function parkedContext(root, entry, { auto } = {}) {
 
 // The parked unit's stop judged at its branch's HEAD (stale-stop.mjs staleStop), or null with no stop to judge. Its run's
 // uncommitted work was put away when it was parked, so its tree counts as clean; conflicts still marked on its branch hold
-// it apart from this (movable.mjs conflictsLeft).
+// it apart from this (movable.mjs conflictsLeft). The checkout's ready stamp is the root's (ready-stamp.mjs): a red suite on
+// a resolution error is stale once the setup ran after the unit was parked.
 export function staleStopOf(root, entry, ledger, unit) {
   const held = ledger?.stop ?? entry?.stopRecord ?? null;
   if (held === null || entry?.kind !== "decision" || typeof entry.branch !== "string") return null;
@@ -75,7 +77,7 @@ export function staleStopOf(root, entry, ledger, unit) {
   if (head === null || head === "") return null;
   const headTree = gitOr(root, ["rev-parse", "--verify", "--quiet", `${head}^{tree}`]);
   const stopHead = held.inputs?.head ?? ledger?.stage?.inputs?.head ?? null;
-  return staleStop({ held, stopHead, head, headTree, suites: unitSuites(unit, ledger?.tests?.full), clean: true, marked: [] });
+  return staleStop({ held, stopHead, head, headTree, suites: unitSuites(unit, ledger?.tests?.full), clean: true, marked: [], ready: readReady(root), stoppedAt: entry.parkedAt ?? null });
 }
 
 // What stays in the root's run/ when a unit is parked: the repo's own files and the session's, not the unit's. The same rule

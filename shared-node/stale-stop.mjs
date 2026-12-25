@@ -11,6 +11,7 @@
 // HEAD: pb reran or stopped after that run. With no run recorded at HEAD, the route is to run the suites there
 // (RECHECKS.suite.verb), never to ask. Pure, with no node: imports, so the mod can load it.
 import { fullRunStanding, suiteAtHead } from "./full-suite.mjs";
+import { isResolutionStop } from "./resolution-error.mjs";
 
 export const RECHECKS = {
   suite: { codes: ["tests-red", "check-failed"], verb: "test --full", proves: "a green full run (tests, lint, format, type check) recorded at HEAD" },
@@ -26,13 +27,19 @@ const shrank = (record) => Array.isArray(record?.shrank) && record.shrank.length
 // held: the run's stop ({ code, ... }); stopHead: the HEAD it was recorded at (its own inputs, else its stage's start), or
 // null when not known; head and headTree: the unit's HEAD now; suites: the full runs the unit recorded, oldest first
 // (full-suite.mjs unitSuites); clean: the tree holds nothing uncommitted (undefined: not known); marked: files still
-// holding conflict markers.
+// holding conflict markers; ready: the checkout's ready stamp (ready-stamp.mjs, its setupAt), and stoppedAt: when the stop
+// was set aside (a parked unit's parkedAt). A red suite on a resolution error (a package or module that did not resolve)
+// is stale once the setup ran after it, whatever HEAD: stale installed packages or builds were its cause, not the code.
 // Returns null (not re-checkable), { stale: true, code, at, proof }, or { stale: false, code, at, recheck? } where recheck
 // names the kind of run HEAD still needs before it can be judged.
-export function staleStop({ held, stopHead = null, head, headTree = null, suites = [], clean, marked = [] }) {
+export function staleStop({ held, stopHead = null, head, headTree = null, suites = [], clean, marked = [], ready = null, stoppedAt = null }) {
   const kind = RECHECKABLE[held?.code];
   if (kind === undefined || typeof head !== "string" || head === "") return null;
   const code = held.code;
+  const setupAt = ready?.setupAt;
+  if (kind === "suite" && isResolutionStop(held) && typeof setupAt === "string" && typeof stoppedAt === "string" && setupAt > stoppedAt) {
+    return { stale: true, code, at: head, proof: `the setup ran again at ${setupAt}, after the stop on a package or module that did not resolve` };
+  }
   const moved = stopHead !== head;
   if (kind === "tree") {
     const stale = moved && clean === true && marked.length === 0;
