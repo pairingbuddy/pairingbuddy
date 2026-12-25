@@ -456,6 +456,7 @@ JS_TEST_FILES = [
     "tests/js/mutation-proof.test.mjs",
     "tests/js/edge-gaps-later-attempt.test.mjs",
     "tests/js/control-session.test.mjs",
+    "tests/js/session-records-cwd.test.mjs",
     "tests/js/safety-net-dedupe.test.mjs",
 ]
 
