@@ -143,7 +143,14 @@ test("self-hosted unit base with newer pb code tells the restart and leaves a ro
 });
 
 test("drifted session holding a routed entry is not announced done", () => {
-  assert.fail("placeholder: not implemented");
+  const at = sessionWithRun("stop-drift-held-not-done");
+  startOn(at, OLD);
+  deliver({ inboxDir: at.inboxDir, deliveries: [{ session_id: at.session, task: "Task 10: Totals" }] });
+
+  stopOn(at, NEW);
+
+  const records = readRecords({ dir: join(at.home, ".pairingbuddy", "control", "records") });
+  assert.notEqual(records.find((record) => record.session_id === at.session)?.state, "done", JSON.stringify(records));
 });
 
 test("drifted build on the prompt hook leaves a routed task or answer in the inbox for the restarted session", () => {
