@@ -59,6 +59,17 @@ const noHumanRule = (skipRule) => `No human answers in this session, so a turn t
 // turn or not. It lets the turn end only when pb shows nothing can go on, or no step is the session's (a stage is running,
 // another session owns the run). The loop guard (shared-node/auto-loop.mjs): the same state told STALL_AFTER times is a
 // loop, which sets the unit aside; told twice that many times, the end goes through.
+// Where the hook would tell the next step, a pb build newer than the session's (or, self-hosted, a unit base with pb code
+// the running build lacks) ends the turn instead, with the restart for the human, once per update (shared-node/pb-updated.mjs).
+async function endedForNewPb(payload, root) {
+  const { pbUpdateNotice } = await import("../shared-node/pb-updated.mjs");
+  const { pbBuild } = await import("../shared-node/pb-build.mjs");
+  const words = pbUpdateNotice({ root, sessionId: payload.session_id, pluginDir: PLUGIN, running: pbBuild(PLUGIN) });
+  if (words === null) return false;
+  process.stdout.write(JSON.stringify({ systemMessage: words }));
+  return true;
+}
+
 async function tellUnderAuto(payload, root) {
   const { readAutoRun } = await import("../shared-node/auto-read.mjs");
   const { noteTold } = await import("../shared-node/auto-loop.mjs");
@@ -67,6 +78,8 @@ async function tellUnderAuto(payload, root) {
   const read = async () => readAutoRun(PLUGIN, root, payload.session_id);
   let run = await read();
   if (!workCanMove(run, payload.session_id)) return;
+  // Before the loop guard counts this stop: a turn ended for a restart tells no step.
+  if (await endedForNewPb(payload, root)) return;
   let said = autoTurnEnd({ run, sessionId: payload.session_id, count: noteTold(root, run.action) });
   if (said === "reread") {
     run = await read();
@@ -96,6 +109,7 @@ async function tellNextAction() {
   const { forSession } = await import("../shared-node/auto-route.mjs");
   const run = readRun(PLUGIN, root);
   if (!forSession(run, payload.session_id)) return;
+  if (await endedForNewPb(payload, root)) return;
   if (!decide(run, payload.session_id, payload.stop_hook_active === true)) return;
   process.stdout.write(JSON.stringify({ decision: "block", reason: `Pairing Buddy run at ${root}. ${run.action}` }));
 }
