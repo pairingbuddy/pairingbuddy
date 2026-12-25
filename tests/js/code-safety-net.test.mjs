@@ -414,6 +414,25 @@ test("code-safety-net-lens-prompts-name-the-snapshot-subject-diff-and-changed-fi
   }
 });
 
+// A merge review's lenses and refuters have no git: the versions pb wrote of each file resolved by hand (the merged result,
+// both parents, the merge base, git's own merge) are part of their subject.
+test("code-safety-net-lens-and-refuter-subjects-name-the-merge-review-versions-the-snapshot-wrote", async () => {
+  const manifest = ".pairingbuddy/run/merge-review.json";
+  const json = JSON.stringify({ ok: true, paths: [manifest], taskType: "code_mend", mergeReview: manifest });
+  const finding = { rule: "keep both sides", severity: "high", kind: "fix-here", title: "base line dropped", claim: "The base's line is gone.", where: "a.txt:2" };
+  const agent = async (_prompt, { agentType }) => {
+    if (agentType === "pairingbuddy:runner") return { cli_exit_code: 0, cli_output: `$ node /plugins/pairingbuddy/cli/pb.mjs snapshot ${json}` };
+    if (agentType === "pairingbuddy:refuter") return { finding_id: "code-1", verdict: "refuted", reason: "kept" };
+    return agentType === "pairingbuddy:lens" ? { findings: [finding] } : {};
+  };
+
+  const { calls } = await runStage(ARGS, agent);
+
+  const prompts = [...lensPrompts(calls), ...calls.filter(({ opts }) => opts.agentType === "pairingbuddy:refuter").map(({ prompt }) => prompt)];
+  assert.ok(prompts.length > 4, "the code mend lenses and a refuter ran");
+  for (const prompt of prompts) assert.equal(JSON.parse(blockOf(prompt, "subject")).merge_review, manifest);
+});
+
 // A subject pb cut into pieces: every lens is given its pieces and told to read each whole.
 test("code-safety-net-lens-prompts-carry-the-subject-pieces-the-snapshot-listed", async () => {
   const pieces = [".pairingbuddy/run/subject/piece-01.diff", ".pairingbuddy/run/subject/piece-02.diff"];

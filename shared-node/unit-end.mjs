@@ -259,10 +259,11 @@ export function mergeNeedingReview(unit, titles) {
 }
 
 // The unit with the merge a review task names recorded as reviewed at head, as pb task end records it; the unit as it was
-// for any other task.
-export function withMergeReviewed(unit, title, head) {
+// for any other task, or when lenses of its review could not see the files (unreviewed: their names): that review checked
+// nothing, so G:publish still holds the merge's files for the human.
+export function withMergeReviewed(unit, title, head, unreviewed = []) {
   const merge = reviewedMergeOf(unit, title);
-  if (merge === null) return unit;
+  if (merge === null || unreviewed.length > 0) return unit;
   return { ...unit, baseMerges: unit.baseMerges.map((each) => (each === merge ? { ...each, reviewed: { head } } : each)) };
 }
 

@@ -576,8 +576,9 @@ const FILE_PATH_WORD = new RegExp(`^${PLAIN_PATH}$`);
 const FILE_FLAGS = new Set(Object.values(FILE_FORMS).flatMap(Object.keys));
 
 // pb question add's doubt is free words, so it alone may end in one single-quoted argument with no quote inside, which the
-// shell takes literally: nothing in it runs. A --recommend with its own single-quoted words may come before the text.
-const QUOTED_QUESTION = /^question add (?:--recommend '[^'\n]+' )?--text '[^'\n]+'$/;
+// shell takes literally: nothing in it runs. A --recommend with its own single-quoted words, or --pb-gap (a gap in pb
+// itself), may come before the text.
+const QUOTED_QUESTION = /^question add (?:--recommend '[^'\n]+' |--pb-gap )?--text '[^'\n]+'$/;
 
 // pb config propose's value and reason are free text too, a template's braces included: plain file and key words, then one
 // single-quoted value and one single-quoted reason, each with no quote inside, or either one's file form.

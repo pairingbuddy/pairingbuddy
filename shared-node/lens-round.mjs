@@ -43,7 +43,7 @@ function keyedCalls(calls, { role, stage, attempt }) {
 }
 
 function lensReturns(calls, stage, attempt) {
-  return keyedCalls(calls, { role: "lens", stage, attempt }).map(({ key, input }) => ({ key, findings: Array.isArray(input.findings) ? input.findings : null, piecesRead: input.pieces_read }));
+  return keyedCalls(calls, { role: "lens", stage, attempt }).map(({ key, input }) => ({ key, findings: Array.isArray(input.findings) ? input.findings : null, piecesRead: input.pieces_read, could_not_review: input.could_not_review === true }));
 }
 
 // The lens states as the coverage record has them (pieceCoverage over the returns' pieces_read), for a subject in pieces:
@@ -98,8 +98,9 @@ function findingEntries({ key, findings }) {
   return (findings ?? []).map((finding, index) => ({ finding, index: index + 1 })).filter(({ finding }) => finding !== null && typeof finding === "object");
 }
 
+// A lens that said it could not see its subject checked nothing (lens-merge.mjs unreviewed): it shows as not checked.
 function returnState(one) {
-  return one.findings ? { state: LENS_STATES.returned, found: findingEntries(one).length } : { state: LENS_STATES.uncovered };
+  return one.findings && one.could_not_review !== true ?{ state: LENS_STATES.returned, found: findingEntries(one).length } : { state: LENS_STATES.uncovered };
 }
 
 // A finding on the task's wording names the subject and the return it read ("subject: task_type/confidence (intake...)"): no place

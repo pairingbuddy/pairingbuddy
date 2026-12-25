@@ -204,18 +204,21 @@ function namesOnlyIgnoredFields(lens, finding) {
 // config: { refute, maxFindingsPerLens }, as in wiredLensConfig. Whether the stage refutes at all.
 const refutesOf = ({ refute }) => refute !== undefined && refute !== 'none';
 
-// returns: one { lens: { name }, result } per configured lens, in lens order. A null or missing result means that lens is uncovered.
+// returns: one { lens: { name }, result } per configured lens, in lens order. A null or missing result means that lens is uncovered, and so does one that said it
+// could not review (could_not_review), which unreviewed names too: G:task-end reads it as a task not reviewed.
 // Each lens's findings are tagged and ranked and cut to config.maxFindingsPerLens (no cap keeps all), then all are ranked
 // together, and the fix takes them all: no count of refuters cuts one (the one stall rule). Only a high finding is worth a
 // refuter, as it blocks and a wrong one costs a fix: sent goes to a refuter, and standing (every other finding) stands as said.
 export function rankLensReturns(returns, config) {
   const refuting = refutesOf(config);
   const perLens = returns.map(({ lens, result }) => {
-    const covered = hasFindings(result) && !(lens.needsCorpus === true && Array.isArray(config.corpus) && config.corpus.length === 0);
+    // A lens that said it could not see its subject checked nothing: its findings are guesses, and it is no pass.
+    const unreviewed = result?.could_not_review === true;
+    const covered = hasFindings(result) && !unreviewed && !(lens.needsCorpus === true && Array.isArray(config.corpus) && config.corpus.length === 0);
     const inScope = covered ? result.findings.filter((finding) => !namesOnlyIgnoredFields(lens, finding)) : [];
     const ranked = inScope.map((finding, n) => tagFinding(lens.name, finding, n)).sort(byRank);
     const kept = config.maxFindingsPerLens === undefined ? ranked : ranked.slice(0, config.maxFindingsPerLens);
-    return { lens: lens.name, covered, kept, dropped: ranked.length - kept.length };
+    return { lens: lens.name, covered, unreviewed, kept, dropped: ranked.length - kept.length };
   });
   // The same finding said by several lenses or parts goes on once, as its highest ranked saying: one refuter, one fix,
   // one line at the gate. duplicates names each saying left out and the one it is a duplicate of.
@@ -226,6 +229,7 @@ export function rankLensReturns(returns, config) {
   return {
     refuting,
     uncovered: perLens.filter(({ covered }) => !covered).map(({ lens }) => lens),
+    unreviewed: perLens.filter(({ unreviewed }) => unreviewed).map(({ lens }) => lens),
     trimmed: perLens.filter(({ dropped }) => dropped > 0).map(({ lens, dropped }) => ({ lens, dropped })),
     duplicates,
     sent: ranked.filter(isHigh),
@@ -240,13 +244,14 @@ const withReason = (finding, verdict) => (typeof verdict?.reason === 'string' ? 
 // finding with a "refuted" verdict moves from survivors to refuted; a sent finding with no verdict is unrefuted, and
 // unrefuted findings never block. A standing finding (not high) survives as said.
 // stopReason, attempts and lessons are neutral: lensAttack sets stopReason, and later tasks fill the rest.
-export function settleLensRound({ refuting, uncovered, sent, standing = [] }, verdicts = []) {
+export function settleLensRound({ refuting, uncovered, unreviewed = [], sent, standing = [] }, verdicts = []) {
   const byId = new Map(refuting ? verdicts.map((verdict) => [verdict.finding_id, verdict]) : []);
   const answered = refuting ? sent.filter(({ id }) => byId.has(id)) : sent;
   const unanswered = refuting ? sent.filter(({ id }) => !byId.has(id)) : [];
   const isRefuted = ({ id }) => byId.get(id)?.verdict === 'refuted';
   return {
     uncovered,
+    unreviewed,
     refuted: answered.filter(isRefuted).map((finding) => withReason(finding, byId.get(finding.id))),
     unrefuted: unanswered.map((finding) => ({ ...finding, blocking: false })),
     attempts: 0,

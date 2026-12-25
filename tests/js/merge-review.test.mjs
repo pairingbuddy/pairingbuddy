@@ -70,6 +70,18 @@ describe("recorded as reviewed", () => {
     assert.equal(withMergeReviewed(unit, "Task A", OTHER), unit);
   });
 
+  // Live: every lens said it could not run git, none compared the files with the merge's parents, and the merge was
+  // recorded as reviewed. A review that could not see its subject reviewed nothing.
+  test("a review whose lenses could not see the files leaves the merge unreviewed, so G:publish still holds it", () => {
+    const unit = { baseMerges: [merged()] };
+    const { title } = mergeReviewTask("Export", 1, merged());
+
+    const after = withMergeReviewed(unit, title, OTHER, ["code", "existing-behaviour"]);
+
+    assert.equal(after, unit);
+    assert.match(handResolved(after), /a\.mjs/);
+  });
+
   test("a merge reviewed holds G:publish no more", () => {
     assert.equal(handResolved({ baseMerges: [merged({ reviewed: { head: OTHER } })] }), null);
   });

@@ -114,6 +114,7 @@ JS_TEST_FILES = [
     "tests/js/build-pass.test.mjs",
     "tests/js/build-pass-cli.test.mjs",
     "tests/js/unfixed-findings.test.mjs",
+    "tests/js/could-not-review.test.mjs",
     "tests/js/task-end-queues.test.mjs",
     "tests/js/stale-findings.test.mjs",
     "tests/js/rework-limits.test.mjs",

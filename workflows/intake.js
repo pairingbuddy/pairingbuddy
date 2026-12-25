@@ -325,7 +325,7 @@ const LENSES = {
         {
           "name": "family",
           "model": "sonnet",
-          "brief": "This is a bug fix, and a bug fix is fixed twice: for the reported case and for its family, every other place the same mechanism can fail. Read the family claim in the standing scenarios return (the newest code-scenarios.enumerate-scenarios-and-test-cases return in .pairingbuddy/run/task/artifacts): its family list, or its family_none_reason when the list is empty. Find the mechanism in the diff, then search the corpus and the code around the diff for siblings: other callers of the changed function, the same pattern or check elsewhere, sibling commands, stages or handlers, other inputs that reach the same path, and retries, rollbacks or fallbacks that meet it. Flag every sibling the fix and its tests do not cover, naming the site and why it shares the mechanism, and flag a family_none_reason that your search shows to be wrong. A sibling that the family lists with a test is covered, even if its test passed at once."
+          "brief": "This is a bug fix, and a bug fix is fixed twice: for the reported case and for its family, every other place the same mechanism can fail. Read the family claim pb wrote from the standing scenarios return to .pairingbuddy/run/family.json (it is in the corpus): its family list, or its family_none_reason when the list is empty. Find the mechanism in the diff, then search the corpus and the code around the diff for siblings: other callers of the changed function, the same pattern or check elsewhere, sibling commands, stages or handlers, other inputs that reach the same path, and retries, rollbacks or fallbacks that meet it. Flag every sibling the fix and its tests do not cover, naming the site and why it shares the mechanism, and flag a family_none_reason that your search shows to be wrong. A sibling that the family lists with a test is covered, even if its test passed at once."
         }
       ],
       "refute": "one",
@@ -402,7 +402,7 @@ const LENSES = {
         {
           "name": "existing-behaviour",
           "model": "sonnet",
-          "brief": "This change resolves the conflicts a merge of the base left marked. Check that the resolution keeps both sides: every behaviour the unit's own commits gave its code, and every behaviour the base brought in. Flag any either side had that the resolved code drops or changes, and any marker or half-merged line left. A Mend never resolves by taking one whole side, and a file the unit did not change takes the base's version: flag a file resolved to one side whole, and a file the unit did not change that differs from the base."
+          "brief": "This change resolves a merge of the base: the conflicts it left marked, or the files resolved by hand in it. When the subject names merge_review, read every version that file lists for each file (the merge's result, both parents, their merge base and git's own merge with its conflicts marked) and judge the result against both parents, never from the diff alone. Check that the resolution keeps both sides: every behaviour the unit's own commits gave its code, and every behaviour the base brought in. Flag any either side had that the resolved code drops or changes, and any marker or half-merged line left. A Mend never resolves by taking one whole side, and a file the unit did not change takes the base's version: flag a file resolved to one side whole, and a file the unit did not change that differs from the base."
         },
         {
           "name": "corpus-misalignment",
@@ -566,6 +566,10 @@ const LENS_SCHEMA = {
         "null"
       ],
       "description": "What the lens could not read or check, so the review does not cover it, or null. It goes to the report, never to the gate"
+    },
+    "could_not_review": {
+      "type": "boolean",
+      "description": "True when you could not see what you were asked to review at all (you could not read the files the subject names, or checking it needs a tool you do not have), so your review checked nothing; pb then counts the review as not done, never as a pass. Leave it out or false when you saw the subject"
     },
     "pieces_read": {
       "type": "array",
@@ -1472,7 +1476,7 @@ const SETTLED_ANSWERS_RULE = 'The human\'s answers are settled: a task line endi
 const pbAgent = (prompt, options) => agent(`${toolRuleFor(options?.agentType)}\n${PATH_RULE}\n\n${prompt}`, options);
 
 // The corpus is what pb snapshot found: the last document of the call that names paths, since the step may run another
-// pb command first. A snapshot that failed, or a call with no such document, is no corpus: null. Returns { paths, taskType, rolledBack, cutPresent, pieces }: the paths to attack, the task type pb snapshot printed beside them
+// pb command first. A snapshot that failed, or a call with no such document, is no corpus: null. Returns { paths, taskType, rolledBack, cutPresent, pieces, mergeReview }: the paths to attack, the task type pb snapshot printed beside them
 // (for choosing the lens row), and rolledBack, the stage's rollbacks already made as printed (0 unless a non-negative integer).
 function snapshotResult(relay) {
   const isCorpus = (doc) => doc?.ok === true && Array.isArray(doc.paths) && doc.paths.every((p) => typeof p === 'string');
@@ -1489,7 +1493,9 @@ function snapshotResult(relay) {
   const suiteRun = typeof printed.suiteRun === 'boolean' ? printed.suiteRun : null;
   // The subject's pieces, each a reviewer reads whole; none when pb did not list them.
   const pieces = Array.isArray(printed.pieces) && printed.pieces.every((p) => typeof p === 'string') ? printed.pieces : [];
-  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun, pieces };
+  // A merge review's versions of each file resolved by hand, which pb wrote for reviewers that run no git; null otherwise.
+  const mergeReview = typeof printed.mergeReview === 'string' && printed.mergeReview !== '' ? printed.mergeReview : null;
+  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun, pieces, mergeReview };
 }
 
 // Runs a stage's snapshot step and reads its corpus, or stops the stage as step-failed (pb refused it, or never answered
@@ -2512,18 +2518,21 @@ function namesOnlyIgnoredFields(lens, finding) {
 // config: { refute, maxFindingsPerLens }, as in wiredLensConfig. Whether the stage refutes at all.
 const refutesOf = ({ refute }) => refute !== undefined && refute !== 'none';
 
-// returns: one { lens: { name }, result } per configured lens, in lens order. A null or missing result means that lens is uncovered.
+// returns: one { lens: { name }, result } per configured lens, in lens order. A null or missing result means that lens is uncovered, and so does one that said it
+// could not review (could_not_review), which unreviewed names too: G:task-end reads it as a task not reviewed.
 // Each lens's findings are tagged and ranked and cut to config.maxFindingsPerLens (no cap keeps all), then all are ranked
 // together, and the fix takes them all: no count of refuters cuts one (the one stall rule). Only a high finding is worth a
 // refuter, as it blocks and a wrong one costs a fix: sent goes to a refuter, and standing (every other finding) stands as said.
 function rankLensReturns(returns, config) {
   const refuting = refutesOf(config);
   const perLens = returns.map(({ lens, result }) => {
-    const covered = hasFindings(result) && !(lens.needsCorpus === true && Array.isArray(config.corpus) && config.corpus.length === 0);
+    // A lens that said it could not see its subject checked nothing: its findings are guesses, and it is no pass.
+    const unreviewed = result?.could_not_review === true;
+    const covered = hasFindings(result) && !unreviewed && !(lens.needsCorpus === true && Array.isArray(config.corpus) && config.corpus.length === 0);
     const inScope = covered ? result.findings.filter((finding) => !namesOnlyIgnoredFields(lens, finding)) : [];
     const ranked = inScope.map((finding, n) => tagFinding(lens.name, finding, n)).sort(byRank);
     const kept = config.maxFindingsPerLens === undefined ? ranked : ranked.slice(0, config.maxFindingsPerLens);
-    return { lens: lens.name, covered, kept, dropped: ranked.length - kept.length };
+    return { lens: lens.name, covered, unreviewed, kept, dropped: ranked.length - kept.length };
   });
   // The same finding said by several lenses or parts goes on once, as its highest ranked saying: one refuter, one fix,
   // one line at the gate. duplicates names each saying left out and the one it is a duplicate of.
@@ -2534,6 +2543,7 @@ function rankLensReturns(returns, config) {
   return {
     refuting,
     uncovered: perLens.filter(({ covered }) => !covered).map(({ lens }) => lens),
+    unreviewed: perLens.filter(({ unreviewed }) => unreviewed).map(({ lens }) => lens),
     trimmed: perLens.filter(({ dropped }) => dropped > 0).map(({ lens, dropped }) => ({ lens, dropped })),
     duplicates,
     sent: ranked.filter(isHigh),
@@ -2548,13 +2558,14 @@ const withReason = (finding, verdict) => (typeof verdict?.reason === 'string' ? 
 // finding with a "refuted" verdict moves from survivors to refuted; a sent finding with no verdict is unrefuted, and
 // unrefuted findings never block. A standing finding (not high) survives as said.
 // stopReason, attempts and lessons are neutral: lensAttack sets stopReason, and later tasks fill the rest.
-function settleLensRound({ refuting, uncovered, sent, standing = [] }, verdicts = []) {
+function settleLensRound({ refuting, uncovered, unreviewed = [], sent, standing = [] }, verdicts = []) {
   const byId = new Map(refuting ? verdicts.map((verdict) => [verdict.finding_id, verdict]) : []);
   const answered = refuting ? sent.filter(({ id }) => byId.has(id)) : sent;
   const unanswered = refuting ? sent.filter(({ id }) => !byId.has(id)) : [];
   const isRefuted = ({ id }) => byId.get(id)?.verdict === 'refuted';
   return {
     uncovered,
+    unreviewed,
     refuted: answered.filter(isRefuted).map((finding) => withReason(finding, byId.get(finding.id))),
     unrefuted: unanswered.map((finding) => ({ ...finding, blocking: false })),
     attempts: 0,
