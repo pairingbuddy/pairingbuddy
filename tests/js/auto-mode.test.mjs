@@ -6,7 +6,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { autoRunOf, isAutoMode } from "../../shared-node/auto-mode.mjs";
+import { autoRunOf, isAutoMode, isClaudeP } from "../../shared-node/auto-mode.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -41,5 +41,7 @@ test("no reader keeps its own definition of auto mode", () => {
 });
 
 test("shared claude -p reader is true only for the sdk-cli entrypoint", () => {
-  assert.fail("not implemented: the shared claude -p reader in shared-node/auto-mode.mjs");
+  assert.equal(isClaudeP({ CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }), true);
+  assert.equal(isClaudeP({ CLAUDE_CODE_ENTRYPOINT: "cli" }), false);
+  assert.equal(isClaudeP({}), false);
 });
