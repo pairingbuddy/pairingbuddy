@@ -34,6 +34,18 @@ try {
   }
   if (human) {
     try {
+      const { announce, writeRecord, sessionGoal } = await import("../shared-node/control-session.mjs");
+      const { homedir } = await import("node:os");
+      const { join } = await import("node:path");
+      // The human's prompt starts a turn: the session is busy until it ends, so no task is routed to it.
+      if (typeof payload.session_id === "string") {
+        const record = announce({ session_id: payload.session_id, goal: sessionGoal({ cwd: payload.cwd }), state: "working", now: new Date().toISOString(), cwd: payload.cwd });
+        writeRecord({ dir: join(homedir(), ".pairingbuddy", "control", "records"), record });
+      }
+    } catch {
+      // Announcing is best effort: the prompt, the inbox and the pause lift go on without it.
+    }
+    try {
       const { takeInbox } = await import("../shared-node/control-session.mjs");
       const { homedir } = await import("node:os");
       const { join } = await import("node:path");
