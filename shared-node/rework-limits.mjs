@@ -95,6 +95,25 @@ export function reworkDecision(entries, current) {
   return { rework, left, end: rework.length === 0 ? CLASS_LIMIT : null };
 }
 
+const FOUND_AGAIN = "a rework already took it on, and the pull request drafter found it again: the round made no progress on it";
+const PAST_CLASS = "past the rework limit for its class";
+
+// The code defects the pull request drafter found at publish (draft-defects.mjs), as prints, weighed by the same limits
+// over the unit's ledger entries. Each publish that weighed defects is an entry of kind publish (findings: what it weighed,
+// sent: what it sent to a rework), which is no round itself: the rework it sends is. Returns { known, rework, left }:
+// known: those an earlier publish already left for the human's review (they are in the draft's notes), which hold nothing;
+// rework: those another round takes on; left: the rest, each { print, reason }, for the human's review. A defect an
+// earlier publish sent to a rework that the drafter finds again is left at once: an identical repeat makes no progress.
+export function publishDefectDecision(entries, prints) {
+  const publishes = listed(entries).filter((entry) => entry?.kind === "publish");
+  const known = listed(prints).filter((print) => publishes.some((entry) => holds(entry.findings, print) && !holds(entry.sent, print)));
+  const fresh = listed(prints).filter((print) => !known.includes(print));
+  const again = fresh.filter((print) => publishes.some((entry) => holds(entry.sent, print)));
+  const weighed = fresh.filter((print) => !again.includes(print));
+  const { rework, left, end } = reworkDecision(entries, { kind: "publish", agents: 0, findings: weighed });
+  return { known, rework, left: [...again.map((print) => ({ print, reason: FOUND_AGAIN })), ...left.map((print) => ({ print, reason: end ?? PAST_CLASS }))] };
+}
+
 // A follow-up's scope is fixed to the findings it carries: what else its review finds is kept apart, for the draft's notes.
 export function inScope(findings, carried) {
   const kept = listed(findings).filter((print) => holds(carried, print));

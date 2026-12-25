@@ -1181,6 +1181,26 @@ async function lensAttack(config) {
   if (plan.duplicates.length > 0) log(`${plan.duplicates.length} finding(s) said again by another lens or part go on once`);
   // Every high finding gets a refuter: no count of agents cuts one.
   const attacked = plan.refuting ? plan.sent : [];
+  const { verdicts, accepted } = await refuteFindings(config, attacked);
+  const settled = settleLensRound(plan, accepted);
+  settled.unrefuted.forEach(({ id }) => log(`finding ${id} left unrefuted with no refuter verdict`));
+  const fixed = config.fix !== undefined ? await fixLoop(config, settled.survivors) : null;
+  const stopReason = fixed?.stopReason ?? null;
+  // review is what the session reports from: each finding's end, by the rule the gate reads too. survivors and the other lists are the round before any fix.
+  // What a lens or refuter said it could not read or check is a gap in the review, never a doubt for the human.
+  // What a part said about pieces it skipped is answered by the coverage record: its retry read them, or the record's line
+  // names what nobody read. The stage report, the pane and the HTML report read the same record.
+  const limits = [...results.filter((_, i) => !answered.has(parts[i].lens.name)), ...verdicts]
+    .filter((said) => typeof said?.not_checked === 'string' && said.not_checked.trim() !== '')
+    .map(({ not_checked }) => `a reviewer could not check: ${not_checked.trim()}`);
+  const review = { findings: findingOutcomes(settled, fixed?.keptLenses ?? []), notCovered: [...settled.uncovered, ...unreadLines, ...limits] };
+  return { review, ...settled, agentsUsed: results.length + attacked.length + (fixed?.spawned ?? 0), ...(fixed === null ? {} : { attempts: fixed.attempts, lessons: fixed.lessons, final: fixed.final, handedToBuild: fixed.handedToBuild ?? 0 }), stopReason };
+}
+
+// One refuter per finding, each on opus, keyed by the finding's id: the lens attack's high findings, and the code defects
+// the pull request drafter reports (pr-draft). Config fields read: stage, attempt, subject, corpus, refuterSchema
+// (optional). Returns { verdicts, accepted }: every refuter's return, and the verdicts acceptVerdict let through.
+async function refuteFindings(config, attacked) {
   const refuterKeyOf = (finding) => buildKey({ stage: config.stage, role: 'refuter', item: finding.id, round: 1, attempt: config.attempt });
   // The input of agents/refuter.md: pb_key, the finding id, the finding (claim, where, rule), the subject, the task and the corpus, as data.
   // The task lets a refuter check a finding about a scenario's facts against the task text. The corpus is the lens's file list, so a
@@ -1214,19 +1234,7 @@ async function lensAttack(config) {
   })));
   // A verdict counts only for the finding its refuter was sent; a refuter that returned none, or another finding's id, files nothing.
   const accepted = verdicts.map((verdict, i) => acceptVerdict(attacked[i].id, verdict)).filter((verdict) => verdict !== null);
-  const settled = settleLensRound(plan, accepted);
-  settled.unrefuted.forEach(({ id }) => log(`finding ${id} left unrefuted with no refuter verdict`));
-  const fixed = config.fix !== undefined ? await fixLoop(config, settled.survivors) : null;
-  const stopReason = fixed?.stopReason ?? null;
-  // review is what the session reports from: each finding's end, by the rule the gate reads too. survivors and the other lists are the round before any fix.
-  // What a lens or refuter said it could not read or check is a gap in the review, never a doubt for the human.
-  // What a part said about pieces it skipped is answered by the coverage record: its retry read them, or the record's line
-  // names what nobody read. The stage report, the pane and the HTML report read the same record.
-  const limits = [...results.filter((_, i) => !answered.has(parts[i].lens.name)), ...verdicts]
-    .filter((said) => typeof said?.not_checked === 'string' && said.not_checked.trim() !== '')
-    .map(({ not_checked }) => `a reviewer could not check: ${not_checked.trim()}`);
-  const review = { findings: findingOutcomes(settled, fixed?.keptLenses ?? []), notCovered: [...settled.uncovered, ...unreadLines, ...limits] };
-  return { review, ...settled, agentsUsed: results.length + attacked.length + (fixed?.spawned ?? 0), ...(fixed === null ? {} : { attempts: fixed.attempts, lessons: fixed.lessons, final: fixed.final, handedToBuild: fixed.handedToBuild ?? 0 }), stopReason };
+  return { verdicts, accepted };
 }
 
 // Prompt data helpers. A value goes into a prompt as one JSON string with "<" escaped, so it cannot close its XML-ish tag or pass for an instruction.
