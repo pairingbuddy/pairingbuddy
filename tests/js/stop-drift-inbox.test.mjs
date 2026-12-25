@@ -171,5 +171,19 @@ test("drifted build on the prompt hook leaves a routed task or answer in the inb
 });
 
 test("drifted build on SessionStart after compact or clear leaves routed entries in the inbox", () => {
-  assert.fail("placeholder: not implemented");
+  const at = sessionWithRun("stop-drift-compact-clear");
+  startOn(at, OLD);
+  deliver({
+    inboxDir: at.inboxDir,
+    deliveries: [
+      { session_id: at.session, task: "Task 10: Totals" },
+      { session_id: at.session, text: "Use the second design" },
+    ],
+  });
+  const restartOn = (source) => hook("session-start.mjs", at, NEW, { hook_event_name: "SessionStart", source });
+
+  const told = [restartOn("compact"), restartOn("clear")];
+
+  assert.doesNotMatch(JSON.stringify(told), /Task 10: Totals|Use the second design/);
+  assert.deepEqual(readInbox({ inboxDir: at.inboxDir, session_id: at.session }), [{ task: "Task 10: Totals" }, { text: "Use the second design" }]);
 });
