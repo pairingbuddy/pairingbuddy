@@ -117,6 +117,11 @@
       "type": "array",
       "items": { "type": "object", "required": ["sha", "resolved"], "properties": { "sha": { "type": "string" }, "resolved": { "type": "array", "items": { "type": "string" } } } }
     },
+    "refMerges": {
+      "description": "Merges pb unit merge made of a ref other than the base (the trunk, another branch), oldest first: each is among baseMerges too, and the ref's commits (the merge's second parent) are never read as the unit's own. May be absent.",
+      "type": "array",
+      "items": { "type": "object", "required": ["sha", "ref"], "properties": { "sha": { "type": "string" }, "ref": { "type": "string" }, "target": { "type": "string" }, "at": { "type": "string" } } }
+    },
     "humanCommits": { "description": "Commits a human made between runs, adopted into commits by pb unit status or a cleared stop. May be absent.", "type": "array", "items": { "type": "string" } },
     "acceptedFindings": {
       "description": "The unfixed review findings an auto gate accepted with a note instead of asking: a local quality point with no behaviour risk, a repeat of a finding a kept fix answered, or one a later commit fixed (its place changed since the review, the full suite green on HEAD). G:publish and /pb-questions list them. May be absent (none).",

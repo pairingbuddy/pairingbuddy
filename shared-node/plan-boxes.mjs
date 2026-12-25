@@ -114,6 +114,8 @@ export const HAND_DONE_LINE = "Done by hand: accepted";
 export const SKIPPED_LINE = "Skipped by the human:";
 // The same line when pb set the task aside itself, settling its unit in auto mode (cli/pb.mjs settleOpenUnit).
 export const SKIPPED_BY_PB_LINE = "Skipped by pb:";
+// pb's record that it ran a merge task itself (pb unit merge): the box ticked, with what came in under it.
+export const MERGED_BY_PB_LINE = "Merged by pb:";
 
 // The text with line indented directly under the task's box, and the box ticked when tick is set. Pure; refuses
 // (PlanRefused) when no box or more than one has the title.
@@ -129,6 +131,9 @@ function withBoxLine(text, plan, line, { tick }) {
 
 // The human's record that they finished the task themselves: its box ticked and HAND_DONE_LINE under it.
 export const withHandDone = (text, plan) => withBoxLine(text, plan, HAND_DONE_LINE, { tick: true });
+
+// pb's record that it brought a ref into the branch for the task (pb unit merge): its box ticked and the line under it.
+export const withMergedByPb = (text, plan, detail) => withBoxLine(text, plan, `${MERGED_BY_PB_LINE} ${detail}`, { tick: true });
 
 // The human's record that the task is held or dropped: the box stays unticked, with the reason under it.
 export const withSkipped = (text, plan, reason, { by = "the human" } = {}) => withBoxLine(text, plan, `${by === "pb" ? SKIPPED_BY_PB_LINE : SKIPPED_LINE} ${reason}`, { tick: false });
