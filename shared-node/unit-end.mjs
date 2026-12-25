@@ -215,23 +215,30 @@ export function conflictMendTask(unitName, k, merge) {
 // deletion stands; a change the base made in them that is still needed goes where the unit moved that code.
 export const deletedText = (target, deleted) => `**Files this unit deleted that ${target} changed:** ${deleted.join(", ")}. git could not merge a deletion with a change, so the merge kept ${target}'s copy. Delete ${deleted.length === 1 ? "it" : "them"} again, as the unit did; if ${target}'s change in ${deleted.length === 1 ? "it" : "them"} is still needed, carry it to where the unit moved that code.`;
 
-// The review of the files resolved by hand in a merge of the base (publish.mjs handResolved), which pb never reviewed: a
-// Mend on the code mend route (its safety net only, with the code mend lenses), whose subject is those files as the merge
-// left them against git's own merge of its two parents (cli/pb.mjs snapshot). Its findings take the normal fix path and
-// the rework limits; once it ends, its merge is recorded as reviewed at the task's head (withMergeReviewed), and G:publish
-// under auto passes as for any unit. One per merge: a merge whose review stays in doubt goes out with that doubt named.
-const reviewSuffix = (merge) => `review the files resolved by hand in the merge at ${short(merge.sha)}`;
-const MERGE_REVIEW_TITLE = /^Mend \d+ in .+: review the files resolved by hand in the merge at ([0-9a-f]{7,40})$/;
+// The review of the files resolved by hand in the merges of the base (publish.mjs handResolved), which pb never reviewed:
+// a Mend on the code mend route (its safety net only, with the code mend lenses), whose subject is those files as each
+// merge left them against git's own merge of its two parents (cli/pb.mjs snapshot). One task covers every merge waiting
+// on a review, its files listed under each merge, and a merge made while it is open joins it (its snapshot reads every
+// unreviewed merge). Its findings take the normal fix path and the rework limits; once it ends, its merges are recorded as
+// reviewed at the task's head (withMergeReviewed), and G:publish under auto passes as for any unit. Once per merge: a
+// merge whose review stays in doubt goes out with that doubt named. A file pb resolved itself (pbResolved) is not one.
+const SHA_LIST = "[0-9a-f]{7,40}(?:, [0-9a-f]{7,40})*";
+const shortList = (merges) => merges.map(({ sha }) => short(sha)).join(", ");
+const reviewSuffix = (merges) => `review the files resolved by hand in the ${merges.length === 1 ? "merge" : "merges"} at ${shortList(merges)}`;
+const MERGE_REVIEW_TITLE = new RegExp(`^Mend \\d+ in .+: review the files resolved by hand in the merges? at (${SHA_LIST})$`);
 
-export function mergeReviewTask(unitName, k, merge) {
-  const title = `Mend ${k} in ${String(unitName).replace(/\s+/g, " ").trim()}: ${reviewSuffix(merge)}`;
-  const files = merge.resolved ?? [];
+// merges: the base merges the task reviews (one merge alone is taken as a list of one).
+export function mergeReviewTask(unitName, k, merges) {
+  const list = Array.isArray(merges) ? merges : [merges];
+  const title = `Mend ${k} in ${String(unitName).replace(/\s+/g, " ").trim()}: ${reviewSuffix(list)}`;
+  const which = list.length === 1 ? `The merge at ${short(list[0].sha)} brought the base into the unit, and these files were resolved by hand in it` : `The merges at ${shortList(list)} brought the base into the unit, and these files were resolved by hand in them`;
+  const files = list.length === 1 ? [`  **Files resolved by hand:** ${(list[0].resolved ?? []).join(", ")}.`] : ["  **Files resolved by hand, by merge:**", ...list.map((merge) => `  - In the merge at ${short(merge.sha)}: ${(merge.resolved ?? []).join(", ")}.`)];
   const text = [
     `- [ ] **${title}**`,
     "",
-    `  **Goal:** The merge at ${short(merge.sha)} brought the base into the unit, and these files were resolved by hand in it, which pb never reviewed. Review only them: the merge's result in each against both its parents (its first parent is the unit's side, its second what the base brought in). Fix what the review finds. ${KEEP_BOTH_SIDES}`,
+    `  **Goal:** ${which}, which pb never reviewed. Review only them: each merge's result in each of its files against both its parents (its first parent is the unit's side, its second what the base brought in). Fix what the review finds. ${KEEP_BOTH_SIDES}`,
     "",
-    `  **Files resolved by hand:** ${files.join(", ")}.`,
+    ...files,
     "",
     "  **Acceptance criteria:**",
     "  - Each of those files keeps both sides' intent: no behaviour either parent gave it is dropped or changed by the merge.",
@@ -242,29 +249,38 @@ export function mergeReviewTask(unitName, k, merge) {
   return { title, text };
 }
 
-// Whether a task's title is the review of a merge's files resolved by hand.
+// Whether a task's title is the review of merges' files resolved by hand.
 export const isMergeReviewTitle = (title) => MERGE_REVIEW_TITLE.test(String(title ?? "").split("\n\n")[0]);
 
-// The base merge a review task names, of the unit's base merges, or null.
-export function reviewedMergeOf(unit, title) {
+// The base merges a review task names, of the unit's base merges, in the title's order ([] for any other task).
+export function reviewedMergesOf(unit, title) {
   const found = MERGE_REVIEW_TITLE.exec(String(title ?? "").split("\n\n")[0]);
-  return found === null ? null : (unit?.baseMerges ?? []).find(({ sha }) => String(sha).startsWith(found[1])) ?? null;
+  if (found === null) return [];
+  return found[1].split(", ").map((prefix) => (unit?.baseMerges ?? []).find(({ sha }) => String(sha).startsWith(prefix))).filter((merge) => merge !== undefined);
 }
 
-// The first base merge with files resolved by hand that no review covers and no task in `titles` (the unit's plan tasks,
-// done or not, and its done tasks) reviews yet, or null. Once per merge: a review that ended in doubt is not run again.
-export function mergeNeedingReview(unit, titles) {
-  const named = (titles ?? []).map((title) => String(title ?? ""));
-  return (unit?.baseMerges ?? []).find((merge) => merge.reviewed === undefined && (merge.resolved ?? []).length > 0 && !named.some((title) => title.endsWith(reviewSuffix(merge)))) ?? null;
+// The first base merge a review task names, or null.
+export const reviewedMergeOf = (unit, title) => reviewedMergesOf(unit, title)[0] ?? null;
+
+// Every base merge with files resolved by hand that no review covers and no task in `titles` (the unit's plan tasks, done
+// or not, and its done tasks) names yet, in order. Once per merge: a review that ended in doubt is not run again.
+export function mergesNeedingReview(unit, titles) {
+  const named = new Set((titles ?? []).flatMap((title) => reviewedMergesOf(unit, title)));
+  return (unit?.baseMerges ?? []).filter((merge) => merge.reviewed === undefined && (merge.resolved ?? []).length > 0 && !named.has(merge));
 }
 
-// The unit with the merge a review task names recorded as reviewed at head, as pb task end records it; the unit as it was
-// for any other task, or when lenses of its review could not see the files (unreviewed: their names): that review checked
-// nothing, so G:publish still holds the merge's files for the human.
-export function withMergeReviewed(unit, title, head, unreviewed = []) {
-  const merge = reviewedMergeOf(unit, title);
-  if (merge === null || unreviewed.length > 0) return unit;
-  return { ...unit, baseMerges: unit.baseMerges.map((each) => (each === merge ? { ...each, reviewed: { head } } : each)) };
+// The first of them (mergesNeedingReview), or null.
+export const mergeNeedingReview = (unit, titles) => mergesNeedingReview(unit, titles)[0] ?? null;
+
+// The unit with the merges a review task names recorded as reviewed at head, as pb task end records it, and those its
+// review was given beyond its title (covered: their shas, as its snapshot wrote them); the unit as it was for any other
+// task, or when lenses of its review could not see the files (unreviewed: their names): that review checked nothing, so
+// G:publish still holds the merges' files for the human.
+export function withMergeReviewed(unit, title, head, unreviewed = [], covered = []) {
+  const named = reviewedMergesOf(unit, title);
+  if (named.length === 0 || unreviewed.length > 0) return unit;
+  const marked = (merge) => named.includes(merge) || (merge.reviewed === undefined && covered.includes(merge.sha));
+  return { ...unit, baseMerges: unit.baseMerges.map((each) => (marked(each) ? { ...each, reviewed: { head } } : each)) };
 }
 
 const CONFLICT_MEND_TITLE = /^Mend (\d+) in (.+): resolve the conflicts the merge of \S+ left at [0-9a-f]{7,40}$/;
@@ -583,7 +599,7 @@ export function baselineBehindMerge(root, ledger, unit) {
 
 const planNextOf = (unit) => (typeof unit?.plan === "string" && unit.plan !== "" ? pbCommand(`plan next ${unit.plan}`) : null);
 
-// The titles a merge review is told apart by (mergeNeedingReview): the unit's plan tasks, done or not, and its done tasks.
+// The titles a merge review is told apart by (mergesNeedingReview): the unit's plan tasks, done or not, and its done tasks.
 function reviewTitles(root, unit) {
   let planned = [];
   try {
@@ -596,19 +612,23 @@ function reviewTitles(root, unit) {
 
 // Whether pb reviews the unit's files resolved by hand now (unit-end.mjs mergeReviewTask), in place of a G:publish wait:
 // under auto, or once the human picked the review at G:publish (ledger mergeReview), in a unit whose plan holds the task.
-// ledger: the publish run's, or null with none open (auto: the session's verdict then).
+// ledger: the publish run's, or null with none open (auto: the session's verdict then). The merges the one review task
+// covers (mergesNeedingReview), or null when none is due.
 export function mergeReviewDue(root, unit, ledger, auto = autoRunOf(ledger)) {
   if (planNextOf(unit) === null || (!auto && ledger?.mergeReview === undefined) || rewrittenBranch(unit) !== null) return null;
-  return mergeNeedingReview(unit, reviewTitles(root, unit));
+  const merges = mergesNeedingReview(unit, reviewTitles(root, unit));
+  return merges.length === 0 ? null : merges;
 }
 
 // The way on in a publish run while the review is due (mergeReviewDue), or null: pb plan next adds the task that reviews
 // the files resolved by hand, ends the publish run and names it.
 export function mergeReviewRoute(root, ledger) {
   const unit = openUnitOf(root);
-  const merge = unit === null ? null : mergeReviewDue(root, unit, ledger);
-  if (merge === null) return null;
-  return `The unit's merge of its base at ${short(merge.sha)} has files resolved by hand in ${merge.resolved.join(", ")}, which pb never reviewed, so the unit is not ready to publish. Run ${planNextOf(unit)}: it adds a task to the unit that reviews just those files against both sides of the merge (its findings go through the normal fix path), ends this publish run and names that task; open its run as it says. Then run ${pbCommand("status --action")} again.`;
+  const merges = unit === null ? null : mergeReviewDue(root, unit, ledger);
+  if (merges === null) return null;
+  const which = merges.map((merge) => `${merges.length === 1 ? "" : `at ${short(merge.sha)} `}in ${merge.resolved.join(", ")}`).join("; ");
+  const what = merges.length === 1 ? `The unit's merge of its base at ${short(merges[0].sha)} has files resolved by hand ${which}` : `The unit's merges of its base have files resolved by hand (${which})`;
+  return `${what}, which pb never reviewed, so the unit is not ready to publish. Run ${planNextOf(unit)}: it adds one task to the unit that reviews just those files against both sides of each merge (its findings go through the normal fix path), ends this publish run and names that task; open its run as it says. Then run ${pbCommand("status --action")} again.`;
 }
 
 // What the session does next in a publish run nothing runs in, when the unit is not ready to go out; null when it is, and

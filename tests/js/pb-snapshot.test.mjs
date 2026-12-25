@@ -760,9 +760,9 @@ test("snapshot_of_a_merge_review_writes_each_file_s_versions_for_the_lenses_to_r
   const printed = pbJson(result.stdout);
   assert.equal(printed.mergeReview, ".pairingbuddy/run/merge-review.json", "the snapshot names the versions file");
   const manifest = JSON.parse(readFileSync(join(repo.dir, printed.mergeReview), "utf8"));
-  assert.equal(manifest.merge, merge);
-  assert.equal(manifest.files.length, 1);
-  const [file] = manifest.files;
+  assert.deepEqual(manifest.merges.map(({ merge: sha }) => sha), [merge], "a list of the merges under review");
+  assert.equal(manifest.merges[0].files.length, 1);
+  const [file] = manifest.merges[0].files;
   assert.equal(file.path, "a.txt");
   const read = (path) => readFileSync(join(repo.dir, path), "utf8");
   assert.equal(read(file.merged), "a\nunit line\nbase line\n", "the result the merge committed");
@@ -781,10 +781,50 @@ test("snapshot_of_a_merge_review_names_no_version_where_the_merge_base_lacks_the
   const result = pb(repo, "snapshot");
 
   assert.equal(result.code, 0, result.stderr);
-  const [file] = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "merge-review.json"), "utf8")).files;
+  const [file] = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "merge-review.json"), "utf8")).merges[0].files;
   assert.equal(file.base, null, "the merge base has no such file");
   assert.equal(readFileSync(join(repo.dir, file.parent1), "utf8"), "unit\n");
   assert.equal(readFileSync(join(repo.dir, file.parent2), "utf8"), "base\n");
+});
+
+// One review covers every merge waiting on one: a merge made after its task was written (pb run open took the moved base
+// in, with a file resolved by hand) joins it. Each merge's files are read against git's own merge of that merge's parents,
+// and the manifest lists every merge with its files.
+test("snapshot_of_a_merge_review_reads_every_unreviewed_merge_s_files_by_hand_the_later_one_joining", () => {
+  const { repo, merge: first } = mergeReviewRepo("a.txt", { unitText: "a\nunit line\n", baseText: "a\nbase line\n", resolved: "a\nunit line\nbase line\n" });
+  const git = (...args) => execFileSync("git", args, { cwd: repo.dir, env: env(), encoding: "utf8" }).trim();
+  const unitPath = join(repo.dir, ".pairingbuddy", "run", "unit.json");
+  const unit = JSON.parse(readFileSync(unitPath, "utf8"));
+  writeFileSync(join(repo.dir, "b.txt"), "b\nunit\n");
+  git("add", "b.txt");
+  git("commit", "-q", "-m", "unit b");
+  git("switch", "-q", "base-work");
+  git("merge", "-q", "origin/main");
+  writeFileSync(join(repo.dir, "b.txt"), "b\nbase\n");
+  writeFileSync(join(repo.dir, "base-only.txt"), "base only\n");
+  git("add", "b.txt", "base-only.txt");
+  git("commit", "-q", "-m", "base b");
+  git("push", "-q", "origin", "base-work:main");
+  git("switch", "-q", unit.branch);
+  assert.throws(() => git("merge", "-q", "origin/main"));
+  writeFileSync(join(repo.dir, "b.txt"), "b\nunit\nbase\n");
+  git("commit", "-q", "-a", "-m", "Merge base again, resolved by hand");
+  const second = git("rev-parse", "HEAD");
+  writeFileSync(unitPath, JSON.stringify({ ...unit, baseMerges: [...unit.baseMerges, { sha: second, resolved: ["b.txt"] }, { sha: "f".repeat(40), resolved: ["gone.txt"], reviewed: { head: "f".repeat(40) } }] }));
+
+  const result = pb(repo, "snapshot");
+
+  assert.equal(result.code, 0, result.stderr);
+  const manifest = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "merge-review.json"), "utf8"));
+  assert.deepEqual(manifest.merges.map(({ merge }) => merge), [first, second], "the merge the title names, then the one that joined; never a reviewed one");
+  assert.deepEqual(manifest.merges.map(({ files }) => files.map(({ path }) => path)), [["a.txt"], ["b.txt"]]);
+  assert.equal(readFileSync(join(repo.dir, manifest.merges[1].files[0].parent2), "utf8"), "b\nbase\n");
+  const diff = readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8");
+  assert.match(diff, /^diff --git a\/a\.txt[\s\S]*^-<<<<<<< /m, "the first merge's hand resolution, against git's own merge");
+  assert.match(diff, /^diff --git a\/b\.txt[\s\S]*^-<<<<<<< /m, "the second merge's hand resolution, against git's own merge");
+  assert.doesNotMatch(diff, /base-only\.txt/, "nothing but the files resolved by hand");
+  const changed = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "changed.json"), "utf8"));
+  assert.deepEqual(changed.map(({ path }) => path).sort(), ["a.txt", "b.txt"]);
 });
 
 // Any other run leaves no versions behind from a merge review before it.
