@@ -63,6 +63,10 @@ const marks = outcomes.marks === true;
 const noTestsIn = outcomes.noTestsIn ?? [];
 // flips: tests that fail on their first run, pass on the next, and so on, on the same tree (a flaky test).
 const flips = outcomes.flips ?? [];
+// skips: tests the runner skips unless a variable is set ({ "file::name": "VAR" }), as describe.skipIf(!process.env.VAR)
+// does: such a run passes, naming the test SKIPPED.
+const skips = outcomes.skips ?? {};
+delete outcomes.skips;
 // oddExit: every run exits 3 naming no test, as a runner pb calls wrongly does: pb's own check failed, not the code.
 if (outcomes.oddExit === true) { console.log("usage: fake <file>"); process.exit(3); }
 // junk: a file every run writes, as a coverage or cache file the repo does not ignore.
@@ -152,6 +156,11 @@ if (picked.length > 0 && picked.every((one) => noTestsIn.includes(one))) {
   for (const one of picked) console.log("✔ " + one + " (1ms)");
   console.log("ℹ tests " + picked.length);
   process.exit(0);
+}
+for (const [name, variable] of Object.entries(skips)) {
+  if (process.env[variable] || !(selected === undefined || picked.some((one) => name.startsWith(one)))) continue;
+  console.log(name + " SKIPPED");
+  outcomes[name] = 0;
 }
 if (!quiet) console.log("ran " + selected);
 const failingHere = Object.entries(outcomes).filter(([name, code]) => code !== 0 && (selected === undefined || picked.some((one) => name.startsWith(one))));

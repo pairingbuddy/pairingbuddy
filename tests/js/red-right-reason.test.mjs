@@ -83,6 +83,9 @@ test("a RED whose test file never loads is never a valid RED: the build's end le
   assert.ok((repo.ledger().advice ?? []).some(({ step, item, text }) => step === "skip" && item === "t0" && /wrong reason/.test(text)), "the advice keeps why");
   assert.notEqual(repo.ledger().tests.perTest.t0?.red?.done, true, "no RED is recorded");
   assert.equal(stand.tries["implement-code t0"], undefined, "GREEN never chased it");
+  // A rebuild must bring something new (live, 2026-12-25): the one rebuild landed no commit and left the same test open,
+  // so there is no second.
+  assert.deepEqual(repo.ledger().tests.rebuilds, [1], "one rebuild, then the stop");
 });
 
 // In auto mode no human answers, so the test the rebuilds could not close is no stop: pb cuts it, records why (the report

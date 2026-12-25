@@ -94,6 +94,8 @@ JS_TEST_FILES = [
     "tests/js/real-decisions.test.mjs",
     "tests/js/stage-tries-cli.test.mjs",
     "tests/js/skip-markers.test.mjs",
+    "tests/js/placeholder-test.test.mjs",
+    "tests/js/env-blocked-build.test.mjs",
     "tests/js/config-seen.test.mjs",
     "tests/js/typed-answer.test.mjs",
     "tests/js/parked-human-lines.test.mjs",

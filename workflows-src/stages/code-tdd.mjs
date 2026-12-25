@@ -250,10 +250,19 @@ function greenOutcome(red, green) {
   return { red, green };
 }
 
+// The tests whose RED or GREEN ran out of tries in this pass (pb tdd skip): left for the build's end.
+const skippedIds = new Set();
+
+// Returns how many of ids the cycles closed or covered, so a round that closed none brought nothing new.
 async function runCycles(ids, state, testsPath) {
+  let built = 0;
   for (const id of ids) {
-    if ((await redThenGreen(id, state, testsPath)) === null) covered.push(id);
+    const outcome = await redThenGreen(id, state, testsPath);
+    if (outcome === null) covered.push(id);
+    if (outcome?.skipped) skippedIds.add(id);
+    else built += 1;
   }
+  return built;
 }
 
 // pb's stage finish runs every test the build closed again first. One that fails opens for its GREEN, which gets the
@@ -343,9 +352,20 @@ let cutIds = [];
 // The handed failing tests come first: they are the build's first work (handoffs.mjs handedFirst).
 const idsOf = ({ result }) => handedFirst(result.tests, handed).filter((id) => !cutIds.includes(id));
 
+// A gap whose test case already has tests in this pass, every one of which ran out of tries (a test that needs an
+// environment the run lacks, say): a new test for it would meet the same wall, so it is no work for another round.
+const rowsOf = ({ result }) => (Array.isArray(result?.tests) ? result.tests : []);
+function stuckGap(gap, rows) {
+  const mine = rows.filter((row) => (typeof gap.test_case_id === 'string' ? row.test_case_id === gap.test_case_id : row.scenario_id === gap.scenario_id));
+  return mine.length > 0 && mine.every((row) => skippedIds.has(row.test_id));
+}
+
 // Each gap sends the stage back to placeholders, which keep the rows so far and add tests for the gaps, and only the new
 // tests cycle, while the rounds leave fewer gaps (limits.mjs). Gaps left once they stall finish the stage, and G:publish
 // lists them for the human; the spawn cap covers every round.
+// A round must bring something new (live, 2026-12-25: three rounds planted the same two cases under new names, and each
+// new test skipped like the last): gaps that are all stuck plant nothing, and a round that closed none of its new tests
+// is the last.
 async function closeGaps(state, created) {
   let current = created;
   for (let gaps = []; ; ) {
@@ -354,9 +374,12 @@ async function closeGaps(state, created) {
     gaps = withTry(gaps, hasGaps(coverage) ? coverage.result.gaps.length : 0);
     finishRide = hasGaps(coverage) ? null : coverage.result?.pb_call ?? null;
     if (!hasGaps(coverage) || stalled(gaps)) return idsOf(current);
+    if (coverage.result.gaps.every((gap) => stuckGap(gap, rowsOf(current)))) return idsOf(current);
     const known = idsOf(current);
     current = await placeholders({ scenarios: state.scenarios, tests: artifactPathOf(current.pbKey), coverageReport: artifactPathOf(coverage.pbKey) });
-    await runCycles(idsOf(current).filter((id) => !known.includes(id)), withoutHealed(state, current), artifactPathOf(current.pbKey));
+    const fresh = idsOf(current).filter((id) => !known.includes(id));
+    const built = await runCycles(fresh, withoutHealed(state, current), artifactPathOf(current.pbKey));
+    if (fresh.length > 0 && built === 0) return idsOf(current);
   }
 }
 

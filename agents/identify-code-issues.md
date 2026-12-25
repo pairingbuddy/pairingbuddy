@@ -53,7 +53,8 @@ Also reads `.pairingbuddy/test-config.json`:
       "timeout_seconds": "optional number (seconds; pb kills the whole process tree of every run of this runner after this long; its runs in one pass share it, default 900)",
       "max_test_seconds": "optional number (seconds one new test may take on its own at its RED, its runner's start included; over it, the test goes back to be a fast unit test; default 5)",
       "parse_command": "optional string (a cheap check, no shell, that this runner's test files parse: pb adds the test files a test step changed and refuses the try on a non-zero exit; omitted, pb checks JS, TS and Python brackets itself)",
-      "full_env": "optional object (variable names to string values, set only on the full suite: task end, publish, pb test --full; never on the tests run at each step)"
+      "full_env": "optional object (variable names to string values, set only on the full suite: task end, publish, pb test --full; never on the tests run at each step)",
+      "full_setup_commands": "optional array of strings (commands pb runs first to start what the full_env tests need, a local service say: before every full suite, and before a skipped test runs again under full_env)"
     }
   },
   "default_runner": "string (runner ID to use when not specified)",

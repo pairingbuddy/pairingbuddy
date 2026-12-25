@@ -74,6 +74,11 @@
             "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
             "additionalProperties": { "type": "string" },
             "description": "Environment variables set only on the full suite (task end, publish, pb test --full, the baseline), never on the tests pb runs at each step's commit. A project uses it to keep its slowest tests out of every step, for example {\"PB_SLOW\": \"1\"}"
+          },
+          "full_setup_commands": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "description": "Commands pb runs, in order and with no shell, to start what this runner's full_env tests need (a local service, a database) before every full suite and before it runs a skipped test again under full_env. Each must be safe to run again, for example [\"docker compose up -d --wait store\"]"
           }
         },
         "additionalProperties": false

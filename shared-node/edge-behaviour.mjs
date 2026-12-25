@@ -173,6 +173,20 @@ export const GAPS_NO_BUILD = "this task's route has no build to write its failin
 // The tests record with these gaps left to the human, each with why.
 export const withGapsLeft = (tests, ids, why) => ({ ...tests, edgeGaps: gapsOf(tests).map((gap) => (ids.includes(gap.id) && gap.doubt === undefined ? { ...gap, doubt: why } : gap)) });
 
+// A gap whose test pb cut because it needs an environment the run does not give (tests.cut[].blocked, env-guard.mjs) is
+// left to the human the same way: a send-back would plant the same test again and meet the same missing environment.
+// rows: the build's test rows, which say which test was written for which gap.
+export const gapsBlocked = (why) => `its test needs an environment this run does not give: ${why}`;
+export function withBlockedGapsLeft(tests, rows = []) {
+  let next = tests;
+  for (const { id, blocked } of Array.isArray(tests?.cut) ? tests.cut : []) {
+    if (typeof blocked !== "string") continue;
+    const ids = rows.filter(({ test_id: rowId }) => rowId === id).flatMap((row) => [row.test_case_id, row.scenario_id]).filter((one) => typeof one === "string");
+    if (ids.length > 0) next = withGapsLeft(next, ids, gapsBlocked(blocked));
+  }
+  return next;
+}
+
 // A gap left to the human, as the question G:publish asks about it.
 export const gapDoubtText = (gap) => `${gap.id}: ${gap.text} (${gapOrigin(gap)}). pb did not have it built: ${gap.doubt}. Keep the work as it is, or ask for this in a new task`;
 
