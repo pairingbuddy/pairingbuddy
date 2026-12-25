@@ -1689,3 +1689,19 @@ test("a turn ending with only an ended agent or a running non-agent task is reco
     rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+test("edge 1 gap a Stop that blocks the turn end does not record the session as done", () => {
+  assert.fail("not implemented: a Stop that blocks the turn end to run the next pb step leaves the session not done");
+});
+
+test("edge 2 gap a new human prompt records the session as working before any tool finishes", () => {
+  assert.fail("not implemented: a new human prompt records the session as working before any tool finishes");
+});
+
+test("edge 4 gap a turn ending under a running background agent keeps the session working", () => {
+  assert.fail("not implemented: a turn ending under a running background agent keeps the session working");
+});
+
+test("edge 5 gap a turn ending under a running background workflow that is not pb's is not recorded as done", () => {
+  assert.fail("not implemented: a turn ending under a running background workflow that is not pb's is not recorded as done");
+});
