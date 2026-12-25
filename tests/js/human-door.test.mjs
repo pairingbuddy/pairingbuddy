@@ -9,7 +9,7 @@ import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { directArgv, doorChoice, doorItems, humanArgv, shellSplit } from "../../shared-node/human-door.mjs";
+import { configBatch, directArgv, doorChoice, doorItems, humanArgv, shellSplit } from "../../shared-node/human-door.mjs";
 import { handedLines, humanCommand, humanLine } from "../../shared-node/verbs.mjs";
 import { withHumanWait } from "../../shared-node/human-wait.mjs";
 import { parkedContext, queueHumanTask, readEntry } from "../../shared-node/parked.mjs";
@@ -155,6 +155,38 @@ describe("every waiting human action is an item of the door", () => {
     assert.match(outputOf(next), /"I did task 1" in \/pb-questions/);
     assert.doesNotMatch(outputOf(next), /pb human/);
     assert.deepEqual(waitOf(repo).actions.map(({ argv }) => argv), [["task", "done", "1", "--plan", "docs/plan.md"]]);
+  });
+});
+
+// Live: nine config changes, each a new runners.<id> entry, asked one by one with the same "Keep it". Two or more changes
+// waiting are offered together too: all of them, and all of one kind (the same file and key path but its last part).
+describe("config changes waiting together are offered together", () => {
+  const change = (n, file, key) => ({ kind: "proposal", n, file, key, old: null, new: `v${n}`, reason: "r", status: "applied", by: "pb", lines: {} });
+  const itemsOf = (...changes) => doorItems({ unit: { questions: changes } });
+
+  test("each config item names its kind: the file and the key path but its last part", () => {
+    const items = itemsOf(change(1, "test-config.json", "runners.web"), change(2, "git-config.json", "pr.draft"), change(3, "git-config.json", "branch_template"));
+    assert.deepEqual(items.map(({ group }) => group), ["test-config.json › runners.*", "git-config.json › pr.*", "git-config.json › branch_template"]);
+  });
+
+  test("two or more waiting: Keep all, and Keep all of the kind the most share when it is not all of them", () => {
+    const items = itemsOf(change(1, "test-config.json", "runners.web"), change(2, "git-config.json", "pr.draft"), change(3, "test-config.json", "runners.api"), change(4, "test-config.json", "runners.cli"));
+    assert.deepEqual(configBatch(items), {
+      all: { label: "Keep all 4", argv: ["config", "keep", "1", "2", "3", "4"] },
+      kind: { label: "Keep all 3 of this kind", argv: ["config", "keep", "1", "3", "4"], group: "test-config.json › runners.*" },
+    });
+  });
+
+  test("when every change is of one kind, Keep all alone; with one change, nothing to batch", () => {
+    const same = itemsOf(...[1, 2, 3].map((n) => change(n, "test-config.json", `runners.m${n}`)));
+    assert.deepEqual(configBatch(same), { all: { label: "Keep all 3", argv: ["config", "keep", "1", "2", "3"] }, kind: null });
+    assert.equal(configBatch(itemsOf(change(1, "test-config.json", "runners.web"))), null);
+    assert.equal(configBatch(itemsOf(change(1, "test-config.json", "runners.web"), change(2, "git-config.json", "pr.draft"))).kind, null, "no kind two share");
+  });
+
+  test("only config changes are batched: a gate or a kept refusal is a decision of its own", () => {
+    const items = doorItems({ unit: { questions: [change(1, "test-config.json", "runners.web")] }, ledger: { stop: null, needsHuman: { gate: "G:publish", reason: "r" } }, refusal: { message: "m", actions: [{ argv: ["task", "done", "3"] }] } });
+    assert.equal(configBatch(items), null);
   });
 });
 
