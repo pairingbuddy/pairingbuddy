@@ -155,6 +155,7 @@ const ENTRY_KEYS = [
   ["stalls.*", ["action", "at", "session", "seq"]], ["checkRed", ["greenAt", "starts", "mends"]], ["checkRed.starts.*", ["stage", "attempt", "head", "signature"]],
   ["sentBack.*", ["from", "to", "seq", "open", "resume"]], ["sentBack.*.resume", ["taskType", "task"]],
   ["finalChecks.*", ["id", "result", "task", "why", "person", "live", "description", "command", "note", "at"]],
+  ["leftovers.*", ["stage", "attempt", "from", "ref", "paths", "seq"]],
 ];
 function checkEntryKeys(value, [first, ...rest], at, keys, errors) {
   if (first === undefined) {
