@@ -59,7 +59,17 @@ test("validateLedger refuses an extra key in an advice or subjects entry and in 
 });
 
 test("validateLedger refuses an extra key in a checkRed mends entry", () => {
-  assert.fail("not implemented: validateLedger refuses an extra key in a checkRed mends entry");
+  const mend = { stage: "code-tdd", attempt: 1, action: "revert", commit: "abc1234", revert: "def5678" };
+  const known = validateLedger({ ...baseLedger(), checkRed: { mends: [mend] } });
+
+  const result = validateLedger({ ...baseLedger(), checkRed: { mends: [{ ...mend, extra: "x" }] } });
+
+  assert.deepEqual(known.errors, [], "the entry without the extra key has no errors");
+  assert.deepEqual(
+    result.errors.map((e) => e.path),
+    ["checkRed.mends.0.extra"],
+    "the key the schema does not allow is the one error, named by its path",
+  );
 });
 
 test("validateLedger refuses an extra key in needsHuman shown, question and options, stopWaits, idleWaits and fixes rollbacks removed", () => {
