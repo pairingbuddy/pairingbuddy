@@ -141,6 +141,7 @@ import { VERB_CLASSES, ensureShim, handedLines, humanCommand, humanLine, isHelpL
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
 import { PB_GAPS_FILE, recordPbGap } from "../shared-node/pb-gaps.mjs";
 import { baseStep, baseStepWords, isBranchWork, planBaseOf, withBasePr } from "../shared-node/plan-base.mjs";
+import { humanStepWaitWords, unitsBeforeHumanStep, unitsBeforePromotion } from "../shared-node/human-step.mjs";
 import { checkRedText, fixProposal, mendChoice, redCause, redChecks, redSignature, sameRedStart, withGreenChecks } from "../shared-node/check-red.mjs";
 import { readStageInputs } from "../shared-node/stage-inputs.mjs";
 import { renameLeftovers, renamesBetween } from "../shared-node/rename-leftovers.mjs";
@@ -5457,6 +5458,12 @@ function askDependsOnRestack(root, units) {
   writeJsonAtomic(unitPathOf(root), decideInUnit(root, unit, { gate: "G:next-unit", task: "between tasks", doubts: [doubt] }));
 }
 
+// { later: "waits for … before its human step" } when the unit's human step waits for units not done yet, else {}.
+function laterWords(units, unit, parked) {
+  const waitsFor = unitsBeforeHumanStep(units, unit, { parked });
+  return waitsFor.length === 0 ? {} : { later: humanStepWaitWords(waitsFor) };
+}
+
 // The answers waiting to be settled, as a stop lists them after itself; empty when there are none.
 function answeredAtStop(answered) {
   if (answered.length === 0) return "";
@@ -5491,8 +5498,18 @@ function planNext(args) {
     const past = open === null && answered.length === 0 ? stepPastHumans(planStepOf(plan).units, context, stop) : { next: null, humans: [] };
     if (past.next !== null) {
       // Every unit stepped past waits in the queue for its [HUMAN] task, however many there were in a row.
-      const queued = past.humans.map(({ unit, title }) => ({ unit, title, parked: queueHumanTask(root, { unit, plan: context.plan, title }) }));
+      // One whose step waits for units not done (human-step.mjs) says so: nobody is asked for it yet.
+      const stepUnits = planStepOf(plan).units;
+      const queued = past.humans.map(({ unit, title }) => ({ unit, title, parked: queueHumanTask(root, { unit, plan: context.plan, title }), ...laterWords(stepUnits, unit, parkedUnitNames(root)) }));
       return { ok: true, plan, next: past.next, waitingOnHuman: { ...queued[0], ...(queued.length > 1 ? { also: queued.slice(1) } : {}) } };
+    }
+    // A [HUMAN] task whose step waits for units not done yet (human-step.mjs, the one rule: earlier units, its Depends on
+    // chain, or every unit for one that promotes to main) is asked of nobody: it waits quietly in the queue, and the work
+    // goes on with the other units.
+    const later = open === null && answered.length === 0 && stop?.reason === "human" && context.openUnit?.unit !== stop.unit ? laterWords(planStepOf(plan).units, stop.unit, parkedUnitNames(root)) : {};
+    if (later.later !== undefined) {
+      const parked = queueHumanTask(root, { unit: stop.unit, plan: context.plan, title: stop.title });
+      return { ok: true, plan, next: null, later: { unit: stop.unit, title: stop.title, parked, says: later.later } };
     }
     // A [HUMAN] task next is a stop the plan owns: it is named first, and answers waiting to be settled ride along, never
     // hiding it. Settling one with --rework adds a task that runs before it.
@@ -7046,7 +7063,11 @@ function planBaseState(root, planPath) {
   const trunkRef = `refs/remotes/${remote}/${trunk}`;
   const count = (range) => Number(tryGit(root, ["rev-list", "--count", range]) ?? 0);
   const codeLeft = units.flatMap((u) => u.tasks).filter((t) => !t.human && !taskDone(t)).length;
-  const facts = { codeLeft, onRemote: tip !== null, behind: tip !== null && count(`${tip}..${trunkRef}`) > 0, ahead:tip !== null && count(`${trunkRef}..${tip}`) > 0, landed: base.pr !== null };
+  // Every unit whose code is not done (an agent task left, or parked unmerged) holds the landing back: it promotes the
+  // whole plan. A unit only queued for its [HUMAN] task holds no code.
+  const parkedCode = parkedEntries(root).filter((entry) => !(entry.kind === "human-task" && typeof entry.branch !== "string")).map(({ unit }) => unit);
+  const unitsLeft = unitsBeforePromotion(units.map((u) => ({ ...u, tasks: u.tasks.filter((t) => !t.human) })), { parked: parkedCode }).length;
+  const facts = { codeLeft, unitsLeft, onRemote: tip !== null, behind: tip !== null && count(`${tip}..${trunkRef}`) > 0, ahead:tip !== null && count(`${trunkRef}..${tip}`) > 0, landed: base.pr !== null };
   return { branch: base.branch, trunk, remote, trunkRef, tip, behind: facts.behind, step: baseStep(facts) };
 }
 

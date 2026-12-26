@@ -43,11 +43,12 @@ test("an approval pb already took the unit up for at this head, and that came ba
 const PLAN = (t12Box) => [
   "## Tasks", "",
   "### T12: Docs", "", `- [${t12Box}] **Task 134: docs**`, "",
-  "### T13: Promotion", "", "Depends on: T12: Docs", "", "- [ ] **Task 135: [HUMAN] Create the release branch**", "",
+  "### T13: Check", "", "Depends on: T12: Docs", "", "- [ ] **Task 135: [HUMAN] Check the docs by hand**", "",
   "### T14: Stacks", "", "- [ ] **Task 140: [HUMAN] Pick a stack tool**", "",
 ].join("\n");
 const humanTask = (unit, title) => ({ id: "014-t13", unit, kind: "human-task", branch: null, why: `its first task, "${title}", is a human task` });
-const T13 = humanTask("T13: Promotion", "Task 135: [HUMAN] Create the release branch");
+// A plain [HUMAN] step that follows its Depends on chain; one that promotes to main waits for every unit (human-step-order.test.mjs).
+const T13 = humanTask("T13: Check", "Task 135: [HUMAN] Check the docs by hand");
 
 test("a [HUMAN] task whose unit depends on an unfinished unit is later, not waiting now", () => {
   const context = { planText: PLAN(" ") };
@@ -55,7 +56,7 @@ test("a [HUMAN] task whose unit depends on an unfinished unit is later, not wait
   assert.equal(parkedWait(T13, null, context), null);
   const route = parkedRoute(T13, null, context);
   assert.equal(route.route, "later");
-  assert.match(route.why, /T12: Docs/);
+  assert.match(route.why, /waits for T12 before its human step/);
 });
 
 test("a dependency done in the plan but still parked, so not merged, keeps the [HUMAN] task later", () => {
