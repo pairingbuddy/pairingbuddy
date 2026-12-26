@@ -393,11 +393,16 @@ test("design-and-spike-leftover-plan-paths-moved-to-tasks", () => {
 
 // Each docs/plans/ reference in the docs of the repo at `root`. A doc or folder the tree lacks is skipped.
 function scanRepoDocs(root) {
-  const fileHits = TOP_LEVEL_DOCS.filter((file) => existsSync(root + file)).flatMap((file) =>
-    scanPlansReferences(file, readFileSync(root + file, "utf8")),
-  );
+  const fileHits = [...TOP_LEVEL_DOCS, "CONTRIBUTING.md"]
+    .filter((file) => existsSync(root + file))
+    .flatMap((file) => scanPlansReferences(file, readFileSync(root + file, "utf8")));
   const dirs = ["docs/design", "docs/spikes"].filter((dir) => existsSync(root + dir));
-  return [...fileHits, ...scanDocsDirs(root, dirs)];
+  const markdownHits = ["skills", "agents", "commands"]
+    .filter((dir) => existsSync(root + dir))
+    .flatMap((dir) => docFilesIn(root, dir))
+    .filter((file) => file.endsWith(".md"))
+    .flatMap((file) => scanPlansReferences(file, readFileSync(root + file, "utf8")));
+  return [...fileHits, ...scanDocsDirs(root, dirs), ...markdownHits];
 }
 
 test("plans-scan-flags-contributing-skills-agents", () => {
