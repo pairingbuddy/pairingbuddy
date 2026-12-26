@@ -18,17 +18,33 @@ function scanPlansReferences(file, text) {
     .map(({ line, n }) => `${file}:${n}: ${line.trim()}`);
 }
 
+const SCANNED_DOCS = [...TOP_LEVEL_DOCS, "CONTRIBUTING.md"];
+const MARKDOWN_DIRS = ["skills", "agents", "commands", "tests"];
+
+function markdownUnder(root, dir) {
+  return docFilesIn(root, dir).filter((file) => file.endsWith(".md"));
+}
+
+// Each docs/plans/ reference in the docs of the repo at `root`. A doc or folder the tree lacks is skipped.
+function scanRepoDocs(root) {
+  const fileHits = SCANNED_DOCS.filter((file) => existsSync(root + file)).flatMap((file) =>
+    scanPlansReferences(file, readFileSync(root + file, "utf8")),
+  );
+  const dirs = ["docs/design", "docs/spikes"].filter((dir) => existsSync(root + dir));
+  const markdownHits = MARKDOWN_DIRS.filter((dir) => existsSync(root + dir))
+    .flatMap((dir) => markdownUnder(root, dir))
+    .flatMap((file) => scanPlansReferences(file, readFileSync(root + file, "utf8")));
+  return [...fileHits, ...scanDocsDirs(root, dirs), ...markdownHits];
+}
+
 test("docs-have-no-plans-reference", () => {
-  const folders = ["skills", "agents", "commands", "tests"].map((dir) => ({
-    dir,
-    markdown: docFilesUnder(dir).filter((file) => file.endsWith(".md")),
-  }));
-  const files = [...TOP_LEVEL_DOCS, "CONTRIBUTING.md", ...folders.flatMap(({ markdown }) => markdown)];
+  const hits = scanRepoDocs(ROOT);
 
-  const hits = files.flatMap((file) => scanPlansReferences(file, readFileSync(ROOT + file, "utf8")));
-
-  for (const { dir, markdown } of folders) {
-    assert.ok(markdown.length > 0, `no markdown found under ${dir}/ to scan`);
+  for (const file of SCANNED_DOCS) {
+    assert.ok(existsSync(ROOT + file), `${file} is missing, so it was not scanned`);
+  }
+  for (const dir of MARKDOWN_DIRS) {
+    assert.ok(markdownUnder(ROOT, dir).length > 0, `no markdown found under ${dir}/ to scan`);
   }
   assert.deepEqual(hits, [], `docs must not name docs/plans/:\n${hits.join("\n")}`);
 });
@@ -389,60 +405,6 @@ test("design-and-spike-leftover-plan-paths-moved-to-tasks", () => {
     );
 
   assert.deepEqual(hits, [], `design and spike docs must name docs/tasks, not the '<plans-dir>' placeholder:\n${hits.join("\n")}`);
-});
-
-// Each docs/plans/ reference in the docs of the repo at `root`. A doc or folder the tree lacks is skipped.
-function scanRepoDocs(root) {
-  const fileHits = [...TOP_LEVEL_DOCS, "CONTRIBUTING.md"]
-    .filter((file) => existsSync(root + file))
-    .flatMap((file) => scanPlansReferences(file, readFileSync(root + file, "utf8")));
-  const dirs = ["docs/design", "docs/spikes"].filter((dir) => existsSync(root + dir));
-  const markdownHits = ["skills", "agents", "commands", "tests"]
-    .filter((dir) => existsSync(root + dir))
-    .flatMap((dir) => docFilesIn(root, dir))
-    .filter((file) => file.endsWith(".md"))
-    .flatMap((file) => scanPlansReferences(file, readFileSync(root + file, "utf8")));
-  return [...fileHits, ...scanDocsDirs(root, dirs), ...markdownHits];
-}
-
-test("plans-scan-flags-contributing-skills-agents", () => {
-  const root = mkdtempSync(join(tmpdir(), "docs-scan-")) + "/";
-  try {
-    mkdirSync(root + "skills/coding/reference", { recursive: true });
-    mkdirSync(root + "agents", { recursive: true });
-    mkdirSync(root + "commands", { recursive: true });
-    writeFileSync(root + "CONTRIBUTING.md", "# Contributing\nSee docs/plans/a.md first.\n");
-    writeFileSync(root + "skills/coding/reference/deep.md", "docs/plans/b.md holds it.\n");
-    writeFileSync(root + "agents/planner.md", "# Planner\n\nWrites docs/plans/c.md.\n");
-    writeFileSync(root + "commands/plan.md", "Read docs/plans/d.md.\n");
-    writeFileSync(root + "skills/coding/SKILL.md", "nothing about plans here\n");
-
-    const hits = scanRepoDocs(root);
-
-    assert.deepEqual(hits.sort(), [
-      "CONTRIBUTING.md:2: See docs/plans/a.md first.",
-      "agents/planner.md:3: Writes docs/plans/c.md.",
-      "commands/plan.md:1: Read docs/plans/d.md.",
-      "skills/coding/reference/deep.md:1: docs/plans/b.md holds it.",
-    ]);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("plans-scan-flags-tests-markdown-only", () => {
-  const root = mkdtempSync(join(tmpdir(), "docs-scan-")) + "/";
-  try {
-    mkdirSync(root + "tests/smoke/runbooks", { recursive: true });
-    writeFileSync(root + "tests/smoke/runbooks/s9.md", "# Runbook\nCopy docs/plans/s9.md first.\n");
-    writeFileSync(root + "tests/smoke/s9.mjs", 'export const PLAN_PATH = "docs/plans/s9.md";\n');
-
-    const hits = scanRepoDocs(root);
-
-    assert.deepEqual(hits, ["tests/smoke/runbooks/s9.md:2: Copy docs/plans/s9.md first."]);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
 });
 
 test("plans-scan-repo-flags-contributing-skills-agents", () => {
