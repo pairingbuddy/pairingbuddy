@@ -63,7 +63,7 @@ export function parkedContext(root, entry, { auto } = {}) {
   const own = typeof entry.id === "string";
   const unit = own ? jsonOr(parkedUnitPath(root, entry.id), null) : null;
   const stale = own ? staleStopOf(root, entry, jsonOr(parkedLedgerPath(root, entry.id), null), unit) : null;
-  return { build: pbBuild(), baseMove: baseMoveOf(root, entry), refusal: own ? jsonOr(parkedRefusalPath(root, entry.id), null) : null, plan, planText, unit, parked: parkedUnitNames(root), stale, auto: auto ?? autoNow(root, null) };
+  return { build: pbBuild(), baseMove: baseMoveOf(root, entry), heldBase: heldBaseLift(root, entry) !== null, refusal: own ? jsonOr(parkedRefusalPath(root, entry.id), null) : null, plan, planText, unit, parked: parkedUnitNames(root), stale, auto: auto ?? autoNow(root, null) };
 }
 
 // The parked unit's stop judged at its branch's HEAD (stale-stop.mjs staleStop), or null with no stop to judge. Its run's
@@ -262,6 +262,22 @@ export function baseMoveOf(root, entry) {
   return { tip, touched: lines(gitOr(root, ["diff", "--name-only", entry.baseTip, tip])).some((file) => unitFiles.has(file)) };
 }
 
+// A hold waits for something, and what a held unit waits for most often comes with its base (a fix merged there): a hold
+// that stood still while its base moved would wait on a step that already happened (live, 2026-12-26: T12c3 waited for the
+// base merge that brings a fix the base had held for days, and nothing took the base in). So a held unit whose base moved
+// since the hold was set, with a tip its branch does not hold yet, is taken up once per hold: pb unit switch takes the base
+// in and the unit tries again. A new hold set after that try waits for the next move. Read from the last fetch, never
+// fetched here. { tip, cause }, or null.
+export const heldBaseCause = (entry) => `held-base:${entry?.hold?.at ?? ""}`;
+export function heldBaseLift(root, entry) {
+  if (!isHeld(entry) || typeof entry.base !== "string" || typeof entry.branch !== "string" || entry.stackedOn?.local === true) return null;
+  if (offeredFor(entry, heldBaseCause(entry))) return null;
+  const tip = gitOr(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remoteOf(root)}/${entry.base}`]);
+  if (tip === null || tip === "" || tip === (entry.hold.baseTip ?? entry.baseTip ?? null)) return null;
+  if (gitOr(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${entry.branch}`]) === null) return null;
+  return gitOr(root, ["merge-base", "--is-ancestor", tip, entry.branch]) === null ? { tip, cause: heldBaseCause(entry) } : null;
+}
+
 // The cause the parking rule would take this parked unit up for now (entryFacts' cause), or null: what pb unit switch
 // records on it (recordOffer).
 export function offerCause(root, entry) {
@@ -304,7 +320,11 @@ export function entryFacts(root, entry, units, { auto: given } = {}) {
   const queued = entry.kind === "human-task" && typeof entry.branch !== "string" ? { queued: true } : {};
   const facts = { id: entry.id, unit: entry.unit, kind: entry.kind, parent, waiting: false, approved: false, needsWork: false, dependents: dependentsOf(units, entry.unit), ...queued };
   // A hold the session set for the human (pb unit park --hold) stands over every route (parked-view.mjs isHeld).
-  if (isHeld(entry)) return { ...facts, waiting: true, held: true };
+  // Its base moved since the hold was set: pb takes it up once to take the base in and try again (heldBaseLift).
+  if (isHeld(entry)) {
+    const lifted = heldBaseLift(root, entry);
+    return lifted === null ? { ...facts, waiting: true, held: true } : { ...facts, needsWork: true, work: "base", cause: lifted.cause, route: "held-base" };
+  }
   if (entry.kind === "publish") {
     // The one rule the human's view reads too (parked-view.mjs publishStanding): a unit pb does not take up for its
     // approval or for work waits on the human, whether or not its ledger still holds the G:publish question. Taken up for

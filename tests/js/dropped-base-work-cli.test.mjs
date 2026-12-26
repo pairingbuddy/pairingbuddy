@@ -216,6 +216,44 @@ describe("a unit with no plan on its record brings the base's work back through 
     assert.doesNotMatch(actionOf(repo).action, /dropped the base's work/, "the restore run itself is never held by the merge it repairs");
   });
 
+  // Live, 2026-12-26 (Gap 12): with the restore run open, status --action said the base moved and to run pb unit status,
+  // and pb unit status said the unit was held and to open the restore run, which was open. The base waits for the
+  // restore: the run's stages go on, and the base comes in once the restore commit lands.
+  test("with the restore run open and the base moved, the run's next step is its first stage, never a take-in that holds", () => {
+    const { repo, merge } = unitWithDroppedMerge({ push: true, planless: true });
+    assert.equal(pb(repo, "run", "open", "--kind", "code").code, 0);
+    pushFromSecondClone(repo, "base2.txt");
+    git(repo, "fetch", "-q", "origin");
+
+    const { action } = actionOf(repo, AUTO);
+
+    assert.doesNotMatch(action, /unit status/, action);
+    assert.match(action, /Start the workflow pairingbuddy:/, action);
+    assert.equal(git(repo, "rev-parse", "HEAD"), merge, "nothing was merged on top of the dropped merge");
+
+    // The restore commit lands: the base comes in then, the step pb names moves.
+    git(repo, "checkout", "-q", "origin/main~1", "--", "base1.txt");
+    git(repo, "commit", "-q", "-m", "restore base1.txt");
+    assert.match(actionOf(repo, AUTO).action, /unit status/);
+    const taken = pbWithEnv(repo, AUTO, "unit", "status");
+    assert.equal(taken.code, 0, outputOf(taken));
+    assert.notEqual(JSON.parse(taken.stdout).status, "held", taken.stdout);
+    assert.ok(inHead(repo, "base2.txt"), "the moved base came in once the restore landed");
+  });
+
+  test("pb unit status in the open restore run names that run as the step, never opening it again", () => {
+    const { repo } = unitWithDroppedMerge({ push: true, planless: true });
+    assert.equal(pb(repo, "run", "open", "--kind", "code").code, 0);
+
+    const result = pbWithEnv(repo, AUTO, "unit", "status");
+
+    assert.equal(result.code, 0, outputOf(result));
+    const out = JSON.parse(result.stdout);
+    assert.doesNotMatch(out.next, /run open --kind code/, out.next);
+    assert.match(out.next, /status --action/, out.next);
+    assert.match(out.next, /restore run is open/, out.next);
+  });
+
   test("in pb's own idle publish run, pb unit status ends that run and names the task's code run", () => {
     const { repo, merge } = unitWithDroppedMerge({ push: true, planless: true, publishFirst: true });
     assert.equal(ledgerOf(repo).kind, "publish");

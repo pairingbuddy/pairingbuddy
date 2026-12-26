@@ -539,6 +539,10 @@ export function baseTakeInMoves(root) {
 // does not send the unit back for a merge, a suite and a Mend before every publish.
 const baseToTakeIn = (root, unit) => baseMoved(root, unit) && publishTakeInOf(root, unit).take;
 
+// A held unit taken up because its base moved since its hold (parked.mjs heldBaseLift) takes that base in first: pb unit
+// switch records the request on the unit (heldBase), and pb unit status answers it, whatever it finds. The step, or null.
+export const heldBaseRoute = (unit) => (unit?.heldBase === undefined ? null : `The unit was held, and its base ${unit.base} moved past the tip its hold was set on, which may bring what it waited for, so pb takes that base in before anything else. Run ${pbCommand("unit status")}: it brings the base in when nothing stands in the way (any conflicts are left marked for a task that resolves them, and anything that holds the base back is said). Then run ${pbCommand("status --action")} again.`);
+
 export function baseTakeInRoute(root) {
   const unit = openUnitOf(root);
   if (unit === null) return null;
@@ -546,6 +550,8 @@ export function baseTakeInRoute(root) {
   if (conflicts !== null) return conflicts;
   const dropped = droppedMergeRoute(root, unit);
   if (dropped !== null) return dropped;
+  const held = heldBaseRoute(unit);
+  if (held !== null) return held;
   if (baseToTakeIn(root, unit)) return `The unit's base ${unit.base} has moved on since the unit last took it in, so the unit is not ready to publish. Run ${pbCommand("unit status")}: it brings the base in when nothing stands in the way, runs the full suite and records it. Then run ${pbCommand("status --action")} again.`;
   return null;
 }
@@ -558,15 +564,22 @@ export function baseTakeInRoute(root) {
 // (ledger: the open run's) is never held by the merge it repairs.
 export function droppedMergeRoute(root, unit, ledger = openLedgerOf(root)) {
   const hold = droppedHold(root, unit, { remote: remoteOf(root) });
-  if (hold === null) return null;
+  if (hold === null || isRestoreRun(ledger, hold)) return null;
   const { merge } = hold;
-  if (ledger?.kind === "code" && runTitleOf(ledger) === restoreTitle(merge)) return null;
   const lead = `The unit's branch holds a merge that dropped the base's work: ${droppedText(merge)}. Nothing builds on it, is ticked or is published until it is settled.`;
   const step = restoreStepOf(unit, hold);
   if (step !== null && ledger === null) return `${lead} It is pushed or later commits stand on it, so it is never rewritten, and the unit has no plan: its own next task brings the work back. Open its code run with ${pbCommand("run open --kind code")}: pb takes that task from the unit's record ("${step.description}"), so write no task.json for it.`;
   if (step !== null && ledger?.kind === "publish") return `${lead} It is pushed or later commits stand on it, so it is never rewritten, and the unit has no plan: its own next task brings the work back. Run ${pbCommand("unit status")}: it ends this publish run (pb's own: nothing was pushed) and names that task ("${step.description}"); open its run as it says.`;
   return `${lead} Run ${pbCommand("unit status")}: under auto it rolls an unpushed merge back and takes the base in again, it adds the task that brings the work back to a merge it must not rewrite, and otherwise it names the stop for the human. Then run ${pbCommand("status --action")} again.`;
 }
+
+// Whether the open run (its ledger) is the run of the task that brings back the work the held merge dropped.
+export const isRestoreRun = (ledger, hold) => hold !== null && ledger?.kind === "code" && runTitleOf(ledger) === restoreTitle(hold.merge);
+
+// Whether the open run is the restore run of a merge that still holds the unit: its base waits for the restore commit, as
+// no base is taken in on top of a merge that dropped the base's work (live, 2026-12-26: the base first named pb unit status,
+// which held on that merge and named the run already open).
+export const restoreRunOpen = (root, unit, ledger = openLedgerOf(root)) => isRestoreRun(ledger, droppedHold(root, unit, { remote: remoteOf(root) }));
 
 // The task that brings back the base's work a merge dropped, for a unit with no plan: its own next step, run from its record
 // as a run's task ({ description, context }), once per merge. Null with a plan (the plan holds it), for a merge pb may roll
@@ -611,6 +624,9 @@ export function baseFirstRoute(root, ledger) {
   if (inRun !== null) return inRun;
   const dropped = ledger?.stage?.status === "active" ? null : droppedMergeRoute(root, unit, ledger ?? null);
   if (dropped !== null) return dropped;
+  if (restoreRunOpen(root, unit, ledger ?? null)) return null;
+  const held = heldBaseRoute(unit);
+  if (held !== null) return held;
   const clean = () => {
     try {
       return remainingFiles(root).length === 0;
