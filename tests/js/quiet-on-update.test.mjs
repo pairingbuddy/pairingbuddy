@@ -233,6 +233,15 @@ test("a pb start denied on a newer build is not handed back for a retry", () => 
   assert.equal(hook("workflow-failed.mjs", repo, { hook_event_name: "PermissionDenied", ...stageCall }, OLD)?.hookSpecificOutput?.retry, true, "on the loaded build it is retried as before");
 });
 
+test("a pb step denied on a newer build leaves the drift marker the views read", () => {
+  const repo = makeRepo();
+  startOn(repo, OLD);
+
+  hook("workflow-failed.mjs", repo, { hook_event_name: "PermissionDenied", ...stageCall }, NEW);
+
+  assert.equal(readDriftMarker(repo.dir)?.to, NEW);
+});
+
 // ---------- the Stop hook lets the session go quiet ----------
 
 const stopOn = (repo, build, payload = {}) => hook("stop.mjs", repo, { hook_event_name: "Stop", stop_hook_active: false, ...payload }, build);

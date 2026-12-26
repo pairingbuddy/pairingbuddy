@@ -16,9 +16,9 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { RESTART_FIX, buildDrift, shortBuild } from "./build-drift.mjs";
+import { RESTART_FIX, shortBuild } from "./build-drift.mjs";
 import { CODE } from "./pb-build.mjs";
-import { sessionBuildOf } from "./session-build.mjs";
+import { noteSessionDrift } from "./session-build.mjs";
 
 export const pbUpdatedWords = ({ from, to }) => `pb was updated (${shortBuild(from)} → ${shortBuild(to)}). ${RESTART_FIX}`;
 
@@ -79,9 +79,10 @@ export function selfHostLag({ root, pluginDir, running }) {
 
 // While the build on disk is not the build the session loaded, every stop ends the turn: { words } tells the update the
 // first time for that build, and null words after, so a session a background stage woke is never pushed on before the
-// restart. Null when the builds match: the hook goes on as before. running: the build on disk.
-export function pbDriftEnd({ sessionId, running }) {
-  const drift = buildDrift({ loaded: sessionBuildOf(sessionId), running });
+// restart. Null when the builds match: the hook goes on as before. running: the build on disk. root: where the drift
+// marker goes, so a session idle or waiting on the human, which makes no gate or status call, still shows the restart.
+export function pbDriftEnd({ sessionId, running, root = null }) {
+  const drift = noteSessionDrift({ sessionId, running: () => running, root });
   if (drift === null) return null;
   return { words: firstTell(sessionId, `build:${drift.to}`) ? pbUpdatedWords(drift) : null };
 }

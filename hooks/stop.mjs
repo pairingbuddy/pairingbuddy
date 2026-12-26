@@ -62,10 +62,11 @@ const noHumanRule = (skipRule) => `No human answers in this session, so a turn t
 // A pb build on disk newer than the session's ends every turn, in any mode, before anything could block: the restart is
 // told once per build, and every later stop (a background stage that ended or was killed wakes the session) ends quietly,
 // so nothing pushes the session on before the restart (shared-node/pb-updated.mjs pbDriftEnd).
-async function endedForDrift(payload) {
+// The drift leaves the marker at the run root, so the views say the restart too.
+async function endedForDrift(payload, root) {
   const { pbDriftEnd } = await import("../shared-node/pb-updated.mjs");
   const { pbBuild } = await import("../shared-node/pb-build.mjs");
-  const end = pbDriftEnd({ sessionId: payload.session_id, running: pbBuild(PLUGIN) });
+  const end = pbDriftEnd({ sessionId: payload.session_id, running: pbBuild(PLUGIN), root });
   if (end === null) return false;
   if (end.words !== null) process.stdout.write(JSON.stringify({ systemMessage: end.words }));
   return true;
@@ -110,7 +111,7 @@ async function tellNextAction() {
   // the plan's next unit for it.
   const root = findSessionRoot(cwd, payload.session_id) ?? (isAutoMode(payload.permission_mode) ? findSessionHome(cwd, payload.session_id) : null);
   if (root === null) return;
-  if (await endedForDrift(payload)) return;
+  if (await endedForDrift(payload, root)) return;
   // pb's own work still running in the background starts the next turn when it ends: the turn ends as a wait.
   const { pbWorkInFlight } = await import("../shared-node/background-wait.mjs");
   if (pbWorkInFlight(payload.background_tasks).length > 0) return;
