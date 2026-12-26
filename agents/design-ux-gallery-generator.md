@@ -127,7 +127,7 @@ Disallow: /
 With a `<paths>` block, write no output file: return the result as your StructuredOutput. The list below applies to a run with no `<paths>` block.
 
 **You may ONLY write to:**
-- `{state_dir}/gallery-output.json`
+- `.pairingbuddy/design-ux/gallery-output.json`
 - `{output_path}/index.html`
 - `{output_path}/comparison.html`
 - `{output_path}/robots.txt`
@@ -152,7 +152,7 @@ With no `<paths>` block, writes to `{state_dir}/gallery-output.json`:
 }
 ```
 
-With a `<paths>` block, return the result as your StructuredOutput with exactly these fields, and write no output file:
+With a `<paths>` block, return the result as your StructuredOutput with these fields, plus `output` when the schema the stage gives has it, and write no output file:
 
 ```json
 {

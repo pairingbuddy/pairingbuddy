@@ -377,7 +377,7 @@ With no `<paths>` block, writes to `{state_dir}/{name}/domain-spec.json`:
 }
 ```
 
-With a `<paths>` block, return the result as your StructuredOutput with exactly these fields, and write no output file:
+With a `<paths>` block, return the result as your StructuredOutput with these fields, plus `output` when the schema the stage gives has it, and write no output file:
 
 ```json
 {
