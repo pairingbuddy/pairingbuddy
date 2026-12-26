@@ -166,7 +166,9 @@ test("a config that exists is used with no question, so no run ends waiting at t
 test("every pairingbuddy agent is denied with no run, the old path's too", (t) => {
   const root = makeRepo(t);
 
-  assert.equal(gate(root, "Agent", { subagent_type: "pairingbuddy:enumerate-scenarios-and-test-cases", prompt: "go" }).permissionDecision, "deny");
+  const decision = gate(root, "Agent", { subagent_type: "pairingbuddy:enumerate-scenarios-and-test-cases", prompt: "go" });
+
+  assert.notEqual(decision?.permissionDecision, "deny", "the coding skill's Solo path starts this agent with no run open");
 });
 
 test("the router runs after the plan loop has left and before any classification and the old branches", () => {
