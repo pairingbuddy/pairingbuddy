@@ -1,6 +1,7 @@
-// Tests an earlier pb's per-test refactor renamed or split, as a ledger or a kept run still records them (tests.renamed, by
-// test id: [{ test_function, test_file? }]). pb selects each test of the task by its recorded name, so each read of the
-// tests artifact applies them. No step declares a rename any more. Pure; no I/O.
+// Tests a step renamed (a review fix or a refactoring step that declares it in `renamed`: cli/pb.mjs testRenamesOf), or
+// an earlier pb's per-test refactor renamed or split, as the ledger or a kept run records them (tests.renamed, by test id:
+// [{ test_function, test_file? }]). pb selects each test of the task by its recorded name, so each read of the tests
+// artifact applies them. Pure; no I/O.
 
 // A split keeps the first new name under the test's own id; each other one gets the id with -2, -3 and so on.
 const MAX_ID = 64;

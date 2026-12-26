@@ -244,6 +244,39 @@ describe("a commit comes from the step and the artifact", IN_PARALLEL, () => {
     });
   }
 
+  // The key a commit carries is the key of the branch it lands on. A model reads the key off the worktree folder, the task
+  // or the repo's history, and on a stacked branch for another ticket that key is wrong: the branch wins.
+  for (const [subject, expected] of [
+    ["ABC-12: set a", "chore: ABC-34: set a"],
+    ["feat: ABC-12: set a", "chore: ABC-34: set a"],
+    ["ABC-34: set a", "chore: ABC-34: set a"],
+    ["set a", "chore: set a"],
+  ]) {
+    test(`on branch ABC-34-totals, "${subject}" becomes "${expected}"`, () => {
+      const repo = changedRepo({ branch: "ABC-34-totals" });
+      writeArtifact(repo, CONFIG_KEY, configArtifact({ commit_subject: subject }));
+
+      checkpoint(repo);
+
+      assert.equal(repo.message(), expected);
+    });
+  }
+
+  for (const [subject, expected] of [
+    ["ABC-12: set a", "ABC-34: chore: set a"],
+    ["set a", "ABC-34: chore: set a"],
+  ]) {
+    test(`in a repo whose subjects lead with an issue key, on branch feature/ABC-34-totals, "${subject}" becomes "${expected}"`, () => {
+      const repo = changedRepo({ branch: "feature/ABC-34-totals" });
+      for (const leading of ["ABC-1: feat: add a", "ABC-2: fix: mend b"]) git(repo.dir, "commit", "-q", "--allow-empty", "-m", leading);
+      writeArtifact(repo, CONFIG_KEY, configArtifact({ commit_subject: subject }));
+
+      checkpoint(repo);
+
+      assert.equal(repo.message(), expected);
+    });
+  }
+
   test("a subject that merely has a colon keeps it", () => {
     const repo = changedRepo();
     writeArtifact(repo, CONFIG_KEY, configArtifact({ commit_subject: "timeout: raise to 30" }));

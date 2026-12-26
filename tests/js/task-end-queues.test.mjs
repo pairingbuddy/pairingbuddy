@@ -204,6 +204,21 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
     assert.match(repo.unit().questions[0].ambiguity, /extract-total/);
   });
 
+  // The rework a left step becomes is a new task in a new run, where "step2" means nothing: the question names the work.
+  test("a refactoring step left undone is queued with what it was to do and what blocked it", () => {
+    const scopeKey = "code-refactor-scope.scope-refactoring.-.r1.a1";
+    const left = { declined: true, blocker: "Should the step rename the test?" };
+    const repo = makeRepo({ ledger: { checkpoints: [{ step: "refactor-step", stage: "code-refactor-apply", key: "code-refactor-apply.refactor-tests.step1.r1.a1", attempt: 1, leftAsIs: left }] } });
+    const artifacts = join(repo.taskDir, "artifacts");
+    writeFileSync(join(artifacts, `${scopeKey}.json`), JSON.stringify({ pb_key: scopeKey, ambiguity: "", code_issues: [], test_issues: [{ file: "tests/a.test.ts", line: 3, issue_type: "misleading_test_name", description: "The name says a totals round up, but the test checks they round half to even", suggestion: "Rename it to say what it checks" }] }));
+    reviewed(artifacts, {});
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+    const [question] = repo.unit().questions;
+    assert.match(question.ambiguity, /totals round up, but the test checks they round half to even/);
+    assert.match(question.ambiguity, /Should the step rename the test\?/);
+  });
+
   test("a real problem and a reviewer's doubt are both queued in one pass", () => {
     const repo = makeRepo();
     const artifacts = join(repo.taskDir, "artifacts");
