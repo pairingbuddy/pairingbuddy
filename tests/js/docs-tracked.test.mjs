@@ -127,7 +127,20 @@ test("architecture-md-schema-group-lists-match", () => {
 });
 
 test("prose-agent-and-skill-counts-match", () => {
-  assert.fail("not implemented: the agent and skill counts in CLAUDE.md's Architecture summary and ARCHITECTURE.md must equal agents/*.md and the skill folders with a SKILL.md");
+  const claudeMd = readFileSync(ROOT + "CLAUDE.md", "utf8");
+  const architecture = readFileSync(ROOT + "ARCHITECTURE.md", "utf8");
+  const summary = claudeMd.match(/Agent and skill structure \((\d+) agents, (\d+) skills\)/);
+  const all = architecture.match(/All (\d+) agents include/);
+  const agents = readdirSync(ROOT + "agents").filter((f) => f.endsWith(".md")).length;
+  const skills = readdirSync(ROOT + "skills", { withFileTypes: true }).filter(
+    (d) => d.isDirectory() && existsSync(ROOT + `skills/${d.name}/SKILL.md`),
+  ).length;
+
+  assert.deepEqual(
+    { summaryAgents: Number(summary?.[1]), summarySkills: Number(summary?.[2]), architectureAgents: Number(all?.[1]) },
+    { summaryAgents: agents, summarySkills: skills, architectureAgents: agents },
+    `the agent and skill counts in CLAUDE.md's Architecture summary and ARCHITECTURE.md's 'All N agents' must match the repo: ${agents} agents/*.md, ${skills} skill folders with a SKILL.md`,
+  );
 });
 
 // The top-level directories named in the directory tree under "## Project Structure".
