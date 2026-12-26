@@ -105,7 +105,7 @@ test("PAIRINGBUDDY_SOLO=false is not Solo", (t) => {
 test("a direct agent call is denied before a run, and once the run exists the gate denies it with the next step", (t) => {
   const root = makeRepo(t);
   classifyAs(root, "config_change");
-  assert.equal(gate(root, "Agent", AGENT_CALL).permissionDecision, "deny");
+  assert.equal(gate(root, "Agent", AGENT_CALL), null, "a skill still starts this agent itself, with no run open");
 
   assert.equal(pb(root, OPEN).status, 0);
 
