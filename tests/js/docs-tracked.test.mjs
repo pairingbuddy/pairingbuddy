@@ -462,5 +462,23 @@ test("plans-scan-repo-flags-contributing-skills-agents", () => {
 });
 
 test("plans-scan-repo-flags-tests-markdown-only", () => {
-  assert.fail("not implemented: the repo's docs/plans scan must report planted references in tests/ markdown and ignore .mjs files under tests/");
+  const root = mkdtempSync(join(tmpdir(), "docs-scan-")) + "/";
+  const markdown = ["tests/notes.md", "tests/probes/a/b/deep.md"];
+  const code = ["tests/plan.test.mjs", "tests/probes/a/b/probe.mjs"];
+  try {
+    for (const file of [...markdown, ...code]) {
+      mkdirSync(join(root, file, ".."), { recursive: true });
+      writeFileSync(root + file, "See docs/plans/x.md.\n");
+    }
+
+    const hits = scanRepoDocs(root);
+
+    assert.deepEqual(
+      hits.sort(),
+      markdown.map((file) => `${file}:1: See docs/plans/x.md.`).sort(),
+      "the repo's docs/plans scan must report markdown at any depth under tests/ and no .mjs file there",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
