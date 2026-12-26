@@ -397,7 +397,7 @@ function scanRepoDocs(root) {
     .filter((file) => existsSync(root + file))
     .flatMap((file) => scanPlansReferences(file, readFileSync(root + file, "utf8")));
   const dirs = ["docs/design", "docs/spikes"].filter((dir) => existsSync(root + dir));
-  const markdownHits = ["skills", "agents", "commands"]
+  const markdownHits = ["skills", "agents", "commands", "tests"]
     .filter((dir) => existsSync(root + dir))
     .flatMap((dir) => docFilesIn(root, dir))
     .filter((file) => file.endsWith(".md"))
