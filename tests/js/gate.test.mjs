@@ -245,8 +245,9 @@ for (const agent of ["apply-config-change", "runner"]) {
 test("every pairingbuddy agent is denied with no run, whatever the contract lists", () =>
   withPlugin({ contract: { ...loadStages(ROOT), newPathAgents: ["classify-task"] } }, (plugin) =>
     withRepo({ ledger: null }, async (repo) => {
-      assertDenied(await runGate(agentCall(repo.dir, "pairingbuddy:classify-task"), { pluginRoot: plugin }), MESSAGES.noRunAgent("classify-task"));
       assertDenied(await runGate(agentCall(repo.dir, "pairingbuddy:runner"), { pluginRoot: plugin }), MESSAGES.noRunAgent("runner"));
+      assertDenied(await runGate(agentCall(repo.dir, "pairingbuddy:draft-pull-request"), { pluginRoot: plugin }), MESSAGES.noRunAgent("draft-pull-request"));
+      assertAllowed(await runGate(agentCall(repo.dir, "pairingbuddy:classify-task"), { pluginRoot: plugin }));
     })));
 
 test("the contract's list holds exactly the agents only a stage spawns", () => {
