@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { blockOf, keyInPrompt, runScript } from "./harness.mjs";
 
 // JSON.parse keeps only the last of a repeated key, so the text itself is scanned.
 function repeatedKeys(json) {
@@ -62,8 +65,33 @@ test("design-ux-explorer and design-ux-visual-builder keep legacy outputs and de
   );
 });
 
-test("every design agent Input section uses the exploration_name from the paths block", () => {
-  assert.fail("not implemented: every design agent Input section uses the exploration_name from the paths block");
+test("every design agent Input section uses the exploration_name from the paths block", async () => {
+  const sut = fileURLToPath(new URL("../../workflows/design-ux.js", import.meta.url));
+  const agents = ["design-ux-explorer", "design-ux-visual-builder", "design-ux-gallery-generator"];
+  const stateFolder = "`{state_dir}` below is the design state folder the paths name, or `.pairingbuddy/design-ux` when they name none";
+  const finished = JSON.stringify({ ok: true, finished: true });
+  const standIn = async (prompt, opts) => {
+    const pb_key = keyInPrompt(prompt);
+    if (opts.agentType !== "pairingbuddy:runner") return { pb_key, ambiguity: "", notes: "", commit_subject: "", files_changed: [] };
+    const count = Math.max(1, (/<commands>\n([\s\S]*?)\n<\/commands>/.exec(prompt)?.[1] ?? "").split("\n").filter(Boolean).length);
+    return { pb_key, cli_exit_code: 0, cli_output: finished, pb_ran: count, pb_docs: Array(count).fill(JSON.parse(finished)) };
+  };
+  const args = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "one look" }, explorations: [{ name: "calm" }] };
+
+  const { calls } = await runScript(sut, { args, agent: standIn });
+
+  const rules = agents.map((agent) => {
+    const call = calls.find(({ opts }) => opts.agentType === `pairingbuddy:${agent}`);
+    const doc = readFileSync(new URL(`../../agents/${agent}.md`, import.meta.url), "utf8");
+    const input = doc.split("\n## Input\n")[1].split("\n## ")[0];
+    const pathsRule = input.split("\n").find((line) => line.startsWith("- With a `<paths>` block")) ?? "";
+    return [agent, JSON.parse(blockOf(call.prompt, "paths")), pathsRule.includes("`exploration_name` is the "), pathsRule.includes(stateFolder)];
+  });
+  assert.deepEqual(
+    rules,
+    agents.map((agent) => [agent, { exploration_name: "calm" }, true, true]),
+    "the paths block holds only exploration_name, so each agent must say what it names and where the state folder then is",
+  );
 });
 
 test("design-ux-explorer takes context from direction when the paths block has no opening answers", () => {
