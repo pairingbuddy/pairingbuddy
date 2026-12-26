@@ -136,7 +136,7 @@ import { mergeRefOfTask } from "../shared-node/ref-merge-task.mjs";
 import { releasedBySwitch } from "../shared-node/movable.mjs";
 import { pbTypeLine, statedOf, statedType } from "../shared-node/stated-type.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, isConflictMendTitle, isSuiteMendTitle, mendTaskEdits, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed, droppedMergeRoute, heldBaseRoute, isRestoreRun, restoreStepOf } from "../shared-node/unit-end.mjs";
+import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, isConflictMendTitle, isSuiteMendTitle, mendTaskEdits, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed, droppedMergeRoute, heldBaseRoute, isRestoreRun, restoreRan, restoreStepOf, restoreVerdict } from "../shared-node/unit-end.mjs";
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, handedLines, humanCommand, humanLine, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, taskDoneCommand, typedCommand } from "../shared-node/verbs.mjs";
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
@@ -6244,13 +6244,16 @@ function taskEnd(args) {
   if (isRefreshRun(ledger)) throw new Refusal(`a refresh run has no task to end. Nothing was touched: run ${pbCommand("pr refresh")} once G:publish is approved`);
   if (ledger.plan?.title && isHumanTitle(ledger.plan.title)) throw new Refusal(`the task "${ledger.plan.title}" is a human task: only a person does it, then picks ${taskDoneCommand(root, ledger.plan.path, ledger.plan.title)}, so the task cannot end. Nothing was touched`);
   if (typeof ledger.plan?.path === "string" && ledger.plan.path !== "") planFile(root, ledger.plan.path);
-  // A branch whose line holds a merge that dropped the base's work never gets a task ticked on it (a Mend's included).
-  refuseDroppedMerge(root, openUnitOrNull(root), "the task cannot end, and nothing was ticked");
+  // A branch whose line holds a merge that dropped the base's work never gets a task ticked on it (a Mend's included),
+  // save the run that repairs that merge: it is never refused naming itself (live, 2026-12-26, pb gap 16: a finished
+  // restore run with nothing to restore was refused, naming that run). Its verdict is recorded once its stages pass.
+  const repairVerdict = endingRestoreVerdict(root, ledger);
   assertTaskFinished(ledger);
   assertCommitsOnHead(root, ledger);
   assertGreenRunStands(root, path, ledger);
   putAwayWritten(root, ledger, "task end");
   const opened = readUnitForRecord(root, ledger);
+  if (opened !== null && repairVerdict !== null) opened.record.repairVerdict = repairVerdict;
   assertConfigChangeInGlobs(root, path, ledger, opened);
   assertNoSkipMarkersAdded(root, ledger, opened);
   assertNoPlaceholderTests(root, ledger);
@@ -6286,7 +6289,7 @@ function taskEnd(args) {
     // In a plan the close is expected: the loop goes on, and the next unit opens from its own base, never from the spike's.
     return { ok: true, removed: dir, plan, closed: "kept-local", reason: `a spike publishes nothing: the unit is closed and its commits stay on ${branch}`, ...(plan ? { continue: true } : {}) };
   }
-  return { ok: true, removed: dir, plan, ...(doneConditions.length > 0 ? { doneConditions } : {}), ...(cut.length > 0 ? { cut } : {}), ...(guards.length > 0 ? { guards } : {}), ...(shrank === null ? {} : { suiteShrank: shrank }) };
+  return { ok: true, removed: dir, plan, ...(repairVerdict === null ? {} : { repairVerdict }), ...(doneConditions.length > 0 ? { doneConditions } : {}), ...(cut.length > 0 ? { cut } : {}), ...(guards.length > 0 ? { guards } : {}), ...(shrank === null ? {} : { suiteShrank: shrank }) };
 }
 
 const DONE_SENDER = "task end: done conditions";
@@ -6934,12 +6937,24 @@ function droppedRemedy(unit, hold) {
   if (rollback) return `The merge is not pushed and nothing stands on it, so the remedy is to roll the branch back to its first parent ${parent} and take the base in again: pb does that itself in auto mode; here the human decides, with \`git reset --keep ${parent}\` and then ${pbCommand("unit status")}`;
   const why = pushed ? "The merge is pushed" : "Later commits stand on the merge";
   const task = `"${restoreTitle(merge)}"`;
+  if (restoreRan(unit, hold)) return `${why}, so pb never rewrites or force-pushes it, and the unit's own task ${task} already ran with the work still dropped: the human brings it back in a commit on top (each file listed takes the base's version at ${merge.base.slice(0, 12)}), or settles that nothing is to restore`;
   if (typeof unit?.plan === "string" && unit.plan !== "") return `${why}, so pb never rewrites or force-pushes it: the unit's next task, ${task}, brings the base's work back in a commit on top. Run ${pbCommand(`plan next ${unit.plan}`)}`;
   if (restoreStepOf(unit, hold) !== null) return `${why}, so pb never rewrites or force-pushes it: the unit has no plan, so its own next task, ${task}, brings the base's work back in a commit on top. ${restoreNext(task)}`;
-  return `${why}, so pb never rewrites or force-pushes it, and the unit's own task ${task} already ran with the work still dropped: the human brings it back in a commit on top (each file listed takes the base's version at ${merge.base.slice(0, 12)})`;
+  return `${why}, so pb never rewrites or force-pushes it, and the unit has no plan to hold the task ${task}: the human brings the work back in a commit on top (each file listed takes the base's version at ${merge.base.slice(0, 12)})`;
 }
 
 const restoreNext = (task) => `Open its code run with ${pbCommand("run open --kind code")}: pb takes that task from the unit's record (${task}), so write no task.json for it.`;
+
+// pb task end's reading of the detector, run again at HEAD: any run but the restore run of the held merge is refused; that
+// run ends with its verdict (unit-end.mjs restoreVerdict), never refused naming itself. Null when nothing holds the unit.
+function endingRestoreVerdict(root, ledger) {
+  const unit = openUnitOrNull(root);
+  const hold = unit === null ? null : droppedHoldOf(root, unit);
+  if (hold === null) return null;
+  const verdict = restoreVerdict(ledger, hold);
+  if (verdict === null) throw new Refusal(`the task cannot end, and nothing was ticked: ${hold.reason}. ${droppedRemedy(unit, hold)}`);
+  return verdict;
+}
 
 // Refuses while the unit's line holds a merge that dropped base work; lead says what did not happen.
 function refuseDroppedMerge(root, unit, lead, gitConfig) {
@@ -6962,6 +6977,8 @@ function addRestoreTask(root, unit, merge) {
   const text = readFileSync(planPath, "utf8");
   const { title, text: taskText } = restoreTask(merge);
   const tasks = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks ?? [];
+  // One restore task per merge, ever (task-once.mjs): once it ran, a merge still dropped is the human's.
+  if (restoreRan(unit, { merge })) return { title, added: false, ran: true };
   const added = !tasks.some((task) => task.title === title && !taskDone(task));
   if (added) writePlanText(planPath, insertTaskInUnit(text, unit.unit, taskText));
   return { title, added };
@@ -7012,6 +7029,7 @@ function settleDroppedMerge(root, unit, gitConfig) {
   // The restore run itself is open: its stages bring the work back, and the base waits for its commit.
   if (isRestoreRun(existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null, hold)) return { held: `${hold.reason}. The restore run is open and brings the base's work back; the base comes in after its commit lands`, next: `The restore run is open: go on with it, and run ${pbCommand("status --action")} for its next stage.`, merge: shown };
   const held = `${hold.reason}. ${droppedRemedy(unit, hold)}`;
+  if (restoreRan(unit, hold)) throw new Refusal(`${lead}: ${held}`);
   if (addRestoreTask(root, unit, hold.merge) !== null) return { held, next: `Run ${pbCommand(`plan next ${unit.plan}`)}: the unit's next task brings the base's work back.`, merge: shown };
   // A unit with no plan: the task is its own next step, from its record. pb's own idle publish run ends first, so the
   // code run can open (nothing was pushed in it).

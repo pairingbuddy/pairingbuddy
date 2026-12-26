@@ -3,6 +3,7 @@
 // added (live, 2026-12-26, T9b: the human's one rework answer ran as Rework 3, from pb unit rework --onto, and Rework 4,
 // from pb question settle, and the merge 6acbc13 as Mend 3 and Mend 4; pb ran each copy in full). Pure.
 
+const RESTORE = /^Restore the base's work the merge ([0-9a-f]{7,40}) dropped$/;
 const CONFLICT_MEND = /^Mend \d+ in .+: resolve the conflicts the merge of \S+ left at ([0-9a-f]{7,40})$/;
 const QUESTION_LINE = /^\s*\*\*The question \(from .*?\):\*\* (.*)$/m;
 const ANSWER_LINE = /^\s*\*\*The human's answer:\*\* (.*)$/m;
@@ -28,9 +29,10 @@ function reworkFor({ tasks, questions }, { ambiguity, answer }) {
   return planned === undefined ? null : titleOf(planned.title);
 }
 
-function mendFor(tasks, { sha }) {
+// The task whose title names the merge by the pattern, or null.
+function namingMerge(tasks, pattern, { sha }) {
   const found = tasks.find(({ title }) => {
-    const named = CONFLICT_MEND.exec(titleOf(title));
+    const named = pattern.exec(titleOf(title));
     return named !== null && String(sha).startsWith(named[1]);
   });
   return found === undefined ? null : titleOf(found.title);
@@ -38,9 +40,12 @@ function mendFor(tasks, { sha }) {
 
 // The title of the task already there for `want`, or null. tasks: the unit's tasks pb knows, open or done ({ title, body? },
 // a plan's or the unit's record's); questions: the unit's questions, whose settled reworks name their task. want is
-// { question } (an answered question to settle as rework) or { merge } (a merge whose conflicts a Mend resolves).
+// { question } (an answered question to settle as rework), { merge } (a merge whose conflicts a Mend resolves) or
+// { restore } (a merge that dropped the base's work, which one task brings back: once it ran, a merge still dropped is the
+// human's, never the same task again; live, 2026-12-26, pb gap 16).
 export function existingTaskFor({ tasks = [], questions = [] } = {}, want = {}) {
-  if (want.merge !== undefined) return mendFor(tasks, want.merge);
+  if (want.merge !== undefined) return namingMerge(tasks, CONFLICT_MEND, want.merge);
+  if (want.restore !== undefined) return namingMerge(tasks, RESTORE, want.restore);
   if (want.question !== undefined) return reworkFor({ tasks, questions }, want.question);
   return null;
 }

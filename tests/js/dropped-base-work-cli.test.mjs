@@ -8,11 +8,15 @@ import "./isolated-tmpdir.mjs";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "./pb-in-process.mjs";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
+
 import { env, ignorePlan, makeRepo, pb, pbWithEnv, pushFromSecondClone } from "./cli-repo-fixture.mjs";
 import { FAKE_PR_URL } from "./gh-shim-fixture.mjs";
+import { recordGreenFullSuite } from "./ledger-fixture.mjs";
 import { publishRun, publishUnit } from "./publishable-unit-fixture.mjs";
 
 const outputOf = (result) => result.stderr + result.stdout;
@@ -301,6 +305,100 @@ describe("a unit with no plan on its record brings the base's work back through 
     const read = actionOf(repo);
     assert.doesNotMatch(read.action, /Run (?:node )?\S*pb(?:\.mjs)? unit status/, read.action);
     assert.match(read.action, /pb unit status refused/);
+  });
+});
+
+// Live, 2026-12-26 (pb gap 16): the restore run passed every stage with nothing to change, its agents said there was
+// nothing to restore, and pb task end ran the detector again and refused, naming that same restore run, which was open
+// and finished: a loop. The run that repairs a merge is never held by it at its own end: it ends, its verdict is recorded,
+// and if the detector at HEAD still finds the merge, the stop is the human's, never the same task again.
+describe("the restore run's own end", () => {
+  const restore = (merge) => `Restore the base's work the merge ${merge.slice(0, 7)} dropped`;
+  const ledgerPath = (repo) => join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json");
+  const BUG_FIX = { stages: ["intake", "code-scenarios", "code-tdd", "code-safety-net"], gates: ["G:type", "G:scenarios", "G:task-end"] };
+
+  // The open run marked as finished, every stage done and every gate passed, with a green full suite at HEAD.
+  function finishRun(repo) {
+    const configText = readFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), "utf8");
+    writeLedger(ledgerPath(repo), {
+      ...readLedger(ledgerPath(repo)),
+      taskType: "bug_fix",
+      configHash: createHash("sha256").update(configText).digest("hex"),
+      stage: { name: "code-safety-net", status: "done", runId: "wf_2", attempt: 1, startedAt: null },
+      stages: BUG_FIX.stages.map((name) => ({ name, status: "done", attempt: 1 })),
+      gates: Object.fromEntries(BUG_FIX.gates.map((gate) => [gate, { source: "auto" }])),
+    });
+    recordGreenFullSuite(repo.dir, ledgerPath(repo));
+  }
+
+  // A pushed dropped merge, and its restore run open (from the unit's record when planless, from the plan otherwise).
+  function restoreRunOpen({ planless }) {
+    const made = unitWithDroppedMerge({ push: true, planless });
+    const { repo, merge } = made;
+    if (!planless) {
+      assert.equal(pb(repo, "plan", "next", PLAN_PATH).code, 0);
+      writeFileSync(join(repo.dir, ".pairingbuddy", "task.json"), JSON.stringify({ description: restore(merge) }));
+    }
+    const opened = pb(repo, "run", "open", "--kind", "code");
+    assert.equal(opened.code, 0, outputOf(opened));
+    assert.ok(String(readLedger(ledgerPath(repo)).task).startsWith(restore(merge)));
+    finishRun(repo);
+    return made;
+  }
+
+  for (const planless of [true, false]) {
+    const kind = planless ? "a unit with no plan" : "a unit of a plan";
+    test(`${kind}: a finished restore run that changed nothing ends, never refused naming itself, with its verdict recorded`, () => {
+      const { repo, merge } = restoreRunOpen({ planless });
+
+      const ended = pbWithEnv(repo, AUTO, "task", "end");
+
+      assert.equal(ended.code, 0, outputOf(ended));
+      assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "task")), false, "the run ended");
+      const record = readUnit(repo).tasks.at(-1);
+      assert.ok(String(record.title).startsWith(restore(merge)), record.title);
+      assert.deepEqual(record.repairVerdict, { merge, verdict: "nothing to restore", stillDropped: true });
+      assert.deepEqual(JSON.parse(ended.stdout).repairVerdict, record.repairVerdict);
+    });
+
+    test(`${kind}: once the restore ran and the detector still finds the merge, the stop is the human's, never the same task again`, () => {
+      const { repo, merge } = restoreRunOpen({ planless });
+      assert.equal(pbWithEnv(repo, AUTO, "task", "end").code, 0);
+
+      const status = pbWithEnv(repo, AUTO, "unit", "status");
+
+      assert.equal(status.code, 1, outputOf(status));
+      assert.match(outputOf(status), /human/);
+      assert.ok(!outputOf(status).includes("run open --kind code"), outputOf(status));
+      if (!planless) assert.equal(readFileSync(join(repo.dir, PLAN_PATH), "utf8").split(restore(merge)).length, 2, "the restore task is in the plan once, never added again");
+    });
+  }
+
+  test("a finished restore run whose merge the detector no longer finds ends with nothing to restore, and the merge holds nothing", () => {
+    const { repo, merge, newTip } = restoreRunOpen({ planless: true });
+    // The base's file comes back by another hand (the detector at HEAD finds nothing more).
+    git(repo, "checkout", newTip, "--", "base1.txt");
+    git(repo, "commit", "-q", "-m", "restore base1.txt");
+    recordGreenFullSuite(repo.dir, ledgerPath(repo));
+
+    const ended = pbWithEnv(repo, AUTO, "task", "end");
+
+    assert.equal(ended.code, 0, outputOf(ended));
+    assert.equal(readUnit(repo).tasks.at(-1).repairVerdict, undefined, "no merge holds the unit at HEAD: nothing to record");
+    assert.notEqual(git(repo, "rev-parse", "HEAD"), merge);
+  });
+
+  test("any other run still never ends on a branch that holds such a merge", () => {
+    const { repo } = unitWithDroppedMerge({ push: true });
+    writeFileSync(join(repo.dir, ".pairingbuddy", "task.json"), JSON.stringify({ description: "Do the next thing" }));
+    assert.equal(pb(repo, "run", "open", "--kind", "code").code, 0);
+    assert.equal(String(readLedger(ledgerPath(repo)).task), "Do the next thing", "setup: the open run is no restore run");
+    finishRun(repo);
+
+    const ended = pbWithEnv(repo, AUTO, "task", "end");
+
+    assert.equal(ended.code, 1, outputOf(ended));
+    assert.match(outputOf(ended), /dropped its work in 1 file/);
   });
 });
 

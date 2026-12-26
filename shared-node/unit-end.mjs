@@ -589,10 +589,21 @@ export function restoreStep(root, unit) {
 }
 
 export function restoreStepOf(unit, hold) {
-  if (hold === null || hold.rollback || planNextOf(unit) !== null) return null;
+  if (hold === null || hold.rollback || planNextOf(unit) !== null || restoreRan(unit, hold)) return null;
   const { title, context } = restoreTask(hold.merge);
-  const ran = (unit.tasks ?? []).some((task) => String(task?.title ?? "").split("\n\n")[0].trim() === title);
-  return ran ? null : { description: title, context };
+  return { description: title, context };
+}
+
+// Whether the task that brings back the held merge's dropped work already ran on the unit (its record), plan or not: one
+// restore task per merge, ever (task-once.mjs). After it, a merge still dropped is the human's stop.
+export const restoreRan = (unit, hold) => hold !== null && existingTaskFor({ tasks: unit?.tasks ?? [] }, { restore: hold.merge }) !== null;
+
+// The verdict a restore run's own end records (pb task end), once the detector ran again at HEAD: null when the open run is
+// no restore run of the held merge, or nothing holds the unit. The run is never refused naming itself: it ends, and with
+// the merge still found, the stop is the human's (restoreRan). commits: the run's own.
+export function restoreVerdict(ledger, hold, commits = ledger?.commits ?? []) {
+  if (!isRestoreRun(ledger, hold)) return null;
+  return { merge: hold.merge.sha, verdict: commits.length === 0 ? "nothing to restore" : "restore incomplete", stillDropped: true };
 }
 
 // The open run's task title: its plan task's, else the first paragraph of its task.

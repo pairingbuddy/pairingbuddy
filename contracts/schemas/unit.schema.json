@@ -107,7 +107,8 @@
             "items": { "type": "object", "required": ["description"], "properties": { "id": { "type": "string" }, "description": { "type": "string" }, "command": { "type": "string" }, "why": { "type": "string" }, "person": { "const": true }, "live": { "description": "A live smoke run the plan named: it calls the model, so pb never runs it unattended.", "const": true } } }
           },
           "fromReview": { "description": "The task was a rework round: the rework a settled question names, whoever settled it, or with no plan a task opened from the findings the unit's task before it left, with no word from the human since (shared-node/rework-limits.mjs). May be absent (an older record).", "type": "boolean" },
-          "endedAt": { "description": "When pb task end recorded the task (ISO time). May be absent (an older record).", "type": "string" }
+          "endedAt": { "description": "When pb task end recorded the task (ISO time). May be absent (an older record).", "type": "string" },
+          "repairVerdict": { "description": "The verdict of a restore run (the task that brings back the base's work a merge dropped), recorded by its own pb task end when the detector run again at HEAD still finds the merge: the run ends instead of being refused naming itself, and the stop is then the human's. verdict: nothing to restore (the run changed nothing) or restore incomplete. Absent on any other task.", "type": "object", "required": ["merge", "verdict", "stillDropped"], "properties": { "merge": { "type": "string" }, "verdict": { "enum": ["nothing to restore", "restore incomplete"] }, "stillDropped": { "type": "boolean" } } }
         }
       }
     },
