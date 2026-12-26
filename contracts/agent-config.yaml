@@ -1050,6 +1050,9 @@ agents:
     outputs:
       design_system_config:
         schema: design-system-config.schema.json
+        file: .pairingbuddy/design-ux/{name}/config.json
+      design_ux_result:
+        schema: design-ux-result.schema.json
         return_only: true
     sections:
       - heading: "## Required Skill Loading"
@@ -1104,6 +1107,9 @@ agents:
     outputs:
       domain_spec:
         schema: domain-spec.schema.json
+        file: .pairingbuddy/design-ux/{name}/domain-spec.json
+      design_ux_result:
+        schema: design-ux-result.schema.json
         return_only: true
     sections:
       - heading: "## Required Skill Loading"

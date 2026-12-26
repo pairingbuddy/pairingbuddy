@@ -508,7 +508,7 @@ If Playwright MCP is available:
 With a `<paths>` block, write no output file: return the result as your StructuredOutput. The list below applies to a run with no `<paths>` block.
 
 **You may ONLY write to:**
-- `{state_dir}/{name}/config.json` (design system metadata)
+- `{state_dir}/{name}/config.json` (design system metadata; that is `.pairingbuddy/design-ux/{name}/config.json`)
 - `{state_dir}/{name}/experience.json` (experience metadata, if applicable)
 - `{output_path}/preview.html` (token showcase)
 - `{output_path}/example.html` (domain demo)

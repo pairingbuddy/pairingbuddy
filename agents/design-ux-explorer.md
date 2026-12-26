@@ -341,7 +341,7 @@ Before writing output, verify:
 With a `<paths>` block, write no output file: return the result as your StructuredOutput. The list below applies to a run with no `<paths>` block.
 
 **You may ONLY write to:**
-- `{state_dir}/{name}/domain-spec.json`
+- `{state_dir}/{name}/domain-spec.json` (that is `.pairingbuddy/design-ux/{name}/domain-spec.json`)
 
 **Do NOT:**
 - **mkdir or create directories** - The orchestrator already created `{state_dir}/{name}/`
