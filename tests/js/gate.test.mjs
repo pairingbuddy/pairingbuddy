@@ -10,6 +10,7 @@ import { BOOT, ROOT, assertAllowed, assertDenied, fixture, runGate } from "./gat
 import { BUNDLE, BUNDLE_PATH, CONFIG, EXPIRED, GOOD_ARGS, SAFETY_NET, activeStage, makeLedger, makeRepo, stageCall, stageNamed, unstartedStage, withPlugin, withRepo, workflowCall, workflowName } from "./workflow-fixture.mjs";
 import { graphFor, loadStages, pipelineAgents, START_LEASE_SECONDS, validateStages } from "../../shared-node/stages.mjs";
 import { INPUT_PARTS } from "../../shared-node/futile-rerun.mjs";
+import { agentDenial } from "../../shared-node/stage-calls.mjs";
 
 const GATE = join(ROOT, "hooks", "gate.mjs");
 
@@ -273,7 +274,14 @@ test("an invalid stage contract still denies an Agent call with no run state", (
     })));
 
 test("the no-run Agent exception is exactly the agents the planning, designing-ux and coding skills start", () => {
-  assert.fail("placeholder: not implemented");
+  // A skill's pseudocode starts agent some-name by calling some_name(.
+  const skills = ["planning", "designing-ux", "coding"].map((skill) => readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8")).join("\n");
+  const agents = [...pipelineAgents(ROOT)];
+
+  const allowed = agents.filter((agent) => agentDenial({ subagent_type: workflowName(agent) }) === null);
+
+  const started = agents.filter((agent) => new RegExp(`\\b${agent.replaceAll("-", "_")}\\(`).test(skills));
+  assert.deepEqual(allowed.sort(), started.sort());
 });
 
 // ---------- curate-guidance with nobody to ask ----------
