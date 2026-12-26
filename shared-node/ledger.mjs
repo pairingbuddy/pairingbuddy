@@ -158,6 +158,8 @@ const ENTRY_KEYS = [
   ["finalChecks.*", ["id", "result", "task", "why", "person", "live", "description", "command", "note", "at"]],
   ["leftovers.*", ["stage", "attempt", "from", "ref", "paths", "seq"]],
   ["advice.*", ["stage", "attempt", "step", "item", "text", "seq"]], ["subjects.*", ["stage", "attempt", "pieces", "head"]], ["tree", ["at", "written"]],
+  ["needsHuman.shown", ["headSha", "changeId", "base", "target"]], ["needsHuman.question", ["question", "header", "options", "multiSelect"]], ["needsHuman.question.options.*", ["label", "description"]],
+  ["stopWaits.*", ["askedAt", "answeredAt"]], ["idleWaits.*", ["askedAt", "answeredAt"]], ["fixes.rollbacks.*.removed", ["ref", "paths"]],
 ];
 function checkEntryKeys(value, [first, ...rest], at, keys, errors) {
   if (first === undefined) {
