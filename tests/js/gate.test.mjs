@@ -271,6 +271,10 @@ test("an invalid stage contract still denies an Agent call with no run state", (
       assertDenied(await runGate(agentCall(repo.dir, "pairingbuddy:runner"), { pluginRoot: plugin }), MESSAGES.noRunAgent("runner"));
     })));
 
+test("the no-run Agent exception is exactly the agents the planning, designing-ux and coding skills start", () => {
+  assert.fail("placeholder: not implemented");
+});
+
 // ---------- curate-guidance with nobody to ask ----------
 
 const question = (cwd, over = {}) => ({
