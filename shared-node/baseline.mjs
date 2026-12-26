@@ -7,7 +7,8 @@ const LINT_RUNNER = "lint";
 
 // A run is the same check as a baseline run when it is the same runner (a lint check: the same command).
 export const runKey = ({ runner, argv = [] }) => (runner === LINT_RUNNER ? `${LINT_RUNNER} ${argv.join(" ")}` : runner);
-export const failed = ({ exitCode, timedOut }) => exitCode !== 0 || timedOut === true;
+// A test runner that exited 0 having run no test (test-run.mjs runRecord: ranNone) failed too: not run is no pass.
+export const failed = ({ exitCode, timedOut, ranNone }) => exitCode !== 0 || timedOut === true || ranNone === true;
 
 // A baseline excuses a failure only when pb checked it for a green point before it (greenBefore recorded, and null: the
 // unit was not green before a base merge it holds) and no merge came since it was taken (facts.mergedSince false, which

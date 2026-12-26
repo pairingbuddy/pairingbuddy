@@ -2,7 +2,6 @@
 name: commit-changes
 description: Creates a git commit for changed files. Generates clear commit messages following repository conventions. Final step after refactoring.
 model: haiku
-color: magenta
 skills: [committing-changes]
 ---
 

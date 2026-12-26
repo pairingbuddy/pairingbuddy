@@ -259,7 +259,7 @@ test("the human's queue: an older pb's open note and config proposals come back 
 });
 
 test("the human's queue: config proposals live in one store that every reader reads, and no run's or unit's end removes", () => {
-  assert.deepEqual(readersOf(/["'](?:\.pairingbuddy\/run\/)?proposals\.json["']/), ["mod/inputs.ts", "shared-node/unit-files.mjs"]);
+  assert.deepEqual(readersOf(/["'](?:\.pairingbuddy\/run\/)?proposals\.json["']/), ["mod/inputs.ts", "shared-node/project-store.mjs"]);
   const root = mkdtempSync(join(tmpdir(), "one-source-queue-"));
   const run = join(root, ".pairingbuddy", "run");
   mkdirSync(join(run, "task"), { recursive: true });

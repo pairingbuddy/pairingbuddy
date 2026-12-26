@@ -153,11 +153,11 @@ describe("G:task-end", () => {
   const finding = (claim, extra = {}) => ({ rule: "R", severity: "medium", kind: "fix-here", claim, where: "cart.py:3", ...extra });
 
   // The safety-net round of a new feature: the code lens found one issue, its refuter upheld it, and the check kept the fix;
-  // the docs-and-plan lens (the goal check) found one more that no refuter answered.
+  // the docs-and-plan lens (the goal check) found one more, high, that no refuter answered, so the fix was not given it.
   function reviewedRound(root, corpusFinding) {
     writeReturn(root, `${SAFETY_NET}.lens.code.r1.a1`, { findings: [finding("order_total ignores quantity. It sums prices only.")] });
     writeReturn(root, `${SAFETY_NET}.lens.tests.r1.a1`, { findings: [] });
-    writeReturn(root, `${SAFETY_NET}.lens.corpus-misalignment.r1.a1`, { findings: corpusFinding === undefined ? [] : [corpusFinding] });
+    writeReturn(root, `${SAFETY_NET}.lens.corpus-misalignment.r1.a1`, { findings: corpusFinding === undefined ? [] : [{ ...corpusFinding, severity: "high" }] });
     writeReturn(root, `${SAFETY_NET}.refuter.code-1.r1.a1`, { finding_id: "code-1", verdict: "survives" });
     writeReturn(root, `${SAFETY_NET}.fix.g1.r2.a1`, {});
     writeReturn(root, `${SAFETY_NET}.course-checker.g1.r2.a1`, { finding_id: "code-1", verdict: "better", mistake: "none", what_went_wrong: "" });

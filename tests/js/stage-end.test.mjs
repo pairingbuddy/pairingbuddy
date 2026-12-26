@@ -153,7 +153,7 @@ test("every stage source settles each stage finish it runs through endStage or s
     source.split("\n").forEach((line, i) => {
       if (!line.includes("'stage finish'") || line.trim().startsWith("//")) return;
       if (/endStage\(|settleEnd\(/.test(line)) return;
-      const assigned = /(?:const|let)?\s*(\w+) = (?:await runCommands|await runStep|suiteMissing)/.exec(line)?.[1];
+      const assigned = /(?:const|let)?\s*(\w+) = (?:await runCommands|await runStep|suiteMissing|baselineDone)/.exec(line)?.[1];
       const settledLater = assigned !== undefined && (new RegExp(`settleEnd\\(stage, ${assigned}\\b`).test(source) || new RegExp(`endStage\\(stage, ${assigned}\\b`).test(source));
       // The build's finish loop: its last relay is what settleEnd gets.
       const buildLoop = assigned === "finish" && source.includes("settleEnd(stage, await finishStage(");

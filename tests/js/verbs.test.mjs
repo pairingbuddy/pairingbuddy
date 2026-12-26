@@ -25,17 +25,17 @@ const PB = `node ${CLI}`;
 
 // D5, written out here so the test does not read its answer from the table it checks.
 const RUNNER_VERBS = ["test", "checkpoint", "stage finish", "stage stop", "stage back", "tdd state", "tdd carry", "tdd recheck", "tdd skip", "refactor state", "spike state", "spike write", "snapshot", "artifact check", "pr lint", "rollback"];
-const MAIN_VERBS = ["unit open", "unit fix", "unit status", "unit rebase", "unit park", "unit switch", "run open", "run retask", "run end", "stage report", "stage fail", "stage release", "gate eval", "task end", "spike setup", "plan next", "plan new", "plan list", "plan slices", "question settle", "question add", "config propose", "checks", "final-check", "guidance record", "publish", "pr refresh", "status", "git doctor"];
+const MAIN_VERBS = ["unit open", "unit fix", "unit status", "unit rebase", "unit merge", "unit park", "unit rework", "unit switch", "unit drop", "run open", "run retask", "run end", "stage report", "stage fail", "stage release", "gate eval", "gate withdraw", "task end", "spike setup", "plan next", "plan new", "plan list", "plan slices", "question settle", "question add", "config propose", "checks", "final-check", "guidance record", "publish", "pr refresh", "status", "git doctor"];
 // A planning agent asks the human itself, so it refreshes the draft page before it asks.
 const SUBAGENT_VERBS = ["plan draft"];
-const HUMAN_VERBS = ["human approve", "human watch", "human pause", "human resume", "human parked", "human abandon", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human task", "human allow-folder", "human take-base", "human base"];
+const HUMAN_VERBS = ["human approve", "human watch", "human pause", "human resume", "human parked", "human abandon", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human ready", "human task", "human allow-folder", "human take-base", "human base"];
 
 // Rows of the class matrix. A human row carries an argument because the real calls have one, and so does each runner verb
 // a stage never runs bare: the gate allows it only in the form a stage emits (runner-command-forms.test.mjs).
 const RUNNER_LINES = {
   test: "test --full",
   checkpoint: "checkpoint --step red --from code-tdd.implement-tests.t1.r1.a1",
-  "stage stop": "stage stop agent-budget",
+  "stage stop": "stage stop tests-red",
   "tdd carry": "tdd carry code-tdd.create-test-placeholders.-.r1.a2",
   "tdd skip": "tdd skip t1",
   "artifact check": "artifact check code-tdd.implement-tests.t1.r1.a1",
@@ -640,10 +640,10 @@ describe("runner auto-allow is for the exact command only", IN_PARALLEL, () => {
   const RED_KEY = "code-tdd.implement-tests.t1.r2.a1";
   const GREEN_KEY = "code-tdd.implement-code.login-valid.r1.a3";
 
-  const REFACTOR_CODE_KEY = "code-tdd.refactor-code.t1.r1.a1";
-  const REFACTOR_TESTS_KEY = "code-tdd.refactor-tests.login-valid.r2.a3";
+  const REFACTOR_CODE_KEY = "code-refactor-apply.refactor-code.step1.r1.a1";
+  const REFACTOR_TESTS_KEY = "code-refactor-apply.refactor-tests.step2.r2.a3";
 
-  for (const args of [`--step config --from ${CONFIG_KEY}`, `--step docs --from ${DOCS_KEY}`, `--step placeholders --from ${PLACEHOLDERS_KEY}`, `--step red --from ${RED_KEY}`, `--step green --from ${GREEN_KEY}`, `--step refactor --from ${REFACTOR_CODE_KEY}`, `--step refactor --from ${REFACTOR_TESTS_KEY}`]) {
+  for (const args of [`--step config --from ${CONFIG_KEY}`, `--step docs --from ${DOCS_KEY}`, `--step placeholders --from ${PLACEHOLDERS_KEY}`, `--step red --from ${RED_KEY}`, `--step green --from ${GREEN_KEY}`, `--step refactor-step --from ${REFACTOR_CODE_KEY}`, `--step refactor-step --from ${REFACTOR_TESTS_KEY}`]) {
     test(`the runner's pb checkpoint ${args} is auto-allowed`, async () => {
       const result = await runGate(bashCall(`${PB} checkpoint ${args}`, { agentType: RUNNER_AGENT }));
 
@@ -653,11 +653,11 @@ describe("runner auto-allow is for the exact command only", IN_PARALLEL, () => {
 
   const CHECKPOINT_NEAR_MISSES = [
     ["an unknown step", `--step rework --from ${RED_KEY}`],
-    ["a RED key at refactor", `--step refactor --from ${RED_KEY}`],
-    ["a GREEN key at refactor", `--step refactor --from ${GREEN_KEY}`],
-    ["a finder's key at refactor", "--step refactor --from code-tdd.identify-code-issues.t1.r1.a1"],
-    ["a test finder's key at refactor", "--step refactor --from code-tdd.identify-test-issues.t1.r1.a1"],
-    ["a refactor key with no test", "--step refactor --from code-tdd.refactor-code.-.r1.a1"],
+    ["the retired per-test refactor step", `--step refactor --from ${REFACTOR_CODE_KEY}`],
+    ["a RED key at refactor-step", `--step refactor-step --from ${RED_KEY}`],
+    ["a GREEN key at refactor-step", `--step refactor-step --from ${GREEN_KEY}`],
+    ["a finder's key at refactor-step", "--step refactor-step --from code-refactor-apply.identify-code-issues.step1.r1.a1"],
+    ["a refactor key with no step", "--step refactor-step --from code-refactor-apply.refactor-code.-.r1.a1"],
     ["a refactor key at GREEN", `--step green --from ${REFACTOR_CODE_KEY}`],
     ["a refactor key at RED", `--step red --from ${REFACTOR_TESTS_KEY}`],
     ["a config key at RED", `--step red --from ${CONFIG_KEY}`],
@@ -718,19 +718,19 @@ describe("runner auto-allow is for the exact command only", IN_PARALLEL, () => {
     });
   }
 
-  for (const args of ["tdd state", "stage stop agent-budget", "stage stop step-failed"]) {
+  for (const args of ["tdd state", "stage stop tests-red", "stage stop step-failed"]) {
     test(`the runner's pb ${args} is auto-allowed`, async () => {
       assertAutoAllowed(await runGate(bashCall(`${PB} ${args}`, { agentType: RUNNER_AGENT })));
     });
   }
 
-  for (const args of ["tdd state t1", "tdd state --tests t1", "tdd  state", "stage stop", "stage stop why-not", "stage stop agent-budget extra", "stage stop  agent-budget", "stage stop constructor"]) {
+  for (const args of ["tdd state t1", "tdd state --tests t1", "tdd  state", "stage stop", "stage stop why-not", "stage stop tests-red extra", "stage stop  tests-red", "stage stop constructor"]) {
     test(`pb ${args} loses the auto-allow`, async () => {
       assertNotAutoAllowed(await runGate(bashCall(`${PB} ${args}`, { agentType: RUNNER_AGENT })));
     });
   }
 
-  for (const verb of ["tdd state", "stage stop agent-budget"]) {
+  for (const verb of ["tdd state", "stage stop tests-red"]) {
     test(`pb ${verb} from the main context is denied, not allowed`, async () => {
       assertWrongCallerDenied(await runGate(bashCall(`${PB} ${verb}`)), verb.split(" ").slice(0, 2).join(" "), OWNER.runner);
     });
@@ -944,7 +944,7 @@ describe("what counts as a run", IN_PARALLEL, () => {
   test("during a run the main context's pb question add with its single-quoted text is auto-allowed", async () => {
     assertMainAutoAllowed(await runGate(bashCall(QUESTION_ADD)));
   });
-  for (const flag of ["--recommend 'Keep widgets beside orders_v2'"]) {
+  for (const flag of ["--recommend 'Keep widgets beside orders_v2'", "--pb-gap"]) {
     test(`during a run pb question add ${flag} with its single-quoted text is auto-allowed`, async () => {
       assertMainAutoAllowed(await runGate(bashCall(`${PB} question add ${flag} --text 'Should the report count re-runs?'`)));
     });

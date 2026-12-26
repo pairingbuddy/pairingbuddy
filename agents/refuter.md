@@ -2,7 +2,6 @@
 name: refuter
 description: Attacks the assumption one finding stands on, using read-only evidence, and returns whether it survives. Used by workflow review stages.
 model: sonnet
-color: cyan
 skills: []
 tools: Read, Grep, Glob
 ---

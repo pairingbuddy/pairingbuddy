@@ -5,7 +5,7 @@ import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "./pb-in-process.mjs";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { runScript } from "./harness.mjs";
@@ -63,6 +63,27 @@ test("real CLI: a pass sent back with every test finished carries its list over,
   assert.equal(repo.ledger().tests.full.passed, true);
 });
 
+// Live (2026-12-25): the safety net sent a build back for one missing test, and the re-run ran the whole coverage loop
+// again, which planted the first pass's unbuilt cases once more and sent them through RED again. The coverage check runs
+// once per task: a pass sent back carries the first pass's check, gaps and all, and builds only what it was handed.
+test("real CLI: a pass sent back carries the first pass's coverage check even with gaps left, and asks no coverage agent", async () => {
+  const { repo, act } = await sentBackWithEveryTestFinished();
+  const dir = join(repo.dir, ".pairingbuddy", "run", "task", "artifacts");
+  const [first] = readdirSync(dir).filter((name) => /^code-tdd\.verify-test-coverage\.-\.r\d+\.a1\.json$/.test(name)).sort().reverse();
+  const check = JSON.parse(readFileSync(join(dir, first), "utf8"));
+  writeFileSync(join(dir, first), JSON.stringify({ ...check, gaps: [{ scenario_id: "s1", test_case_id: "t9", description: "a case the first pass never built" }] }));
+
+  const roles = [];
+  const rebuilt = await runScript(STAGE_SCRIPT, { ...stageArgs(2), agent: agents(repo, (role, key, prompt) => {
+    roles.push(role);
+    return act(role, key, prompt);
+  }) });
+
+  assert.equal(rebuilt.result.stopReason, null, JSON.stringify(repo.ledger().stop));
+  assert.ok(!roles.includes("verify-test-coverage"), `the first pass's check is carried: ${roles.join(", ")}`);
+  assert.ok(!roles.includes("create-test-placeholders"), `nothing is planted again: ${roles.join(", ")}`);
+});
+
 test("real CLI: a placeholders step that stubs finished tests is refused, and they are put back as they were", async () => {
   const { repo } = await sentBackWithEveryTestFinished();
   const key = "code-tdd.create-test-placeholders.-.r1.a2";
@@ -73,6 +94,18 @@ test("real CLI: a placeholders step that stubs finished tests is refused, and th
 
   assert.match(said, /changed finished tests, so pb put them back as they were: t0, t1/);
   assert.equal(readFileSync(join(repo.dir, "tests/a.mjs"), "utf8"), `${FINISHED}${block("t2", "placeholder")}`, "the new placeholder stays beside them");
+});
+
+// A placeholder is told by its own lines too (shared-node/placeholder-test.mjs), whichever step wrote them last.
+test("real CLI: a finished test whose lines are the placeholder body again goes back to its RED at the recheck, whoever wrote them", async () => {
+  const { repo } = await sentBackWithEveryTestFinished();
+  repo.write("tests/a.mjs", `test("t0", () => {\n  throw new Error("not implemented");\n});\n${block("t1", "real")}`);
+  git(repo.dir, "commit", "-q", "-am", "fix: an unrelated step rewrote the file");
+
+  const out = pb(repo, "tdd", "recheck");
+
+  assert.deepEqual(out.reopened, []);
+  assert.deepEqual(out.rebuild.map(({ id }) => id), ["t0"]);
 });
 
 test("real CLI: a finished test that is a placeholder again goes back to its RED at the recheck, not to its GREEN", async () => {

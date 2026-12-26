@@ -5,7 +5,6 @@ export const meta = { name: 'code-safety-net', description: 'Internal stage, sta
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/limits.mjs
 // pb-inline-module shared-node/lens-merge.mjs
-// pb-inline-module shared-node/mistake-check.mjs
 // pb-inline-module shared-node/shell-word.mjs
 // pb-inline-module shared-node/spent-line.mjs
 // pb-inline RESULT_SCHEMA contracts/schemas/update-documentation-result.schema.json
@@ -16,7 +15,6 @@ export const meta = { name: 'code-safety-net', description: 'Internal stage, sta
 // pb-inline REFACTOR_CODE_SCHEMA contracts/schemas/refactor-code-result.schema.json
 // pb-inline REFACTOR_TESTS_SCHEMA contracts/schemas/refactor-tests-result.schema.json
 // pb-inline COURSE_VERDICT_SCHEMA contracts/schemas/course-verdict.schema.json
-// pb-inline STAGES contracts/stages.json
 
 const stage = 'code-safety-net';
 const unstarted = await pbStart(stage);
@@ -55,7 +53,6 @@ async function removeCutTests(cutPresent) {
     phase(role);
     await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: REFACTOR_TESTS_SCHEMA });
     const { result } = await runCommands(stage, [`checkpoint --step cut --from ${pbKey}`], { round: CUT_ROUNDS[round - 1] });
-    cutSpawns += 2;
     if (pbOk(result)) return true;
     refusal = refusalOf(result);
   }
@@ -63,18 +60,17 @@ async function removeCutTests(cutPresent) {
 }
 
 // The suite, then the snapshot that says how it went (snapshotOrStop): the snapshot reads the run pb just made.
-const suiteThenSnapshot = (round) => snapshotOrStop(stage, START_COMMANDS, { round });
+// The first ran on the stage's first call (pbStart), so it spawns no runner of its own.
+const suiteThenSnapshot = (round, ranByHook = null) => snapshotOrStop(stage, START_COMMANDS, { round, ranByHook });
 
-let snapshot = await suiteThenSnapshot(1);
+let snapshot = await suiteThenSnapshot(1, pbOpening);
 if (snapshot.stopped) return snapshot.stopped;
-let cutSpawns = 0;
 const { cutPresent } = snapshot;
 // A cut test no remover could take out is pb's own leftover, never a stop: the stage goes on, and its full suite at the
 // end judges the tree as it is.
 if (cutPresent.length > 0 && await removeCutTests(cutPresent)) {
   snapshot = await suiteThenSnapshot(RESNAPSHOT_ROUND);
   if (snapshot.stopped) return snapshot.stopped;
-  cutSpawns += 1;
 }
 // The fixer the review's findings go to, and a check red at the start when pb's own commit turned it red.
 const FIX = {
@@ -86,72 +82,49 @@ const FIX = {
   paths: { test_config: homeOf('test-config.json'), human_guidance: homeOf('human-guidance.json') },
 };
 
-let { paths: corpus, taskType, rolledBack, suiteRed, pieces } = snapshot;
+let { paths: corpus, taskType, rolledBack, suiteRed, pieces, mergeReview } = snapshot;
 
 // A check red at the start whose commit is pb's own is never the human's first (shared-node/check-red.mjs): pb stage back
 // reverts pb's lone review fix, or hands the check's error to a fixer as the stage's first work, and the suite runs again.
-// The fix loop's attempts, lessons and rollbacks carry on into the review's.
+// The fix's attempts and rollbacks carry on into the review's.
 let redFix = null;
-// The agents spent on it: the send-back runner, the fixer's loop, and the suite and snapshot after the mend.
-let redSpawns = 0;
 let back = null;
-let routed = null;
 if (suiteRed) {
   back = await runCommands(stage, ['stage back'], { round: SUITE_RED_ROUND });
-  routed = sendBackRoute(back.result);
+  const routed = sendBackRoute(back.result);
   if (routed.route === 'reverted' || routed.route === 'fix-first') {
-    redSpawns += 1;
     if (routed.route === 'fix-first') {
       const finding = { id: 'check-red-1', rule: 'every final check passes', severity: 'high', kind: 'fix-here', title: 'a check is red at the start', claim: `${routed.why} Make it pass again, and keep what the commit meant to do. Its output:\n${routed.output}`, where: routed.checks.join(', ') };
-      redFix = await fixLoop({ stage, attempt: pbArgs.attempt, maxAttempts: LENSES.maxAttempts, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack, fix: FIX }, [finding], (STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents) - 3 - cutSpawns);
-      redSpawns += redFix.spawned;
+      redFix = await fixLoop({ stage, attempt: pbArgs.attempt, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack, fix: FIX }, [finding]);
       const fixStopped = await fixStop(stage, { ...redFix, review: { findings: [], notCovered: [] } }, 2);
       if (fixStopped !== null) return fixStopped;
     }
     snapshot = await suiteThenSnapshot(MENDED_ROUND);
     if (snapshot.stopped) return snapshot.stopped;
-    redSpawns += 1;
-    ({ paths: corpus, taskType, rolledBack, suiteRed, pieces } = snapshot);
+    ({ paths: corpus, taskType, rolledBack, suiteRed, pieces, mergeReview } = snapshot);
     // Still red: pb is asked once more, and holds the stop it raises (its own mend did not turn the check green).
-    if (suiteRed) {
-      back = await runCommands(stage, ['stage back'], { round: SUITE_RED_ROUND, item: 'mended' });
-      routed = sendBackRoute(back.result);
-    }
+    if (suiteRed) back = await runCommands(stage, ['stage back'], { round: SUITE_RED_ROUND, item: 'mended' });
   }
 }
 
-// A red suite before the first fix means the build left a test failing, and every fix would fail on it. pb stage back
-// reruns the build, whose finish opens the failing tests again. With no build to rerun (pb refuses), the stage stops.
-if (suiteRed) {
-  if (routed.route === 'sent-back') return { started: true, stopReason: null, sentBack: routed.to, runner: back };
-  if (routed.route === 'held') return { started: true, stopReason: routed.reason, runner: back };
-  // pb refused the send-back, or asked for a second mend: the stage stops for its red suite. A reply it could not read
-  // says nothing of the suite.
-  const reason = routed.route === 'stop' ? routed.reason : STEP_STOPS.testsRed;
-  const runner = await runCommands(stage, [`stage stop ${reason}`], { round: 2 });
-  return { started: true, stopReason: reason, runner };
-}
-
-// Spawns that are not lens agents: the suite and snapshot runner (already spawned), the docs agent and the finishing
-// runner (still to come), any spent taking out a cut test, and any spent mending a check red at the start.
-const reserved = 3 + cutSpawns + redSpawns;
-const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
-const agentBudget = maxAgents - reserved;
+// A red suite before the first fix would fail every fix, so it takes the one route every stage that needs green takes
+// (suiteRedEnd): back to the build that left it red, or a mend of it from intake, or on with it once pb's mends stalled.
+const red = suiteRed ? await suiteRedEnd(stage, { round: 2, back }) : null;
+if (red !== null) return { started: true, stopReason: red.stopReason, ...endOutcome(red) };
 
 const lensResult = await lensAttack({
   stage,
   attempt: pbArgs.attempt,
   ...wiredLensConfig(LENSES, stage, taskType),
-  agentBudget,
   priorRollbacks: redFix === null ? rolledBack : redFix.failedAttempts,
-  ...(redFix === null ? {} : { priorAttempts: redFix.attempts, priorLessons: redFix.lessons }),
+  ...(redFix === null ? {} : { priorAttempts: redFix.attempts }),
   corpus,
-  subject: { subject_diff: '.pairingbuddy/run/subject.diff', changed: '.pairingbuddy/run/changed.json' },
+  // A merge review's reviewers run no git: the versions pb wrote of each file resolved by hand are part of their subject.
+  subject: { subject_diff: '.pairingbuddy/run/subject.diff', changed: '.pairingbuddy/run/changed.json', ...(mergeReview === null || mergeReview === undefined ? {} : { merge_review: mergeReview }) },
   pieces,
   schema: LENS_SCHEMA,
   refuterSchema: REFUTER_SCHEMA,
   checkSchema: COURSE_VERDICT_SCHEMA,
-  maxAttempts: LENSES.maxAttempts,
   fix: FIX,
 });
 
@@ -188,8 +161,7 @@ const prompt = [
 
 const result = await pbAgent(prompt, { agentType: 'pairingbuddy:update-documentation', label, schema: RESULT_SCHEMA });
 
-// A docs commit pb refuses for a red suite sends the run back to the build (or stops as tests-red), never a stage left
-// active with its workflow done.
-const end = await endStage(stage, [`checkpoint --step docs --from ${pbKey}`, 'test --full', 'stage finish'], { round: 2 });
+// A docs commit pb refuses for a red suite takes the red suite's one route (suiteRedEnd), never a stage left active.
+const end = await endStage(stage, [`checkpoint --step docs --from ${pbKey}`, 'test --full', 'stage finish'], { round: 2, ranByHook: result?.pb_call });
 
 return { started: true, ...endState(lensResult, result), pbKey, label, lensAttack: lensResult, ...endOutcome(end) };

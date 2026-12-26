@@ -2,7 +2,7 @@ import type { EngineInterface } from 'claude-code'
 import { renderQuestionsPage } from '../shared-node/questions-page.mjs'
 import { likelySettledQuestions, openQuestions, taskTitle } from '../shared-node/questions.mjs'
 import { humanQueue } from '../shared-node/human-queue.mjs'
-import { DOOR_KINDS, directArgv, doorItems } from '../shared-node/human-door.mjs'
+import { DOOR_KINDS, configBatch, directArgv, doorItems } from '../shared-node/human-door.mjs'
 import { stampOf } from './plan-page'
 import { REPORTS_DIR } from './report'
 import { readParked, readQueue, sessionHome, type ParkedWait } from './inputs'
@@ -134,9 +134,8 @@ async function walk($: EngineInterface, unit: UnitRecord, opening: string | null
 const LEAVE_OPEN = 'Leave them open'
 async function closeSettledAtEnd($: EngineInterface, unit: UnitRecord, settled: number, answered: number, opening: string | null): Promise<string> {
   const close = `Close the ${settled} probably settled`
-  const names = likelySettledQuestions(unit).slice(0, 3).map(q => `· ${oneLine(q.ambiguity).slice(0, 100)}`)
-  const more = settled > names.length ? `\n· … and ${settled - names.length} more` : ''
-  const text = `${opening ? `${opening}.\n\n` : ''}${settled === 1 ? '1 question is' : `${settled} questions are`} probably settled: ${settled === 1 ? 'its task' : 'their tasks'} ended with the full suite passing.\n${names.join('\n')}${more}`
+  const names = likelySettledQuestions(unit).map(q => `· ${oneLine(q.ambiguity)}`)
+  const text = `${opening ? `${opening}.\n\n` : ''}${settled === 1 ? '1 question is' : `${settled} questions are`} probably settled: ${settled === 1 ? 'its task' : 'their tasks'} ended with the full suite passing.\n${names.join('\n')}`
   const still = `${answered > 0 ? `answered ${answered} · ` : ''}${settled} probably settled still open · /pb-questions to come back`
   const asked = await ask($, text, [`${close} (recommended)`, LEAVE_OPEN], 'Settled')
   if (!asked.ok && !asked.dismissed) return askFailed(asked.why)
@@ -179,19 +178,23 @@ async function recordParked($: EngineInterface, wait: ParkedWait, reply: string)
 // The door's items (human-door.mjs doorItems): the config changes, the run's gate, and what a kept refusal handed the human
 // (a base step, a [HUMAN] task, an accept), each asked with what it does and why. A choice runs its pb human verb; typed
 // words go after the item's typed verb (a gate's redo). Returns the line to end on when the walk stopped there.
-type DoorItem = { kind: string; summary: string; choices: { label: string; argv: string[] }[]; typed?: string[] }
-const LEADS: Record<string, string> = { config: 'For your review', gate: 'A gate waits for your approval' }
-const HOWS: Record<string, string> = { config: `"Keep it" leaves the change as pb made it; "Reverse it" puts the old value back. ${WALK_HOW}`, gate: `Choose "Type something" to send it back with your words. ${WALK_HOW}` }
+type DoorItem = { kind: string; n?: number; group?: string; summary: string; choices: { label: string; argv: string[] }[]; typed?: string[] }
+const LEADS: Record<string, string> = { config: 'For your review', gate: 'A gate waits for your approval', ready: 'The drafts wait for your one approval' }
+const HOWS: Record<string, string> = { config: `"Keep it" leaves the change as pb made it; "Reverse it" puts the old value back. ${WALK_HOW}`, gate: `Choose "Type something" to send it back with your words. ${WALK_HOW}`, ready: `Choose "Type something" as "<unit>: what to change" to rework that unit before it is marked ready. ${WALK_HOW}` }
 const headerOf = (kind: string) => kind.charAt(0).toUpperCase() + kind.slice(1)
 const doneWord = (items: DoorItem[], count: number) => (items.every(({ kind }) => kind === 'config') ? `${count} config ${count === 1 ? 'change' : 'changes'} reviewed` : `${count} of ${items.length} waiting ${items.length === 1 ? 'step' : 'steps'} answered`)
-async function walkItems($: EngineInterface, items: DoorItem[], opening: string | null): Promise<{ answered: number; stopped: string | null }> {
-  let answered = 0
+async function walkItems($: EngineInterface, all: DoorItem[], opening: string | null): Promise<{ answered: number; stopped: string | null }> {
+  const together = await keepTogether($, all, opening)
+  if (together.stopped !== null) return together
+  let answered = together.answered
+  const items = all.filter(item => !together.kept.has(item))
+  const lead = together.asked ? null : opening
   for (const [i, item] of items.entries()) {
-    const text = `${i === 0 && opening ? `${opening}.\n\n` : ''}${LEADS[item.kind] ?? 'pb waits on you'}:\n${item.summary}`
+    const text = `${i === 0 && lead ? `${lead}.\n\n` : ''}${LEADS[item.kind] ?? 'pb waits on you'}:\n${item.summary}`
     const asked = await ask($, text, [...item.choices.slice(0, 2).map(({ label }) => label), SKIP, STOP], dialogHeader(headerOf(item.kind), i + 1, items.length), `\n\n${HOWS[item.kind] ?? WALK_HOW}`)
     if (!asked.ok && !asked.dismissed) return { answered, stopped: await dialogFailed($, (await unitRecord($)) ?? {}, asked.why) }
     const reply = asked.ok ? asked.reply : STOP
-    if (reply === STOP) return { answered, stopped: `Pairing Buddy: ${doneWord(items, answered)} · /pb-questions to come back` }
+    if (reply === STOP) return { answered, stopped: `Pairing Buddy: ${doneWord(all, answered)} · /pb-questions to come back` }
     const argv = item.choices.find(({ label }) => label === reply)?.argv ?? (item.typed && reply !== SKIP && reply.trim() !== '' ? [...item.typed, reply.trim()] : null)
     if (argv === null) continue
     const recorded = await runHuman($, argv)
@@ -201,11 +204,46 @@ async function walkItems($: EngineInterface, items: DoorItem[], opening: string 
   return { answered, stopped: null }
 }
 
-// The door's items as they stand now: the queue's, the run's gate and the kept refusal's. kind: only those of that kind.
+// Two or more config changes waiting are offered together first (human-door.mjs configBatch; live: nine new runners, each
+// asked on its own with the same "Keep it"): keep all, keep all of one kind, or one by one. Keeping a kind asks again while
+// two or more are left. pb human config keep takes every number at once and records each change as kept on its own, so the
+// end review still lists each. asked: whether a dialog opened, so the opening is not said twice.
+const ONE_BY_ONE = 'One by one'
+const TOGETHER_HOW = `"Keep all" leaves every change as pb made it; "${ONE_BY_ONE}" asks each, to keep or reverse it. "${STOP}" ends here.`
+const changeLine = (item: DoorItem) => `· ${item.summary.replace(/^pb changed the config: /, '')}`
+async function keepTogether($: EngineInterface, all: DoorItem[], opening: string | null): Promise<{ answered: number; kept: Set<DoorItem>; asked: boolean; stopped: string | null }> {
+  const kept = new Set<DoorItem>()
+  let answered = 0
+  for (;;) {
+    const left = all.filter(item => !kept.has(item))
+    const batch = configBatch(left) as { all: Batch; kind: (Batch & { group: string }) | null } | null
+    if (batch === null) return { answered, kept, asked: kept.size > 0, stopped: null }
+    const configs = left.filter(({ kind }) => kind === 'config')
+    const lead = answered === 0 && opening ? `${opening}.\n\n` : ''
+    const kindLine = batch.kind ? `\n${batch.kind.argv.length - 2} of them are of this kind: ${batch.kind.group}.` : ''
+    const text = `${lead}${configs.length} config changes pb made wait for your review:\n${configs.map(changeLine).join('\n')}${kindLine}`
+    const offered = [batch.all, ...(batch.kind ? [batch.kind] : [])]
+    const asked = await ask($, text, [...offered.map(({ label }) => label), ONE_BY_ONE, STOP], 'Config', `\n\n${TOGETHER_HOW}`)
+    if (!asked.ok && !asked.dismissed) return { answered, kept, asked: true, stopped: await dialogFailed($, (await unitRecord($)) ?? {}, asked.why) }
+    const chosen = asked.ok ? offered.find(({ label }) => label === asked.reply) : undefined
+    if (chosen === undefined && asked.ok && asked.reply !== STOP) return { answered, kept, asked: true, stopped: null }
+    if (chosen === undefined) return { answered, kept, asked: true, stopped: `Pairing Buddy: ${doneWord(all, answered)} · /pb-questions to come back` }
+    const recorded = await runHuman($, chosen.argv)
+    if (!recorded.ok) return { answered, kept, asked: true, stopped: `Pairing Buddy: answered ${answered}, then "${chosen.label}" was not recorded: ${recorded.why}` }
+    const ns = new Set(chosen.argv.slice(2))
+    for (const item of configs) if (ns.has(String(item.n))) kept.add(item)
+    answered += ns.size
+  }
+}
+type Batch = { label: string; argv: string[] }
+
+// The door's items as they stand now: the queue's, the run's gate, the kept refusal's and the drafts pb opened under auto.
+// kind: only those of that kind.
 const REFUSAL = '.pairingbuddy/run/human-wait.json'
+const DRAFTS = '.pairingbuddy/run/drafts.json'
 async function readItems($: EngineInterface, unit: UnitRecord | null, kind: string | undefined): Promise<DoorItem[]> {
-  const [ledger, refusal] = await Promise.all([recordAt($, LEDGER), recordAt($, REFUSAL)])
-  return (doorItems({ unit, ledger, refusal }) as DoorItem[]).filter(item => kind === undefined || item.kind === kind)
+  const [ledger, refusal, drafts] = await Promise.all([recordAt($, LEDGER), recordAt($, REFUSAL), recordAt($, DRAFTS)])
+  return (doorItems({ unit, ledger, refusal, drafts: (drafts as { drafts?: unknown } | null)?.drafts ?? [] }) as DoorItem[]).filter(item => kind === undefined || item.kind === kind)
 }
 
 // /pb-questions <words> for what the human starts themselves (directArgv: done <n>, skip <n> <why>, accept, adopt,
@@ -218,27 +256,9 @@ async function runDirect($: EngineInterface, argv: string[]): Promise<string> {
 // The parked units first: each waited while the work went on, so each is asked on its own, oldest first. Returns the line
 // to end on when the walk stopped there, else null to go on to the unit's questions.
 // opening: the count the first dialog opens with, as the pane's FOR YOU row says it.
-// The final approval: two or more units ready to publish are approved with one choice that covers the whole stack (pb
-// human parked all publish; pb takes them up parents first). "One by one" asks each as before.
-const ONE_BY_ONE = 'One by one'
-async function publishAll($: EngineInterface, ready: ParkedWait[], opening: string): Promise<{ answered: number; stopped: string | null } | null> {
-  const all = `Publish all ${ready.length}`
-  const asked = await ask($, `${opening}.\n\n${ready.length} units are ready to publish: ${ready.map(({ unit }) => unit).join(', ')}. pb posts them parents first.`, [all, ONE_BY_ONE, STOP], dialogHeader('Publish', 1, 1), `\n\n${WALK_HOW}`)
-  if (!asked.ok && !asked.dismissed) return { answered: 0, stopped: await dialogFailed($, (await unitRecord($)) ?? {}, asked.why) }
-  const reply = asked.ok ? asked.reply : STOP
-  if (reply === STOP) return { answered: 0, stopped: 'Pairing Buddy: nothing approved · /pb-questions to come back' }
-  if (reply !== all) return null
-  const recorded = await runHuman($, ['parked', 'all', 'publish'])
-  return recorded.ok ? { answered: ready.length, stopped: null } : { answered: 0, stopped: `Pairing Buddy: the units were not approved: ${recorded.why}` }
-}
-
-async function walkParked($: EngineInterface, waits: ParkedWait[], opening: string): Promise<{ answered: number; stopped: string | null }> {
-  const ready = waits.filter(wait => wait.kind === 'publish' && wait.options.includes('Publish'))
-  const once = ready.length >= 2 ? await publishAll($, ready, opening) : null
-  if (once?.stopped) return once
-  const parked = once === null ? waits : waits.filter(wait => !ready.includes(wait))
-  let answered = once?.answered ?? 0
-  let first = once === null
+async function walkParked($: EngineInterface, parked: ParkedWait[], opening: string): Promise<{ answered: number; stopped: string | null }> {
+  let answered = 0
+  let first = true
   for (const [i, wait] of parked.entries()) {
     // A unit that waits on a [HUMAN] task is the person's to do, not to answer here.
     if (wait.options.length === 0 && wait.typed === undefined) continue

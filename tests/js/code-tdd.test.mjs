@@ -14,7 +14,6 @@ const PLUGIN_ROOT = "/plugins/pairingbuddy";
 const PB = `node ${PLUGIN_ROOT}/cli/pb.mjs`;
 const ARGS = { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "fix the crash" } };
 const SCENARIOS_PATH = ".pairingbuddy/run/task/artifacts/code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1.json";
-const MAX_AGENTS = JSON.parse(readFileSync(new URL("../../contracts/stages.json", import.meta.url), "utf8")).stageMaxAgents["code-tdd"];
 const PLACEHOLDERS = "pairingbuddy:create-test-placeholders";
 const TESTS = "pairingbuddy:implement-tests";
 const CODE = "pairingbuddy:implement-code";
@@ -380,43 +379,16 @@ test("code-tdd-a-relay-wrapped-in-words-still-reads", async () => {
   assert.equal(result.stopReason, null);
 });
 
-// ---------- the spawn cap ----------
+// ---------- no spawn cap ----------
 
-test("code-tdd-stops-at-maxAgents-with-agent-budget-and-spends-exactly-the-cap", async () => {
-  const count = MAX_AGENTS;
-  const { calls, result } = await runStage({ tests: Array.from({ length: count }, (_, i) => row(`t${i}`)) });
-
-  assert.equal(calls.length, MAX_AGENTS, "the stop itself is the last spawn the cap allows");
-  assert.deepEqual(commandsOf(calls.at(-1)), ["stage stop agent-budget"]);
-  assert.equal(result.stopReason, "agent-budget");
-  assert.equal(result.spawned, MAX_AGENTS);
-  assert.equal(calls.some(({ prompt }) => prompt.includes("stage finish")), false);
-});
-
-test("code-tdd-retries-count-against-the-cap", async () => {
-  const tests = Array.from({ length: MAX_AGENTS }, (_, i) => row(`t${i}`));
-  let spent = 0;
-  const { calls, result } = await runStage({
-    tests,
-    runner: ([command]) => {
-      if (!command.startsWith("checkpoint --step red")) return undefined;
-      spent += 1;
-      return spent % 2 === 1 ? refused("no") : undefined;
-    },
-  });
-
-  assert.equal(calls.length, MAX_AGENTS);
-  assert.equal(result.stopReason, "agent-budget");
-});
-
-test("code-tdd-a-cycle-that-would-finish-on-the-cap-still-has-room-to-finish", async () => {
-  const tests = Array.from({ length: Math.floor((MAX_AGENTS - 6) / 4) }, (_, i) => row(`t${i}`));
+test("code-tdd-a-build-of-many-tests-is-never-stopped-by-how-many-agents-it-spawned", async () => {
+  // 160 tests spawn 645 agents, past the 600 the stage was once capped at (the one stall rule, shared-node/limits.mjs).
+  const tests = Array.from({ length: 160 }, (_, i) => row(`t${i}`));
 
   const { calls, result } = await runStage({ tests });
 
   assert.equal(result.stopReason, null);
   assert.equal(calls.length, tests.length * 4 + 5);
-  assert.ok(calls.length <= MAX_AGENTS);
 });
 
 // ---------- a re-run ----------
@@ -756,16 +728,6 @@ test("code-tdd-a-hook-record-of-another-command-is-not-read-as-the-step", async 
   const { calls } = await runStage({ worker: (agentType, pb_key) => ({ ...judgedByHook(agentType, pb_key), ...(agentType === TESTS ? { pb_call: judged(["tdd state"]) } : {}) }) });
 
   assert.deepEqual(runnerWords(calls).map((words) => words.split(" --from")[0]), ["tdd state", "checkpoint --step red", "checkpoint --step red", "checkpoint --step red", "stage finish"]);
-});
-
-// A refactoring cycle's GREEN wants its snapshot too, which pb's hook takes in the same call for a new feature. A record
-// that holds only the checkpoint has the snapshot run by a runner, from where pb stopped, and the checkpoint not again.
-test("code-tdd-a-snapshot-the-hook-did-not-take-is-run-from-where-pb-stopped", async () => {
-  const { calls } = await runStage({ state: { taskType: "new_feature" }, worker: judgedByHook });
-
-  const runners = runnerWords(calls);
-  assert.ok(runners.includes("snapshot --cycle t1"), runners.join("\n"));
-  assert.ok(!runners.some((words) => words.startsWith("checkpoint --step green")), runners.join("\n"));
 });
 
 // ---------- a restart on the same branch ----------

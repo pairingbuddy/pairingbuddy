@@ -14,6 +14,8 @@
     "base": { "type": "string" },
     "planBase": { "description": "The plan's base branch (its Base branch: line), set by pb unit open: the unit's pull request goes into it, and a stacked unit moves onto it when its dependency merges. May be absent (a plan with no base branch, or no plan).", "type": "string" },
     "baseSha": { "type": "string" },
+    "under": { "description": "The units under this one, set by pb unit open: its Depends on chain, the plan's or the one pb inferred from a file only that unit's branch has (shared-node/stack.mjs inferredDependency), each with the files its branch added. pb's answer to a doubt about their work is to go on. May be absent (no plan).", "type": "array", "items": { "type": "object", "required": ["unit"], "properties": { "unit": { "type": "string" }, "files": { "type": "array", "items": { "type": "string" } } } } },
+    "otherUnits": { "description": "Every other unit of the plan not merged into the base, set by pb unit open: built ones with the files only their branch has, later ones not built yet. pb's answer to a doubt about their work never does the part that needs it (shared-node/stack.mjs dependencyAnswer). May be absent (no plan).", "type": "array", "items": { "type": "object", "required": ["unit", "built"], "properties": { "unit": { "type": "string" }, "built": { "type": "boolean" }, "files": { "type": "array", "items": { "type": "string" } } } } },
     "configHash": { "type": "string" },
     "gitConfigHash": { "type": "string" },
     "pr": { "description": "The unit's pull request once pb publish opened it, or the one pb unit fix is fixing. May be absent.", "type": "object", "required": ["url"], "properties": { "url": { "type": "string" }, "commented": { "type": "boolean" } } },
@@ -28,7 +30,7 @@
       }
     },
     "questions": {
-      "description": "The human's queue (shared-node/human-queue.mjs), oldest first, every entry in full; its kind decides what can be done with it. A question (no kind, or kind question): a doubt a gate passed under the auto policy set aside instead of stopping the run; the human may answer it at any time (pb human answer, from /pb-questions); G:publish asks the ones still open, lists the answered ones as handled, and its approval clears them. A note: what the review of a unit's follow-up rework left (shared-node/rework-cap.mjs), or a final check pb could not run (pb final-check run), one line of what it is and where; G:publish lists it, and it is never answered or settled. A proposal: a config change the session proposed (pb config propose), with its state on it, until the human applies or refuses it (pb human config apply|refuse <n>). May be absent (none).",
+      "description": "The human's queue (shared-node/human-queue.mjs), oldest first, every entry in full; its kind decides what can be done with it. A question (no kind, or kind question): a doubt a gate passed under the auto policy set aside instead of stopping the run; the human may answer it at any time (pb human answer, from /pb-questions); G:publish asks the ones still open, lists the answered ones as handled, and its approval clears them. A note: what the rework limits left for the draft (shared-node/rework-limits.mjs: the follow-up a limit opened, findings left at a limit, what a follow-up noticed outside its scope, a rework past the ceiling), or a final check pb could not run (pb final-check run), one line of what it is and where; G:publish lists it, and it is never answered or settled. A proposal: a config change the session proposed (pb config propose), with its state on it, until the human applies or refuses it (pb human config apply|refuse <n>). May be absent (none).",
       "type": "array",
       "items": {
         "type": "object",
@@ -45,13 +47,16 @@
           "gate": { "type": "string" }, "task": { "type": "string" }, "step": { "type": "string" }, "ambiguity": { "type": "string", "minLength": 1 }, "options": { "description": "Answers the step suggested for its doubt, which /pb-questions offers as choices. May be absent.", "type": "array", "maxItems": 3, "items": { "type": "string", "minLength": 1 } },
           "answer": { "description": "The human's answer, from pb human answer, which /pb-questions runs; the question then no longer counts as open.", "type": "string", "minLength": 1 },
           "answeredAt": { "type": "string" },
-          "act": { "description": "What picking the option named in answer asks pb to do (answerAct): rework the unit's work, or run the checks before the pull request. Settling that answer always carries it out. May be absent.", "type": "object", "required": ["answer", "does"], "properties": { "answer": { "type": "string", "minLength": 1 }, "does": { "enum": ["rework", "run"] }, "checks": { "type": "array", "items": { "type": "object", "required": ["description"], "properties": { "description": { "type": "string" }, "command": { "type": "string" } } } } } },
-          "settled": { "description": "How the answer was settled at the next task boundary: rework (a rework task was added), run (pb runs the question's checks before the pull request) or keep (it only guides the work to come). An answer that asks pb to act is settled with that act, whatever the session says.", "enum": ["rework", "run", "keep"] },
+          "act": { "description": "What picking the option named in answer asks pb to do (answerAct): rework the unit's work, run the checks before the pull request, or restack the unit onto another unit's branch (onto names that unit; pb unit rebase --onto). Settling that answer always carries it out; a restack pb answered itself is carried out only in auto mode, and asked of the human otherwise. May be absent.", "type": "object", "required": ["answer", "does"], "properties": { "answer": { "type": "string", "minLength": 1 }, "does": { "enum": ["rework", "run", "restack"] }, "onto": { "type": "string", "minLength": 1 }, "checks": { "type": "array", "items": { "type": "object", "required": ["description"], "properties": { "description": { "type": "string" }, "command": { "type": "string" } } } } } },
+          "settled": { "description": "How the answer was settled at the next task boundary: rework (a rework task was added), run (pb runs the question's checks before the pull request), restack (pb moved the unit onto another unit's branch) or keep (it only guides the work to come). An answer that asks pb to act is settled with that act, whatever the session says.", "enum": ["rework", "run", "restack", "keep"] },
           "rework": { "description": "The title of the rework task a settled-as-rework answer added to the plan.", "type": "string" },
           "asked": { "description": "How often the doubt was raised: a later doubt from the same gate and task that names the same code, or is in nearly the same words, joins it instead of adding a question. Absent means once.", "type": "integer", "minimum": 2 },
           "notes": { "description": "The words each repeat of the doubt was raised in, its step first, at most 5.", "type": "array", "maxItems": 5, "items": { "type": "string" } },
           "answeredBy": { "description": "Who answered: absent for the human; pb for a problem that can lose work, which pb sends to rework once on its own (the next answer is the human's).", "enum": ["pb"] },
-          "likelySettled": { "description": "The task that raised it ended with its full suite passing, so the question is probably settled. It is still open: the human closes it, at once with the others (pb human dismiss). Absent means not known.", "const": true }
+          "likelySettled": { "description": "The task that raised it ended with its full suite passing, so the question is probably settled. It is still open: the human closes it, at once with the others (pb human dismiss). Absent means not known.", "const": true },
+          "places": { "description": "Where each review finding the question is about points, and the commit it was judged at (shared-node/stale-findings.mjs). Before pb settles answers, weighs a gate or drafts the pull request it judges them again against HEAD: once every one changed since and the full suite is green on HEAD, pb answers the question as fixed and keeps it. Absent when a finding names no file.", "type": "array", "minItems": 1, "items": { "type": "object", "required": ["where", "since"], "properties": { "where": { "type": "string", "minLength": 1 }, "since": { "type": "string", "minLength": 1 } } } },
+          "findings": { "description": "The review findings the question was raised for, one line each (what and where). pb lists them for the human; the rework limits weigh the findings themselves, by fingerprint, in the rework ledger (shared-node/rework-limits.mjs). Absent when the doubt named none.", "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+          "fixedAt": { "description": "The HEAD at which pb found every finding of the question fixed by a later commit and answered it so (questions.mjs rejudgeQuestions). Absent otherwise.", "type": "string", "minLength": 1 }
         }
       }
     },
@@ -97,24 +102,29 @@
             }
           },
           "finalChecks": {
-            "description": "The final checks the task's standing scenarios named, which pb final-check run runs in the publish run before the draft (or lists under How to test locally when person is true). May be absent (none).",
+            "description": "The final checks the task's standing scenarios named, and the verification and smoke steps its plan text names (shared-node/plan-checks.mjs), which pb final-check run runs in the publish run before the draft (or lists under How to test locally when person is true or it is a live run). May be absent (none).",
             "type": "array",
-            "items": { "type": "object", "required": ["description"], "properties": { "id": { "type": "string" }, "description": { "type": "string" }, "command": { "type": "string" }, "why": { "type": "string" }, "person": { "const": true } } }
+            "items": { "type": "object", "required": ["description"], "properties": { "id": { "type": "string" }, "description": { "type": "string" }, "command": { "type": "string" }, "why": { "type": "string" }, "person": { "const": true }, "live": { "description": "A live smoke run the plan named: it calls the model, so pb never runs it unattended.", "const": true } } }
           },
-          "fromReview": { "description": "The task was born of a review: opened from the findings the unit's task before it left, with no word from the human since (shared-node/rework-cap.mjs). May be absent (an older record).", "type": "boolean" },
+          "fromReview": { "description": "The task was a rework round: the rework a settled question names, whoever settled it, or with no plan a task opened from the findings the unit's task before it left, with no word from the human since (shared-node/rework-limits.mjs). May be absent (an older record).", "type": "boolean" },
           "endedAt": { "description": "When pb task end recorded the task (ISO time). May be absent (an older record).", "type": "string" }
         }
       }
     },
     "commits": { "type": "array" },
     "baseMerges": {
-      "description": "Merges of the base into the unit's branch, oldest first; resolved lists the files whose content was written by hand, which G:publish asks the human about. May be absent.",
+      "description": "Merges of the base into the unit's branch, oldest first; resolved lists the files whose content was written by hand, which G:publish asks the human about until pb's review of them ends (reviewed: the head the review task ended at; one review task covers every merge waiting on one). May be absent.",
       "type": "array",
-      "items": { "type": "object", "required": ["sha", "resolved"], "properties": { "sha": { "type": "string" }, "resolved": { "type": "array", "items": { "type": "string" } } } }
+      "items": { "type": "object", "required": ["sha", "resolved"], "properties": { "sha": { "type": "string" }, "resolved": { "type": "array", "items": { "type": "string" } }, "pbResolved": { "description": "Files pb resolved itself in the merge, never by hand: a CHANGELOG.md whose merged text is the union of both sides' added lines under [Unreleased] over the merge base, checked against pb's rule. Not among resolved, so no review reads them. Present whenever a CHANGELOG.md differed from git's own merge. May be absent.", "type": "array", "items": { "type": "string" } }, "reviewed": { "description": "pb's review of the files resolved by hand ended, at this head: a Mend task on the code mend route that reviewed them, or a Mend that resolved the merge's conflicts by hand whose own safety net saw every one of them. May be absent (not reviewed).", "type": "object", "required": ["head"], "properties": { "head": { "type": "string" } } } } }
+    },
+    "refMerges": {
+      "description": "Merges pb unit merge made of a ref other than the base (the trunk, another branch), oldest first: each is among baseMerges too, and the ref's commits (the merge's second parent) are never read as the unit's own. May be absent.",
+      "type": "array",
+      "items": { "type": "object", "required": ["sha", "ref"], "properties": { "sha": { "type": "string" }, "ref": { "type": "string" }, "target": { "type": "string" }, "at": { "type": "string" } } }
     },
     "humanCommits": { "description": "Commits a human made between runs, adopted into commits by pb unit status or a cleared stop. May be absent.", "type": "array", "items": { "type": "string" } },
     "acceptedFindings": {
-      "description": "The unfixed review findings an auto gate accepted with a note instead of asking: a local quality point with no behaviour risk, or a repeat of a finding a kept fix answered. G:publish and /pb-questions list them. May be absent (none).",
+      "description": "The unfixed review findings an auto gate accepted with a note instead of asking: a local quality point with no behaviour risk, a repeat of a finding a kept fix answered, or one a later commit fixed (its place changed since the review, the full suite green on HEAD). G:publish and /pb-questions list them. May be absent (none).",
       "type": "array",
       "items": { "type": "object", "required": ["gate", "task", "finding", "note"], "properties": { "gate": { "type": "string" }, "task": { "type": "string" }, "finding": { "type": "string", "minLength": 1 }, "note": { "type": "string", "minLength": 1 } } }
     },
@@ -122,7 +132,7 @@
       "description": "Written by an older pb only: final check results now live on the run's ledger (finalChecks). pb no longer reads it. May be absent (none).",
       "type": "array"
     },
-    "openedFromReview": { "description": "The code run open now was born of a review (pb run open); pb task end moves it onto the task's record. May be absent (no).", "type": "boolean" },
-    "autoReworked": { "description": "The loss-of-work findings pb already sent to rework once on its own, by their one-line gist: the same finding again waits for the human. May be absent (none).", "type": "array", "items": { "type": "string" } }
+    "openedFromReview": { "description": "The code run open now is a rework round (pb run open, shared-node/rework-limits.mjs); pb task end moves it onto the task's record. May be absent (no).", "type": "boolean" },
+    "autoReworked": { "description": "Written by an older pb only: the loss-of-work findings it sent to rework once. The rework limits replace it and pb no longer reads it. May be absent (none).", "type": "array", "items": { "type": "string" } }
   }
 }

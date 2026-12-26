@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 
 import { STALL_AFTER } from "./auto-route.mjs";
+import { POLICY_ENV, isAutoMode } from "./auto-mode.mjs";
 import { withoutCall } from "./call-results.mjs";
 import { isCheckpointCall, isKey, keyFitsStep, parseRollbackArgs } from "./checkpoint.mjs";
 import { KEY_TOKEN, parseKey } from "./keys.mjs";
@@ -13,7 +14,7 @@ import { LedgerShaMismatch, ownerAgeMs, readLedger, updateLedger } from "./ledge
 import { d17Denial } from "./d17.mjs";
 import { sessionProcess } from "./owner-process.mjs";
 import { readPause } from "./pause.mjs";
-import { driftAsk } from "./build-drift.mjs";
+import { restartFirstWords } from "./build-drift.mjs";
 import { pbBuild } from "./pb-build.mjs";
 import { noteBuildDrift } from "./session-build.mjs";
 import { commonDirectory, findRepo } from "./git-files.mjs";
@@ -28,10 +29,11 @@ import { FILE_FORMS, INPUT_DIR, literalWordsDenial } from "./file-forms.mjs";
 import { shellWord } from "./shell-word.mjs";
 import { STAGE_STOP_REASONS } from "./stop-codes.mjs";
 import { cleanAttemptLedger } from "./attempt-start.mjs";
+import { MergeInProgress } from "./rollback.mjs";
 import { readStageInputs } from "./stage-inputs.mjs";
 import { taskText } from "./run-task.mjs";
 import { nextStart } from "./next-start.mjs";
-import { SHIM_DIR, VERB_CLASSES, classOf, humanCommand, isHelpLine, matchVerb, shaMismatchRemedy } from "./verbs.mjs";
+import { SHIM_DIR, VERB_CLASSES, classOf, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy } from "./verbs.mjs";
 
 // Strips the quoting a shell removes before it reads words.
 const SHELL_QUOTING = /\\\n|\$(?=['"])|['"\\]/g;
@@ -49,19 +51,17 @@ const STAGE_STOPS = Object.keys(STAGE_STOP_REASONS).map((reason) => `stage stop 
 const RUNNER_VERBS_WITH_ARGS = ["test", "checkpoint", "stage stop", "tdd carry", "tdd skip", "artifact check", "rollback"];
 const RUNNER_COMMANDS = [...VERB_CLASSES.runner.filter((verb) => !RUNNER_VERBS_WITH_ARGS.includes(verb)), ...STAGE_STOPS, "test --full", "test --baseline"].map((args) => `${PB_COMMAND} ${args}`);
 // The commands that take one test id, checked as pb checks it (KEY_TOKEN), so a word with shell syntax never matches.
-const ONE_TEST_ID_STARTS = ["tdd skip ", "snapshot --cycle "].map((args) => `${PB_COMMAND} ${args}`);
+const ONE_TEST_ID_STARTS = ["tdd skip "].map((args) => `${PB_COMMAND} ${args}`);
 const CHECKPOINT_START = `${PB_COMMAND} checkpoint --step `;
 const ROLLBACK_START = `${PB_COMMAND} rollback `;
 const ARTIFACT_CHECK_START = `${PB_COMMAND} artifact check `;
 const AUTO_ALLOW_REASON = "Runner CLI command, auto-allowed by the Pairing Buddy gate.";
 const MAIN_AUTO_ALLOW_REASON = "Main-context CLI command, auto-allowed by the Pairing Buddy gate during a run.";
-const noHumanAnswers = (payload) => payload?.permission_mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
 const STAGE_START_ALLOW_REASON = "Pairing Buddy stage start that passed the stage-order checks, auto-allowed by the Pairing Buddy gate.";
 const STAGE_START_ASK_REASON = "Pairing Buddy stage start that passed the stage-order checks: the stage reads its args from the run's records.";
 const SUBAGENT_AUTO_ALLOW_REASON = "Planning agent CLI command, auto-allowed by the Pairing Buddy gate.";
 const NO_RUN_AUTO_ALLOW_REASON ="Main-context CLI command, auto-allowed by the Pairing Buddy gate with no run open.";
 const PB_CALL = /(?<![\w.-])pb(?:\.mjs)?(?=\s+([\w.-]+)(?:\s+([\w.-]+))?)/g;
-const POLICY_ENV = "PAIRINGBUDDY_GATE_POLICY";
 const VERB_OWNERS = { runner: "the runner agent", main: "the main context", subagent: "a planning agent" };
 
 // Thrown inside updateLedger so that a deny leaves the ledger unwritten.
@@ -191,7 +191,8 @@ function planChangeDenial(plan, shown, payload) {
 // The env var is read here and never by the CLI, because a Bash call's environment does not reach a hook. Claude's
 // settings files do set it, so no call may change them during a run (assertNotProtected).
 function observedPolicy({ permission_mode: mode }) {
-  return process.env[POLICY_ENV] === "auto" ? { mode: "auto", source: POLICY_ENV } : { mode: mode ?? "default", source: "permission_mode" };
+  if (process.env[POLICY_ENV] === "auto") return { mode: "auto", source: POLICY_ENV };
+  return { mode: isAutoMode(mode) ? "auto" : (mode ?? "default"), source: "permission_mode" };
 }
 
 const speaksForRun = ({ owner }, { agent_id: agentId, session_id: sessionId }) =>
@@ -341,6 +342,7 @@ function startStage(ledgerPath, stage, graph, payload, scripts) {
     try {
       clean = { ...cleanAttemptLedger(graph.root, ledger, { stage, attempt }), task };
     } catch (e) {
+      if (e instanceof MergeInProgress) throw new Denied(`Cannot start ${workflowName(stage)}: ${e.message}, then start it again.`);
       throw new Denied(`Cannot start ${workflowName(stage)} from the last commit: pb could not put away what the run left uncommitted (${e.message}). Run git status, then pb status, and report it to the human.`);
     }
     // What feeds the stage, as it starts: a stop with all of it unchanged is no rerun (futile-rerun.mjs).
@@ -398,7 +400,7 @@ function checkWorkflow({ ledgerPath, ledger, graph, payload }) {
     // The session runs another pb build than this one (the plugin checkout moved under it): no stage starts or resumes on
     // a mix of the two. Nothing changes, so a restart on this build goes on where the run held.
     const drift = noteBuildDrift(dirname(dirname(dirname(dirname(ledgerPath)))), payload.session_id, () => pbBuild());
-    if (drift !== null) throw new Denied(driftAsk(drift, `no stage ${stage}`));
+    if (drift !== null) throw new Denied(restartFirstWords(drift));
     if (toolInput.resumeFromRunId !== undefined) {
       resumeStage(ledgerPath, stage, payload, scripts);
       return;
@@ -532,10 +534,15 @@ function isRollbackCommand(command) {
   return parsed !== null && parseKey(parsed.key).role === "fix";
 }
 
+// A stage words its command with the path of the pb that emits it (pbCommand), which CLAUDE_PLUGIN_ROOT may not name. That
+// one exact start is read as PB_COMMAND's, so the gate takes a command in either form and under no other path.
+const OWN_PB_START = pbCommand("");
+const asPluginCommand = (command) => (command.startsWith(OWN_PB_START) ? `${PB_COMMAND} ${command.slice(OWN_PB_START.length)}` : command);
+
 // A stage's command ends in the call key pb keeps its words under (shared-node/call-results.mjs); the command is judged without it.
 function isRunnerCommand({ tool_name: tool, agent_type: agentType, tool_input: toolInput }) {
   if (tool !== "Bash" || agentType !== RUNNER_AGENT || typeof toolInput?.command !== "string") return false;
-  const command = withoutCall(toolInput.command);
+  const command = asPluginCommand(withoutCall(toolInput.command));
   return RUNNER_COMMANDS.includes(command) || isOneTestIdCommand(command) || isCheckpointCommand(command) || isArtifactCheckCommand(command) || isTddCarryCommand(command) || isRollbackCommand(command);
 }
 
@@ -548,8 +555,10 @@ const PLAIN_WORD = /^[A-Za-z0-9_][A-Za-z0-9_.\/:=@+,-]*$|^--?[A-Za-z0-9][A-Za-z0
 
 // The main context's own pb command, by itself: this plugin's CLI, one of the verbs, plain words one space apart.
 function isMainCommand({ tool_name: tool, tool_input: toolInput, ...payload }, verbs = MAIN_AUTO_VERBS, fromSubagent = false) {
-  if (tool !== "Bash" || isSubagentCall(payload) !== fromSubagent || typeof toolInput?.command !== "string" || !toolInput.command.startsWith(PB_START)) return false;
-  const rest = toolInput.command.slice(PB_START.length);
+  if (tool !== "Bash" || isSubagentCall(payload) !== fromSubagent || typeof toolInput?.command !== "string") return false;
+  const command = asPluginCommand(toolInput.command);
+  if (!command.startsWith(PB_START)) return false;
+  const rest = command.slice(PB_START.length);
   if (READ_ONLY_HUMAN.test(rest)) return !fromSubagent;
   if (QUOTED_QUESTION.test(rest)) return verbs.includes("question add");
   if (QUOTED_PROPOSAL.test(rest)) return verbs.includes("config propose");
@@ -561,7 +570,10 @@ function isMainCommand({ tool_name: tool, tool_input: toolInput, ...payload }, v
 // pb human config show only reads the pending config changes, so the main context runs it, in this exact form alone, to
 // show the human what they approve before they type a line.
 const READ_ONLY_HUMAN = /^human config show(?: \d+)?$/;
-const isReadOnlyHuman = (command) => command.startsWith(PB_START) && READ_ONLY_HUMAN.test(command.slice(PB_START.length));
+function isReadOnlyHuman(given) {
+  const command = asPluginCommand(given);
+  return command.startsWith(PB_START) && READ_ONLY_HUMAN.test(command.slice(PB_START.length));
+}
 
 // A file form's path (shared-node/file-forms.mjs): a plain word that may start with a dot, as .pairingbuddy/run/input/ does.
 const PLAIN_PATH = String.raw`\.?[A-Za-z0-9_][A-Za-z0-9_.\/:=@+,-]*`;
@@ -569,15 +581,16 @@ const FILE_PATH_WORD = new RegExp(`^${PLAIN_PATH}$`);
 const FILE_FLAGS = new Set(Object.values(FILE_FORMS).flatMap(Object.keys));
 
 // pb question add's doubt is free words, so it alone may end in one single-quoted argument with no quote inside, which the
-// shell takes literally: nothing in it runs. A --recommend with its own single-quoted words may come before the text.
-const QUOTED_QUESTION = /^question add (?:--recommend '[^'\n]+' )?--text '[^'\n]+'$/;
+// shell takes literally: nothing in it runs. A --recommend with its own single-quoted words, or --pb-gap (a gap in pb
+// itself), may come before the text.
+const QUOTED_QUESTION = /^question add (?:--recommend '[^'\n]+' |--pb-gap )?--text '[^'\n]+'$/;
 
 // pb config propose's value and reason are free text too, a template's braces included: plain file and key words, then one
 // single-quoted value and one single-quoted reason, each with no quote inside, or either one's file form.
 const QUOTED_PROPOSAL = new RegExp(String.raw`^config propose (?:test|git)-config\.json [A-Za-z0-9_.]+ (?:'[^'\n]*'|--value-file ${PLAIN_PATH}) (?:--reason '[^'\n]+'|--reason-file ${PLAIN_PATH})$`);
 
 // Before a run exists the main context starts or inspects one with these, so they need no prompt either.
-const NO_RUN_VERBS = ["status", "unit open", "unit status", "unit rebase", "run open", "plan next", "plan new", "plan list", "plan slices", "plan draft", "question settle", "question add", "guidance record"];
+const NO_RUN_VERBS = ["status", "unit open", "unit status", "unit rebase", "unit merge", "run open", "plan next", "plan new", "plan list", "plan slices", "plan draft", "question settle", "question add", "guidance record"];
 
 // With no run open, the reason to allow the main context's exact pb command, or null.
 export function noRunAllowReason(payload) {
@@ -632,7 +645,7 @@ function stageStart(runRoots, payload) {
   if (payload.tool_name !== "Workflow" || payload.agent_id !== undefined || calledStage(payload.tool_input ?? {}) === undefined) return null;
   const root = runRoots.find((dir) => existsSync(ledgerPathOf(dir)));
   if (root === undefined) return null;
-  return noHumanAnswers(payload) ? { decision: "allow", reason: STAGE_START_ALLOW_REASON } : { decision: "ask", reason: STAGE_START_ASK_REASON };
+  return isAutoMode(payload?.permission_mode) ? { decision: "allow", reason: STAGE_START_ALLOW_REASON } : { decision: "ask", reason: STAGE_START_ASK_REASON };
 }
 
 const ledgerPathOf = (root) => join(root, ".pairingbuddy", "run", "task", "ledger.json");

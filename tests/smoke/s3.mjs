@@ -45,7 +45,7 @@ import { readDraftArtifact } from "../../shared-node/pr-lint-run.mjs";
 import { FAKE_PR_URL, flagValues, installGhShim } from "../js/gh-shim.mjs";
 import { BUDGET_USD, Budget, REPO_ROOT, SmokeError, cleanEnv, readLedgerOrNull, runClaude, sessionOf } from "./claude-run.mjs";
 import { RunRecorder } from "./run-recorder.mjs";
-import { RECORDINGS, TASK, assertControlFlow, claudeEnv, codeLedger, codeSnapshots, gateToAnswer, git, makeS2Repo, position, runLog } from "./s2.mjs";
+import { RECORDINGS, TASK, assertControlFlow, claudeEnv, codeLedger, gateToAnswer, git, makeS2Repo, position, runLog } from "./s2.mjs";
 
 const BASE = "develop";
 const UNIT = { type: "fix", slug: "apply-discount" };
@@ -319,7 +319,7 @@ async function runS3({ budgetUsd, record, out, pluginDir }) {
     result.runs.run1 = runSummary(current.budget, current.recorder);
     const task = codeLedger(current.recorder.snapshots);
     check(task !== null, "no code run was seen");
-    assertControlFlow(task, runLog(repo), { snapshots: codeSnapshots(current.recorder.snapshots), agents: current.recorder.spawns(), humanApprovals: result.humanApprovals });
+    assertControlFlow(task, runLog(repo), { agents: current.recorder.spawns(), humanApprovals: result.humanApprovals });
     check(existsSync(ledgerOf(repo)), "no publish run is open after run 1");
     const unit = readJson(join(runDirOf(repo), "unit.json"));
     assertUnitRecord(repo, remote, unit);

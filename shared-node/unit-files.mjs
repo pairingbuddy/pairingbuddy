@@ -1,11 +1,16 @@
 // Closing a unit on disk (D19): the I/O half of the unit rules in unit.mjs, which stays pure. Node built-ins, and the pure questions list.
 import { planFileOf } from "./plan-store.mjs";
-import { appendGuidance } from "./gates.mjs";
-import { addQuestions, taskTitle, answerQuestion, answerAct, closeLikelySettled, openQuestions, QuestionRefused, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
+import { appendGuidance, guidanceIn } from "./gates.mjs";
+import { addQuestions, taskTitle, answerQuestion, answerAct, closeLikelySettled, isHumanAnswer, openQuestions, QuestionRefused, reworkTask, settleQuestion } from "./questions.mjs";
+import { writePlanText } from "./plan-boxes.mjs";
+import { parsePlan } from "./plan.mjs";
+import { knownTaskTitles, nextTaskNumber } from "./task-numbers.mjs";
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { writeDecision } from "./task-decision.mjs";
-import { findingNotes, settlesAsNote } from "./rework-cap.mjs";
 import { kindOf, withNotes, withProposals } from "./human-queue.mjs";
+import { chainOf, ledgerKeyOf, readReworkLedger } from "./rework-ledger.mjs";
+import { PROJECT_RUN_FILES, PROPOSALS_FILE, projectFileOf } from "./project-store.mjs";
+import { ceilingNote, ceilingReached, pendingReworks } from "./rework-limits.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -17,18 +22,43 @@ export const UNIT_FILES = ["unit.json", "pr-body.md", "pr-lint.json", "home-repo
 // The spike setup a spike run records in run/task once G:type has passed.
 export const SPIKE_SETUP_FILE = "spike.json";
 
-// The config proposals (human-queue.mjs withProposals): the project's, so no run's or unit's end removes them.
-export const PROPOSALS_FILE = "proposals.json";
-export const proposalsPathOf = (root) => join(root, ".pairingbuddy", "run", PROPOSALS_FILE);
+// The config proposals (human-queue.mjs withProposals): the project's, kept in the project's store (project-store.mjs), so
+// every unit's worktree reads the one list and no run's or unit's end removes them.
+export { PROPOSALS_FILE };
+
+// An older pb's proposals under a unit's own root join the store's: one the store already holds is not added again, and one
+// whose number the store gave to another moves past the last number, its lines naming the new one.
+const proposalsIn = (record) => (Array.isArray(record?.proposals) ? record.proposals : []);
+function mergeProposals(store, own) {
+  const kept = proposalsIn(store);
+  const same = (a, b) => a.file === b.file && a.key === b.key && JSON.stringify(a.new) === JSON.stringify(b.new) && a.status === b.status;
+  const merged = [...kept];
+  for (const proposal of proposalsIn(own)) {
+    if (merged.some((one) => same(one, proposal))) continue;
+    if (!merged.some((one) => one.n === proposal.n)) {
+      merged.push(proposal);
+      continue;
+    }
+    const n = Math.max(0, ...merged.map((one) => (Number.isInteger(one.n) ? one.n : 0))) + 1;
+    const lines = proposal.lines && typeof proposal.lines === "object" ? Object.fromEntries(Object.entries(proposal.lines).map(([name, line]) => [name, typeof line === "string" ? line.replace(`config reverse ${proposal.n}`, `config reverse ${n}`) : line])) : proposal.lines;
+    merged.push({ ...proposal, n, ...(lines === undefined ? {} : { lines }) });
+  }
+  return { ...(store ?? {}), proposals: merged };
+}
+export const proposalsPathOf = (root) => projectFileOf(root, PROPOSALS_FILE, mergeProposals);
+
+// The project's files under run/ that no run's or unit's end removes: the store's (PROJECT_RUN_FILES), kept here too so a
+// copy an older pb left under the unit's own root waits for its merge into the store.
+const PROJECT_FILES = [".gitignore", ...PROJECT_RUN_FILES];
 
 function removeNamed(runDir, wanted) {
-  const present = existsSync(runDir) ? readdirSync(runDir).filter((name) => name !== ".gitignore" && name !== PROPOSALS_FILE) : [];
+  const present = existsSync(runDir) ? readdirSync(runDir).filter((name) => !PROJECT_FILES.includes(name)) : [];
   const names = wanted === null ? present : present.filter((name) => wanted.includes(name));
   for (const name of names) rmSync(join(runDir, name), { recursive: true, force: true });
   return names;
 }
 
-// Abandon: everything under run/ goes, the task included, except run/.gitignore and the config proposals. Commits, branch
+// Abandon: everything under run/ goes, the task included, except the project's files (PROJECT_FILES). Commits, branch
 // and refs are not touched. Returns the names removed.
 export const abandonRun = (runDir) => removeNamed(runDir, null);
 
@@ -89,10 +119,32 @@ function keptTasks(runsDir) {
   return [...tasks.values()].sort((a, b) => b.endedAt - a.endedAt);
 }
 
+// The human's decisions on record outside a unit's own questions, as { source, said, answer }: each "The human decided"
+// line in the plan's text (task-decision.mjs decisionLine; every unit's tasks, so an answer given in an earlier unit
+// counts), and each persistent guidance entry (an answer kept as guidance reads "Question: ...\nAnswer: ...").
+const DECIDED_LINE = /The human decided: (.+?) → (.+)$/gm;
+export function humanRecordOf(root, unit) {
+  const record = [];
+  try {
+    const ref = typeof unit?.plan === "string" && unit.plan !== "" ? unit.plan : JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8")).plan;
+    for (const [, said, answer] of readFileSync(planFileOf(root, ref), "utf8").matchAll(DECIDED_LINE)) record.push({ source: "plan", said: said.trim(), answer: answer.trim() });
+  } catch {}
+  try {
+    for (const { feedback } of guidanceIn(root)) {
+      if (typeof feedback !== "string" || feedback.trim() === "") continue;
+      const asked = /^Question: ([\s\S]+?)\nAnswer: ([\s\S]+)$/.exec(feedback.trim());
+      record.push(asked === null ? { source: "guidance", said: feedback.trim(), answer: feedback.trim() } : { source: "guidance", said: asked[1].trim(), answer: asked[2].trim() });
+    }
+  } catch {}
+  return record;
+}
+
 // The unit with the doubts added as pb decided them (questions.mjs addQuestions), each decision also written into its task
 // (task-decision.mjs), so every step after it reads the decision. G:publish lists them for the human's end review.
+// The human's decisions on record come first (questions.mjs humanDecisionFor): beside the unit's own answered questions,
+// those written into the plan's text and the persistent guidance.
 export function decideInUnit(root, unit, { gate, task, doubts }) {
-  const next = addQuestions(unit, { gate, task, doubts });
+  const next = addQuestions(unit, { gate, task, doubts }, { human: humanRecordOf(root, unit) });
   for (const question of next.questions.slice(next.questions.length - doubts.length)) writeDecision(root, question);
   return next;
 }
@@ -105,16 +157,15 @@ export function deferQuestionsInUnit(root, { gate, task, doubts }) {
 }
 
 // What an auto gate set aside on the unit in one write: its questions, decided by pb (one carries autoAnswer when pb was
-// handed its answer), the findings it accepted with a note, the loss-of-work findings pb sent to rework once, so it never
-// does so twice, and the open notes a follow-up's review left (shared-node/rework-cap.mjs), each { task, note }.
-export function queueAtGate(root, { gate, task, doubts, accepted = [], autoReworked = [], notes = [] }) {
+// handed its answer), the findings it accepted with a note, and the notes the rework limits left for the draft
+// (shared-node/rework-limits.mjs), each { task, note }.
+export function queueAtGate(root, { gate, task, doubts, accepted = [], notes = [] }) {
   const path = join(root, ".pairingbuddy", "run", "unit.json");
   const unit = decideInUnit(root, JSON.parse(readFileSync(path, "utf8")), { gate, task, doubts });
   const acceptedNotes = accepted.map(({ finding, note }) => ({ gate, task: taskTitle(task), finding, note }));
   const next = withNotes({
     ...unit,
     ...(acceptedNotes.length > 0 ? { acceptedFindings: [...(unit.acceptedFindings ?? []), ...acceptedNotes] } : {}),
-    ...(autoReworked.length > 0 ? { autoReworked: [...(unit.autoReworked ?? []), ...autoReworked] } : {}),
   }, notes.map((note) => ({ gate, ...note })));
   writeJson(path, next);
 }
@@ -201,30 +252,44 @@ export function addAnsweredInUnit(root, question) {
   writeDecision(root, question);
 }
 
-// The session settled the human's answer to question n at a task boundary. An answer that asks pb to act (answerAct) is
-// carried out whatever verb is given: "run" (an older pb's) only records it, since pb runs every final check it can;
-// "rework" adds a task that changes the work already done: in the plan before the unit's next task, or with no plan as the
-// unit's own next step (pendingRework). Any other answer is kept, unless the session settles it as rework: it only
-// guides the steps. The human's answer has no cap: each rework task is their own answer asking for it. pb's own rework
-// answer past the cap on reworks born of a review (shared-node/rework-cap.mjs) is settled as keep, as an open note.
-export function settleQuestionInUnit(root, n, how) {
-  const path = join(root, ".pairingbuddy", "run", "unit.json");
+// What settling question n as `how` does, by who decides: the human's answer is final, so an answer of theirs that asks pb
+// to act (answerAct) is carried out whatever verb the session gives; the session's explicit verb wins over pb's own answer,
+// which only proposed. "run" (an older pb's) only records it, since pb runs every final check it can; any verb the answer
+// does not ask for besides rework keeps it.
+export function settleVerbOf(question, how) {
+  const act = answerAct(question)?.does ?? null;
+  if (act !== null && isHumanAnswer(question)) return act;
+  if (how === "rework") return "rework";
+  return act !== null && act === how ? act : "keep";
+}
+
+// The session settled the answer to question n at a task boundary (settleVerbOf decides what it does). "rework" adds a
+// task that changes the work already done: in the plan before the unit's next task, or with no plan as the unit's own next
+// step (pendingRework). A question pb settled as keep on its own answer is reopened by a rework (settleQuestion). Every
+// rework, the human's included, is a round of the unit's rework ledger (shared-node/rework-limits.mjs): one that would
+// pass the ceiling is settled as keep, with a note for the draft that says the ceiling was hit. unitPath: the unit.json
+// to settle in when it is not the open unit's (a parked unit's copy); the plan and the rework ledger are the root's.
+export function settleQuestionInUnit(root, n, how, { unitPath = join(root, ".pairingbuddy", "run", "unit.json") } = {}) {
+  const path = unitPath;
   if (!existsSync(path)) throw new QuestionRefused("no unit is open, so there is no answer to settle");
   const unit = JSON.parse(readFileSync(path, "utf8"));
-  const does = answerAct(unit.questions?.[n - 1])?.does ?? (how === "rework" ? "rework" : "keep");
+  const does = settleVerbOf(unit.questions?.[n - 1], how);
   if (does !== "rework") {
     writeJson(path, settleQuestion(unit, n, does));
     return { settled: does };
   }
-  const kept = settleQuestion(unit, n, "keep"); // refuses an unknown, unanswered or settled question before anything is written
+  settleQuestion(unit, n, "rework", ""); // refuses an unknown, unanswered or settled question before anything is written
   const question = unit.questions[n - 1];
-  if (settlesAsNote(unit, question)) {
-    writeJson(path, withNotes(kept, findingNotes([question], question.task).map((note) => ({ gate: question.gate, ...note }))));
-    return { settled: "keep", noted: true, why: "the unit had its one follow-up rework in a row, so pb's own rework answer is an open note for the human at G:publish" };
+  if (ceilingReached(chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries, pendingReworks(unit) + 1)) {
+    writeJson(path, withNotes(settleQuestion(unit, n, "keep"), [{ gate: question.gate, task: question.task, note: ceilingNote(question.ambiguity) }]));
+    return { settled: "keep", ceiling: true };
   }
-  const { title, text } = reworkTask(unit.unit ?? unit.branch, reworkCount(unit) + 1, question);
   const planPath = typeof unit.plan === "string" && unit.plan !== "" ? planFileOf(root, unit.plan) : null;
-  if (planPath !== null) writeFileSync(planPath, insertTaskInUnit(readFileSync(planPath, "utf8"), unit.unit, text));
+  const planText = planPath === null ? null : readFileSync(planPath, "utf8");
+  const planTitles = planText === null ? [] : (parsePlan(planText).units.find(({ unit: name }) => name === unit.unit)?.tasks.map(({ title: each }) => each) ?? []);
+  const { title, text } = reworkTask(unit.unit ?? unit.branch, nextTaskNumber("Rework", knownTaskTitles(root, unit, planTitles)), question);
+  // The plan is checked before it is written, and before the unit's record is: a refusal leaves both as they were.
+  if (planPath !== null) writePlanText(planPath, insertTaskInUnit(planText, unit.unit, text));
   writeJson(path, settleQuestion(unit, n, "rework", title));
   return { settled: "rework", task: title };
 }

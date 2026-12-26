@@ -4,7 +4,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { fullRunStanding, fullSuiteStage, lastTaskGreen } from "../../shared-node/full-suite.mjs";
+import { fullRunStanding, fullSuiteStage, lastGreenSha, lastTaskGreen } from "../../shared-node/full-suite.mjs";
 import { publishSteps } from "../../shared-node/publish.mjs";
 
 const HEAD = "a".repeat(40);
@@ -43,6 +43,7 @@ const PATHS = {
     return !suiteRefused(publishSteps(publishFacts({ unit, commits: [], approvedHead: HEAD, remoteSha: OLD })));
   },
   "park: dependants stack on a green unit": (record) => lastTaskGreen({ tasks: [task(record)] }, HEAD, []),
+  "park: dependants of a unit not green stack on its last green commit": (record) => lastGreenSha({ baseSha: OLD, tasks: [task(record)] }) === HEAD,
 };
 
 describe("every path that ends or ships work takes only a green full suite on HEAD", () => {
@@ -77,4 +78,11 @@ describe("lastTaskGreen", () => {
   test("a commit after the last task is not finished code", () => assert.equal(lastTaskGreen({ tasks: [task(RECORDS.green)] }, HEAD, [OLD]), false));
   test("a unit with no task is not finished code", () => assert.equal(lastTaskGreen({ tasks: [] }, HEAD, []), false));
   test("HEAD past the last task is not finished code", () => assert.equal(lastTaskGreen({ tasks: [{ ...task(RECORDS.green), headSha: OLD }] }, HEAD, []), false));
+});
+
+// Principle 4: the commit a unit that is not green is stacked on: its newest task whose full suite passed at its head, else
+// the commit the unit opened on.
+describe("lastGreenSha", () => {
+  test("a later red task is passed over for the green one before it", () => assert.equal(lastGreenSha({ baseSha: OLD, tasks: [task(RECORDS.green), { ...task(RECORDS.failed), headSha: "e".repeat(40) }] }), HEAD));
+  test("a unit with no green task is stacked on at its base", () => assert.equal(lastGreenSha({ baseSha: OLD, tasks: [] }), OLD));
 });

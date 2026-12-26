@@ -77,6 +77,15 @@ Give it a stop line and Steps and Done when, like any other task.
 Everything an agent can do is pb's, never a human task: branch work, config, setup commands, local services, test runners.
 `pb plan next --dry-run` names a `[HUMAN]` task before the plan's last task as a problem.
 
+### Main Stays Unbroken
+
+Nothing reaches the main branch until the new work is at feature parity with what main already does: no task merges into main, pushes or promotes to it.
+Every task is built and proven on its own stacked branch, and the plan ends with green builds and open pull requests.
+External services the work talks to are covered by tests built on their known behaviour (contract tests, recorded responses, fakes), so no task needs the live service.
+Nothing is deployed to staging or any other shared environment before the plan's last task, the final human verification, which may run on staging; only what it finds is fixed after it.
+Taking main into a feature branch is fine and is no problem.
+`pb plan next --dry-run` names a task before the plan's last task that merges into the main branch (its names come from git-config's protected branches) or deploys to staging or production as a problem.
+
 ### Base Branch
 
 A plan that builds on a feature branch names it once, on its own line under the plan's title:

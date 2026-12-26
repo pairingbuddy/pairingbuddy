@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { fitBody } from "../../shared-node/pr-fit.mjs";
+import { withDefectsForReview } from "../../shared-node/draft-defects.mjs";
 import { lintDraft } from "../../shared-node/pr-lint.mjs";
 import { readLedger } from "../../shared-node/ledger.mjs";
 import { pb } from "./cli-repo-fixture.mjs";
@@ -23,6 +24,15 @@ const withRedraft = (body) => {
 };
 const bodyOf = ({ runDir }) => readFileSync(join(runDir, "pr-body.md"), "utf8");
 const lintOf = (made) => JSON.parse(pb(made.repo, "pr", "lint").stdout);
+
+// The likely defects pb lists for review past the rework limits are what the human must see: the trim never cuts them.
+test("fit-never-cuts-the-likely-defects-pb-lists-for-review", () => {
+  const defects = Array.from({ length: 12 }, (_, i) => ({ gist: `Defect ${i} ${words(12, "why")} (src/f${i}.mjs:3)` }));
+
+  const fitted = fitBody(withDefectsForReview(LONG, defects), (body) => count(body).length === 0);
+
+  for (const { gist } of defects) assert.ok(fitted.includes(gist), gist);
+});
 
 test("fit-cuts-change-bullets-first-and-keeps-every-heading", () => {
   const fitted = fitBody(LONG, (body) => count(body).length === 0);

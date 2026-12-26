@@ -63,6 +63,25 @@ export function insertTaskInUnit(text, unit, taskText) {
   return [...lines.slice(0, last + 1), "", ...added, ...lines.slice(last + 1)].join("\n");
 }
 
+// The plan text with a new unit put in after the unit named: right after its section ("after": before the units that come
+// later, its dependants among them), as a heading of the same kind (a PR: group stays in its tracer), or at the end of the
+// plan's task area ("end") as a tracer of its own. unitText(heading) gives the new unit's markdown under heading's marks
+// ("### " or "#### PR: "). Throws when the plan has no such unit.
+export function insertUnit(text, unit, place, unitText) {
+  const lines = text.split("\n");
+  const start = unitHeadingIndex(lines, unit);
+  if (start === -1) throw new Error(`the plan has no unit ${unit}`);
+  const [, marks, name] = HEADING.exec(lines[start]);
+  const after = place === "after";
+  const level = after ? marks.length : 2;
+  const from = after ? start : Math.max(0, lines.findLastIndex((line, i) => i < start && (HEADING.exec(line)?.[1].length ?? Infinity) <= 2));
+  const found = lines.findIndex((line, i) => i > from && (HEADING.exec(line)?.[1].length ?? Infinity) <= level);
+  let end = found === -1 ? lines.length : found;
+  while (end > start + 1 && lines[end - 1].trim() === "") end -= 1;
+  const heading = after && isPrHeading(name) ? `${marks} PR:` : "###";
+  return [...lines.slice(0, end), "", ...unitText(heading).replace(/\n+$/, "").split("\n"), ...(end < lines.length ? [""] : []), ...lines.slice(end)].join("\n");
+}
+
 const BOX_LINE = /^(\s*)[-*+]\s+\[[ xX]\]\s*(.*)$/;
 
 // The task whose box is titled `title`: its box line and the body under it, up to the next box at the same indent or less,

@@ -276,6 +276,9 @@
           "person": {
             "const": true
           },
+          "live": {
+            "const": true
+          },
           "description": {
             "type": "string"
           },
@@ -605,6 +608,26 @@
         }
       }
     },
+    "mergeReview": {
+      "description": "The human picked \"review first\" at G:publish: pb reviews the files resolved by hand in the unit's base merges (a Mend task the plan gains) before the question comes back. May be absent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["asked", "at"],
+      "properties": {
+        "asked": { "type": "string", "enum": ["human"] },
+        "at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "defectRework": {
+      "description": "The human picked \"rework first\" at G:publish: pb gate eval queues the likely defects the pull request drafter found as a rework task of the unit, and the publish run ends, before the question comes back. May be absent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["asked", "at"],
+      "properties": {
+        "asked": { "type": "string", "enum": ["human"] },
+        "at": { "type": "string", "format": "date-time" }
+      }
+    },
     "heldComment": {
       "description": "A comment pb publish did not post after an auto pass, since no human saw it: its PR, exact text, the file that keeps it, and the gh line the human can run to post it. May be absent.",
       "type": "object",
@@ -717,6 +740,11 @@
           "open": {
             "type": "integer",
             "minimum": 0
+          },
+          "resume": {
+            "description": "On a send-back to intake that mends a red suite no build before the stage left: the task and type the run resumes once the mend's build ends.",
+            "type": "object", "additionalProperties": false, "required": ["taskType", "task"],
+            "properties": { "taskType": { "type": "string", "minLength": 1 }, "task": { "type": "string" } }
           }
         }
       }
@@ -796,12 +824,36 @@
           },
           "reason": {
             "type": "string"
+          },
+          "withdrawn": {
+            "description": "Set when a later instruction withdrew the approval before it took effect (pb unit rework, pb gate withdraw): who withdrew it, when, and the HEAD it was withdrawn at. pb never passes the gate on its own again at that HEAD.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "by",
+              "at",
+              "headSha"
+            ],
+            "properties": {
+              "by": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              },
+              "headSha": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           }
         }
       }
     },
     "lenses": {
-      "description": "Lens records by name (the one the publish gate reads is \"safety-net\"). `pb stage finish` on a safety-net stage writes \"safety-net\": the stage, the attempt, the lenses that ran with their models, the counts of surviving, refuted and unrefuted findings, and the names of uncovered lenses. It holds no finding content. `pb stage finish` on the build writes \"deferred\": the low findings its cycles left for the safety net. May be absent.",
+      "description": "Lens records by name (the one the publish gate reads is \"safety-net\"). `pb stage finish` on a safety-net stage writes \"safety-net\": the stage, the attempt, the lenses that ran with their models, the counts of surviving, refuted and unrefuted findings, the names of uncovered lenses, and of those that could not see their subject (unreviewed). It holds no finding content. May be absent.",
       "type": "object",
       "properties": {
         "safety-net": {
@@ -844,32 +896,12 @@
               "items": {
                 "type": "string"
               }
-            }
-          }
-        },
-        "deferred": {
-          "description": "The low findings the build's per-cycle reviews left unfixed (a side of a cycle's review whose findings were all low runs no fixer). `pb stage finish` on the build writes it from the cycles' recorded lens returns, every attempt's; the safety net's `pb snapshot` hands it to its review as .pairingbuddy/run/deferred-findings.json, first in the corpus.",
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["attempt", "item", "findings"],
-            "properties": {
-              "attempt": { "type": "integer", "minimum": 1 },
-              "item": { "type": "string" },
-              "findings": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "required": ["focus", "severity", "claim", "where"],
-                  "properties": {
-                    "focus": { "type": "string" },
-                    "rule": { "type": "string" },
-                    "severity": { "type": "string" },
-                    "title": { "type": "string" },
-                    "claim": { "type": "string" },
-                    "where": { "type": "string" }
-                  }
-                }
+            },
+            "unreviewed": {
+              "description": "The lenses that said they could not see what they were asked to review (could_not_review): the task was not reviewed there.",
+              "type": "array",
+              "items": {
+                "type": "string"
               }
             }
           }
@@ -1014,7 +1046,7 @@
           }
         },
         "capped": {
-          "description": "Each stage whose fix attempts reached the cap (contracts/lenses.json maxAttempts): its stage, attempt and a plain reason naming the count. The fix loop stops fixing there and leaves the findings left as is; the run goes on.",
+          "description": "Each stage whose fixes were undone STALL_AFTER times in a row, since its last kept fix (the one stall rule, shared-node/limits.mjs): its stage, attempt and a plain reason naming the count. The fix loop stops fixing there and leaves the findings left as is; the run goes on.",
           "type": "array",
           "items": {
             "type": "object",

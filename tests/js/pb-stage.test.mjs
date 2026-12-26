@@ -259,8 +259,8 @@ describe("evidence entries are machine-checked", () => {
     });
   }
 
-  test("the contract states maxAgents", () => {
-    assert.ok(Number.isInteger(loadStages(ROOT).maxAgents));
+  test("the contract caps no agents (the one stall rule)", () => {
+    assert.equal(loadStages(ROOT).maxAgents, undefined);
   });
 });
 
@@ -1093,12 +1093,12 @@ describe("spend", IN_PARALLEL, () => {
 });
 
 describe("status", IN_PARALLEL, () => {
-  test("prints stage and task spend against maxAgents, labelled as output tokens and unknown", () => {
+  test("prints stage and task spend, labelled as output tokens and unknown", () => {
     const repo = finishedConfig();
 
     const { spend } = ok(repo, "status");
 
-    assert.equal(spend.maxAgents, loadStages(ROOT).maxAgents);
+    assert.equal(spend.maxAgents, undefined);
     assert.deepEqual(spend.stage, { name: CONFIG, agents: 1, tokens: 0, tokensKnown: false });
     assert.deepEqual(spend.task, { agents: 1, tokens: 0, tokensKnown: false });
     assert.match(spend.label, /output tokens/);
@@ -1234,7 +1234,8 @@ test("stage_finish_writes_safety_net_lens_record", () => {
   const row = lensRow(NET, "config_change");
   const claims = ["config-fit claim one", "config-fit claim two"];
   const lensKey = `${NET}.lens.config-fit.r1.a${ATTEMPT}`;
-  writeReturn(repo, lensKey, { ambiguity: null, findings: claims.map((claim) => ({ rule: "a rule", severity: "medium", kind: "fix-here", claim, where: "src/secret-place.mjs" })) });
+  // High findings: only a high finding gets a refuter, and one with no verdict is unrefuted.
+  writeReturn(repo, lensKey, { ambiguity: null, findings: claims.map((claim) => ({ rule: "a rule", severity: "high", kind: "fix-here", claim, where: "src/secret-place.mjs" })) });
   const refuterKey = `${NET}.refuter.config-fit-1.r1.a${ATTEMPT}`;
   writeReturn(repo, refuterKey, { finding_id: "config-fit-1", verdict: "survives", ambiguity: null });
   writeReturn(repo, DOCS_KEY);
@@ -1252,6 +1253,7 @@ test("stage_finish_writes_safety_net_lens_record", () => {
     refuted: 0,
     unrefuted: 1,
     uncovered: ["corpus-misalignment", "done-conditions"],
+    unreviewed: [],
   });
   for (const claim of claims) assert.ok(!JSON.stringify(record).includes(claim), "the record holds no finding content");
   assert.ok(!JSON.stringify(record).includes("secret-place"), "the record holds no finding location");
@@ -1484,10 +1486,10 @@ describe("stage back", IN_PARALLEL, () => {
     const again = repo.ledger();
     writeLedger(repo.ledgerPath, { ...again, stages: again.stages.map((entry) => (entry.name === SCENARIOS ? { ...entry, status: "done" } : entry)), stage: activeStage(TDD, 3) });
 
-    const result = pb(repo, "stage", "back");
+    const result = ok(repo, "stage", "back");
 
-    assert.equal(result.code, 1);
-    assert.match(result.stderr, /listed the problem for the human at G:publish/);
+    assert.equal(result.goOn, true, "the stage goes on");
+    assert.match(result.problem, /stopped making progress/);
     assert.equal(repo.ledger().stop, null, "no stop");
   });
 
@@ -1574,7 +1576,7 @@ describe("stage back", IN_PARALLEL, () => {
     const { stop } = repo.ledger();
     assert.equal(result.stop.code, "tests-red");
     assert.match(stop.why, /the full suite fails/);
-    assert.match(stop.options.join(" "), /do not try to fix pb/i);
+    assert.match(stop.options.join(" "), /keeping every test that passes/);
     assert.match(stop.detail, /`pytest` fails: FAILED tests\/test_a\.py::test_t0/, "the question names the check and its error");
     assert.match(stop.detail, /cannot name the commit that turned it red/);
   });

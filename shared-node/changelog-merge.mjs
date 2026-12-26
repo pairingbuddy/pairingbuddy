@@ -79,3 +79,11 @@ export function keepBothChangelog(marked) {
   }
   return block === null && blocks > 0 ? out.join("\n") : null;
 }
+
+// Whether `merged`, a merge's committed text, is what the rule above makes of `marked`, git's diff3 merge of its two sides:
+// the union of both sides' added lines over the merge base, as pb writes it. Such a file was resolved by pb, never by hand,
+// so no review of the merge needs to read it (cli/pb.mjs withBaseMerges). False when the rule leaves anything marked.
+export function isKeptBothChangelog(marked, merged) {
+  const kept = keepBothChangelog(marked);
+  return kept !== null && kept === String(merged);
+}

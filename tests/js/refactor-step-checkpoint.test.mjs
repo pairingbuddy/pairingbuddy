@@ -369,3 +369,39 @@ test("refactor-step-a-listed-file-that-did-not-change-is-left-out-of-the-commit"
   assert.equal(repo.ledger().stop, null, "nothing stops");
   assert.deepEqual(JSON.parse(result.stdout).paths, ["src.mjs"], "only the changed file is committed");
 });
+
+// The one futility rule, for every step: a try that repeats the refusal before it while nothing that feeds the step
+// changed brings nothing new, so the step's tries end at once (live, 2026-12-22: the same refusal came back about 110 times).
+test("refactor-step-a-try-refused-the-same-way-on-the-same-tree-ends-the-step-s-tries", () => {
+  const repo = makeRepo({ runnerPasses: false });
+  const key = (round) => `${STAGE}.refactor-code.step1.r${round}.a${ATTEMPT}`;
+  const sameFix = (round) => {
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "artifacts", `${key(round)}.json`), JSON.stringify({ pb_key: key(round), ambiguity: "", commit_subject: "extract the duplicated helper", files_changed: ["src.mjs"], approach: "pulled the repeated lines into one helper" }));
+    return checkpointStep(repo, key(round));
+  };
+  assert.equal(sameFix(1).code, 1, "the first try is refused");
+
+  const second = sameFix(2);
+
+  assert.equal(second.code, 0, `left as is on the second try, not the third: ${second.stdout} ${second.stderr}`);
+  assert.equal(JSON.parse(second.stdout).leftAsIs, true);
+  assert.equal(repo.head(), repo.seed, "nothing was committed");
+  assert.equal(repo.ledger().stop, null, "the run goes on");
+});
+
+// A step left as is keeps the HEAD it was left at, so the task's end can judge it again against HEAD: a later commit that
+// changed the step's code did it (shared-node/stale-findings.mjs).
+test("refactor-step-left-as-is-keeps-the-head-it-was-left-at", () => {
+  const repo = makeRepo({ runnerPasses: false });
+  const key = (round) => `${STAGE}.refactor-code.step1.r${round}.a${ATTEMPT}`;
+  const sameFix = (round) => {
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "artifacts", `${key(round)}.json`), JSON.stringify({ pb_key: key(round), ambiguity: "", commit_subject: "extract the duplicated helper", files_changed: ["src.mjs"], approach: "pulled the repeated lines into one helper" }));
+    return checkpointStep(repo, key(round));
+  };
+  sameFix(1);
+  assert.equal(JSON.parse(sameFix(2).stdout).leftAsIs, true);
+
+  const left = repo.ledger().checkpoints.find(({ leftAsIs }) => leftAsIs !== undefined);
+
+  assert.equal(left.leftAsIs.head, repo.seed);
+});

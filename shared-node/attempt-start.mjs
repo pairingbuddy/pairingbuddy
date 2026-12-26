@@ -19,7 +19,8 @@ import { carriedRecordOf } from "./cycle-route.mjs";
 import { declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
 import { mendResolvedUncommitted } from "./unit-end.mjs";
 import { changedSince, dirtyOids, treeRecord } from "./leftovers.mjs";
-import { rollbackUncommitted } from "./rollback.mjs";
+import { MERGE_SETTLE, MergeInProgress, mergeInProgress, refuseMergeInProgress, rollbackUncommitted } from "./rollback.mjs";
+import { deferQuestionsInUnit, unitIsOpen } from "./unit-files.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 import { isDefinedIn } from "./test-names.mjs";
 
@@ -75,18 +76,57 @@ function mendPendingIn(root) {
 // writes it, with the stage marked, in its one ledger write. A run whose ledger kept no tree record (too many dirty paths at
 // pb run open) cannot tell its own changes from the human's, so nothing is put away there.
 export function cleanAttemptLedger(root, ledger, { stage, attempt }) {
+  const put = putAwayRunChanges(root, ledger, { stage, attempt, key: `${stage} attempt ${attempt} start` });
+  return { ...put, tests: carriedTests(root, ledger.tests, { stage, attempt, seq: ledger.seq + 1 }) };
+}
+
+// The ledger with the run's uncommitted changes put away (attemptPutAway's rule, never the human's from before the run),
+// kept under the stage's next rollback ref and recorded as leftovers for { stage, attempt }: the attempt that starts on the
+// clean tree. The caller writes it under its ledger lock.
+export function putAwayRunChanges(root, ledger, { stage, attempt, key }) {
+  refuseMergeHeld(root, { stage, task: ledger.task });
   const at = ledger.tree === undefined ? (treeRecord(dirtyOids(root)) ?? { at: null }).at : ledger.tree.at;
   const changed = at === null ? [] : changedSince(dirtyOids(root), at).filter((path) => !Object.hasOwn(at, path));
   const paths = attemptPutAway({ changed, isGenerated: isGeneratedOf(declaredGenerators(root)), mendPending: mendPendingIn(root) });
-  const saved = paths.length === 0 ? null : rollbackUncommitted(root, { key: `${stage} attempt ${attempt} start`, prefix: rollbackPrefix(root, stage), paths });
-  const seq = ledger.seq + 1;
+  const saved = paths.length === 0 ? null : rollbackUncommitted(root, { key, prefix: rollbackPrefix(root, stage), paths });
   return {
     ...ledger,
     ...(ledger.tree === undefined ? { tree: { at } } : {}),
-    tests: carriedTests(root, ledger.tests, { stage, attempt, seq }),
-    ...(saved === null ? {} : { leftovers: [...(ledger.leftovers ?? []), { stage, attempt, ref: saved.ref, paths, seq }] }),
+    ...(saved === null ? {} : { leftovers: [...(ledger.leftovers ?? []), { stage, attempt, ref: saved.ref, paths, seq: ledger.seq + 1 }] }),
   };
 }
+
+// A merge in progress is never put away (rollback.mjs MergeInProgress): the start or stop is refused with the command that
+// settles it, and the open unit gets a doubt pb decided, so the review and the draft show that a merge was found half done.
+export function refuseMergeHeld(root, { stage, task } = {}) {
+  try {
+    refuseMergeInProgress(root);
+  } catch (e) {
+    if (e instanceof MergeInProgress) recordMergeDoubt(root, { stage, task });
+    throw e;
+  }
+}
+
+// The doubt for a merge found in progress, once per MERGE_HEAD. Never throws: the refusal is what matters.
+export function recordMergeDoubt(root, { stage, task } = {}) {
+  try {
+    const sha = mergeInProgress(root);
+    if (sha === null || !unitIsOpen(root)) return;
+    const unit = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8"));
+    const ambiguity = `A merge was in progress (MERGE_HEAD ${sha.slice(0, 12)}) when pb would have put the run's uncommitted changes away${stage ? ` for ${stage}` : ""}, so pb kept it and refused. Was that merge meant to come in?`;
+    if ((unit.questions ?? []).some((q) => q.ambiguity === ambiguity)) return;
+    const doubt = { step: "keeping a merge in progress", ambiguity, autoAnswer: `Kept: the merge is settled with ${MERGE_SETTLE}` };
+    deferQuestionsInUnit(root, { gate: "G:task-end", task: String(task ?? "").split("\n\n")[0] || "between tasks", doubts: [doubt] });
+  } catch {
+    // the refusal stands without its doubt
+  }
+}
+
+// A stage stopped mid-way (a stop, an interrupt, a session gone) leaves its step's edits uncommitted. When pb fails or takes
+// over that stage (pb stage fail, pb human adopt, the night watch), it puts them away itself at once, for the attempt that
+// reruns the stage, so no session finds a dirty tree of pb's own and asks the human what to do with it (live, an older pb:
+// a fixer's half-done test edit). Nothing is lost: git diff HEAD <ref> shows it.
+export const putAwayStopped = (root, ledger, { stage, attempt }) => putAwayRunChanges(root, ledger, { stage, attempt: attempt + 1, key: `${stage} attempt ${attempt} stopped` });
 
 // What pb status says of the active attempt's clean start, or null when it put nothing away.
 export function putAwayAtStart(ledger) {

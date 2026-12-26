@@ -60,7 +60,6 @@ const PLAIN_NAMES = {
   "config-cannot-run": "the test config can't run these tests",
   "human-stopped": "you asked it to stop",
   "attempt-cap": "it ran out of fix attempts",
-  "agent-budget": "the agent budget ran out",
   "step-failed": "a step kept failing",
   "tests-red": "the tests were not green",
   "gate-off": "safety checks are off",
@@ -104,8 +103,6 @@ const PLAIN_NAMES = {
   "config-fit": "fit with the config",
   "scope-serves-intent": "scope fits the goal",
   "claims-against-recorded-evidence": "claims checked against evidence",
-  // the one lens of a cycle's light review
-  "light-review": "quick review",
 };
 
 export function plainName(id) {
@@ -133,6 +130,7 @@ export function stageRun(attempt) {
   return `run ${attempt} (restarted ${restarts === 1 ? "once" : `${restarts} times`})`;
 }
 
-// A stage's fixes: how many were tried, kept or undone, and how many were undone of the most the stage allows before it
-// stops. Told as fixes, never "attempt", so it is not taken for a run of the stage.
-export const fixesLine = ({ attempts, rolledBack, maxAttempts }) => `fixes: ${attempts} tried, undone: ${rolledBack} of ${maxAttempts} allowed`;
+// A stage's fixes: how many its run tried, kept or undone, and how many were undone in a row (since its last kept fix),
+// which is what the one stall rule stops fixing on (stallAfter, shared-node/limits.mjs). The tries are never set against
+// the limit: a kept fix is progress, so the tries may pass it. Told as fixes, never "attempt", so it is not taken for a run.
+export const fixesLine = ({ attempts, rolledBack, stallAfter }) => `fixes: ${attempts} tried, ${rolledBack} undone in a row (pb stops fixing at ${stallAfter})`;

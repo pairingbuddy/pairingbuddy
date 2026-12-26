@@ -182,7 +182,7 @@ export function recordCleanLensReturns(repo, stage, taskType, attempt) {
 }
 
 // Pushes a new commit to main on the bare remote from a throwaway second clone, as someone else moving origin/main, and
-// returns the new tip. The clone is removed afterwards.
+// returns the new tip. content null deletes the file instead. The clone is removed afterwards.
 export function pushFromSecondClone(repo, file, content = `${file}\n`) {
   const clone = realpathSync(mkdtempSync(join(tmpdir(), "pb-clone-")));
   try {
@@ -190,9 +190,12 @@ export function pushFromSecondClone(repo, file, content = `${file}\n`) {
     execFileSync("git", ["clone", "-q", repo.remoteDir, clone], { env: env(), stdio: "ignore" });
     cloneGit("config", "user.name", "Other");
     cloneGit("config", "user.email", "other@example.com");
-    writeFileSync(join(clone, file), content);
-    cloneGit("add", file);
-    cloneGit("commit", "-q", "-m", `add ${file}`);
+    if (content === null) cloneGit("rm", "-q", file);
+    else {
+      writeFileSync(join(clone, file), content);
+      cloneGit("add", file);
+    }
+    cloneGit("commit", "-q", "-m", `${content === null ? "remove" : "add"} ${file}`);
     cloneGit("push", "-q", "origin", "main");
     return cloneGit("rev-parse", "HEAD");
   } finally {

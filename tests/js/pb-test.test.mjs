@@ -235,6 +235,17 @@ describe("a runner's full_env in the runs a task ends on", IN_PARALLEL, () => {
     });
   }
 
+  // A slow test that needs a service (a local object store, a database) runs on the full suite only when the service is
+  // up: the runner's full_setup_commands start it first, as pb does before it runs a skipped test again.
+  test("pb test --full runs each runner's full_setup_commands first", () => {
+    const repo = makeRepo({ config: singleRunner({ full_env: { PB_FULL_ONLY_PROBE: "1" }, full_setup_commands: ["node up.mjs"] }), body: `import { existsSync } from "node:fs";\nappendFileSync("env.txt", (existsSync("up.txt") ? "up" : "down") + "\\n");` });
+    writeFileSync(join(repo.dir, "up.mjs"), 'import { writeFileSync } from "node:fs";\nwriteFileSync("up.txt", "1");\n');
+
+    recorded(repo, "--full");
+
+    assert.equal(envSeen(repo), "up");
+  });
+
   test("pb test with no flag, the selected tests, does not", () => {
     const repo = slowRepo();
     writeTests(repo, [row("tests/a.mjs")]);

@@ -55,10 +55,6 @@ function nodeProblems(taskType, graph, classes) {
 
 const isNameList = (list) => Array.isArray(list) && list.every((name) => typeof name === "string" && name !== "");
 
-// A stage's own cap sits under the whole-workflow cap.
-const stageCapProblems = ({ stageMaxAgents = {}, maxAgents }) =>
-  Object.entries(stageMaxAgents).filter(([, cap]) => !(Number.isInteger(cap) && cap > 0 && cap <= maxAgents)).map(([stage]) => `stageMaxAgents for ${stage} must be a positive integer up to maxAgents`);
-
 export function validateStages(contract) {
   if (!isObject(contract) || !isObject(contract.taskTypes) || !isObject(contract.gateClasses)) {
     return ["the contract needs taskTypes and gateClasses objects"];
@@ -68,7 +64,7 @@ export function validateStages(contract) {
   if (!isNameList(contract.migratedTypes)) problems.push("migratedTypes must be a list of task types");
   else for (const type of contract.migratedTypes.filter((name) => !Object.hasOwn(contract.taskTypes, name))) problems.push(`migrated type ${type} has no stage graph`);
   if (!isNameList(contract.newPathAgents)) problems.push("newPathAgents must be a list of agent names");
-  return [...problems, ...stageCapProblems(contract)];
+  return problems;
 }
 
 // The task type when the contract migrates it, else null: the one rule for what the ledger taskType may hold.

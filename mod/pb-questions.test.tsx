@@ -302,6 +302,24 @@ test('pb-questions offers a config change pb made with its summary, and Keep it 
   expect(result?.text).toBe('Pairing Buddy: 1 config change reviewed')
 })
 
+// Run in a linked worktree, the changes are the main checkout's (shared-node/project-store.mjs): the project's store every
+// unit's worktree shares, so a change pb made in an earlier unit's worktree, since removed, is still offered.
+test('in a linked worktree, pb-questions offers the config change kept in the main checkout', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(`${ROOT}/.git`, 'gitdir: /work/main/.git/worktrees/project\n')
+  rig.served.set('/work/main/.git/worktrees/project/commondir', '../..\n')
+  rig.served.set('/work/main/.pairingbuddy/run/proposals.json', stored)
+  recordWrites(on)
+  const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
+  playDialogs(rig, ['Keep it'])
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'config', 'keep', '1']])
+  expect(result?.text).toBe('Pairing Buddy: 1 config change reviewed')
+})
+
 test('pb-questions offers the config change before the questions, and Reverse it runs pb human config reverse', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   rig.served.set(UNIT, unitWith([question(1)]))
@@ -316,6 +334,79 @@ test('pb-questions offers the config change before the questions, and Reverse it
   expect(asked.map(a => a.header)).toEqual(['Config 1/1', 'Q 1 of 1'])
   expect(asked[0].question, 'opens with the count FOR YOU shows: a change pb made needs no answer').toMatch(/^1 needs your answer\.\n\n/)
   expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'config', 'reverse', '1']])
+})
+
+// Live: nine new runners, each asked on its own with the same "Keep it". Two or more changes waiting are offered together
+// first: keep all, keep all of one kind, or go one by one as before. Each keep is still recorded per change by pb.
+const runner = (n: number, id: string) => ({ ...configChange, n, key: `runners.${id}`, new: { command: `${id}/node_modules/.bin/vitest run --root ${id}` }, lines: { reverse: `!.pairingbuddy/bin/pb human config reverse ${n}` } })
+const draftsFirst = { ...configChange, n: 4, file: 'git-config.json', key: 'pr.draft', old: false, new: true, reason: 'drafts first', lines: { reverse: '!.pairingbuddy/bin/pb human config reverse 4' } }
+const mixed = JSON.stringify({ proposals: [runner(1, 'web'), runner(2, 'api'), runner(3, 'cli'), draftsFirst] })
+
+test('pb-questions offers two or more config changes together, and Keep all keeps every one in one pb human config keep', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(PROPOSALS, mixed)
+  recordWrites(on)
+  const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
+  const asked = playDialogs(rig, ['Keep all 4'])
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(asked.length).toBe(1)
+  expect(asked[0].header).toBe('Config')
+  expect(asked[0].options).toEqual(['Keep all 4', 'Keep all 3 of this kind', 'One by one', 'Stop answering'])
+  expect(asked[0].question).toContain('4 config changes pb made wait for your review')
+  expect(asked[0].question).toContain('test-config.json › runners.web: nothing → web/node_modules/.bin/vitest run --root web')
+  expect(asked[0].question).toContain('3 of them are of this kind: test-config.json › runners.*')
+  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'config', 'keep', '1', '2', '3', '4']])
+  expect(result?.text).toBe('Pairing Buddy: 4 config changes reviewed')
+})
+
+test('pb-questions keeps all of one kind, then asks the change left on its own', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(PROPOSALS, mixed)
+  recordWrites(on)
+  const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
+  const asked = playDialogs(rig, ['Keep all 3 of this kind', 'Reverse it'])
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(asked.map(a => a.header)).toEqual(['Config', 'Config 1/1'])
+  expect(asked[1].question).toContain('git-config.json › pr.draft')
+  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'config', 'keep', '1', '2', '3'], ['human', 'config', 'reverse', '4']])
+  expect(result?.text).toBe('Pairing Buddy: 4 config changes reviewed')
+})
+
+test('pb-questions goes one by one when told, as before', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(PROPOSALS, mixed)
+  recordWrites(on)
+  const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
+  const asked = playDialogs(rig, ['One by one', 'Keep it', 'Skip this one', 'Stop answering'])
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: 'config' })
+
+  expect(asked.map(a => a.header)).toEqual(['Config', 'Config 1/4', 'Config 2/4', 'Config 3/4'])
+  expect(asked[1].options).toEqual(['Keep it', 'Reverse it', 'Skip this one', 'Stop answering'])
+  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'config', 'keep', '1']])
+  expect(result?.text).toBe('Pairing Buddy: 1 config change reviewed · /pb-questions to come back')
+})
+
+test('pb-questions stops at the batch dialog on Stop answering or Esc, and records nothing', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(PROPOSALS, JSON.stringify({ proposals: [runner(1, 'web'), runner(2, 'api')] }))
+  recordWrites(on)
+  const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
+  const asked = playDialogs(rig, [null])
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(asked[0].options, 'all of one kind: Keep all alone').toEqual(['Keep all 2', 'One by one', 'Stop answering'])
+  expect(runs.filter(r => r.argv[0] === 'node')).toEqual([])
+  expect(result?.text).toBe('Pairing Buddy: 0 config changes reviewed · /pb-questions to come back')
 })
 
 // The one door: everything pb waits on the human for is asked here as plain choices with what it does and why, and picking

@@ -1,11 +1,13 @@
 // A unit's checkout is ready when its tests can start: pb unit open runs the project's setup_commands there (install the
 // packages, build what the tests import), then checks that each runner's program resolves. A fresh worktree has no
 // installed packages, and a step run there comes back empty (live: a unit's first step found no test runner). With no
-// setup_commands, a lock file whose packages are not installed is the one gap pb can name: it proposes the install.
+// setup_commands, a lock file whose packages are not installed is the one gap pb can name: it proposes the install. A lock
+// file below the root (app/pnpm-lock.yaml) installs in its own folder, and a workspace there builds the packages its tests
+// import (derivedSetup): live, a lock file in a subfolder was never seen, and stale dist/ folders failed every run.
 // A test file no runner takes is the other gap pb can name before the work starts: it proposes the runner (runnerFor).
 // Node built-ins only.
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, readFileSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, delimiter, extname, join, posix, resolve } from "node:path";
 
 import { projectEnv } from "./child-env.mjs";
@@ -34,18 +36,88 @@ const resolves = (word, root, env) => (word.includes("/") ? runnable(resolve(roo
 
 const tail = (text) => (text.length > ERROR_CHARS ? `…${text.slice(-ERROR_CHARS)}` : text);
 
-// Null when the checkout is ready, else { error } with the exact error, and { install } when pb can propose the setup.
-export function readyProblem(root, config, env = projectEnv(process.env)) {
-  if (config.setup_commands === undefined) {
-    const hit = INSTALLS.find(([lock]) => existsSync(join(root, lock)));
-    if (hit && !existsSync(join(root, hit[2]))) return { error: `${hit[2]} is missing, so the packages of ${hit[0]} are not installed, and test-config.json names no setup_commands`, install: hit[1] };
+// How deep below the root pb looks for a lock file: a workspace in a subfolder (app/, web/client/), never node_modules.
+const LOCK_DEPTH = 2;
+const SKIPPED = new Set(["node_modules", ".venv", "dist", "build", "target", "vendor"]);
+
+// The folders, the root first, that hold a lock file pb knows, each with its first lock file: [{ dir, lock, folder }].
+function lockDirs(root) {
+  const found = [];
+  const visit = (dir, depth) => {
+    const hit = INSTALLS.find(([lock]) => existsSync(join(root, dir, lock)));
+    if (hit) found.push({ dir, lock: hit[0], folder: hit[2] });
+    if (depth === LOCK_DEPTH) return;
+    let entries = [];
+    try {
+      entries = readdirSync(join(root, dir), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    const folders = entries.filter((one) => one.isDirectory() && !one.name.startsWith(".") && !SKIPPED.has(one.name)).map((one) => one.name).sort();
+    for (const name of folders) visit(dir === "." ? name : posix.join(dir, name), depth + 1);
+  };
+  visit(".", 0);
+  return found;
+}
+
+// A package manager's words for a folder below the root, and the program that runs a script.
+const IN_DIR = { "pnpm-lock.yaml": (dir) => `pnpm --dir ${dir}`, "yarn.lock": (dir) => `yarn --cwd ${dir}`, "package-lock.json": (dir) => `npm --prefix ${dir}` };
+const RUNNER_OF = { "pnpm-lock.yaml": "pnpm", "yarn.lock": "yarn", "package-lock.json": "npm" };
+
+function installIn({ dir, lock }) {
+  const install = INSTALLS.find(([name]) => name === lock)[1];
+  if (dir === ".") return install;
+  if (lock === "uv.lock") return `${install} --directory ${dir}`;
+  return `${IN_DIR[lock](dir)} ${install.split(" ").slice(1).join(" ")}`;
+}
+
+function jsonAt(path) {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return null;
   }
+}
+
+// The script that builds the packages a JS workspace's tests import: build:packages, else build at a workspace root.
+function buildIn(root, { dir, lock }) {
+  if (RUNNER_OF[lock] === undefined) return null;
+  const manifest = jsonAt(join(root, dir, "package.json"));
+  const scripts = manifest?.scripts ?? {};
+  const workspace = existsSync(join(root, dir, "pnpm-workspace.yaml")) || manifest?.workspaces !== undefined;
+  const script = typeof scripts["build:packages"] === "string" ? "build:packages" : workspace && typeof scripts.build === "string" ? "build" : null;
+  if (script === null) return null;
+  return dir === "." ? `${RUNNER_OF[lock]} run ${script}` : `${IN_DIR[lock](dir)} run ${script}`;
+}
+
+// The setup pb derives for a checkout with no setup_commands: each lock file's install in its own folder, then the build
+// of the packages its tests import. [] when pb knows no lock file there.
+export function derivedSetup(root) {
+  return lockDirs(root).flatMap((found) => [installIn(found), buildIn(root, found)].filter((command) => command !== null));
+}
+
+// Runs the config's setup_commands in order, with no shell. Null when each exited 0, else { error } with the exact error.
+export function runSetup(root, config, env = projectEnv(process.env)) {
   for (const [program, ...args] of setupWords(config)) {
     const done = spawnSync(program, args, { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: DEFAULT_TIMEOUT_SECONDS * 1000, maxBuffer: 64 * 1024 * 1024 });
     if (done.error === undefined && done.status === 0) continue;
     const said = `${done.stderr ?? ""}${done.stdout ?? ""}`.trim() || (done.error?.code ?? `signal ${done.signal}`);
     return { error: `the setup command ${[program, ...args].join(" ")} failed (exit ${done.status ?? done.error?.code ?? done.signal}): ${tail(said)}` };
   }
+  return null;
+}
+
+// Null when the checkout is ready, else { error } with the exact error, and { setup } when pb can propose the setup.
+export function readyProblem(root, config, env = projectEnv(process.env)) {
+  if (config.setup_commands === undefined) {
+    const missing = lockDirs(root).find(({ dir, folder }) => !existsSync(join(root, dir, folder)));
+    if (missing) {
+      const at = (name) => (missing.dir === "." ? name : posix.join(missing.dir, name));
+      return { error: `${at(missing.folder)} is missing, so the packages of ${at(missing.lock)} are not installed, and test-config.json names no setup_commands`, setup: derivedSetup(root) };
+    }
+  }
+  const failed = runSetup(root, config, env);
+  if (failed !== null) return failed;
   for (const [id, runner] of Object.entries(config.runners ?? {})) {
     const [program] = tokenize(runner.command);
     if (program !== undefined && !resolves(program, root, env)) return { error: `runner ${id} cannot start: ${program} is not found` };

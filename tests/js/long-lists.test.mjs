@@ -23,12 +23,13 @@ const FULL_AT = "/repo/.pairingbuddy/run/question.md";
 const linesOf = (gate, facts) => gateQuestion(gate, { reason: POLICY, facts, fullAt: FULL_AT }).question.split("\n");
 
 describe("long lists in the gate questions", () => {
-  test("15 scenarios with 40 tests show one line per scenario with its count and no test lines", () => {
+  test("15 scenarios with 40 tests show one line per scenario with its count and no test lines, as many as fit the box", () => {
     const lines = linesOf("G:scenarios", { scenarios: BIG_SCENARIOS });
+    const shown = lines.filter((line) => line.startsWith("- "));
 
     assert.equal(lines[0], "Scenarios (15 scenarios, 40 tests):");
-    assert.deepEqual(lines.slice(1, 16), BIG_SCENARIOS.map(({ description, tests }) => `- ${description} (${tests.length} ${tests.length === 1 ? "test" : "tests"})`));
-    assert.equal(lines[16], "Start building these?", "all 15 fit, so nothing folds");
+    assert.deepEqual(shown.slice(0, -1), BIG_SCENARIOS.slice(0, shown.length - 1).map(({ description, tests }) => `- ${description} (${tests.length} ${tests.length === 1 ? "test" : "tests"})`));
+    assert.deepEqual(lines.slice(-2), [`(in full: ${FULL_AT})`, "Start building these?"], "the rest are a page away");
     assert.ok(!lines.some((line) => line.startsWith("    - ")), "no test line is shown");
   });
 
@@ -69,11 +70,12 @@ describe("every '+ n more' names the full question file, and that file holds the
 
   for (const { gate, facts, items, reason = POLICY } of FOLDS) {
     test(`${gate} ${Object.keys(facts).at(-1)} folds once into the full question file`, () => {
-      const folds = gateQuestion(gate, { reason, facts, fullAt: FULL_AT }).question.split("\n").filter((line) => /^\+ \d+ more|; \+ \d+ more/.test(line));
+      const lines = gateQuestion(gate, { reason, facts, fullAt: FULL_AT }).question.split("\n");
+      const folds = lines.filter((line) => /^\+ \d+ more|; \+ \d+ more/.test(line));
       const full = fullQuestion(gate, { reason, facts });
 
-      assert.equal(folds.length, 1, `the long list folds once: ${JSON.stringify(folds)}`);
-      assert.ok(folds[0].endsWith(`: ${FULL_AT}`), `the fold names the file: ${folds[0]}`);
+      assert.ok(folds.length === 1 || lines.includes(`(in full: ${FULL_AT})`), `the long list folds once, or the box names the file: ${JSON.stringify(folds)}`);
+      assert.ok(folds.every((fold) => fold.endsWith(`: ${FULL_AT}`)), `the fold names the file: ${folds[0]}`);
       for (const item of items) assert.ok(full.includes(item), `the full question holds ${item}`);
     });
   }

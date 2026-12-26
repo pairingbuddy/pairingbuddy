@@ -383,7 +383,9 @@ describe("keep-local-ends-publish-run", () => {
 
     const gh = keepLocalThroughTap(repo);
 
-    assert.deepEqual(readdirSync(runDirOf(repo)).sort(), [".gitignore"], "only run/.gitignore remains");
+    // The session's auto verdict is the project's, not the unit's (shared-node/session-mode.mjs): it stays. So does the
+    // stamp of the state pb last made the checkout ready in (shared-node/ready-stamp.mjs).
+    assert.deepEqual(readdirSync(runDirOf(repo)).filter((name) => name !== "session-mode.json" && name !== "ready.json").sort(), [".gitignore"], "only run/.gitignore remains");
     assert.equal(existsSync(taskDirOf(repo)), false, "run/task is gone");
     assert.equal(git(repo, "rev-parse", branch), tip, "the branch tip is unchanged");
     assert.equal(git(repo, "rev-list", "--reverse", `${baseSha}..HEAD`), commits, "the commits are unchanged");

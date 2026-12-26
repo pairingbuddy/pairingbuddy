@@ -60,10 +60,22 @@ test("a runner that ran nothing returns that pb never answered, whatever it clai
   assert.deepEqual({ code: updated.cli_exit_code, output: updated.cli_output, ran: updated.pb_ran }, { code: -1, output: "", ran: 0 });
 });
 
+// A stage's first call reads its args, and pb runs the stage's opening commands on it, so they spawn no runner of their own.
+test("the hook answers a stage's first call with its args and runs its opening commands once", () => {
+  const repo = makeRepo();
+  const first = { pb_key: "code-tdd.runner.args.r1.a1", cli_exit_code: 0, cli_output: "" };
+  const updated = hook(repo, { tool_name: "StructuredOutput", agent_type: "pairingbuddy:runner", tool_input: first }).hookSpecificOutput.updatedInput;
+  assert.equal(updated.pb_ran, 2, "the args, then tdd state");
+  assert.deepEqual(updated.pb_docs[0].opening, ["tdd state"]);
+  assert.equal(updated.pb_docs[1].ok, true, "pb's own tdd state");
+  hook(repo, { tool_name: "StructuredOutput", agent_type: "pairingbuddy:runner", tool_input: first });
+  assert.equal(readCallResults(repo.dir, first.pb_key).length, 1, "a second StructuredOutput runs nothing again");
+});
+
 test("the hook leaves every other agent's return alone", () => {
   const repo = makeRepo();
-  const coverage = { pb_key: "code-tdd.verify-test-coverage.-.r1.a1", status: "complete", gaps: [] };
-  assert.equal(hook(repo, { tool_name: "StructuredOutput", agent_type: "pairingbuddy:verify-test-coverage", tool_input: coverage }), null);
+  const lens = { pb_key: "code-tdd.lens.tests.r1.a1", findings: [] };
+  assert.equal(hook(repo, { tool_name: "StructuredOutput", agent_type: "pairingbuddy:lens", tool_input: lens }), null);
   // A return filed under another role's key is not judged: only the agent the key names may have its step run.
   const forged = { pb_key: "code-tdd.implement-code.t0.r1.a1", commit_subject: "x", files_changed: [] };
   assert.equal(hook(repo, { tool_name: "StructuredOutput", agent_type: "pairingbuddy:lens", tool_input: forged }), null);

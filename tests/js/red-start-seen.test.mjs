@@ -125,16 +125,20 @@ test("real CLI: the next attempt starts with the edits a refused docs step left 
   assert.match(git(repo.dir, "diff", "HEAD", kept.ref, "--", "CHANGELOG.md"), /\+- left behind/);
 });
 
-test("real CLI: pb stage fail itself leaves the tree as it is: the next attempt's start is what puts edits away", async () => {
+// An edit made while the stage ran is the run's (tree.at): the stopped stage's leftovers go at pb stage fail itself, so no
+// session finds pb's own dirty tree before the rerun starts; nothing is lost, the ref keeps it.
+test("real CLI: pb stage fail puts away at once what the stopped stage left, under a rollback ref", async () => {
   const { repo } = await builtThenBroken(NO_MEND);
   startNamed(repo);
-  writeFileSync(join(repo.dir, "src.mjs"), "the change\n// the human's own edit\n");
+  const before = readFileSync(join(repo.dir, "src.mjs"), "utf8");
+  writeFileSync(join(repo.dir, "src.mjs"), "the change\n// a fix's half-done edit\n");
   writeFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "last-refusal.json"), JSON.stringify({ stage: "code-safety-net", attempt: 1, step: "fix", item: "g1", key: "code-safety-net.fix.g1.r2.a1", count: 1, text: "x", summary: "x" }));
 
   const failed = pb(repo, "stage", "fail");
 
-  assert.equal(failed.putAway, undefined);
-  assert.match(readFileSync(join(repo.dir, "src.mjs"), "utf8"), /the human's own edit/);
+  assert.deepEqual(failed.putAway?.paths, ["src.mjs"]);
+  assert.equal(readFileSync(join(repo.dir, "src.mjs"), "utf8"), before);
+  assert.match(git(repo.dir, "diff", "HEAD", failed.putAway.ref, "--", "src.mjs"), /\+\/\/ a fix's half-done edit/);
 });
 
 test("real CLI: a red start with all five fixes of the stage already used goes back to the build", async () => {

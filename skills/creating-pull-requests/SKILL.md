@@ -60,7 +60,7 @@ What the human asked for goes there, such as:
 - stacking notes and "depends on PR #n"
 - temporary states
 
-Coordination is posted on the pull request as the human, for reviewers only. Never put a note about how you wrote the draft, where its facts come from, who approved it, or what pb did: those are for no reviewer. Such a note goes in `drafter_notes`, which the human sees at the publish question and pb never posts.
+Coordination is posted on the pull request as the human, for reviewers only. Never put a note about how you wrote the draft, where its facts come from, who approved it, or what pb did: those are for no reviewer. Such a note goes in `drafter_notes`, which the human sees at the publish question and pb never posts. A likely defect in the code never goes in `drafter_notes` or the body: it goes in `defects` (file, line, what, why), and pb checks it and reworks it before the pull request goes out.
 
 ### Banned
 

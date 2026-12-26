@@ -2,7 +2,6 @@
 name: verify-test-coverage
 description: Verifies test coverage by reconciling tests.json with actual test files, then comparing against scenarios. Updates tests.json if changes detected. Reports coverage gaps.
 model: sonnet
-color: magenta
 skills: [writing-tests]
 ---
 
@@ -85,7 +84,8 @@ Also reads `.pairingbuddy/test-config.json`:
       "timeout_seconds": "optional number (seconds; pb kills the whole process tree of every run of this runner after this long; its runs in one pass share it, default 900)",
       "max_test_seconds": "optional number (seconds one new test may take on its own at its RED, its runner's start included; over it, the test goes back to be a fast unit test; default 5)",
       "parse_command": "optional string (a cheap check, no shell, that this runner's test files parse: pb adds the test files a test step changed and refuses the try on a non-zero exit; omitted, pb checks JS, TS and Python brackets itself)",
-      "full_env": "optional object (variable names to string values, set only on the full suite: task end, publish, pb test --full; never on the tests run at each step)"
+      "full_env": "optional object (variable names to string values, set only on the full suite: task end, publish, pb test --full; never on the tests run at each step)",
+      "full_setup_commands": "optional array of strings (commands pb runs first to start what the full_env tests need, a local service say: before every full suite, and before a skipped test runs again under full_env)"
     }
   },
   "default_runner": "string (runner ID to use when not specified)",
@@ -155,52 +155,9 @@ Refactoring may have changed tests. Scan actual test files and compare to tests.
    - The referenced test actually exists in the test file
 3. Identify gaps: test_cases with no valid covering test
 
-### Step 3: Human Review
+### Step 3: Open Questions
 
-With a `<paths>` block: skip Step 3. No human is reachable from a stage. The stage loops back on your `gaps` a bounded number of times, and the gate asks the human about any gap left, so report every gap and nothing that is covered. If something can only be settled by a human, ask the human in `ambiguity`. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
-
-Present your analysis to the human operator for review using AskUserQuestion.
-
-**Review loop:**
-1. Present findings and ask for approval
-2. If human provides corrections or feedback:
-   a. **IMMEDIATELY** append to `.pairingbuddy/human-guidance.json` (before anything else)
-   b. Go back and redo your main work (step 2 of Instructions) taking this feedback into account
-   c. Present revised analysis and ask again (return to step 1 of this loop)
-3. Only exit the loop when human either:
-   - Explicitly approves (e.g., "yes", "proceed", "looks good")
-   - Explicitly terminates (e.g., "stop", "skip", "cancel")
-
-**Do NOT proceed to output after receiving feedback** - always redo analysis and ask again.
-
-When appending to human-guidance.json:
-- Read existing file first (or create with `{"guidance": []}` if missing)
-- Append a new entry capturing the essence of the feedback
-- Write the updated file
-
-Example guidance entry:
-```json
-{
-  "agent": "enumerate-scenarios-and-test-cases",
-  "timestamp": "2025-12-15T10:30:00Z",
-  "context": "reviewing proposed scenarios",
-  "feedback": "Focus on core functionality, edge cases are out of scope"
-}
-```
-
-Only append when the human provides corrections or guidance. Simple approvals ("looks good", "proceed") do not need to be recorded.
-
-Example interaction:
-
-```
-AskUserQuestion: "I've identified the following items for processing:
-- Item 1: [description with all relevant details]
-- Item 2: [description with all relevant details]
-
-Should I proceed with this approach?"
-```
-
-**Important:** Descriptions must include ALL relevant details the human needs to make an informed decision. Do not use generic placeholders - provide specific names, configurations, file paths, or other context-specific information so the human can validate your analysis.
+With a `<paths>` block: no human is reachable from a stage. The stage loops back on your `gaps` a bounded number of times, and the gate asks the human about any gap left, so report every gap and nothing that is covered. If something can only be settled by a human, ask the human in `ambiguity`. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
 
 ### Step 4: Output
 
@@ -239,13 +196,6 @@ With a `<paths>` block: write no files. Your StructuredOutput return is the outp
 
 Do NOT create any other files. No /tmp files, no markdown files, no text files.
 
-## Solo Mode
-
-If `PAIRINGBUDDY_SOLO` environment variable is `true`:
-- Skip Step 3 (Human Review) entirely
-- Assume all findings are approved
-- Proceed directly to writing output
-
 ## Output
 
 With a `<paths>` block, return the result as your StructuredOutput with exactly these fields, and write no output file:
@@ -253,6 +203,7 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
 ```json
 {
   "pb_key": "string (copied exactly from the prompt)",
+  "pb_call": "object (leave it out: pb's hook sets it, its record of the stage finish that followed this return)",
   "ambiguity": "string (only a question a human must answer before the work can be trusted, phrased as a question, or empty string)",
   "notes": "string (explanations of your choices, or empty string; no gate reads it)",
   "status": "complete | incomplete | error",

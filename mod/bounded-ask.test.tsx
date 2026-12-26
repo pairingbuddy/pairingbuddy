@@ -7,7 +7,7 @@ import { setupReplay, type Rig } from './testing/replay'
 import { ROOT, SNAPSHOT_RUNNING, start } from './testing/band'
 import { HEAVY } from './testing/time'
 import { recordReportCalls } from './testing/report'
-import { ASK_TEXT_MAX } from './ask'
+import { ASK_TEXT_MAX } from '../shared-node/bounded-ask.mjs'
 import { answerWord } from '../shared-node/parked-view.mjs'
 
 const PARKED = '.pairingbuddy/parked/001-export'
@@ -47,7 +47,7 @@ test('a parked ask thousands of characters long still shows, cut with an ellipsi
 
   expect(asked.length, 'the dialog showed').toBe(1)
   expect(asked[0].question).toMatch(/^1 needs your answer\.\n\n.*Pull request: feat: add export/)
-  expect(asked[0].question).toMatch(/… \(in full: \/pb-questions see all\)/)
+  expect(asked[0].question).toMatch(/…[^]*\n\(in full: \/pb-questions see all\)\n/)
   expect(asked[0].question, 'what typed words do stays in view').toMatch(/"Stop answering" ends here\.$/)
   expect(result?.text).toMatch(/1 parked unit answered/)
 })
@@ -102,4 +102,16 @@ test('/pb-questions see all opens the page that holds a parked ask in full, with
   expect(writes.length, 'the questions page').toBe(1)
   expect(writes[0].text).toContain('The drafter note and every earlier answer. '.repeat(3).trim())
   expect(result?.text).toMatch(/^Pairing Buddy: 1 needs your answer, opened in your browser: /)
+})
+
+test('/pb-questions see all shows a parked question the dialog cuts in full, from the question file pb wrote', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  serve(rig, parkedAsking('Pull request: feat: add export\nEvery decision…\n(in full: question.md)\nOpen it?'))
+  rig.served.set(`${ROOT}/${PARKED}/.pairingbuddy/run/question.md`, `# Publish\n\n${'Decided by pb: the export writes csv. '.repeat(60)}`)
+  const { writes } = recordReportCalls(on)
+  await start($)
+
+  await $.command.run({ command: 'pb-questions', args: 'see all' })
+
+  expect(writes[0].text).toContain('Decided by pb: the export writes csv. '.repeat(60).trim())
 })

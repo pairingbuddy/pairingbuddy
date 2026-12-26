@@ -3,6 +3,7 @@
 // end review before the unit's pull request goes out. Only the queue's questions are answered or settled here
 // (human-queue.mjs). Pure.
 import { kindOf } from "./human-queue.mjs";
+import { dependencyAnswer } from "./stack.mjs";
 
 // A task's title: the first line of its plan text, without bold markers. The ledger keeps the task's whole text, and a
 // question names its task by title only; an old record with the whole text reads the same way.
@@ -23,17 +24,79 @@ export function suggestedAnswers(options) {
 
 // pb decides every question a run raises (ARCHITECTURE.md, "Plan to PRs unattended"): the run never waits on the human.
 // Its answer is the one pb was handed (autoAnswer: the session's recommendation, a problem pb reworks itself), else the
-// first option the question offers (the recommended one), else to go on as the task says. Each is kept answered by pb,
-// and the human reviews it at the end, where answering it again reverses it.
+// first option the question offers (the recommended one), else to go on as the task says. A doubt about another unit's
+// work that is not on this branch is answered from the plan's graph and the branches instead (stack.mjs dependencyAnswer,
+// passed as dependency): going on as the task says there would break what the task needs. Work under the unit only
+// answers a doubt that offers no option of its own. Each is kept answered by pb, and the human reviews it
+// at the end, where answering it again reverses it.
 export const GO_ON_ANSWER = "Go on as the task says";
-export const pbAnswer = ({ autoAnswer, options }) => (typeof autoAnswer === "string" ? autoAnswer : (Array.isArray(options) ? options.find((option) => typeof option === "string" && option.trim() !== "") : undefined) ?? GO_ON_ANSWER);
+const firstOption = (options) => (Array.isArray(options) ? options.find((option) => typeof option === "string" && option.trim() !== "") : undefined);
+// Before any of those, the human's own earlier decision that covers the doubt (humanDecisionFor): pb follows it (human).
+export const pbAnswer = ({ autoAnswer, options, dependency = null, human = null }) => (human !== null ? followedAnswer(human) : typeof autoAnswer === "string" ? autoAnswer : dependency ?? firstOption(options) ?? GO_ON_ANSWER);
+
+// ---------- the human's earlier decisions come first ----------
+
+// Live (an older pb): in auto mode pb answered a doubt against a decision the human had given earlier in the same plan
+// (whether a kind of file may be edited in place). Every decision of the human's on record, { source, said, answer }:
+// source "question" (a question of this unit the human answered), "plan" (a "The human decided" line in the plan's text),
+// "guidance" (human-guidance.json); said is what was asked or the guidance itself. A doubt one of them covers is answered
+// by it; only a doubt none covers is decided freshly.
+const FOLLOW = "Follow the human's earlier decision";
+const followedAnswer = ({ answer }) => `${FOLLOW}: ${String(answer).trim()}`;
+
+// Words that carry no topic, so two doubts about different things never match on them.
+const STOPWORDS = new Set("the a an and or but if then than that this these those there their them they it its is are was were be been being to of in on at by for from with as into onto over under about may might can could should would will shall must do does did done not no nor yes pb we you your our has have had any all each every some such what which who whom whose when where why how here now just only also very more most other same so too own out up down off again once let lets need needs".split(" "));
+// A crude stem, so "files", "file", "generated" and "generate" read as the same words.
+const unSuffix = (word, end) => (word.endsWith(end) && word.length - end.length >= 3 ? word.slice(0, -end.length) : word);
+const stem = (word) => unSuffix(unSuffix(unSuffix(unSuffix(word, "ing"), "ed"), "s"), "e");
+const topicWords = (text) => new Set(String(text ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length >= 3 && !STOPWORDS.has(word)).map(stem));
+
+// How closely two texts share their topic: the Dice coefficient of their topic words, 0 under three shared words.
+const MIN_SHARED = 3;
+const MIN_LIKENESS = 0.45;
+function likeness(a, b) {
+  const [wa, wb] = [topicWords(a), topicWords(b)];
+  const shared = [...wa].filter((word) => wb.has(word)).length;
+  return shared < MIN_SHARED ? 0 : (2 * shared) / (wa.size + wb.size);
+}
+
+// The human's decision on record that covers the doubt: the closest one by topic, or null when none is close enough.
+export function humanDecisionFor(ambiguity, record) {
+  let best = null;
+  let bestScore = MIN_LIKENESS;
+  for (const decision of Array.isArray(record) ? record : []) {
+    if (typeof decision?.answer !== "string" || decision.answer.trim() === "") continue;
+    const score = likeness(ambiguity, decision.said);
+    if (score >= bestScore) [best, bestScore] = [decision, score];
+  }
+  return best;
+}
+
+// The human's decisions a unit's own questions hold.
+export const humanDecisionsOf = (unit) => listed(unit).filter((q) => isHumanAnswer(q) && kindOf(q) === "question").map((q) => ({ source: "question", said: q.ambiguity, answer: q.answer }));
+
+// The graph's answer, with the act it asks for (a restack onto the unit whose branch has the work), or null.
+const graphAnswer = (ambiguity, unit, suggested) => {
+  const found = dependencyAnswer(ambiguity, unit);
+  return found === null || (found.under && suggested.length > 0) ? null : found;
+};
 
 // The unit with the doubts added, each with the gate and the task that raised it, decided by pb (pbAnswer). An answer that
 // asks pb to act (answerAct: a rework) is settled at the next task boundary; any other is kept at once: it only guides.
-export function addQuestions(unit, { gate, task, doubts }, { at: answeredAt = new Date().toISOString() } = {}) {
-  const added = doubts.map(({ step, ambiguity, options, act, autoAnswer }) => {
+// human: the human's decisions on record beyond the unit's own questions (the plan's, guidance), which come first.
+export function addQuestions(unit, { gate, task, doubts }, { at: answeredAt = new Date().toISOString(), human: record = [] } = {}) {
+  const onRecord = [...humanDecisionsOf(unit), ...record];
+  const added = doubts.map(({ step, ambiguity, options, act, autoAnswer, places, findings }) => {
+    const human = humanDecisionFor(ambiguity, onRecord);
     const suggested = suggestedAnswers(options);
-    const question = { gate, task: taskTitle(task), step, ambiguity, ...(suggested.length > 0 ? { options: suggested } : {}), ...(act === undefined ? {} : { act }), answer: pbAnswer({ autoAnswer, options }), answeredBy: "pb", answeredAt };
+    // Its places, so the end judges it again against HEAD, and its findings, one line each, for the human.
+    const named = Array.isArray(findings) ? findings.filter((finding) => typeof finding === "string" && finding.trim() !== "") : [];
+    const where = { ...(Array.isArray(places) && places.length > 0 ? { places } : {}), ...(named.length > 0 ? { findings: named } : {}) };
+    const graph = graphAnswer(ambiguity, unit, suggested);
+    // A restack the graph asks for goes with its answer, unless the doubt brought an act or an answer of its own.
+    // A followed decision of the human's only guides: it brings no act of pb's own.
+    const acts = human !== null ? undefined : act ?? (typeof autoAnswer === "string" ? undefined : graph?.act);
+    const question = { gate, task: taskTitle(task), step, ambiguity, ...(suggested.length > 0 ? { options: suggested } : {}), ...(acts === undefined ? {} : { act: acts }), ...where, answer: pbAnswer({ autoAnswer, options, dependency: graph?.answer ?? null, human }), answeredBy: "pb", answeredAt, ...(human === null ? {} : { followed: human }) };
     return answerAct(question) === null ? { ...question, settled: "keep" } : question;
   });
   return { ...unit, questions: [...listed(unit), ...added] };
@@ -81,6 +144,24 @@ export function closeLikelySettled(unit, at) {
   return { unit: { ...unit, questions }, closed: closing.size };
 }
 
+export const FIXED_LATER_ANSWER = "Settled: a later commit changed the code it points at, and the full suite is green on HEAD.";
+
+// A question still waiting to be settled (open, or answered by pb and not settled yet) whose every place (a review
+// finding's { where, since }, shared-node/stale-findings.mjs) a later commit fixed: judge(place) says so. Such a question
+// is answered by pb as fixed and kept, so it never becomes a rework and G:publish never asks it. The human's own answer
+// and a settled one are never touched. Returns the unit and how many closed. Pure.
+export function rejudgeQuestions(unit, judge, { head = null, at = new Date().toISOString() } = {}) {
+  let closed = 0;
+  const waiting = (q) => kindOf(q) === "question" && q.settled === undefined && (!isAnswered(q) || q.answeredBy === "pb");
+  const questions = listed(unit).map((q) => {
+    if (!waiting(q) || !Array.isArray(q.places) || q.places.length === 0 || !q.places.every((place) => judge(place) === true)) return q;
+    closed += 1;
+    const { likelySettled: _likely, ...rest } = q;
+    return { ...rest, answer: FIXED_LATER_ANSWER, answeredBy: "pb", answeredAt: at, settled: "keep", ...(typeof head === "string" ? { fixedAt: head } : {}) };
+  });
+  return { unit: closed === 0 ? unit : { ...unit, questions }, closed };
+}
+
 // The open questions G:publish asks: a question about the plan (gate "plan", carried from between units) is not about
 // this unit's work, so it never holds its pull request.
 export function publishQuestions(unit) {
@@ -118,14 +199,20 @@ export const handledQuestions = (unit) => listed(unit)
 // the session settles each as rework (the answer changes work already done) or keep (it only guides what comes next).
 export const answeredQuestions = (unit) => listed(unit).map((question, i) => ({ ...question, n: i + 1 })).filter((question) => isAnswered(question) && question.settled === undefined);
 
-// The one rule at every gate: what the human's answer asks pb to do ({ does: "rework" | "run", ... }), or null when it only
+// The one rule at every gate: what the human's answer asks pb to do ({ does: "rework" | "run" | "restack", ... }), or null when it only
 // guides. Picking the option a question offers with an act (its `act`, in data) asks for that act; words that say Rework
-// ask for a rework. Settling carries it out whatever verb the session gives, so an answer that asks is never kept only.
+// ask for a rework. Settling the human's answer carries it out whatever verb the session gives, so their answer that asks is
+// never kept only; pb's own answer only proposes, and the session's verb wins over it (unit-files.mjs settleVerbOf).
 export function answerAct({ answer, act } = {}) {
   const said = String(answer ?? "").trim().toLowerCase();
   if (act !== undefined && said.startsWith(String(act.answer).toLowerCase())) return act;
   return /^rework\b/.test(said) ? { does: "rework" } : null;
 }
+
+// Whether a settled question can be settled again as `how`: pb's decisions are reversible, the human's are final. A question
+// pb answered and kept (on its own, or as fixed by a later commit) is reopened by a rework; a rework already settled, or
+// anything the human answered, stays as it is.
+const reopens = (question, how) => question.settled === "keep" && how === "rework" && question.answeredBy === "pb";
 
 // The unit with answered question n settled: "keep", "run" (an older pb's answer to run final checks), or "rework" with the
 // title of the task the rework runs as.
@@ -133,14 +220,13 @@ export function settleQuestion(unit, n, how, reworkTitle) {
   const question = listed(unit)[n - 1];
   refuseOtherKind(question, n);
   if (question === undefined || !isAnswered(question)) throw new QuestionRefused(`question ${n} has no answer to settle`);
-  if (question.settled !== undefined) throw new QuestionRefused(`question ${n} is already settled as ${question.settled}`);
+  if (question.settled !== undefined && !reopens(question, how)) throw new QuestionRefused(`question ${n} is already settled as ${question.settled}${isHumanAnswer(question) ? ": the human's answer is final" : ""}`);
   const settled = how === "rework" ? { settled: "rework", rework: reworkTitle } : { settled: how };
   return { ...unit, questions: listed(unit).map((q, i) => (i === n - 1 ? { ...q, ...settled } : q)) };
 }
 
 const TITLE_MAX = 100;
 
-export const reworkCount = (unit) => listed(unit).filter(({ settled }) => settled === "rework").length;
 
 // Plan text as one line: no line breaks and no bold markers, so it cannot break the plan's markup.
 const flat = (text) => String(text).replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
@@ -164,7 +250,7 @@ export function pendingRework(unit) {
   return question === undefined ? null : { description: question.rework, context: reworkTask("", 0, question).context };
 }
 
-// The settle verb an answer that asks pb to act names (rework or run), or null when the session judges it.
+// The settle verb an answer that asks pb to act names (rework, run or restack), or null when the session judges it.
 export const settleVerb = (question) => answerAct(question)?.does ?? null;
 
 export class QuestionRefused extends Error {}

@@ -28,11 +28,17 @@ A unit that opens on the base after a parked, unpublished earlier letter of its 
 - The dependency has no PR line yet: the unit also branches from the base, without the dependency's code. Publish the dependency first.
 - The dependency's PR was closed without merging, or its state is unknown: stop; a human decides.
 
+### Moving an open unit onto another unit
+
+A unit that finds mid-way it needs another unit's work, built on that unit's own branch (parked, or with an open PR), is moved onto it rather than building the work again: `pb unit rebase --onto <unit>`, between tasks, on a clean tree, in the unit's worktree. pb moves it the way it takes a moved base in: it merges that branch's head into the unit, so no commit is rewritten and a branch that already holds base merges moves too. It records the new base and the merge among the unit's base merges, pushes a branch it pushed before (a fast-forward, never forced), and retargets an open PR to the new base; against that base the unit then holds only its own work. A conflict is committed marked for the Mend task, as a base merge's, and nothing is pushed until it is mended. Name the other unit any way: its plan title, parked id, branch, or PR URL or number, whether it is parked, published or only planned; every verb that takes a unit (`pb unit switch` and `pb unit rework` too) reads names the same way. In auto mode pb does this itself when a doubt names that unit's work or the plan gains a `Depends on` line naming it; otherwise the human is asked. Never run the rebase by hand.
+
 ### Depth
 
 Depth is the number of open PRs down the chain. The cap is `pr.stack_depth` (default 100: bounded, never what stops a night's plan). `0` means a unit never stacks: with an open dependency it stops at `G:next-unit` and waits until the dependency merges; it does not fall back to the base. Past the cap the unit stops at `G:next-unit` with reason `stack-depth` and waits until a base merges.
 
 ### When a base moves
+
+Under auto each unit's pull request opens as a draft as soon as the unit is done, stacked on its parent's branch as always. The human's one approval at the end ("Mark all ready" in /pb-questions) marks every draft ready, parents first. Never mark one ready yourself.
 
 `pb unit status` fetches and compares the unit's base with what the unit started from. The plan loop runs it before each task when a unit is already open, and before the publish run. `pb publish` also checks right before it pushes or opens the PR, and refuses on a moved or merged base, printing the recipe, or on a reconcile that was not recorded (run `pb unit status` first).
 

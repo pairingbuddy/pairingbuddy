@@ -27,16 +27,23 @@ has an automatic route:
 - **Try pb's own failure again later.** A unit set aside for pb's own failure (a stop past its reruns, a crash, a dead
   workflow, a loop, a refusal) is taken up again on its own once no other work is left, with fresh reruns and a note in
   the task on what went wrong, up to `AUTO_RETRIES` (2) times (`retryLater`). Only then is it the human's.
+- **Settle what nothing new can move.** In auto mode a unit set aside on a refusal, a line only the human types or a loop,
+  whose retries brought nothing new (`retryCause` finds no cause), is settled by pb once no other work is left
+  (`settlesItself` in `shared-node/parked-view.mjs`): `pb unit switch` ends its stuck run, moves its branch back to its
+  green work (its ended tasks; what the run built past them is kept under a rollback ref), records its open tasks as
+  skipped by pb, and names the open part as a decision pb made, so the unit publishes its green part as a draft whose body
+  lists it. A unit with no green work cannot publish: pb records the open part as a doubt `pb status` lists (`settled`)
+  and goes on past it. The human's one approval at the end reverses either. Outside auto the unit waits for the human.
 - **Green code holds nothing up.** A unit set aside on a decision whose last task ended on a green suite, with nothing
   after, blocks none of its dependants: they stack on its branch, as on a unit waiting for its approval.
 
 | Hold | Route |
 |---|---|
-| `step-failed`, `agent-budget`, `attempt-cap`, `check-failed`, `missing-artifact`, `commit-plan-unusable`, `commit-failed`, `tests-red`, a pb crash, a dead workflow | rerun, then set aside, then tried again later |
+| `step-failed`, `attempt-cap`, `check-failed`, `missing-artifact`, `commit-plan-unusable`, `commit-failed`, `tests-red`, a pb crash, a dead workflow | rerun, then set aside, then tried again later |
 | `tests-not-built`, `blocked`, `pr-label-missing`, `config-cannot-run` | set aside |
-| a gate waiting on the human (G:publish, its open notes from a unit's follow-up rework included, the config gate, any other), an answered gate waiting for the human's line | set aside |
-| a refusal pb handed the human a line for, a finishing verb refused on this same state | set aside |
-| the same step told on the same state `LOOP_LIMIT` (3) times by the Stop hook or `STATUS_LOOP_LIMIT` (6) by status, a state that keeps coming back in a cycle, or `CHAIN_CAP` (60) steps with no commit | set aside, then tried again later |
+| a gate waiting on the human (G:publish, the notes the rework limits left included, the config gate, any other), an answered gate waiting for the human's line | set aside |
+| a refusal pb handed the human a line for, a finishing verb refused on this same state | set aside, then tried again later, then settled by pb in auto mode |
+| the same step told on the same state `LOOP_LIMIT` (3) times by the Stop hook or `STATUS_LOOP_LIMIT` (6) by status, a state that keeps coming back in a cycle, or `CHAIN_CAP` (60) steps with no commit | set aside, then tried again later, then settled by pb in auto mode |
 | `human-stopped`, the human's stop answer at a gate, the human's pause, `gate-off`, a ledger that does not read | wait |
 
 `tests/js/auto-route.test.mjs` fails when a stop code or a hold has no route, and when the CLI or a stage script writes a
@@ -169,7 +176,7 @@ own build each check caused, by the PR that fixed them.
 | `config-cannot-run` | S (the test config cannot run the tests) | S | — | kept, cannot go on |
 | `missing-artifact`, `commit-plan-unusable` | S | S | — | kept, cannot go on |
 | `relay-unread` | S (pb never got an answer) | S | #136, #138 | folded into `step-failed`, rerun |
-| `agent-budget`, `attempt-cap` | S (cost) | S | — | `agent-budget` rerun with no try counted; `attempt-cap` kept for `pb publish` only (no stage writes it) |
+| `attempt-cap` | S (cost) | S | — | kept for `pb publish` only (no stage writes it); the `agent-budget` stop is gone: no count of agents stops a stage |
 | a runner pb cannot start (`check-failed`) | S | S | #142 | kept, cannot go on |
 | `human-stopped` | the human's own stop | S | — | kept, decision |
 | a step that names the same blocker twice | the human's word | S | #123 | kept, now `blocked` (decision) |
@@ -270,20 +277,18 @@ approval with open questions shown is the human accepting them as they are.
 - **Triage** (`triageUnfixed`): a finding the human decides is one that can lose work, a behaviour risk (`kind: risk`)
   or high severity; one that repeats a finding a kept fix answered (same file, most title words shared) and any other
   local quality point (a name, a comment, a brittle test) is accepted with a note in `unit.json` `acceptedFindings`.
-  G:publish and `/pb-questions` list those, so nothing is hidden; nothing about them is asked.
-- **Loss of work**: a finding that can lose the human's work is queued already answered "Rework" by pb (`answeredBy:
-  pb`), so the next task boundary turns it into a rework task with no human; pb does this once per finding (its gist is
-  kept in `autoReworked`), and the same finding left again waits for the human.
-- **Reworks born of a review are capped**: a task opened from the findings the task before it left (pb's own rework
-  answer, or a task the session opened with no plan while the last task's review left findings and the human said nothing
-  since) is born of a review, and a rework opened from a review of a rework is a follow-up. A unit has `FOLLOW_UPS` (1)
-  follow-up in a row (`shared-node/auto-route.mjs` owns the cap, `shared-node/rework-cap.mjs` counts the row). G:task-end
-  of the follow-up sets what its review left down as open notes on the unit (queue entries of kind `note`, one line each: what and where),
-  never as questions a rework could settle; `pb run open` refuses a task born of its review, and `pb question settle
-  --rework` of pb's own answer past the cap settles it as a note. G:publish never passes on its own over open notes: it
-  lists them, and the unit waits there for the human (a gate, so set aside), who can still ask for another rework. Live
-  case: one unit went from Rework 3e to 3j over a day, each opened from the last one's review, until the human capped it
-  by hand.
+  G:publish and `/pb-questions` list those, so nothing is hidden; nothing about them is asked. Under auto with a unit
+  open, G:task-end weighs a local quality point under the rework limits instead, so it gets its round.
+- **Rework limits** (ARCHITECTURE.md, Rework limits; `shared-node/rework-limits.mjs`): what the review left that may have
+  another round (serious while each round leaves fewer, messy 2 rounds or 3, style 1, at least 25% less weight each round,
+  5 rounds per unit, rework agents below the build's) is one question pb answers rework, so the next task boundary turns
+  it into one rework task with no human. At a limit what is left becomes one follow-up unit in the plan, named in the
+  draft's notes (queue entries of kind `note`); a follow-up goes on under the unit's ledger, holds to what it carries and
+  never opens another, so at its limit what is left is notes. A rework anybody settles past the ceiling is a note saying
+  so, and `pb run open` refuses a round past it. Outside auto G:publish never passes on its own over notes: it lists
+  them, and the unit waits there for the human (a gate, so set aside), who can still ask for another rework. Live case:
+  one unit went from Rework 3e to 3j over a day, each opened from the last one's review, until the human capped it by
+  hand.
 - **The session**: the coding skill sends a `needs-human` gate through `pb status --action`, which parks the unit when
   other work can go on; it says to ask with AskUserQuestion only when nothing else can go on.
 

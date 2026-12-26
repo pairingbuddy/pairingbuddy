@@ -2,7 +2,8 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "./pb-in-process.mjs";
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 
 import { gateQuestion } from "../../shared-node/gates.mjs";
@@ -48,7 +49,6 @@ const askedRepo = () => makeRepo({
 
 // Every stopping path, set up and run once. Each entry returns the repo it stopped and the result of the command that stopped it.
 const STOPPING_PATHS = {
-  "stage stop agent-budget": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "stop", "agent-budget") }; },
   "stage stop step-failed": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "stop", "step-failed") }; },
   "stage stop tests-red": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "stop", "tests-red") }; },
   "stage finish with no artifact": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "finish") }; },
@@ -70,7 +70,7 @@ const STOPPING_PATHS = {
 };
 const stopOn = (name) => STOPPING_PATHS[name]();
 
-const COVERED_REASONS = ["agent-budget", "step-failed", "tests-red"];
+const COVERED_REASONS = ["step-failed", "tests-red"];
 
 describe("stage-stop-writes-code-per-reason", () => {
   test("the reasons covered are the reasons that exist", () => {
@@ -90,7 +90,7 @@ describe("stage-stop-writes-code-per-reason", () => {
 
 test("stage-stop-first-stop-stands", () => {
   // Guards that a second stop leaves the first stop's code (not only its reason) unchanged.
-  const { repo, result: setup } = stopOn("stage stop agent-budget");
+  const { repo, result: setup } = stopOn("stage stop tests-red");
   assert.equal(setup.code, 0, `setup: first pb stage stop, stderr: ${setup.stderr}`);
   const first = repo.ledger().stop;
 
@@ -98,7 +98,7 @@ test("stage-stop-first-stop-stands", () => {
 
   assert.equal(result.code, 0, `second pb stage stop, stderr: ${result.stderr}`);
   const { stop } = repo.ledger();
-  assert.equal(stop.code, "agent-budget", "the first stop's code stands");
+  assert.equal(stop.code, "tests-red", "the first stop's code stands");
   assert.deepEqual(stop, first, "the first stop is unchanged");
 });
 
@@ -132,6 +132,22 @@ describe("or-stop-failure-writes-code", () => {
   });
 });
 
+// A runner with no selector whose command pb knows is no stop: pb writes the selector itself (as it adds a runner a test
+// file lacks), and the end review lists the change. Only a runner pb cannot work out still stops, as above.
+test("a runner with no selector template whose command pb knows gets one from pb, recorded, and the build goes on", () => {
+  const config = JSON.stringify({ source_directory: ".", runners: { [RUNNER_WITHOUT_SELECTOR]: { name: "fake", command: "python -m pytest", test_directory: "tests", file_pattern: "*.py", run_args: [] } }, default_runner: RUNNER_WITHOUT_SELECTOR });
+  const repo = makeRepo({ ledger: { taskType: "bug_fix", configHash: createHash("sha256").update(config).digest("hex"), stage: { name: "code-tdd", status: "active", runId: "wf_1", attempt: ATTEMPT, startedAt: null } } });
+  writeFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), config);
+  const row = { test_id: "t1", test_case_id: "c", scenario_id: "s", runner_id: RUNNER_WITHOUT_SELECTOR, test_file: "tests/test_a.py", test_function: "test_t1" };
+  writeArtifact(repo, TESTS_KEY, returnOf(TESTS_KEY, { commit_subject: "add placeholders", tests: [row] }));
+
+  const result = pb(repo, "checkpoint", "--step", "placeholders", "--from", TESTS_KEY);
+
+  assert.notEqual(repo.ledger().stop?.code, "config-cannot-run", `no stop on the config: ${result.stderr}`);
+  const written = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), "utf8"));
+  assert.deepEqual(written.runners[RUNNER_WITHOUT_SELECTOR].selector_template, ["{test_file}::{test_function}"]);
+});
+
 test("human-stop-answer-writes-code", () => {
   const { repo, result } = stopOn("human answering stop");
 
@@ -163,10 +179,6 @@ describe("reason-text-unchanged", () => {
     assert.notEqual(stop, null, `${name}: the path stopped the run`);
     return stop.reason;
   };
-
-  test("stage stop agent-budget", () => {
-    assert.equal(reasonOf("stage stop agent-budget"), "agent-budget: the stage spawned its maxAgents, and a re-run keeps every test already done");
-  });
 
   test("stage stop step-failed", () => {
     assert.equal(reasonOf("stage stop step-failed"), "step-failed: a step of the stage failed past its retries, or pb had no usable answer to it, and a re-run keeps every test already done");
