@@ -68,6 +68,17 @@ test("code-tdd-checks-coverage-once-after-the-cycles-when-nothing-is-missing", a
   assert.equal(result.stopReason, null);
 });
 
+// A gap a full-env test covers names the final check that ran it (full_env_test): the check is told which final checks
+// the task has and how each last ended, so it can name one. With none, it gets no block.
+test("code-tdd-the-coverage-check-gets-the-task's-final-checks-with-their-newest-results", async () => {
+  const finalChecks = [{ id: "dev-db", result: "pass" }, { id: "smoke", result: "not run" }];
+  const { calls } = await runStage({ state: { finalChecks } });
+
+  assert.deepEqual(JSON.parse(blockOf(callsOf(calls, COVERAGE)[0].prompt, "final_checks")), finalChecks);
+  const { calls: none } = await runStage();
+  assert.doesNotMatch(callsOf(none, COVERAGE)[0].prompt, /<final_checks>/);
+});
+
 test("code-tdd-the-coverage-check-gets-its-paths-under-the-one-input-rule", async () => {
   const { calls } = await runStage();
 
@@ -101,7 +112,7 @@ test("code-tdd-a-gap-loops-back-to-placeholders-and-cycles-only-the-new-tests", 
 // was sent back to the build, which can never run that test. A gap that names such a test is a record for pb's task end,
 // which accepts it once the final check that ran the test passed: it is no work for the build's loop.
 test("code-tdd-a-gap-covered-by-a-full-env-test-is-no-work-for-the-build", async () => {
-  const fullEnv = { ...gap, full_env_test: { test_file: "tests/test_orders_db.py", test_function: "test_numbers_stay_gapless", final_check: "dev-db" } };
+  const fullEnv = { ...gap, full_env_test: { test_file: "tests/test_orders_db.py", test_function: "test_batches_stay_complete", final_check: "dev-db" } };
   const { calls, result } = await runStage({ rows: [[row("t1")], [row("t1"), row("t2")]], gaps: [[fullEnv], []] });
 
   assert.equal(callsOf(calls, PLACEHOLDERS).length, 1, "no new placeholders round for it");

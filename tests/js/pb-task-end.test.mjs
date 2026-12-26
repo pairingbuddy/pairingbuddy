@@ -283,7 +283,7 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
   test("a placeholder among the task's tests refuses the end, naming it, though a skip guard kept the suite green", () => {
     const repo = makeRepo({ ledger: { ...FINISHED, stages: [...DONE_STAGES, { name: "code-tdd", status: "done", attempt: 1 }] } });
     mkdirSync(join(repo.dir, "tests"), { recursive: true });
-    writeFileSync(join(repo.dir, "tests", "a.test.mjs"), 'describe.skipIf(!process.env.LOCAL_STORES)("store", () => {\n  it("t1", () => {\n    throw new Error("not implemented");\n  });\n});\n');
+    writeFileSync(join(repo.dir, "tests", "a.test.mjs"), 'describe.skipIf(!process.env.NEEDS_SERVICE)("store", () => {\n  it("t1", () => {\n    throw new Error("not implemented");\n  });\n});\n');
     git(repo.dir, "add", "tests/a.test.mjs");
     git(repo.dir, "commit", "-q", "-m", "test: placeholders");
     withLedger(repo, { commits: [headOf(repo)] });

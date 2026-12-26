@@ -24,7 +24,7 @@ import { baselineFailures, excusedByBaseline, failed, greenBefore, judgedRecord,
 import { judgedShrink, shrankDoubt, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, leftChanged, proofDoubtText, proveByMutation, sendBackText } from "../shared-node/mutation-proof.mjs";
-import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withBlockedGapsLeft, withEdgeGaps, withFullEnvCover, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
+import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withBlockedGapsLeft, namedFullEnvTest, withEdgeGaps, withFullEnvCover, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, REVIEW_FIRST_LABEL, acting, confirmedPrints, openDraftDefects, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, fixedReviewFindings, runLaterFixJudge, suiteGreenAtHead, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish, withdrawApproval, withdrawnStanding } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
@@ -100,7 +100,7 @@ import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-
 import { droppedCaseRowIds, familyRows, finalCheckRows, fixesToSetAside, scenariosVersions } from "../shared-node/standing-scenarios.mjs";
 import { failingBlock, failingIdsInTask, failingTestIds, outsideFailures, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
-import { ConfigHashChanged, NoRunnerTakes, TestRunRefused, exampleFor, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, withFileRunner, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, skippedRerun, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, NoRunnerTakes, TestRunRefused, exampleFor, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, withFileRunner, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, skippedRerun, fullTierRun, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
 import { finalCheckResults, pendingFinalChecks, unitFinalChecks, withFinalChecks } from "../shared-node/final-check-results.mjs";
 import { isLiveCheck, mainBeforeParityProblems, realFinalChecks, taskFinalChecks, withOpenChecks } from "../shared-node/plan-checks.mjs";
@@ -1362,7 +1362,30 @@ function cutEntries(perTest, planned, ids, { reason, by = null }) {
   const shas = (id) => ({ ...(perTest[id]?.red?.sha ? { red: perTest[id].red.sha } : {}), ...(perTest[id]?.green?.sha ? { green: perTest[id].green.sha } : {}) });
   // A cut older test the task was to change stays in its file: the cut only means the task leaves it as it was.
   const older = (id) => isExistingRow(planned.find(({ test_id: rowId }) => rowId === id));
-  return ids.map((id) => ({ id, reason, at, selector: selectorFor(id), ...shas(id), ...(older(id) ? { existing: true } : {}), ...(by === null ? {} : { by }) }));
+  return ids.map((id) => ({ id, reason, at, selector: selectorFor(id), ...shas(id), ...(older(id) ? { existing: true } : {}), ...(by === null ? {} : { by }), ...keptOf(perTest[id]) }));
+}
+
+// A test pb saw skipped at its RED or GREEN is never deleted silently, whatever cuts it: it stays in its file (kept: why),
+// and cutTestsPresent never hands it to a cut removal.
+function keptOf(entry) {
+  const record = [entry?.red, entry?.green].find((one) => typeof one?.blocked?.why === "string" || typeof one?.skipped === "string");
+  if (record === undefined) return {};
+  return { kept: typeof record.blocked?.why === "string" ? record.blocked.why : `${record.skipped}: pb could not tell why it was skipped where pb runs single tests` };
+}
+
+// Each kept cut's test committed where it is, so the run's end never puts it away with the leftovers. A file pb cannot
+// commit stays as it is, and the doubt says where the test is.
+function commitKeptTests(root, path, cuts, rows) {
+  const files = [...new Set(cuts.filter(({ kept }) => typeof kept === "string").map(({ id, selector }) => selector?.test_file ?? rows.find(({ test_id: rowId }) => rowId === id)?.test_file).filter((file) => typeof file === "string"))];
+  const dirty = new Set(remainingFiles(root));
+  const paths = files.filter((file) => dirty.has(posix.normalize(file)));
+  if (paths.length === 0) return;
+  try {
+    const { sha } = commitPaths(root, { paths, message: `test: keep ${paths.length === 1 ? "a test" : "tests"} that need the full environment`, branch: currentBranch(root), head: headOf(root) });
+    updateLedger(path, (current) => ({ ...current, commits: [...current.commits, sha] }));
+  } catch {
+    // The file stays in the tree; the doubt names it.
+  }
 }
 
 // The ledger with the cut tests off the task: their evidence leaves perTest and each joins tests.cut.
@@ -2249,10 +2272,11 @@ function setupOf(root) {
 }
 
 // The stamp of a checkout the setup just ran in, at its HEAD (error: the setup failed there, so it is not run again at it).
-const setupRan = (now, prev, error) => ({ ...now, setupHead: now.head, setupAt: new Date().toISOString(), setups: (prev?.setups ?? 0) + 1, ...(error === undefined ? {} : { failed: error }) });
+// The full setups this run ran (fullSetup, startFullServices) are kept: the checkout's setup does not stop their services.
+const setupRan = (now, prev, error) => ({ ...now, setupHead: now.head, setupAt: new Date().toISOString(), setups: (prev?.setups ?? 0) + 1, ...(error === undefined ? {} : { failed: error }), ...(prev?.fullSetup === undefined ? {} : { fullSetup: prev.fullSetup }) });
 
 // What a stamp keeps of the setup's last run when only HEAD moved.
-const setupFields = (prev) => Object.fromEntries(["setupHead", "setupAt", "setups"].filter((key) => prev?.[key] !== undefined).map((key) => [key, prev[key]]));
+const setupFields = (prev) => Object.fromEntries(["setupHead", "setupAt", "setups", "fullSetup"].filter((key) => prev?.[key] !== undefined).map((key) => [key, prev[key]]));
 
 // Runs the setup in the unit's checkout and records the stamp of what it made ready, where and when it ran. A setup pb
 // derived that worked is applied as setup_commands, as pb applies every config change it derives (the end review lists
@@ -2846,8 +2870,10 @@ function taskNamesOf(context, row) {
 // test already there (isDefinedIn): a file or name that is gone selects nothing.
 function cutTestsPresent(root, ledger) {
   const cuts = Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : [];
-  return cuts.filter(({ id, selector, existing }) => {
+  return cuts.filter(({ id, selector, existing, kept }) => {
     if (typeof selector?.test_file !== "string" || typeof selector?.test_function !== "string") return false;
+    // A test pb saw skipped at its RED stays in its file whatever cut it (kept: why): it is a doubt, never deleted.
+    if (typeof kept === "string") return false;
     // An older test the task was to change stays: it is "still there" only while it differs from before the task.
     if (existing === true) return existingTestChanged(root, ledger, { ...selector, test_id: id, existing: true });
     try {
@@ -3068,6 +3094,7 @@ async function existingCoveredCheckpoint(context, row, claim) {
   for (const [i, run] of first.runs.entries()) {
     const where = skippedRerun(config, rows[i], plans[i], run);
     ranPlans.push(where ?? plans[i]);
+    if (where !== null) startFullServices(root, config, rows[i].runner_id, { once: true });
     runs.push(where === null ? run : await runPlan(where, root));
   }
   const ran = runRecord(plans, runs, ledger.stage);
@@ -3235,17 +3262,53 @@ function fileTextOrNull(root, file) {
 // A runner's full_setup_commands start what its full tier needs (a service, a database): pb runs them before it runs a
 // skipped test again under the runner's full_env, and before every full suite, so each must be safe to run again
 // (docker compose up -d --wait, say). Null when they ran or there are none; else the setup's error, naming the command.
-function startFullServices(root, config, runnerId) {
+// Each run is kept in run/ready.json (fullSetup, per runner: the run, the dependency stamp, any error), so a single test
+// (once) starts them once in a run: a later test reuses what the first started, and a setup that failed fails again at
+// once, never run in a loop. reused: true when they did not run because this run already ran them.
+function startFullServices(root, config, runnerId, { once = false } = {}) {
   const commands = config.runners?.[runnerId]?.full_setup_commands;
-  if (!Array.isArray(commands) || commands.length === 0) return null;
-  return runSetup(root, { setup_env: config.setup_env, setup_commands: commands })?.error ?? null;
+  if (!Array.isArray(commands) || commands.length === 0) return { error: null, reused: false };
+  const runId = runKeyOf(root);
+  const deps = readyStamp(unitGitCwd(root))?.deps ?? null;
+  const done = readReady(root)?.fullSetup?.[runnerId];
+  if (once && runId !== null && done?.runId === runId && done.deps === deps) return { error: done.error ?? null, reused: true };
+  const error = runSetup(root, { setup_env: config.setup_env, setup_commands: commands })?.error ?? null;
+  if (runId !== null) {
+    const ready = readReady(root) ?? {};
+    writeReady(root, { ...ready, fullSetup: { ...(ready.fullSetup ?? {}), [runnerId]: { runId, deps, at: new Date().toISOString(), ...(error === null ? {} : { error }) } } });
+  }
+  return { error, reused: false };
+}
+
+// The run a full setup is kept for: the run's id, else its stage's; null with no run.
+function runKeyOf(root) {
+  try {
+    const ledger = readLedger(ledgerPathOf(root));
+    return ledger.runId ?? ledger.stage?.runId ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// A single test that needs its runner's full tier, run there (cause first): the full setup once in the run, then the
+// test under full_env. A test still skipped after a setup the run reused gets the setup once more (what it started may
+// have stopped since). Returns { run, setup: the setup's error or null }.
+async function inFullTier(root, config, row, pass, where) {
+  let setup = startFullServices(root, config, row.runner_id, { once: true });
+  let run = await pass.again(where);
+  if (setup.reused && setup.error === null && ranNoTest(where, run, row)?.includes("skipped")) {
+    setup = startFullServices(root, config, row.runner_id);
+    run = await pass.again(where);
+  }
+  return { run, setup: setup.error };
 }
 
 // What keeps a skipped test from running here (shared-node/env-guard.mjs): the variables its file's skip guards read, set
 // against its runner's full_env, and its setup's error. Null when pb cannot tell.
-function envBlockerOf(root, config, row, setupError) {
+// reran: it was run again in its runner's full tier, and still skipped.
+function envBlockerOf(root, config, row, setupError, reran = false) {
   const runner = config.runners?.[row.runner_id] ?? {};
-  return envBlocker({ vars: skipGuardVars(fileTextOrNull(root, row.test_file)), fullEnv: runner.full_env, runner: row.runner_id, setupError });
+  return envBlocker({ vars: skipGuardVars(fileTextOrNull(root, row.test_file)), fullEnv: runner.full_env, runner: row.runner_id, setupError, reran });
 }
 
 // The RED principle: a test for this behaviour exists and fails for the right reason (on the missing behaviour, not a
@@ -3273,20 +3336,23 @@ async function cycleCheckpoint(context) {
   const head = headOf(root);
   // The test's run, its own file's and its runner's whole run when pb must read them, share its runner's limit (passBudget).
   const pass = passBudget([test], root);
-  let run = await pass.first(test);
-  // A test its runner skipped runs again where test-config can give it its environment (skippedRerun), after its runner's
-  // full_setup_commands start what it needs.
-  const where = skippedRerun(config, row, test, run);
-  const setup = where === null ? null : startFullServices(root, config, row.runner_id);
-  if (where !== null) run = await pass.again(where);
+  // A test whose file needs its runner's full tier (full_test_files) runs there from its first run. Any other test its
+  // runner skipped runs again where test-config can give it its environment (skippedRerun). Either way the runner's
+  // full_setup_commands start what it needs first, once in the run (inFullTier).
+  const tier = fullTierRun(config, row, test);
+  let run = tier === null ? await pass.first(test) : null;
+  const where = tier ?? skippedRerun(config, row, test, run);
+  let setup = null;
+  if (where !== null) ({ run, setup } = await inFullTier(root, config, row, pass, where));
   const none = ranNoTest(test, run, row);
   if (none !== null) {
-    const blocked = none.includes("skipped") ? envBlockerOf(root, config, row, setup) : null;
-    recordCycleRun(context, row, { ...cycleRun(run, false), head, ...(blocked === null ? {} : { blocked }) });
+    const skipped = none.includes("skipped");
+    const blocked = skipped ? envBlockerOf(root, config, row, setup, where !== null) : null;
+    recordCycleRun(context, row, { ...cycleRun(run, false), head, ...(skipped ? { skipped: none } : {}), ...(blocked === null ? {} : { blocked }) });
     if (blocked !== null) throw new EnvBlocked(`test ${id} ran no test: ${none}, so nothing was committed. It needs an environment this run does not give: ${blocked.why}. No new try can change that, so pb leaves it for the build's end, which takes it as a doubt pb decided and builds the rest; ${blocked.how}`);
     throw new Refusal(`test ${id} ran no test: ${none}, so nothing was committed. ${notRunAdvice(none)}`);
   }
-  const judged = await judgedCycleRun(context, config, row, step, test, run, head, pass);
+  const judged = await judgedCycleRun(context, config, row, step, test, run, head, pass, where?.env);
   run = judged.run ?? run;
   const met = judged.passed ?? meetsStep(step, test, run);
   // A RED over its runner's max_test_seconds is no RED: it goes back to be a fast unit test.
@@ -3342,12 +3408,14 @@ async function withEarlySuite(context, config, done) {
 // - its runner cannot start at all: pb cannot judge any test, so the run stops (check-failed). A timeout is the test's.
 // Returns { run } to judge the step by in place of the first run, or { passed } to override meetsStep, with fileRun; {}
 // when the first run speaks for the test.
-// pass: the test's run's passBudget, so each further run draws from what it left of the runner's limit.
-async function judgedCycleRun(context, config, row, step, test, run, head, pass) {
+// pass: the test's run's passBudget, so each further run draws from what it left of the runner's limit. env: the full
+// tier's, when the test ran there, so its file runs there too.
+const withEnv = (plan, env) => (env === undefined ? plan : { ...plan, env });
+async function judgedCycleRun(context, config, row, step, test, run, head, pass, env) {
   const odd = run.exitCode !== 0 && !run.timedOut && !test.failureCodes.includes(run.exitCode) && (run.failures ?? []).length === 0 && !collectedNoTest(run);
   const unnamed = step === "red" && test.failureCodes.includes(run.exitCode) && !run.timedOut && !namesTest(run, row);
   if (!odd && !unnamed) return {};
-  const again = await pass.again(ownFilePlan(config, row, context.root), tolerantRun);
+  const again = await pass.again(withEnv(ownFilePlan(config, row, context.root), env), tolerantRun);
   const fileRun = { argv: again.argv, exitCode: again.exitCode, timedOut: again.timedOut, excerpt: String(again.excerpt ?? again.cannotRun ?? "").slice(-1500) };
   if (typeof again.cannotRun === "string") {
     recordCycleRun(context, row, { ...cycleRun(run, false), head, fileRun });
@@ -3557,9 +3625,10 @@ async function closedRuns(config, closedRows, root) {
     }
     for (const [i, plan] of plans.entries()) {
       const alone = batchRun === null ? await pass.first(plan) : await pass.again(plan);
-      // A closed test its runner skipped runs again where test-config gives it its environment (skippedRerun).
+      // A closed test its runner skipped runs again where test-config gives it its environment (skippedRerun), after its
+      // runner's full setup, once in the run.
       const where = skippedRerun(config, rows[i], plan, alone);
-      const run = where === null ? alone : await pass.again(where);
+      const run = where === null ? alone : (await inFullTier(root, config, rows[i], pass, where)).run;
       checked.push({ plan, run: await judgedAlone(config, rows[i], plan, run, root, pass), row: rows[i] });
     }
   }
@@ -4552,7 +4621,9 @@ function tddState(args) {
   const carry = cutPresent.length > 0 ? null : carriedList(root, ledger);
   const failing = handedFailing(root, ledger);
   readTestConfig(root, ledger.configHash);
-  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(carry === null ? {} : { carry }), ...(recheckFirst(ledger, carry) ? { recheckFirst: true } : {}), ...(healed.length === 0 ? {} : { healed }), ...(failing.length === 0 ? {} : { failing }), scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent };
+  // The task's final checks with their newest results: the coverage check names one for a case a full-env test covers.
+  const finalChecks = finalCheckResults(ledger).map(({ id, result }) => ({ id, result }));
+  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(finalChecks.length === 0 ? {} : { finalChecks }), ...(carry === null ? {} : { carry }), ...(recheckFirst(ledger, carry) ? { recheckFirst: true } : {}), ...(healed.length === 0 ? {} : { healed }), ...(failing.length === 0 ? {} : { failing }), scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent };
 }
 
 // The build's returns of one role from earlier passes, newest first.
@@ -4775,7 +4846,11 @@ function testsToRebuild(root, path) {
     // In auto mode no human answers: pb cuts the tests itself, as the human's cut would, and the build goes on. The report
     // lists each cut as a check a person still runs, and the human can bring a test back at the end review.
     if (autoRun(ledger)) {
-      updateLedger(path, withTestsCut(cutEntries(ledger.tests?.perTest ?? {}, plannedRows(root), ids, { reason: `pb cut it in auto mode: ${detail}`, by: "pb" })));
+      const cuts = cutEntries(ledger.tests?.perTest ?? {}, plannedRows(root), ids, { reason: `pb cut it in auto mode: ${detail}`, by: "pb" });
+      updateLedger(path, withTestsCut(cuts));
+      // A test pb saw skipped stays in its file, a doubt that says so: never deleted silently.
+      commitKeptTests(root, path, cuts, rows);
+      for (const { id, selector, kept } of cuts.filter((cut) => typeof cut.kept === "string")) doubtAtPublish(root, ledger.task, "a test pb could not run", `Test ${id} (${selector?.test_function} in ${selector?.test_file}) was skipped where pb runs single tests: ${kept}. pb cut it from the task and kept it in its file, and built the rest. Make it run here (its runner's full_env and full_setup_commands in .pairingbuddy/test-config.json, or full_test_files for its file) and bring it back, or keep the work as it is`);
       return blocked.length === 0 ? [] : settleBlocked(root, path, readLedger(path), blocked, rows);
     }
     const options = ["Read the runs of those tests in /pb-report and tell the session what to change, or cut the test. pb stage fail clears the stop and the build runs again, keeping every test that passes."];
@@ -4810,7 +4885,8 @@ function settleBlocked(root, path, ledger, rows, allRows) {
       const next = withTestsCut(cuts)(current);
       return { ...next, tests: withBlockedGapsLeft(next.tests, allRows) };
     });
-    for (const { id, fn, file, why, how } of said) doubtAtPublish(root, ledger.task, "a test pb could not run", `Test ${id} (${fn} in ${file}) never ran here: ${why}. pb cut it and built the rest; ${how}. Bring it back once it can run, or keep the work as it is`);
+    commitKeptTests(root, path, cuts, allRows);
+    for (const { id, fn, file, why, how } of said) doubtAtPublish(root, ledger.task, "a test pb could not run", `Test ${id} (${fn} in ${file}) never ran here: ${why}. pb cut it from the task and kept it in ${file}, and built the rest; ${how}. Bring it back once it can run, or keep the work as it is`);
     return [];
   }
   const options = [`Give the tests what they need and run pb stage fail, which builds them again: ${said[0].how}. Or cut them.`];
@@ -6136,6 +6212,19 @@ function assertNoPlaceholderTests(root, ledger) {
   throw new Refusal(`the task's tests still hold a placeholder, and pb never ends a task on one: ${shown}. Nothing was touched: write each real test, or have the human cut it with a reason, then end the task`);
 }
 
+// The coverage gaps, each that names no full-env test given the one its words name (edge-behaviour.mjs namedFullEnvTest).
+function withNamedFullEnvTests(root, ledger, gaps) {
+  const finalChecks = finalCheckResults(ledger);
+  const definedIn = (file, name) => {
+    const text = fileTextOrNull(root, file);
+    return text !== null && isDefinedIn(text, name);
+  };
+  return gaps.map((gap) => {
+    const named = namedFullEnvTest(gap, { finalChecks, definedIn });
+    return named === null || named === gap.full_env_test ? gap : { ...gap, full_env_test: named };
+  });
+}
+
 // Whether the plan unit holding this task still has unticked tasks after it was ticked: a spike there is one task of the
 // unit, whose commits ride the unit's PR, so it does not close the unit. With no plan, or a plan with no unit around the
 // task, the spike is a unit of its own.
@@ -6168,8 +6257,9 @@ function taskEnd(args) {
   // Behaviour with no test is one list (edge-behaviour.mjs): the scenarios the coverage check and the review left join it.
   // A case whose test pb cut for a missing environment is the human's already, never one more send-back. A case a full-env
   // test covers (full_env_test) is built by it once the final check that ran it passed, else the human's: no build can run
-  // that test.
-  const untested = untestedScenarios(root, ledger, loadStages(PLUGIN_ROOT));
+  // that test. pb names that test itself when the gap's words name one in the tree and a final check that ran it green
+  // (namedFullEnvTest): the coverage agent does not always fill full_env_test.
+  const untested = withNamedFullEnvTests(root, ledger, untestedScenarios(root, ledger, loadStages(PLUGIN_ROOT)));
   if (untested.length > 0) updateLedger(path, (current) => ({ ...current, tests: withFullEnvCover(withBlockedGapsLeft(withUntestedGaps(current.tests, untested, { step: "coverage", stage: current.stage.name, attempt: current.stage.attempt }), edgeGapRows(root, current)), finalCheckResults(current)) }));
   const edgeGaps = assertEdgeGapsBuilt(root, path, readLedger(path));
   if (opened !== null && edgeGaps.length > 0) opened.record.edgeGaps = edgeGaps;

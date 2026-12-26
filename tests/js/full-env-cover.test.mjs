@@ -7,11 +7,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { edgeGapStates, unbuiltEdgeGaps, withFullEnvCover, withUntestedGaps } from "../../shared-node/edge-behaviour.mjs";
+import { edgeGapStates, namedFullEnvTest, unbuiltEdgeGaps, withFullEnvCover, withUntestedGaps } from "../../shared-node/edge-behaviour.mjs";
 
 const from = { step: "coverage", stage: "code-safety-net", attempt: 1 };
-const DB_TEST = { test_file: "tests/orders.db.test.mjs", test_function: "numbers stay gapless", final_check: "dev-db" };
-const coverageGap = (over = {}) => ({ scenario_id: "orders", test_case_id: "orders-gapless", description: "covered by the dev-db test, needs only recording", full_env_test: DB_TEST, ...over });
+const DB_TEST = { test_file: "tests/orders.db.test.mjs", test_function: "batches stay complete", final_check: "dev-db" };
+const coverageGap = (over = {}) => ({ scenario_id: "orders", test_case_id: "widget-batch", description: "covered by the dev-db test, needs only recording", full_env_test: DB_TEST, ...over });
 const check = (result, over = {}) => ({ id: "dev-db", result, note: "37 of 37", at: "2026-01-01T00:00:00Z", ...over });
 
 test("a case covered by a full-env test whose final check passed is built by that test, with no send-back", () => {
@@ -19,7 +19,7 @@ test("a case covered by a full-env test whose final check passed is built by tha
 
   const [state] = edgeGapStates({ tests, rows: [] });
   assert.equal(state.built, true);
-  assert.match(state.by, /tests\/orders\.db\.test\.mjs::numbers stay gapless/);
+  assert.match(state.by, /tests\/orders\.db\.test\.mjs::batches stay complete/);
   assert.match(state.by, /final check dev-db passed/);
   assert.deepEqual(unbuiltEdgeGaps({ tests, rows: [] }), [], "nothing for the build");
 });
@@ -29,7 +29,7 @@ test("a case whose full-env test's final check failed, did not run or has no res
     const tests = withFullEnvCover(withUntestedGaps({}, [coverageGap()], from), checks);
 
     assert.deepEqual(unbuiltEdgeGaps({ tests, rows: [] }), [], "no send-back to the build");
-    assert.match(tests.edgeGaps[0].doubt, /covered only by the full-env test tests\/orders\.db\.test\.mjs::numbers stay gapless, which the build's single-test runs cannot run/);
+    assert.match(tests.edgeGaps[0].doubt, /covered only by the full-env test tests\/orders\.db\.test\.mjs::batches stay complete, which the build's single-test runs cannot run/);
     assert.match(tests.edgeGaps[0].doubt, said);
   }
 });
@@ -37,7 +37,7 @@ test("a case whose full-env test's final check failed, did not run or has no res
 test("the newest result of the check counts, and a gap with no full-env test stays work for the build", () => {
   const tests = withFullEnvCover(withUntestedGaps({}, [coverageGap(), { scenario_id: "orders", test_case_id: "orders-total", description: "no test for the total" }], from), [check("fail"), check("pass")]);
 
-  assert.deepEqual(edgeGapStates({ tests, rows: [] }).map(({ id, built }) => [id, built]), [["orders-gapless", true], ["orders-total", false]]);
+  assert.deepEqual(edgeGapStates({ tests, rows: [] }).map(({ id, built }) => [id, built]), [["widget-batch", true], ["orders-total", false]]);
 });
 
 test("a gap filed earlier with no test named takes the full-env test a later coverage check names", () => {
@@ -56,4 +56,47 @@ test("task end runs the full-env rule on the gaps it folds in, and the coverage 
     const item = read.properties.gaps.items;
     assert.deepEqual(item.properties.full_env_test.required, ["test_file", "test_function", "final_check"], schema);
   }
+});
+
+// The coverage agent cannot be trusted to fill full_env_test (live: a gap's own words named the full-env test and the final
+// check that ran it green, and task end still sent the case back twice). pb names it itself when the gap's words name a
+// test that is in the tree and a final check whose newest result passed.
+const TREE = { "tests/orders.db.test.mjs": 'it("batches stay complete", async () => {});\nit("totals add up", async () => {});\n' };
+const definedIn = (file, name) => Object.hasOwn(TREE, file) && TREE[file].includes(`it(${JSON.stringify(name)}`);
+const wordsGap = (description) => ({ scenario_id: "orders", test_case_id: "widget-batch", description });
+
+test("pb names the full-env test a gap's words name, when it is in the tree and the final check they name passed", () => {
+  const gap = wordsGap('covered by "batches stay complete" in tests/orders.db.test.mjs, which final check dev-db runs');
+
+  assert.deepEqual(namedFullEnvTest(gap, { finalChecks: [check("pass")], definedIn }), DB_TEST);
+});
+
+test("a final check numbered by its task is found by the id the words use", () => {
+  const gap = wordsGap("tests/orders.db.test.mjs 'batches stay complete' passed under dev-db");
+
+  assert.deepEqual(namedFullEnvTest(gap, { finalChecks: [check("pass", { id: "2.dev-db" })], definedIn }), { ...DB_TEST, final_check: "2.dev-db" });
+});
+
+test("pb names no full-env test unless the test is in the tree, it is the only one named, and the named check's newest result passed", () => {
+  const cases = [
+    ['covered by "batches stay complete" in tests/orders.db.test.mjs under dev-db', [check("pass"), check("fail")], "the newest result failed"],
+    ['covered by "batches stay complete" in tests/orders.db.test.mjs under dev-db', [], "no result"],
+    ['covered by "batches stay complete" in tests/orders.db.test.mjs', [check("pass")], "no check named"],
+    ['covered by "numbers never gap" in tests/orders.db.test.mjs under dev-db', [check("pass")], "no such test in the file"],
+    ['covered by "batches stay complete" in tests/missing.db.test.mjs under dev-db', [check("pass")], "no such file"],
+    ['covered by "batches stay complete" and "totals add up" in tests/orders.db.test.mjs under dev-db', [check("pass")], "two tests named"],
+  ];
+  for (const [description, finalChecks, why] of cases) assert.equal(namedFullEnvTest(wordsGap(description), { finalChecks, definedIn }), null, why);
+});
+
+test("a gap that already names its full-env test keeps it", () => {
+  const named = { ...DB_TEST, test_function: "totals add up" };
+  const gap = { ...wordsGap('covered by "batches stay complete" in tests/orders.db.test.mjs under dev-db'), full_env_test: named };
+
+  assert.deepEqual(namedFullEnvTest(gap, { finalChecks: [check("pass")], definedIn }), named);
+});
+
+test("task end names the full-env test of each coverage gap before it settles them", () => {
+  const cli = readFileSync(new URL("../../cli/pb.mjs", import.meta.url), "utf8");
+  assert.match(cli, /namedFullEnvTest\(/);
 });

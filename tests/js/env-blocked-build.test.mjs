@@ -15,8 +15,8 @@ import { ROOT, STAGE_SCRIPT, agents, makeRepo, removeTempDirs, row } from "./rea
 
 after(removeTempDirs);
 
-const GUARD = "describe.skipIf(!process.env.LOCAL_STORES)";
-const OUTCOMES = { byContent: { t0: ["the change"], t1: ["the change"] }, skips: { "tests/a.mjs::t0": "LOCAL_STORES" } };
+const GUARD = "describe.skipIf(!process.env.NEEDS_SERVICE)";
+const OUTCOMES = { byContent: { t0: ["the change"], t1: ["the change"] }, skips: { "tests/a.mjs::t0": "NEEDS_SERVICE" } };
 
 function build(repo, { gaps = [] } = {}) {
   const tries = {};
@@ -59,9 +59,31 @@ test("in auto mode a test that skips on a variable no runner gives costs one RED
   assert.equal(ledger.tests.perTest.t1.green.done, true, "the rest of the build goes on");
   const cut = (ledger.tests.cut ?? []).find(({ id }) => id === "t0");
   assert.equal(cut?.by, "pb", JSON.stringify(ledger.tests.cut));
-  assert.match(cut.reason, /LOCAL_STORES/);
-  assert.match(cut.blocked, /LOCAL_STORES/);
-  assert.match(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"), /LOCAL_STORES.*runners\.fake\.full_env/, "a doubt pb decided names the variable and the config that gives it");
+  assert.match(cut.reason, /NEEDS_SERVICE/);
+  assert.match(cut.blocked, /NEEDS_SERVICE/);
+  assert.match(cut.kept, /NEEDS_SERVICE/, "the test stays in its file: no cut removal takes it out");
+  assert.match(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"), /NEEDS_SERVICE.*runners\.fake\.full_env/, "a doubt pb decided names the variable and the config that gives it");
+});
+
+// A test pb sees skipped at its RED is never deleted silently, whatever the reason: one whose skip pb cannot explain is
+// kept in its file when pb cuts it, and the doubt says why.
+test("in auto mode a test skipped for a reason pb cannot read is kept in its file when pb cuts it, as a doubt saying it was skipped", async () => {
+  const repo = makeRepo({ taskType: "bug_fix", policy: { mode: "auto", source: "permission_mode" } });
+  repo.outcomes(OUTCOMES);
+  const unguarded = build(repo);
+  const act = (role, key) => {
+    const done = unguarded.act(role, key);
+    repo.write("tests/a.mjs", readFileSync(join(repo.dir, "tests/a.mjs"), "utf8").replace(`${GUARD}\n`, ""));
+    return done;
+  };
+
+  await run(repo, { act, tries: unguarded.tries });
+
+  const ledger = repo.ledger();
+  const cut = (ledger.tests.cut ?? []).find(({ id }) => id === "t0");
+  assert.equal(cut?.by, "pb", JSON.stringify({ cut: ledger.tests.cut, stop: ledger.stop }));
+  assert.match(cut.kept, /skipped/);
+  assert.match(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"), /t0.*skipped/, "a doubt says the test was skipped and kept");
 });
 
 test("outside auto the build stops on such a test at its end, naming the variable, after one RED and no rebuild", async () => {
@@ -73,12 +95,12 @@ test("outside auto the build stops on such a test at its end, naming the variabl
 
   const { stop } = repo.ledger();
   assert.equal(stop?.code, "tests-not-built", JSON.stringify(stop));
-  assert.match(stop.detail, /LOCAL_STORES/);
+  assert.match(stop.detail, /NEEDS_SERVICE/);
   assert.equal(stand.tries["implement-tests t0"], 1);
 });
 
 test("with the variable in full_env and its service started by full_setup_commands, the test is built like any other", async () => {
-  const runner = { name: "fake", command: "node fake.mjs", test_directory: "tests", file_pattern: "*.mjs", run_args: [], selector_template: ["{test_file}::{test_function}"], full_env: { LOCAL_STORES: "1" }, full_setup_commands: ["node .git/up.mjs"] };
+  const runner = { name: "fake", command: "node fake.mjs", test_directory: "tests", file_pattern: "*.mjs", run_args: [], selector_template: ["{test_file}::{test_function}"], full_env: { NEEDS_SERVICE: "1" }, full_setup_commands: ["node .git/up.mjs"] };
   const repo = makeRepo({ taskType: "bug_fix", runners: { fake: runner } });
   repo.write(".git/up.mjs", 'import { writeFileSync } from "node:fs";\nwriteFileSync(".git/up", "1");\n');
   repo.outcomes(OUTCOMES);

@@ -53,7 +53,7 @@ const gitEnv = () => ({ ...process.env, ...ISOLATED_GIT, HOME: NO_HOME, XDG_CONF
 const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", env: gitEnv(), stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 const FAKE_TESTS = `
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 const argv = process.argv.slice(2);
 appendFileSync(${JSON.stringify(RUNS)}, JSON.stringify(argv) + "\\n");
 const outcomes = JSON.parse(readFileSync(".git/outcomes.json", "utf8"));
@@ -65,7 +65,9 @@ const exit = (code) => { if (code !== 0 && code !== 5) console.log("FAILED " + a
 const holds = (files) => Object.entries(files).every(([file, text]) => { try { return readFileSync(file, "utf8") === text; } catch { return false; } });
 // An outcome { skipUnless: "VAR", then: outcome } skips the test unless VAR is set, as describe.skipIf(!process.env.VAR)
 // does: the run passes saying it skipped it. With VAR set it is the then outcome.
-const skips = (outcome) => typeof outcome === "object" && outcome !== null && typeof outcome.skipUnless === "string" && !process.env[outcome.skipUnless];
+// A skipUnless of "file:<path>" skips unless that file exists: a service a setup command starts.
+const given = (name) => (name.startsWith("file:") ? existsSync(name.slice(5)) : Boolean(process.env[name]));
+const skips = (outcome) => typeof outcome === "object" && outcome !== null && typeof outcome.skipUnless === "string" && !given(outcome.skipUnless);
 const exitOf = (outcome) => (skips(outcome) ? 0 : typeof outcome === "object" && outcome !== null && typeof outcome.skipUnless === "string" ? exitOf(outcome.then) : typeof outcome === "object" && outcome !== null ? (holds(outcome.while) ? 0 : 1) : outcome);
 for (const one of argv) if (skips(outcomes[one])) console.log(one + " SKIPPED (needs " + outcomes[one].skipUnless + ")");
 const codeOf = (one) => {
@@ -1142,6 +1144,30 @@ describe("pb tdd state", IN_PARALLEL, () => {
     assert.deepEqual(state.cutPresent, [{ id: "t2", test_file: "tests/a.mjs", test_function: "t2" }]);
   });
 
+  // A test pb saw skipped at its RED is never taken out of its file: pb cut it from the task as one that cannot run here,
+  // and it stays for a person to run (a doubt at publish).
+  test("leaves out a cut test pb kept because it was skipped where pb runs single tests", () => {
+    const selector = (id) => ({ runner_id: "fake", test_file: "tests/a.mjs", test_function: id });
+    const cut = [{ id: "t2", reason: "pb cut it in auto mode: it needs an environment this run does not give", at: "2026-01-01T00:00:00.000Z", selector: selector("t2"), by: "pb", kept: "it skips unless NEEDS_SERVICE is set" }];
+    const repo = makeRepo({ rows: [row("t1"), row("t2")], ledger: { ...stagesWith(1), tests: { cut } } });
+    repo.write("tests/a.mjs", "def t1():\n    pass\n\ndef t2():\n    assert stores()\n");
+    scenarios(repo, 1);
+
+    const state = assertPasses(pb(repo, "tdd", "state"));
+
+    assert.deepEqual(state.cutPresent, []);
+  });
+
+  test("names the task's final checks with their newest results, for the coverage check", () => {
+    const finalChecks = [{ id: "dev-db", result: "fail", note: "a", at: "2026-01-01T00:00:00.000Z" }, { id: "dev-db", result: "pass", note: "b", at: "2026-01-01T00:01:00.000Z" }];
+    const repo = makeRepo({ rows: [row("t1")], ledger: { ...stagesWith(1), finalChecks } });
+    scenarios(repo, 1);
+
+    const state = assertPasses(pb(repo, "tdd", "state"));
+
+    assert.deepEqual(state.finalChecks, [{ id: "dev-db", result: "pass" }]);
+  });
+
   // Live, a base-merge Mend (2026-12-16): tests built for "full-suite-passes" and "lint-and-format-clean" kept the suite
   // red. pb takes such a test off the task itself, as a final check it runs, names its code for removal, and carries no
   // earlier list past it; the scenarios that list it go back to be enumerated again.
@@ -1535,23 +1561,23 @@ describe("a selected test its runner skips", IN_PARALLEL, () => {
   // Live (2026-12-25): a RED whose test skips unless an opt-in variable is set was refused as skipped on every try, 40 RED
   // agents in all, and nothing named what it lacked. pb reads the guard and names the variable on the first try, and the
   // step's tries end at once: no new try can set it.
-  const GUARDED = 'describe.skipIf(!process.env.LOCAL_STORES)("store", () => {\n  it("t1", () => {\n    expect(read()).toBe(1);\n  });\n});\n';
+  const GUARDED = 'describe.skipIf(!process.env.NEEDS_SERVICE)("store", () => {\n  it("t1", () => {\n    expect(read()).toBe(1);\n  });\n});\n';
 
   test("RED whose test skips on a variable no full_env gives names it on the first try, ends its tries, and records the blocker", () => {
-    const repo = makeRepo({ outcomes: { "tests/a.mjs::t1": { skipUnless: "LOCAL_STORES", then: 1 } } });
+    const repo = makeRepo({ outcomes: { "tests/a.mjs::t1": { skipUnless: "NEEDS_SERVICE", then: 1 } } });
     repo.write("tests/a.mjs", GUARDED);
     writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
 
     const refused = step(repo, "red", redKey());
 
-    assertRefused(repo, repo.head(), refused, /skips it unless LOCAL_STORES is set, and no full_env of runner fake/);
+    assertRefused(repo, repo.head(), refused, /skips it unless NEEDS_SERVICE is set, and no full_env of runner fake/);
     assert.match(refused.stderr, /runners\.fake\.full_setup_commands/, "it says how test-config.json can give it");
     assert.match(refused.stderr, /^pb: nothing new: /m, "the step's tries end here");
-    assert.deepEqual(repo.ledger().tests.perTest.t1.red.blocked.missing, ["LOCAL_STORES"]);
+    assert.deepEqual(repo.ledger().tests.perTest.t1.red.blocked.missing, ["NEEDS_SERVICE"]);
   });
 
   test("with full_setup_commands, pb starts what the test needs before it runs it again under full_env", () => {
-    const repo = makeRepo({ runnerConfig: { full_env: { LOCAL_STORES: "1" }, full_setup_commands: ["node .git/setup.mjs"] }, outcomes: { "tests/a.mjs::t1": { skipUnless: "LOCAL_STORES", then: 1 } } });
+    const repo = makeRepo({ runnerConfig: { full_env: { NEEDS_SERVICE: "1" }, full_setup_commands: ["node .git/setup.mjs"] }, outcomes: { "tests/a.mjs::t1": { skipUnless: "NEEDS_SERVICE", then: 1 } } });
     repo.write(".git/setup.mjs", 'import { writeFileSync } from "node:fs";\nwriteFileSync(".git/service-up", "1");\n');
     repo.write("tests/a.mjs", GUARDED);
     writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
@@ -1563,13 +1589,85 @@ describe("a selected test its runner skips", IN_PARALLEL, () => {
   });
 
   test("a test still skipped under its full_env is blocked on what is not running, with the setup's error", () => {
-    const repo = makeRepo({ runnerConfig: { full_env: { LOCAL_STORES: "1" }, full_setup_commands: ["node -e process.exit(3)"] }, outcomes: { "tests/a.mjs::t1": { skipUnless: "STORES_UP", then: 1 } } });
+    const repo = makeRepo({ runnerConfig: { full_env: { NEEDS_SERVICE: "1" }, full_setup_commands: ["node -e process.exit(3)"] }, outcomes: { "tests/a.mjs::t1": { skipUnless: "STORES_UP", then: 1 } } });
     repo.write("tests/a.mjs", GUARDED);
     writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
 
     const refused = step(repo, "red", redKey());
 
-    assertRefused(repo, repo.head(), refused, /still skipped under its runner's full_env \(LOCAL_STORES\), so what it needs is not running: the setup command node -e process\.exit\(3\) failed/);
+    assertRefused(repo, repo.head(), refused, /still skipped under its runner's full_env \(NEEDS_SERVICE\), so what it needs is not running: the full setup failed: the setup command node -e process\.exit\(3\) failed/);
+    assert.match(refused.stderr, /^pb: nothing new: /m);
+  });
+
+  // The full setup brings up services (a database, a queue): it runs once in a run, not before every test.
+  const COUNTING_SETUP = 'import { appendFileSync } from "node:fs";\nappendFileSync(".git/setups", "1\\n");\n';
+  const setupsRun = (repo) => (existsSync(join(repo.dir, ".git", "setups")) ? readFileSync(join(repo.dir, ".git", "setups"), "utf8").trim().split("\n").length : 0);
+  const redOf = (repo, id) => {
+    writeArtifact(repo, redKey(id), fileReturn(redKey(id), { files_changed: ["tests/a.mjs"] }));
+    return step(repo, "red", redKey(id));
+  };
+
+  test("the full setup runs once in a run: a second skipped test runs under full_env without starting it again", () => {
+    const outcomes = { "tests/a.mjs::t1": { skipUnless: "NEEDS_SERVICE", then: 1 }, "tests/a.mjs::t2": { skipUnless: "NEEDS_SERVICE", then: 1 } };
+    const repo = makeRepo({ runnerConfig: { full_env: { NEEDS_SERVICE: "1" }, full_setup_commands: ["node .git/setup.mjs"] }, outcomes, rows: [row("t1"), row("t2")] });
+    repo.write(".git/setup.mjs", COUNTING_SETUP);
+    repo.write("tests/a.mjs", "real t1\nreal t2\n");
+
+    assertPasses(redOf(repo, "t1"));
+    assertPasses(redOf(repo, "t2"));
+
+    assert.equal(setupsRun(repo), 1);
+    assert.equal(repo.ledger().tests.perTest.t2.red.done, true);
+  });
+
+  test("a test still skipped after a setup this run already ran gets the setup once more before pb calls it blocked", () => {
+    const outcomes = { "tests/a.mjs::t1": { skipUnless: "file:.git/service-up", then: 1 } };
+    const repo = makeRepo({ runnerConfig: { full_env: { NEEDS_SERVICE: "1" }, full_setup_commands: ["node .git/setup.mjs"] }, outcomes });
+    repo.write(".git/setup.mjs", 'import { appendFileSync, writeFileSync } from "node:fs";\nappendFileSync(".git/setups", "1\\n");\nwriteFileSync(".git/service-up", "1");\n');
+    repo.write("tests/a.mjs", "real t1\n");
+    // The run's setup ran earlier, and what it started has stopped since.
+    assertPasses(pb(repo, "test", "--full"));
+    rmSync(join(repo.dir, ".git", "service-up"));
+
+    assertPasses(redOf(repo, "t1"));
+
+    assert.equal(setupsRun(repo), 2);
+  });
+
+  // Cause first: a runner can name the test files that need its full tier (full_test_files). Those run under full_env,
+  // after the full setup, from their first single-test run, so their runner never has to report a skip.
+  test("a test file the runner's full_test_files names runs under full_env from its first run", () => {
+    const repo = makeRepo({ runnerConfig: { full_env: { NEEDS_SERVICE: "1" }, full_setup_commands: ["node .git/setup.mjs"], full_test_files: ["tests/*.mjs"] }, outcomes: { "tests/a.mjs::t1": { skipUnless: "NEEDS_SERVICE", then: 1 } } });
+    repo.write(".git/setup.mjs", COUNTING_SETUP);
+    repo.write("tests/a.mjs", "real t1\n");
+
+    assertPasses(redOf(repo, "t1"));
+
+    assert.equal(repo.runs().filter(([selected]) => selected === "tests/a.mjs::t1").length, 1, "one run, under full_env: no skipped run first");
+    assert.equal(setupsRun(repo), 1);
+  });
+
+  // Never a loop: a test the full setup and full_env could not make run is blocked on its first try, whatever its file
+  // says, so the build takes it as a doubt and its tries end.
+  test("a test still skipped under full_env after a setup that worked is blocked on its first try, even with no guard pb can read", () => {
+    const repo = makeRepo({ runnerConfig: { full_env: { NEEDS_SERVICE: "1" }, full_setup_commands: ["node .git/setup.mjs"] }, outcomes: { "tests/a.mjs::t1": { skipUnless: "OTHER_FLAG", then: 1 } } });
+    repo.write(".git/setup.mjs", COUNTING_SETUP);
+    repo.write("tests/a.mjs", "real t1\n");
+
+    const refused = redOf(repo, "t1");
+
+    assertRefused(repo, repo.head(), refused, /still skipped under its runner's full_env/);
+    assert.match(refused.stderr, /^pb: nothing new: /m);
+    assert.equal(typeof repo.ledger().tests.perTest.t1.red.blocked.why, "string");
+  });
+
+  test("a full setup that fails is said plainly, and the test is blocked on it", () => {
+    const repo = makeRepo({ runnerConfig: { full_env: { NEEDS_SERVICE: "1" }, full_setup_commands: ["node -e process.exit(3)"] }, outcomes: { "tests/a.mjs::t1": { skipUnless: "file:.git/service-up", then: 1 } } });
+    repo.write("tests/a.mjs", "real t1\n");
+
+    const refused = redOf(repo, "t1");
+
+    assertRefused(repo, repo.head(), refused, /the full setup failed: the setup command node -e process\.exit\(3\) failed/);
     assert.match(refused.stderr, /^pb: nothing new: /m);
   });
 

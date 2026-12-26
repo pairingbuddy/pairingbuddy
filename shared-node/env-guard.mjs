@@ -59,15 +59,17 @@ const listed = (names) => (names.length === 1 ? names[0] : `${names.slice(0, -1)
 
 // What keeps a skipped test from running here, or null when pb cannot tell (no guard variable it can read, no setup that
 // failed): then the step's tries go on as before. vars: skipGuardVars of its file; fullEnv: its runner's full_env;
-// setupError: why its runner's full_setup_commands failed, when they did. Returns { vars, missing, why, how }.
-export function envBlocker({ vars, fullEnv, runner, setupError = null }) {
+// setupError: why its runner's full_setup_commands failed, when they did. reran: pb ran it again under its runner's full
+// environment (the full setup, then full_env) and it was still skipped, so no try can change it whatever its file says:
+// never a loop. Returns { vars, missing, why, how }.
+export function envBlocker({ vars, fullEnv, runner, setupError = null, reran = false }) {
   const given = fullEnv ?? {};
   const missing = vars.filter((name) => !Object.hasOwn(given, name));
-  if (vars.length === 0 && setupError === null) return null;
+  if (vars.length === 0 && setupError === null && !reran) return null;
   const how = `to have pb run it, set runners.${runner}.full_env in .pairingbuddy/test-config.json to give ${vars.length === 0 ? "what it reads" : listed(vars)}, and runners.${runner}.full_setup_commands to start any service it needs (docker compose up -d --wait <service>, say): pb runs those first, then the test under full_env`;
   if (missing.length > 0) {
     return { vars, missing, why: `its file skips it unless ${listed(missing)} ${missing.length === 1 ? "is" : "are"} set, and no full_env of runner ${runner} in test-config.json sets ${missing.length === 1 ? "it" : "them"}`, how };
   }
-  const setup = setupError === null ? "" : `: ${setupError}`;
+  const setup = setupError === null ? "" : `: the full setup failed: ${setupError}`;
   return { vars, missing, why: `it is still skipped under its runner's full_env${vars.length === 0 ? "" : ` (${listed(vars)})`}, so what it needs is not running${setup}`, how };
 }
