@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { PARK, baselineBehind, conflictRoute, conflictTaskMayOpen, mendStep, mendsInRun, takesBaseFirst } from "./auto-route.mjs";
+import { PARK, baselineBehind, conflictRoute, mendStep, mendsInRun, takesBaseFirst } from "./auto-route.mjs";
 import { STALL_AFTER, stalled } from "./limits.mjs";
 import { fullRunStanding, suiteAtHead, unitSuites } from "./full-suite.mjs";
 import { remainingFiles } from "./checkpoint.mjs";
@@ -29,6 +29,7 @@ import { knownTaskTitles, nextTaskNumber } from "./task-numbers.mjs";
 import { autoRunOf } from "./auto-mode.mjs";
 import { rewrittenBranch } from "./publish.mjs";
 import { leftoverText } from "./rename-leftovers.mjs";
+import { existingTaskFor } from "./task-once.mjs";
 
 const gitOr = (root, args) => {
   try {
@@ -171,14 +172,39 @@ const stillOpen = (root, merge, file, ref = null) => stillMarked(root, file, ref
 // deleted by us. Pure.
 export const unitDeletedIn = (lines) => (lines ?? []).map((line) => /^DU (.+)$/.exec(String(line))).filter((found) => found !== null).map((found) => found[1]);
 
-// Each recorded merge HEAD (or ref) still holds whose files are still open (a conflict marker, or the unit's deletion
-// undone), with only those files; [] when every one is resolved. A merge HEAD lost (the branch was reset past it) is no
-// longer the unit's.
+// The files that hold a conflict marker at ref, or in the tree and git's unmerged paths with no ref: read from git, never
+// from a record.
+const MARKER_GREP = ["grep", "-l", "-E", "^(<<<<<<< |>>>>>>> )"];
+const lines = (text) => (text ?? "").split("\n").filter(Boolean);
+function markedFilesAt(root, ref = null) {
+  if (ref !== null) return lines(gitOr(root, [...MARKER_GREP, ref])).map((line) => line.slice(ref.length + 1));
+  return [...new Set([...lines(gitOr(root, MARKER_GREP)), ...lines(gitOr(root, ["diff", "--name-only", "--diff-filter=U"]))])];
+}
+
+// Each recorded merge HEAD (or ref) still holds that left files open now, with only those files; [] when none is open.
+// The files are read from the tree: every file marked now goes to the merge that left its markers on HEAD, the newest
+// merge whose own commit marked it (else the newest whose record names it, else the newest merge), so an older merge
+// whose file a newer merge marked again is never named for it (live, 2026-12-26, T9b: plan next named the Mend of the
+// older merge 2eea606 with the one file of its record, while the newer merge 6acbc13 had left markers in six). A file the
+// unit deleted that the base changed stays open for its merge while it is still there (its deletion undone, no marker).
+// A merge HEAD lost (the branch was reset past it) is no longer the unit's.
 export function conflictsLeft(root, unit, { ref = null } = {}) {
-  return (Array.isArray(unit?.mergeConflicts) ? unit.mergeConflicts : [])
-    .filter(({ sha }) => typeof sha !== "string" || gitOr(root, ["merge-base", "--is-ancestor", sha, ref ?? "HEAD"]) !== null)
+  const held = (Array.isArray(unit?.mergeConflicts) ? unit.mergeConflicts : []).filter(({ sha }) => typeof sha !== "string" || gitOr(root, ["merge-base", "--is-ancestor", sha, ref ?? "HEAD"]) !== null);
+  if (held.length === 0) return [];
+  const marked = markedFilesAt(root, ref);
+  const newestFirst = [...held].reverse();
+  const markedBy = new Map();
+  const leftBy = (merge) => {
+    if (typeof merge.sha !== "string") return merge.files ?? [];
+    if (!markedBy.has(merge.sha)) markedBy.set(merge.sha, markedFilesAt(root, merge.sha));
+    return markedBy.get(merge.sha);
+  };
+  const ownerOf = (file) => newestFirst.find((merge) => leftBy(merge).includes(file)) ?? newestFirst.find((merge) => (merge.files ?? []).includes(file)) ?? newestFirst[0];
+  const owners = new Map(marked.map((file) => [file, ownerOf(file)]));
+  return held
     .map((merge) => {
-      const files = (merge.files ?? []).filter((file) => stillOpen(root, merge, file, ref));
+      const undone = (merge.deleted ?? []).filter((file) => !marked.includes(file) && stillThere(root, file, ref));
+      const files = [...marked.filter((file) => owners.get(file) === merge), ...undone];
       return { ...merge, files, ...(Array.isArray(merge.deleted) ? { deleted: merge.deleted.filter((file) => files.includes(file)) } : {}) };
     })
     .filter((merge) => merge.files.length > 0);
@@ -382,10 +408,6 @@ export function mendRouteFor({ ledger, merge, isTestFile, stated = null, nothing
   return type !== null && pinnedRoute(ledger, type) !== null ? type : null;
 }
 
-// The merges still marked that are open on their own: an older one whose marked files a newer one marked again was
-// replaced by it (the newer merge's Mend resolves them), as conflictMendAction names the newest.
-export const openOnTheirOwn = (merges) => merges.filter((merge, i) => !merges.slice(i + 1).some((later) => merge.files.every((file) => later.files.includes(file))));
-
 const SUITE_MEND_TITLE = /^Mend (\d+) in (.+): the full suite fails at HEAD ([0-9a-f]{7,40})$/;
 
 // The same for the task that makes a red full suite pass: one naming another HEAD is written for the HEAD the suite fails
@@ -395,6 +417,9 @@ export function freshSuiteMendTask(title, failed) {
   if (found === null || found[3] === short(failed.head)) return null;
   return mendTask(found[2], Number(found[1]), failed);
 }
+
+// Whether a task's title is a red-suite Mend's.
+export const isSuiteMendTitle = (title) => SUITE_MEND_TITLE.test(String(title ?? ""));
 
 // The red-suite Mend tasks the unit has done, one after another (tasks: { title, checked }).
 export const suiteMendsDone = (tasks) => (tasks ?? []).filter(({ title, checked }) => checked && SUITE_MEND_TITLE.test(String(title ?? ""))).length;
@@ -407,23 +432,45 @@ export function suiteMendsSpent(root, unit, runSuite) {
   return stalled(suiteMendsDone(tasksForConflicts(root, unit)));
 }
 
-// The merge whose conflicts need a task now: the first still marked with no open task for it and its tasks not stalled,
-// or null. `titles` are the unit's task titles; `ticked` says whether one is done.
+// The merge whose conflicts need a task now: the first still marked that no task names, open or done, or null. `tasks`
+// are the unit's tasks ({ title, checked }).
 export const conflictNeedingTask = (root, unit, tasks) => mergeNeedingTask(conflictsLeft(root, unit), tasks);
 
-// The same rule over the merges still marked: pure.
-export function mergeNeedingTask(merges, tasks) {
-  for (const merge of merges) {
-    const mine = tasks.filter(({ title }) => title.endsWith(conflictSuffix(merge)));
-    if (mine.some(({ checked }) => !checked)) return null;
-    if (conflictTaskMayOpen(mine.length)) return merge;
-  }
-  return null;
+// The same rule over the merges still marked: pure. One Mend per merge, ever (task-once.mjs): a merge still marked after
+// its Mend is done is the human's (conflictsPastTasks).
+export const mergeNeedingTask = (merges, tasks) => merges.find((merge) => existingTaskFor({ tasks }, { merge }) === null) ?? null;
+
+// Conflicts still marked after the one Mend of their merge is done: the human's to resolve.
+export function conflictsPastTasks(root, unit, tasks, { ref = null } = {}) {
+  return conflictsLeft(root, unit, { ref }).filter((merge) => existingTaskFor({ tasks: tasks.filter(({ checked }) => checked) }, { merge }) !== null);
 }
 
-// Conflicts still marked after the tasks that tried them stalled: the human's to resolve.
-export function conflictsPastTasks(root, unit, tasks, { ref = null } = {}) {
-  return conflictsLeft(root, unit, { ref }).filter((merge) => !conflictTaskMayOpen(tasks.filter(({ title, checked }) => checked && title.endsWith(conflictSuffix(merge))).length));
+const FILES_LINE = /^\s*\*\*Files with conflict markers:\*\*.*$/m;
+const filesLineOf = (text) => FILES_LINE.exec(String(text ?? ""))?.[0].trim() ?? "";
+
+// The edits that keep the unit's conflict Mends still to do to what is marked now (open: conflictsLeft), as
+// [{ title, text }] (text null: the task is retired from the plan). A Mend whose merge is open lists that merge's files
+// marked now; one naming a merge with nothing left is written for an open merge no task names yet (its number kept),
+// else retired: no Mend is left to run on markers already gone (live, 2026-12-26, T9b: Mend 3 ran for the merge 6acbc13
+// after Mend 4 had resolved it). running: the title of the task a run is running, never retired. Pure.
+export function mendTaskEdits(tasks, open, { running = null } = {}) {
+  const edits = [];
+  const current = tasks.map((task) => ({ ...task }));
+  for (const task of current) {
+    const found = CONFLICT_MEND_TITLE.exec(String(task.title ?? ""));
+    if (task.checked || found === null) continue;
+    const own = open.find((merge) => task.title.endsWith(conflictSuffix(merge)));
+    const free = own === undefined ? open.find((merge) => existingTaskFor({ tasks: current }, { merge }) === null) : undefined;
+    const fresh = own ?? free;
+    if (fresh === undefined) {
+      if (task.title !== running) edits.push({ title: task.title, text: null });
+      continue;
+    }
+    const { title, text } = conflictMendTask(found[2], Number(found[1]), fresh);
+    if (own === undefined || filesLineOf(text) !== filesLineOf(task.body)) edits.push({ title: task.title, text });
+    task.title = title;
+  }
+  return edits;
 }
 
 // The tracked files that hold a conflict marker, whatever left it; [] when none does or git cannot tell.
@@ -460,7 +507,9 @@ export function conflictMendAction(root, unit, { inPublishRun = false } = {}) {
   if (route.do === "unit-status") return `${lead}, so the unit is not ready to publish. Run ${pbCommand("unit status")}: it ends this publish run (pb's own: nothing was pushed) and names the task that resolves them; open its run as it says.`;
   // The merge the unit's record names (conflictMendStep: the pending one), else the newest still marked: an older one whose
   // files the newest marked again was resolved once already.
-  const merge = pendingMendMerge(root, unit) ?? hold.merges.at(-1);
+  // Its files are the ones marked now (conflictsLeft), never only its record's.
+  const pending = pendingMendMerge(root, unit);
+  const merge = (pending === null ? undefined : hold.merges.find(({ sha }) => sha === pending.sha)) ?? pending ?? hold.merges.at(-1);
   if (merge === undefined) return `${lead}, so the unit is not ready to publish. Open a code run for the task that resolves the conflict markers in ${files} with ${pbCommand("run open --kind code")}. ${MEND_CONTEXT}`;
   const task = conflictMendTask(unit.unit ?? unit.branch, nextMendNumber(root, unit, tasks.map(({ title }) => title)), merge).title;
   return `${lead}, so the unit is not ready to publish. Open a code run for the task that resolves them with ${pbCommand("run open --kind code")}: pb takes that task from the unit's record ("${task}"), so write no task.json for it. ${MEND_CONTEXT}`;
@@ -645,9 +694,11 @@ export const MEND_CONTEXT = `Keep both the unit's change and what the base broug
 // task has run yet, as a run's task ({ description, context }), or null. A plan unit's are tasks in its plan.
 export function conflictMendStep(root, unit) {
   if (unit === null || planNextOf(unit) !== null) return null;
-  const merge = pendingMendMerge(root, unit);
-  if (merge === null) return restoreStep(root, unit) ?? pendingRework(unit);
+  const pending = pendingMendMerge(root, unit);
   const titles = (unit.tasks ?? []).map(({ title }) => String(title ?? ""));
+  // One Mend per merge, ever (task-once.mjs), and it lists the files marked now.
+  if (pending === null || existingTaskFor({ tasks: titles.map((title) => ({ title })) }, { merge: pending }) !== null) return restoreStep(root, unit) ?? pendingRework(unit);
+  const merge = conflictsLeft(root, unit).find(({ sha }) => sha === pending.sha) ?? pending;
   return { description: conflictMendTask(unit.unit ?? unit.branch, nextMendNumber(root, unit, titles), merge).title, context: MEND_CONTEXT };
 }
 

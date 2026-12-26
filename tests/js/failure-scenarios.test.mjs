@@ -177,7 +177,7 @@ test("chaos: a loss-of-work problem the review left is serious: pb reworks it wh
   assert.deepEqual(again.left, [print], "and nothing is dropped: it is left for the follow-up or the human");
 });
 
-test("chaos: a base merge that conflicts gets a task that resolves it, up to its tries, then it is the human's", async () => {
+test("chaos: a base merge that conflicts gets one task that resolves it, then it is the human's", async () => {
   const { conflictMendTask, mergeNeedingTask } = await import("../../shared-node/unit-end.mjs");
   const merge = { sha: "abcdef1234567", target: "origin/main", files: ["same.txt"] };
   const task = conflictMendTask("Export", 1, merge);
@@ -185,6 +185,5 @@ test("chaos: a base merge that conflicts gets a task that resolves it, up to its
   assert.match(task.text, /same\.txt/);
   assert.equal(mergeNeedingTask([merge], []), merge, "no task yet: one is added");
   assert.equal(mergeNeedingTask([merge], [{ title: task.title, checked: false }]), null, "one is open: nothing more");
-  const tried = Array.from({ length: STALL_AFTER }, (_, i) => ({ title: conflictMendTask("Export", i + 1, merge).title, checked: true }));
-  assert.equal(mergeNeedingTask([merge], tried), null, "past its tries: the human's");
+  assert.equal(mergeNeedingTask([merge], [{ title: task.title, checked: true }]), null, "its one Mend done and still marked: the human's");
 });

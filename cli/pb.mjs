@@ -40,7 +40,7 @@ import { isChangelogPath, isKeptBothChangelog, keepBothChangelog } from "../shar
 import { GENERATOR_TIMEOUT_MS, GeneratedRefused, REBUILD_SUBJECT, declaredGenerators, generatorFailedSuite, generatorsOf, isGeneratedOf, mendSweep, mergeSplit, rebuildDue } from "../shared-node/generated-files.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
 import { PlanRefused, boxesUnder, checkboxes, planFile, planLocation, replaceFile, tickPlanBox, withHandDone, withMergedByPb, withSkipped, withTicked, writePlanText, writePrLine } from "../shared-node/plan-boxes.mjs";
-import { humanTasksLeft, insertTaskInUnit, replaceTask } from "../shared-node/plan-text.mjs";
+import { humanTasksLeft, insertTaskInUnit, removeTask, replaceTask } from "../shared-node/plan-text.mjs";
 import { choosePlan, configFileOf, createPlan, listPlans, planDirOf, planFileOf } from "../shared-node/plan-store.mjs";
 import { sliceProblems } from "../shared-node/slice-check.mjs";
 import { draftSteps, renderPlanDraftPage } from "../shared-node/plan-draft-page.mjs";
@@ -135,7 +135,7 @@ import { mergeRefOfTask } from "../shared-node/ref-merge-task.mjs";
 import { releasedBySwitch } from "../shared-node/movable.mjs";
 import { pbTypeLine, statedOf, statedType } from "../shared-node/stated-type.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, isConflictMendTitle, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed, droppedMergeRoute, restoreStepOf } from "../shared-node/unit-end.mjs";
+import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, isConflictMendTitle, isSuiteMendTitle, mendTaskEdits, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed, droppedMergeRoute, restoreStepOf } from "../shared-node/unit-end.mjs";
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, handedLines, humanCommand, humanLine, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, taskDoneCommand, typedCommand } from "../shared-node/verbs.mjs";
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
@@ -5689,7 +5689,8 @@ function addConflictMendTask(root) {
   const planPath = planFileOf(root, unit.plan);
   const text = readFileSync(planPath, "utf8");
   const tasks = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks ?? [];
-  const merge = conflictNeedingTask(root, unit, tasks);
+  // One Mend per merge, ever: the unit's done tasks count with the plan's (task-once.mjs).
+  const merge = conflictNeedingTask(root, unit, [...tasks, ...(unit.tasks ?? []).map(({ title }) => ({ title: String(title ?? "").split("\n\n")[0], checked: true }))]);
   if (merge === null) return false;
   const { text: taskText } = conflictMendTask(unit.unit, nextMendNumber(root, unit, tasks.map(({ title }) => title)), merge);
   writePlanText(planPath, insertTaskInUnit(text, unit.unit, taskText));
@@ -5706,26 +5707,33 @@ function freshenMendTasks(root) {
   const unit = existsSync(unitPathOf(root)) ? readOpenUnit(root) : null;
   if (unit === null) return;
   const merge = pendingMendMerge(root, unit);
-  const open = merge === null ? [] : openOnTheirOwn(conflictsLeft(root, unit));
+  const open = conflictsLeft(root, unit);
   const failed = failedSuiteNeedingTask(unit, undefined, headOf(root), treeOfCommit(root, headOf(root)));
-  if (merge === null && failed === null) return;
+  const path = ledgerPathOf(root);
+  const ledger = existsSync(path) ? readLedger(path) : null;
+  const running = ledger?.kind === "code" ? String(ledger.task ?? "").split("\n\n")[0] : null;
   const freshOf = (title) => (merge === null ? null : freshMendTask(title, merge, { open })) ?? (failed === null ? null : freshSuiteMendTask(title, failed));
   const planPath = typeof unit.plan === "string" && unit.plan !== "" ? planFileOf(root, unit.plan) : null;
   let planText = planPath !== null && existsSync(planPath) ? readFileSync(planPath, "utf8") : null;
+  let runFresh = null;
   if (planText !== null) {
     const before = planText;
-    for (const task of parsePlan(planText).units.find((u) => u.unit === unit.unit)?.tasks ?? []) {
-      const fresh = taskDone(task) ? null : freshOf(task.title);
+    const tasks = parsePlan(planText).units.find((u) => u.unit === unit.unit)?.tasks ?? [];
+    // Each conflict Mend still to do lists what is marked now, or goes when nothing it could mend is left (mendTaskEdits).
+    for (const { title, text } of mendTaskEdits(tasks, open, { running })) {
+      planText = text === null ? removeTask(planText, title) : replaceTask(planText, title, text);
+      if (title === running && text !== null) runFresh = { title: text.split("\n")[0].replace(/^- \[ \] \*\*|\*\*$/g, ""), text };
+    }
+    for (const task of tasks) {
+      const fresh = taskDone(task) || failed === null ? null : freshSuiteMendTask(task.title, failed);
       if (fresh !== null) planText = replaceTask(planText, task.title, fresh.text);
     }
     if (planText !== before) writePlanText(planPath, planText);
   }
-  const path = ledgerPathOf(root);
-  if (!existsSync(path)) return;
-  const ledger = readLedger(path);
-  const fresh = ledger.kind === "code" ? freshOf(String(ledger.task ?? "").split("\n\n")[0]) : null;
+  if (ledger === null) return;
+  const fresh = running === null ? null : (runFresh ?? (planText === null || isSuiteMendTitle(running) ? freshOf(running) : null));
   if (fresh !== null) freshenRunTask(root, path, ledger, fresh, planText, unit);
-  pinMendRoute(root);
+  if (merge !== null || failed !== null) pinMendRoute(root);
 }
 
 // The open code run's task, rewritten for the Mend that names the merge open now (freshenMendTasks).

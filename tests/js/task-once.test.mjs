@@ -1,0 +1,205 @@
+// One answer makes one rework task, and one merge one Mend, ever. Live, 2026-12-26 (T9b): the human's one rework answer ran
+// as two tasks, Rework 3 (from pb unit rework --onto, its answer with the restack's words after it) and Rework 4 (from pb
+// question settle), and the merge 6acbc13 got Mend 3 and Mend 4: pb ran each copy in full. And plan next named Mend 4 for
+// the older merge 2eea606 listing only the one file of its own record, while the markers on HEAD were the newer merge's,
+// in six files: a Mend names the merge that left the markers and lists every file marked now, read from the tree.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, describe, test } from "node:test";
+
+import { existingTaskFor } from "../../shared-node/task-once.mjs";
+import { reworkTask } from "../../shared-node/questions.mjs";
+import { conflictMendTask, conflictNeedingTask, conflictsLeft, conflictsPastTasks, mendTaskEdits, mergeNeedingTask } from "../../shared-node/unit-end.mjs";
+import { settleQuestionInUnit } from "../../shared-node/unit-files.mjs";
+import { removeTask } from "../../shared-node/plan-text.mjs";
+import { pendingReworks } from "../../shared-node/rework-limits.mjs";
+
+const dirs = [];
+after(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+
+const ASKED = 'What should change in "T9b Many explorations" before it is published?';
+const WHAT = "Rework: rebuild T9b on top of feat/one-exploration, with critique as T9a runs it.";
+const ONTO = `${WHAT}. Merging 005-t9a's branch into the unit conflicted in a.md, b.md: the conflicts are left marked for the Mend task, which runs first and keeps both sides' intent; then rework on top of 005-t9a's work`;
+const question = (answer, over = {}) => ({ gate: "G:publish", task: "T9b Many explorations", step: "the human", ambiguity: ASKED, answer, answeredAt: "2026-12-24T10:00:00.000Z", ...over });
+
+describe("existingTaskFor: the rework an answer already has", () => {
+  test("a settled rework for the same answer is found, the restack's words after it or not", () => {
+    const settled = [question(ONTO, { settled: "rework", rework: "Rework 3 in T9b: What should change" })];
+    assert.equal(existingTaskFor({ questions: settled }, { question: question(WHAT) }), "Rework 3 in T9b: What should change");
+  });
+
+  test("a plan task, done or not, whose body carries the same question and answer is found", () => {
+    const { title, text } = reworkTask("T9b", 3, question(ONTO));
+    const body = text.split("\n").slice(2).join("\n");
+    for (const checked of [true, false]) assert.equal(existingTaskFor({ tasks: [{ title, body, checked }] }, { question: question(WHAT) }), title);
+  });
+
+  test("another answer, or the same words to another question, is a rework of its own", () => {
+    const settled = [question(ONTO, { settled: "rework", rework: "Rework 3 in T9b: x" })];
+    assert.equal(existingTaskFor({ questions: settled }, { question: question("Rework: drop the gallery") }), null);
+    assert.equal(existingTaskFor({ questions: settled }, { question: question(WHAT, { ambiguity: "Rework 2 left a problem. Should they be reworked?" }) }), null);
+  });
+});
+
+describe("existingTaskFor: the Mend a merge already has", () => {
+  const merge = { sha: "6acbc139".padEnd(40, "0"), target: "origin/feat/one-exploration", files: ["a.md"] };
+  const mend = conflictMendTask("T9b", 3, merge).title;
+
+  test("a conflict Mend naming the merge, done or not, is found", () => {
+    for (const checked of [true, false]) assert.equal(existingTaskFor({ tasks: [{ title: mend, checked }] }, { merge }), mend);
+  });
+
+  test("a Mend naming another merge is not this one's", () => {
+    assert.equal(existingTaskFor({ tasks: [{ title: mend }] }, { merge: { ...merge, sha: "2eea606f".padEnd(40, "1") } }), null);
+  });
+});
+
+describe("mergeNeedingTask: one Mend per merge, ever", () => {
+  const merge = { sha: "abcdef1234567", target: "origin/main", files: ["same.txt"] };
+  const mend = conflictMendTask("Export", 1, merge).title;
+
+  test("a merge whose Mend is done gets no second one, its markers still there or not", () => {
+    assert.equal(mergeNeedingTask([merge], [{ title: mend, checked: true }]), null);
+  });
+});
+
+// Two merges over real git, as T9b had them: the older one marked a.txt and was mended; the newer one marked a.txt again and
+// b.txt too, and its record lost a.txt.
+function twoMerges() {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "task-once-")));
+  dirs.push(dir);
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8" }).trim();
+  const commit = (files, message) => {
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+    git("add", ".");
+    git("commit", "-q", "-m", message);
+    return git("rev-parse", "HEAD");
+  };
+  const marked = (name) => `<<<<<<< HEAD\nours ${name}\n=======\ntheirs ${name}\n>>>>>>> other\n`;
+  git("init", "-q", "-b", "main");
+  commit({ "a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n" }, "base");
+  const older = commit({ "a.txt": marked("a") }, "older merge, conflicts left marked");
+  commit({ "a.txt": "a mended\n" }, "Mend 1");
+  const newer = commit({ "a.txt": marked("a2"), "b.txt": marked("b") }, "newer merge, conflicts left marked");
+  const unit = { unit: "T9b", mergeConflicts: [{ sha: older, target: "origin/main", files: ["a.txt"] }, { sha: newer, target: "origin/feat/one", files: ["b.txt"] }] };
+  return { dir, git, commit, older, newer, unit };
+}
+
+describe("conflictsLeft reads the markers from the tree", () => {
+  test("the files marked now go to the merge that left them on HEAD, every one of them", () => {
+    const { dir, newer, unit } = twoMerges();
+    assert.deepEqual(conflictsLeft(dir, unit).map(({ sha, files }) => ({ sha, files })), [{ sha: newer, files: ["a.txt", "b.txt"] }]);
+  });
+
+  test("the older merge's Mend done gets the newer merge its own Mend, never a second one for the older merge", () => {
+    const { dir, newer, older, unit } = twoMerges();
+    const done = { title: conflictMendTask("T9b", 1, { ...unit.mergeConflicts[0], sha: older }).title, checked: true };
+    assert.equal(conflictNeedingTask(dir, unit, [done])?.sha, newer);
+    const open = { title: conflictMendTask("T9b", 3, { ...unit.mergeConflicts[1], sha: newer }).title, checked: false };
+    assert.equal(conflictNeedingTask(dir, unit, [done, open]), null, "the newer merge's Mend is open: nothing is added");
+  });
+
+  test("no marker left, no merge is left to mend", () => {
+    const { dir, commit, unit } = twoMerges();
+    commit({ "a.txt": "a both\n", "b.txt": "b both\n" }, "Mend 3");
+    assert.deepEqual(conflictsLeft(dir, unit), []);
+  });
+
+  test("a merge whose one Mend is done and still marked is the human's", () => {
+    const { dir, newer, unit } = twoMerges();
+    const done = { title: conflictMendTask("T9b", 3, { ...unit.mergeConflicts[1], sha: newer }).title, checked: true };
+    assert.equal(conflictNeedingTask(dir, unit, [done]), null);
+    assert.deepEqual(conflictsPastTasks(dir, unit, [done]).map(({ sha }) => sha), [newer]);
+  });
+});
+
+describe("mendTaskEdits: the Mends still to do, kept to what is marked now", () => {
+  const older = { sha: "2eea606f".padEnd(40, "0"), target: "origin/main", files: ["a.txt"] };
+  const newer = { sha: "6acbc139".padEnd(40, "1"), target: "origin/feat/one", files: ["a.txt", "b.txt"] };
+  const task = (k, merge, checked = false) => {
+    const { title, text } = conflictMendTask("T9b", k, merge);
+    return { title, checked, body: text.split("\n").slice(2).join("\n") };
+  };
+
+  test("a Mend still to do whose merge has no marker left is retired", () => {
+    assert.deepEqual(mendTaskEdits([task(1, older, true), task(3, newer)], []), [{ title: task(3, newer).title, text: null }]);
+  });
+
+  test("a Mend naming another merge is written for the merge marked now when that one has no Mend yet", () => {
+    assert.deepEqual(mendTaskEdits([task(4, older)], [newer]), [{ title: task(4, older).title, text: conflictMendTask("T9b", 4, newer).text }]);
+  });
+
+  test("a Mend naming another merge is retired when the merge marked now has its Mend already, done or not", () => {
+    for (const checked of [true, false]) assert.deepEqual(mendTaskEdits([task(3, newer, checked), task(4, older)], [newer]), [{ title: task(4, older).title, text: null }]);
+  });
+
+  test("a Mend whose files are not the ones marked now lists them again", () => {
+    const stale = task(3, { ...newer, files: ["b.txt"] });
+    assert.deepEqual(mendTaskEdits([stale], [newer]), [{ title: stale.title, text: conflictMendTask("T9b", 3, newer).text }]);
+  });
+
+  test("a Mend that lists what is marked now, and every done task, stays as it is", () => {
+    assert.deepEqual(mendTaskEdits([task(1, older, true), task(3, newer)], [newer]), []);
+  });
+
+  test("the task a run is running is never retired", () => {
+    assert.deepEqual(mendTaskEdits([task(3, newer)], [], { running: task(3, newer).title }), []);
+  });
+});
+
+describe("settleQuestionInUnit: one answer, one rework task", () => {
+  const PLAN = "# Plan\n\n## Tasks\n\n### Tracer 1: T\n\n#### PR: T9b\n\n- [ ] **Task 1: the explorations**\n";
+  function unitDir(questions) {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "task-once-settle-")));
+    dirs.push(dir);
+    mkdirSync(join(dir, ".pairingbuddy", "run"), { recursive: true });
+    mkdirSync(join(dir, "docs"));
+    writeFileSync(join(dir, "docs", "plan.md"), PLAN);
+    writeFileSync(join(dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "T9b", plan: "docs/plan.md", branch: "feat/t9b", base: "main", commits: [], tasks: [], questions }));
+    return { dir, plan: () => readFileSync(join(dir, "docs", "plan.md"), "utf8"), unit: () => JSON.parse(readFileSync(join(dir, ".pairingbuddy", "run", "unit.json"), "utf8")) };
+  }
+
+  test("the same answer settled a second time runs as the rework already added, and no task is added", () => {
+    const repo = unitDir([question(WHAT), question(ONTO)]);
+    const first = settleQuestionInUnit(repo.dir, 2, "rework");
+    assert.equal(first.settled, "rework");
+
+    const second = settleQuestionInUnit(repo.dir, 1, "rework");
+
+    assert.deepEqual(second, { settled: "rework", task: first.task, existing: true });
+    assert.equal(repo.plan().match(/\*\*Rework \d+ in T9b/g).length, 1, "one rework task in the plan");
+    assert.deepEqual(repo.unit().questions.map(({ settled, rework }) => [settled, rework]), [["rework", first.task], ["rework", first.task]]);
+  });
+
+  test("a rework task the plan has for the answer, ticked already, is not added again", () => {
+    const { title, text } = reworkTask("T9b", 3, question(ONTO));
+    const repo = unitDir([question(WHAT)]);
+    writeFileSync(join(repo.dir, "docs", "plan.md"), `${PLAN}\n${text.replace("- [ ]", "- [x]")}`);
+
+    assert.deepEqual(settleQuestionInUnit(repo.dir, 1, "rework"), { settled: "rework", task: title, existing: true });
+    assert.equal(repo.plan().match(/\*\*Rework \d+ in T9b/g).length, 1);
+  });
+});
+
+describe("removeTask: a retired task leaves the plan", () => {
+  test("its box and body go, the tasks around it and one blank line between them kept", () => {
+    const text = ["## Unit", "", "- [x] **Task 1**", "", "  Done.", "", "- [ ] **Mend 3**", "", "  Body.", "", "- [ ] **Task 2**", ""].join("\n");
+    assert.equal(removeTask(text, "Mend 3"), ["## Unit", "", "- [x] **Task 1**", "", "  Done.", "", "- [ ] **Task 2**", ""].join("\n"));
+  });
+
+  test("a title no box has leaves the text as it is", () => {
+    assert.equal(removeTask("## A\n\n- [ ] **One**\n", "Two"), "## A\n\n- [ ] **One**\n");
+  });
+});
+
+describe("pendingReworks: two answers settled as one task are one round", () => {
+  test("the ceiling counts the task once", () => {
+    const questions = [{ settled: "rework", rework: "Rework 3 in T9b: x" }, { settled: "rework", rework: "Rework 3 in T9b: x" }];
+    assert.equal(pendingReworks({ tasks: [], questions }), 1);
+  });
+});

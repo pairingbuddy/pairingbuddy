@@ -107,6 +107,17 @@ export function replaceTask(text, title, taskText) {
   return [...lines.slice(0, block.start), ...taskText.replace(/\n+$/, "").split("\n"), ...lines.slice(block.end)].join("\n");
 }
 
+// The plan text with the task titled `title` taken out, with the blank lines after it (pb retires a Mend whose markers
+// are gone, unit-end.mjs mendTaskEdits). Unchanged when no box has that title.
+export function removeTask(text, title) {
+  const lines = text.split("\n");
+  const block = taskBlock(lines, title);
+  if (block === null) return text;
+  let end = block.end;
+  while (end < lines.length - 1 && lines[end].trim() === "") end += 1;
+  return [...lines.slice(0, block.start), ...lines.slice(end)].join("\n");
+}
+
 // The plan text with line added as the last paragraph of the unticked task titled `title`, so the task reads it whenever
 // it opens. Null when no unticked box has that title.
 export function withTaskLine(text, title, line) {

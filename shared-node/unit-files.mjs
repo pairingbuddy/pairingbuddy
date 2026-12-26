@@ -6,6 +6,7 @@ import { writePlanText } from "./plan-boxes.mjs";
 import { parsePlan } from "./plan.mjs";
 import { knownTaskTitles, nextTaskNumber } from "./task-numbers.mjs";
 import { insertTaskInUnit } from "./plan-text.mjs";
+import { existingTaskFor } from "./task-once.mjs";
 import { writeDecision } from "./task-decision.mjs";
 import { kindOf, withNotes, withProposals } from "./human-queue.mjs";
 import { chainOf, ledgerKeyOf, readReworkLedger } from "./rework-ledger.mjs";
@@ -280,13 +281,20 @@ export function settleQuestionInUnit(root, n, how, { unitPath = join(root, ".pai
   }
   settleQuestion(unit, n, "rework", ""); // refuses an unknown, unanswered or settled question before anything is written
   const question = unit.questions[n - 1];
+  const planPath = typeof unit.plan === "string" && unit.plan !== "" ? planFileOf(root, unit.plan) : null;
+  const planText = planPath === null ? null : readFileSync(planPath, "utf8");
+  const planTasks = planText === null ? [] : (parsePlan(planText).units.find(({ unit: name }) => name === unit.unit)?.tasks ?? []);
+  // One answer, one rework task (task-once.mjs): the same answer settled again runs as the task it already has.
+  const existing = existingTaskFor({ tasks: [...planTasks, ...(unit.tasks ?? [])], questions: unit.questions }, { question });
+  if (existing !== null) {
+    writeJson(path, settleQuestion(unit, n, "rework", existing));
+    return { settled: "rework", task: existing, existing: true };
+  }
   if (ceilingReached(chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries, pendingReworks(unit) + 1)) {
     writeJson(path, withNotes(settleQuestion(unit, n, "keep"), [{ gate: question.gate, task: question.task, note: ceilingNote(question.ambiguity) }]));
     return { settled: "keep", ceiling: true };
   }
-  const planPath = typeof unit.plan === "string" && unit.plan !== "" ? planFileOf(root, unit.plan) : null;
-  const planText = planPath === null ? null : readFileSync(planPath, "utf8");
-  const planTitles = planText === null ? [] : (parsePlan(planText).units.find(({ unit: name }) => name === unit.unit)?.tasks.map(({ title: each }) => each) ?? []);
+  const planTitles = planTasks.map(({ title: each }) => each);
   const { title, text } = reworkTask(unit.unit ?? unit.branch, nextTaskNumber("Rework", knownTaskTitles(root, unit, planTitles)), question);
   // The plan is checked before it is written, and before the unit's record is: a refusal leaves both as they were.
   if (planPath !== null) writePlanText(planPath, insertTaskInUnit(planText, unit.unit, text));

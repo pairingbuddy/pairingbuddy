@@ -209,7 +209,8 @@ export function openedFromReview(unit, { planTitle = "" } = {}) {
 // The reworks settled whose task has not run yet: rounds the ceiling counts before they run.
 export function pendingReworks(unit) {
   const done = new Set(listed(unit?.tasks).map(({ title }) => String(title ?? "").split("\n\n")[0]));
-  return listed(unit?.questions).filter(({ settled, rework }) => settled === "rework" && !done.has(rework)).length;
+  // Two answers settled as one task (task-once.mjs) are one round.
+  return new Set(listed(unit?.questions).filter(({ settled, rework }) => settled === "rework" && !done.has(rework)).map(({ rework }) => rework)).size;
 }
 
 // What pb run open says when it refuses a rework past the ceiling; publish: the command that opens the publish run.
