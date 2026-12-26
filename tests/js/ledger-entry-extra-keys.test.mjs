@@ -33,5 +33,19 @@ test("validateLedger refuses an extra key in a leftovers entry", () => {
 });
 
 test("validateLedger refuses an extra key in an advice or subjects entry and in the tree object", () => {
-  assert.fail("not implemented");
+  const advice = { stage: "code-tdd", attempt: 1, step: "finish", item: null, text: "t", seq: 1 };
+  const subjects = { stage: "code-tdd", attempt: 1, pieces: ["a.txt"], head: "abc1234" };
+  const tree = { at: {}, written: ["a.txt"] };
+  const known = validateLedger({ ...baseLedger(), advice: [advice], subjects: [subjects], tree });
+
+  const inAdvice = validateLedger({ ...baseLedger(), advice: [{ ...advice, extra: "x" }] });
+  const inSubjects = validateLedger({ ...baseLedger(), subjects: [{ ...subjects, extra: "x" }] });
+  const inTree = validateLedger({ ...baseLedger(), tree: { ...tree, extra: "x" } });
+
+  assert.deepEqual(known.errors, [], "the entries without the extra key have no errors");
+  assert.deepEqual(
+    [inAdvice, inSubjects, inTree].map((result) => result.errors.map((e) => e.path)),
+    [["advice.0.extra"], ["subjects.0.extra"], ["tree.extra"]],
+    "each key the schema does not allow is the one error, named by its path",
+  );
 });
