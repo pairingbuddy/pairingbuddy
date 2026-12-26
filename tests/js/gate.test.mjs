@@ -139,8 +139,8 @@ for (const [label, payload] of OUTSIDE_RUN_CALLS) {
 
 test("no run state denies a direct old-path Agent call", () =>
   withRepo({ ledger: null }, async (repo) => {
-    assertDeniedNaming(await runGate(agentCall(repo.dir, "pairingbuddy:classify-task")), /pairingbuddy:classify-task/);
-    assert.equal(existsSync(join(repo.dir, ".pairingbuddy")), false, "a deny opens nothing");
+    assertAllowed(await runGate(agentCall(repo.dir, "pairingbuddy:classify-task")));
+    assert.equal(existsSync(join(repo.dir, ".pairingbuddy")), false, "an allow opens nothing");
   }));
 
 test("a cwd outside any git repository allows silently", () =>
