@@ -16,7 +16,7 @@ import { namesIn } from "../shared-node/ran-tests.mjs";
 import { placeholderReason } from "../shared-node/placeholder-test.mjs";
 import { envBlocker, skipGuardVars } from "../shared-node/env-guard.mjs";
 import { handedFailing, placeholdersBase, resolveTestName } from "../shared-node/existing-tests.mjs";
-import { CheckpointRefused, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, statusEntries, stepCommitType, stepRoles, stepRunsFor, stepTests, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
+import { CheckpointRefused, droppedNote, isStatePath, statePathsListed, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, statusEntries, stepCommitType, stepRoles, stepRunsFor, stepTests, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { backToRedRecord, cycleRefusal, rebuildStop, reopenedRecord } from "../shared-node/cycle-route.mjs";
@@ -24,7 +24,7 @@ import { baselineFailures, excusedByBaseline, failed, greenBefore, judgedRecord,
 import { judgedShrink, shrankDoubt, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, leftChanged, proofDoubtText, proveByMutation, sendBackText } from "../shared-node/mutation-proof.mjs";
-import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withBlockedGapsLeft, withEdgeGaps, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
+import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withBlockedGapsLeft, withEdgeGaps, withFullEnvCover, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, REVIEW_FIRST_LABEL, acting, confirmedPrints, openDraftDefects, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, fixedReviewFindings, runLaterFixJudge, suiteGreenAtHead, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish, withdrawApproval, withdrawnStanding } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
@@ -101,7 +101,7 @@ import { failingBlock, failingIdsInTask, failingTestIds, outsideFailures, scenar
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { ConfigHashChanged, NoRunnerTakes, TestRunRefused, exampleFor, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, withFileRunner, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, skippedRerun, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
-import { pendingFinalChecks, unitFinalChecks, withFinalChecks } from "../shared-node/final-check-results.mjs";
+import { finalCheckResults, pendingFinalChecks, unitFinalChecks, withFinalChecks } from "../shared-node/final-check-results.mjs";
 import { isLiveCheck, mainBeforeParityProblems, realFinalChecks, taskFinalChecks, withOpenChecks } from "../shared-node/plan-checks.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
@@ -3830,14 +3830,16 @@ async function checkpoint(args) {
   assertMayCommit(step, key, readLedger(path), root);
   const ledger = readLedger(path);
   const branch = currentBranch(root);
+  const dropped = statePathsOfArtifact(root, key);
   try {
     if (PARSE_CHECKED_STEPS.has(step)) await assertTestFilesParse({ root, ledger, key });
-    const done = await CHECKPOINT_FLOWS[step]({ step, key, root, path, ledger, branch, lastTry: isLastTry(path, ledger, step, key) });
+    const done = withDropped(await CHECKPOINT_FLOWS[step]({ step, key, root, path, ledger, branch, lastTry: isLastTry(path, ledger, step, key) }), dropped);
     noteRefusal({ step, key, root, path }, null);
     const handed = handNewBehaviour({ step, key, root, path });
     return handed > 0 ? { ...done, handedToBuild: handed } : done;
   } catch (e) {
     if (!(e instanceof Refusal || e instanceof CheckpointRefused)) throw e;
+    if (dropped.length > 0) e.message += `. ${droppedNote(dropped)}`;
     if (e instanceof OutsideStepScope && SCOPED_STEPS.has(step)) e.message += undoneText(putAwayTries({ step, key, root, path, ledger, branch }, e.paths));
     if (PUT_AWAY_WHEN_REFUSED.has(step)) e.message += undoneText(putAwayTries({ step, key, root, path, ledger, branch }, pathsOfArtifact(root, key)));
     noteRefusal({ step, key, root, path }, e.message, returnAmbiguity(root, key), e instanceof EnvBlocked);
@@ -3848,6 +3850,17 @@ async function checkpoint(args) {
     throw e;
   }
 }
+
+// The paths of pb's own state a return listed as changed: pb drops them (checkpoint.mjs isStatePath) and says so.
+function statePathsOfArtifact(root, key) {
+  try {
+    return statePathsListed(readArtifact(root, key)?.files_changed);
+  } catch {
+    return [];
+  }
+}
+
+const withDropped = (done, dropped) => (dropped.length === 0 ? done : { ...done, dropped, note: [done.note, droppedNote(dropped)].filter(Boolean).join(". ") });
 
 // The steps that write tests: every test file such a step lists as changed must parse before pb commits it, by its
 // runner's parse_command, else by pb's own check (shared-node/parse-check.mjs). A file that does not parse refuses the
@@ -6047,9 +6060,11 @@ function taskEnd(args) {
   assertNoSkipMarkersAdded(root, ledger, opened);
   assertNoPlaceholderTests(root, ledger);
   // Behaviour with no test is one list (edge-behaviour.mjs): the scenarios the coverage check and the review left join it.
-  // A case whose test pb cut for a missing environment is the human's already, never one more send-back.
+  // A case whose test pb cut for a missing environment is the human's already, never one more send-back. A case a full-env
+  // test covers (full_env_test) is built by it once the final check that ran it passed, else the human's: no build can run
+  // that test.
   const untested = untestedScenarios(root, ledger, loadStages(PLUGIN_ROOT));
-  if (untested.length > 0) updateLedger(path, (current) => ({ ...current, tests: withBlockedGapsLeft(withUntestedGaps(current.tests, untested, { step: "coverage", stage: current.stage.name, attempt: current.stage.attempt }), edgeGapRows(root, current)) }));
+  if (untested.length > 0) updateLedger(path, (current) => ({ ...current, tests: withFullEnvCover(withBlockedGapsLeft(withUntestedGaps(current.tests, untested, { step: "coverage", stage: current.stage.name, attempt: current.stage.attempt }), edgeGapRows(root, current)), finalCheckResults(current)) }));
   const edgeGaps = assertEdgeGapsBuilt(root, path, readLedger(path));
   if (opened !== null && edgeGaps.length > 0) opened.record.edgeGaps = edgeGaps;
   const doneConditions = assertDoneConditionsMet(root, path, ledger);
@@ -9145,7 +9160,7 @@ function pathsOfArtifact(root, key) {
   } catch {
     return [];
   }
-  return Array.isArray(artifact?.files_changed) ? [...new Set(artifact.files_changed.map((listed) => checkedPath(root, listed)))] : [];
+  return Array.isArray(artifact?.files_changed) ? [...new Set(artifact.files_changed.filter((listed) => !isStatePath(listed)).map((listed) => checkedPath(root, listed)))] : [];
 }
 
 // ---------- what a run leaves uncommitted (shared-node/leftovers.mjs) ----------

@@ -190,8 +190,74 @@ export function withBlockedGapsLeft(tests, rows = []) {
 // A gap left to the human, as the question G:publish asks about it.
 export const gapDoubtText = (gap) => `${gap.id}: ${gap.text} (${gapOrigin(gap)}). pb did not have it built: ${gap.doubt}. Keep the work as it is, or ask for this in a new task`;
 
-// The tests record with these gaps added, each text once: { id, text, from }. from: { stage, attempt, key, step, files }.
-// prefix names the ids: edge-<n> for behaviour a step handed back, acceptance-<n> for an acceptance check still failing.
+// ---------- a gap with several parts is several gaps ----------
+// Live (twice on one unit): a fix refused as new behaviour was kept as one gap in its own words ("share the constants,
+// type the handler, and derive the amounts"), the build wrote one test for one part, and the gap counted as built: the
+// other parts dropped silently. Each part is kept as a gap of its own, so each needs its own test. Deterministic, with no
+// agent: the text splits at a semicolon, or at a comma whose next words start a new action (a word shaped like the
+// first action's verb). A comma inside brackets, quotes or code never splits, and a list of things inside one action (the
+// port, the store and the fake) stays in it. A split can be wrong, so each part keeps the whole it came from.
+const JOINING = /^(?:and|then|also|plus)\s+/i;
+// Words that start a list item, never an action.
+const NOT_ACTIONS = new Set(`a an the this that these those its it their them his her our your my each every all both any some no not none one two three
+with without from to into onto in on at by for of as or but so if when where while which who whose than then also plus only
+null true false empty missing new old other same more less most least many much few several`.split(/\s+/));
+const PAST_IRREGULAR = new Set(["made", "gave", "put", "set", "kept", "wrote", "took", "built", "sent", "split", "cut", "left", "ran", "got", "brought", "found", "held", "let", "met", "read"]);
+const firstWord = (text) => text.trim().split(/\s+/)[0] ?? "";
+const isPast = (word) => /ed$/i.test(word) || PAST_IRREGULAR.has(word.toLowerCase());
+
+// Whether a chunk's first word can start an action in a list whose first action starts with lead: a plain word (no
+// hyphen, digit or inner capital, so no code name or acronym) that starts no list item, in the lead's tense.
+function startsAction(chunk, lead) {
+  const word = firstWord(chunk);
+  if (!/^[A-Za-z][a-z]+$/.test(word) || NOT_ACTIONS.has(word.toLowerCase())) return false;
+  return !isPast(lead) || isPast(word);
+}
+
+// The text cut at each comma or semicolon outside brackets, quotes and code: [{ chunk, hard }], hard when a semicolon
+// comes before the chunk.
+function topLevelChunks(text) {
+  const chunks = [];
+  let depth = 0;
+  let quote = null;
+  let start = 0;
+  let hard = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (quote !== null) {
+      if (char === quote) quote = null;
+    } else if (char === "`" || char === '"') quote = char;
+    else if ("([{".includes(char)) depth += 1;
+    else if (")]}".includes(char)) depth = Math.max(0, depth - 1);
+    else if (depth === 0 && (char === ";" || (char === "," && text[i + 1] === " "))) {
+      chunks.push({ chunk: text.slice(start, i), hard });
+      hard = char === ";";
+      start = i + 1;
+    }
+  }
+  chunks.push({ chunk: text.slice(start), hard });
+  return chunks;
+}
+
+// The parts of a behaviour text, each trimmed, its joining word and closing stop dropped. A text of one part comes back
+// as it was, in a list of one.
+export function behaviourParts(text) {
+  const whole = String(text ?? "").trim();
+  const chunks = topLevelChunks(whole);
+  const lead = firstWord(whole);
+  const parts = [];
+  for (const { chunk, hard } of chunks) {
+    const bare = chunk.trim().replace(JOINING, "");
+    if (parts.length > 0 && !hard && !startsAction(bare, lead)) parts[parts.length - 1] += `,${chunk}`;
+    else parts.push(parts.length === 0 ? chunk : bare);
+  }
+  if (parts.length < 2) return [whole];
+  return parts.map((part) => part.trim().replace(/\.$/, "")).filter((part) => part !== "");
+}
+
+// The tests record with these gaps added, each text once: { id, text, from, part? }. from: { stage, attempt, key, step,
+// files }. prefix names the ids: edge-<n> for behaviour a step handed back, each of its parts a gap of its own (part:
+// { n, of, whole }), and acceptance-<n> for an acceptance check still failing, kept whole.
 export function withEdgeGaps(tests, texts, from, prefix = "edge") {
   const gaps = gapsOf(tests);
   const known = new Set(gaps.map(({ text }) => text));
@@ -199,10 +265,14 @@ export function withEdgeGaps(tests, texts, from, prefix = "edge") {
   const handled = new Set(gaps.filter(({ handed }) => handed !== undefined).flatMap((gap) => gap.from?.files ?? []));
   const rework = Array.isArray(from?.files) && from.files.length > 0 && from.files.every((file) => handled.has(file));
   const added = [];
-  for (const text of texts) {
-    if (known.has(text)) continue;
-    known.add(text);
-    added.push({ id: `${prefix}-${numbered + added.length + 1}`, text, from, ...(rework ? { doubt: GAPS_REWORK } : {}) });
+  for (const whole of texts) {
+    const parts = prefix === "edge" ? behaviourParts(whole) : [whole];
+    parts.forEach((text, i) => {
+      if (known.has(text)) return;
+      known.add(text);
+      const part = parts.length > 1 ? { part: { n: i + 1, of: parts.length, whole } } : {};
+      added.push({ id: `${prefix}-${numbered + added.length + 1}`, text, from, ...part, ...(rework ? { doubt: GAPS_REWORK } : {}) });
+    });
   }
   return { ...tests, edgeGaps: [...gaps, ...added] };
 }
@@ -212,16 +282,53 @@ const gapsOf = (tests) => (Array.isArray(tests?.edgeGaps) ? tests.edgeGaps : [])
 // The tests record with the scenarios no test covers joined to the one list of behaviour with no test: what the build's
 // coverage check left once its rounds stalled, and what the review found ({ scenario_id, test_case_id?, description }).
 // Each is a gap under its test case's id (else its scenario's), which a test written for it builds, once.
+// A gap that names a full-env test (full_env_test) keeps it as fullEnvTest, for withFullEnvCover; a gap already kept with
+// none takes the one a later check names.
 export function withUntestedGaps(tests, gaps, from) {
-  const known = new Set(gapsOf(tests).map(({ id }) => id));
+  const kept = gapsOf(tests);
+  const named = new Map();
+  const known = new Set(kept.map(({ id }) => id));
   const added = [];
   for (const gap of Array.isArray(gaps) ? gaps : []) {
     const id = gap?.test_case_id ?? gap?.scenario_id;
-    if (typeof id !== "string" || id === "" || known.has(id)) continue;
+    if (typeof id !== "string" || id === "") continue;
+    const fullEnv = isFullEnvTest(gap.full_env_test) ? { fullEnvTest: gap.full_env_test } : {};
+    if (known.has(id)) {
+      if (fullEnv.fullEnvTest !== undefined) named.set(id, fullEnv.fullEnvTest);
+      continue;
+    }
     known.add(id);
-    added.push({ id, text: String(gap.description ?? ""), from });
+    added.push({ id, text: String(gap.description ?? ""), from, ...fullEnv });
   }
-  return added.length === 0 ? tests : { ...tests, edgeGaps: [...gapsOf(tests), ...added] };
+  if (added.length === 0 && named.size === 0) return tests;
+  const updated = kept.map((gap) => (named.has(gap.id) && gap.fullEnvTest === undefined ? { ...gap, fullEnvTest: named.get(gap.id) } : gap));
+  return { ...tests, edgeGaps: [...updated, ...added] };
+}
+
+// ---------- a case a full-env test covers ----------
+// Live: task end sent a task back to the build for a case whose own note said a real full-env test (one that needs a dev
+// database the single-test runs lack) already checks it. The final check that ran that test had passed, and the build
+// could never run it, so the send-back could not be met. A coverage gap may name that test and the final check that ran
+// it (full_env_test): the case is built by it once that check's newest result passed, and is the human's (a doubt at
+// publish) when it did not. Never a send-back: no build can run that test.
+const isFullEnvTest = (named) => ["test_file", "test_function", "final_check"].every((field) => typeof named?.[field] === "string" && named[field].trim() !== "");
+const fullEnvName = ({ test_file: file, test_function: name }) => `${file}::${name}`;
+const RESULT_WORDS = { fail: "failed", "not run": "did not run" };
+
+// The tests record with each open gap that names a full-env test settled by its final check: coveredBy when the check's
+// newest result passed, else a doubt. finalChecks: the ledger's final check results (final-check-results.mjs), any order
+// of age, the newest last.
+export function withFullEnvCover(tests, finalChecks) {
+  const newest = new Map((Array.isArray(finalChecks) ? finalChecks : []).map((one) => [one?.id, one]));
+  const settled = gapsOf(tests).map((gap) => {
+    if (gap.fullEnvTest === undefined || gap.coveredBy !== undefined || gap.doubt !== undefined) return gap;
+    const named = gap.fullEnvTest;
+    const result = newest.get(named.final_check)?.result;
+    if (result === "pass") return { ...gap, coveredBy: `the full-env test ${fullEnvName(named)}, which final check ${named.final_check} ran: final check ${named.final_check} passed` };
+    const state = result === undefined ? `no final check ${named.final_check} has a result in this task` : `final check ${named.final_check} ${RESULT_WORDS[result] ?? `ended ${result}`}`;
+    return { ...gap, doubt: `it is covered only by the full-env test ${fullEnvName(named)}, which the build's single-test runs cannot run, and ${state}, so pb could not see it pass` };
+  });
+  return { ...tests, edgeGaps: settled };
 }
 
 // A gap is built by a test written for it (a row whose test case or scenario is the gap's id, as the coverage report names
@@ -285,6 +392,7 @@ export function edgeGapStates({ tests, rows = [], textOnly = () => null, docs = 
     const first = states.find((one) => one.duplicateOf === undefined && sameGap(one, gap));
     const answer = fixed.find((finding) => answeredBy(gap, finding));
     if (first !== undefined) states.push({ ...gap, built: first.built, ...(first.by === undefined ? {} : { by: first.by }), duplicateOf: first.id });
+    else if (typeof gap.coveredBy === "string") states.push({ ...gap, built: true, by: gap.coveredBy });
     else if (docsOnly(gap, docs)) states.push({ ...gap, built: true, by: DOCS_BY });
     else if (answer !== undefined) states.push({ ...gap, built: true, by: FIXED_BY(answer.id) });
     else states.push({ ...gap, built: rows.some((row) => (row.test_case_id === gap.id || row.scenario_id === gap.id) && builds(row)) });
@@ -388,13 +496,16 @@ export function testBodyOf(text, name) {
   return lines.slice(start, next === -1 ? undefined : next).join("\n").trimEnd();
 }
 
+// What a part of a split gap tells the build: the whole it came from, and that each part is built on its own.
+const partText = (part) => (part === undefined ? "" : ` It is part ${part.n} of ${part.of} of "${part.whole}": each part is a gap of its own, built only by a test written for it.`);
+
 // The gaps as a coverage report, the shape the placeholders step reads as coverage_report: one gap per behaviour. Each
 // gap's id is its scenario and test case, so the rows written for it name it, and pb can tell when it is built.
 export function edgeGapsReport(gaps) {
   return {
     status: "incomplete",
     notes: "Behaviour the task needs that no test covers, found after the build (an acceptance check, a done condition, the review). Add a test case and a placeholder for each gap: its RED fails first, then its GREEN writes it. Give each new row the gap's own id as its test_case_id and scenario_id, so pb knows which gap it builds. Each test must call the code the behaviour runs in and check what it does: pb refuses a test that only reads source text and matches words in it. If existing tests already check a gap, its row's RED names them in already_covered instead. A test that passes at once, new or existing, is fine: it must fail under its RED's mutation, a tiny change to the code it tests that pb applies and puts back.",
-    gaps: gaps.map(({ id, text }) => ({ scenario_id: id, test_case_id: id, description: `${text}. No test covers it yet: write a failing test for it first.` })),
+    gaps: gaps.map(({ id, text, part }) => ({ scenario_id: id, test_case_id: id, description: `${text}. No test covers it yet: write a failing test for it first.${partText(part)}` })),
   };
 }
 

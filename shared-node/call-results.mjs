@@ -111,8 +111,10 @@ const AFTER = {
   "code-scenarios": { "enumerate-scenarios-and-test-cases": () => ["snapshot"] },
   "pr-draft": { "draft-pull-request": () => ["snapshot", "pr lint"], fix: () => ["pr lint"] },
   "code-safety-net": { "update-documentation": (pbKey) => [`checkpoint --step docs --from ${pbKey}`, "test --full", "stage finish"] },
-  "code-tdd": { "verify-test-coverage": (_pbKey, returned) => (Array.isArray(returned?.gaps) && returned.gaps.length === 0 ? ["stage finish"] : []) },
+  "code-tdd": { "verify-test-coverage": (_pbKey, returned) => (Array.isArray(returned?.gaps) && returned.gaps.every(isFullEnvGap) ? ["stage finish"] : []) },
 };
+// A gap a full-env test covers is no work for the build: task end settles it (edge-behaviour.mjs withFullEnvCover).
+const isFullEnvGap = (gap) => gap?.full_env_test !== undefined && gap.full_env_test !== null;
 // The commands a stage runs first, on the call that reads its args.
 export const OPENING = { intake: ["test --baseline"], "code-tdd": ["tdd state"], "code-safety-net": ["test --full", "snapshot"] };
 

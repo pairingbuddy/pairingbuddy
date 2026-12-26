@@ -155,6 +155,7 @@ Refactoring may have changed tests. Scan actual test files and compare to tests.
    - An entry in tests.json references its test_case_id, AND
    - The referenced test actually exists in the test file
 3. Identify gaps: test_cases with no valid covering test
+4. A gap whose test case is already checked by a full-env test (one the build's single-test runs cannot run, because it needs the full environment, a dev database say) is still a gap, and it names that test in `full_env_test`: its file, its name, and the id of the final check that runs it. pb takes the case as covered once that final check passed, and leaves it as a doubt when it did not, so the build is never sent back for a test it cannot run
 
 ### Step 3: Open Questions
 
@@ -216,7 +217,8 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
     {
       "scenario_id": "string (scenario with missing coverage)",
       "test_case_id": "string (specific test case missing, optional)",
-      "description": "string (what coverage is missing)"
+      "description": "string (what coverage is missing)",
+      "full_env_test": "optional object {test_file, test_function, final_check} (only when a full-env test the single-test runs cannot run already checks this case: that test and the final check that runs it)"
     }
   ]
 }
@@ -239,7 +241,8 @@ Writes to `.pairingbuddy/coverage-report.json`:
     {
       "scenario_id": "string (scenario with missing coverage)",
       "test_case_id": "string (specific test case missing, optional)",
-      "description": "string (what coverage is missing)"
+      "description": "string (what coverage is missing)",
+      "full_env_test": "optional object {test_file, test_function, final_check} (only when a full-env test the single-test runs cannot run already checks this case: that test and the final check that runs it)"
     }
   ]
 }

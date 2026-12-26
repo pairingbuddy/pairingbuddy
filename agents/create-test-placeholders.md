@@ -94,7 +94,8 @@ Also reads `.pairingbuddy/test-config.json`:
     {
       "scenario_id": "string (scenario with missing coverage)",
       "test_case_id": "string (specific test case missing, optional)",
-      "description": "string (what coverage is missing)"
+      "description": "string (what coverage is missing)",
+      "full_env_test": "optional object {test_file, test_function, final_check} (a full-env test the single-test runs cannot run already checks this case, run by that final check: pb settles it at the task's end, so write no placeholder for it)"
     }
   ]
 }

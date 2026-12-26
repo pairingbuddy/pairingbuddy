@@ -338,7 +338,10 @@ const mendSuite = (mend) => untilAccepted({
 
 // ---------- the coverage loop ----------
 
-const hasGaps = ({ result }) => Array.isArray(result.gaps) && result.gaps.length > 0;
+// A gap a full-env test covers (full_env_test) is no work for the build, which cannot run that test: pb's task end settles
+// it by the final check that ran it (edge-behaviour.mjs withFullEnvCover).
+const buildGapsOf = ({ result }) => (Array.isArray(result?.gaps) ? result.gaps : []).filter((gap) => gap?.full_env_test === undefined || gap.full_env_test === null);
+const hasGaps = (coverage) => buildGapsOf(coverage).length > 0;
 
 const checkCoverage = (scenarios, testsPath) => untilReturned({
   role: 'verify-test-coverage',
@@ -371,10 +374,10 @@ async function closeGaps(state, created) {
   for (let gaps = []; ; ) {
     testsArtifact = artifactPathOf(current.pbKey);
     const coverage = await checkCoverage(state.scenarios, testsArtifact);
-    gaps = withTry(gaps, hasGaps(coverage) ? coverage.result.gaps.length : 0);
+    gaps = withTry(gaps, buildGapsOf(coverage).length);
     finishRide = hasGaps(coverage) ? null : coverage.result?.pb_call ?? null;
     if (!hasGaps(coverage) || stalled(gaps)) return idsOf(current);
-    if (coverage.result.gaps.every((gap) => stuckGap(gap, rowsOf(current)))) return idsOf(current);
+    if (buildGapsOf(coverage).every((gap) => stuckGap(gap, rowsOf(current)))) return idsOf(current);
     const known = idsOf(current);
     current = await placeholders({ scenarios: state.scenarios, tests: artifactPathOf(current.pbKey), coverageReport: artifactPathOf(coverage.pbKey) });
     const fresh = idsOf(current).filter((id) => !known.includes(id));

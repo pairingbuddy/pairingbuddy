@@ -131,6 +131,8 @@ test("the commands after an agent ride on its return", () => {
   assert.deepEqual(judgingCommands("code-safety-net.update-documentation.-.r1.a2"), ["checkpoint --step docs --from code-safety-net.update-documentation.-.r1.a2", "test --full", "stage finish"]);
   assert.deepEqual(judgingCommands("code-tdd.verify-test-coverage.-.r1.a1", { gaps: [] }), ["stage finish"], "no gap: the build finishes");
   assert.deepEqual(judgingCommands("code-tdd.verify-test-coverage.-.r1.a1", { gaps: [{ test_case_id: "c" }] }), [], "a gap goes back to the placeholders");
+  const fullEnv = { test_case_id: "c", full_env_test: { test_file: "tests/a.db.test.mjs", test_function: "x", final_check: "db" } };
+  assert.deepEqual(judgingCommands("code-tdd.verify-test-coverage.-.r1.a1", { gaps: [fullEnv] }), ["stage finish"], "a gap a full-env test covers is the task end's, so the build finishes");
 });
 
 // A fix its check did not find better is undone as the check returns; a missed finding of several is the stage's to judge.
