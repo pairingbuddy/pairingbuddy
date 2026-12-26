@@ -11,6 +11,7 @@ import { parsePlan } from "./plan.mjs";
 import { handResolved, rewrittenBranch } from "./publish.mjs";
 import { answeredQuestions } from "./questions.mjs";
 import { dependencyChainOf } from "./stack.mjs";
+import { humanStepWaitWords, unitsBeforeHumanStep } from "./human-step.mjs";
 import { typedRule } from "./typed-answer.mjs";
 
 export const PUBLISH_CHOICE = "Publish";
@@ -203,19 +204,11 @@ export function publishStanding(entry, ledger, { answered = false, first, parent
   return { waiting: spent || (!needsWork && !approved), approved, needsWork, work: needsWork ? work : null, cause: spent ? null : cause };
 }
 
-// The units a [HUMAN] task's unit depends on, down its Depends on chain, that are not done: a task left in the plan, or
-// parked (not merged). Until they are, its task is later, not the human's now (live, 2026-12-17: the last unit's "Create
-// the release branch" asked while most units before it were unfinished).
-export function unfinishedDependencies(units, name, parked = []) {
-  if (!Array.isArray(units)) return [];
-  return dependencyChainOf(units, name).filter((dependency) => pendingTasks(dependency).length > 0 || parked.includes(dependency.unit)).map(({ unit }) => unit);
-}
-
 // How a parked [HUMAN] task stands: ticked when the plan reads and its unit's next task is not a human one any more, later
-// with the unfinished units it depends on, else waiting for the human.
+// with the units not done that its step waits for (human-step.mjs, the one rule), else waiting for the human.
 export function humanTaskStanding(entry, units, parked = []) {
   if (Array.isArray(units) && firstPendingTask(units, entry?.unit)?.human !== true) return { waiting: false, ticked: true, later: [] };
-  const later = unfinishedDependencies(units, entry?.unit, parked.filter((name) => name !== entry?.unit));
+  const later = unitsBeforeHumanStep(units, entry?.unit, { parked: parked.filter((name) => name !== entry?.unit) });
   return { waiting: later.length === 0, ticked: false, later };
 }
 
@@ -344,7 +337,7 @@ export function parkedRoute(entry, ledger, context = {}) {
     const standing = humanTaskStanding(entry, unitsOf(context.planText), context.parked ?? []);
     if (standing.ticked) return routed("ticked");
     if (standing.later.length === 0) return null;
-    return routed("later", `it comes after ${standing.later.join(", ")}, not done yet, so pb asks it once ${standing.later.length === 1 ? "that unit is" : "those units are"} done`);
+    return routed("later", `it ${humanStepWaitWords(standing.later)}, so pb asks it once ${standing.later.length === 1 ? "that unit is" : "those units are"} done`);
   }
   return entry?.kind === "aside" ? routed("aside") : null;
 }

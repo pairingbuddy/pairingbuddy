@@ -80,6 +80,7 @@ JS_TEST_FILES = [
     "tests/js/park-unit.test.mjs",
     "tests/js/parked-answers.test.mjs",
     "tests/js/parked-standing.test.mjs",
+    "tests/js/human-step-order.test.mjs",
     "tests/js/ask-evidence.test.mjs",
     "tests/js/parked-asks-cli.test.mjs",
     "tests/js/futile-rerun.test.mjs",
