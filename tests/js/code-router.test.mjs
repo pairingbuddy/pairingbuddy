@@ -102,10 +102,10 @@ test("PAIRINGBUDDY_SOLO=false is not Solo", (t) => {
 
 // ---------- a model that skips the workflow ----------
 
-test("before a run a direct agent call passes, and once the run exists the gate denies it", (t) => {
+test("a skill's agent call is allowed before a run, and once the run exists the gate denies it with the next step", (t) => {
   const root = makeRepo(t);
   classifyAs(root, "config_change");
-  assert.equal(gate(root, "Agent", AGENT_CALL), null);
+  assert.equal(gate(root, "Agent", AGENT_CALL), null, "a skill still starts this agent itself, with no run open");
 
   assert.equal(pb(root, OPEN).status, 0);
 
@@ -163,10 +163,12 @@ test("a config that exists is used with no question, so no run ends waiting at t
   assert.doesNotMatch(bootstrap, /Use existing test config\?/);
 });
 
-test("the agents a graph uses but the old path still calls stay callable with no run", (t) => {
+test("an agent the coding skill's Solo path starts is allowed with no run", (t) => {
   const root = makeRepo(t);
 
-  assert.equal(gate(root, "Agent", { subagent_type: "pairingbuddy:enumerate-scenarios-and-test-cases", prompt: "go" }), null);
+  const decision = gate(root, "Agent", { subagent_type: "pairingbuddy:enumerate-scenarios-and-test-cases", prompt: "go" });
+
+  assert.equal(decision, null, "the coding skill's Solo path starts this agent with no run open");
 });
 
 test("the router runs after the plan loop has left and before any classification and the old branches", () => {

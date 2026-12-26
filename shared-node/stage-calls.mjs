@@ -73,9 +73,46 @@ export function workflowDenial(toolInput, cwd) {
   return agent === undefined ? null : agentNeedsRun(agent);
 }
 
+// Agents a skill still starts itself, with no run open: the planning and designing-ux skills, and the coding skill's
+// Solo non-plan path.
+const STARTED_BY_SKILLS = new Set([
+  // planning
+  "brainstorm-requirements",
+  "solidify-architecture",
+  "decompose-tracer-bullets",
+  "sequence-tasks",
+  // designing-ux
+  "design-ux-explorer",
+  "design-ux-architect",
+  "design-ux-token-generator",
+  "design-ux-visual-builder",
+  "design-ux-validator",
+  "design-ux-critic",
+  "design-ux-gallery-generator",
+  // coding (planning starts curate-guidance too)
+  "curate-guidance",
+  "classify-task",
+  "enumerate-scenarios-and-test-cases",
+  "create-test-placeholders",
+  "implement-tests",
+  "implement-code",
+  "identify-test-issues",
+  "refactor-tests",
+  "identify-code-issues",
+  "refactor-code",
+  "verify-test-coverage",
+  "run-all-tests",
+  "scope-refactoring",
+  "setup-spike",
+  "explore-spike-unit",
+  "document-spike",
+  "update-documentation",
+  "commit-changes",
+]);
+
 // Why an Agent call with no run is denied, or null. Only the prefixed name reaches this plugin's agent: a project may
 // have a runner of its own.
 export function agentDenial({ subagent_type: agentType }) {
   const agent = pluginName(agentType);
-  return loadStages(PLUGIN_ROOT).newPathAgents.includes(agent) ? agentNeedsRun(agent) : null;
+  return agent === undefined || STARTED_BY_SKILLS.has(agent) ? null : agentNeedsRun(agent);
 }

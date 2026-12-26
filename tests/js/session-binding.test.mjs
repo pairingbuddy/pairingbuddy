@@ -122,6 +122,7 @@ const bash = (cwd, session, command, mode) => mainCall(cwd, session, "Bash", { c
 const write = (cwd, session, path) => mainCall(cwd, session, "Write", { file_path: path, content: "x" });
 const stage = (cwd, session, name, args = { pluginRoot: ROOT, attempt: 1, task: { description: "set x" } }) => mainCall(cwd, session, "Workflow", { name: `pairingbuddy:${name}`, args });
 const agent = (cwd, session) => mainCall(cwd, session, "Agent", { subagent_type: "pairingbuddy:classify-task", description: "x", prompt: "x" });
+const otherAgent = (cwd, session) => mainCall(cwd, session, "Agent", { subagent_type: "general-purpose", description: "x", prompt: "x" });
 
 function subagent(cwd, session, command = "ls") {
   return { ...fixture("pretooluse-workflow-agent-bash.json"), session_id: session, cwd, permission_mode: "default", tool_name: "Bash", tool_input: { command, description: "x" } };
@@ -408,21 +409,21 @@ describe("with no usable pointer the call stays outside any run", () => {
   test("a session never seen inside a run gets no decision", () => {
     makeRepo();
 
-    assertSilent(runGate(agent(makeDir("binding-outside-"), newSession())));
+    assertSilent(runGate(otherAgent(makeDir("binding-outside-"), newSession())));
   });
 
   test("a pointer whose run has ended gets no decision", () => {
     const { repo, session, outside } = boundRepo();
     rmSync(join(repo.dir, ".pairingbuddy", "run"), { recursive: true });
 
-    assertSilent(runGate(agent(outside, session)));
+    assertSilent(runGate(otherAgent(outside, session)));
   });
 
   test("a pointer at a repository that is gone gets no decision", () => {
     const { repo, session, outside } = boundRepo();
     rmSync(repo.dir, { recursive: true });
 
-    assertSilent(runGate(agent(outside, session)));
+    assertSilent(runGate(otherAgent(outside, session)));
   });
 
   for (const [label, contents] of [["a relative path", ".pairingbuddy"], ["no text", ""], ["garbage", "\0\0"]]) {
@@ -430,7 +431,7 @@ describe("with no usable pointer the call stays outside any run", () => {
       const { session, outside } = boundRepo();
       writeFileSync(pointerPath(session), contents);
 
-      assertSilent(runGate(agent(outside, session)));
+      assertSilent(runGate(otherAgent(outside, session)));
     });
   }
 
@@ -439,7 +440,7 @@ describe("with no usable pointer the call stays outside any run", () => {
     rmSync(pointerPath(session));
     mkdirSync(pointerPath(session));
 
-    assertSilent(runGate(agent(outside, session)));
+    assertSilent(runGate(otherAgent(outside, session)));
   });
 });
 

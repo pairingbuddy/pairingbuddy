@@ -10,6 +10,7 @@ import { BOOT, ROOT, assertAllowed, assertDenied, fixture, runGate } from "./gat
 import { BUNDLE, BUNDLE_PATH, CONFIG, EXPIRED, GOOD_ARGS, SAFETY_NET, activeStage, makeLedger, makeRepo, stageCall, stageNamed, unstartedStage, withPlugin, withRepo, workflowCall, workflowName } from "./workflow-fixture.mjs";
 import { graphFor, loadStages, pipelineAgents, START_LEASE_SECONDS, validateStages } from "../../shared-node/stages.mjs";
 import { INPUT_PARTS } from "../../shared-node/futile-rerun.mjs";
+import { agentDenial } from "../../shared-node/stage-calls.mjs";
 
 const GATE = join(ROOT, "hooks", "gate.mjs");
 
@@ -123,8 +124,6 @@ const OUTSIDE_RUN_CALLS = [
   ["a scriptPath that cannot be read", (cwd) => workflowCall(cwd, { name: "mine", scriptPath: join(cwd, "gone.js") })],
   ["an inline script naming neither a stage nor a new-path agent", (cwd) => workflowCall(cwd, { script: "agent({agentType:'pairingbuddy:x'})" })],
   ["an inline script naming an old-path agent", (cwd) => workflowCall(cwd, { script: "agent({agentType:'pairingbuddy:classify-task'})" })],
-  ["a direct old-path Agent call", (cwd) => agentCall(cwd, "pairingbuddy:classify-task")],
-  ["an Agent call for an agent both paths use", (cwd) => agentCall(cwd, "pairingbuddy:update-documentation")],
   ["a project's own agent sharing a new-path agent's bare name", (cwd) => agentCall(cwd, "runner")],
   ["another plugin's agent sharing a new-path agent's name", (cwd) => agentCall(cwd, "other:runner")],
   ["an Agent call with no subagent_type", (cwd) => ({ ...agentCall(cwd, "x"), tool_input: { prompt: "p" } })],
@@ -138,6 +137,12 @@ for (const [label, payload] of OUTSIDE_RUN_CALLS) {
       assertAllowed(await runGate(payload(repo.dir)));
     }));
 }
+
+test("no run state allows a direct Agent call for an agent a skill starts", () =>
+  withRepo({ ledger: null }, async (repo) => {
+    assertAllowed(await runGate(agentCall(repo.dir, "pairingbuddy:classify-task")));
+    assert.equal(existsSync(join(repo.dir, ".pairingbuddy")), false, "an allow opens nothing");
+  }));
 
 test("a cwd outside any git repository allows silently", () =>
   withRepo({ ledger: null, git: false }, async (repo) => {
@@ -238,11 +243,12 @@ for (const agent of ["apply-config-change", "runner"]) {
     }));
 }
 
-test("the agents denied with no run come from the contract, not from code", () =>
+test("with no run only the agents a skill starts are allowed, whatever the contract lists", () =>
   withPlugin({ contract: { ...loadStages(ROOT), newPathAgents: ["classify-task"] } }, (plugin) =>
     withRepo({ ledger: null }, async (repo) => {
-      assertDenied(await runGate(agentCall(repo.dir, "pairingbuddy:classify-task"), { pluginRoot: plugin }), MESSAGES.noRunAgent("classify-task"));
-      assertAllowed(await runGate(agentCall(repo.dir, "pairingbuddy:runner"), { pluginRoot: plugin }));
+      assertDenied(await runGate(agentCall(repo.dir, "pairingbuddy:runner"), { pluginRoot: plugin }), MESSAGES.noRunAgent("runner"));
+      assertDenied(await runGate(agentCall(repo.dir, "pairingbuddy:draft-pull-request"), { pluginRoot: plugin }), MESSAGES.noRunAgent("draft-pull-request"));
+      assertAllowed(await runGate(agentCall(repo.dir, "pairingbuddy:classify-task"), { pluginRoot: plugin }));
     })));
 
 test("the contract's list holds exactly the agents only a stage spawns", () => {
@@ -261,11 +267,22 @@ test("validateStages refuses a contract whose new-path list is missing or holds 
   assert.deepEqual(validateStages(loadStages(ROOT)), []);
 });
 
-test("an invalid stage contract leaves an Agent call allowed with no run state", () =>
+test("an invalid stage contract still denies an Agent call with no run state", () =>
   withPlugin({ contract: { nope: true } }, (plugin) =>
     withRepo({ ledger: null }, async (repo) => {
-      assertAllowed(await runGate(agentCall(repo.dir, "pairingbuddy:runner"), { pluginRoot: plugin }));
+      assertDenied(await runGate(agentCall(repo.dir, "pairingbuddy:runner"), { pluginRoot: plugin }), MESSAGES.noRunAgent("runner"));
     })));
+
+test("the no-run Agent exception is exactly the agents the planning, designing-ux and coding skills start", () => {
+  // A skill's pseudocode starts agent some-name by calling some_name(.
+  const skills = ["planning", "designing-ux", "coding"].map((skill) => readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8")).join("\n");
+  const agents = [...pipelineAgents(ROOT)];
+
+  const allowed = agents.filter((agent) => agentDenial({ subagent_type: workflowName(agent) }) === null);
+
+  const started = agents.filter((agent) => new RegExp(`\\b${agent.replaceAll("-", "_")}\\(`).test(skills));
+  assert.deepEqual(allowed.sort(), started.sort());
+});
 
 // ---------- curate-guidance with nobody to ask ----------
 
@@ -958,29 +975,143 @@ test("a main-context Agent call for a non-pipeline agent is allowed with no acti
     assertAllowed(await runGate(agentCall(repo.dir, "general-purpose")));
   }));
 
-test("a workflow's own subagent calling Agent for a pipeline agent is allowed with no active stage", () =>
+test("a workflow's own subagent calling Agent for a pipeline agent is denied with no active stage", () =>
   withRepo({}, async (repo) => {
     const { agent_id, agent_type } = fixture("pretooluse-workflow-agent-bash.json");
     const payload = { ...agentCall(repo.dir, "pairingbuddy:apply-config-change"), agent_id, agent_type };
 
-    assertAllowed(await runGate(payload));
+    await assertDeniedNamingWithoutWrite(repo, payload, /pairingbuddy:apply-config-change/);
   }));
 
 test("a main-context Agent call for a pipeline agent is denied during an active stage", () =>
   withRepo({ ledger: makeLedger({ stage: activeStage(CONFIG) }) }, (repo) =>
     assertDeniedWithoutWrite(repo, agentCall(repo.dir, "pairingbuddy:apply-config-change"), MESSAGES.agent("pairingbuddy:apply-config-change", CONFIG))));
 
-test("a workflow's own subagent calling Agent for a pipeline agent is allowed during an active stage", () =>
+test("a workflow's own subagent calling Agent for a pipeline agent is denied during an active stage", () =>
   withRepo({ ledger: makeLedger({ stage: activeStage(CONFIG) }) }, async (repo) => {
     const { agent_id, agent_type } = fixture("pretooluse-workflow-agent-bash.json");
     const payload = { ...agentCall(repo.dir, "pairingbuddy:apply-config-change"), agent_id, agent_type };
 
-    assertAllowed(await runGate(payload));
+    await assertDeniedNamingWithoutWrite(repo, payload, /pairingbuddy:apply-config-change/);
   }));
 
 test("a main-context Agent call for a non-pipeline agent is allowed during an active stage", () =>
   withRepo({ ledger: makeLedger({ stage: activeStage(CONFIG) }) }, async (repo) => {
     assertAllowed(await runGate(agentCall(repo.dir, "general-purpose")));
+  }));
+
+// ---------- Agent deny for every pairingbuddy:* subagent (Task 131) ----------
+// During a run the Agent deny covers every pairingbuddy:* subagent_type. With no run the agents a skill starts are
+// allowed. Other subagent types stay allowed.
+
+test("a main-context Agent call for a pairingbuddy agent outside the contract list is denied with run state and the reason names the agent", () =>
+  withRepo({}, (repo) =>
+    assertDeniedNamingWithoutWrite(repo, agentCall(repo.dir, "pairingbuddy:lens-uncontracted"), /pairingbuddy:lens-uncontracted/)));
+
+test("an Agent call for a pairingbuddy:lens agent is still denied once every stage is done", () =>
+  withRepo({ ledger: makeLedger(ALL_DONE) }, (repo) =>
+    assertDeniedNamingWithoutWrite(repo, agentCall(repo.dir, "pairingbuddy:lens"), /pairingbuddy:lens/)));
+
+test("a pairingbuddy:lens Agent call from a subagent with no run state is denied", () =>
+  withRepo({ ledger: null }, async (repo) => {
+    const { agent_id, agent_type } = fixture("pretooluse-workflow-agent-bash.json");
+    const payload = { ...agentCall(repo.dir, "pairingbuddy:lens"), agent_id, agent_type };
+
+    assertDeniedNaming(await runGate(payload), /pairingbuddy:lens/);
+    assert.equal(existsSync(join(repo.dir, ".pairingbuddy")), false, "a deny opens nothing");
+  }));
+
+test("a new-path pairingbuddy agent is denied with no run state", () =>
+  withRepo({ ledger: null }, async (repo) => {
+    assert.ok(loadStages(ROOT).newPathAgents.includes("runner"), "runner is a new-path agent");
+
+    assertDeniedNaming(await runGate(agentCall(repo.dir, "pairingbuddy:runner")), /pairingbuddy:runner/);
+    assert.equal(existsSync(join(repo.dir, ".pairingbuddy")), false, "a deny opens nothing");
+  }));
+
+test("a pairingbuddy Agent call with no run state is denied when the stage-calls module fails to load", async () => {
+  const plugin = realpathSync(mkdtempSync(join(tmpdir(), "gate-no-stage-calls-")));
+  try {
+    for (const dir of ["hooks", "shared-node", "contracts"]) cpSync(join(ROOT, dir), join(plugin, dir), { recursive: true });
+    rmSync(join(plugin, "shared-node", "stage-calls.mjs"));
+
+    await withRepo({ ledger: null }, async (repo) => {
+      const gate = join(plugin, "hooks", "gate-boot.mjs");
+      assertDeniedNaming(
+        await runGate(agentCall(repo.dir, "pairingbuddy:lens"), { gate, pluginRoot: plugin }),
+        /Gate error with no run open: cannot tell whether pairingbuddy:lens may be called.*stage-calls\.mjs/,
+      );
+      assertAllowed(await runGate(agentCall(repo.dir, "general-purpose"), { gate, pluginRoot: plugin }));
+      assert.equal(existsSync(join(repo.dir, ".pairingbuddy")), false, "a deny opens nothing");
+    });
+  } finally {
+    rmSync(plugin, { recursive: true, force: true });
+  }
+});
+
+test("an Agent call for general-purpose is allowed in the main context and from a subagent during a run", () =>
+  withRepo({ ledger: makeLedger({ stage: activeStage(CONFIG) }) }, async (repo) => {
+    const { agent_id, agent_type } = fixture("pretooluse-workflow-agent-bash.json");
+    const fromMain = agentCall(repo.dir, "general-purpose");
+    const fromSubagent = { ...agentCall(repo.dir, "general-purpose"), agent_id, agent_type };
+
+    assertAllowed(await runGate(fromMain));
+    assertAllowed(await runGate(fromSubagent));
+  }));
+
+test("an Agent call for general-purpose is allowed silently with no run state", () =>
+  withRepo({ ledger: null }, async (repo) => {
+    const { agent_id, agent_type } = fixture("pretooluse-workflow-agent-bash.json");
+    const fromMain = agentCall(repo.dir, "general-purpose");
+    const fromSubagent = { ...agentCall(repo.dir, "general-purpose"), agent_id, agent_type };
+
+    assertAllowed(await runGate(fromMain));
+    assertAllowed(await runGate(fromSubagent));
+    assert.equal(existsSync(join(repo.dir, ".pairingbuddy")), false, "an allow opens nothing");
+  }));
+
+test("a project agent whose name only resembles a pairingbuddy agent is allowed", () =>
+  withRepo({ ledger: makeLedger({ stage: activeStage(CONFIG) }) }, async (repo) => {
+    for (const lookalike of ["pairingbuddy-lens", "myproject:pairingbuddy:lens", "pairingbuddyx:lens"]) {
+      assertAllowed(await runGate(agentCall(repo.dir, lookalike)));
+    }
+  }));
+
+test("an Agent call with no subagent_type is allowed with and without run state", async () => {
+  const withoutType = (cwd) => {
+    const payload = agentCall(cwd, "unused");
+    delete payload.tool_input.subagent_type;
+    return payload;
+  };
+
+  await withRepo({ ledger: makeLedger({ stage: activeStage(CONFIG) }) }, async (repo) => {
+    assertAllowed(await runGate(withoutType(repo.dir)));
+  });
+  await withRepo({ ledger: null }, async (repo) => {
+    assertAllowed(await runGate(withoutType(repo.dir)));
+    assert.equal(existsSync(join(repo.dir, ".pairingbuddy")), false, "an allow opens nothing");
+  });
+});
+
+test("a pipeline agent named without the pairingbuddy prefix is denied during a run with and without an active stage", async () => {
+  await withRepo({}, async (repo) => {
+    assertDeniedNaming(await runGate(agentCall(repo.dir, "apply-config-change")), /apply-config-change/);
+  });
+  await withRepo({ ledger: makeLedger({ stage: activeStage(CONFIG) }) }, async (repo) => {
+    assertDeniedNaming(await runGate(agentCall(repo.dir, "apply-config-change")), /apply-config-change/);
+  });
+});
+
+test("a workflow subagent's non-Agent tool call is still allowed during an active stage", () =>
+  withRepo({ ledger: makeLedger({ stage: activeStage(CONFIG) }) }, async (repo) => {
+    const payload = { ...fixture("pretooluse-workflow-agent-bash.json"), cwd: repo.dir, tool_name: "Read", tool_input: { file_path: "README.md" } };
+
+    assertAllowed(await runGate(payload));
+  }));
+
+test("a Workflow call for the next stage is still allowed during a run", () =>
+  withRepo({ ledger: makeLedger(CONFIG_DONE) }, async (repo) => {
+    assertAllowed(await runGate(stageCall(repo.dir, SAFETY_NET)));
   }));
 
 // ---------- other tools ----------
@@ -1602,7 +1733,7 @@ test("a missing agent config denies a direct Agent call during a run", () =>
     withRepo({}, (repo) => {
       rmSync(join(pluginRoot, "contracts", "agent-config.yaml"));
 
-      return assertDeniedNamingWithoutWrite(repo, agentCall(repo.dir, "pairingbuddy:apply-config-change"), /ENOENT/, { pluginRoot });
+      return assertDeniedNamingWithoutWrite(repo, agentCall(repo.dir, "apply-config-change"), /ENOENT/, { pluginRoot });
     })));
 
 // With no contract nothing can say this plugin's name is not a stage, and only this plugin's workflows pay for that.

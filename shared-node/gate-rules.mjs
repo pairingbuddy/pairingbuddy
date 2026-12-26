@@ -432,11 +432,16 @@ function agentDenial(agent, ledger, graph) {
   return `Direct Agent call for ${agent} is denied during this run. ${answeredStep(ledger, graph) ?? remedy}`;
 }
 
+// A workflow subagent may call any non-pipeline agent, and never a prefixed one.
+const subagentMayCall = (agentId, hasPrefix) => agentId !== undefined && !hasPrefix;
+
 function checkAgent({ ledger, graph, payload: { agent_id: agentId, tool_input: toolInput } }) {
   const agent = toolInput.subagent_type;
-  if (agentId !== undefined || typeof agent !== "string") return;
-  const bare = agent.startsWith(PREFIX) ? agent.slice(PREFIX.length) : agent;
-  if (!pipelineAgents(PLUGIN_ROOT).has(bare)) return;
+  if (typeof agent !== "string") return;
+  const hasPrefix = agent.startsWith(PREFIX);
+  if (subagentMayCall(agentId, hasPrefix)) return;
+  const bare = hasPrefix ? agent.slice(PREFIX.length) : agent;
+  if (!hasPrefix && !pipelineAgents(PLUGIN_ROOT).has(bare)) return;
   throw new Denied(agentDenial(agent, ledger, graph));
 }
 
