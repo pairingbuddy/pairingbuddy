@@ -45,5 +45,5 @@ def test_repo_files_have_no_conflict_markers():
     offending = [hit for path in sources for hit in _marker_lines(path)]
 
     assert "tests/js_suite.py" in sources, "tests/js_suite.py is not scanned"
-    assert "workflows/design-ux.js" in sources, "workflows/design-ux.js is not scanned"
+    assert "workflows/design-build.js" in sources, "workflows/design-build.js is not scanned"
     assert offending == [], f"conflict markers left: {offending}"
