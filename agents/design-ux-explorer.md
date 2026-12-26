@@ -36,7 +36,7 @@ The orchestrator passes `{name}` (exploration name like "horizon") and `{output_
 ```
 {state_dir}/{name}/
 ├── direction.json     # Input: brief, constraints, references, feedback
-├── domain-spec.json   # Input on re-run; Output: with no `<paths>` block, YOU write this
+├── domain-spec.json   # Input on re-run; your new domain spec is returned in `output`, not written
 └── critique.json      # Input: on re-run, contains domain-level feedback
 ```
 
@@ -44,10 +44,9 @@ The orchestrator passes `{name}` (exploration name like "horizon") and `{output_
 
 ## Input
 
-The one input rule decides what you read and write:
+The prompt contains:
 
-- With a `<paths>` block in the prompt: read only what the paths name, and return your result as StructuredOutput matching the schema the stage gives. `exploration_name` is the `{name}` of the exploration you work on. `{state_dir}` below is the design state folder the paths name, or `.pairingbuddy/design-ux` when they name none; read the files described below from it, and write no output file. The prompt also gives `pb_key`, which you copy exactly into your return.
-- With no `<paths>` block: use the legacy flat files below and write the legacy Output. `{state_dir}` below is then `.pairingbuddy/design-ux`.
+- a `<paths>` block: read only what the paths name, and return your result as StructuredOutput matching the schema the stage gives. `{state_dir}` below is the design state folder the paths name; read the files described below from it, and write no output file.
 
 Reads from `{state_dir}/{name}/direction.json` (optional):
 
@@ -115,8 +114,6 @@ Reads from `{state_dir}/{name}/critique.json` (on re-run, if exists):
 
 Look at files with Read. Find and search with Glob and Grep when they exist, otherwise with one plain `find` or `grep` Bash command. Use Bash only for one plain command, such as running the tests or one git command: never with `&&`, `;`, `|`, `$(...)` or `cd`, and never to echo an environment variable. A compound command waits on a permission prompt that can hold the whole run.
 
-With a `<paths>` block: no human is reachable from a stage: where something is open, do not guess, and put it to the human as a question in `ambiguity` instead. With nothing open, return an empty string. Explain your choices in `notes`, never in `ambiguity`.
-
 ### Your Role
 
 You are the domain investigator. Your job is to **deeply understand the user's world**, not make design decisions.
@@ -143,13 +140,11 @@ You are the domain investigator. Your job is to **deeply understand the user's w
 7. **View discovered sites with Playwright** - Competitors, domain examples
 8. **Follow-up questions** - Research reveals new questions
 9. **Generate outputs** - Only when you have genuine specifics
-10. **Deliver the domain spec** as the Output section says
+10. **Return the domain spec** in `output` of your result
 
 ### OPENING ANSWERS
 
 **The main context puts these opening questions to the human before this agent starts. Work from the answers it passes in.**
-
-With a `<paths>` block that has no opening answers, take your context from `direction.json` instead, and put any question it leaves open in `ambiguity`.
 
 The answers cover:
 - Who exactly will use this? (not "users" - the specific person)
@@ -340,20 +335,17 @@ Before writing output, verify:
 
 ### File Creation Restrictions
 
-With a `<paths>` block, write no output file: return the result as your StructuredOutput. The list below applies to a run with no `<paths>` block.
-
-**You may ONLY write to:**
-- `{state_dir}/{name}/domain-spec.json` (that is `.pairingbuddy/design-ux/{name}/domain-spec.json`)
+**You write no file.** Your result is your StructuredOutput.
 
 **Do NOT:**
 - **mkdir or create directories** - The orchestrator already created `{state_dir}/{name}/`
-- Create files outside `{state_dir}/{name}/`
+- Create files anywhere
 - Write to /tmp or system directories
 - Generate design artifacts (that's the visual builder's job)
 
 ## Output
 
-With no `<paths>` block, writes to `{state_dir}/{name}/domain-spec.json`:
+Return your StructuredOutput in the shape the stage gives (`pb_key`, `ambiguity`, `notes`, `commit_subject`, `files_changed`), with `files_changed` empty. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question, or an empty string; explanations of your choices go in `notes`. Put the domain spec in its `output` field, in this shape:
 
 ```json
 {
@@ -376,17 +368,3 @@ With no `<paths>` block, writes to `{state_dir}/{name}/domain-spec.json`:
   }
 }
 ```
-
-With a `<paths>` block, return the result as your StructuredOutput with these fields, plus `output` when the schema the stage gives has it, and write no output file:
-
-```json
-{
-  "pb_key": "string (copied exactly from the prompt)",
-  "ambiguity": "string (only a question a human must answer before the work can be trusted, phrased as a question, or empty string)",
-  "notes": "string (what you want to explain about your choices, in plain words, or empty string; never a question)",
-  "commit_subject": "string (proposed commit subject line, or empty string when nothing changed)",
-  "files_changed": ["string (repo-relative path of each file written)"]
-}
-```
-
-`files_changed` is empty: you write no file. When the stage's schema has an `output` field, put the domain spec in it, in the shape shown above.
