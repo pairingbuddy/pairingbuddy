@@ -439,3 +439,11 @@ test("plans-scan-flags-tests-markdown-only", () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("plans-scan-repo-flags-contributing-skills-agents", () => {
+  assert.fail("not implemented: the repo's docs/plans scan must report planted references in CONTRIBUTING.md, skills/, agents/ and commands/");
+});
+
+test("plans-scan-repo-flags-tests-markdown-only", () => {
+  assert.fail("not implemented: the repo's docs/plans scan must report planted references in tests/ markdown and ignore .mjs files under tests/");
+});
