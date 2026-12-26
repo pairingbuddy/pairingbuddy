@@ -95,5 +95,14 @@ test("every design agent Input section uses the exploration_name from the paths 
 });
 
 test("design-ux-explorer takes context from direction when the paths block has no opening answers", () => {
-  assert.fail("not implemented: design-ux-explorer takes context from direction when the paths block has no opening answers");
+  const sut = readFileSync(new URL("../../agents/design-ux-explorer.md", import.meta.url), "utf8");
+
+  const section = sut.split("\n### OPENING ANSWERS\n")[1].split("\n### ")[0];
+  const rule = section.split("\n").find((line) => line.includes("`<paths>`") && line.includes("no opening answers")) ?? "";
+
+  assert.deepEqual(
+    ["`direction.json`", "context", "`ambiguity`"].filter((part) => !rule.includes(part)),
+    [],
+    "with a paths block and no opening answers, the context comes from direction.json and an open question goes in ambiguity",
+  );
 });
