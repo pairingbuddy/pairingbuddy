@@ -50,7 +50,7 @@ pairingbuddy/
 ├── contracts/        # Single source of truth
 │   ├── agent-config.yaml    # Agent definitions
 │   ├── skill-config.yaml    # Skill definitions
-│   └── schemas/             # JSON schemas for state (64 total)
+│   └── schemas/             # JSON schemas for state (63 total)
 ├── cli/              # The pb command line (pb.mjs) and the mod test runner
 ├── workflows/        # Built stage workflow scripts, one per stage
 ├── workflows-src/    # Sources the stage workflows are built from (shared/, stages/)
