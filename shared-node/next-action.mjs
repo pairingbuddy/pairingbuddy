@@ -11,11 +11,11 @@ import { humanCommand, pbCommand, shaMismatchRemedy } from "./verbs.mjs";
 import { SPIKE_SETUP_FILE } from "./unit-files.mjs";
 import { fixesLine, forYou, plainName, stageRun } from "./plain-names.mjs";
 import { HUMAN_WAIT_FILE, withHumanWait } from "./human-wait.mjs";
-import { FINISH_VERBS, refusedAction, standingRefusal } from "./refused-verb.mjs";
+import { namesRefused, refusedAction, refusedRouteAround, standingRefusal } from "./refused-verb.mjs";
 import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
 import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
-import { baseTakeInMoves, baseTakeInRoute, conflictMendAction, mergeReviewRoute, unitEndRoute } from "./unit-end.mjs";
+import { baseTakeInMoves, baseTakeInRoute, conflictMendAction, droppedMergeRoute, mergeReviewRoute, unitEndRoute } from "./unit-end.mjs";
 import { parkingAction } from "./park-route.mjs";
 import { nextStart } from "./next-start.mjs";
 import { HARD, STAGE_SILENT_MS, STALL_AFTER, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed, pausedOver, routeOf, triesSpentAt } from "./auto-route.mjs";
@@ -196,7 +196,7 @@ function unpublishedAction(root) {
   try {
     const unit = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8"));
     // A unit whose plan still has a task in it (a [HUMAN] one included) is not ready to publish, nor one conflicts hold.
-    const conflicts = conflictMendAction(root, unit);
+    const conflicts = conflictMendAction(root, unit) ?? droppedMergeRoute(root, unit, null);
     if (conflicts !== null) return conflicts;
     return unit.tasks.length > 0 && unitReadyToPublish(root, unit) ? `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` : null;
   } catch {
@@ -227,19 +227,25 @@ function parkedAction(root, ledger, forced = null, options = {}) {
   }
 }
 
-// The finishing verb an action names as the next step ("Run <pb> publish."), or null.
-const namedVerb = (action) => FINISH_VERBS.find((verb) => typeof action === "string" && action.includes(`Run ${pbCommand(verb)}`)) ?? null;
-
-// The kept refusal of the verb the action names, while the state it refused on stands (shared-node/refused-verb.mjs).
-function repeatedRefusal(action, root) {
-  const verb = namedVerb(action);
-  return verb === null ? undefined : standingRefusal(root, readJsonOr(join(root, ".pairingbuddy", "run", HUMAN_WAIT_FILE), undefined), verb);
+// The kept refusal of the verb the action names as the next step ("Run <pb> publish.", "Run <pb> unit status:"), while the
+// state it refused on stands (shared-node/refused-verb.mjs); else undefined.
+export function repeatedRefusal(action, root) {
+  const kept = readJsonOr(join(root, ".pairingbuddy", "run", HUMAN_WAIT_FILE), undefined);
+  return namesRefused(action, kept, pbCommand) ? standingRefusal(root, kept) : undefined;
 }
 
 // An action that would send the session back to a verb pb just refused on this same state names the refusal instead.
 function unlessRefused(action, root) {
   const refusal = repeatedRefusal(action, root);
   return refusal === undefined ? action : refusedAction(refusal);
+}
+
+// The same with no run open, where no ledger carries a hold for the auto route to take: { action, humanHolds }. With no
+// human in the session the way around it is named (the open unit set aside with the refusal recorded), never the verb.
+export function unlessRefusedNoRun(action, root, auto) {
+  const refusal = repeatedRefusal(action, root);
+  if (refusal === undefined) return { action, humanHolds: false };
+  return auto ? { action: refusedRouteAround(refusal, pbCommand("status --action --skip")), humanHolds: false } : { action: refusedAction(refusal), humanHolds: true };
 }
 
 // status is null when there is nothing to report but the action. action is null for run state with no open task.
@@ -262,7 +268,8 @@ function readRunAsIs(pluginRoot, root, { auto = false } = {}) {
   if (!existsSync(ledgerPath)) {
     // With no run open, the parked units are judged on the caller's verdict for the session: a hook knows it.
     const parked = unitStatusRunning(root) ? null : parkedAction(root, null, null, { auto });
-    const base = { root, taskDir, running: unitStatusRunning(root), owner: null, lastSeen: null, status: null, action: parked?.action ?? unpublishedAction(root), humanHolds: parked?.holds ?? false };
+    const unpublished = parked === null ? unlessRefusedNoRun(unpublishedAction(root), root, auto) : null;
+    const base = { root, taskDir, running: unitStatusRunning(root), owner: null, lastSeen: null, status: null, action: parked?.action ?? unpublished.action, humanHolds: parked?.holds ?? unpublished.humanHolds };
     return auto ? autoRun(base, null, null, root, pluginRoot) : base;
   }
   try {

@@ -48,8 +48,13 @@ const weighted = (findings) => listed(findings).reduce((sum, print) => sum + (WE
 const agentsOf = (entries) => entries.reduce((sum, { agents }) => sum + (Number.isInteger(agents) && agents > 0 ? agents : 0), 0);
 export const roundsOf = (entries) => listed(entries).filter(isRound).length;
 
-// Whether adding more rounds goes past the ceiling: the rounds the ledger holds and those to add.
-export const ceilingReached = (entries, adding) => roundsOf(entries) + adding > MAX_ROUNDS;
+// The one round past the limits a unit gets for the drafter defects its refuter confirmed (publishDefectDecision): granted
+// once the ledger holds the publish weighing that sent it (confirmedRound), and never twice.
+const confirmedRoundOf = (entries) => listed(entries).some((entry) => entry?.kind === "publish" && entry.confirmedRound === true);
+
+// Whether adding more rounds goes past the ceiling: the rounds the ledger holds and those to add. The confirmed round makes
+// room for itself, and for nothing after it.
+export const ceilingReached = (entries, adding) => roundsOf(entries) + adding > MAX_ROUNDS + (confirmedRoundOf(entries) ? 1 : 0);
 
 const CEILING = `${MAX_ROUNDS} rework rounds, the most a unit gets`;
 const NO_PROGRESS = "the last round did not clearly improve on the one before (fewer serious findings, or a weighted total at least 25% lower): it only moved problems around";
@@ -122,7 +127,19 @@ export function defectsLeft(entries) {
 // rework: those another round takes on; left: the rest, each { print, reason }, for the human's review. A defect an
 // earlier publish sent to a rework that the drafter finds again is left at once: an identical repeat makes no progress.
 // Once an earlier publish left its defects at the limits (pastLimits), every fresh one is left at once too.
-export function publishDefectDecision(entries, prints) {
+// A defect its refuter confirmed is no doubt (confirmed: those prints, each one a refuter attacked and did not knock down):
+// when the limits would leave any, the confirmed ones, known ones among them, get one more round together instead, with
+// confirmedRound: true for the ledger to mark it. Once per unit: after that round they are left as any other.
+export function publishDefectDecision(entries, prints, { confirmed = [] } = {}) {
+  const decided = limitsDecision(entries, prints);
+  if (decided.rework.length > 0 || confirmedRoundOf(entries)) return decided;
+  const isConfirmed = (print) => listed(confirmed).includes(print);
+  const extra = [...decided.known, ...decided.left.map(({ print }) => print)].filter(isConfirmed);
+  if (extra.length === 0) return decided;
+  return { known: decided.known.filter((print) => !isConfirmed(print)), rework: extra, left: decided.left.filter(({ print }) => !isConfirmed(print)), confirmedRound: true };
+}
+
+function limitsDecision(entries, prints) {
   const publishes = publishesOf(entries);
   const known = listed(prints).filter((print) => publishes.some((entry) => holds(entry.findings, print) && !holds(entry.sent, print)));
   const fresh = listed(prints).filter((print) => !known.includes(print));

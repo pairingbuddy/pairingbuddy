@@ -272,7 +272,12 @@ another worktree goes on from its unit's rounds after that unit's worktree is go
   a limit is a note, and pb writes every defect left so far into the draft's body itself (`withDefectsForReview`, a
   section the lint's trim never cuts) and weighs G:publish on that draft: never a redraft (live, each redraft named a new
   set and the loop never ended). Once a publish left its defects at the limits, a later draft's new ones are left at
-  once and never hold the gate. A defect a rework took on that the drafter finds again is left at once. The other stages' free-text notes name no defect pb must act on: the docs writer
+  once and never hold the gate. A defect a rework took on that the drafter finds again is left at once. One exception
+  keeps a confirmed break from going out as a doubt: when the limits would leave defects their refuter answered and did
+  not knock down (confirmed, not merely unrefuted), those get one more rework round together, known ones among them. It is
+  once per unit: the weighing that sends it is marked `confirmedRound` in the ledger, the ceiling makes room for that one
+  round and nothing after it, and what is unrefuted, or new after that round, is a note as above (live, T12a: a confirmed
+  defect that broke a core command went out as a likely defect). The other stages' free-text notes name no defect pb must act on: the docs writer
   runs right after the safety net's own review of the same diff, and every unit's code is read again by the drafter.
 - **Identical repeats.** A round that leaves what the one before it left makes no progress, so it ends the rework at
   once, as the one stall rule ends a repeated try (`shared-node/limits.mjs`, which reworks do not count against).

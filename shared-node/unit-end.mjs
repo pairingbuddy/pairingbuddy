@@ -24,7 +24,7 @@ import { failingBlock, failingTestIds } from "./handoffs.mjs";
 import { pbCommand, taskDoneCommand } from "./verbs.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 import { remoteOf } from "./git-files.mjs";
-import { droppedBaseMerges, droppedText } from "./dropped-base-work.mjs";
+import { droppedHold, droppedText, restoreTask, restoreTitle } from "./dropped-base-work.mjs";
 import { knownTaskTitles, nextTaskNumber } from "./task-numbers.mjs";
 import { autoRunOf } from "./auto-mode.mjs";
 import { rewrittenBranch } from "./publish.mjs";
@@ -504,11 +504,45 @@ export function baseTakeInRoute(root) {
 // A merge on the unit's line that dropped the base's work (dropped-base-work.mjs) comes before any stage, tick or publish:
 // pb unit status settles it (rolls an unpushed one back and takes the base in again under auto, or adds the task that
 // brings the work back) or names the stop. Null when there is none.
-export function droppedMergeRoute(root, unit) {
-  const merge = droppedBaseMerges(root, unit)[0];
-  if (merge === undefined) return null;
-  return `The unit's branch holds a merge that dropped the base's work: ${droppedText(merge)}. Nothing builds on it, is ticked or is published until it is settled. Run ${pbCommand("unit status")}: under auto it rolls an unpushed merge back and takes the base in again, it adds the task that brings the work back to a merge it must not rewrite, and otherwise it names the stop for the human. Then run ${pbCommand("status --action")} again.`;
+// A unit with no plan (one opened from its pull request) brings the work back through a task of its own record (restoreStep),
+// as its Mends run: with pb's own publish run open, pb unit status ends that run and names it. The run of that very task
+// (ledger: the open run's) is never held by the merge it repairs.
+export function droppedMergeRoute(root, unit, ledger = openLedgerOf(root)) {
+  const hold = droppedHold(root, unit, { remote: remoteOf(root) });
+  if (hold === null) return null;
+  const { merge } = hold;
+  if (ledger?.kind === "code" && runTitleOf(ledger) === restoreTitle(merge)) return null;
+  const lead = `The unit's branch holds a merge that dropped the base's work: ${droppedText(merge)}. Nothing builds on it, is ticked or is published until it is settled.`;
+  const step = restoreStepOf(unit, hold);
+  if (step !== null && ledger === null) return `${lead} It is pushed or later commits stand on it, so it is never rewritten, and the unit has no plan: its own next task brings the work back. Open its code run with ${pbCommand("run open --kind code")}: pb takes that task from the unit's record ("${step.description}"), so write no task.json for it.`;
+  if (step !== null && ledger?.kind === "publish") return `${lead} It is pushed or later commits stand on it, so it is never rewritten, and the unit has no plan: its own next task brings the work back. Run ${pbCommand("unit status")}: it ends this publish run (pb's own: nothing was pushed) and names that task ("${step.description}"); open its run as it says.`;
+  return `${lead} Run ${pbCommand("unit status")}: under auto it rolls an unpushed merge back and takes the base in again, it adds the task that brings the work back to a merge it must not rewrite, and otherwise it names the stop for the human. Then run ${pbCommand("status --action")} again.`;
 }
+
+// The task that brings back the base's work a merge dropped, for a unit with no plan: its own next step, run from its record
+// as a run's task ({ description, context }), once per merge. Null with a plan (the plan holds it), for a merge pb may roll
+// back, or once a task of that title ran: the stop is then the human's, never the same task again.
+export function restoreStep(root, unit) {
+  return restoreStepOf(unit, droppedHold(root, unit, { remote: remoteOf(root) }));
+}
+
+export function restoreStepOf(unit, hold) {
+  if (hold === null || hold.rollback || planNextOf(unit) !== null) return null;
+  const { title, context } = restoreTask(hold.merge);
+  const ran = (unit.tasks ?? []).some((task) => String(task?.title ?? "").split("\n\n")[0].trim() === title);
+  return ran ? null : { description: title, context };
+}
+
+// The open run's task title: its plan task's, else the first paragraph of its task.
+const runTitleOf = (ledger) => (typeof ledger?.plan?.title === "string" && ledger.plan.title !== "" ? ledger.plan.title : String(ledger?.task ?? "").split("\n\n")[0].trim());
+
+const openLedgerOf = (root) => {
+  try {
+    return JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "task", "ledger.json"), "utf8"));
+  } catch {
+    return null;
+  }
+};
 
 // The open run as the base-first rule reads it (auto-route.mjs baseHold), from its ledger; null with no ledger.
 export const runForBase = (ledger) => (ledger === null || ledger === undefined ? null : {
@@ -526,7 +560,7 @@ export function baseFirstRoute(root, ledger) {
   if (unit === null) return null;
   const inRun = takenInRoute(root, ledger, unit);
   if (inRun !== null) return inRun;
-  const dropped = ledger?.stage?.status === "active" ? null : droppedMergeRoute(root, unit);
+  const dropped = ledger?.stage?.status === "active" ? null : droppedMergeRoute(root, unit, ledger ?? null);
   if (dropped !== null) return dropped;
   const clean = () => {
     try {
@@ -612,7 +646,7 @@ export const MEND_CONTEXT = `Keep both the unit's change and what the base broug
 export function conflictMendStep(root, unit) {
   if (unit === null || planNextOf(unit) !== null) return null;
   const merge = pendingMendMerge(root, unit);
-  if (merge === null) return pendingRework(unit);
+  if (merge === null) return restoreStep(root, unit) ?? pendingRework(unit);
   const titles = (unit.tasks ?? []).map(({ title }) => String(title ?? ""));
   return { description: conflictMendTask(unit.unit ?? unit.branch, nextMendNumber(root, unit, titles), merge).title, context: MEND_CONTEXT };
 }

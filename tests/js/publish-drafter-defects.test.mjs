@@ -113,9 +113,9 @@ describe("under auto", () => {
     assert.equal(evalGate(built.repo).result, "auto-pass");
   });
 
-  test("past the rework ceiling the defect is a note pb writes into the draft's body, and G:publish passes with no redraft", () => {
+  test("past the rework ceiling an unrefuted defect is a note pb writes into the draft's body, and G:publish passes with no redraft", () => {
     const built = autoUnit();
-    withDefects(built, [DEFECT], { "drafter-1": "survives" });
+    withDefects(built, [DEFECT]);
     const unit = readUnitRecord(built.repo);
     pastCeiling(built.repo.dir, unit);
 
@@ -145,13 +145,56 @@ describe("under auto", () => {
       [defect("src/d.mjs", "The retry loop never backs off"), defect("src/e.mjs", "The lock file is never removed")],
     ];
     sets.forEach((set, n) => recordReworkRound(built.repo.dir, unit, { round: { task: `Publish check ${n + 1}`, kind: "publish", agents: 0, findings: set.map(print), sent: [] } }));
-    withDefects(built, [defect("src/f.mjs", "The timer outlives the session")], { "drafter-1": "survives" });
+    withDefects(built, [defect("src/f.mjs", "The timer outlives the session")]);
 
     const passed = evalGate(built.repo);
 
     assert.equal(passed.result, "auto-pass", JSON.stringify(passed));
     assert.notEqual(built.repo.ledger().stages.find(({ name }) => name === "pr-draft")?.status, "redo", "no draft is written again");
     for (const what of ["oldest entry", "ignores the branch", "wrong unit", "never backs off", "never removed", "outlives the session"]) assert.match(body(built), new RegExp(what), `the body lists "${what}"`);
+  });
+});
+
+// Live (T12a, 2026-12-26): past the limits a defect its refuter upheld (a skill's workflow step no longer opens the unit
+// and the run for a task outside a plan) went out as a likely defect, and nothing reworked it. A confirmed defect that
+// breaks behaviour is no doubt: past the limits the confirmed ones get one more rework round together, once per unit.
+describe("past the limits, a defect its refuter confirmed", () => {
+  const BREAKS = { file: "skills/example/SKILL.md", line: 3, what: "The workflow step no longer opens the unit and the run", why: "Read from the diff." };
+
+  test("gets one more rework round: pb settles it as a rework past the ceiling, and marks the round in the ledger", () => {
+    const built = autoUnit();
+    const unit = readUnitRecord(built.repo);
+    pastCeiling(built.repo.dir, unit);
+    withDefects(built, [BREAKS], { "drafter-1": "survives" });
+
+    const queued = evalGate(built.repo);
+
+    assert.equal(queued.result, "rework-queued", JSON.stringify(queued));
+    const reworked = readUnitRecord(built.repo).questions.find(({ gate }) => gate === GATE);
+    assert.equal(reworked.settled, "rework", "the ceiling makes room for this one round");
+    assert.match(reworked.rework ?? "", /^Rework \d+ in /);
+    const { entries } = chainOf(readReworkLedger(built.repo.dir), ledgerKeyOf(unit));
+    assert.equal(entries.at(-1).confirmedRound, true, "the ledger keys the round, so it never comes again");
+    assert.equal(entries.at(-1).sent.length, 1);
+    assert.equal(existsSync(join(built.runDir, "task")), false, "the idle publish run ended, so the rework runs next");
+  });
+
+  test("after that round, the same defect again and a new suspect are notes, and the gate passes: no loop", () => {
+    const built = autoUnit();
+    const unit = readUnitRecord(built.repo);
+    pastCeiling(built.repo.dir, unit);
+    recordReworkRound(built.repo.dir, unit, { round: { task: "Publish check 1", kind: "publish", agents: 0, findings: [print(BREAKS)], sent: [print(BREAKS)], confirmedRound: true } });
+    recordReworkRound(built.repo.dir, unit, { round: { task: "Rework 6", kind: "rework", agents: 1, findings: [], sent: [] } });
+    const fresh = defect("src/g.mjs", "The timer outlives the session");
+    withDefects(built, [BREAKS, fresh], { "drafter-1": "survives", "drafter-2": "survives" });
+
+    const passed = evalGate(built.repo);
+
+    assert.equal(passed.result, "auto-pass", JSON.stringify(passed));
+    const notes = readUnitRecord(built.repo).questions.filter(({ kind }) => kind === "note");
+    assert.equal(notes.length, 2, JSON.stringify(notes));
+    assert.match(body(built), /no longer opens the unit/);
+    assert.match(body(built), /outlives the session/);
   });
 });
 
