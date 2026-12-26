@@ -154,6 +154,7 @@ const ENTRY_KEYS = [
   ["needsHuman.doubts.*", ["step", "ambiguity", ...Object.keys(DOUBT_OPTIONAL)]], ["heldComment", ["url", "text", "file", "command"]], ["mergeReview", ["asked", "at"]], ["defectRework", ["asked", "at"]],
   ["stalls.*", ["action", "at", "session", "seq"]], ["checkRed", ["greenAt", "starts", "mends"]], ["checkRed.starts.*", ["stage", "attempt", "head", "signature"]],
   ["sentBack.*", ["from", "to", "seq", "open", "resume"]], ["sentBack.*.resume", ["taskType", "task"]],
+  ["finalChecks.*", ["id", "result", "task", "why", "person", "live", "description", "command", "note", "at"]],
 ];
 function checkEntryKeys(value, [first, ...rest], at, keys, errors) {
   if (first === undefined) {
