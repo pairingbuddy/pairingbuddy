@@ -3,6 +3,8 @@
 // lists and overrides the scalars; a value of the wrong type is refused with PrLintConfigRefused.
 import { readFileSync } from "node:fs";
 
+import { LEADING_KEY, branchIssueKey } from "./branch-key.mjs";
+
 const DEFAULTS_URL = new URL("../contracts/pr-lint.json", import.meta.url);
 const PATH_LINE = /^\s*[-*]\s+`?[\w.-]+(?:\/[\w.-]+)+`?\s*$/;
 const LIST_KEYS = ["title_types", "attribution_patterns", "hype_words", "expiring_patterns", "expiring_marker_patterns", "ai_phrases"];
@@ -49,6 +51,7 @@ const MESSAGES = {
   "body-empty": "Write the body: what changed, why, and how it was verified.",
   "title-form": "Rewrite the title to follow the repository's title template, with a listed type.",
   "title-length": "Shorten the title to the maximum length.",
+  "title-key": "Use the key of the branch the pull request comes from in the title.",
   "size-budget": "Cut the body to fit the size budget; drop detail the diff already shows.",
   "word-count": "Cut the body to the word cap: keep what changed, why, how it was verified and what a reviewer must know; drop the rest.",
   attribution: "Remove this attribution or trailer line; the body carries no tool footer or git trailer.",
@@ -69,12 +72,23 @@ function titleFormPattern(template, types) {
 
 const bodyLines = (body) => body.split("\n").map((text, index) => ({ text, line: index + 1 }));
 
-function titleFailures(title, template, rules) {
+function titleFailures(title, template, rules, branch) {
   if (title.trim() === "") return [failure("title-empty", title, null)];
   const failures = [];
   if (template && !titleFormPattern(template, rules.title_types).test(title)) failures.push(failure("title-form", title, null));
   if (title.length > rules.title_max_length) failures.push(failure("title-length", title, null));
-  return failures;
+  return [...failures, ...titleKeyFailures(title, branch)];
+}
+
+// A conventional type before the key, as in "feat: ABC-12: …" or "fix(core)!: ABC-12 …".
+const TYPE_LEAD = /^[A-Za-z]+(?:\([^)]*\))?!?:\s*/;
+
+// The key a title leads with (after any type) is the key of the branch the pull request comes from (branch-key.mjs).
+function titleKeyFailures(title, branch) {
+  const want = branchIssueKey(branch);
+  const said = (title.match(LEADING_KEY) ?? title.replace(TYPE_LEAD, "").match(LEADING_KEY))?.[1];
+  if (want === null || said === undefined || said === want) return [];
+  return [{ ...failure("title-key", title, null), message: `Use ${want}, the key of the branch ${branch}, in place of ${said}: the title names the ticket of the branch it comes from.` }];
 }
 
 function budgetFailures(body, diffLines, rules) {
@@ -124,11 +138,12 @@ function expiringFailures(lines, rules) {
   return lines.flatMap(({ text, line }) => regexes.flatMap((regex) => [...text.matchAll(regex)].map((match) => failure("expiring-text", match[0], line))));
 }
 
-export function lintDraft({ title, body, diffLines, titleTemplate, config = {}, defaults = loadPrLintDefaults() }) {
+// branch: the branch the pull request comes from, whose issue key a key in the title must be.
+export function lintDraft({ title, body, diffLines, titleTemplate, config = {}, defaults = loadPrLintDefaults(), branch = null }) {
   const rules = mergedRules(defaults, config);
   const lines = bodyLines(body);
   const failures = [
-    ...titleFailures(title, titleTemplate, rules),
+    ...titleFailures(title, titleTemplate, rules, branch),
     ...(body.trim() === "" ? [failure("body-empty", body, null)] : []),
     ...budgetFailures(body, diffLines, rules),
     ...wordCountFailures(lines, rules.body_max_words),

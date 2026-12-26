@@ -112,6 +112,34 @@ const REFACTOR_TESTS_SCHEMA = {
         "type": "string",
         "pattern": "^(?!/)"
       }
+    },
+    "renamed": {
+      "type": "array",
+      "description": "Each test this fix renamed, so pb selects it by its new name from then on. Leave it out, or empty, when no test name changed",
+      "items": {
+        "type": "object",
+        "required": [
+          "test_file",
+          "from",
+          "to"
+        ],
+        "properties": {
+          "test_file": {
+            "type": "string",
+            "pattern": "^(?!/)",
+            "description": "The repo-relative test file the test is in, listed in files_changed"
+          },
+          "from": {
+            "type": "string",
+            "description": "The test's name before the fix, exactly as the file declared it"
+          },
+          "to": {
+            "type": "string",
+            "description": "The test's new name, exactly as the file now declares it"
+          }
+        },
+        "additionalProperties": false
+      }
     }
   },
   "additionalProperties": false

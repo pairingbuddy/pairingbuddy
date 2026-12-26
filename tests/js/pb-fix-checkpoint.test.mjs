@@ -326,3 +326,64 @@ test("fix-runs-only-the-tests-its-change-reaches", () => {
   assert.deepEqual(readFileSync(join(repo.dir, ".git", "argv.log"), "utf8").trim().split("\n").map((line) => JSON.parse(line)), [["tests/src.mjs"]]);
   assert.deepEqual(repo.ledger().tests.checkpoint.narrow.files, ["tests/src.mjs"]);
 });
+
+// pb selects each test of the build by the name its list records. A review fix that renames a misnamed test declares it in
+// `renamed`, and the list follows: the test keeps its id and runs by its new name from then on. An undeclared rename of a
+// listed test would select nothing later, so it is refused with what to declare.
+const TESTS_KEY = `code-tdd.create-test-placeholders.-.r1.a${ATTEMPT}`;
+
+function withListedTest(repo) {
+  writeFileSync(join(repo.dir, "tests", "a.mjs"), 'test("totals round up", () => {});\n');
+  git(repo.dir, "add", "tests/a.mjs");
+  git(repo.dir, "commit", "-q", "-m", "the build's test");
+  const artifacts = join(repo.dir, ".pairingbuddy", "run", "task", "artifacts");
+  const row = { test_id: "t1", test_file: "tests/a.mjs", test_function: "totals round up", runner_id: "fake" };
+  writeFileSync(join(artifacts, `${TESTS_KEY}.json`), JSON.stringify({ pb_key: TESTS_KEY, tests: [row] }));
+  writeLedger(repo.ledgerPath, { ...repo.ledger(), stages: [{ name: "code-tdd", status: "done", attempt: ATTEMPT }] });
+  writeFileSync(join(repo.dir, "tests", "a.mjs"), 'test("totals round half to even", () => {});\n');
+  return repo.head();
+}
+
+function renameFix(repo, renamed) {
+  const artifact = join(repo.dir, ".pairingbuddy", "run", "task", "artifacts", `${FIX_KEY}.json`);
+  writeFileSync(artifact, JSON.stringify({ pb_key: FIX_KEY, ambiguity: "", commit_subject: "name the test for what it checks", files_changed: ["tests/a.mjs"], ...(renamed === undefined ? {} : { renamed }) }));
+}
+
+test("a declared rename of a listed test commits, and the list follows it", () => {
+  const repo = makeRepo({ changes: {} });
+  withListedTest(repo);
+  renameFix(repo, [{ test_file: "tests/a.mjs", from: "totals round up", to: "totals round half to even" }]);
+
+  const result = checkpointFix(repo);
+
+  assert.equal(result.code, 0, `exits 0, stderr: ${result.stderr}`);
+  assert.equal(JSON.parse(result.stdout).committed, true, "the rename is committed");
+  assert.deepEqual(repo.ledger().tests.renamed, { t1: [{ test_function: "totals round half to even", test_file: "tests/a.mjs" }] }, "the ledger keeps the rename, so every read of the list selects the new name");
+});
+
+test("an undeclared rename of a listed test is refused, and the refusal says to declare it", () => {
+  const repo = makeRepo({ changes: {} });
+  const before = withListedTest(repo);
+  renameFix(repo);
+
+  const result = checkpointFix(repo);
+
+  assert.equal(result.code, 1, `a refusal exits 1, stdout ${result.stdout}`);
+  assert.match(result.stderr, /totals round up/);
+  assert.match(result.stderr, /declare it in `renamed`/);
+  assert.equal(repo.head(), before, "nothing was committed");
+  assert.equal(repo.ledger().tests.renamed, undefined);
+});
+
+test("a declared rename the file does not hold is refused", () => {
+  const repo = makeRepo({ changes: {} });
+  const before = withListedTest(repo);
+  renameFix(repo, [{ test_file: "tests/a.mjs", from: "totals round up", to: "totals round down" }]);
+
+  const result = checkpointFix(repo);
+
+  assert.equal(result.code, 1, `a refusal exits 1, stdout ${result.stdout}`);
+  assert.match(result.stderr, /totals round down/);
+  assert.equal(repo.head(), before, "nothing was committed");
+  assert.equal(repo.ledger().tests.renamed, undefined);
+});
