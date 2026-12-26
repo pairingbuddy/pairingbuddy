@@ -45,10 +45,12 @@ async function retryMayGo(payload) {
 }
 
 // A pb build on disk other than the session's starts nothing new until a restart (shared-node/quiet-on-update.mjs), so a
-// denied pb step is not handed back for a retry.
+// denied pb step is not handed back for a retry. The drift leaves the marker the views read.
 async function pbWasUpdated(payload) {
   const { sessionDrift } = await import("../shared-node/quiet-on-update.mjs");
-  return sessionDrift(payload.session_id) !== null;
+  const { findSessionHome, findSessionRoot } = await import("../shared-node/run-root.mjs");
+  const cwd = typeof payload.cwd === "string" && isAbsolute(payload.cwd) ? payload.cwd : process.cwd();
+  return sessionDrift(payload.session_id, undefined, findSessionRoot(cwd, payload.session_id) ?? findSessionHome(cwd, payload.session_id)) !== null;
 }
 
 try {

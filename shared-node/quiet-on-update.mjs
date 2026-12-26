@@ -6,9 +6,9 @@
 // line (build-drift.mjs restartFirstWords), and the drift marker is left so pb status --action names the restart as the
 // only step. Read-only pb calls (status, stage report, plan list, a dry run) still run, and so does every call made inside
 // a stage already running (a subagent's): that stage finishes. Hooks import this, so it uses only built-ins.
-import { buildDrift, restartFirstWords } from "./build-drift.mjs";
+import { restartFirstWords } from "./build-drift.mjs";
 import { PLUGIN_DIR, pbBuild } from "./pb-build.mjs";
-import { noteBuildDrift, sessionBuildOf } from "./session-build.mjs";
+import { noteSessionDrift } from "./session-build.mjs";
 import { matchVerb } from "./verbs.mjs";
 
 const PREFIX = "pairingbuddy:";
@@ -44,25 +44,15 @@ export function startsWork(payload, pluginDir = PLUGIN_DIR) {
   return false;
 }
 
-// { from, to } when the build the session loaded is known and is not the build on disk, else null. running is asked only
-// when the session's build is known, so a session pb never recorded costs no git call.
-export function sessionDrift(sessionId, running = () => pbBuild()) {
-  const loaded = sessionBuildOf(sessionId);
-  return loaded === null ? null : buildDrift({ loaded, running: running() });
-}
+// { from, to } when the build the session loaded is known and is not the build on disk, else null, after leaving the marker
+// at root (when known: session-build.mjs noteSessionDrift). running is asked only when the session's build is known, so a
+// session pb never recorded costs no git call.
+export const sessionDrift = (sessionId, running = () => pbBuild(), root = null) => noteSessionDrift({ sessionId, running, root });
 
 // The words that refuse a start on a drift, after leaving the marker at root (when known), else null.
 export function refuseOnDrift({ sessionId, root = null, running = () => pbBuild() }) {
-  const drift = sessionDrift(sessionId, running);
-  if (drift === null) return null;
-  if (root !== null) {
-    try {
-      noteBuildDrift(root, sessionId, () => drift.to);
-    } catch {
-      // The refusal stands without the marker; the next pb call in the run leaves it.
-    }
-  }
-  return restartFirstWords(drift);
+  const drift = sessionDrift(sessionId, running, root);
+  return drift === null ? null : restartFirstWords(drift);
 }
 
 // The gate's question: the refusal for a call that starts pb work on a drift, else null.
