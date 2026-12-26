@@ -103,7 +103,27 @@ test("architecture-md-schema-counts-match", () => {
 });
 
 test("architecture-md-schema-group-lists-match", () => {
-  assert.fail("not implemented: each ARCHITECTURE.md JSON Schemas group count must equal its listed names, and the names must be exactly the *.schema.json files");
+  const architecture = readFileSync(ROOT + "ARCHITECTURE.md", "utf8");
+  const section = architecture.split(/^### JSON Schemas$/m)[1]?.split(/^(?:---|##)/m)[0] ?? "";
+  // [text before the first group, header, stated count, body, header, stated count, body, ...]
+  const parts = section.split(/^\*\*(.+?) \((\d+)\):\*\*$/m);
+  const groups = [];
+  for (let i = 1; i < parts.length; i += 3) {
+    groups.push({ group: parts[i], stated: Number(parts[i + 1]), names: parts[i + 2].match(/[a-z0-9-]+\.schema\.json/g) ?? [] });
+  }
+  const files = readdirSync(ROOT + "contracts/schemas").filter((f) => f.endsWith(".schema.json")).sort();
+
+  assert.ok(groups.length > 0, "ARCHITECTURE.md's JSON Schemas section has no '**Name (N):**' groups");
+  assert.deepEqual(
+    groups.map(({ group, stated }) => ({ group, count: stated })),
+    groups.map(({ group, names }) => ({ group, count: names.length })),
+    "each ARCHITECTURE.md JSON Schemas group count must equal the number of names listed under it",
+  );
+  assert.deepEqual(
+    groups.flatMap(({ names }) => names).sort(),
+    files,
+    "the names listed under ARCHITECTURE.md's JSON Schemas groups must be exactly the *.schema.json files in contracts/schemas",
+  );
 });
 
 test("prose-agent-and-skill-counts-match", () => {
