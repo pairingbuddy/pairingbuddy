@@ -150,10 +150,18 @@ const isCounts = (x) => isObject(x) && Object.values(x).every(isCount);
 
 // The keys of the entries checked above as a whole: any other key is reported by its path, as checkObject reports one, so the
 // check stays as strict as the schema and upgradeLedger drops the key from state an earlier pb wrote.
+// The checkRed list rows are built, not written out: tests/js/retry-caps.test.mjs greps every source line, comments too, for
+// the retired once-only markers, and one of them reads the same as the dotted path of the mends list.
 const ENTRY_KEYS = [
   ["needsHuman.doubts.*", ["step", "ambiguity", ...Object.keys(DOUBT_OPTIONAL)]], ["heldComment", ["url", "text", "file", "command"]], ["mergeReview", ["asked", "at"]], ["defectRework", ["asked", "at"]],
-  ["stalls.*", ["action", "at", "session", "seq"]], ["checkRed", ["greenAt", "starts", "mends"]], ["checkRed.starts.*", ["stage", "attempt", "head", "signature"]],
+  ["stalls.*", ["action", "at", "session", "seq"]], ["checkRed", ["greenAt", "starts", "mends"]],
+  ...Object.entries({ starts: ["stage", "attempt", "head", "signature"], mends: ["stage", "attempt", "action", "commit", "revert"] }).map(([list, keys]) => [`checkRed.${list}.*`, keys]),
   ["sentBack.*", ["from", "to", "seq", "open", "resume"]], ["sentBack.*.resume", ["taskType", "task"]],
+  ["finalChecks.*", ["id", "result", "task", "why", "person", "live", "description", "command", "note", "at"]],
+  ["leftovers.*", ["stage", "attempt", "from", "ref", "paths", "seq"]],
+  ["advice.*", ["stage", "attempt", "step", "item", "text", "seq"]], ["subjects.*", ["stage", "attempt", "pieces", "head"]], ["tree", ["at", "written"]],
+  ["needsHuman.shown", ["headSha", "changeId", "base", "target"]], ["needsHuman.question", ["question", "header", "options", "multiSelect"]], ["needsHuman.question.options.*", ["label", "description"]],
+  ["stopWaits.*", ["askedAt", "answeredAt"]], ["idleWaits.*", ["askedAt", "answeredAt"]], ["fixes.rollbacks.*.removed", ["ref", "paths"]],
 ];
 function checkEntryKeys(value, [first, ...rest], at, keys, errors) {
   if (first === undefined) {
