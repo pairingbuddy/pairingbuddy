@@ -19,10 +19,17 @@ function scanPlansReferences(file, text) {
 }
 
 test("docs-have-no-plans-reference", () => {
-  const hits = TOP_LEVEL_DOCS.flatMap((file) =>
-    scanPlansReferences(file, readFileSync(ROOT + file, "utf8")),
-  );
+  const folders = ["skills", "agents", "commands", "tests"].map((dir) => ({
+    dir,
+    markdown: docFilesUnder(dir).filter((file) => file.endsWith(".md")),
+  }));
+  const files = [...TOP_LEVEL_DOCS, "CONTRIBUTING.md", ...folders.flatMap(({ markdown }) => markdown)];
 
+  const hits = files.flatMap((file) => scanPlansReferences(file, readFileSync(ROOT + file, "utf8")));
+
+  for (const { dir, markdown } of folders) {
+    assert.ok(markdown.length > 0, `no markdown found under ${dir}/ to scan`);
+  }
   assert.deepEqual(hits, [], `docs must not name docs/plans/:\n${hits.join("\n")}`);
 });
 
