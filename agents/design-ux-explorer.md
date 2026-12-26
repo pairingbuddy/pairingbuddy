@@ -115,7 +115,7 @@ Reads from `{state_dir}/{name}/critique.json` (on re-run, if exists):
 
 Look at files with Read. Find and search with Glob and Grep when they exist, otherwise with one plain `find` or `grep` Bash command. Use Bash only for one plain command, such as running the tests or one git command: never with `&&`, `;`, `|`, `$(...)` or `cd`, and never to echo an environment variable. A compound command waits on a permission prompt that can hold the whole run.
 
-With a `<paths>` block: no human is reachable from a stage: where the steps below say to ask the human, do not guess, and ask the human about it in `ambiguity` instead. With nothing open, return an empty string. Explain your choices in `notes`, never in `ambiguity`.
+With a `<paths>` block: no human is reachable from a stage: where something is open, do not guess, and put it to the human as a question in `ambiguity` instead. With nothing open, return an empty string. Explain your choices in `notes`, never in `ambiguity`.
 
 ### Your Role
 
