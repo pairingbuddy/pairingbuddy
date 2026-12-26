@@ -460,7 +460,7 @@ The stages start only inside a design run, which the skill opens with `pb run op
 
 The design UX workflow creates production-ready design systems with three-tiered token architecture (global → alias → component). It supports multiple explorations, run one at a time with isolated state per exploration, Playwright-based visual feedback, and web-hostable output.
 
-Multiple explorations run one after another through the three stages, and the `design-ux-critic` agent critiques each one. The gallery follows them, and then `G:iterate`, a `decide` gate, asks the human.
+Multiple explorations run one after another through `design-domain` and `design-build`, and the `design-ux-critic` agent critiques each one. One `design-gallery` stage follows them all, and then `G:iterate`, a `decide` gate, asks the human.
 
 **Plan Flow:**
 ```
