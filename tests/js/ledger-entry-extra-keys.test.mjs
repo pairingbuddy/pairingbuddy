@@ -1,8 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import { validateLedger } from "../../shared-node/ledger.mjs";
+import { baseLedger } from "./ledger-fixture.mjs";
+
 test("validateLedger refuses an extra key in a finalChecks entry", () => {
-  assert.fail("not implemented");
+  const entry = { id: "smoke", result: "pass", note: "", at: "2026-01-01T00:00:00Z" };
+  const known = validateLedger({ ...baseLedger(), finalChecks: [entry] });
+
+  const result = validateLedger({ ...baseLedger(), finalChecks: [{ ...entry, extra: "x" }] });
+
+  assert.deepEqual(known.errors, [], "the entry without the extra key has no errors");
+  assert.equal(result.valid, false, "a finalChecks entry with a key the schema does not allow is invalid");
+  assert.ok(
+    result.errors.some((e) => e.path.startsWith("finalChecks")),
+    `an error names finalChecks, got ${JSON.stringify(result.errors)}`,
+  );
 });
 
 test("validateLedger refuses an extra key in a leftovers entry", () => {
