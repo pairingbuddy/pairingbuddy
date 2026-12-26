@@ -32,6 +32,14 @@ test("validateLedger refuses an extra key in a leftovers entry", () => {
   );
 });
 
+test("validateLedger accepts a leftovers entry that names the given-up keys, as an earlier pb wrote it", () => {
+  const entry = { from: ["code-tdd.green.a1"], ref: "refs/pb/rollback/1", paths: ["a.txt"], seq: 1 };
+
+  const result = validateLedger({ ...baseLedger(), leftovers: [entry] });
+
+  assert.deepEqual(result.errors, [], "from is not reported as a key the schema does not allow");
+});
+
 test("validateLedger refuses an extra key in an advice or subjects entry and in the tree object", () => {
   const advice = { stage: "code-tdd", attempt: 1, step: "finish", item: null, text: "t", seq: 1 };
   const subjects = { stage: "code-tdd", attempt: 1, pieces: ["a.txt"], head: "abc1234" };
