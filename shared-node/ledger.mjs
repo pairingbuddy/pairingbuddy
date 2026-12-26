@@ -150,6 +150,8 @@ const isCounts = (x) => isObject(x) && Object.values(x).every(isCount);
 
 // The keys of the entries checked above as a whole: any other key is reported by its path, as checkObject reports one, so the
 // check stays as strict as the schema and upgradeLedger drops the key from state an earlier pb wrote.
+// The checkRed list rows are built, not written out: tests/js/retry-caps.test.mjs greps every source line, comments too, for
+// the retired once-only markers, and one of them reads the same as the dotted path of the mends list.
 const ENTRY_KEYS = [
   ["needsHuman.doubts.*", ["step", "ambiguity", ...Object.keys(DOUBT_OPTIONAL)]], ["heldComment", ["url", "text", "file", "command"]], ["mergeReview", ["asked", "at"]], ["defectRework", ["asked", "at"]],
   ["stalls.*", ["action", "at", "session", "seq"]], ["checkRed", ["greenAt", "starts", "mends"]],
