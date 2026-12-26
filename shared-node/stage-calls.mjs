@@ -73,9 +73,12 @@ export function workflowDenial(toolInput, cwd) {
   return agent === undefined ? null : agentNeedsRun(agent);
 }
 
+// Agents a skill still starts itself, with no run open.
+const STARTED_BY_SKILLS = ["classify-task"];
+
 // Why an Agent call with no run is denied, or null. Only the prefixed name reaches this plugin's agent: a project may
 // have a runner of its own.
 export function agentDenial({ subagent_type: agentType }) {
   const agent = pluginName(agentType);
-  return agent === undefined ? null : agentNeedsRun(agent);
+  return agent === undefined || STARTED_BY_SKILLS.includes(agent) ? null : agentNeedsRun(agent);
 }

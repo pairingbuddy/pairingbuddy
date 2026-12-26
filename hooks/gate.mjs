@@ -174,7 +174,7 @@ async function denyStageWithNoRun(toolInput, cwd) {
   }
 }
 
-// Every pairingbuddy: agent is denied, so a failure to load the module denies too.
+// Which pairingbuddy: agents are denied is the module's to say, so a failure to load it denies them all.
 async function denyAgentWithNoRun(toolInput) {
   if (!toolInput.subagent_type?.startsWith?.(PLUGIN_PREFIX)) return;
   try {
