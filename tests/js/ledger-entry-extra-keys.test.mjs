@@ -57,3 +57,11 @@ test("validateLedger refuses an extra key in an advice or subjects entry and in 
     "each key the schema does not allow is the one error, named by its path",
   );
 });
+
+test("validateLedger refuses an extra key in a checkRed mends entry", () => {
+  assert.fail("not implemented: validateLedger refuses an extra key in a checkRed mends entry");
+});
+
+test("validateLedger refuses an extra key in needsHuman shown, question and options, stopWaits, idleWaits and fixes rollbacks removed", () => {
+  assert.fail("not implemented: validateLedger refuses an extra key in needsHuman shown, question and options, stopWaits, idleWaits and fixes rollbacks removed");
+});
