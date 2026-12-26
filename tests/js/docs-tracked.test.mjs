@@ -81,6 +81,22 @@ test("claude-md-schema-count-matches", () => {
   assert.equal(stated, files, `CLAUDE.md says ${stated} schemas, contracts/schemas has ${files} *.schema.json files`);
 });
 
+test("claude-md-summary-schema-count-matches", () => {
+  assert.fail("not implemented: the '(N schemas)' count in CLAUDE.md's Architecture summary must equal the *.schema.json files in contracts/schemas");
+});
+
+test("architecture-md-schema-counts-match", () => {
+  assert.fail("not implemented: both schema totals in ARCHITECTURE.md must equal the *.schema.json files in contracts/schemas");
+});
+
+test("architecture-md-schema-group-lists-match", () => {
+  assert.fail("not implemented: each ARCHITECTURE.md JSON Schemas group count must equal its listed names, and the names must be exactly the *.schema.json files");
+});
+
+test("prose-agent-and-skill-counts-match", () => {
+  assert.fail("not implemented: the agent and skill counts in CLAUDE.md's Architecture summary and ARCHITECTURE.md must equal agents/*.md and the skill folders with a SKILL.md");
+});
+
 // The top-level directories named in the directory tree under "## Project Structure".
 // Only that section is searched, and the tree is the code fence that has tree lines in it,
 // so an earlier unrelated fence in the section is not mistaken for it.
