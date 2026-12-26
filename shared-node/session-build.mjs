@@ -51,6 +51,12 @@ export function readDriftMarker(root) {
   }
 }
 
+// The marker for this drift, written only when the one standing names another, so its time (the views' alert) stays put.
+function leaveMarker(root, sessionId, drift) {
+  const marker = readDriftMarker(root);
+  if (marker?.from !== drift.from || marker?.to !== drift.to) writeAtomic(driftMarkerPath(root), `${JSON.stringify({ sessionId, ...drift, at: new Date().toISOString() })}\n`);
+}
+
 // Compares the session's loaded build with the CLI's (running: a function, so pb names its own build only when the
 // session's is known) and the workflow's when given. On a drift it leaves the marker and returns { from, to }; with none,
 // it removes a marker that stands, since the session now runs the build the CLI is, and returns null.
@@ -58,11 +64,29 @@ export function noteBuildDrift(root, sessionId, running, { workflow = null } = {
   const loaded = sessionBuildOf(sessionId);
   if (loaded === null && workflow === null) return null;
   const drift = buildDrift({ loaded, running: running(), workflow });
-  const marker = readDriftMarker(root);
   if (drift === null) {
-    if (marker !== null) rmSync(driftMarkerPath(root), { force: true });
+    if (readDriftMarker(root) !== null) rmSync(driftMarkerPath(root), { force: true });
     return null;
   }
-  if (marker?.from !== drift.from || marker?.to !== drift.to) writeAtomic(driftMarkerPath(root), `${JSON.stringify({ sessionId, ...drift, at: new Date().toISOString() })}\n`);
+  leaveMarker(root, sessionId, drift);
+  return drift;
+}
+
+// The drift check of every hook that sees a drift without owning the run's build (the Stop hook, the start refusals, a
+// denied pb step): { from, to } when the session's loaded build is known and is not the build on disk, else null. On a
+// drift it leaves the marker at root (when known), so the mod, the band and the pane say the restart whichever surface saw
+// it first. It never removes one: only the session-start hook and the run's own checks, which know the build the session
+// runs now, lift the hold. A marker that cannot be written leaves the drift told by the caller all the same.
+export function noteSessionDrift({ sessionId, running, root = null }) {
+  const loaded = sessionBuildOf(sessionId);
+  if (loaded === null) return null;
+  const drift = buildDrift({ loaded, running: running() });
+  if (drift !== null && root !== null) {
+    try {
+      leaveMarker(root, sessionId, drift);
+    } catch {
+      // The next pb call in the run leaves it.
+    }
+  }
   return drift;
 }
