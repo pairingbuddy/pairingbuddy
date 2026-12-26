@@ -166,6 +166,7 @@ export const ROUTES = {
   settle: "pb set it aside on a refusal or a loop and no retry brings anything new, so in auto mode pb settles it itself: it keeps the unit's green work, names the open part as a doubt in the draft pull request, and goes on",
   "auto-publish": "no human answers in this session (auto mode), so pb takes it up to publish it as a draft pull request, kept for the one approval at the end that marks the drafts ready",
   "auto-gate": "no human answers in this session (auto mode), so pb takes it up and answers its gate question itself, as it does in an open run under auto, recording the answer for the end review",
+  "held-base": "it was held for the human, and its base moved since the hold was set, which may bring what it waited for, so pb takes it up once to take the base in and try again",
   "merge-review": "files were resolved by hand in a merge of its base and pb never reviewed them, so pb takes it up to review just those files (a task that checks the merge kept both sides' work), then it goes on to publish",
 };
 const routed = (route, why = ROUTES[route]) => ({ route, why });
@@ -313,7 +314,7 @@ export function staleRoute(entry, stale) {
 // then asks): exactly one of the two holds for every parked unit. context: parkedWait's, with { unit } the parked copy's
 // unit.json and { parked } the names of the units parked now.
 export function parkedRoute(entry, ledger, context = {}) {
-  if (isHeld(entry)) return null;
+  if (isHeld(entry)) return context.heldBase === true ? routed("held-base") : null;
   if (entry?.kind === "publish") {
     const first = firstPendingTask(unitsOf(context.planText), entry.unit);
     const standing = publishStanding(entry, ledger, { answered: answeredQuestions(context.unit).length > 0, first });

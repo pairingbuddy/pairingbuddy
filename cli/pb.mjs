@@ -112,7 +112,7 @@ import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../s
 import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, MISSING_ARTIFACT, CONFIG_CANNOT_RUN, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
 import { failingCount, refusalSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
-import { baseMoveOf, markSettled, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedDirOf, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, retireEntry, retiredRootOf, settledEntries, staleStopOf, unparkRun, writeEntry } from "../shared-node/parked.mjs";
+import { baseMoveOf, heldBaseLift, markSettled, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedDirOf, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, retireEntry, retiredRootOf, settledEntries, staleStopOf, unparkRun, writeEntry } from "../shared-node/parked.mjs";
 import { staleClearing, staleStop, staleWords } from "../shared-node/stale-stop.mjs";
 import { answerWord, autoGateCause, firstPendingTask, greenWorkAt, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk, settlesItself, staleRoute } from "../shared-node/parked-view.mjs";
 import { lineChoices } from "../shared-node/ask-evidence.mjs";
@@ -136,7 +136,7 @@ import { mergeRefOfTask } from "../shared-node/ref-merge-task.mjs";
 import { releasedBySwitch } from "../shared-node/movable.mjs";
 import { pbTypeLine, statedOf, statedType } from "../shared-node/stated-type.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, isConflictMendTitle, isSuiteMendTitle, mendTaskEdits, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed, droppedMergeRoute, restoreStepOf } from "../shared-node/unit-end.mjs";
+import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, isConflictMendTitle, isSuiteMendTitle, mendTaskEdits, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed, droppedMergeRoute, heldBaseRoute, isRestoreRun, restoreStepOf } from "../shared-node/unit-end.mjs";
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, handedLines, humanCommand, humanLine, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, taskDoneCommand, typedCommand } from "../shared-node/verbs.mjs";
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
@@ -5141,12 +5141,12 @@ function draftPlanLost(root, draft) {
   return plans.every(({ plan }) => isOrphaned(root, { plan, unit: draft.unit, branch: draft.branch }));
 }
 
-// The open unit's way on while conflict markers, or a merge that dropped the base's work, hold publish; null with no unit or
-// neither.
+// The open unit's way on while conflict markers, a merge that dropped the base's work, or a held unit's base take-in hold
+// publish; null with no unit or none.
 function unitConflictAction(root) {
   try {
     const unit = readUnitJson(root, "the unit cannot be read", "Nothing was written");
-    return unit === null ? null : (conflictMendAction(root, unit) ?? droppedMergeRoute(root, unit, null));
+    return unit === null ? null : (conflictMendAction(root, unit) ?? droppedMergeRoute(root, unit, null) ?? heldBaseRoute(unit));
   } catch {
     return null;
   }
@@ -6762,7 +6762,8 @@ function renderBranchOrRefuse(template, values) {
 // The mark keeps the hooks from pushing the next stage while the full suite runs (shared-node/unit-status-mark.mjs).
 async function unitStatus() {
   const root = toplevel();
-  const unit = readUnitOrRefuse(root);
+  // A take-in named for a held unit taken up (heldBaseRoute) is answered by this call, whatever it finds.
+  const unit = withoutHeldBase(root, readUnitOrRefuse(root));
   return withUnitStatusMark(root, () => reconcileUnit(root, unit));
 }
 
@@ -6803,6 +6804,14 @@ function reconcileBeforeSuite(root, unitBefore) {
   }
   const rebuilt = rebuildAfterTakeIn(root, step.unit, { tookIn });
   return { ...step, unitAfterRemap: withRebuild(step.unitAfterRemap, rebuilt), rebuilt };
+}
+
+// The unit with its held-base take-in request answered, written when it had one.
+function withoutHeldBase(root, unit) {
+  if (unit.heldBase === undefined) return unit;
+  const { heldBase: _answered, ...rest } = unit;
+  writeJsonAtomic(unitPathOf(root), rest);
+  return rest;
 }
 
 // ---------- a merge that dropped the base's work ----------
@@ -6905,6 +6914,8 @@ function settleDroppedMerge(root, unit, gitConfig) {
   if (hold.rollback && autoHere(root) && remainingFiles(root).length === 0 && branchOf(root) === unit.branch) return { undone: shown, unit: rollBackDroppedMerge(root, unit, hold) };
   const lead = "the base was not taken in, and nothing was recorded";
   if (hold.rollback) throw new Refusal(`${lead}: ${hold.reason}. ${droppedRemedy(unit, hold)}`);
+  // The restore run itself is open: its stages bring the work back, and the base waits for its commit.
+  if (isRestoreRun(existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null, hold)) return { held: `${hold.reason}. The restore run is open and brings the base's work back; the base comes in after its commit lands`, next: `The restore run is open: go on with it, and run ${pbCommand("status --action")} for its next stage.`, merge: shown };
   const held = `${hold.reason}. ${droppedRemedy(unit, hold)}`;
   if (addRestoreTask(root, unit, hold.merge) !== null) return { held, next: `Run ${pbCommand(`plan next ${unit.plan}`)}: the unit's next task brings the base's work back.`, merge: shown };
   // A unit with no plan: the task is its own next step, from its record. pb's own idle publish run ends first, so the
@@ -8177,7 +8188,8 @@ function unitFix(args) {
 
 // pb unit park [<unit>] [--hold '<why it waits>']: the open unit, set aside with what it waits on. With --hold it stays
 // parked, whatever its next step (publish too), until the human says go on or pb unit rework adds the work it waits for: no
-// route takes it up again on its own (parked-view.mjs isHeld). Named, a unit already parked is held where it is.
+// route takes it up again on its own (parked-view.mjs isHeld), except once per hold when its base moves past the tip the
+// hold was set on (parked.mjs heldBaseLift). Named, a unit already parked is held where it is.
 function unitPark(args) {
   if (args.length === 0) return parkOpenUnit(toplevel());
   const named = args[0] === "--hold" ? null : args[0];
@@ -8197,8 +8209,16 @@ function unitPark(args) {
 // releases it (pb human parked <id> go-on), as for a unit parked with its hold.
 function holdParkedUnit(root, entry, reason) {
   const kept = entry.hold?.why ?? entry.why ?? null;
-  writeEntry(root, entry.id, () => ({ hold: { reason, at: new Date().toISOString(), why: kept }, why: `held: ${reason}` }));
+  writeEntry(root, entry.id, () => ({ hold: { reason, at: new Date().toISOString(), why: kept, ...holdBaseTip(root, entry) }, why: `held: ${reason}` }));
   return { ok: true, held: entry.id, unit: entry.unit ?? entry.branch ?? null, reason, next: `Run ${pbCommand("status --action")} and go on: no route takes "${entry.unit ?? entry.id}" up while the hold stands, and the human releases it from /pb-questions` };
+}
+
+// The base tip a hold is set on ({ baseTip }, or {} when it does not read): once the base moves past it, the hold is
+// lifted once to take the base in (parked.mjs heldBaseLift). Read from the last fetch, never fetched here.
+function holdBaseTip(root, unit) {
+  if (typeof unit?.base !== "string" || unit.stackedOn?.local === true) return {};
+  const tip = tryGit(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remoteOf(root)}/${unit.base}`]);
+  return typeof tip === "string" && tip !== "" ? { baseTip: tip } : {};
 }
 
 // ---------- a later instruction wins over an approval not yet taken effect ----------
@@ -8441,7 +8461,7 @@ function parkOpenUnit(root, { hold = null, skip = false } = {}) {
   const kind = active?.waiting ? active.kind : "aside";
   const record = { unit: unit.unit ?? null, plan: unit.plan ?? null, branch: unit.branch, base: unit.base, baseSha: unit.baseSha, head: headOf(root), ...(unit.stackedOn ? { stackedOn: unit.stackedOn } : {}), kind, why: hold === null ? (active?.why ?? null) : `held: ${hold}` };
   // A hold the session set for the human (pb unit park --hold): no route takes the unit up on its own while it stands.
-  if (hold !== null) record.hold = { reason: hold, at: new Date().toISOString(), why: active?.why ?? null };
+  if (hold !== null) record.hold = { reason: hold, at: new Date().toISOString(), why: active?.why ?? null, ...holdBaseTip(root, unit) };
   if (kind === "publish") {
     // What the human approves from /pb-questions is what the question showed: its binding is taken now, while the unit is here.
     record.binding = publishBinding(root, ledger, ledger.needsHuman.shown ?? null);
@@ -8524,6 +8544,9 @@ async function unitSwitch(args) {
   const stale = staleSwitch(root, entry);
   // The cause it is taken up for is recorded on it before anything that can fail, so no route offers it again for that
   // cause, whether it comes back parked or the switch fails: status never names the same switch in a loop.
+  // A held unit whose base moved since its hold is taken up once to take the base in and try again (parked.mjs
+  // heldBaseLift): read before its cause is recorded below.
+  const lifted = heldBaseLift(root, entry);
   const cause = offerCause(root, entry);
   recordOffer(root, id, cause);
   // pb's verdict for the session, read before anything moves (session-mode.mjs autoNow): the open run's, or with no run
@@ -8539,7 +8562,7 @@ async function unitSwitch(args) {
   const rebuilt = found !== null && found.route !== "retry-later";
   const retry = found?.route === "retry-later";
   // Judged on the entry as it was offered (its offer is recorded above), with a stale stop pb just cleared.
-  const released = releasedBySwitch(staleCleared === undefined ? entry : { ...entry, staleCleared }, { rebuilt });
+  const released = releasedBySwitch(staleCleared === undefined ? entry : { ...entry, staleCleared }, { rebuilt: rebuilt || (lifted !== null && entry.kind === "decision") });
   // A branch git cannot check out, or a git config pb cannot read, is refused before the open unit is set aside, so
   // nothing moves for it.
   if (tryGit(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${entry.branch}`]) === null) throw new Refusal(`"${entry.unit ?? entry.branch}"'s branch ${entry.branch} is gone, so it was not taken up: restore the branch first. Nothing was touched`);
@@ -8573,6 +8596,12 @@ async function unitSwitch(args) {
       rmSync(join(root, ".pairingbuddy", "run", LOOP_FILE), { force: true });
       if (!Array.isArray(back.then)) rmSync(join(root, ".pairingbuddy", "run", HUMAN_WAIT_FILE), { force: true });
     }
+  }
+  // The base the hold may have waited for comes in next, by pb unit status (a job: it may run the full suite), which every
+  // route names first until it ran (unit-end.mjs heldBaseRoute).
+  if (lifted !== null) {
+    writeJsonAtomic(unitPathOf(root), { ...readUnitOrRefuse(root), heldBase: { tip: lifted.tip, at: new Date().toISOString() } });
+    return { ok: true, switched: id, unit: back.unit, branch: back.branch, heldBase: { tip: lifted.tip }, ...(setAside === null ? {} : { setAside }), next: heldBaseRoute(readUnitOrRefuse(root)) };
   }
   if (settling !== null) return { ok: true, switched: id, unit: back.unit, branch: back.branch, settled: settleOpenUnit(root, back, settling), ...(setAside === null ? {} : { setAside }), next: `Run ${pbCommand("status --action")} and go on: the unit goes on to publish its green work as a draft` };
   // The line only the human types that they picked from /pb-questions runs now, in the unit's own run.

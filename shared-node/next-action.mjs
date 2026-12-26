@@ -15,7 +15,7 @@ import { namesRefused, refusedAction, refusedRouteAround, standingRefusal } from
 import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
 import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
-import { baseTakeInMoves, baseTakeInRoute, conflictMendAction, droppedMergeRoute, mergeReviewRoute, unitEndRoute } from "./unit-end.mjs";
+import { baseTakeInMoves, baseTakeInRoute, conflictMendAction, droppedMergeRoute, heldBaseRoute, mergeReviewRoute, unitEndRoute } from "./unit-end.mjs";
 import { parkingAction } from "./park-route.mjs";
 import { nextStart } from "./next-start.mjs";
 import { HARD, STAGE_SILENT_MS, STALL_AFTER, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed, pausedOver, routeOf, triesSpentAt } from "./auto-route.mjs";
@@ -196,7 +196,7 @@ function unpublishedAction(root) {
   try {
     const unit = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8"));
     // A unit whose plan still has a task in it (a [HUMAN] one included) is not ready to publish, nor one conflicts hold.
-    const conflicts = conflictMendAction(root, unit) ?? droppedMergeRoute(root, unit, null);
+    const conflicts = conflictMendAction(root, unit) ?? droppedMergeRoute(root, unit, null) ?? heldBaseRoute(unit);
     if (conflicts !== null) return conflicts;
     return unit.tasks.length > 0 && unitReadyToPublish(root, unit) ? `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` : null;
   } catch {
