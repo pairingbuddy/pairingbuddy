@@ -113,7 +113,7 @@ export function runPrLint(root, title, labels = []) {
   const drafted0 = readFileSync(prBodyPath(root), "utf8");
   const { pr } = readGitConfig(root);
   const diffLines = diffLinesSince(root, unit.baseSha);
-  const lintOf = (body) => lintDraft({ title, body, diffLines, titleTemplate: pr.title_template, config: pr.lint });
+  const lintOf = (body) => lintDraft({ title, body, diffLines, titleTemplate: pr.title_template, config: pr.lint, branch: unit.branch ?? null });
   const body = isRedraft(root) ? fitBody(drafted0, (text) => !lintOf(text).failures.some(isTooLong)) : drafted0;
   const trimmed = body === drafted0 ? null : { from: wordsIn(drafted0), to: wordsIn(body) };
   if (trimmed) writeBody(root, body);

@@ -165,6 +165,34 @@ test("refactor-step-no-change-with-ambiguity-records-checkpoint-without-commit",
   assert.ok(hasCheckpointFor(repo, stepKey()), "a checkpoint record exists for the step key");
 });
 
+// A step that declined its item (it changed nothing, gave no reason nothing was left to change, and asked instead) never
+// drops the item: it is left undone with the question as its blocker, so the task's end takes it up as rework. Live: a
+// rename the step would not make was answered "go on as the task says" under auto, and the rename was lost.
+test("refactor-step-declined-with-a-question-is-left-undone-for-the-task-end", () => {
+  const question = "Should the test be renamed, which this step will not do?";
+  const repo = makeRepo({ changes: {}, ambiguity: question });
+
+  const result = checkpointStep(repo);
+
+  assert.equal(result.code, 0, `exits 0, stdout ${result.stdout}, stderr ${result.stderr}`);
+  assert.equal(JSON.parse(result.stdout).leftAsIs, true, "the step is left undone, not done");
+  const record = repo.ledger().checkpoints.find(({ key }) => key === stepKey());
+  assert.equal(record?.leftAsIs?.blocker, question, "the question rides with the undone step");
+});
+
+// A test refactor may rename a misnamed test: it renames it in its file and declares the rename in `renamed`.
+test("refactor-step-declared-test-rename-commits", () => {
+  const key = stepKey("refactor-tests");
+  const repo = makeRepo({ changes: { "tests/a.mjs": 'test("totals round half to even", () => {});\n' }, key });
+  const artifact = join(repo.dir, ".pairingbuddy", "run", "task", "artifacts", `${key}.json`);
+  writeFileSync(artifact, JSON.stringify({ ...JSON.parse(readFileSync(artifact, "utf8")), renamed: [{ test_file: "tests/a.mjs", from: "totals round up", to: "totals round half to even" }] }));
+
+  const result = checkpointStep(repo, key);
+
+  assert.equal(result.code, 0, `exits 0, stdout ${result.stdout}, stderr ${result.stderr}`);
+  assert.equal(JSON.parse(result.stdout).committed, true, "the rename is committed");
+});
+
 test("refactor-step-key-must-name-a-step", () => {
   const key = stepKey("refactor-code", "-");
   const repo = makeRepo({ key });

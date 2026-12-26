@@ -340,7 +340,7 @@ const PLAIN_WHYS = [
   [/^a lens is uncovered/, "One review did not get done."],
   [/^an unrefuted high-severity finding/, "A serious review finding is still open."],
   [/could not see what (it was|they were) asked to review/, "A review could not see what it was asked to check, so the task was not reviewed there. Approve only to accept it unreviewed; redo runs the review again."],
-  [/^the refactoring left \d+ refactoring steps? undone/, "Some refactoring steps could not land: each broke the tests on every try and was put away. Approve to end the task without them, or tell the session what to change."],
+  [/^the refactoring left \d+ refactoring steps? undone/, "Some refactoring steps could not land: each was refused on every try and put away, or asked a question instead of making its change. Approve to end the task without them, or tell the session what to change."],
   [/^the review left \d+ real problems? unfixed/, "The review found real problems it could not fix. Approve only to accept them as they are; redo runs the review again with fresh fix tries."],
   [/cannot be read$/, "A step's result could not be read."],
   [/approval no longer holds/, (reason) => `Something changed since your last OK: ${reason.replace(/^.*approval no longer holds: /, "")}.`],
@@ -1092,7 +1092,7 @@ const typeReason = (root, ledger, contract) => selectorReason(root, ledger, cont
 
 const TASK_END_GATE = "G:task-end";
 
-// A refactoring step refused on every try is left as is, and the run goes on (a check inside a step never stops it): the
+// A refactoring step refused on every try, or one that declined its item with a question, is left as is, and the run goes on (a check inside a step never stops it): the
 // task's end is where the human decides whether the task stands without it (docs/design/strict-at-the-edges.md).
 // A step left undone that a later commit did (its issue's place changed since the step was left, at leftAsIs.head, with
 // the full suite green on HEAD: stale-findings.mjs) is no longer undone.
@@ -1109,7 +1109,15 @@ function undoneRefactorReason(ledger, root = null) {
   const undone = left.filter((step) => !doneLater(step));
   if (undone.length === 0) return null;
   const items = [...new Set(undone.map(({ key }) => String(key).split(".")[2]))];
-  return `the refactoring left ${counted(items.length, "refactoring step")} undone: ${items.join(", ")}`;
+  // The rework it becomes is a task of its own, where a step's item means nothing: each says what it was and what blocked it.
+  const blockers = new Map(undone.map(({ key, leftAsIs }) => [String(key).split(".")[2], typeof leftAsIs?.blocker === "string" ? leftAsIs.blocker.trim() : ""]));
+  const told = (item) => {
+    const issue = issues.get(item);
+    const what = [issue?.file && `${issue.file}${Number.isInteger(issue.line) ? `:${issue.line}` : ""}`, issue?.description, issue?.suggestion].filter((part) => typeof part === "string" && part.trim() !== "").join(": ");
+    const blocker = blockers.get(item);
+    return `${item}${what === "" ? "" : ` (${what})`}${blocker === "" ? "" : `, blocked by: ${blocker}`}`;
+  };
+  return `the refactoring left ${counted(items.length, "refactoring step")} undone: ${items.map(told).join("; ")}`;
 }
 
 // A failed final check (final-check-results.mjs) is no doubt to set aside: G:task-end asks the human under any policy.

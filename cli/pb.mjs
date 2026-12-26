@@ -2621,19 +2621,96 @@ async function suiteCheckpoint(context) {
   // A fix that already ran red keeps its verdict whatever the tree holds now, so it is refused before anything else.
   if (context.step === "fix" && (context.ledger.tests?.redFixes ?? []).includes(context.key)) await fixJudgedOnce(context, async () => {});
   const plan = context.step === "fix" ? returnRefusalOfFix(context, () => planFor(context, scopeFor(context))) : planFor(context, scopeFor(context));
-  if (plan === null) return noChange(context);
+  if (plan === null) return context.step === "refactor-step" ? refactorNoChange(context) : noChange(context);
   assertNoEdgeBehaviour(context, plan);
   const head = headOf(context.root);
+  const renamed = testRenamesOf(context, plan);
   const scope = { step: context.step, changed: plan.paths ?? [] };
   if (context.step === "fix") await fixJudgedOnce(context, () => requirePassingTests(context.root, context.path, context.ledger, scope));
   else if (stepTests(context.step) === "suite") await requireFullSuite(context);
   else await requirePassingTests(context.root, context.path, context.ledger, scope);
-  const done = commitPlan(context, plan, head);
+  const done = commitPlan(context, plan, head, Object.keys(renamed).length === 0 ? undefined : () => withTestRenames(renamed));
   // The whole checks the step ran before its commit (tests.checkpoint: a step that ran the full suite left its record in
   // tests.full, which already moved them) passed on the tree it committed.
   if (context.step === "fix" || stepTests(context.step) !== "suite") updateLedger(context.path, (ledger) => withGreenAt(ledger, ledger.tests?.checkpoint?.runs ?? [], done.sha, false));
   if (writesDiff(context.step)) writeFileSync(fixDiffPathOf(context.root), diffOfCommit(context.root, done.sha));
   return done;
+}
+
+// A refactoring step that changed nothing. With a reason nothing was left to change it is done. One that asked instead
+// declined its item, and a declined item is never dropped: the step is left undone with the question as its blocker, so
+// the task's end takes it up as rework (G:task-end), whatever the answer to the question as a doubt.
+function refactorNoChange(context) {
+  let said = {};
+  try {
+    said = readReturnOf(context.root, context.key);
+  } catch {
+    return noChange(context);
+  }
+  const blocker = saidText(said.ambiguity);
+  if (blocker === "" || saidText(said.no_change_reason) !== "") return noChange(context);
+  const head = headOf(context.root);
+  const done = noChange({ ...context, record: { leftAsIs: { declined: true, blocker, ...(head === null ? {} : { head }) } } });
+  return { ...done, leftAsIs: true, blocker };
+}
+
+// ---------- a test a step renamed (shared-node/test-renames.mjs) ----------
+
+// The steps that may rename a test: a review fix and a refactoring step. pb selects each test of the build by the name its
+// list records, so such a step declares the rename in its return's `renamed` and the list follows it.
+const RENAMING_STEPS = new Set(["fix", "refactor-step"]);
+const UNDECLARED_RENAME = "If this step renamed a test, declare it in `renamed` in your return: the test_file, the name it had (from) and its new name (to), so pb selects it by its new name.";
+
+function declaredRenamesOf(root, key) {
+  let said;
+  try {
+    said = readReturnOf(root, key).renamed;
+  } catch {
+    return [];
+  }
+  return Array.isArray(said) ? said.filter((entry) => typeof entry?.test_file === "string" && typeof entry.from === "string" && typeof entry.to === "string") : [];
+}
+
+const textOfFile = (root, file) => {
+  try {
+    return readFileSync(join(root, file), "utf8");
+  } catch {
+    return "";
+  }
+};
+
+// The renames a step's change makes, by test id of the build's list ({} when it renames no listed test). Each declared
+// rename must be in a file the step changed, with the new name declared and the old one gone. A listed test the change took
+// out of its file with no rename declared would select nothing from then on, so that is refused with what to declare.
+function testRenamesOf({ step, key, root, ledger }, plan) {
+  if (!RENAMING_STEPS.has(step)) return {};
+  const changed = plan.paths ?? [];
+  const declared = declaredRenamesOf(root, key);
+  for (const { test_file: file, from, to } of declared) {
+    if (!changed.includes(file)) throw new Refusal(`the step declares test "${from}" renamed in ${file}, a file it did not change, so nothing was committed. List ${file} in files_changed, or leave the rename out`);
+    const now = textOfFile(root, file);
+    const spelled = caseOnlySpelling(now, to);
+    if (!declaresTest(now, to)) throw new Refusal(`the step declares test "${from}" renamed to "${to}", but ${file} declares no test "${to}"${spelled === null ? "" : ` (it spells it "${spelled}")`}, so nothing was committed. Declare the name exactly as the file has it`);
+    if (declaresTest(now, from)) throw new Refusal(`the step declares test "${from}" renamed to "${to}", but ${file} still declares "${from}", so nothing was committed. Rename the test in its file, or leave the rename out`);
+  }
+  const rows = edgeGapRows(root, ledger);
+  const renamed = {};
+  for (const { test_file: file, from, to } of declared) {
+    const row = rows.find(({ test_file: rowFile, test_function: name }) => rowFile === file && name === from);
+    if (row !== undefined) renamed[row.test_id] = [{ test_function: to, test_file: file }];
+  }
+  const gone = rows.filter(({ test_id: id, test_file: file, test_function: name }) => renamed[id] === undefined && changed.includes(file) && declaresTest(fileAtCommit(root, "HEAD", file) ?? "", name) && !declaresTest(textOfFile(root, file), name));
+  if (gone.length > 0) throw new Refusal(`the step took ${gone.map(({ test_file: file, test_function: name }) => `test "${name}" out of ${file}`).join(", ")}, and pb selects the build's tests by name, so nothing was committed. ${UNDECLARED_RENAME}`);
+  return renamed;
+}
+
+// The ledger once a step's renames hold: each renamed test keeps its id and evidence, under its new selector.
+function withTestRenames(renamed) {
+  return (ledger) => {
+    const perTest = { ...ledger.tests?.perTest };
+    for (const [id, [to]] of Object.entries(renamed)) if (perTest[id]?.selector !== undefined) perTest[id] = { ...perTest[id], selector: { ...perTest[id].selector, ...to } };
+    return { ...ledger, tests: { ...ledger.tests, perTest, renamed: { ...ledger.tests?.renamed, ...renamed } } };
+  };
 }
 
 const selectorOf = (row) => Object.fromEntries(SELECTOR_FIELDS.map((field) => [field, row[field]]));

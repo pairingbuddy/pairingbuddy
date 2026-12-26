@@ -3,7 +3,7 @@
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pb } from "./cli-repo-fixture.mjs";
 import { draftKey, repoWithDrafts } from "./publish-fixture.mjs";
@@ -323,4 +323,32 @@ test("an empty title or an empty body is a lint failure, with what to write", ()
   assert.deepEqual(rulesOf(TITLE, " \n "), ["body-empty"]);
   const [empty] = lintDraft({ title: "", body: "text", diffLines: 10, titleTemplate: null }).failures;
   assert.match(empty.message, /Write a title/);
+});
+
+// The key a title carries is the key of the branch the pull request comes from: a drafter that reads a key off the worktree
+// folder, the task or the base branch names the wrong ticket, and the lint sends the draft back with the branch's key.
+test("a title whose issue key is not the branch's fails, naming the branch's key", () => {
+  for (const title of ["feat: ABC-12: add export button", "ABC-12: feat: add export button", "ABC-12 add export button"]) {
+    const failure = failureOf(lint({ title, titleTemplate: null, branch: "ABC-34-export" }), "title-key");
+
+    assert.equal(failure?.text, title, `${title} fails`);
+    assert.match(failure.message, /ABC-34/, "the failure names the branch's key");
+  }
+});
+
+test("a title with the branch's key, with no key, or on a branch with no key passes the key rule", () => {
+  for (const [title, branch] of [["feat: ABC-34: add export button", "feature/ABC-34-export"], [TITLE, "ABC-34-export"], ["feat: ABC-12: add export button", "feat/export"], ["feat: ABC-12: add export button", undefined]]) {
+    assert.equal(failureOf(lint({ title, titleTemplate: null, branch }), "title-key"), undefined, `${title} on ${branch}`);
+  }
+});
+
+test("pb pr lint judges the title's key against the unit's branch", () => {
+  const title = "feat: ABC-12: add export button";
+  const { repo, runDir } = repoWithDrafts({ titles: { 1: title }, body: BODY });
+  const unitPath = join(runDir, "unit.json");
+  writeFileSync(unitPath, JSON.stringify({ ...JSON.parse(readFileSync(unitPath, "utf8")), branch: "ABC-34-export" }));
+
+  const result = pb(repo, "pr", "lint");
+
+  assert.deepEqual(JSON.parse(result.stdout).failures.map(({ rule }) => rule), ["title-key"]);
 });

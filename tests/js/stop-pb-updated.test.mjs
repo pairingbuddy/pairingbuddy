@@ -14,7 +14,9 @@ import { fileURLToPath } from "node:url";
 
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { RESTART_FIX } from "../../shared-node/build-drift.mjs";
+import { pbBuild } from "../../shared-node/pb-build.mjs";
 import { pbUpdatedWords, selfHostWords } from "../../shared-node/pb-updated.mjs";
+import { readDriftMarker } from "../../shared-node/session-build.mjs";
 import { sha256 } from "./tap-fixture.mjs";
 
 const OLD = "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -169,6 +171,40 @@ test("a session whose build pb never recorded is not judged: the hook blocks as 
   assert.equal(told?.decision, "block", JSON.stringify(told));
 });
 
+// ---------- the marker the views read ----------
+// The mod, the band and the pane say the restart from .pairingbuddy/pb-changed.json alone. A session idle or waiting on the
+// human makes no gate or status call, so the Stop hook is the only surface that sees the drift: it leaves the same marker.
+
+test("a drift the Stop hook sees leaves the marker the views read, with no gate or status call", () => {
+  const repo = makeRepo();
+  startOn(repo, OLD, { permission_mode: "default" });
+
+  stopOn(repo, NEW, { permission_mode: "default" });
+
+  assert.deepEqual({ ...readDriftMarker(repo.dir), at: undefined }, { sessionId: repo.session, from: OLD, to: NEW, at: undefined });
+});
+
+test("a later stop on the same drift keeps the marker, and a restart on the new build clears it", () => {
+  const repo = makeRepo();
+  startOn(repo, OLD);
+  stopOn(repo, NEW);
+  stopOn(repo, NEW);
+  assert.equal(readDriftMarker(repo.dir)?.to, NEW);
+
+  startOn(repo, NEW, { source: "resume" });
+
+  assert.equal(readDriftMarker(repo.dir), null);
+});
+
+test("a stop on the build the session loaded leaves no marker", () => {
+  const repo = makeRepo();
+  startOn(repo, OLD);
+
+  stopOn(repo, OLD);
+
+  assert.equal(readDriftMarker(repo.dir), null);
+});
+
 // ---------- self-host: the project is pb's own repo ----------
 
 const MANIFEST = { ".claude-plugin/plugin.json": `${JSON.stringify({ name: PB_NAME })}\n` };
@@ -226,4 +262,45 @@ test("self-host: a running build the repo does not hold is not judged", () => {
   startOn(repo, OLD);
 
   assert.equal(stopOn(repo, OLD)?.decision, "block");
+});
+
+test("self-host: pb code the unit's base holds is no drift, so the Stop hook leaves no marker", () => {
+  const { repo, running } = selfHostRepo();
+
+  stopOn(repo, running);
+
+  assert.equal(readDriftMarker(repo.dir), null);
+});
+
+test("self-host: a move of the loaded pinned copy is a drift, and leaves the marker", () => {
+  const { repo, running } = selfHostRepo();
+
+  stopOn(repo, NEW);
+
+  assert.equal(readDriftMarker(repo.dir)?.from, running);
+  assert.equal(readDriftMarker(repo.dir)?.to, NEW);
+});
+
+test("self-host: edits to pb source in a worktree leave the pinned copy's build as it was; only a move of the copy changes it", () => {
+  const pinned = realpathSync(mkdtempSync(join(tmpdir(), "pb-pinned-")));
+  const worktree = `${pinned}-worktree`;
+  tempDirs.push(pinned, worktree);
+  git(pinned, "init", "-q", "-b", "main");
+  commitFile(pinned, "hooks/stop.mjs", "one\n");
+  git(pinned, "worktree", "add", "-q", "-b", "feat/pb", worktree);
+  const { PB_BUILD: saved } = process.env;
+  delete process.env.PB_BUILD;
+  try {
+    const loaded = pbBuild(pinned);
+
+    writeFileSync(join(worktree, "hooks", "stop.mjs"), "edited\n");
+    assert.equal(pbBuild(pinned), loaded, "an uncommitted edit in the worktree");
+    commitFile(worktree, "hooks/stop.mjs", "committed\n");
+    assert.equal(pbBuild(pinned), loaded, "a commit in the worktree");
+
+    git(pinned, "merge", "-q", "feat/pb");
+    assert.notEqual(pbBuild(pinned), loaded, "the pinned copy moved");
+  } finally {
+    if (saved !== undefined) process.env.PB_BUILD = saved;
+  }
 });

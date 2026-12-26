@@ -12,6 +12,7 @@ import { isTestPath } from "./related-tests.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 import { stagePaths } from "./stage-paths.mjs";
 import { leftoverText, renameLeftovers } from "./rename-leftovers.mjs";
+import { LEADING_KEY, branchIssueKey } from "./branch-key.mjs";
 
 // config and fix exist to change something, so their return must account for any change that is not there
 // (provesChange). tests says what must run before the commit: the whole suite on its fast tier (full: config, which
@@ -325,8 +326,14 @@ function commitType(step, taskType, paths) {
 }
 
 // An issue key leading a subject, as in "ABC-12: …" or "ABC-12 …".
-const ISSUE_KEY = /^([A-Z][A-Z0-9]+-\d+):?\s+/;
+const ISSUE_KEY = LEADING_KEY;
 const HISTORY_SUBJECTS = 20;
+
+// The issue key of the branch HEAD is on (branch-key.mjs), or null on a detached HEAD or a branch with none.
+function headBranchKey(root) {
+  const { status, stdout } = runGit(root, ["symbolic-ref", "-q", "--short", "HEAD"]);
+  return status === 0 ? branchIssueKey(stdout.trim()) : null;
+}
 
 // The repo's own subjects lead with an issue key when most of its recent ones do; else none is assumed.
 function issueKeyLeads(root) {
@@ -343,14 +350,24 @@ function peelTypes(text) {
 }
 
 // keyFirst: the repo leads its subjects with the issue key, so a subject that names one keeps it before the type.
-function commitMessage(step, subject, taskType, paths, keyFirst = false) {
+// branchKey: the issue key of the branch the commit lands on, or null. The branch wins over a key the model wrote, and in
+// a repo that leads with keys a subject that names none gets the branch's.
+function commitMessage(step, subject, taskType, paths, keyFirst = false, branchKey = null) {
   if (typeof subject !== "string" || BREAKS_LINE.test(subject)) throw new CheckpointRefused(`commit_subject must be a single line: ${JSON.stringify(subject)}`);
-  const bare = peelTypes(subject);
+  const bare = withBranchKey(peelTypes(subject), branchKey, keyFirst);
   if (bare === "") throw new CheckpointRefused(`the commit subject (commit_subject) is empty: write one line that says what this change does, got ${JSON.stringify(subject)}`);
   const type = commitType(step, taskType, paths);
   const key = keyFirst ? bare.match(ISSUE_KEY) : null;
   const rest = key === null ? "" : peelTypes(bare.slice(key[0].length));
   return key === null || rest === "" ? `${type}: ${bare}` : `${key[1]}: ${type}: ${rest}`;
+}
+
+// The subject with its leading issue key swapped for the branch's, or the branch's put first where the repo leads with keys.
+function withBranchKey(bare, branchKey, keyFirst) {
+  if (branchKey === null || bare === "") return bare;
+  const key = bare.match(ISSUE_KEY);
+  if (key !== null) return `${branchKey}: ${bare.slice(key[0].length)}`;
+  return keyFirst ? `${branchKey}: ${bare}` : bare;
 }
 
 // ---------- the plan ----------
@@ -449,7 +466,7 @@ export function planCommit(root, artifactsDir, step, key, { alreadyCommitted = f
   SCOPE_CHECKS[step]?.(root, paths, scope);
   if (STEPS[step].provesChange && !alreadyCommitted) assertChangeProven(step, artifact, paths);
   if (paths.length === 0) return null;
-  const message = commitMessage(step, artifact.commit_subject, taskType, paths, issueKeyLeads(root));
+  const message = commitMessage(step, artifact.commit_subject, taskType, paths, issueKeyLeads(root), headBranchKey(root));
   const whole = statusEntries(root);
   assertNothingElseStaged(whole, listed);
   const renames = renamedFrom(root, paths, whole);

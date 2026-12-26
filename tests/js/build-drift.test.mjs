@@ -69,6 +69,13 @@ test("no source spells the restart line except the shared constants", () => {
   assert.equal(readFileSync(join(SOURCE_ROOT, "shared-node", "build-drift.mjs"), "utf8").split("/restart").length - 1, 2, "build-drift.mjs spells it twice: RESTART_FIX and the refusal of a start (restartFirstWords)");
 });
 
+// The views say the restart from the marker alone, so every surface that compares the session's build with the one on
+// disk goes through session-build.mjs, whose checks leave it: none compares the builds on its own.
+test("only session-build.mjs compares the session's loaded build, so every drift any hook sees leaves the marker", () => {
+  const comparing = ["shared-node", "cli", "hooks", "mod", "workflows-src"].flatMap(sourcesUnder).filter((path) => /\b(buildDrift|sessionBuildOf)\(/.test(readFileSync(path, "utf8")));
+  assert.deepEqual(comparing.map((path) => path.slice(SOURCE_ROOT.length + 1)).sort(), ["shared-node/build-drift.mjs", "shared-node/session-build.mjs"]);
+});
+
 test("the views read a drift marker as a stop with the restart as its fix", () => {
   const marker = { from: OLD, to: NEW, at: "2026-12-18T10:00:00.000Z" };
   const ledger = withBuildDrift({ stage: { name: "code-tdd" }, stop: null }, marker);

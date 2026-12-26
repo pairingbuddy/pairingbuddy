@@ -21,7 +21,7 @@ const AGENTS = [
   { name: "implement-code", paths: ["tests", "test_config", "human_guidance"], fields: FILE_FIELDS, optional: ["new_behaviour", "pb_call"], legacy: ".pairingbuddy/code-state.json", legacySchema: "code-state.schema.json" },
   { name: "identify-test-issues", paths: ["tests", "test_config", "human_guidance"], fields: ISSUE_FIELDS, legacy: ".pairingbuddy/test-issues.json", legacySchema: "issues.schema.json" },
   { name: "identify-code-issues", paths: ["code", "test_config", "human_guidance"], fields: ISSUE_FIELDS, legacy: ".pairingbuddy/code-issues.json", legacySchema: "issues.schema.json" },
-  { name: "refactor-tests", paths: ["issues", "test_config", "human_guidance"], fields: REFACTOR_FIELDS, optional: ["pb_call"], legacy: ".pairingbuddy/files-changed.json", legacySchema: "files-changed.schema.json" },
+  { name: "refactor-tests", paths: ["issues", "test_config", "human_guidance"], fields: REFACTOR_FIELDS, optional: ["renamed", "pb_call"], legacy: ".pairingbuddy/files-changed.json", legacySchema: "files-changed.schema.json" },
   { name: "refactor-code", paths: ["issues", "test_config", "human_guidance"], fields: REFACTOR_FIELDS, optional: ["new_behaviour", "pb_call"], legacy: ".pairingbuddy/files-changed.json", legacySchema: "files-changed.schema.json" },
   { name: "verify-test-coverage", paths: ["scenarios", "tests", "test_config", "human_guidance"], fields: ["pb_key", "ambiguity", "notes", ...COVERAGE_FIELDS], optional: ["pb_call"], legacy: ".pairingbuddy/coverage-report.json", legacySchema: "coverage-report.schema.json" },
 ];
@@ -216,6 +216,16 @@ for (const name of ["identify-test-issues", "identify-code-issues"]) {
     assert.match(text, /An empty `issues` list is a fine result: the refactor step is skipped/);
   });
 }
+
+// A rework item may ask to rename a misnamed test. The test refactor is its route: it renames and declares, and pb's list
+// follows the rename, so an item that asks for one is never refused for want of a way to do it.
+test("refactor-tests: with paths it may rename a test it declares in `renamed`, and never splits one", () => {
+  const text = textOf({ name: "refactor-tests" });
+
+  assert.match(text, /declare each rename in `renamed`/);
+  assert.match(text, /Never rename a test without declaring it, and never split one/);
+  assert.doesNotMatch(text, /Never rename or split a test/);
+});
 
 for (const name of ["refactor-tests", "refactor-code"]) {
   test(`${name}: with paths it keeps every test's selector, since the CLI runs the tests by it`, () => {
