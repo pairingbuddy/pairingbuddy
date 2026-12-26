@@ -1479,17 +1479,23 @@ const STAGES = {
         {
           "name": "design-domain",
           "gate": null,
-          "evidence": []
+          "evidence": [
+            "artifact:design-ux-explorer"
+          ]
         },
         {
           "name": "design-build",
           "gate": null,
-          "evidence": []
+          "evidence": [
+            "artifact:design-ux-visual-builder"
+          ]
         },
         {
           "name": "design-gallery",
           "gate": "G:iterate",
-          "evidence": []
+          "evidence": [
+            "artifact:design-ux-gallery-generator"
+          ]
         }
       ],
       "gates": {
