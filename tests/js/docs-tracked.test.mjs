@@ -419,5 +419,16 @@ test("plans-scan-flags-contributing-skills-agents", () => {
 });
 
 test("plans-scan-flags-tests-markdown-only", () => {
-  assert.fail("not implemented: the plans scan flags docs/plans/ lines in tests/ markdown and ignores .mjs files under tests/");
+  const root = mkdtempSync(join(tmpdir(), "docs-scan-")) + "/";
+  try {
+    mkdirSync(root + "tests/smoke/runbooks", { recursive: true });
+    writeFileSync(root + "tests/smoke/runbooks/s9.md", "# Runbook\nCopy docs/plans/s9.md first.\n");
+    writeFileSync(root + "tests/smoke/s9.mjs", 'export const PLAN_PATH = "docs/plans/s9.md";\n');
+
+    const hits = scanRepoDocs(root);
+
+    assert.deepEqual(hits, ["tests/smoke/runbooks/s9.md:2: Copy docs/plans/s9.md first."]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
