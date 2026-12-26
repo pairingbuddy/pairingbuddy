@@ -19,7 +19,17 @@ test("validateLedger refuses an extra key in a finalChecks entry", () => {
 });
 
 test("validateLedger refuses an extra key in a leftovers entry", () => {
-  assert.fail("not implemented");
+  const entry = { stage: "code-tdd", attempt: 1, ref: "refs/pb/rollback/1", paths: ["a.txt"], seq: 1 };
+  const known = validateLedger({ ...baseLedger(), leftovers: [entry] });
+
+  const result = validateLedger({ ...baseLedger(), leftovers: [{ ...entry, extra: "x" }] });
+
+  assert.deepEqual(known.errors, [], "the entry without the extra key has no errors");
+  assert.equal(result.valid, false, "a leftovers entry with a key the schema does not allow is invalid");
+  assert.ok(
+    result.errors.some((e) => e.path.startsWith("leftovers")),
+    `an error names leftovers, got ${JSON.stringify(result.errors)}`,
+  );
 });
 
 test("validateLedger refuses an extra key in an advice or subjects entry and in the tree object", () => {
