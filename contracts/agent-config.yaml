@@ -1156,7 +1156,9 @@ agents:
       gallery_output:
         schema: gallery-output.schema.json
         return_only: true
-    # Also writes artifacts to {output_path}/index.html, comparison.html, robots.txt, screenshots/
+      design_ux_result:
+        schema: design-ux-result.schema.json
+        return_only: true
     sections:
       - heading: "## Required Skill Loading"
       - heading: "## Purpose"
