@@ -384,6 +384,40 @@ test("conflicts still marked after the tasks that tried them stalled are the hum
   assert.equal(readFileSync(planFile(repo), "utf8"), before, "no further task");
 });
 
+// Live, 2026-12-26 (T9b): Mend 3 stayed in the plan and ran on markers Mend 4 had already resolved.
+test("a Mend still to do whose markers are gone leaves the plan at plan next", () => {
+  const { repo } = markedUnit();
+  const mend = json(pb(repo, "plan", "next", PLAN_PATH)).next.title;
+  writeFileSync(join(repo.dir, "same.txt"), "ours\ntheirs\n");
+  git(repo, "commit", "-q", "-am", "resolve");
+
+  pb(repo, "plan", "next", PLAN_PATH);
+
+  assert.ok(!readFileSync(planFile(repo), "utf8").includes(mend), "the Mend is retired");
+});
+
+// Live, 2026-12-26 (T9b): plan next named a Mend for the older merge with the one file of its record, while the newer merge
+// had marked that file again and five more.
+test("a file a newer merge marked again is that merge's Mend, which lists every file marked now", () => {
+  const { repo } = markedUnit();
+  const older = readUnitRecord(repo).mergeConflicts[0];
+  const done = `Mend 1 in Export: resolve the conflicts the merge of origin/main left at ${older.sha.slice(0, 7)}`;
+  addTask(repo, `- [x] **${done}**`);
+  const record = readUnitRecord(repo);
+  changeUnit(repo, { tasks: [...record.tasks, { ...record.tasks.at(-1), title: done }] });
+  writeFileSync(join(repo.dir, "same.txt"), "<<<<<<< HEAD\nours again\n=======\ntheirs again\n>>>>>>> feat/a\n");
+  writeFileSync(join(repo.dir, "other.txt"), "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> feat/a\n");
+  git(repo, "add", "same.txt", "other.txt");
+  git(repo, "commit", "-q", "-m", "restack with conflicts marked");
+  const newer = headOf(repo.dir);
+  changeUnit(repo, { mergeConflicts: [older, { sha: newer, target: "feat/a", files: ["other.txt"] }] });
+
+  const next = json(pb(repo, "plan", "next", PLAN_PATH)).next;
+
+  assert.equal(next.title, `Mend 2 in Export: resolve the conflicts the merge of feat/a left at ${newer.slice(0, 7)}`);
+  assert.match(readFileSync(planFile(repo), "utf8"), /\*\*Files with conflict markers:\*\* other\.txt, same\.txt\./);
+});
+
 test("resolved conflicts need nothing more: no task, and status goes back to the unit end", () => {
   const { repo } = markedUnit();
   writeFileSync(join(repo.dir, "same.txt"), "ours\ntheirs\n");

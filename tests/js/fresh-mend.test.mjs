@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { replaceTask } from "../../shared-node/plan-text.mjs";
-import { conflictMendTask, freshMendTask, freshSuiteMendTask, mendTask, openOnTheirOwn } from "../../shared-node/unit-end.mjs";
+import { conflictMendTask, freshMendTask, freshSuiteMendTask, mendTask } from "../../shared-node/unit-end.mjs";
 
 const OLD = { sha: "3f556b5".padEnd(40, "0"), target: "origin/main", files: ["CHANGELOG.md"] };
 const NOW = { sha: "dc12f00".padEnd(40, "1"), target: "origin/main", files: ["CHANGELOG.md"] };
@@ -27,17 +27,6 @@ describe("freshMendTask", () => {
 
   test("a Mend naming a merge whose markers are still there is that merge's own task, not a stale one", () => {
     assert.equal(freshMendTask(conflictMendTask("T8a", 1, OLD).title, NOW, { open: [OLD, NOW] }), null);
-  });
-});
-
-describe("openOnTheirOwn", () => {
-  test("an older merge whose marked files a newer merge marked again is the newer one's to resolve", () => {
-    assert.deepEqual(openOnTheirOwn([OLD, NOW]), [NOW]);
-  });
-
-  test("an older merge with a file of its own still marked stays open", () => {
-    const older = { ...OLD, files: ["CHANGELOG.md", "src/a.mjs"] };
-    assert.deepEqual(openOnTheirOwn([older, NOW]), [older, NOW]);
   });
 });
 
