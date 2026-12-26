@@ -988,7 +988,7 @@ skills/writing-tests/
 - spike-summary.schema.json, current-unit.schema.json
 - doc-config.schema.json, docs-updated.schema.json
 
-**Workflow schemas (25):**
+**Workflow schemas (24):**
 - ledger.schema.json, unit.schema.json, git-config.schema.json
 - lens-result.schema.json, refuter-verdict.schema.json
 - synthesis-result.schema.json, course-verdict.schema.json, runner-result.schema.json
