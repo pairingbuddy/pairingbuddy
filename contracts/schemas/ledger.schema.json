@@ -178,6 +178,20 @@
             }
           ]
         },
+        "transcriptDir": {
+          "description": "The folder of the stage's workflow run transcripts, which the tap records with its runId. May be absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scriptHash": {
+          "description": "The hash of the stage's bundle as it started, so a changed bundle is not resumed. May be absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "inputs": {
           "description": "What fed the stage at its start, as fingerprints (task, head, tree, env, build, config, guidance; null for a part that did not read). A stop on pb's own refusal with all of them unchanged is not rerun. May be absent.",
           "type": "object",
@@ -537,6 +551,11 @@
                     "minLength": 1
                   },
                   "stage": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "task": {
+                    "description": "The task that raised a unit question G:publish asks. May be absent.",
                     "type": "string",
                     "minLength": 1
                   },

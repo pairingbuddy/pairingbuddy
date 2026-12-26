@@ -22,7 +22,11 @@ const isAccepted = (name) => !validateLedger({ [name]: null }).errors.some((erro
 test("ledger schema and validator accept the same top-level fields", () => {
   const declared = Object.keys(schema.properties);
 
-  const accepted = [...new Set([...declared, ...fieldsLookedFor()])].filter(isAccepted);
+  const lookedFor = fieldsLookedFor();
 
+  const accepted = [...new Set([...declared, ...lookedFor])].filter(isAccepted);
+
+  // A validator that stops asking this way would leave its own extra fields unseen.
+  assert.deepEqual(declared.filter((name) => !lookedFor.has(name)), []);
   assert.deepEqual(accepted.sort(), declared.sort());
 });
