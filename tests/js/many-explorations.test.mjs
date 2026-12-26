@@ -3,7 +3,7 @@
 // human under auto and Solo policy, and asks again after a redo.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -14,6 +14,14 @@ import { withStageStatus } from "../../shared-node/stage-graph.mjs";
 import bundled from "../../shared-node/stages-contract.mjs";
 
 const SOURCE = JSON.parse(readFileSync(new URL("../../contracts/stages.json", import.meta.url), "utf8"));
+
+test("parallel-design-workflow-removed", () => {
+  const sut = ["../../workflows-src/stages/design-ux.mjs", "../../workflows/design-ux.js"];
+
+  const left = sut.filter((path) => existsSync(new URL(path, import.meta.url)));
+
+  assert.deepEqual(left, [], "explorations run through the three design stages, with no parallel design-ux workflow");
+});
 
 function assertDeclaresIterateAsDecide(label, contract) {
   const design = contract.taskTypes.design;

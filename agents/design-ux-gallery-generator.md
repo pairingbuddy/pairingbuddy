@@ -43,7 +43,7 @@ The orchestrator passes `{output_path}` (user-specified artifact location).
 
 The prompt contains:
 
-- a `<paths>` block: read only what the paths name, and return your result as StructuredOutput matching the schema the stage gives. `{state_dir}` below is the design state folder the paths name; read the files described below from it, and write no output file.
+- a `<paths>` block: read only what the paths name, and return your result as StructuredOutput matching the schema the stage gives. `{state_dir}` below is the design state folder the paths name; read the files described below from it, and write no output file. `exploration_name` is the exploration this run is for. The prompt also gives `pb_key`, which you copy exactly into your return.
 
 Reads from `{state_dir}/session.json`:
 

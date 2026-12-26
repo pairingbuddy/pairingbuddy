@@ -71,6 +71,26 @@ test("s8-iterate-asks-in-auto", () => {
   assert.deepEqual(result, { gate: "G:iterate", mode: "auto" }, "under auto, with needsHuman at G:iterate, the check passes and reports the gate and the mode");
 });
 
+test("s8-rejects-gallery-not-once-or-not-last", () => {
+  const explorations = ["calm", "bold"];
+  const both = [...explorationRuns("calm"), ...explorationRuns("bold")];
+  const check = (runs) => () => s8.assertExplorationsInSequence({ explorations, runs });
+
+  assert.throws(check(both), /ran design-gallery 0 times/, "a run with no gallery fails");
+  assert.throws(check([...both, finalGallery, finalGallery]), /ran design-gallery 2 times/, "a run with two galleries fails");
+  assert.throws(check([...explorationRuns("calm"), finalGallery, ...explorationRuns("bold")]), /was not the last stage run/, "a gallery before the last exploration fails");
+});
+
+test("s8-reads-design-runs-from-workflow-calls", () => {
+  const call = (name, args) => ({ type: "tool_use", name: "Workflow", input: { name, args } });
+  const content = [call("pairingbuddy:design-domain", { name: "calm" }), call("pairingbuddy:intake", {}), { type: "text", text: "building" }];
+  const stream = [{ event: { type: "user" } }, { event: { type: "assistant", message: { content } } }];
+
+  const runs = s8.designRunsOf(stream);
+
+  assert.deepEqual(runs, [{ exploration: "calm", stage: "design-domain" }], "only the design stage Workflow calls count, with the exploration they were started for");
+});
+
 test("s8-rejects-iterate-auto-passed", () => {
   const ledger = {
     policy: { mode: "auto" },

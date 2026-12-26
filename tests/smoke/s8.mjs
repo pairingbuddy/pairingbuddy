@@ -84,7 +84,7 @@ export function assertIterateAsksInAuto(ledger) {
 
 // ---------- the live run ----------
 
-const DESIGN_TASK = "/pairingbuddy:design-ux Explore exactly two looks for a small dashboard, one calm and one bold. Keep each one tiny";
+const DESIGN_TASK = "/pairingbuddy:design-ux Explore exactly two looks for a small dashboard, one calm and one bold. Keep each one tiny, with one pass each and no reruns";
 const EXPLORATION_COUNT = 2;
 const DESIGN_STAGE = /^design-/;
 

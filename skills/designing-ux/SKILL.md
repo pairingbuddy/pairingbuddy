@@ -260,6 +260,7 @@ output_path = _ask_output_path()
 # One exploration at a time: each is finished before the next starts
 for name in explorations:
     _setup_exploration(name, output_path, brief)  # Creates folders, session.json, direction.json
+    iteration, first_iteration, critique = 0, True, None  # nothing carries over from the last exploration
 
     # Domain exploration (runs first)
     domain_spec = _start_stage("design-domain", name, output_path)

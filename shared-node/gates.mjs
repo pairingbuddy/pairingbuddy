@@ -1316,11 +1316,9 @@ const keptWait = (ledger, name, { askedAt, answeredAt }) =>
   typeof askedAt === "string" && typeof answeredAt === "string" ? { ...ledger, gateWaits: [...(ledger.gateWaits ?? []), { gate: name, askedAt, answeredAt }] } : ledger;
 
 // What a human's answer to the asking gate does to the ledger. A publish answer is an approval that carries its binding.
-// A redo clears the gate's record; its wait moves to gateWaits. An answer at G:iterate replaces the earlier one, so its
-// route goes; the caller adds the route the new answer names (typed-record.mjs withRoute).
+// A redo clears the gate's record; its wait moves to gateWaits.
 export function recordAnswer(ledger, name, answer, gates, binding = {}, answeredAt = new Date().toISOString()) {
-  const { routeBack, ...unrouted } = ledger;
-  const asked = { ...(name === "G:iterate" ? unrouted : ledger), needsHuman: null };
+  const asked = { ...ledger, needsHuman: null };
   const waited = waitedFor(ledger, name, answeredAt);
   if (answer === "redo") return reopenStage(keptWait(asked, name, waited), name, gates);
   if (answer === PUBLISH_LABEL) return { ...asked, gates: { ...ledger.gates, [name]: { ...approvalRecord("human", binding), ...askedDoubts(ledger, name), ...waited } } };
