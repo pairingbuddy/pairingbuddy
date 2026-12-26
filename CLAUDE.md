@@ -31,7 +31,7 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for:
 - Design philosophy (WHAT vs HOW separation)
 - Testing strategy (BDD outer-to-inner, test layers pyramid)
 - Agent and skill structure (36 agents, 21 skills)
-- State management via JSON files (64 schemas)
+- State management via JSON files (63 schemas)
 - Spike workflow (exploratory coding without TDD)
 - Planning workflow (tracer bullet methodology)
 - Design UX workflow (design systems with three-tier token architecture)
