@@ -152,8 +152,8 @@ const isCounts = (x) => isObject(x) && Object.values(x).every(isCount);
 // check stays as strict as the schema and upgradeLedger drops the key from state an earlier pb wrote.
 const ENTRY_KEYS = [
   ["needsHuman.doubts.*", ["step", "ambiguity", ...Object.keys(DOUBT_OPTIONAL)]], ["heldComment", ["url", "text", "file", "command"]], ["mergeReview", ["asked", "at"]], ["defectRework", ["asked", "at"]],
-  ["stalls.*", ["action", "at", "session", "seq"]], ["checkRed", ["greenAt", "starts", "mends"]], ["checkRed.starts.*", ["stage", "attempt", "head", "signature"]],
-  ["checkRed.mends.*", ["stage", "attempt", "action", "commit", "revert"]],
+  ["stalls.*", ["action", "at", "session", "seq"]], ["checkRed", ["greenAt", "starts", "mends"]],
+  ...Object.entries({ starts: ["stage", "attempt", "head", "signature"], mends: ["stage", "attempt", "action", "commit", "revert"] }).map(([list, keys]) => [`checkRed.${list}.*`, keys]),
   ["sentBack.*", ["from", "to", "seq", "open", "resume"]], ["sentBack.*.resume", ["taskType", "task"]],
   ["finalChecks.*", ["id", "result", "task", "why", "person", "live", "description", "command", "note", "at"]],
   ["leftovers.*", ["stage", "attempt", "from", "ref", "paths", "seq"]],
