@@ -41,8 +41,8 @@ The orchestrator passes `{name}` (exploration name like "horizon") and `{output_
 ├── direction.json         # Input: brief, constraints, feedback
 ├── domain-spec.json       # Input: from explorer agent
 ├── design-decisions.json  # Input: from architect agent (NEW)
-├── config.json            # Input on iteration; your new config is returned in `output`, not written
-├── experience.json        # Input on iteration; returned in `output`, not written
+├── config.json            # Input on iteration; Output: with no `<paths>` block, YOU write this
+├── experience.json        # Input on iteration; Output: with no `<paths>` block, YOU write this (if applicable)
 └── critique.json          # Input: from critic agent (if iteration)
 ```
 
@@ -61,9 +61,10 @@ The orchestrator passes `{name}` (exploration name like "horizon") and `{output_
 
 ## Input
 
-The prompt contains:
+The one input rule decides what you read and write:
 
-- a `<paths>` block: read only what the paths name, and return your result as StructuredOutput matching the schema the stage gives. `{state_dir}` below is the design state folder the paths name; read the files described below from it, and write no output file.
+- With a `<paths>` block in the prompt: read only what the paths name, and return your result as StructuredOutput matching the schema the stage gives. `exploration_name` is the `{name}` of the exploration you work on. `{state_dir}` below is the design state folder the paths name, or `.pairingbuddy/design-ux` when they name none; read the files described below from it, and write no output file. The prompt also gives `pb_key`, which you copy exactly into your return.
+- With no `<paths>` block: use the legacy flat files below and write the legacy Output. `{state_dir}` below is then `.pairingbuddy/design-ux`.
 
 Reads from `{state_dir}/{name}/design-decisions.json`:
 
@@ -422,7 +423,7 @@ background-color: var(--surface-action);
 
 ### Output Checklist (VERIFY BEFORE COMPLETING)
 
-**Returned in `output` (no state file is written):** the design system config (name, version, etc.), and the experience metadata if applicable.
+**State (see the Output section):** the design system config (name, version, etc.), and the experience metadata if applicable. With no `<paths>` block they are the files `config.json` and `experience.json` in `{state_dir}/{name}/`.
 
 **Artifacts YOU write (in `{output_path}/`):**
 ```
@@ -479,12 +480,12 @@ CORRECT - separation:
 
 ### STOP - Mandatory File Check (BEFORE COMPLETING)
 
-**You MUST verify ALL of these exist (the files on disk, the config in your result) before finishing. Do NOT complete without checking:**
+**You MUST verify ALL of these exist (with a `<paths>` block the config is in your result, not on disk) before finishing. Do NOT complete without checking:**
 
 ```
 [ ] {output_path}/preview.html  ← MANDATORY (from template)
 [ ] {output_path}/example.html  ← MANDATORY (domain demo)
-[ ] `output` of your result holds the design system config ← MANDATORY (metadata)
+[ ] {state_dir}/{name}/config.json, or your result with a `<paths>` block ← MANDATORY (metadata)
 ```
 
 **If ANY file is missing, create it NOW before completing.**
@@ -507,6 +508,8 @@ If Playwright MCP is available:
 With a `<paths>` block, write no output file: return the result as your StructuredOutput. The list below applies to a run with no `<paths>` block.
 
 **You may ONLY write to:**
+- `{state_dir}/{name}/config.json` (design system metadata)
+- `{state_dir}/{name}/experience.json` (experience metadata, if applicable)
 - `{output_path}/preview.html` (token showcase)
 - `{output_path}/example.html` (domain demo)
 - `{output_path}/tokens/brand.json` (VALUE modifications only)
@@ -526,7 +529,7 @@ With a `<paths>` block, write no output file: return the result as your Structur
 
 ## Output
 
-Return your StructuredOutput in the shape the stage gives (`pb_key`, `ambiguity`, `notes`, `commit_subject`, `files_changed`), with the artifact files you wrote or changed under `{output_path}/` in `files_changed`. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question, or an empty string; explanations of your choices go in `notes`. Put the design system config in its `output` field, in this shape (you write no state file):
+With no `<paths>` block, writes to `{state_dir}/{name}/config.json`:
 
 ```json
 {
@@ -543,8 +546,8 @@ Return your StructuredOutput in the shape the stage gives (`pb_key`, `ambiguity`
 
 **For Design Systems:**
 
-Returned in `output`:
-- the config (increment version on iteration)
+State (`{state_dir}/{name}/`):
+- config.json (increment version on iteration)
 
 Artifacts (`{output_path}/`):
 - preview.html (from template)
@@ -553,8 +556,8 @@ Artifacts (`{output_path}/`):
 
 **For Experiences:**
 
-Returned in `output`:
-- the experience metadata
+State (`{state_dir}/{name}/`):
+- experience.json
 
 Artifacts (`{output_path}/`):
 - states/
@@ -572,3 +575,5 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
   "files_changed": ["string (repo-relative path of each file written)"]
 }
 ```
+
+`files_changed` lists the artifact files you wrote or changed under `{output_path}/`. When the stage's schema has an `output` field, put the design system config in it, in the shape shown above.

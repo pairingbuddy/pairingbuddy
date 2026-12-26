@@ -36,7 +36,7 @@ The orchestrator passes `{name}` (exploration name like "horizon") and `{output_
 ```
 {state_dir}/{name}/
 ├── direction.json     # Input: brief, constraints, references, feedback
-├── domain-spec.json   # Input on re-run; your new domain spec is returned in `output`, not written
+├── domain-spec.json   # Input on re-run; Output: with no `<paths>` block, YOU write this
 └── critique.json      # Input: on re-run, contains domain-level feedback
 ```
 
@@ -44,9 +44,10 @@ The orchestrator passes `{name}` (exploration name like "horizon") and `{output_
 
 ## Input
 
-The prompt contains:
+The one input rule decides what you read and write:
 
-- a `<paths>` block: read only what the paths name, and return your result as StructuredOutput matching the schema the stage gives. `{state_dir}` below is the design state folder the paths name; read the files described below from it, and write no output file.
+- With a `<paths>` block in the prompt: read only what the paths name, and return your result as StructuredOutput matching the schema the stage gives. `exploration_name` is the `{name}` of the exploration you work on. `{state_dir}` below is the design state folder the paths name, or `.pairingbuddy/design-ux` when they name none; read the files described below from it, and write no output file. The prompt also gives `pb_key`, which you copy exactly into your return.
+- With no `<paths>` block: use the legacy flat files below and write the legacy Output. `{state_dir}` below is then `.pairingbuddy/design-ux`.
 
 Reads from `{state_dir}/{name}/direction.json` (optional):
 
@@ -142,7 +143,7 @@ You are the domain investigator. Your job is to **deeply understand the user's w
 7. **View discovered sites with Playwright** - Competitors, domain examples
 8. **Follow-up questions** - Research reveals new questions
 9. **Generate outputs** - Only when you have genuine specifics
-10. **Return the domain spec** in `output` of your result
+10. **Deliver the domain spec** as the Output section says
 
 ### OPENING ANSWERS
 
@@ -337,17 +338,20 @@ Before writing output, verify:
 
 ### File Creation Restrictions
 
-**You write no file.** Your result is your StructuredOutput.
+With a `<paths>` block, write no output file: return the result as your StructuredOutput. The list below applies to a run with no `<paths>` block.
+
+**You may ONLY write to:**
+- `{state_dir}/{name}/domain-spec.json`
 
 **Do NOT:**
 - **mkdir or create directories** - The orchestrator already created `{state_dir}/{name}/`
-- Create files anywhere
+- Create files outside `{state_dir}/{name}/`
 - Write to /tmp or system directories
 - Generate design artifacts (that's the visual builder's job)
 
 ## Output
 
-Return your StructuredOutput in the shape the stage gives (`pb_key`, `ambiguity`, `notes`, `commit_subject`, `files_changed`), with `files_changed` empty. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question, or an empty string; explanations of your choices go in `notes`. Put the domain spec in its `output` field, in this shape:
+With no `<paths>` block, writes to `{state_dir}/{name}/domain-spec.json`:
 
 ```json
 {
@@ -382,3 +386,5 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
   "files_changed": ["string (repo-relative path of each file written)"]
 }
 ```
+
+`files_changed` is empty: you write no file. When the stage's schema has an `output` field, put the domain spec in it, in the shape shown above.
