@@ -216,6 +216,21 @@ test("code-tdd-a-refused-red-sends-the-refusal-back-to-implement-tests-at-the-ne
   assert.equal(result.stopReason, null);
 });
 
+// Live (2026-12-26): a try that fixed its last refusal undid what fixed the one before, since each try saw only the last.
+// A third try sees every refusal of the step's tries so far, so it differs from the first.
+test("code-tdd-a-third-try-carries-every-earlier-refusal-of-its-step-not-only-the-last", async () => {
+  const said = ["the list has no test case for edge-5", "the step changed finished tests: edge-3"];
+  const { calls } = await runStage({
+    runner: ([command]) => (command.startsWith("checkpoint --step placeholders") && said.length > 0 ? refused(said.shift()) : undefined),
+  });
+
+  const tries = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:create-test-placeholders");
+  assert.equal(tries.length, 3);
+  assert.doesNotMatch(tries[1].prompt, /earlier_refusals/, "a second try has one refusal to fix");
+  assert.match(blockOf(tries[2].prompt, "previous_refusal"), /changed finished tests: edge-3/);
+  assert.match(blockOf(tries[2].prompt, "earlier_refusals"), /no test case for edge-5/);
+});
+
 // A check inside a step is feedback, never a stop (docs/design/strict-at-the-edges.md): a test whose RED or GREEN is
 // refused on every try is left for the build's end (pb tdd skip), and the next test starts.
 for (const [step, agentType] of [["red", TESTS], ["green", CODE]]) {

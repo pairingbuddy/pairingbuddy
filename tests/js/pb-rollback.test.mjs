@@ -510,6 +510,21 @@ describe("pb rollback", () => {
     }
   });
 
+  // Live (2026-12-26): rounds count per role, so a runner or a cut step's third try has a higher round than the second fix
+  // group without coming after it. The refused fix was never put away, its edits stayed in the tree, and the full suite
+  // that ran on them failed and was blamed on the build.
+  test("a step of another role with a higher round is no newer fix group, so the fix rolls back", () => {
+    for (const role of ["runner", "refactor-tests"]) {
+      const repo = makeRedRepo();
+      const other = `${STAGE}.${role}.-.r7.a${ATTEMPT}`;
+      writeArtifact(repo, other, { pb_key: other, ambiguity: "", commit_subject: "", files_changed: [] });
+
+      const result = rollback(repo, "--from", FIX_KEY);
+
+      assert.equal(result.code, 0, `${role}: exits 0, stderr: ${result.stderr}`);
+    }
+  });
+
   test("a commit that is not HEAD is refused", () => {
     const repo = makeRepo();
     writeFileSync(join(repo.dir, "other.mjs"), "an unrelated commit\n");

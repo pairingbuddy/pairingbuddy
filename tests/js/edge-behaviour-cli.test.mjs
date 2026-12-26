@@ -80,6 +80,19 @@ test("a safety-net fix that writes new behaviour is refused before any test runs
   assert.equal(repo.ledger().tests.checkpoint, undefined, "no test ran for it");
 });
 
+// Live (2026-12-26): a refused fix named eight behaviours in new_behaviour, and pb kept its approach instead ("tighten
+// types and wording, move the plain statements to the query builder and close test gaps, leaving new behaviour to the
+// build"), split into three gaps that named no behaviour. The placeholders step could write no test for them and stopped.
+test("a refused fix whose return names new_behaviour keeps each named behaviour as a gap, not its approach", () => {
+  const key = "code-safety-net.fix.g1.r2.a1";
+  const repo = makeRepo({ stage: "code-safety-net", key, changes: { "render.mjs": `export function render(out) {\n${sections(20)}\n  return out;\n}\n` }, artifact: { approach: "tidy the wording, move the writes and close gaps, leaving new behaviour to the build", new_behaviour: ["the totals row", "the signature block"] } });
+
+  const { status } = pb(repo, "checkpoint", "--step", "fix", "--from", key);
+
+  assert.equal(status, 1);
+  assert.deepEqual(repo.ledger().tests.edgeGaps.map(({ text }) => text), ["the totals row", "the signature block"]);
+});
+
 test("a fix whose return names new_behaviour commits the rest, and pb hands each behaviour to the build", () => {
   const key = "code-safety-net.fix.g1.r2.a1";
   const repo = makeRepo({ stage: "code-safety-net", key, changes: { "render.mjs": "export function render(out) {\n  return out ?? [];\n}\n" }, artifact: { new_behaviour: ["the totals row", "the signature block"] } });
