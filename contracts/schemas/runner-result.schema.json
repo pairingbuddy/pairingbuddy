@@ -15,7 +15,7 @@
     },
     "cli_output": {
       "type": "string",
-      "description": "Set by the hook: what each command pb answered printed, in order. The runner leaves it empty"
+      "description": "What the commands printed, in order: the runner copies it verbatim, stating a command that printed nothing as (no output, exit code <n>), and the hook then sets it from pb's own record"
     },
     "pb_ran": {
       "type": "integer",

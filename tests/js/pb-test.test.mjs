@@ -246,6 +246,16 @@ describe("a runner's full_env in the runs a task ends on", IN_PARALLEL, () => {
     assert.equal(envSeen(repo), "up");
   });
 
+  // setup_env is how a config gives the setup what it needs (a host port its compose file reads, a compose project name).
+  test("pb test --full runs the full_setup_commands under the config's setup_env", () => {
+    const repo = makeRepo({ config: { ...singleRunner({ full_env: { PB_FULL_ONLY_PROBE: "1" }, full_setup_commands: ["node up.mjs"] }), setup_env: { PB_SETUP_PROBE: "up" } }, body: `import { existsSync, readFileSync } from "node:fs";\nappendFileSync("env.txt", (existsSync("up.txt") ? readFileSync("up.txt", "utf8") : "down") + "\\n");` });
+    writeFileSync(join(repo.dir, "up.mjs"), 'import { writeFileSync } from "node:fs";\nwriteFileSync("up.txt", process.env.PB_SETUP_PROBE ?? "unset");\n');
+
+    recorded(repo, "--full");
+
+    assert.equal(envSeen(repo), "up");
+  });
+
   test("pb test with no flag, the selected tests, does not", () => {
     const repo = slowRepo();
     writeTests(repo, [row("tests/a.mjs")]);

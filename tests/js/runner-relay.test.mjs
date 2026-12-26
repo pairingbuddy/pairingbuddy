@@ -1,17 +1,36 @@
 // The runner only runs pb's commands: pb keeps what each printed, and the runner-return hook hands that to the stage
-// (shared-node/call-results.mjs). The runner relaying pb's words is what went wrong before (T4d: a command line in front
-// of the JSON; S4: a refusal relayed empty; 2026-12-04: a snapshot cut short), so it no longer relays them.
+// (shared-node/call-results.mjs). A runner's relay of pb's words went wrong before (T4d: a command line in front of the
+// JSON; S4: a refusal relayed empty; 2026-12-04: a snapshot cut short), so the stage never reads the runner's copy.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
-test("the runner agent is told to leave cli_output empty, since pb hands each command's words to the stage", () => {
+// Live run: a runner told to leave cli_output empty returned "" after a command that printed a stop, so auto mode read it as
+// a hidden result and each such flag needed a human to check the transcript. The runner now copies what it saw, word for
+// word, and states a command that printed nothing; pb's hook still puts pb's own record in place of it.
+test("the runner returns each command's output verbatim, so its return never looks like a hidden result", () => {
   const agent = read("agents/runner.md");
 
-  assert.match(agent, /Leave `cli_output` empty: pb hands each command's words to the stage itself/);
-  assert.doesNotMatch(agent, /relay it in `cli_output`|Copy each output whole|pbSum/, "no instruction to relay pb's words is left");
+  assert.match(agent, /Copy into `cli_output`, verbatim, what the commands printed/);
+  assert.doesNotMatch(agent, /Leave `cli_output` empty/, "no instruction to return an empty output is left");
+  assert.doesNotMatch(agent, /pbSum/);
+});
+
+test("a command that printed nothing is stated with its exit code, never left as an empty output", () => {
+  const agent = read("agents/runner.md");
+
+  assert.match(agent, /`\(no output, exit code <n>\)`/);
+});
+
+// Live run: runners ran their one command twice. The Bash result shows the output, and an exit code line only when the
+// command failed, so nothing a runner needs calls for a second run.
+test("the runner runs each command once and never again to read its output or exit code", () => {
+  const agent = read("agents/runner.md");
+
+  assert.match(agent, /Never run a command again to see its output or its exit code/);
+  assert.match(agent, /no `Exit code` line means it exited 0/);
 });
 
 test("the runner schema needs no output from the runner, and names the fields the hook sets", () => {

@@ -11,6 +11,7 @@ import { accessSync, constants, existsSync, readFileSync, readdirSync } from "no
 import { basename, delimiter, extname, join, posix, resolve } from "node:path";
 
 import { projectEnv } from "./child-env.mjs";
+import { portClashWords, setupEnv } from "./compose-project.mjs";
 import { DEFAULT_TIMEOUT_SECONDS, setupWords, tokenize } from "./test-run.mjs";
 
 // The install a checkout with no setup_commands needs, by its lock file, and the folder that install fills.
@@ -96,13 +97,17 @@ export function derivedSetup(root) {
   return lockDirs(root).flatMap((found) => [installIn(found), buildIn(root, found)].filter((command) => command !== null));
 }
 
-// Runs the config's setup_commands in order, with no shell. Null when each exited 0, else { error } with the exact error.
+// Runs the config's setup_commands in order, with no shell, under the worktree's own compose project and the config's
+// setup_env (shared-node/compose-project.mjs). Null when each exited 0, else { error } with the exact error, which names
+// a host port another stack holds first.
 export function runSetup(root, config, env = projectEnv(process.env)) {
+  const runEnv = setupEnv(root, config, env);
   for (const [program, ...args] of setupWords(config)) {
-    const done = spawnSync(program, args, { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: DEFAULT_TIMEOUT_SECONDS * 1000, maxBuffer: 64 * 1024 * 1024 });
+    const done = spawnSync(program, args, { cwd: root, env: runEnv, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: DEFAULT_TIMEOUT_SECONDS * 1000, maxBuffer: 64 * 1024 * 1024 });
     if (done.error === undefined && done.status === 0) continue;
     const said = `${done.stderr ?? ""}${done.stdout ?? ""}`.trim() || (done.error?.code ?? `signal ${done.signal}`);
-    return { error: `the setup command ${[program, ...args].join(" ")} failed (exit ${done.status ?? done.error?.code ?? done.signal}): ${tail(said)}` };
+    const clash = portClashWords(said, runEnv);
+    return { error: `the setup command ${[program, ...args].join(" ")} failed (exit ${done.status ?? done.error?.code ?? done.signal}): ${clash === null ? "" : `${clash}. `}${tail(said)}` };
   }
   return null;
 }

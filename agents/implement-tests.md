@@ -73,6 +73,7 @@ Also reads `.pairingbuddy/test-config.json`:
   },
   "default_runner": "string (runner ID to use when not specified)",
   "setup_commands": ["optional array of strings (commands that make a fresh checkout ready to run its tests, such as a package install; pb unit open runs them)"],
+  "setup_env": "optional object (variable names to string values, set on setup_commands and full_setup_commands: a host port the compose file reads, say; in a worktree pb sets COMPOSE_PROJECT_NAME to the worktree's own, and one set here replaces it)",
   "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"],
   "fix_commands": ["optional array of strings (commands that fix what lint_commands finds, such as a formatter in write mode; pb runs them before the full suite and commits what they change)"],
   "acceptance_commands": ["optional array of strings (the project's mechanical acceptance checks, such as rendered output compared with a reference, which pb runs at the build's start and end)"],
