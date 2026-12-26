@@ -383,3 +383,11 @@ test("design-and-spike-leftover-plan-paths-moved-to-tasks", () => {
 
   assert.deepEqual(hits, [], `design and spike docs must name docs/tasks, not the '<plans-dir>' placeholder:\n${hits.join("\n")}`);
 });
+
+test("plans-scan-flags-contributing-skills-agents", () => {
+  assert.fail("not implemented: the plans scan flags docs/plans/ lines in CONTRIBUTING.md, skills/, agents/ and commands/ markdown");
+});
+
+test("plans-scan-flags-tests-markdown-only", () => {
+  assert.fail("not implemented: the plans scan flags docs/plans/ lines in tests/ markdown and ignores .mjs files under tests/");
+});
