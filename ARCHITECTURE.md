@@ -187,7 +187,7 @@ pairingbuddy/
 │   ├── agent-config.yaml         # Agent structure requirements (single source of truth)
 │   ├── skill-config.yaml         # Skill + frontmatter requirements
 │   ├── test-terminology.yaml     # Shared definitions for test-related agents
-│   └── schemas/                  # JSON schemas for state contracts (65 total)
+│   └── schemas/                  # JSON schemas for state contracts (66 total)
 ├── skills/                        # Skills (run in main context)
 │   ├── coding/                   # TDD orchestrator skill
 │   ├── planning/                 # Planning orchestrator skill
@@ -847,7 +847,7 @@ skills/writing-tests/
 
 ### JSON Schemas
 
-65 JSON schemas define state contracts (all in `contracts/schemas/`):
+66 JSON schemas define state contracts (all in `contracts/schemas/`):
 
 **TDD/Spike schemas (21):**
 - task.schema.json, task-classification.schema.json
@@ -877,14 +877,14 @@ skills/writing-tests/
 - plan-config.schema.json, plan-requirements.schema.json
 - plan-architecture.schema.json, plan-tracer-bullets.schema.json
 
-**Design UX schemas (15):**
+**Design UX schemas (16):**
 - domain-spec.schema.json, design-direction.schema.json, design-brief.schema.json
 - design-decisions.schema.json, design-critique.schema.json, design-validation.schema.json
 - design-session.schema.json, design-system-config.schema.json
 - design-experience-config.schema.json, design-artifacts.schema.json
 - tokens-generated.schema.json, exploration-status.schema.json
 - gallery-output.schema.json, brand.schema.json
-- design-ux-result.schema.json
+- design-ux-result.schema.json, design-stage-result.schema.json
 
 ---
 
