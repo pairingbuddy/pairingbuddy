@@ -840,11 +840,12 @@ export function draftDefectRound(root, ledger) {
 
 // The drafter's defects that still hold G:publish: each one no refuter knocked down (one with no verdict stands too: a
 // defect is never dropped unseen), minus those an earlier publish already left for the human's review as notes
-// (rework-limits.mjs publishDefectDecision). None in a refresh, which has no unit to rework.
+// (rework-limits.mjs publishDefectDecision). A survivor its refuter answered is confirmed (confirmed: true): past the limits
+// the confirmed ones get one round more, a known one among them. None in a refresh, which has no unit to rework.
 export function openDraftDefects(root, ledger) {
   if (isRefreshRun(ledger)) return [];
   const { survivors, unrefuted } = draftDefectRound(root, ledger);
-  const standing = [...survivors, ...unrefuted];
+  const standing = [...survivors.map((finding) => ({ ...finding, confirmed: true })), ...unrefuted];
   if (standing.length === 0) return [];
   let entries = [];
   try {
@@ -853,9 +854,12 @@ export function openDraftDefects(root, ledger) {
     // no unit record to key the ledger by: nothing is known yet
   }
   const prints = standing.map(findingPrint);
-  const { known } = publishDefectDecision(entries, prints);
+  const { known } = publishDefectDecision(entries, prints, { confirmed: confirmedPrints(standing, prints) });
   return standing.filter((_, i) => !known.includes(prints[i]));
 }
+
+// The prints of the defects a refuter confirmed, from findings marked confirmed and their prints in the same order.
+export const confirmedPrints = (findings, prints) => prints.filter((_, i) => findings[i]?.confirmed === true);
 
 export const DEFECTS_PREFIX = "the pull request drafter found";
 const draftDefectsReason = (root, ledger) => {

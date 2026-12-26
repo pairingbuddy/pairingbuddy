@@ -8,7 +8,7 @@ import "./isolated-tmpdir.mjs";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "./pb-in-process.mjs";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { env, ignorePlan, makeRepo, pb, pbWithEnv, pushFromSecondClone } from "./cli-repo-fixture.mjs";
@@ -28,7 +28,8 @@ const taskRecord = (head) => ({ title: "Task B", stages: [], gateSources: {}, le
 
 // A chore unit "Second" of a plan with one ended task (own.txt), then the base moved (base1.txt) and the branch took it in
 // by a merge that kept only the unit's side ("ours"): the base's file never came in. push: the branch was pushed with it.
-function unitWithDroppedMerge({ push = false } = {}) {
+// planless: the unit's record names no plan, as a unit opened from its pull request (pb unit fix) records none.
+function unitWithDroppedMerge({ push = false, planless = false, publishFirst = false } = {}) {
   const repo = makeRepo({ openTask: false, remote: true });
   assert.equal(pb(repo, "unit", "open", "--type", "chore", "--slug", "second").code, 0);
   writeFileSync(join(repo.dir, "fake.mjs"), "process.exit(0);\n");
@@ -39,7 +40,10 @@ function unitWithDroppedMerge({ push = false } = {}) {
   writeFileSync(join(repo.dir, PLAN_PATH), PLAN);
   ignorePlan(repo.dir, PLAN_PATH);
   const unit = readUnit(repo);
-  writeUnit(repo, { ...unit, unit: "Second", plan: PLAN_PATH, tasks: [taskRecord(own)], commits: [own], otherUnits: [{ unit: "First", built: true, files: [] }] });
+  const named = planless ? { unit: null, plan: null } : { unit: "Second", plan: PLAN_PATH };
+  writeUnit(repo, { ...unit, ...named, tasks: [taskRecord(own)], commits: [own], otherUnits: [{ unit: "First", built: true, files: [] }] });
+  // publishFirst: pb's own publish run was open (its draft written, nothing pushed) before the merge came in.
+  if (publishFirst) assert.equal(pb(repo, "run", "open", "--kind", "publish").code, 0);
   const newTip = pushFromSecondClone(repo, "base1.txt");
   git(repo, "fetch", "-q", "origin");
   git(repo, "merge", "-q", "-s", "ours", "--no-edit", "origin/main");
@@ -161,6 +165,104 @@ describe("the take-in never records a merge that dropped the base's work", () =>
 
     assert.equal(action.code, 0, outputOf(action));
     assert.match(JSON.parse(action.stdout).action, /dropped the base's work[\s\S]*unit status/);
+  });
+});
+
+// Live (T11w, 2026-12-26): a unit opened from its pull request records no plan, so pb unit status refused with "no plan to
+// hold the task", and pb status --action named pb unit status again and again. Such a unit runs its tasks from its own
+// record (its Mends and reworks do), so the task that brings the base's work back is its own next step there.
+describe("a unit with no plan on its record brings the base's work back through a task of its own", () => {
+  const restore = (merge) => `Restore the base's work the merge ${merge.slice(0, 7)} dropped`;
+  const ledgerOf = (repo) => JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8"));
+  const actionOf = (repo, extra = {}) => {
+    const result = pbWithEnv(repo, extra, "status", "--action");
+    assert.equal(result.code, 0, outputOf(result));
+    return JSON.parse(result.stdout);
+  };
+
+  test("pb unit status holds the merge and names the task from the unit's record, never a refusal", () => {
+    const { repo, merge } = unitWithDroppedMerge({ push: true, planless: true });
+
+    const result = pbWithEnv(repo, AUTO, "unit", "status");
+
+    assert.equal(result.code, 0, outputOf(result));
+    const out = JSON.parse(result.stdout);
+    assert.equal(out.status, "held", result.stdout);
+    assert.equal(out.droppedBaseWork?.sha, merge);
+    assert.match(out.next, /run open --kind code/);
+    assert.ok(out.next.includes(restore(merge)), out.next);
+    assert.equal(git(repo, "rev-parse", "HEAD"), merge, "a pushed merge is never rolled back");
+  });
+
+  test("with no run open pb status --action names that task's code run, not pb unit status", () => {
+    const { repo, merge } = unitWithDroppedMerge({ push: true, planless: true });
+
+    const { action } = actionOf(repo);
+
+    assert.match(action, /dropped the base's work/);
+    assert.match(action, /run open --kind code/);
+    assert.ok(action.includes(restore(merge)), action);
+    assert.doesNotMatch(action, /Run (?:node )?\S*pb(?:\.mjs)? unit status/);
+  });
+
+  test("pb run open --kind code takes the task from the record, and its run builds on: the merge holds no stage of its own fix", () => {
+    const { repo, merge } = unitWithDroppedMerge({ push: true, planless: true });
+
+    const opened = pb(repo, "run", "open", "--kind", "code");
+
+    assert.equal(opened.code, 0, outputOf(opened));
+    assert.ok(String(ledgerOf(repo).task).startsWith(restore(merge)), ledgerOf(repo).task);
+    assert.match(String(ledgerOf(repo).task), /base1\.txt/, "the task names the files to bring back");
+    assert.doesNotMatch(actionOf(repo).action, /dropped the base's work/, "the restore run itself is never held by the merge it repairs");
+  });
+
+  test("in pb's own idle publish run, pb unit status ends that run and names the task's code run", () => {
+    const { repo, merge } = unitWithDroppedMerge({ push: true, planless: true, publishFirst: true });
+    assert.equal(ledgerOf(repo).kind, "publish");
+    assert.match(actionOf(repo).action, /dropped the base's work[\s\S]*unit status/);
+
+    const result = pbWithEnv(repo, AUTO, "unit", "status");
+
+    assert.equal(result.code, 0, outputOf(result));
+    assert.equal(JSON.parse(result.stdout).status, "held", result.stdout);
+    assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "task")), false, "the idle publish run ended, nothing pushed");
+    assert.equal(pb(repo, "run", "open", "--kind", "code").code, 0);
+    assert.ok(String(ledgerOf(repo).task).startsWith(restore(merge)));
+  });
+
+  test("once that task ran and the work is still dropped, the stop is the human's, and pb status --action never names the refused verb again", () => {
+    const { repo, merge } = unitWithDroppedMerge({ push: true, planless: true });
+    const unit = readUnit(repo);
+    writeUnit(repo, { ...unit, tasks: [...unit.tasks, { ...unit.tasks[0], title: restore(merge) }] });
+
+    const refused = pbWithEnv(repo, AUTO, "unit", "status");
+    assert.equal(refused.code, 1, outputOf(refused));
+    assert.match(outputOf(refused), /human/);
+
+    const read = actionOf(repo, AUTO);
+    assert.doesNotMatch(read.action, /Run (?:node )?\S*pb(?:\.mjs)? unit status/, read.action);
+    assert.match(read.action, /refused/);
+    assert.match(read.action, /--skip/, "the route around it: the unit is set aside with the refusal recorded, and the next step named");
+    assert.equal(read.nothingCanGoOn ?? false, false);
+
+    const skipped = pbWithEnv(repo, AUTO, "status", "--action", "--skip", "pb unit status refused on this state");
+    assert.equal(skipped.code, 0, outputOf(skipped));
+    assert.equal(JSON.parse(skipped.stdout).skipped?.set?.kind, "open-unit", skipped.stdout);
+    assert.equal(existsSync(unitPath(repo)), false, "the unit is set aside, its branch and commits untouched");
+    assert.equal(git(repo, "rev-parse", "HEAD"), merge);
+  });
+
+  test("in a run, a verb that refused on this same state is named as refused, never as the step", () => {
+    const { repo, merge } = unitWithDroppedMerge({ push: true, planless: true, publishFirst: true });
+    const unit = readUnit(repo);
+    writeUnit(repo, { ...unit, tasks: [...unit.tasks, { ...unit.tasks[0], title: restore(merge) }] });
+    assert.match(actionOf(repo).action, /Run (?:node )?\S*pb(?:\.mjs)? unit status/);
+
+    assert.equal(pb(repo, "unit", "status").code, 1);
+
+    const read = actionOf(repo);
+    assert.doesNotMatch(read.action, /Run (?:node )?\S*pb(?:\.mjs)? unit status/, read.action);
+    assert.match(read.action, /pb unit status refused/);
   });
 });
 
