@@ -31,7 +31,7 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for:
 - Design philosophy (WHAT vs HOW separation)
 - Testing strategy (BDD outer-to-inner, test layers pyramid)
 - Agent and skill structure (36 agents, 21 skills)
-- State management via JSON files (64 schemas)
+- State management via JSON files (63 schemas)
 - Spike workflow (exploratory coding without TDD)
 - Planning workflow (tracer bullet methodology)
 - Design UX workflow (design systems with three-tier token architecture)
@@ -50,7 +50,10 @@ pairingbuddy/
 ├── contracts/        # Single source of truth
 │   ├── agent-config.yaml    # Agent definitions
 │   ├── skill-config.yaml    # Skill definitions
-│   └── schemas/             # JSON schemas for state (64 total)
+│   └── schemas/             # JSON schemas for state (63 total)
+├── cli/              # The pb command line (pb.mjs) and the mod test runner
+├── workflows/        # Built stage workflow scripts, one per stage
+├── workflows-src/    # Sources the stage workflows are built from (shared/, stages/)
 ├── hooks/            # Claude Code hooks (SessionStart, PostToolUse)
 ├── mod/              # Claude Code mod (register.tsx, commands.ts, band.tsx, pane.tsx, view.ts, inputs.ts, poll.ts, alert.ts, pane-open.ts, report.ts, plan-page.ts, answer.ts, published.ts, ask.ts, assets/, *.test.tsx, testing/, fixtures/); writes only reports/, isolated from the shell hooks
 ├── shared-node/      # Pure ESM shared by the CLI, hooks, workflows and the mod (labels, ledger, stage graph, glance, plain names, gate-passed rule, baseline judging, now-building block, end state, stacking rule, plan window and page, what the plan runs now, cap on unfinished units, pane height budget, the one look of every HTML page)

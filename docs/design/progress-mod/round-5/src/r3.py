@@ -316,7 +316,7 @@ def r3_7():
     ], right="14 so far") + 1
     list_box(s, p, r, "still to come", [
         [("○ ", "dim"), ("G:tracers", ""), ("   ○ ", "dim"), ("plan-sequence", ""),
-         ("  → tasks per tracer, written to docs/plans/…", "dim")],
+         ("  → tasks per tracer, written to docs/tasks/…", "dim")],
     ])
     footer_text(s, p, "planning makes no commits · requirements and architecture are kept in the run directory")
     return s
@@ -324,7 +324,7 @@ def r3_7():
 
 # ===================================================================== render
 CAP = ("Dotted magenta underline: invented. Dotted cyan underline: borrowed from the real plan "
-       "docs/plans/deterministic-workflows.md. Everything else comes from the named recording.")
+       "docs/tasks/deterministic-workflows.md. Everything else comes from the named recording.")
 IMAGES = [
     ("R3-1-band-tdd-calm", r3_1, BAND_COLS, "R3-1 · band one-liner · TDD calm",
      "g-open-1 at 1:55 in a 128-column terminal with no pane. Where · spent · left · circles · deviating · needs you, then ▸ pane.",

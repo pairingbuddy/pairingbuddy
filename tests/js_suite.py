@@ -462,6 +462,7 @@ JS_TEST_FILES = [
     "tests/js/edge-gaps-unbuilt.test.mjs",
     "tests/js/mutation-proof.test.mjs",
     "tests/js/edge-gaps-later-attempt.test.mjs",
+    "tests/js/docs-tracked.test.mjs",
     "tests/js/safety-net-dedupe.test.mjs",
 ]
 

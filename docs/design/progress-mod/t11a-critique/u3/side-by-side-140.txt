@@ -1340,7 +1340,7 @@ REVIEW   review: 2 issues · 1 fixed · 1 left as is
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: (branch not recorded)
 
 
@@ -1376,7 +1376,7 @@ PLAN     branch replay/unit-1
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: (branch not recorded)
 
 
@@ -1413,7 +1413,7 @@ PLAN     branch replay/unit-1
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: (branch not recorded)
 
 
@@ -1451,7 +1451,7 @@ PLAN     branch replay/unit-1
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: (branch not recorded)
 
 
@@ -1490,7 +1490,7 @@ PLAN     branch replay/unit-1
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: (branch not recorded)
 
 
@@ -1528,7 +1528,7 @@ PLAN     branch replay/unit-1
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: (branch not recorded)
 
 
@@ -1566,7 +1566,7 @@ PLAN     branch replay/unit-1
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: (branch not recorded)
 
 
@@ -1604,7 +1604,7 @@ PLAN     branch replay/unit-1
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: (branch not recorded)
 
 
@@ -1643,7 +1643,7 @@ PLAN     branch replay/unit-1
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: (branch not recorded)
 
 
@@ -1761,7 +1761,7 @@ PLAN     branch replay/unit-1
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: (branch not recorded)
 
 
@@ -1833,7 +1833,7 @@ REVIEW   —
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: solo/s9
 
 
@@ -1884,7 +1884,7 @@ PLAN     T1: Discounts — Prices come out right
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: solo/s9
 
 
@@ -1936,7 +1936,7 @@ PLAN     T1: Discounts — Prices come out right
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: solo/s9
 
 
@@ -1985,7 +1985,7 @@ PLAN     T1: Discounts — Prices come out right
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: solo/s9
 
 
@@ -2034,7 +2034,7 @@ PLAN     T1: Discounts — Prices come out right
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: solo/s9
 
 
@@ -2082,7 +2082,7 @@ PLAN     T1: Discounts — Prices come out right
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: solo/s9
 
 
@@ -2134,7 +2134,7 @@ PLAN     T1: Discounts — Prices come out right
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: solo/s9
 
 
@@ -2186,7 +2186,7 @@ PLAN     T1: Discounts — Prices come out right
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: solo/s9
 
 
@@ -2236,7 +2236,7 @@ PLAN     T1: Discounts — Prices come out right
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: solo/s9
 
 
@@ -2286,7 +2286,7 @@ PLAN     T1: Discounts — Prices come out right
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: solo/s9
 
 
@@ -2334,7 +2334,7 @@ PLAN     T1: Discounts — Prices come out right
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: solo/s9
 
 
@@ -2382,7 +2382,7 @@ PLAN     T1: Discounts — Prices come out right
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: solo/s9
 
 
@@ -2430,7 +2430,7 @@ PLAN     T1: Discounts — Prices come out right
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: solo/s9
 
 
@@ -2482,7 +2482,7 @@ PLAN     T1: Discounts — Prices come out right
 SOLO terminal @140
 ⚡ Pairing Buddy — Solo Mode
 
-Plan: docs/plans/discounts.md
+Plan: docs/tasks/discounts.md
 Branch: solo/s9
 
 

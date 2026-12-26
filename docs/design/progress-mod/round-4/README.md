@@ -1,6 +1,6 @@
 # Progress mod, round 4
 
-This round fixes the wording, replaces the three cycle boxes with one line, and shows how you move between the band and the pane. The markings are the same as round 3. A **dotted magenta underline** marks a made-up value. A **dotted cyan underline** marks a value borrowed from the real plan `docs/plans/deterministic-workflows.md` (local, gitignored). Everything else comes from the recording named in each caption.
+This round fixes the wording, replaces the three cycle boxes with one line, and shows how you move between the band and the pane. The markings are the same as round 3. A **dotted magenta underline** marks a made-up value. A **dotted cyan underline** marks a value borrowed from the local plan for this work (gitignored). Everything else comes from the recording named in each caption.
 
 ## Frames
 

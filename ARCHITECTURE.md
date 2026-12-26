@@ -975,7 +975,7 @@ skills/writing-tests/
 
 ### JSON Schemas
 
-64 JSON schemas define state contracts (all in `contracts/schemas/`):
+63 JSON schemas define state contracts (all in `contracts/schemas/`):
 
 **TDD/Spike schemas (21):**
 - task.schema.json, task-classification.schema.json
@@ -988,7 +988,7 @@ skills/writing-tests/
 - spike-summary.schema.json, current-unit.schema.json
 - doc-config.schema.json, docs-updated.schema.json
 
-**Workflow schemas (25):**
+**Workflow schemas (24):**
 - ledger.schema.json, unit.schema.json, git-config.schema.json
 - lens-result.schema.json, refuter-verdict.schema.json
 - synthesis-result.schema.json, course-verdict.schema.json, runner-result.schema.json
@@ -1204,7 +1204,7 @@ At the start of each task, the orchestrator runs `_cleanup_state_files()` to del
 
 **pb's own record and stage ends.** The runner is a model and can relay pb's words short, changed, wrapped in its own, or not at all, so no stage reads them. Every runner command ends in `--call <key>` (the runner call's pb key): pb drops the suffix and appends what the command printed and how it exited to `.pairingbuddy/run/task/results/<key>.json` (`shared-node/call-results.mjs`). The `runner-return` PreToolUse hook (`hooks/runner-return.mjs`, on `StructuredOutput`) replaces the runner's return with that record before the stage sees it: `pb_ran` (how many commands pb answered), `pb_docs` (each one's printed JSON, or null for a refusal), `cli_exit_code` and `cli_output` (the last exit, and every command's words). A workflow agent's return is the hook's `updatedInput` (probe P22). The same hook runs, as any other agent returns, the commands that follow it, so no runner wraps a step: for the returns `judgingCommands` names (see Never spend a model call to run a command above) it files the return, runs the commands under the return's key, and adds pb's record as `pb_call`, which `runCommands` reads as the step's answer (`ranByHook`; `rideSlice` hands each step its part of a record of several commands), running a runner only for what pb did not answer. A stage's first call (`pbStart`) gets its args and the record of its opening commands (`pbOpening`) the same way. Workflows read these fields, and turn them into the stage's next move, only through `shared-node/step-recovery.mjs`, the one step-failure pattern every stage inlines: it classifies each answer (accepted, a retry with pb's words, a GREEN sent back to RED or covered, a test handed to the build's end, a mend given up to the finish, the finish settled or sent back, a stop code), and pb's checkpoint routes each refused try through its `refusalRoute` (a tidy left as is). `tests/js/step-recovery-structure.test.mjs` fails when a stage reads pb's answer, matches pb's words or names a stop code on its own. The gate judges a runner command without its call suffix. No stage workflow returns with its stage active: its last step goes through `endStage` or `settleEnd` (`stage-steps.mjs`), which accept only pb's finish of this stage (`finished: true` and the stage's name), ask `pb stage finish` once more when pb answered the commands before it and not the finish (a finished stage says so again and changes nothing), send the run back (`pb stage back`) or stop as tests-red on a commit or finish refused for a red suite, and stop as step-failed otherwise. `pb stage finish` refuses a stage whose only missing evidence is a failed full suite with no stop set, so the send-back is still open.
 
-**Where the plan lives.** The plan MD is the human's working document, and pb writes into it as the work goes: `pb task end` ticks the task's box, `pb publish` writes the unit's `PR:` line once the PR is open. pb works only from a plan git does not track (as `docs/plans/` in pb's own repo): tracked, the tick would leave the tree dirty, which stops `pb publish` and the next `pb unit open`, and the `PR:` line, written after the PR's head is pushed, could ride no commit of the PR, so the base would never get it. `checkedPlanFile` in `cli/pb.mjs` refuses a tracked plan with the way out (ignore it, `git rm --cached`), before anything is written: every verb that reads a plan (`pb run open`, `pb plan next`, the human's plan verbs), `pb task end` before its refusals, and `pb publish` before anything is pushed. A plan git does not track has no copy in a linked worktree: run from one, pb reads the main checkout's copy (`planLocation` in `shared-node/plan-boxes.mjs`: the checkout's own copy first, else the main checkout's, found through the `.git` file and git's common dir, `shared-node/plan-home.mjs`), and ticks and `PR:` lines go there.
+**Where the plan lives.** The plan MD is the human's working document, and pb writes into it as the work goes: `pb task end` ticks the task's box, `pb publish` writes the unit's `PR:` line once the PR is open. pb works only from a plan git does not track (as the plan folder in pb's own repo): tracked, the tick would leave the tree dirty, which stops `pb publish` and the next `pb unit open`, and the `PR:` line, written after the PR's head is pushed, could ride no commit of the PR, so the base would never get it. `checkedPlanFile` in `cli/pb.mjs` refuses a tracked plan with the way out (ignore it, `git rm --cached`), before anything is written: every verb that reads a plan (`pb run open`, `pb plan next`, the human's plan verbs), `pb task end` before its refusals, and `pb publish` before anything is pushed. A plan git does not track has no copy in a linked worktree: run from one, pb reads the main checkout's copy (`planLocation` in `shared-node/plan-boxes.mjs`: the checkout's own copy first, else the main checkout's, found through the `.git` file and git's common dir, `shared-node/plan-home.mjs`), and ticks and `PR:` lines go there.
 
 **Slice check.** A tracer bullet ends in something the human can run, see or use, never a code change, a refactor, a migration on its own, or a layer. Each slice in `plan-tracer-bullets.json` carries a non-empty `demo` (what the human can do at its end) and `entry_point` (how it is run). `pb plan slices [<plan id>]` (main-class verb, writes nothing) reads the plan's slices and lists the problems `shared-node/slice-check.mjs` finds: a missing demo or entry point, a name or demo that names code work, a layer or a spike, and an entry point that only runs the tests. The planning skill runs it after `decompose-tracer-bullets` and sends its problems back to the decomposer before `sequence-tasks` runs.
 
@@ -1421,6 +1421,40 @@ Solo Buddy uses `caffeinate -s` to prevent macOS from suspending the process whe
 - **Sequential execution** — on task failure, the session stops (no skip-ahead)
 - **No revert on stop** — uncommitted changes stay as-is for human review
 - **Never pushes to main/master** — only pushes to the branch the human set up
+
+---
+
+## Deterministic Workflows
+
+Workflow control flow runs as scripts, not as prose the model interprets. The sections below record the durable decisions.
+
+### Stages
+
+A task moves through a fixed graph of stages. Each stage is one skill or workflow step with declared inputs and outputs; the stage graph lives in `shared-node/` and is shared by the CLI, hooks, workflows and the mod.
+
+### Enforcement
+
+The `pb` CLI and hooks enforce the stage order. A stage cannot start until the stage before it has recorded its output, and tool calls that would skip ahead are refused.
+
+### Run State
+
+Run state lives under `.pairingbuddy/run/` in the target project: the active run, the task's test list, and the ledger of what each stage did. Ended runs move to `.pairingbuddy/reports/runs/` so the report can cover the whole task.
+
+### Gates
+
+A gate is a mechanical check a stage must pass before the run moves on, such as the failing test failing for the right reason or the full suite passing at task end. A gate's result is recorded in run state, and a failed gate stops the run.
+
+### Course Checker and Rollback
+
+The course checker (`agents/course-checker.md`) is a read-only agent that fix loops run on one fix group. It judges the group's diff against its finding or findings and returns one verdict, with a `finding_id` and a `mistake` value (such as `missed-finding`, `changed-behaviour`, `out-of-scope`, `weakened-tests` or `new-defect`). Rollback is separate and mechanical: when pb refuses a docs commit, the edits are put away under a rollback ref instead of being committed, so nothing is lost and nothing unreviewed lands. `git diff HEAD <ref>` shows what was put away.
+
+### Git
+
+Commits come from `pb`, which commits only the files a stage lists as changed. Branches are never pushed to main or master by the workflow.
+
+### What Stays Bypassable
+
+Enforcement guards the workflow, not the human. A human can still edit files, run git by hand or end a run directly. Hooks and gates catch the agents' mistakes; they are not a security boundary against the person at the keyboard.
 
 ---
 

@@ -539,7 +539,7 @@ Each fix has a test first in `tests/js/`.
 
 ### The recorder
 
-`tests/smoke/run-recorder.mjs` is test tooling only, and no hook, verb or workflow loads it, which a test checks. A timer reads the ledger from outside the run, and the harness hands it each stream line. Each recording in `tests/smoke/recordings/<name>/` holds `ledger.jsonl`, one snapshot for each new `seq` with its time, and `spawns.jsonl`: Skill, Agent and Workflow calls, task start, progress and end, and each workflow agent with its label, phase and span, read from its transcript. It also holds `timing.json` with the total and per-stage seconds. The raw stream stays with the run's repo, outside the recording. Recordings are refused under `docs/plans/`. Round C's eight runs are kept, about 500 KB.
+`tests/smoke/run-recorder.mjs` is test tooling only, and no hook, verb or workflow loads it, which a test checks. A timer reads the ledger from outside the run, and the harness hands it each stream line. Each recording in `tests/smoke/recordings/<name>/` holds `ledger.jsonl`, one snapshot for each new `seq` with its time, and `spawns.jsonl`: Skill, Agent and Workflow calls, task start, progress and end, and each workflow agent with its label, phase and span, read from its transcript. It also holds `timing.json` with the total and per-stage seconds. The raw stream stays with the run's repo, outside the recording. Recordings are refused under the ignored plans folder. Round C's eight runs are kept, about 500 KB.
 
 ### Round D: an existing test listed as new
 
@@ -888,11 +888,11 @@ return. S5 answered them as the human, as S4 does.
 
 ## T7b: `pb plan next --dry-run` on this plan (Task 97)
 
-Run read-only on `docs/plans/deterministic-workflows.md` at the Task 97 build (no `run/unit.json`); the plan file's hash was the same before and after.
+Run read-only on the local deterministic-workflows plan at the Task 97 build (no `run/unit.json`); the plan file's hash was the same before and after.
 
 - **Shape:** 46 units, no format problems, no next task.
 - **States:** 19 legacy, 19 open, 8 hand-ticked.
-- **Stop:** the first unit, "Setup: Integration branch and first builder", is legacy (both its tasks are human tasks, now ticked). `says` gives the exact `!pb human accept --legacy … --plan docs/plans/deterministic-workflows.md` line to type.
+- **Stop:** the first unit, "Setup: Integration branch and first builder", is legacy (both its tasks are human tasks, now ticked). `says` gives the exact `!pb human accept --legacy … --plan <plan path>` line to type.
 - **Hand-ticked units:** T0b, T1c, T1r, T2a, T4b, T3c and T4c have only `[HUMAN]` tasks left unticked, so each refusal prints the two ways through: do and tick those human tasks, then accept the unit as legacy, or untick its agent tasks so they are built again. T7b reads hand-ticked too, because Tasks 94 and 95 were built by the old path; it becomes a plain legacy unit once 96 and 97 are ticked.
 - **Rewrites needed:** none. The way to cutover is human work, one stop at a time, in plan order: about 27 legacy accepts, plus the 23 open human tasks done or set aside. Nothing in the plan was changed.
 

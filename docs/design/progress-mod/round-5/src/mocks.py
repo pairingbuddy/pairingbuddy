@@ -18,6 +18,7 @@ from r4 import steps_box
 OUT = sys.argv[1] if len(sys.argv) > 1 else "out"
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
+PLAN_PATH = "docs/tasks/deterministic-workflows.md"
 PH = {"RED": "err", "GREEN": "ok", "REFACTOR": "blue"}
 
 
@@ -353,7 +354,7 @@ def report_plan():
     body = f"""
 <div class="kick">PAIRING BUDDY · PLAN REPORT</div>
 <h1>{bo(html.escape(PLAN_ASK))}</h1>
-<div class="meta"><span class="pill run">● PLANNING</span> &nbsp;checking the slices · {mu('52:10')} · plan file docs/plans/deterministic-workflows.md</div>
+<div class="meta"><span class="pill run">● PLANNING</span> &nbsp;checking the slices · {mu('52:10')} · plan file {html.escape(PLAN_PATH)}</div>
 <h2>At a glance</h2>{at}
 <h2>Decisions · 12</h2>{dec}
 <h2>Questions · 1 open, 4 answered</h2>{qs}
@@ -366,7 +367,7 @@ def report_plan():
 
 # ===================================================================== render
 CAP = ("Dotted magenta underline: invented. Dotted cyan underline: borrowed from the real plan "
-       "docs/plans/deterministic-workflows.md. Everything else comes from the named recording.")
+       f"{PLAN_PATH}. Everything else comes from the named recording.")
 PANES = [
     ("R5-1-pane-tdd-calm", r5_1, "R5-1 · pane · TDD calm, compact cycle",
      "g-open-1 at 1:55. The cycle is now a marker on the test's own line (●RED ›GREEN, no REFACTOR in a bug fix).",
