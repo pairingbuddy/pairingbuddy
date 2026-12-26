@@ -213,6 +213,7 @@ JS_TEST_FILES = [
     "tests/js/human-abandon.test.mjs",
     "tests/js/ledger.test.mjs",
     "tests/js/ledger-safeguards.test.mjs",
+    "tests/js/ledger-entry-extra-keys.test.mjs",
     "tests/js/ledger-schema-validator-fields.test.mjs",
     "tests/js/long-lists.test.mjs",
     "tests/js/looping-and-counts.test.mjs",
