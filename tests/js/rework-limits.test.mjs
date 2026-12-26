@@ -4,7 +4,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { MAX_ROUNDS, ceilingReached, findingClass, findingPrint, followUpPlace, followUpUnitText, inScope, openedFromReview, reworkDecision, samePrint } from "../../shared-node/rework-limits.mjs";
+import { MAX_ROUNDS, ceilingReached, defectsLeft, findingClass, findingPrint, followUpPlace, followUpUnitText, inScope, openedFromReview, publishDefectDecision, reworkDecision, samePrint } from "../../shared-node/rework-limits.mjs";
 
 const finding = (title, severity = "medium", over = {}) => ({ rule: "", severity, kind: "fix-here", title, claim: `${title}.`, where: `src/${title.split(" ")[0]}.mjs:${over.line ?? 1}`, ...over });
 const prints = (...findings) => findings.map(findingPrint);
@@ -200,5 +200,48 @@ describe("a rework run", () => {
     assert.equal(openedFromReview(settled("pb"), { planTitle: "Rework 1 in T1a: x" }), true);
     assert.equal(openedFromReview(settled(undefined), { planTitle: "Rework 1 in T1a: x" }), true, "the human's rework is a round too");
     assert.equal(openedFromReview(settled("pb"), { planTitle: "Task 2: totals" }), false);
+  });
+});
+
+// The live loop (#363): past the limits each new draft's drafter named a new set of likely defects (3, then 2 different,
+// then 1 different), each set held G:publish again and asked for one more draft. Once a publish weighing left its
+// defects at the limits, every later one is left too: none is reworked, so nothing asks for another draft.
+describe("the drafter's defects once past the limits", () => {
+  const publish = (found, sent = []) => entry("publish", found, { agents: 0, sent });
+  const ceiling = () => Array.from({ length: MAX_ROUNDS }, () => entry("rework", [], { agents: 1, sent: [] }));
+  const first = [serious("hook takes the inbox early"), messy("cache key ignores the branch"), style("log line names the wrong unit")];
+  const second = [messy("retry loop never backs off"), serious("lock file is never removed")];
+  const third = [serious("timer outlives the session")];
+
+  test("a new set after a publish that left its defects at the limits is left at once, never reworked", () => {
+    const entries = [entry("build", []), ...ceiling(), publish(first)];
+
+    const decided = publishDefectDecision(entries, prints(...second));
+
+    assert.deepEqual(decided.rework, []);
+    assert.deepEqual(gists(decided.left.map(({ print }) => print)), gists(prints(...second)));
+    assert.ok(decided.left.every(({ reason }) => /limit/.test(reason)), JSON.stringify(decided.left));
+  });
+
+  test("a fresh defect under a class limit is left too once an earlier publish left its own (no ceiling reached)", () => {
+    const entries = [entry("build", [], { agents: 100 }), publish([style("log line names the wrong unit")])];
+
+    assert.deepEqual(publishDefectDecision(entries, prints(serious("timer outlives the session"))).rework, []);
+  });
+
+  test("the live sequence 3, then 2 different, then 1 different sends nothing to a rework", () => {
+    const entries = [entry("build", []), ...ceiling()];
+    for (const set of [first, second, third]) {
+      const decided = publishDefectDecision(entries, prints(...set));
+      assert.deepEqual(decided.rework, [], `nothing reworked for ${gists(prints(...set))}`);
+      entries.push(publish(set));
+    }
+  });
+
+  test("every defect left so far is listed once; one sent to a rework is not", () => {
+    const sentOnce = messy("parser drops the last row");
+    const entries = [publish([sentOnce], [sentOnce]), publish(first), publish([first[0], ...second])];
+
+    assert.deepEqual(gists(defectsLeft(entries)), gists(prints(...first, ...second)));
   });
 });

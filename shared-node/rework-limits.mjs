@@ -97,6 +97,23 @@ export function reworkDecision(entries, current) {
 
 const FOUND_AGAIN = "a rework already took it on, and the pull request drafter found it again: the round made no progress on it";
 const PAST_CLASS = "past the rework limit for its class";
+const PAST_LIMITS = "found by a draft after the rework limits were reached: an earlier draft's likely defects were already left for review";
+
+const publishesOf = (entries) => listed(entries).filter((entry) => entry?.kind === "publish");
+const leftBy = (entry) => listed(entry.findings).filter((print) => !holds(entry.sent, print));
+
+// Whether an earlier publish weighing already left its defects at the limits: it sent none to a rework and left some.
+// From then on every likely defect a draft names is left for review at once, so no draft is written again for one (live:
+// past the limits each new draft named a new set, and each set held G:publish and asked for one more draft).
+const pastLimits = (entries) => publishesOf(entries).some((entry) => listed(entry.sent).length === 0 && leftBy(entry).length > 0);
+
+// Every likely defect the publish weighings left for the human's review so far, once each, in the order first found: what
+// the draft's body lists for review. One sent to a rework is not, unless a later weighing left it.
+export function defectsLeft(entries) {
+  const all = [];
+  for (const print of publishesOf(entries).flatMap(leftBy)) if (!holds(all, print)) all.push(print);
+  return all;
+}
 
 // The code defects the pull request drafter found at publish (draft-defects.mjs), as prints, weighed by the same limits
 // over the unit's ledger entries. Each publish that weighed defects is an entry of kind publish (findings: what it weighed,
@@ -104,10 +121,12 @@ const PAST_CLASS = "past the rework limit for its class";
 // known: those an earlier publish already left for the human's review (they are in the draft's notes), which hold nothing;
 // rework: those another round takes on; left: the rest, each { print, reason }, for the human's review. A defect an
 // earlier publish sent to a rework that the drafter finds again is left at once: an identical repeat makes no progress.
+// Once an earlier publish left its defects at the limits (pastLimits), every fresh one is left at once too.
 export function publishDefectDecision(entries, prints) {
-  const publishes = listed(entries).filter((entry) => entry?.kind === "publish");
+  const publishes = publishesOf(entries);
   const known = listed(prints).filter((print) => publishes.some((entry) => holds(entry.findings, print) && !holds(entry.sent, print)));
   const fresh = listed(prints).filter((print) => !known.includes(print));
+  if (pastLimits(entries)) return { known, rework: [], left: fresh.map((print) => ({ print, reason: PAST_LIMITS })) };
   const again = fresh.filter((print) => publishes.some((entry) => holds(entry.sent, print)));
   const weighed = fresh.filter((print) => !again.includes(print));
   const { rework, left, end } = reworkDecision(entries, { kind: "publish", agents: 0, findings: weighed });

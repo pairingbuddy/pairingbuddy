@@ -26,6 +26,23 @@ function sIds(text) {
 }
 
 const stepLine = (line) => line.replace(/^\s*(?:[-*+]|\d+\.)\s+/, "").trim();
+
+// Only a real verification step is a check (live: a Mend task's Goal paragraph said "test" in passing and named git
+// commands in backticks as what never to do, and pb listed it as a check for a person, once per command). A step is a
+// line under a verification label ("Verify:", "**Verification:**", "Smoke:", "How to test:"), or a sentence that starts
+// with a verify verb, after "Then" or the like. A line under any other label (**Goal:**, **Scope:**) is none.
+const LABEL = /^\*{0,2}([A-Za-z][\w ]{0,30}?)\*{0,2}:\*{0,2}\s/;
+const VERIFY_LABEL = /^(?:verify|verification|verifications|check|checks|final checks?|smoke|smoke tests?|tests?|how to test(?: locally)?)$/i;
+const STEP_START = /^(?:(?:then|finally|also|and|last|lastly),?\s+)?(?:run|verify|check|confirm|test)\b/i;
+const sentencesOf = (line) => line.split(/(?<=[.!?])\s+(?=[A-Z`])/);
+
+// The parts of a line that are verification steps: the whole line under a verification label, else each sentence that
+// starts as a step; none under another label.
+function stepsIn(line) {
+  const label = LABEL.exec(line);
+  if (label !== null) return VERIFY_LABEL.test(label[1].trim()) ? [line] : [];
+  return sentencesOf(line).filter((sentence) => STEP_START.test(sentence.trim()));
+}
 const isConfigured = (command, configured) => configured.some((known) => typeof known === "string" && known.trim() !== "" && (command === known.trim() || command.startsWith(`${known.trim()} `)));
 
 // The task's explicit verification steps as final checks ({ id, description, command?, why?, person?, live? }), in the
@@ -35,8 +52,9 @@ const isConfigured = (command, configured) => configured.some((known) => typeof 
 export function planChecksOf(text, { configured = [], covered = [] } = {}) {
   const checks = [];
   const seen = new Set();
+  // A check a person runs is listed once per step, however many commands the step names: they read the step and do it.
   const add = (check) => {
-    if (seen.has(check.id)) return;
+    if (seen.has(check.id) || (check.person && checks.some((other) => other.person && other.description === check.description))) return;
     seen.add(check.id);
     checks.push(check);
   };
@@ -47,12 +65,13 @@ export function planChecksOf(text, { configured = [], covered = [] } = {}) {
     const ids = SMOKE.test(line) ? sIds(line) : named;
     for (const id of ids) add({ id, description: `Run ${id} (a live smoke run the plan task names)`, why: LIVE_WHY, person: true, live: true });
     if (ids.length > 0) continue;
-    if (SMOKE.test(line) && VERIFY_VERB.test(line)) {
+    const steps = stepsIn(line);
+    if (steps.length === 0) continue;
+    if (steps.some((step) => SMOKE.test(step) && VERIFY_VERB.test(step))) {
       add({ id: `smoke-${checks.length + 1}`, description: line, why: LIVE_WHY, person: true, live: true });
       continue;
     }
-    if (!VERIFY_VERB.test(line)) continue;
-    for (const [, command] of line.matchAll(BACKTICKED)) {
+    for (const [, command] of steps.flatMap((step) => [...step.matchAll(BACKTICKED)])) {
       const run = command.trim();
       if (!/\s/.test(run) && !run.startsWith("./")) continue; // a lone name in backticks is a word, not a command
       if (isConfigured(run, covered)) continue;
@@ -68,6 +87,20 @@ export function taskFinalChecks(scenarioChecks, taskText, options = {}) {
   const held = scenarioChecks.map(({ id, description, command }) => `${id ?? ""} ${description ?? ""} ${command ?? ""}`).join("\n");
   const fromPlan = planChecksOf(taskText, options).filter(({ id, command }) => !new RegExp(`\\b${id}\\b`).test(held) && !(command && held.includes(command)));
   return [...scenarioChecks, ...fromPlan];
+}
+
+// The checks the final-check run lists, read by today's rule: a check pb read from a task's own text (it carries that
+// rule's why) whose words are no verification step any more is dropped (a task record an older pb wrote may hold a Goal
+// paragraph's), and a check a person runs is listed once per task, however many commands its step named.
+export function realFinalChecks(checks) {
+  const kept = [];
+  for (const check of Array.isArray(checks) ? checks : []) {
+    const fromText = check?.why === UNCONFIGURED_WHY || (check?.why === LIVE_WHY && /^smoke-\d+$/.test(String(check.id ?? "").split(".").at(-1)));
+    if (fromText && stepsIn(stepLine(String(check.description ?? ""))).length === 0) continue;
+    if (check?.person === true && kept.some((other) => other.person === true && other.task === check.task && other.description === check.description)) continue;
+    kept.push(check);
+  }
+  return kept;
 }
 
 // Whether a final check is a live run pb never starts unattended: one the plan named as a smoke run, or whose words are a

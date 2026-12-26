@@ -269,8 +269,10 @@ another worktree goes on from its unit's rounds after that unit's worktree is go
   sends it to a refuter, and one that stands holds G:publish (`openDraftDefects` in `shared-node/gates.mjs`). Under auto,
   or once the human picks "rework first" there, `pb gate eval` weighs them by these limits (`publishDefectDecision`, a
   `publish` entry of the ledger, no round itself): what may go on is one rework task and the publish run ends; what is past
-  a limit is a note, and the draft is written again so its body lists it as a doubt. A defect a rework took on that the
-  drafter finds again is left at once. The other stages' free-text notes name no defect pb must act on: the docs writer
+  a limit is a note, and pb writes every defect left so far into the draft's body itself (`withDefectsForReview`, a
+  section the lint's trim never cuts) and weighs G:publish on that draft: never a redraft (live, each redraft named a new
+  set and the loop never ended). Once a publish left its defects at the limits, a later draft's new ones are left at
+  once and never hold the gate. A defect a rework took on that the drafter finds again is left at once. The other stages' free-text notes name no defect pb must act on: the docs writer
   runs right after the safety net's own review of the same diff, and every unit's code is read again by the drafter.
 - **Identical repeats.** A round that leaves what the one before it left makes no progress, so it ends the rework at
   once, as the one stall rule ends a repeated try (`shared-node/limits.mjs`, which reworks do not count against).

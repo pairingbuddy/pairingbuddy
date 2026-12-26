@@ -13,6 +13,7 @@ import { fullRunStanding, suiteAtHead, unitSuites } from "./full-suite.mjs";
 import { remainingFiles } from "./checkpoint.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
 import { pendingFinalChecks, unitFinalChecks } from "./final-check-results.mjs";
+import { realFinalChecks } from "./plan-checks.mjs";
 import { declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
 import { unitPlanStep, unitPlanTasks } from "./next-unit.mjs";
 import { FINAL_CHECK_CRITERION, answeredQuestions, pendingRework, settleVerb } from "./questions.mjs";
@@ -291,6 +292,22 @@ export function withMergeReviewed(unit, title, head, unreviewed = [], covered = 
   if (named.length === 0 || unreviewed.length > 0) return unit;
   const marked = (merge) => named.includes(merge) || (merge.reviewed === undefined && covered.includes(merge.sha));
   return { ...unit, baseMerges: unit.baseMerges.map((each) => (marked(each) ? { ...each, reviewed: { head } } : each)) };
+}
+
+// A Mend that resolved a merge's conflicts by hand reviewed that very resolution with its own safety net, against git's own
+// merge of the two sides (cli/pb.mjs ownStart), as the review of files resolved by hand does: so its end records the
+// merge reviewed, and no second Mend reviews the same files (live: one was added after every conflict Mend). Only when
+// the merge commit is in the task's own commits (inTask: their shas), every file resolved by hand in it is in the review's
+// subject (files), and the safety net saw its subject (a lens that said it could not review reviewed nothing). The unit
+// as it was for any other task.
+const MEND_TITLE = /^Mend \d+ in /;
+export function withMendReviewedMerges(unit, { title, head, inTask = [], files = [], safetyNet } = {}) {
+  const name = String(title ?? "").split("\n\n")[0];
+  if (!MEND_TITLE.test(name) || isMergeReviewTitle(name) || safetyNet === undefined || safetyNet === null) return unit;
+  if ((safetyNet.unreviewed ?? []).length > 0) return unit;
+  const seen = (merge) => merge.reviewed === undefined && (merge.resolved ?? []).length > 0 && inTask.includes(merge.sha) && merge.resolved.every((file) => files.includes(file));
+  if (!(unit?.baseMerges ?? []).some(seen)) return unit;
+  return { ...unit, baseMerges: unit.baseMerges.map((merge) => (seen(merge) ? { ...merge, reviewed: { head } } : merge)) };
 }
 
 const CONFLICT_MEND_TITLE = /^Mend (\d+) in (.+): resolve the conflicts the merge of \S+ left at [0-9a-f]{7,40}$/;
@@ -669,7 +686,7 @@ export function unitEndRoute(root, ledger) {
   }
   const review = mergeReviewRoute(root, ledger);
   if (review !== null) return review;
-  const checks = pendingFinalChecks(unitFinalChecks(unit), ledger).length;
+  const checks = pendingFinalChecks(realFinalChecks(unitFinalChecks(unit)), ledger).length;
   if (checks > 0) return `The unit's tasks named ${checks === 1 ? "a final check" : `${checks} final checks`} no test covers, which go before the draft. Run ${pbCommand("final-check run")}: pb runs each it can and records its result for the draft; one that needs a person goes in the draft's How to test locally. Ask the human nothing about them. Then run ${pbCommand("status --action")} again.`;
   let stale = null;
   try {

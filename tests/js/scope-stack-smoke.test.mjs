@@ -16,8 +16,10 @@ import { inferredDependency } from "../../shared-node/stack.mjs";
 import { addQuestions, GO_ON_ANSWER } from "../../shared-node/questions.mjs";
 import { refactorSteps } from "../../shared-node/stage-run.mjs";
 import { scopeDoubts } from "../../shared-node/gates.mjs";
-import { isLiveCheck, planChecksOf, taskFinalChecks, withOpenChecks } from "../../shared-node/plan-checks.mjs";
+import { isLiveCheck, planChecksOf, realFinalChecks, taskFinalChecks, withOpenChecks } from "../../shared-node/plan-checks.mjs";
+import { unitFinalChecks } from "../../shared-node/final-check-results.mjs";
 import { parsePlan } from "../../shared-node/plan.mjs";
+import { conflictMendTask, mergeReviewTask } from "../../shared-node/unit-end.mjs";
 import { pb } from "./cli-repo-fixture.mjs";
 import { evalGate, git, readUnitRecord } from "./publish-fixture.mjs";
 import { changeUnit, planFile, publishRun, withPlan } from "./publishable-unit-fixture.mjs";
@@ -213,6 +215,51 @@ describe("a plan task's explicit verification steps", () => {
 
   test("a task with no verification step names no check", () => {
     assert.deepEqual(planChecksOf("Rename the helper and update its callers."), []);
+  });
+
+  // Live: a Mend task's Goal paragraph says "test" in passing and names git commands in backticks as what not to do. The
+  // final-check run read it as a check for a person, once per backticked command, so it was listed twice.
+  test("a Mend task's Goal paragraph is no check", () => {
+    const mend = conflictMendTask("U1", 2, { sha: "abcdef1234567", target: "origin/main", files: ["src/a.mjs"] }).text;
+    const review = mergeReviewTask("U1", 3, [{ sha: "abcdef1234567", resolved: ["src/a.mjs"] }]).text;
+
+    assert.deepEqual(planChecksOf(mend), []);
+    assert.deepEqual(planChecksOf(review), []);
+  });
+
+  test("a labelled paragraph that is no verification step is no check, whatever words it uses", () => {
+    assert.deepEqual(planChecksOf("**Scope:** Only the parser. Check nothing else, and never run `git reset --hard` on it."), []);
+    assert.deepEqual(planChecksOf("Rename the helper so every test that reads it by path still finds it (no `git mv -f` of the old file)."), []);
+  });
+
+  test("a verification step on the same line as other prose is still a check", () => {
+    const checks = planChecksOf("Rename the helper. Then verify with `./scripts/e2e.sh parser` that it still loads.");
+
+    assert.equal(checks.length, 1);
+    assert.equal(checks[0].command, "./scripts/e2e.sh parser");
+  });
+
+  // A task record an older pb wrote still holds the Goal paragraph's checks, twice: the final-check run reads them again by
+  // today's rule, so it lists neither, and lists a check a person runs once per task.
+  test("the final-check run reads a stored record by today's rule and lists each check once", () => {
+    const goal = "**Goal:** Resolve each conflict. Keep both sides' intent (no `git checkout --ours`, no merge made again with `-s ours`).";
+    const step = "Verify with `./deploy.sh staging` that it serves.";
+    const why = planChecksOf(step)[0].why;
+    const unit = {
+      tasks: [
+        { title: "Mend 2 in U1: resolve the conflicts", finalChecks: [{ id: "check-1", description: goal, command: "git checkout --ours", why, person: true }, { id: "check-2", description: goal, command: "-s ours", why, person: true }] },
+        { title: "Task 3: serve it", finalChecks: [{ id: "check-1", description: step, command: "./deploy.sh staging", why, person: true }, { id: "check-2", description: step, command: "./probe.sh staging", why, person: true }, { id: "smoke-s1", description: "S1 passes against the real model", person: true }] },
+      ],
+    };
+
+    assert.deepEqual(realFinalChecks(unitFinalChecks(unit)).map(({ id }) => id), ["2.check-1", "2.smoke-s1"]);
+  });
+
+  test("one step naming several commands a person runs is one check, listed once", () => {
+    const checks = planChecksOf("Verify with `./deploy.sh staging` and then `./probe.sh staging` that it serves.");
+
+    assert.equal(checks.length, 1, JSON.stringify(checks));
+    assert.equal(checks[0].person, true);
   });
 
   test("a live check is carried to the plan's final verification task once", () => {

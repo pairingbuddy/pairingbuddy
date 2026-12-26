@@ -115,6 +115,18 @@ for (const [what, doubt, verb, queued] of FAMILY) {
 // test?"). The family: a check with a command runs before pr-draft with no question and its result reaches the draft; a
 // failed one is a G:publish question; one that needs a person, or one pb could not run, lands in the draft's How to test
 // locally and is a line at G:publish, and nothing asks before the pull request.
+// A Mend task record an older pb wrote holds its Goal paragraph as checks for a person: they are no checks by today's rule,
+// so the publish run never names a final-check run for them (and never names one it could not clear).
+test("a stored Mend record whose only final checks are its Goal paragraph's names no final-check run", () => {
+  const goal = "**Goal:** Resolve each conflict. Keep both sides' intent (no `git checkout --ours`, no merge made again with `-s ours`).";
+  const why = "it is not one of the project's configured commands, so pb does not run it unattended";
+  const finalChecks = [{ id: "check-1", description: goal, command: "git checkout --ours", why, person: true }, { id: "check-2", description: goal, command: "-s ours", why, person: true }];
+  const { repo } = idlePublishRun();
+  changeUnit(repo, { tasks: readUnitRecord(repo).tasks.map((record) => ({ ...record, finalChecks })) });
+
+  assert.doesNotMatch(statusAction(repo), /final-check run/);
+});
+
 test("final checks before pr-draft: pb runs each with a command and asks nothing; one that needs a person goes to the draft's How to test locally", () => {
   const finalChecks = [
     { id: "boots", description: "Docker stack boots", command: "true" },
