@@ -41,20 +41,11 @@ The orchestrator passes `{output_path}` (user-specified artifact location).
 
 ## Input
 
-<<<<<<< HEAD
-The one input rule decides what you read and write:
-
-- With a `<paths>` block in the prompt: read only what the paths name. `exploration_name` is the `{name}` of the exploration you work on, and the state folder is `.pairingbuddy/design-ux/`: you read the files below from it. The prompt also gives `pb_key`, which you copy exactly into your return.
-- With no `<paths>` block: use the legacy flat files below and write the legacy Output.
-
-Reads from `.pairingbuddy/design-ux/session.json`:
-=======
 The prompt contains:
 
 - a `<paths>` block: read only what the paths name, and return your result as StructuredOutput matching the schema the stage gives. `{state_dir}` below is the design state folder the paths name; read the files described below from it, and write no output file.
 
 Reads from `{state_dir}/session.json`:
->>>>>>> origin/feat/one-exploration
 
 ```json
 {

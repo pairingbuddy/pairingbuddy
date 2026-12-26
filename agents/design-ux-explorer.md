@@ -44,20 +44,11 @@ The orchestrator passes `{name}` (exploration name like "horizon") and `{output_
 
 ## Input
 
-<<<<<<< HEAD
-The one input rule decides what you read and write:
-
-- With a `<paths>` block in the prompt: read only what the paths name. `exploration_name` is the `{name}` of the exploration you work on: its state folder is `.pairingbuddy/design-ux/{name}/`, and you read the files below from it. The prompt also gives `pb_key`, which you copy exactly into your return.
-- With no `<paths>` block: use the legacy flat files below and write the legacy Output.
-
-Reads from `.pairingbuddy/design-ux/{name}/direction.json` (optional):
-=======
 The prompt contains:
 
 - a `<paths>` block: read only what the paths name, and return your result as StructuredOutput matching the schema the stage gives. `{state_dir}` below is the design state folder the paths name; read the files described below from it, and write no output file.
 
 Reads from `{state_dir}/{name}/direction.json` (optional):
->>>>>>> origin/feat/one-exploration
 
 ```json
 {
@@ -155,13 +146,7 @@ You are the domain investigator. Your job is to **deeply understand the user's w
 
 ### OPENING ANSWERS
 
-<<<<<<< HEAD
-With a `<paths>` block: skip this step. Your first action is to read `direction.json` (brief, constraints, references, feedback) and take the human's context from it. When the brief leaves something open and the work cannot be trusted without it, put one question in `ambiguity` and go on with what you have. Do not guess an answer into the spec.
-
-**Your VERY FIRST action MUST be asking the user questions using AskUserQuestion tool.**
-=======
 **The main context puts these opening questions to the human before this agent starts. Work from the answers it passes in.**
->>>>>>> origin/feat/one-exploration
 
 The answers cover:
 - Who exactly will use this? (not "users" - the specific person)
@@ -352,14 +337,7 @@ Before writing output, verify:
 
 ### File Creation Restrictions
 
-<<<<<<< HEAD
-With a `<paths>` block, write no output file: return the result as your StructuredOutput. The list below applies to a run with no `<paths>` block.
-
-**You may ONLY write to:**
-- `.pairingbuddy/design-ux/{name}/domain-spec.json`
-=======
 **You write no file.** Your result is your StructuredOutput.
->>>>>>> origin/feat/one-exploration
 
 **Do NOT:**
 - **mkdir or create directories** - The orchestrator already created `{state_dir}/{name}/`

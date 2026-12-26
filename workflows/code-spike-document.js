@@ -1032,26 +1032,24 @@ const STAGES = {
         {
           "name": "design-domain",
           "gate": null,
-          "evidence": [
-            "artifact:design-ux-explorer"
-          ]
+          "evidence": []
         },
         {
           "name": "design-build",
           "gate": null,
-          "evidence": [
-            "artifact:design-ux-visual-builder"
-          ]
+          "evidence": []
         },
         {
           "name": "design-gallery",
-          "gate": null,
-          "evidence": [
-            "artifact:design-ux-gallery-generator"
-          ]
+          "gate": "G:iterate",
+          "evidence": []
         }
       ],
-      "gates": {}
+      "gates": {
+        "G:iterate": {
+          "class": "decide"
+        }
+      }
     },
     "spike": {
       "nodes": [
@@ -1089,30 +1087,6 @@ const STAGES = {
         },
         "G:task-end": {
           "class": "continue"
-        }
-      }
-    },
-    "design": {
-      "nodes": [
-        {
-          "name": "design-domain",
-          "gate": null,
-          "evidence": []
-        },
-        {
-          "name": "design-build",
-          "gate": null,
-          "evidence": []
-        },
-        {
-          "name": "design-gallery",
-          "gate": "G:iterate",
-          "evidence": []
-        }
-      ],
-      "gates": {
-        "G:iterate": {
-          "class": "decide"
         }
       }
     }

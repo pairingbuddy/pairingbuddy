@@ -61,20 +61,11 @@ The orchestrator passes `{name}` (exploration name like "horizon") and `{output_
 
 ## Input
 
-<<<<<<< HEAD
-The one input rule decides what you read and write:
-
-- With a `<paths>` block in the prompt: read only what the paths name. `exploration_name` is the `{name}` of the exploration you work on: its state folder is `.pairingbuddy/design-ux/{name}/`, and you read the files below from it. The prompt also gives `pb_key`, which you copy exactly into your return.
-- With no `<paths>` block: use the legacy flat files below and write the legacy Output.
-
-Reads from `.pairingbuddy/design-ux/{name}/design-decisions.json`:
-=======
 The prompt contains:
 
 - a `<paths>` block: read only what the paths name, and return your result as StructuredOutput matching the schema the stage gives. `{state_dir}` below is the design state folder the paths name; read the files described below from it, and write no output file.
 
 Reads from `{state_dir}/{name}/design-decisions.json`:
->>>>>>> origin/feat/one-exploration
 
 ```json
 {
