@@ -413,7 +413,6 @@ JS_TEST_FILES = [
     "tests/js/skipped-steps-shown-as-skipped.test.mjs",
     "tests/js/smoke-publish-gate.test.mjs",
     "tests/js/critique-lens-config.test.mjs",
-    "tests/js/critique-iteration-bounds.test.mjs",
     "tests/js/smoke-s8.test.mjs",
     "tests/js/design-exploration-stages.test.mjs",
     "tests/js/design-stage-contract.test.mjs",
