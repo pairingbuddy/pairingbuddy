@@ -842,3 +842,18 @@ test("snapshot_of_another_run_names_no_merge_review_and_removes_an_old_one", () 
   assert.equal(existsSync(join(runDir, "merge-review.json")), false);
   assert.equal(existsSync(join(runDir, "merge-review")), false);
 });
+
+// A follow-up's scope is the files its carried findings name (Gap 15): the safety net's fixer works only there.
+test("snapshot_of_a_follow_up_names_its_scope_and_another_unit_names_none", () => {
+  const repo = repoWithOpenUnitAndCommits();
+  const unitPath = join(repo.dir, ".pairingbuddy", "run", "unit.json");
+  const reworkPath = join(repo.dir, ".pairingbuddy", "run", "rework-ledger.json");
+  assert.equal(pbJson(pb(repo, "snapshot").stdout).followUpScope, undefined, "a unit that follows nothing has no scope");
+  writeFileSync(unitPath, JSON.stringify({ ...JSON.parse(readFileSync(unitPath, "utf8")), unit: "T1a follow-up" }));
+  const carried = [{ file: "src/a.mjs", words: [], class: "messy", gist: "drops routeBack (src/a.mjs:3; contracts/x.schema.json)" }];
+  writeFileSync(reworkPath, JSON.stringify({ units: { T1a: { entries: [], followUp: "T1a follow-up", carried }, "T1a follow-up": { of: "T1a" } } }));
+
+  const printed = pbJson(pb(repo, "snapshot").stdout);
+
+  assert.deepEqual(printed.followUpScope, ["src/a.mjs", "contracts/x.schema.json"]);
+});

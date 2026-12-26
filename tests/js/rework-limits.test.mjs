@@ -4,7 +4,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { MAX_ROUNDS, ceilingReached, defectsLeft, findingClass, findingPrint, followUpPlace, followUpUnitText, inScope, openedFromReview, publishDefectDecision, reworkDecision, samePrint } from "../../shared-node/rework-limits.mjs";
+import { MAX_ROUNDS, ceilingReached, defectsLeft, findingClass, findingPrint, followUpPlace, followUpUnitText, inScope, openedFromReview, publishDefectDecision, reworkDecision, samePrint, scopeFiles } from "../../shared-node/rework-limits.mjs";
 
 const finding = (title, severity = "medium", over = {}) => ({ rule: "", severity, kind: "fix-here", title, claim: `${title}.`, where: `src/${title.split(" ")[0]}.mjs:${over.line ?? 1}`, ...over });
 const prints = (...findings) => findings.map(findingPrint);
@@ -304,5 +304,20 @@ describe("a defect its refuter confirmed, past the limits", () => {
     const granted = [...spent, publish([breaks], [breaks], { confirmedRound: true })];
     assert.equal(ceilingReached(granted, 1), false, "the confirmed round may run");
     assert.equal(ceilingReached([...granted, entry("rework", [], { agents: 1, sent: [] })], 1), true, "and nothing after it");
+  });
+});
+
+describe("a follow-up's scope", () => {
+  test("is the files its carried findings name, in their place and in their gist", () => {
+    const carried = [{ file: "contracts/ledger.schema.json", words: [], class: "messy", gist: "drops routeBack (contracts/ledger.schema.json (routeBack removed); shared-node/typed-record.mjs:11-13; shared-node/ledger.mjs:193)" }];
+    assert.deepEqual(scopeFiles(carried), ["contracts/ledger.schema.json", "shared-node/typed-record.mjs", "shared-node/ledger.mjs"]);
+  });
+
+  test("keeps a finding in one of those files, or with no file, and sets aside the rest", () => {
+    const carried = [{ file: "src/a.mjs", words: ["long"], class: "messy", gist: "long (src/a.mjs:1)" }];
+    const found = [{ file: "src/a.mjs", words: ["other"], class: "messy", gist: "other claim (src/a.mjs:9)" }, { file: null, words: ["vague"], class: "style", gist: "vague" }, { file: "src/b.mjs", words: ["copied"], class: "messy", gist: "copied (src/b.mjs:2)" }];
+    const { kept, outside } = inScope(found, carried);
+    assert.deepEqual(kept.map(({ gist }) => gist), ["other claim (src/a.mjs:9)", "vague"]);
+    assert.deepEqual(outside.map(({ gist }) => gist), ["copied (src/b.mjs:2)"]);
   });
 });

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { buildKey } from "../../shared-node/keys.mjs";
@@ -86,6 +86,33 @@ for (const confidence of ["unsure", "likely", "certain"]) {
     assert.deepEqual(ledger.gates[G_TYPE], record, "the record says what it passed on");
   });
 }
+
+// Live (T14): under auto, the classifier's doubt was the human's question at G:type. pb takes the type and goes on, and
+// the doubt becomes a decision pb made on the unit's questions, so the draft pull request shows it.
+test("gate-type-in-auto-mode-records-the-classifier-doubt-as-a-decision-pb-made", () => {
+  const ambiguity = "Which lenses should the review run? The task says to settle this with the user.";
+  const repo = repoAtTypeGate({ confidence: "likely", ambiguity });
+  const unitPath = join(repo.dir, ".pairingbuddy", "run", "unit.json");
+  writeFileSync(unitPath, JSON.stringify({ unit: "T1a", tasks: [], commits: [] }));
+
+  const result = pb(repo, "gate", "eval");
+
+  assert.equal(pbJson(result.stdout).result, "auto-pass", result.stderr);
+  const [question] = JSON.parse(readFileSync(unitPath, "utf8")).questions;
+  assert.equal(question.gate, G_TYPE);
+  assert.equal(question.ambiguity, ambiguity);
+  assert.equal(question.answeredBy, "pb");
+  assert.match(question.answer, /config change/, "the answer names the type pb took");
+});
+
+test("gate-type-in-auto-mode-records-no-decision-when-the-classifier-had-no-doubt", () => {
+  const repo = repoAtTypeGate({ confidence: "likely" });
+  const unitPath = join(repo.dir, ".pairingbuddy", "run", "unit.json");
+  writeFileSync(unitPath, JSON.stringify({ unit: "T1a", tasks: [], commits: [] }));
+
+  assert.equal(pbJson(pb(repo, "gate", "eval").stdout).result, "auto-pass");
+  assert.equal(JSON.parse(readFileSync(unitPath, "utf8")).questions, undefined);
+});
 
 test("gate-type-still-asks-an-unsure-type-under-a-non-auto-policy-when-a-human-is-there", () => {
   const repo = repoAtTypeGate({ confidence: "unsure", mode: "default" });

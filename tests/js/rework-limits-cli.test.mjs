@@ -166,6 +166,33 @@ describe("at a limit, what is left becomes one follow-up unit in the plan", () =
     assert.deepEqual(problems, []);
     assert.deepEqual(units.map(({ unit }) => unit), ["T1a", "T1b", "T1a follow-up"]);
   });
+
+  // Live (Gap 15): a follow-up was queued for "Ledger schema drops routeBack" though routeBack was gone at the unit's head.
+  test("a finding whose named symbol is gone at the unit's head opens no follow-up, and a note says why", () => {
+    const repo = makeRepo({ unit: { openedFromReview: true }, ledger: { task: "Rework 5 in T1a: x" }, rework: atCeiling() });
+    reviewed(repo, [{ ...MESSY, title: "the ledger schema drops routeBack the code still writes" }]);
+
+    assert.equal(pbJson(runPb(repo, ["gate", "eval"]).stdout).result, "auto-pass");
+    assert.deepEqual(parsePlan(repo.plan()).units.map(({ unit }) => unit), ["T1a", "T1b"], "no follow-up unit");
+    assert.equal(repo.rework().T1a.followUp, undefined);
+    const notes = repo.unit().questions.filter(({ kind }) => kind === "note").map(({ note }) => note);
+    assert.equal(notes.length, 1, JSON.stringify(notes));
+    assert.match(notes[0], /no longer stands at the unit's head \(routeBack is gone\)/);
+  });
+
+  test("a finding whose symbol is still there opens the follow-up; one pb could not judge opens it and says so", () => {
+    const repo = makeRepo({ unit: { openedFromReview: true }, ledger: { task: "Rework 5 in T1a: x" }, rework: atCeiling() });
+    writeFileSync(join(repo.dir, "parse.py"), "def parseDate():\n    pass\n");
+    git(repo.dir, "add", "parse.py");
+    git(repo.dir, "commit", "-q", "-m", "parse");
+    reviewed(repo, [{ ...MESSY, title: "parseDate repeats the date block" }, STYLE]);
+
+    assert.equal(pbJson(runPb(repo, ["gate", "eval"]).stdout).result, "auto-pass");
+    const followUp = parsePlan(repo.plan()).units.find(({ unit }) => unit === "T1a follow-up");
+    assert.ok(followUp, repo.plan());
+    assert.match(followUp.tasks[0].body, /- messy: parseDate repeats the date block \(src\/parse\.py:30\)\n/);
+    assert.match(followUp.tasks[0].body, /- style: a helper name reads oddly \(src\/util\.py:4\) \(pb could not tell whether it still stands: it names no symbol to look for\)/);
+  });
 });
 
 describe("a follow-up goes on under the unit's ledger", () => {
@@ -185,6 +212,20 @@ describe("a follow-up goes on under the unit's ledger", () => {
     const { entries } = repo.rework().T1a;
     assert.equal(entries.at(-1).kind, "follow-up", "its round adds to the unit's ledger");
     assert.equal(repo.rework()["T1a follow-up"].entries, undefined);
+  });
+
+  // Its safety net's fixer was given only what is in scope (lens-attack.mjs), so a kept fix answered nothing outside it.
+  test("what its review finds outside its scope is a note even when the round's fix was kept", () => {
+    const repo = makeRepo({ ...asFollowUp, rework: followed() });
+    reviewed(repo, [SERIOUS, STYLE]);
+    const artifacts = join(repo.taskDir, "artifacts");
+    writeNet(artifacts, netKey("fix", "g1", 2), { notes: "", commit_subject: "fix: totals", approach: "", no_change_reason: "", files_changed: ["src/totals.py"] });
+    writeNet(artifacts, netKey("course-checker", "g1", 2), { finding_id: "code-1", verdict: "better", mistake: "none", what_went_wrong: "" });
+
+    assert.equal(pbJson(runPb(repo, ["gate", "eval"]).stdout).result, "auto-pass");
+    const notes = repo.unit().questions.filter(({ kind }) => kind === "note").map(({ note }) => note);
+    assert.equal(notes.length, 1, JSON.stringify(repo.unit().questions));
+    assert.match(notes[0], /^Noticed by the follow-up outside its scope, not reworked: a helper name reads oddly/);
   });
 
   test("at its limit what is left goes to the human's review as doubts, and no second follow-up opens", () => {

@@ -171,6 +171,21 @@ test("Every finding that stands goes to one fixer, g1, checked once", async () =
   assert.equal(callsOf(calls, CHECKER).length, 1, "one check");
   assert.deepEqual(outcomesOf(result), [{ id: "code-1", outcome: "fixed" }, { id: "code-2", outcome: "fixed" }, { id: "tests-1", outcome: "fixed" }]);
 });
+// A follow-up's scope is the findings it carries (Gap 15): a finding in a file none of them names is no work for its
+// fixer; it is left as is, and G:task-end sets it down as a note for the pull request.
+test("In a follow-up, the fixer gets only the findings in the files its carried findings name", async () => {
+  const inside = finding("R1", "one");
+  const outside = { ...finding("R2", "two"), where: "other/b.mjs:3" };
+  const noFile = { ...finding("R3", "three"), where: "" };
+  const { respond } = scriptedAgents({ lenses: { code: [inside, outside, noFile] } });
+
+  const { calls, result } = await runFixLoop(baseConfig({ scope: ["a.mjs"] }), respond);
+
+  const [fixCall] = fixCallsOf(calls);
+  assert.deepEqual(dataBlock(fixCall.prompt, "findings").map(({ id }) => id), ["code-1", "code-3"], "a finding with no file stays in scope");
+  assert.deepEqual(result.outsideScope.map(({ id }) => id), ["code-2"]);
+  assert.deepEqual(outcomesOf(result), [{ id: "code-1", outcome: "fixed" }, { id: "code-2", outcome: "left as is" }, { id: "code-3", outcome: "fixed" }], "the fix answered only what it was given");
+});
 // Test case: fix-agent-spawn-shape
 test("The fix agent gets the fix key, label, model sonnet, agent type from the config and a prompt with the findings in a findings block", async () => {
   const config = baseConfig();

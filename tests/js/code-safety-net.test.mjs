@@ -433,6 +433,24 @@ test("code-safety-net-lens-and-refuter-subjects-name-the-merge-review-versions-t
   for (const prompt of prompts) assert.equal(JSON.parse(blockOf(prompt, "subject")).merge_review, manifest);
 });
 
+// A follow-up's fixer works only in the files its carried findings name, which pb snapshot prints (Gap 15).
+test("code-safety-net-of-a-follow-up-fixes-only-the-findings-in-its-scope", async () => {
+  const json = JSON.stringify({ ok: true, paths: ["CLAUDE.md"], taskType: "bug_fix", followUpScope: ["a.txt"] });
+  const inside = { rule: "R", severity: "medium", kind: "fix-here", title: "a line dropped", claim: "A line is gone.", where: "a.txt:2" };
+  const outside = { rule: "R", severity: "medium", kind: "fix-here", title: "an old gap elsewhere", claim: "Another file lacks a check.", where: "b.txt:5" };
+  const agent = async (prompt, { agentType }) => {
+    if (agentType === "pairingbuddy:runner") return { cli_exit_code: 0, cli_output: `$ node /plugins/pairingbuddy/cli/pb.mjs snapshot ${json}` };
+    if (agentType === "pairingbuddy:lens") return { findings: JSON.parse(blockOf(prompt, "lens")) === "code" ? [inside, outside] : [] };
+    return {};
+  };
+
+  const { calls } = await runStage(ARGS, agent);
+
+  const fixes = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:refactor-code");
+  assert.equal(fixes.length, 1, "one fix");
+  assert.deepEqual(JSON.parse(blockOf(fixes[0].prompt, "findings")).map(({ where }) => where), ["a.txt:2"]);
+});
+
 // A subject pb cut into pieces: every lens is given its pieces and told to read each whole.
 test("code-safety-net-lens-prompts-carry-the-subject-pieces-the-snapshot-listed", async () => {
   const pieces = [".pairingbuddy/run/subject/piece-01.diff", ".pairingbuddy/run/subject/piece-02.diff"];
