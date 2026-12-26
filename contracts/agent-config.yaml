@@ -1050,9 +1050,6 @@ agents:
     outputs:
       design_system_config:
         schema: design-system-config.schema.json
-        file: .pairingbuddy/design-ux/{name}/config.json
-      design_ux_result:
-        schema: design-ux-result.schema.json
         return_only: true
     sections:
       - heading: "## Required Skill Loading"
@@ -1107,9 +1104,6 @@ agents:
     outputs:
       domain_spec:
         schema: domain-spec.schema.json
-        file: .pairingbuddy/design-ux/{name}/domain-spec.json
-      design_ux_result:
-        schema: design-ux-result.schema.json
         return_only: true
     sections:
       - heading: "## Required Skill Loading"
@@ -1161,10 +1155,8 @@ agents:
     outputs:
       gallery_output:
         schema: gallery-output.schema.json
-        file: .pairingbuddy/design-ux/gallery-output.json
-      design_ux_result:
-        schema: design-ux-result.schema.json
         return_only: true
+    # Also writes artifacts to {output_path}/index.html, comparison.html, robots.txt, screenshots/
     sections:
       - heading: "## Required Skill Loading"
       - heading: "## Purpose"
