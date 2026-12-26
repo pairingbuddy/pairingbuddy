@@ -245,3 +245,64 @@ describe("the drafter's defects once past the limits", () => {
     assert.deepEqual(gists(defectsLeft(entries)), gists(prints(...first, ...second)));
   });
 });
+
+// Live (T12a, 2026-12-26): past the limits a drafter defect its refuter upheld, which breaks a core command, went out as a
+// likely defect and nothing reworked it. A defect the refuter confirmed is no doubt: past the limits the confirmed ones get
+// one more round together, once per unit, marked in the ledger (confirmedRound) so it can never repeat. What is unrefuted,
+// or new after that round, is left for review as before.
+describe("a defect its refuter confirmed, past the limits", () => {
+  const publish = (found, sent = [], over = {}) => ({ ...entry("publish", found, { agents: 0, sent }), ...over });
+  const ceiling = () => Array.from({ length: MAX_ROUNDS }, () => entry("rework", [], { agents: 1, sent: [] }));
+  const breaks = serious("workflow step no longer opens the unit");
+  const suspect = serious("timer outlives the session");
+
+  test("gets one more round, with only the confirmed ones in it", () => {
+    const entries = [entry("build", []), ...ceiling()];
+    const [confirmed, unrefuted] = prints(breaks, suspect);
+
+    const decided = publishDefectDecision(entries, [confirmed, unrefuted], { confirmed: [confirmed] });
+
+    assert.deepEqual(gists(decided.rework), gists([confirmed]));
+    assert.equal(decided.confirmedRound, true);
+    assert.deepEqual(gists(decided.left.map(({ print }) => print)), gists([unrefuted]), "an unrefuted defect is still a note");
+  });
+
+  test("an unrefuted defect alone gets no round", () => {
+    const entries = [entry("build", []), ...ceiling()];
+
+    const decided = publishDefectDecision(entries, prints(breaks));
+
+    assert.deepEqual(decided.rework, []);
+    assert.equal(decided.confirmedRound ?? false, false);
+  });
+
+  test("one an earlier draft left as a note, confirmed now, gets that round too", () => {
+    const entries = [entry("build", []), ...ceiling(), publish([breaks])];
+    const [confirmed] = prints(breaks);
+
+    const decided = publishDefectDecision(entries, [confirmed], { confirmed: [confirmed] });
+
+    assert.deepEqual(gists(decided.rework), gists([confirmed]));
+    assert.deepEqual(decided.known, [], "it holds the gate again, for its one round");
+  });
+
+  test("never twice: after that round a new confirmed suspect, and the same defect again, are notes", () => {
+    const entries = [entry("build", []), ...ceiling(), publish([breaks], [breaks], { confirmedRound: true }), entry("rework", [], { agents: 1, sent: [] })];
+    const [again, fresh] = prints(breaks, suspect);
+
+    const decided = publishDefectDecision(entries, [again, fresh], { confirmed: [again, fresh] });
+
+    assert.deepEqual(decided.rework, []);
+    assert.equal(decided.confirmedRound ?? false, false);
+    assert.deepEqual(gists(decided.left.map(({ print }) => print)), gists([again, fresh]));
+  });
+
+  test("the ceiling makes room for that one round, and no more", () => {
+    const spent = [entry("build", []), ...ceiling()];
+    assert.equal(ceilingReached(spent, 1), true);
+
+    const granted = [...spent, publish([breaks], [breaks], { confirmedRound: true })];
+    assert.equal(ceilingReached(granted, 1), false, "the confirmed round may run");
+    assert.equal(ceilingReached([...granted, entry("rework", [], { agents: 1, sent: [] })], 1), true, "and nothing after it");
+  });
+});

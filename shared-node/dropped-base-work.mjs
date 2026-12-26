@@ -89,23 +89,33 @@ export const restoreTitle = ({ sha }) => `Restore the base's work the merge ${St
 
 // The task pb puts first among the unit's tasks still to do when a merge that dropped base work cannot be rolled back (it
 // is pushed, or later commits stand on it): never a force-push, a commit on top brings the base's version back. Each file
-// the unit never changed takes the base's version.
+// the unit never changed takes the base's version. { title, text, context }: text is the plan's markdown, context the same
+// body for a unit with no plan, whose task runs from its own record (unit-end.mjs restoreStep).
 export function restoreTask(merge) {
   const title = restoreTitle(merge);
   const base = String(merge.base).slice(0, 12);
-  const text = [
-    `- [ ] **${title}**`,
+  const body = [
+    `**Goal:** ${droppedText(merge).replace(/^the/, "The")}. It is pushed or later commits stand on it, so it is never rewritten or force-pushed: bring the base's work back in a commit on top. Keep both sides' intent: the unit never changed these files, so each takes the base's version.`,
     "",
-    `  **Goal:** ${droppedText(merge).replace(/^the/, "The")}. It is pushed or later commits stand on it, so it is never rewritten or force-pushed: bring the base's work back in a commit on top. Keep both sides' intent: the unit never changed these files, so each takes the base's version.`,
+    `**Files to bring back:** ${merge.files.join(", ")}${more(merge)}. Each one as the base has it at ${base} (\`git checkout ${base} -- <file>\`); a file the base does not have is deleted.${merge.count > merge.files.length ? ` The rest are the files \`git diff --name-only ${base} ${String(merge.sha).slice(0, 12)}\` lists that \`git diff --name-only $(git merge-base ${String(merge.firstParent).slice(0, 12)} ${base}) ${String(merge.firstParent).slice(0, 12)}\` does not.` : ""}`,
     "",
-    `  **Files to bring back:** ${merge.files.join(", ")}${more(merge)}. Each one as the base has it at ${base} (\`git checkout ${base} -- <file>\`); a file the base does not have is deleted.${merge.count > merge.files.length ? ` The rest are the files \`git diff --name-only ${base} ${String(merge.sha).slice(0, 12)}\` lists that \`git diff --name-only $(git merge-base ${String(merge.firstParent).slice(0, 12)} ${base}) ${String(merge.firstParent).slice(0, 12)}\` does not.` : ""}`,
+    pbTypeLine("bug_fix", "a merge that dropped the base's work is a bug to fix"),
     "",
-    `  ${pbTypeLine("bug_fix", "a merge that dropped the base's work is a bug to fix")}`,
-    "",
-    "  **Acceptance criteria:**",
-    `  - Every file listed matches the base's version at ${base}.`,
-    `  - ${FINAL_CHECK_CRITERION}`,
-    "",
-  ].join("\n");
-  return { title, text };
+    "**Acceptance criteria:**",
+    `- Every file listed matches the base's version at ${base}.`,
+    `- ${FINAL_CHECK_CRITERION}`,
+  ];
+  const text = [`- [ ] **${title}**`, "", ...body.map((line) => (line === "" ? "" : `  ${line}`)), ""].join("\n");
+  return { title, text, context: body.join("\n") };
+}
+
+// The first merge on the unit's line that dropped base work still dropped at HEAD, or null: { merge, pushed, rollback }.
+// pushed: the unit's branch on remote holds it; rollback: unpushed and HEAD itself, so nothing stands on it.
+export function droppedHold(root, unit, { remote, isGenerated } = {}) {
+  if (unit === null || typeof unit !== "object") return null;
+  const merge = droppedBaseMerges(root, unit, { isGenerated })[0];
+  if (merge === undefined) return null;
+  const remoteRef = `refs/remotes/${remote}/${unit.branch}`;
+  const pushed = typeof unit.branch === "string" && typeof remote === "string" && gitOr(root, ["rev-parse", "--verify", "--quiet", remoteRef]) !== null && gitOr(root, ["merge-base", "--is-ancestor", merge.sha, remoteRef]) !== null;
+  return { merge, pushed, rollback: !pushed && gitOr(root, ["rev-parse", "HEAD"]) === merge.sha };
 }
