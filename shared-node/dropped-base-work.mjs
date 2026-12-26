@@ -2,8 +2,11 @@
 // base as its second parent. One that keeps none of the base's changes, as if every file took the unit's side, still reads
 // as a take-in done, and once pushed it reverts the base's work (live, 2026-12-24: the merge differed from its first parent
 // by 6 lines in one file and from the base by 247 files). The rule: for a merge M with parents P1 (the unit's side) and P2
-// (the base's side), and B their merge base, every file where M differs from P2 is one the unit itself changed (B..P1).
-// Any other file means the merge dropped base work. A generated file the merge rebuilt from merged sources is no drop.
+// (the base's side), and B their merge base, a file is dropped base work when the unit never changed it (B..P1), the base
+// did (B..P2), and M lost that change: one of the base's hunks is not in M (baseHunkLost). A file in neither parent (the
+// merge's own) or one where only the merge's own edits differ from P2 is never dropped work (live, 2026-12-26, pb gap 16:
+// merge 8beccae added a test file and fixed one line of a file the base added, and pb added a restore task that had
+// nothing to restore). A generated file the merge rebuilt from merged sources is no drop.
 // Node built-ins and git only.
 import { execFileSync } from "node:child_process";
 
@@ -15,9 +18,11 @@ import { unitGitCwd } from "./unit-git-cwd.mjs";
 // How many dropped files a record or a message names; the count is always the whole.
 export const DROPPED_SHOWN = 10;
 
-const gitOr = (root, args) => {
+// git's output, or null where git says no. raw keeps it untrimmed (a file's text, whose first line may be indented).
+const gitOr = (root, args, { raw = false } = {}) => {
   try {
-    return execFileSync("git", ["-c", "core.quotepath=off", ...args], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 }).trim();
+    const out = execFileSync("git", ["-c", "core.quotepath=off", ...args], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
+    return raw ? out : out.trim();
   } catch {
     return null;
   }
@@ -28,13 +33,49 @@ const lines = (text) => (text ?? "").split("\n").filter(Boolean);
 const bounded = (all) => ({ files: all.slice(0, DROPPED_SHOWN), count: all.length });
 
 // The files the merge dropped, pure: those that differ from the base side (differsFromBase) that the unit never changed
-// (unitChanged) and no generator writes. { files (at most DROPPED_SHOWN), count }.
-export function droppedFiles({ differsFromBase, unitChanged, isGenerated = () => false }) {
-  const own = new Set(unitChanged);
-  return bounded(droppedAll(differsFromBase, own, isGenerated));
+// (unitChanged), the base changed since the fork (baseChanged), the merge lost the base's change in (lost) and no generator
+// writes. { files (at most DROPPED_SHOWN), count }.
+export function droppedFiles({ differsFromBase, unitChanged, baseChanged, lost = () => true, isGenerated = () => false }) {
+  return bounded(droppedAll(differsFromBase, { own: new Set(unitChanged), base: new Set(baseChanged), lost, isGenerated }));
 }
 
-const droppedAll = (differsFromBase, own, isGenerated) => [...new Set(differsFromBase)].filter((file) => !own.has(file) && !isGenerated(file)).sort();
+const droppedAll = (differsFromBase, { own, base, lost, isGenerated }) =>
+  [...new Set(differsFromBase)].filter((file) => !own.has(file) && base.has(file) && !isGenerated(file) && lost(file)).sort();
+
+// The hunks of a git diff -U0, each { removed, added } (its lines without the sign), pure. A diff with no hunk (a binary
+// file) gives none.
+export function diffHunks(diff) {
+  const hunks = [];
+  for (const line of String(diff ?? "").split("\n")) {
+    if (line.startsWith("@@")) hunks.push({ removed: [], added: [] });
+    else if (hunks.length > 0 && line.startsWith("-")) hunks.at(-1).removed.push(line.slice(1));
+    else if (hunks.length > 0 && line.startsWith("+")) hunks.at(-1).added.push(line.slice(1));
+  }
+  return hunks;
+}
+
+const holdsBlock = (lines, block) => lines.some((_, at) => block.every((line, i) => lines[at + i] === line));
+
+// Whether the merge's lines (mergeLines) lost one of the base's hunks, pure. A hunk that adds lines is kept when at least
+// half of its non-blank added lines are in the merge, so a line the merge itself fixed keeps the hunk; one that only
+// removes lines is kept when the merge no longer holds them together. No hunk to read (a binary file) is a loss.
+export function baseHunkLost(hunks, mergeLines) {
+  if (hunks.length === 0) return true;
+  const count = new Map();
+  for (const line of mergeLines) count.set(line, (count.get(line) ?? 0) + 1);
+  const kept = ({ removed, added }) => {
+    const real = added.filter((line) => line.trim() !== "");
+    if (real.length === 0) return removed.length === 0 || !holdsBlock(mergeLines, removed);
+    const left = new Map(count);
+    const found = real.filter((line) => {
+      const n = left.get(line) ?? 0;
+      if (n > 0) left.set(line, n - 1);
+      return n > 0;
+    }).length;
+    return found * 2 >= real.length;
+  };
+  return !hunks.every(kept);
+}
 
 const generatedOf = (root, isGenerated) => isGenerated ?? isGeneratedOf(declaredGenerators(root));
 
@@ -45,10 +86,20 @@ function readDropped(root, sha, isGenerated) {
   const [firstParent, base] = parents;
   const fork = gitOr(root, ["merge-base", firstParent, base]);
   const differs = gitOr(root, ["diff", "--no-renames", "--name-only", base, sha]);
-  const unit = fork === null || fork === "" ? "" : gitOr(root, ["diff", "--no-renames", "--name-only", fork, firstParent]);
-  if (differs === null || unit === null) return null;
-  return { sha, firstParent, base, all: droppedAll(lines(differs), new Set(lines(unit)), generatedOf(root, isGenerated)) };
+  const forked = fork !== null && fork !== "";
+  const unit = forked ? gitOr(root, ["diff", "--no-renames", "--name-only", fork, firstParent]) : "";
+  // With no fork to read, every file the merge differs from the base in counts as the base's and as lost.
+  const baseSide = forked ? gitOr(root, ["diff", "--no-renames", "--name-only", fork, base]) : differs;
+  if (differs === null || unit === null || baseSide === null) return null;
+  const lost = (file) => !forked || baseHunkLost(diffHunks(gitOr(root, ["diff", "-U0", "--no-color", "--no-renames", fork, base, "--", file])), fileLines(root, sha, file));
+  return { sha, firstParent, base, all: droppedAll(lines(differs), { own: new Set(lines(unit)), base: new Set(lines(baseSide)), lost, isGenerated: generatedOf(root, isGenerated) }) };
 }
+
+// The file's lines at the commit, none when it has no such file.
+const fileLines = (root, sha, file) => {
+  const text = gitOr(root, ["show", `${sha}:${file}`], { raw: true });
+  return text === null ? [] : text.replace(/\n$/, "").split("\n");
+};
 
 // The merge sha read from git: { sha, firstParent, base, files, count } when it dropped base work, else null (a good merge,
 // or no merge at all).

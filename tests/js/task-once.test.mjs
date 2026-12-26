@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { after, describe, test } from "node:test";
 
 import { existingTaskFor } from "../../shared-node/task-once.mjs";
+import { restoreTitle } from "../../shared-node/dropped-base-work.mjs";
 import { reworkTask } from "../../shared-node/questions.mjs";
 import { conflictMendTask, conflictNeedingTask, conflictsLeft, conflictsPastTasks, mendTaskEdits, mergeNeedingTask } from "../../shared-node/unit-end.mjs";
 import { settleQuestionInUnit } from "../../shared-node/unit-files.mjs";
@@ -56,6 +57,23 @@ describe("existingTaskFor: the Mend a merge already has", () => {
 
   test("a Mend naming another merge is not this one's", () => {
     assert.equal(existingTaskFor({ tasks: [{ title: mend }] }, { merge: { ...merge, sha: "2eea606f".padEnd(40, "1") } }), null);
+  });
+});
+
+// Live, 2026-12-26 (pb gap 16): the task that brings back a merge's dropped work ran, found nothing to restore, and pb named
+// it again. One restore task per merge, ever: once it ran, a merge still dropped is the human's.
+describe("existingTaskFor: the restore task a merge already has", () => {
+  const merge = { sha: "8beccae44118".padEnd(40, "0"), base: "735dd294210f".padEnd(40, "0"), files: ["a.txt"], count: 1 };
+  const title = restoreTitle(merge);
+
+  test("a restore task naming the merge, its record's full title or the plan's, is found", () => {
+    assert.equal(existingTaskFor({ tasks: [{ title: `${title}\n\n**Goal:** bring it back` }] }, { restore: merge }), title);
+    assert.equal(existingTaskFor({ tasks: [{ title, checked: true }] }, { restore: merge }), title);
+  });
+
+  test("a restore task naming another merge, or a Mend of this one, is not this one's restore", () => {
+    assert.equal(existingTaskFor({ tasks: [{ title }] }, { restore: { ...merge, sha: "2eea606f".padEnd(40, "1") } }), null);
+    assert.equal(existingTaskFor({ tasks: [{ title: conflictMendTask("T", 1, { ...merge, target: "origin/main" }).title }] }, { restore: merge }), null);
   });
 });
 
