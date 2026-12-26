@@ -82,7 +82,11 @@ test("claude-md-schema-count-matches", () => {
 });
 
 test("claude-md-summary-schema-count-matches", () => {
-  assert.fail("not implemented: the '(N schemas)' count in CLAUDE.md's Architecture summary must equal the *.schema.json files in contracts/schemas");
+  const claudeMd = readFileSync(ROOT + "CLAUDE.md", "utf8");
+  const stated = Number(claudeMd.match(/State management via JSON files \((\d+) schemas\)/)?.[1]);
+  const files = readdirSync(ROOT + "contracts/schemas").filter((f) => f.endsWith(".schema.json")).length;
+
+  assert.equal(stated, files, `CLAUDE.md's Architecture summary says ${stated} schemas, contracts/schemas has ${files} *.schema.json files`);
 });
 
 test("architecture-md-schema-counts-match", () => {
