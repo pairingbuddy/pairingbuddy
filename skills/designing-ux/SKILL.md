@@ -163,6 +163,14 @@ Start a stage again with the same args, with `attempt` set to the next attempt: 
 - A re-run for domain issues goes through the design-domain stage. Its new `output` overwrites `domain-spec.json`.
 - A visual-only (tactical) iteration goes through the design-build stage. Its new `output` overwrites `config.json`.
 
+## G:iterate
+
+After the design-gallery stage, pb asks G:iterate: run `node <pluginRoot>/cli/pb.mjs gate eval`. Never answer it for the human.
+
+When the answer names `<exploration> <design stage>`, for example `horizon design-build`, start that stage and the later ones with that exploration's `name`, at the next attempt, following the Workflow from that stage on, with the gallery last. G:iterate then asks again.
+
+The human answers G:iterate before `pb run end`.
+
 ## When a stage stops or does not start
 
 A stage that returns a `stopReason`, or a stage that does not start, ends the exploration:
@@ -246,41 +254,45 @@ Functions prefixed with `_` are **orchestrator logic**, not agent calls. The orc
 
 ```python
 # Setup
-name = _ask_exploration_name()
+explorations = _ask_exploration_names()
 output_path = _ask_output_path()
-_setup_exploration(name, output_path, brief)  # Creates folders, session.json, direction.json
 
-# Domain exploration (runs first)
-domain_spec = _start_stage("design-domain", name, output_path)
+# One exploration at a time: each is finished before the next starts
+for name in explorations:
+    _setup_exploration(name, output_path, brief)  # Creates folders, session.json, direction.json
+    iteration, first_iteration, critique = 0, True, None  # nothing carries over from the last exploration
 
-# Generation loop
-while iteration < max_iterations:
-    # Domain issues: re-run design-domain to refine domain understanding
-    if _has_domain_issues(critique):
-        domain_spec = _start_stage("design-domain", name, output_path)
+    # Domain exploration (runs first)
+    domain_spec = _start_stage("design-domain", name, output_path)
 
-    # First iteration, domain issues, or strategic issues: run architect + tokens
-    if first_iteration or _has_domain_issues(critique) or _has_strategic_issues(critique):
-        design_decisions = design_ux_architect(name, output_path)
-        tokens_generated = design_ux_token_generator(name, output_path)
+    # Generation loop
+    while iteration < max_iterations:
+        # Domain issues: re-run design-domain to refine domain understanding
+        if _has_domain_issues(critique):
+            domain_spec = _start_stage("design-domain", name, output_path)
 
-    # Always run design-build
-    config = _start_stage("design-build", name, output_path)
+        # First iteration, domain issues, or strategic issues: run architect + tokens
+        if first_iteration or _has_domain_issues(critique) or _has_strategic_issues(critique):
+            design_decisions = design_ux_architect(name, output_path)
+            tokens_generated = design_ux_token_generator(name, output_path)
 
-    # Validation
-    validation = design_ux_validator(name, output_path)
-    if not validation.ready_for_critique:
-        continue
+        # Always run design-build
+        config = _start_stage("design-build", name, output_path)
 
-    # Critique
-    critique = design_ux_critic(name, output_path)
+        # Validation
+        validation = design_ux_validator(name, output_path)
+        if not validation.ready_for_critique:
+            continue
 
-    # Human checkpoint
-    response = _ask_human("Continue, adjust, or done?")
-    if response == "done":
-        break
+        # Critique
+        critique = design_ux_critic(name, output_path)
 
-# After all explorations complete
+        # Human checkpoint
+        response = _ask_human("Continue, adjust, or done?")
+        if response == "done":
+            break
+
+# Once, after all explorations complete
 gallery_output = _start_stage("design-gallery", name, output_path)
 ```
 

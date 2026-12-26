@@ -35,6 +35,16 @@ test("each of the three design-ux agents describes the paths input rule and retu
   }
 });
 
+test("design agents map the handed exploration_name to {name}, and the explorer copes without opening answers", () => {
+  for (const name of designUxAgentNames) {
+    assert.match(inputSection(readAgent(name)), /`exploration_name`.*exploration.*`pb_key`/, `${name} does not explain exploration_name and pb_key`);
+  }
+  const explorer = readAgent("design-ux-explorer");
+
+  assert.match(explorer, /no opening answers.*`direction\.json`.*`ambiguity`/i, "explorer has no fallback without opening answers");
+  assert.match(explorer, /No human is reachable from a stage.*do not guess.*`ambiguity`/i, "explorer has no rule for open questions");
+});
+
 test("design-ux-explorer does not say its first action is asking the user", () => {
   const text = readAgent("design-ux-explorer");
 

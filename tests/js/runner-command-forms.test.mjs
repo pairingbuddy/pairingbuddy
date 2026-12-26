@@ -1,6 +1,7 @@
 // Every command a stage hands the runner is auto-allowed by the gate in the exact form the stage emits, and near-miss
 // forms are not. The commands are read from the stage sources and the built workflows, so a new command shape fails here
 // until it has a row in FORMS.
+import "./own-plugin-root.mjs";
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";

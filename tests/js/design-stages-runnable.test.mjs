@@ -5,11 +5,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { gateQuestion } from "../../shared-node/gates.mjs";
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { graphFor, loadStages } from "../../shared-node/stages.mjs";
 import { assertAllowed, fixture, runGate } from "./gate-harness.mjs";
 import { keyInPrompt, runScript } from "./harness.mjs";
 import { execFileSync, spawnSync } from "./pb-in-process.mjs";
+import { recordedAnswer, runTap } from "./tap-fixture.mjs";
 import { stageCall } from "./workflow-fixture.mjs";
 
 const PLUGIN_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
@@ -211,4 +213,31 @@ test("in a design run the gate lets a second exploration run all three design st
   await explore("horizon", 1);
 
   await explore("aurora", 2);
+});
+
+test("in a design run the gate lets design-build start again for a named exploration after a redo at G:iterate", async (t) => {
+  const repo = openDesignRun(t);
+  const ledgerPath = join(repo, ".pairingbuddy", "run", "task", "ledger.json");
+  const task = { description: "design a booking app" };
+  const start = (stage, attempt) => runGate(stageCall(repo, stage, { pluginRoot: PLUGIN_ROOT, attempt, task, name: "calm" }));
+  for (const stage of ["design-domain", "design-build", "design-gallery"]) {
+    assertAllowed(await start(stage, 1));
+    const ledger = readLedger(ledgerPath);
+    // Stands in for the stage's own run and its pb stage finish.
+    writeLedger(ledgerPath, {
+      ...ledger,
+      stage: { ...ledger.stage, status: "done", runId: `wf_${stage}` },
+      stages: [...ledger.stages.filter(({ name }) => name !== stage), { name: stage, status: "done", attempt: 1 }],
+    });
+  }
+  const question = gateQuestion("G:iterate", { taskType: "design" });
+  writeLedger(ledgerPath, { ...readLedger(ledgerPath), needsHuman: { gate: "G:iterate", reason: "it is a decide gate, which always asks", seq: 0, question } });
+  runTap({ dir: repo }, recordedAnswer({ dir: repo }, question, "redo"));
+  assert.equal(readLedger(ledgerPath).needsHuman, null, "the tap recorded the redo answer at G:iterate");
+
+  const again = await start("design-build", 2);
+
+  assertAllowed(again);
+  const { name, status, attempt } = readLedger(ledgerPath).stage;
+  assert.deepEqual([name, status, attempt], ["design-build", "active", 2], "the gate marks design-build as started again after the redo");
 });

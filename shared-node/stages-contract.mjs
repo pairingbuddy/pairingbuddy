@@ -295,13 +295,17 @@ export default {
         },
         {
           "name": "design-gallery",
-          "gate": null,
+          "gate": "G:iterate",
           "evidence": [
             "artifact:design-ux-gallery-generator"
           ]
         }
       ],
-      "gates": {}
+      "gates": {
+        "G:iterate": {
+          "class": "decide"
+        }
+      }
     },
     "spike": {
       "nodes": [

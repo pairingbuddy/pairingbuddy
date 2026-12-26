@@ -2,6 +2,19 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+test("designing-ux skill runs explorations one at a time, then one gallery, and reruns from the stage G:iterate names", () => {
+  const skill = readFileSync(new URL("../../skills/designing-ux/SKILL.md", import.meta.url), "utf8");
+  const loop = /^for name in explorations:\n(?:(?: {4}.*)?\n)+/m.exec(skill)?.[0] ?? "";
+  const iterate = skill.split(/^(?=## )/m).find((section) => section.startsWith("## G:iterate")) ?? "";
+
+  assert.match(loop, /iteration, first_iteration, critique = /, "each exploration starts its own generation loop state");
+  assert.match(loop, /"design-domain"[\s\S]*"design-build"/, "each exploration runs domain and build inside the loop");
+  assert.doesNotMatch(loop, /"design-gallery"/, "the gallery runs after the loop, not per exploration");
+  assert.match(skill, /^gallery_output = _start_stage\("design-gallery"/m, "one gallery runs after all explorations");
+  assert.match(iterate, /start that stage and the later ones/, "G:iterate reruns the named stage and the later ones");
+  assert.match(iterate, /Never answer it for the human/, "G:iterate is the human's to answer");
+});
+
 test("designing-ux skill starts the design-domain workflow with the args the runner reads", () => {
   const skill = readFileSync(new URL("../../skills/designing-ux/SKILL.md", import.meta.url), "utf8");
   const argNames = ["task", "pluginRoot", "attempt", "name", "outputPath", "stateDir", "openingAnswers"];

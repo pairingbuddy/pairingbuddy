@@ -585,3 +585,32 @@ def test_pr_drafter_names_a_bug_fixs_family_from_the_task_record():
 
     assert "`family`" in content
     assert "where else the same bug was tested" in content
+
+
+def test_claude_md_schema_count_matches_folder():
+    """Both schema counts in CLAUDE.md equal the number of schema files in contracts/schemas."""
+    actual = len(list(SCHEMAS_DIR.glob("*.schema.json")))
+    text = (PROJECT_ROOT / "CLAUDE.md").read_text()
+
+    stated = [int(n) for n in re.findall(r"\((\d+) (?:schemas|total)\)", text)]
+
+    assert len(stated) == 2, f"CLAUDE.md states the schema count {len(stated)} times, expected 2"
+    assert stated == [actual, actual], (
+        f"CLAUDE.md states schema counts {stated} but contracts/schemas has {actual} files"
+    )
+
+
+def test_architecture_md_schema_count_matches_folder():
+    """The schema count in the ARCHITECTURE.md project tree equals the number of schema files."""
+    actual = len(list(SCHEMAS_DIR.glob("*.schema.json")))
+    text = (PROJECT_ROOT / "ARCHITECTURE.md").read_text()
+
+    stated = [int(n) for n in re.findall(r"schemas/ .*\((\d+) total\)", text)]
+
+    assert len(stated) == 1, (
+        f"ARCHITECTURE.md project tree states the schema count {len(stated)} times, expected 1"
+    )
+    assert stated == [actual], (
+        f"ARCHITECTURE.md project tree states schema count {stated} "
+        f"but contracts/schemas has {actual} files"
+    )

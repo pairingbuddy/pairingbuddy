@@ -173,9 +173,11 @@
       "nodes": [
         { "name": "design-domain", "gate": null, "evidence": ["artifact:design-ux-explorer"] },
         { "name": "design-build", "gate": null, "evidence": ["artifact:design-ux-visual-builder"] },
-        { "name": "design-gallery", "gate": null, "evidence": ["artifact:design-ux-gallery-generator"] }
+        { "name": "design-gallery", "gate": "G:iterate", "evidence": ["artifact:design-ux-gallery-generator"] }
       ],
-      "gates": {}
+      "gates": {
+        "G:iterate": { "class": "decide" }
+      }
     },
     "spike": {
       "nodes": [
