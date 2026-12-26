@@ -73,5 +73,39 @@ test("validateLedger refuses an extra key in a checkRed mends entry", () => {
 });
 
 test("validateLedger refuses an extra key in needsHuman shown, question and options, stopWaits, idleWaits and fixes rollbacks removed", () => {
-  assert.fail("not implemented: validateLedger refuses an extra key in needsHuman shown, question and options, stopWaits, idleWaits and fixes rollbacks removed");
+  const at = "2026-01-01T00:00:00Z";
+  const option = { label: "Yes", description: "Go on" };
+  const question = { question: "Publish?", header: "Publish", options: [option], multiSelect: false };
+  const shown = { headSha: "abc1234", base: "main", target: "main" };
+  const needsHuman = { gate: "G:publish", reason: "r", seq: 1, shown, question };
+  const stopWait = { askedAt: at };
+  const idleWait = { askedAt: at, answeredAt: at };
+  const removed = { ref: "refs/pb/rollback/2", paths: ["a.txt.bak"] };
+  const rollback = { key: "k", kind: "commit", ref: "refs/pb/rollback/1", sha: "abc1234", base: "def5678", removed };
+  const extra = { extra: "x" };
+  const validate = (fields) => validateLedger({ ...baseLedger(), ...fields });
+  const known = validate({ needsHuman, stopWaits: [stopWait], idleWaits: [idleWait], fixes: { rollbacks: [rollback] } });
+
+  const results = [
+    validate({ needsHuman: { ...needsHuman, shown: { ...shown, ...extra } } }),
+    validate({ needsHuman: { ...needsHuman, question: { ...question, ...extra } } }),
+    validate({ needsHuman: { ...needsHuman, question: { ...question, options: [{ ...option, ...extra }] } } }),
+    validate({ stopWaits: [{ ...stopWait, ...extra }] }),
+    validate({ idleWaits: [{ ...idleWait, ...extra }] }),
+    validate({ fixes: { rollbacks: [{ ...rollback, removed: { ...removed, ...extra } }] } }),
+  ];
+
+  assert.deepEqual(known.errors, [], "the objects without the extra key have no errors");
+  assert.deepEqual(
+    results.map((result) => result.errors.map((e) => e.path)),
+    [
+      ["needsHuman.shown.extra"],
+      ["needsHuman.question.extra"],
+      ["needsHuman.question.options.0.extra"],
+      ["stopWaits.0.extra"],
+      ["idleWaits.0.extra"],
+      ["fixes.rollbacks.0.removed.extra"],
+    ],
+    "each key the schema does not allow is the one error, named by its path",
+  );
 });
