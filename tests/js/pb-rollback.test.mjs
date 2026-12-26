@@ -720,14 +720,25 @@ describe("pb rollback", () => {
     assert.deepEqual(noteHeadings(readFileSync(notePath(repo), "utf8")), [`## Rollback 1: ${FIX_KEY}`], "the other stage's rollback is not counted");
   });
 
-  test("a red fix listing a path outside the repo or under .pairingbuddy is refused", () => {
-    const cases = [["../outside.mjs", /outside the repo/], [".pairingbuddy/run/task/ledger.json", /inside \.pairingbuddy\/, which a checkpoint never stages/]];
-    for (const [listed, why] of cases) {
-      const repo = makeRedRepo({ filesChanged: ["src.mjs", listed] });
-      const before = snapshot(repo);
+  test("a red fix listing a path outside the repo is refused", () => {
+    const repo = makeRedRepo({ filesChanged: ["src.mjs", "../outside.mjs"] });
+    const before = snapshot(repo);
 
-      assertRefused(repo, before, rollback(repo, "--from", FIX_KEY), why, listed);
-    }
+    assertRefused(repo, before, rollback(repo, "--from", FIX_KEY), /outside the repo/);
+  });
+
+  // The checkpoint drops pb's own state from a return's files_changed (checkpoint.mjs isStatePath), so the rollback of
+  // that fix leaves it to pb too: it undoes the fixer's own files and never touches the run's state.
+  test("a red fix listing pb's own state rolls back its own files and leaves the state alone", () => {
+    const repo = makeRedRepo({ filesChanged: ["src.mjs", ".pairingbuddy/run/task/tests-now.json"] });
+    const state = join(repo.taskDir, "tests-now.json");
+    writeFileSync(state, "pb's own\n");
+
+    const result = rollback(repo, "--from", FIX_KEY);
+
+    assert.equal(result.code, 0, `exits 0, stderr: ${result.stderr}`);
+    assert.equal(readFileSync(join(repo.dir, "src.mjs"), "utf8"), "original code\n", "the fixer's file is put back");
+    assert.equal(readFileSync(state, "utf8"), "pb's own\n", "pb's state is untouched");
   });
 
   test("a git failure inside the rollback is a refusal, not a crash", () => {

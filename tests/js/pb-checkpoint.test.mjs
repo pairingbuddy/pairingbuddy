@@ -636,14 +636,47 @@ describe("the tests must pass", IN_PARALLEL, () => {
 
 });
 
+describe("pb's own state files listed as changed", IN_PARALLEL, () => {
+  // An agent that lists a file pb itself writes (the build's test list pb shows it) made no mistake in its own work: pb
+  // drops the path with a note and commits the rest, where a refusal sent every retry into the same listing (live, a
+  // build run refused three times for .pairingbuddy/run/task/tests-now.json, then stopped step-failed).
+  const STATE_FORMS = [
+    ["the build's test list", ".pairingbuddy/run/task/tests-now.json"],
+    ["a config file", ".pairingbuddy/test-config.json"],
+    ["the state directory", ".pairingbuddy"],
+    ["state reached through ..", "sub/../.pairingbuddy/test-config.json"],
+    ["state in another case", ".PairingBuddy/test-config.json"],
+  ];
+
+  for (const [name, path] of STATE_FORMS) {
+    test(`${name} is dropped with a note, and the rest is committed`, () => {
+      const repo = changedRepo();
+      writeArtifact(repo, CONFIG_KEY, configArtifact({ files_changed: ["a.txt", path] }));
+
+      const result = checkpoint(repo);
+
+      assert.equal(result.committed, true);
+      assert.deepEqual(repo.committed(), ["a.txt"], "only the agent's own file is committed");
+      assert.deepEqual(result.dropped, [path], "the dropped path is named as listed");
+      assert.match(result.note, /dropped/);
+      assert.match(result.note, /\.pairingbuddy\//, "the note says why: pb's own state");
+      assert.equal(repo.staged(), "", "nothing is left staged");
+    });
+  }
+
+  test("a return that lists only pb's state is refused as no change, and the refusal names the drop", () => {
+    const repo = changedRepo();
+    repo.write("a.txt", "a\n");
+    writeArtifact(repo, CONFIG_KEY, configArtifact({ files_changed: [".pairingbuddy/run/task/tests-now.json"] }));
+
+    assertRefuses(repo, /changed nothing[\s\S]*dropped \.pairingbuddy\/run\/task\/tests-now\.json/);
+  });
+});
+
 describe("refused paths", IN_PARALLEL, () => {
   const OUTSIDE = "/etc/hosts";
   const CASES = [
-    ["a run state file", ".pairingbuddy/run/task/ledger.json", /\.pairingbuddy/],
-    ["a config file", ".pairingbuddy/test-config.json", /\.pairingbuddy/],
-    ["the state directory", ".pairingbuddy", /\.pairingbuddy/],
-    ["state reached through ..", "sub/../.pairingbuddy/test-config.json", /\.pairingbuddy/],
-    ["state in another case", ".PairingBuddy/test-config.json", /\.pairingbuddy/],
+    ["a state directory below the top", "sub/.pairingbuddy/test-config.json", /\.pairingbuddy/],
     ["the git directory", ".git/config", /\.git/],
     ["a parent path", "../outside.txt", /outside the repo/],
     ["a parent path in disguise", "sub/../../outside.txt", /outside the repo/],

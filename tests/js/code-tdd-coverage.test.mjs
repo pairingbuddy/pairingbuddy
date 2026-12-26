@@ -97,6 +97,18 @@ test("code-tdd-a-gap-loops-back-to-placeholders-and-cycles-only-the-new-tests", 
   assert.equal(result.stopReason, null);
 });
 
+// Live: a case whose behaviour a full-env test (one that needs a dev database the single-test runs lack) already checks
+// was sent back to the build, which can never run that test. A gap that names such a test is a record for pb's task end,
+// which accepts it once the final check that ran the test passed: it is no work for the build's loop.
+test("code-tdd-a-gap-covered-by-a-full-env-test-is-no-work-for-the-build", async () => {
+  const fullEnv = { ...gap, full_env_test: { test_file: "tests/test_orders_db.py", test_function: "test_numbers_stay_gapless", final_check: "dev-db" } };
+  const { calls, result } = await runStage({ rows: [[row("t1")], [row("t1"), row("t2")]], gaps: [[fullEnv], []] });
+
+  assert.equal(callsOf(calls, PLACEHOLDERS).length, 1, "no new placeholders round for it");
+  assert.deepEqual(stepsOf(calls).slice(-2), ["verify-test-coverage code-tdd.verify-test-coverage.-.r1.a1", "stage finish"]);
+  assert.equal(result.stopReason, null);
+});
+
 test("code-tdd-the-loop-gives-placeholders-the-gaps-and-the-rows-so-far, and the next check the new rows", async () => {
   const { calls } = await runStage({ rows: [[row("t1")], [row("t1"), row("t2")]], gaps: [[gap], []] });
   const [, again] = callsOf(calls, PLACEHOLDERS);

@@ -254,6 +254,23 @@ function assertNotRefusedDirectory(path, listed) {
   if (directory !== undefined) throw new CheckpointRefused(`${listed} is inside ${directory}/, which a checkpoint never stages`);
 }
 
+// pb's own state directory at the repo's top, however the path spells it (`sub/../`, another letter case, the directory
+// itself). An agent that lists one of its files (the build's test list pb shows it, say) listed what pb writes, not its
+// own work: pb drops it with a note and goes on, since refusing it sent every retry into the same listing (live, a build
+// run refused three times for .pairingbuddy/run/task/tests-now.json, then stopped). A state directory deeper down, or
+// one reached through a link, is still refused by checkedPath.
+export function isStatePath(listed) {
+  if (typeof listed !== "string" || listed === "" || isAbsolute(listed)) return false;
+  return normalize(listed).split(sep)[0].toLowerCase() === STATE_DIRECTORY;
+}
+
+// What a return listed of pb's state, as listed, so the checkpoint's word can name each.
+export const statePathsListed = (filesChanged) => (Array.isArray(filesChanged) ? [...new Set(filesChanged.filter(isStatePath))] : []);
+export const droppedNote = (dropped) => {
+  const one = dropped.length === 1;
+  return `pb dropped ${dropped.join(", ")} from files_changed: ${one ? "it is" : "they are"} pb's own state under ${STATE_DIRECTORY}/, which no step commits. Leave ${one ? "it" : "them"} out of files_changed`;
+};
+
 function linkTargetOrNull(path) {
   try {
     return readlinkSync(path);
@@ -442,7 +459,7 @@ function renamedFrom(root, paths, whole) {
 // alreadyCommitted: this key has a commit, so a repeat of the step has nothing left to change.
 export function planCommit(root, artifactsDir, step, key, { alreadyCommitted = false, taskType = null, scope = null } = {}) {
   const artifact = readArtifact(artifactsDir, step, key);
-  const listed = [...new Set(artifact.files_changed.map((path) => checkedPath(root, path)))];
+  const listed = [...new Set(artifact.files_changed.filter((path) => !isStatePath(path)).map((path) => checkedPath(root, path)))];
   const paths = listed.length === 0 ? [] : [...new Set(statusEntries(root, listed).map(({ path }) => path))];
   const swept = paths.find((path) => !listed.includes(path));
   if (swept !== undefined) throw new CheckpointRefused(`${swept} is not listed: a listed path matched it, so that path is a directory that is gone. List its files.`);
