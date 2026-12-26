@@ -2,9 +2,9 @@
 // where, the output, what pb and the agents already tried), says what each choice actually does, marks the choice pb
 // recommends with why whenever pb can tell, and never offers a choice that cannot change the outcome (live, 2026-12-16:
 // "the same tests still fail" named no test and offered Go on, which replays the same failure). Every part shown is
-// bounded with an ellipsis; the questions page shows it whole. Pure, with no imports but the stop codes, so the mod can
-// load it.
+// bounded with an ellipsis; the questions page shows it whole. Pure, so the mod can load it.
 import { ATTEMPT_CAP, BLOCKED, HUMAN_STOPPED, TESTS_NOT_BUILT } from "./stop-codes.mjs";
+import { doorChoice, humanArgv } from "./human-door.mjs";
 
 export const ASK_LIMITS = { tests: 5, where: 3, excerpt: 320, tried: 240, lead: 200, diffLines: 12, diffLine: 120 };
 export const RECOMMENDED = " (recommended)";
@@ -106,30 +106,16 @@ export function lineDiff(before, after) {
 
 // ---------- a line only the human types ----------
 
-// The pb human verbs pb runs for a parked unit when the human picks the line from /pb-questions, with how each is named.
-// Any other line is no choice: pb runs only its own human verbs, and never one that cuts or skips a test.
-const LINE_LABELS = [
-  [/^accept$/, "Accept"],
-  [/^config keep\b/, "Keep it"],
-  [/^config reverse\b/, "Reverse it"],
-  [/^take-base$/, "Take the base in"],
-  [/^leak allow\b/, "Allow the leak"],
-  [/^allow-folder add\b/, "Allow the folder"],
-  [/^approve\b/, "Approve"],
-  [/^adopt\b/, "Adopt the run"],
-];
-
-const answerWord = (label) => String(label).trim().toLowerCase().replace(/\s+/g, "-");
-
-// The choices a kept refusal's lines (shared-node/human-wait.mjs) offer: { label, word, argv, line, does }, argv the pb
-// human verb's words after "human".
+// The choices a kept refusal's lines (shared-node/human-wait.mjs) offer, { label, word, argv, line, does }: the pb human
+// verbs pb runs for a parked unit when the human picks the line from /pb-questions, named as the door names them
+// (human-door.mjs). Any other line is no choice: pb runs only its own human verbs, never one that cuts or skips a test.
+const LINE_KINDS = new Set(["accept", "config", "base", "leak", "folder", "gate", "adopt"]);
 export function lineChoices(refusal) {
-  const lines = Array.isArray(refusal?.lines) ? refusal.lines : [];
-  return lines.flatMap((line) => {
-    const words = /(?:^|\s|!)(?:\S*\/)?pb(?:\.mjs)?\s+human\s+(.+)$/.exec(String(line).trim())?.[1]?.trim();
-    const label = words === undefined ? undefined : LINE_LABELS.find(([pattern]) => pattern.test(words))?.[1];
-    if (label === undefined) return [];
-    return [{ label, word: answerWord(label), argv: words.split(/\s+/), line, does: `pb runs pb human ${words} for this unit when it takes it up again, at the next task boundary` }];
+  return (Array.isArray(refusal?.lines) ? refusal.lines : []).flatMap((line) => {
+    const argv = humanArgv(line);
+    const { kind, label } = argv === null ? {} : doorChoice(argv);
+    if (!LINE_KINDS.has(kind)) return [];
+    return [{ label, word: label.toLowerCase().replace(/\s+/g, "-"), argv, line, does: `pb runs pb human ${argv.join(" ")} for this unit when it takes it up again, at the next task boundary` }];
   });
 }
 

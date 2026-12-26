@@ -8,6 +8,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from "fs";
 import { dirname, isAbsolute, join } from "path";
 import { fileURLToPath } from "url";
+import { isAutoMode } from "../shared-node/auto-mode.mjs";
 
 const INTERVAL_MS = 4 * 60 * 1000; // 4 minutes
 const SOLO_INTERVAL_MS = 2 * 60 * 1000; // 2 minutes
@@ -80,7 +81,7 @@ async function runReminder() {
     if (!forceInject) return input.agent_id === undefined ? RUN_REMINDER : "";
     const { readRun, runReport } = await import("../shared-node/next-action.mjs");
     const plugin = dirname(dirname(fileURLToPath(import.meta.url)));
-    const auto = input.permission_mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
+    const auto = isAutoMode(input.permission_mode);
     return [GUARDIAN_OPEN, runReport(readRun(plugin, root, { auto })), GUARDIAN_CLOSE].join("\n");
   } catch {
     return REMINDER;

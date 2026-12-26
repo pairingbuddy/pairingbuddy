@@ -1,6 +1,6 @@
 // pb publish and the leak check: before anything is pushed or opened, the outgoing diff, the commit messages and the pull
 // request text are scanned for secrets and personal data. A hit refuses with nothing pushed and no attempt used; only the
-// human's typed pb human leak allow lets a false alarm through.
+// human's pb human leak allow all lets false alarms through.
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -22,20 +22,20 @@ test("a secret in the pull request body is refused before the push", () => {
 
   assert.equal(result.code, REFUSED, `pb publish refuses, stdout ${result.stdout}`);
   assert.match(result.stderr, /aws-access-key AKIA… \(20 chars\) in the pull request body/, result.stderr);
-  assert.match(result.stderr, /"Allow it" in \/pb-questions/, "the human's line for a false alarm");
+  assert.match(result.stderr, /"Allow all" in \/pb-questions/, "one decision for every hit");
   assert.doesNotMatch(result.stderr, /IOSFODNN7EXAMPLE/, "the secret is not repeated");
   assert.equal(remoteRef(unit.repo, `refs/heads/${unit.branch}`), null, "nothing was pushed");
   assert.deepEqual(gh.prCreates(), [], "no gh pr create");
   assert.equal(readLedger(unit.repo).retries?.publish?.used ?? 0, 0, "no publish attempt is used");
   const wait = JSON.parse(readFileSync(join(unit.repo.dir, ".pairingbuddy", "run", "human-wait.json"), "utf8"));
-  assert.match(wait.lines.join("\n"), /human leak allow 1$/m, "the views show the wait on the human's line");
+  assert.match(wait.lines.join("\n"), /human leak allow all$/m, "the views show the wait on the human's line");
 });
 
 test("the human's pb human leak allow lets a false alarm through", () => {
   const unit = publishableUnit({ body: SECRET_BODY });
   publishUnit(unit);
 
-  const allowed = pb(unit.repo, "human", "leak", "allow", "1");
+  const allowed = pb(unit.repo, "human", "leak", "allow", "all");
   const { result } = publishUnit(unit);
 
   assert.equal(allowed.code, 0, allowed.stderr);
@@ -43,14 +43,25 @@ test("the human's pb human leak allow lets a false alarm through", () => {
   assert.match(result.stdout, /"result":"published"/);
 });
 
-test("allowing a hit that is not there refuses and allows nothing", () => {
+test("the human's pb human leak refuse tells the run to take the hits out, and lets nothing through", () => {
   const unit = publishableUnit({ body: SECRET_BODY });
   publishUnit(unit);
 
-  const allowed = pb(unit.repo, "human", "leak", "allow", "2");
+  const refused = pb(unit.repo, "human", "leak", "refuse");
+  const { result } = publishUnit(unit);
+
+  assert.equal(refused.code, 0, refused.stderr);
+  assert.match(readFileSync(join(unit.repo.dir, ".pairingbuddy", "human-guidance.json"), "utf8"), /Take out what the leak check found.*aws-access-key AKIA…/);
+  assert.equal(result.code, REFUSED, "the hit still does not go out");
+});
+
+test("allowing with no leak finding refuses and allows nothing", () => {
+  const unit = publishableUnit({ body: SECRET_BODY });
+
+  const allowed = pb(unit.repo, "human", "leak", "allow", "all");
 
   assert.equal(allowed.code, REFUSED, allowed.stdout);
-  assert.match(allowed.stderr, /no leak finding 2/);
+  assert.match(allowed.stderr, /no leak finding/);
 });
 
 // The push goes to git-config.json's remote: if that is not the repo the unit opened in, nothing leaves.

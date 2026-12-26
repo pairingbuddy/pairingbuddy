@@ -72,7 +72,6 @@ schemas:
 
 agents:
   apply-config-change:
-    color: magenta
     model: haiku
     tools: [Read, Edit, Write]
     skills: []
@@ -89,7 +88,6 @@ agents:
       - heading: "## Output"
 
   lens:
-    color: cyan
     model: sonnet
     tools: [Read, Grep, Glob]
     skills: []
@@ -97,9 +95,6 @@ agents:
     outputs:
       lens_result:
         schema: lens-result.schema.json
-        return_only: true
-      light_review_result:
-        schema: light-review-result.schema.json
         return_only: true
     sections:
       - heading: "## Purpose"
@@ -109,7 +104,6 @@ agents:
       - heading: "## Output"
 
   refuter:
-    color: cyan
     model: sonnet
     tools: [Read, Grep, Glob]
     skills: []
@@ -126,7 +120,6 @@ agents:
       - heading: "## Output"
 
   course-checker:
-    color: cyan
     model: sonnet
     tools: [Read, Grep, Glob]
     skills: []
@@ -143,7 +136,6 @@ agents:
       - heading: "## Output"
 
   synthesizer:
-    color: cyan
     model: opus
     tools: [Read, Grep, Glob]
     skills: []
@@ -160,7 +152,6 @@ agents:
       - heading: "## Output"
 
   runner:
-    color: green
     model: haiku
     tools: [Bash]
     skills: []
@@ -177,7 +168,6 @@ agents:
       - heading: "## Output"
 
   draft-pull-request:
-    color: blue
     model: sonnet
     skills: [creating-pull-requests]
     inputs: {}
@@ -193,7 +183,6 @@ agents:
       - heading: "## Output"
 
   curate-guidance:
-    color: cyan
     model: sonnet
     skills: []
     inputs:
@@ -225,7 +214,6 @@ agents:
       - heading: "## Output"
 
   classify-task:
-    color: cyan
     model: haiku
     skills: []
     inputs:
@@ -251,7 +239,6 @@ agents:
       - heading: "## Output"
 
   enumerate-scenarios-and-test-cases:
-    color: magenta
     model: sonnet
     skills: [enumerating-tests]
     inputs:
@@ -281,15 +268,12 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
+      - heading: "### Step 3: Open Questions"
       - heading: "### Step 4: Output"
         content: workflow_step4_output
-      - heading: "## Solo Mode"
       - heading: "## Output"
 
   create-test-placeholders:
-    color: yellow
     model: haiku
     skills: [writing-tests]
     inputs:
@@ -327,15 +311,12 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
+      - heading: "### Step 3: Open Questions"
       - heading: "### Step 4: Output"
         content: workflow_step4_output
-      - heading: "## Solo Mode"
       - heading: "## Output"
 
   implement-tests:
-    color: red
     model: sonnet
     skills: [writing-tests]
     inputs:
@@ -365,7 +346,6 @@ agents:
       - heading: "## Output"
 
   implement-code:
-    color: green
     model: sonnet
     skills: [writing-code]
     inputs:
@@ -394,7 +374,6 @@ agents:
       - heading: "## Output"
 
   identify-test-issues:
-    color: yellow
     model: opus
     skills: [writing-tests]
     inputs:
@@ -424,15 +403,12 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
+      - heading: "### Step 3: Open Questions"
       - heading: "### Step 4: Output"
         content: workflow_step4_output
-      - heading: "## Solo Mode"
       - heading: "## Output"
 
   refactor-tests:
-    color: magenta
     model: sonnet
     skills: [writing-tests, refactoring-code]
     inputs:
@@ -462,7 +438,6 @@ agents:
       - heading: "## Output"
 
   identify-code-issues:
-    color: yellow
     model: opus
     skills: [refactoring-code]
     inputs:
@@ -491,15 +466,12 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
+      - heading: "### Step 3: Open Questions"
       - heading: "### Step 4: Output"
         content: workflow_step4_output
-      - heading: "## Solo Mode"
       - heading: "## Output"
 
   refactor-code:
-    color: blue
     model: sonnet
     skills: [refactoring-code]
     inputs:
@@ -528,7 +500,6 @@ agents:
       - heading: "## Output"
 
   verify-test-coverage:
-    color: magenta
     model: sonnet
     skills: [writing-tests]
     inputs:
@@ -561,15 +532,12 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
+      - heading: "### Step 3: Open Questions"
       - heading: "### Step 4: Output"
         content: workflow_step4_output
-      - heading: "## Solo Mode"
       - heading: "## Output"
 
   run-all-tests:
-    color: green
     model: haiku
     skills: []
     inputs:
@@ -592,7 +560,6 @@ agents:
       - heading: "## Output"
 
   update-documentation:
-    color: cyan
     model: sonnet
     skills: []
     inputs:
@@ -624,15 +591,12 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
+      - heading: "### Step 3: Open Questions"
       - heading: "### Step 4: Output"
         content: workflow_step4_output
-      - heading: "## Solo Mode"
       - heading: "## Output"
 
   commit-changes:
-    color: magenta
     model: haiku
     skills: [committing-changes]
     inputs:
@@ -655,7 +619,6 @@ agents:
       - heading: "## Output"
 
   scope-refactoring:
-    color: cyan
     model: sonnet
     skills: [refactoring-code]
     inputs:
@@ -687,15 +650,12 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
+      - heading: "### Step 3: Open Questions"
       - heading: "### Step 4: Output"
         content: workflow_step4_output
-      - heading: "## Solo Mode"
       - heading: "## Output"
 
   setup-spike:
-    color: cyan
     model: sonnet
     skills: []
     inputs:
@@ -729,7 +689,6 @@ agents:
       - heading: "## Output"
 
   explore-spike-unit:
-    color: blue
     model: opus
     skills: []
     inputs:
@@ -765,15 +724,12 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
+      - heading: "### Step 3: Open Questions"
       - heading: "### Step 4: Output"
         content: workflow_step4_output
-      - heading: "## Solo Mode"
       - heading: "## Output"
 
   document-spike:
-    color: green
     model: sonnet
     skills: []
     inputs:
@@ -802,11 +758,9 @@ agents:
       - heading: "### Step 1: Read Inputs"
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
-      - heading: "### Step 3: Human Review"
-        content: workflow_step3_human_review
+      - heading: "### Step 3: Open Questions"
       - heading: "### Step 4: Output"
         content: workflow_step4_output
-      - heading: "## Solo Mode"
       - heading: "## Output"
 
   # ---------------------------------------------------------------------------
@@ -818,7 +772,6 @@ agents:
   # ---------------------------------------------------------------------------
 
   brainstorm-requirements:
-    color: cyan
     model: opus
     skills: [decomposing-tracer-bullets]
     inputs:
@@ -849,7 +802,6 @@ agents:
       - heading: "## Output"
 
   solidify-architecture:
-    color: magenta
     model: opus
     skills: []
     inputs:
@@ -883,7 +835,6 @@ agents:
       - heading: "## Output"
 
   decompose-tracer-bullets:
-    color: yellow
     model: opus
     skills: [decomposing-tracer-bullets]
     inputs:
@@ -920,7 +871,6 @@ agents:
       - heading: "## Output"
 
   sequence-tasks:
-    color: green
     model: opus
     skills: [sequencing-tasks]
     inputs:
@@ -972,7 +922,6 @@ agents:
   # ---------------------------------------------------------------------------
 
   design-ux-architect:
-    color: magenta
     model: opus
     skills: [differentiating-designs, applying-design-principles]
     inputs:
@@ -1004,7 +953,6 @@ agents:
       - heading: "## Output"
 
   design-ux-token-generator:
-    color: green
     model: sonnet
     skills: []
     inputs:
@@ -1025,7 +973,6 @@ agents:
       - heading: "## Output"
 
   design-ux-visual-builder:
-    color: blue
     model: opus
     skills: [differentiating-designs, applying-design-principles, building-components, generating-design-previews]
     inputs:
@@ -1061,7 +1008,6 @@ agents:
       - heading: "## Output"
 
   design-ux-critic:
-    color: yellow
     model: opus
     skills: [differentiating-designs, critiquing-designs, applying-design-principles]
     inputs:
@@ -1093,7 +1039,6 @@ agents:
       - heading: "## Output"
 
   design-ux-explorer:
-    color: cyan
     model: opus
     skills: [differentiating-designs]
     inputs:
@@ -1115,7 +1060,6 @@ agents:
       - heading: "## Output"
 
   design-ux-validator:
-    color: green
     model: sonnet
     skills: []
     inputs:
@@ -1145,7 +1089,6 @@ agents:
       - heading: "## Output"
 
   design-ux-gallery-generator:
-    color: cyan
     model: sonnet
     skills: [generating-exploration-gallery]
     inputs:

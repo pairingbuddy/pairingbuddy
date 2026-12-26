@@ -14,26 +14,33 @@ test("the coding skill says a doubt about pb's next step is set aside and the st
   assert.match(skill, /doubt[^.\n]*next step pb names[^\n]*pb question add[^\n]*take the step/i);
 });
 
-// A stop pb names (a [HUMAN] task, the plan done, a line only the human types) is pb's, not a doubt: filing a question
-// about it gets it answered by default and hides the stop. The session reports it and ends the turn.
-const STOP_RULE = /stop pb names[^\n]*\[HUMAN\] task[^\n]*plan[^\n]*done[^\n]*human[^\n]*(do not|never) file a question[^\n]*report it/i;
+// A stop pb names (a [HUMAN] task, a line only the human types) is pb's, not a doubt: filing a question about it gets it
+// answered by default and hides the stop. A step that is wrong is skipped (pb status --action --skip), and the turn ends
+// only when pb says nothing can go on: never on a wrong step alone.
+const STOP_RULE = /stop pb names[^\n]*\[HUMAN\] task[^\n]*human[^\n]*(do not|never) file a question/i;
+const SKIP = /status --action --skip '[^\n]*nothing can go on/i;
+const NO_END_ON_STOP = /report it and end the turn/i;
 
-test("the coding skill says a stop pb names is reported, never filed as a question", () => {
-  const skill = readFileSync(join(ROOT, "skills", "coding", "SKILL.md"), "utf8");
+const sayAll = (text) => {
+  assert.match(text, STOP_RULE);
+  assert.match(text, SKIP);
+  assert.doesNotMatch(text, NO_END_ON_STOP);
+};
 
-  assert.match(skill, STOP_RULE);
+test("the coding skill says a stop pb names is never filed as a question, and a wrong step is skipped, never a reason to end", () => {
+  sayAll(readFileSync(join(ROOT, "skills", "coding", "SKILL.md"), "utf8"));
 });
 
-test("the SessionStart note for a session with no human says a stop pb names is reported, never filed as a question", () => {
-  const hook = readFileSync(join(ROOT, "hooks", "session-start.mjs"), "utf8");
-
-  assert.match(hook, STOP_RULE);
+test("the SessionStart note for a session with no human says the same", () => {
+  sayAll(readFileSync(join(ROOT, "hooks", "session-start.mjs"), "utf8"));
 });
 
-test("the Stop hook's no-human rule and its unit-with-no-run step say a stop pb names is reported, never filed as a question", async () => {
-  const stopHook = readFileSync(join(ROOT, "hooks", "stop.mjs"), "utf8");
+test("the Stop hook's no-human rule and its unit-with-no-run step say the same", async () => {
+  const { SKIP_RULE } = await import("../../shared-node/route-skip.mjs");
   const { UNIT_WITH_NO_RUN } = await import("../../shared-node/next-action.mjs");
+  const stopHook = readFileSync(join(ROOT, "hooks", "stop.mjs"), "utf8");
 
-  assert.match(stopHook.match(/const NO_HUMAN_RULE = "([^\n]*)";/)[1], STOP_RULE);
-  assert.match(UNIT_WITH_NO_RUN, STOP_RULE);
+  assert.match(stopHook, /noHumanRule\(SKIP_RULE\)/);
+  sayAll(SKIP_RULE);
+  sayAll(UNIT_WITH_NO_RUN);
 });

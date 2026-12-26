@@ -1,12 +1,20 @@
 #!/usr/bin/env node
 // UserPromptSubmit hook: the human saying go on lifts their pause (pb human pause), as pb human resume does. Only a bare
 // go-on counts (shared-node/pause.mjs isGoOn), and only from a human: the prompt claude -p sends (pb human watch, Solo) is
-// never the human's word, so it never lifts a pause. Never blocks a prompt, and a failure here is silent.
+// never the human's word, so it never lifts a pause. Every prompt also records the session's auto verdict where it survives
+// with no run open (shared-node/session-mode.mjs), since the human may have changed the permission mode before it. Never
+// blocks a prompt, and a failure here is silent.
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 
 try {
   const payload = JSON.parse(readFileSync(0, "utf8"));
+  try {
+    const { recordSessionModeFromHook } = await import("../shared-node/session-mode.mjs");
+    recordSessionModeFromHook(payload);
+  } catch {
+    // The pause below does not depend on it.
+  }
   const { clearPause, isGoOn, readPause } = await import("../shared-node/pause.mjs");
   if (process.env.CLAUDE_CODE_ENTRYPOINT !== "sdk-cli" && isGoOn(payload.prompt)) {
     const { findSessionHome, findSessionRoot } = await import("../shared-node/run-root.mjs");

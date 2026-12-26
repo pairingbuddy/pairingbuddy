@@ -32,7 +32,7 @@ function goodLedger(over = {}) {
 
 const commit = (sha, subject) => ({ sha, subject });
 
-// The workflow agents the recorder read: the coverage check comes after the last GREEN and the last refactor.
+// The workflow agents the recorder read: the coverage check comes after the last GREEN.
 const agent = (t, role) => ({ t, kind: "workflow_agent", name: `pb1 code-tdd ${role}`, agentType: `pairingbuddy:${role}` });
 const AGENTS = [agent(1, "implement-tests"), agent(2, "implement-code"), agent(3, "verify-test-coverage")];
 const check = (ledger, log, options = {}) => assertControlFlow(ledger, log, { agents: AGENTS, ...options });
@@ -151,69 +151,30 @@ for (const [what, ledger, log, pattern] of [
   });
 }
 
-// ---------- new_feature: a feat GREEN, then the cycle's refactor, each fix group kept green by the CLI ----------
+// ---------- new_feature: a feat GREEN, and no review of a cycle: the safety net is the one review of a task ----------
 
-const refactorKey = (role, id = "t1") => `code-tdd.${role}.${id}.r1.a1`;
-const refactorCheckpoint = (role, sha, id = "t1") => ({ step: "refactor", key: refactorKey(role, id), committed: true, sha });
-// The closed tests' run the CLI makes before a fix group's commit, at the HEAD that commit goes on.
-const closedRun = (head, exitCodes = [0]) => ({ head, passed: exitCodes.every((code) => code === 0), runs: exitCodes.map((exitCode) => ({ exitCode })) });
-const FEATURE_LOG = [commit("p", "test: add placeholder"), commit("r1", "test: pin the order total"), commit("g1", "feat: add order_total"), commit("x1", "test: name the example"), commit("x2", "refactor: name the VAT rate")];
-const FEATURE_AGENTS = [agent(1, "implement-tests"), agent(2, "implement-code"), agent(3, "refactor-tests"), agent(4, "refactor-code"), agent(5, "verify-test-coverage")];
+const FEATURE_LOG = [commit("p", "test: add placeholder"), commit("r1", "test: pin the order total"), commit("g1", "feat: add order_total")];
+const featureLedger = (over = {}) => goodLedger({ taskType: "new_feature", ...over });
+const checkFeature = (ledger = featureLedger(), log = FEATURE_LOG, options = {}) => assertControlFlow(ledger, log, { type: "new_feature", agents: AGENTS, ...options });
 
-function featureLedger(over = {}) {
-  return goodLedger({
-    taskType: "new_feature",
-    checkpoints: [placeholder, { step: "red", committed: true, sha: "r1" }, { step: "green", committed: true, sha: "g1" }, refactorCheckpoint("refactor-tests", "x1"), refactorCheckpoint("refactor-code", "x2"), { step: "refactor", key: refactorKey("refactor-code"), committed: false, sha: null }],
-    commits: FEATURE_LOG.map(({ sha }) => sha),
-    ...over,
-  });
-}
-
-// What the recorder saw: the final ledger, and one snapshot for each closed-tests run on the way.
-const FEATURE_SNAPSHOTS = [closedRun("g1"), closedRun("x1")].map((refactor) => featureLedger({ tests: { ...featureLedger().tests, refactor } }));
-const checkFeature = (ledger = featureLedger(), log = FEATURE_LOG, options = {}) => assertControlFlow(ledger, log, { type: "new_feature", agents: FEATURE_AGENTS, snapshots: [...FEATURE_SNAPSHOTS, ledger], ...options });
-
-test("new_feature: a feat GREEN, then refactor fix groups that each kept the closed tests green, passes", () => {
+test("new_feature: a feat GREEN, then the coverage check, passes", () => {
   checkFeature();
 });
 
-test("new_feature: a docs commit may follow the refactor", () => {
+test("new_feature: a docs commit may follow the cycles", () => {
   checkFeature(featureLedger({ commits: [...FEATURE_LOG.map(({ sha }) => sha), "d"] }), [...FEATURE_LOG, commit("d", "docs: note it")]);
 });
 
-const featureFails = (what, pattern, ledger, log = FEATURE_LOG, options = {}) => [what, pattern, ledger, log, options];
-const onlyCodeFix = { checkpoints: [placeholder, { step: "red", committed: true, sha: "r1" }, { step: "green", committed: true, sha: "g1" }, refactorCheckpoint("refactor-code", "x1")], commits: ["p", "r1", "g1", "x1"] };
-
-for (const [what, pattern, ledger, log, options] of [
-  featureFails("a fix commit at GREEN", /commit types/, featureLedger(), [FEATURE_LOG[0], FEATURE_LOG[1], commit("g1", "fix: add order_total"), ...FEATURE_LOG.slice(3)]),
-  featureFails("no refactor commit, so the refactor step had nothing to do", /refactor/, featureLedger({ checkpoints: featureLedger().checkpoints.slice(0, 3), commits: ["p", "r1", "g1"] }), FEATURE_LOG.slice(0, 3)),
-  featureFails("a refactor commit with a feat type", /commit types/, featureLedger(), [...FEATURE_LOG.slice(0, 4), commit("x2", "feat: more")]),
-  featureFails("a refactor-tests commit typed refactor", /commit types/, featureLedger(), [...FEATURE_LOG.slice(0, 3), commit("x1", "refactor: tests"), FEATURE_LOG[4]]),
-  featureFails("a refactor commit out of place", /t1/, featureLedger({ checkpoints: [placeholder, { step: "red", committed: true, sha: "r1" }, { step: "green", committed: true, sha: "g1" }, refactorCheckpoint("refactor-tests", "x2"), refactorCheckpoint("refactor-code", "x1")] })),
-  featureFails("a refactor commit with no closed-tests run at its parent", /x2.*closed tests/, featureLedger(), FEATURE_LOG, { snapshots: [FEATURE_SNAPSHOTS[0]] }),
-  featureFails("a refactor commit whose closed-tests run failed", /x2.*closed tests/, featureLedger(), FEATURE_LOG, { snapshots: [FEATURE_SNAPSHOTS[0], featureLedger({ tests: { ...featureLedger().tests, refactor: closedRun("x1", [0, 1]) } })] }),
-  featureFails("a refactor commit whose closed-tests run ran nothing", /x2.*closed tests/, featureLedger(), FEATURE_LOG, { snapshots: [FEATURE_SNAPSHOTS[0], featureLedger({ tests: { ...featureLedger().tests, refactor: closedRun("x1", []) } })] }),
-  featureFails("a task the classifier took for a bug fix", /task type/, featureLedger({ taskType: "bug_fix" })),
-  featureFails("no coverage check", /coverage/, featureLedger(), FEATURE_LOG, { agents: FEATURE_AGENTS.slice(0, -1) }),
-  featureFails("a coverage check before the last refactor", /coverage/, featureLedger(), FEATURE_LOG, { agents: [...FEATURE_AGENTS.slice(0, 2), agent(2.5, "verify-test-coverage"), ...FEATURE_AGENTS.slice(2, 4)] }),
+for (const [what, pattern, ledger, log = FEATURE_LOG, options = {}] of [
+  ["a fix commit at GREEN", /commit types/, featureLedger(), [FEATURE_LOG[0], FEATURE_LOG[1], commit("g1", "fix: add order_total")]],
+  ["a commit after GREEN that no step made", /commit types/, featureLedger({ commits: [...FEATURE_LOG.map(({ sha }) => sha), "x1"] }), [...FEATURE_LOG, commit("x1", "refactor: name the VAT rate")]],
+  ["a task the classifier took for a bug fix", /task type/, featureLedger({ taskType: "bug_fix" })],
+  ["no coverage check", /coverage/, featureLedger(), FEATURE_LOG, { agents: AGENTS.slice(0, -1) }],
 ]) {
   test(`S2 new_feature fails on ${what}`, () => {
     assert.throws(() => checkFeature(ledger, log, options), (e) => e instanceof SmokeError && pattern.test(e.message));
   });
 }
-
-test("a refactor-code fix group that touched tests alone may be a test commit", () => {
-  const ledger = featureLedger(onlyCodeFix);
-
-  checkFeature(ledger, [...FEATURE_LOG.slice(0, 3), commit("x1", "test: rename")], { snapshots: [FEATURE_SNAPSHOTS[0], ledger] });
-});
-
-test("bug_fix fails S2 on any refactor commit, since only new_feature refactors", () => {
-  const ledger = goodLedger({ ...onlyCodeFix });
-  const log = [...GOOD_LOG, commit("x1", "refactor: tidy")];
-
-  assert.throws(() => check(ledger, log, { snapshots: [featureLedger({ tests: { ...featureLedger().tests, refactor: closedRun("g1") } }), ledger] }), (e) => e instanceof SmokeError && /refactor/.test(e.message));
-});
 
 test("bug_fix fails S2 with no coverage check after its GREEN", () => {
   assert.throws(() => check(goodLedger(), GOOD_LOG, { agents: AGENTS.slice(0, 2) }), (e) => e instanceof SmokeError && /coverage/.test(e.message));

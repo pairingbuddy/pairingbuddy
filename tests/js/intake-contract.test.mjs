@@ -37,15 +37,18 @@ const readRepoFile = (path) => readFileSync(new URL(`../../${path}`, import.meta
 const CLASSIFY_FIELDS = ["pb_key", "ambiguity", "task_type", "confidence", "rationale"];
 
 test("classify-task-result-schema-requires-every-field-and-the-agent-lists-them", () => {
-  // The return schema requires exactly the five fields and refuses others, and the paths-block Output JSON in the agent lists the same fields.
+  // The return schema requires exactly the five fields and refuses others but pb_call, which pb's hook sets, and the
+  // paths-block Output JSON in the agent lists the same fields.
   const schema = JSON.parse(readRepoFile("contracts/schemas/classify-task-result.schema.json"));
   const agent = readRepoFile("agents/classify-task.md");
   const pathsJson = /With a `<paths>` block, return the result as your StructuredOutput[^\n]*\n\n```json\n([\s\S]*?)\n```/.exec(agent)?.[1];
+  const all = [...CLASSIFY_FIELDS, "pb_call"].sort();
 
   assert.deepEqual([...schema.required].sort(), [...CLASSIFY_FIELDS].sort(), "the schema requires exactly the five fields");
+  assert.deepEqual(Object.keys(schema.properties).sort(), all, "the schema allows the five fields and pb's record");
   assert.equal(schema.additionalProperties, false, "the schema refuses extra fields");
   assert.ok(pathsJson, "the Output section has a paths-block JSON block");
-  assert.deepEqual(Object.keys(JSON.parse(pathsJson)).sort(), [...CLASSIFY_FIELDS].sort(), "the inline Output JSON lists exactly the schema fields");
+  assert.deepEqual(Object.keys(JSON.parse(pathsJson)).sort(), all, "the inline Output JSON lists exactly the schema fields");
 });
 
 test("classify-task-result-is-return-only-in-agent-config", () => {

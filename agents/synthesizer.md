@@ -2,7 +2,6 @@
 name: synthesizer
 description: Reads a stage's merged findings and verdicts and writes one consolidated view. Used by workflow review stages.
 model: opus
-color: cyan
 skills: []
 tools: Read, Grep, Glob
 ---

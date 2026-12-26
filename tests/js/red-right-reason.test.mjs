@@ -83,6 +83,29 @@ test("a RED whose test file never loads is never a valid RED: the build's end le
   assert.ok((repo.ledger().advice ?? []).some(({ step, item, text }) => step === "skip" && item === "t0" && /wrong reason/.test(text)), "the advice keeps why");
   assert.notEqual(repo.ledger().tests.perTest.t0?.red?.done, true, "no RED is recorded");
   assert.equal(stand.tries["implement-code t0"], undefined, "GREEN never chased it");
+  // A rebuild must bring something new (live, 2026-12-25): the one rebuild landed no commit and left the same test open,
+  // so there is no second.
+  assert.deepEqual(repo.ledger().tests.rebuilds, [1], "one rebuild, then the stop");
+});
+
+// In auto mode no human answers, so the test the rebuilds could not close is no stop: pb cuts it, records why (the report
+// lists the cut as a check a person still runs, and the human can bring the test back at the end review), and goes on.
+test("in auto mode a test whose rebuilds stalled is cut by pb, recorded, and the build goes on", async () => {
+  const repo = makeRepo({ taskType: "bug_fix", policy: { mode: "auto", source: "permission_mode" } });
+  repo.outcomes(OUTCOMES);
+  const stand = build(repo, {
+    "implement-tests": (id) => {
+      if (id !== "t0") return undefined;
+      repo.write("tests/a.mjs", "real t0 BROKEN\nplaceholder t1\n");
+      return { commit_subject: "cover t0", files_changed: ["tests/a.mjs"] };
+    },
+  });
+  await run(repo, stand);
+  const ledger = repo.ledger();
+  assert.equal(ledger.stop, null, JSON.stringify(ledger.stop));
+  const cut = (ledger.tests.cut ?? []).find(({ id }) => id === "t0");
+  assert.equal(cut?.by, "pb", JSON.stringify(ledger.tests.cut));
+  assert.match(cut.reason, /stopped making progress/);
 });
 
 test("a RED whose run of the test alone exits outside the failure codes naming nothing, while its file names it failing, stands on the file's run: no stop, no try spent", async () => {

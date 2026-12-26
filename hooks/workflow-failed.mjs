@@ -44,10 +44,17 @@ async function retryMayGo(payload) {
   }
 }
 
+// A pb build on disk other than the session's starts nothing new until a restart (shared-node/quiet-on-update.mjs), so a
+// denied pb step is not handed back for a retry.
+async function pbWasUpdated(payload) {
+  const { sessionDrift } = await import("../shared-node/quiet-on-update.mjs");
+  return sessionDrift(payload.session_id) !== null;
+}
+
 try {
   const payload = JSON.parse(readFileSync(0, "utf8"));
   if (isStageCall(payload)) await freeStart(payload);
-  if (payload.hook_event_name === "PermissionDenied" && (isStageCall(payload) || isPbCommand(payload)) && (await retryMayGo(payload))) {
+  if (payload.hook_event_name === "PermissionDenied" && (isStageCall(payload) || isPbCommand(payload)) && !(await pbWasUpdated(payload)) && (await retryMayGo(payload))) {
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionDenied", retry: true } }));
   }
 } catch {

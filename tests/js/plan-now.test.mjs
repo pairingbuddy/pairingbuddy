@@ -112,20 +112,3 @@ test("the window keeps the now row and its tracer and unit rows first, even when
   assert.deepEqual(ids.slice(0, 2), [0, 1], "the tracer and unit rows lead");
   assert.ok(ids.includes(focus), "the now row is shown");
 });
-
-// Finish before starting: while the cap on unfinished units holds, no new unit opens, and the PLAN block says so.
-test("with the cap holding new work and nothing running, the first PLAN line says why no new unit opens", () => {
-  const units = [{ unit: "T8a", tracer: null, pr: null, tasks: [task("Task 1: a", true), task("Task 2: b")] }, { unit: "T8b", tracer: null, pr: null, tasks: [task("Task 3: c")] }];
-  const plan = planNow({ units, states: ["parked", "todo"], waiting: ["T8a"], cap: { count: 3, cap: 3 } });
-  assert.equal(plan.next, null, "no new unit is next while the cap holds");
-  assert.equal(nothingRunningLine(plan, 0), "nothing running · no new unit: 3 unfinished, cap 3");
-  assert.equal(nothingRunningLine(plan, 30), "nothing running · no new…");
-  const under = planNow({ units, states: ["parked", "todo"], waiting: ["T8a"], cap: { count: 2, cap: 3 } });
-  assert.equal(nothingRunningLine(under, 0), "nothing running · next: Task 3");
-});
-
-test("the cap never hides the open unit's own next task", () => {
-  const units = [{ unit: "T8b", tracer: null, pr: null, tasks: [task("Task 3: c")] }];
-  const plan = planNow({ units, states: ["open"], open: { unit: "T8b", tasks: [] }, cap: { count: 3, cap: 3 } });
-  assert.equal(nothingRunningLine(plan, 0), "nothing running · next: Task 3");
-});

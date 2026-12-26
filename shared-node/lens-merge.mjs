@@ -72,8 +72,8 @@ export function retryPieceParts(firstParts, resultOf) {
 // reader said in not_checked. parts: every part read, retries last. readers: each reader's pieces still unread after its
 // retry. answered: the parts whose not_checked the record replaces (a part that got a retry, and a retry that still left
 // pieces unread, which its line names). healed: the first parts whose retry read every piece they skipped. lines: one
-// not-covered line per retry that still left pieces unread. kind names the reader in the lines ("lens", "light review").
-export function pieceCoverage({ readers, pieces, resultOf, kind = 'lens' }) {
+// not-covered line per retry that still left pieces unread.
+export function pieceCoverage({ readers, pieces, resultOf }) {
   const first = firstPieceParts(readers, pieces);
   const retries = retryPieceParts(first, resultOf);
   const left = retries.map((part) => ({ part, unread: unreadOf(part, resultOf(part.name)) })).filter(({ unread }) => unread.length > 0);
@@ -82,7 +82,7 @@ export function pieceCoverage({ readers, pieces, resultOf, kind = 'lens' }) {
     readers: readers.map((name) => ({ name, unread: left.filter(({ part }) => part.reader === name).flatMap(({ unread }) => unread) })),
     answered: [...retries.map(({ rerunOf }) => rerunOf), ...left.map(({ part }) => part.name)],
     healed: retries.filter((part) => !left.some((one) => one.part === part)).map(({ rerunOf }) => rerunOf),
-    lines: left.map(({ part, unread }) => `the ${part.reader} ${kind} did not read ${unread.join(', ')}, even when asked again`),
+    lines: left.map(({ part, unread }) => `the ${part.reader} lens did not read ${unread.join(', ')}, even when asked again`),
   };
 }
 
@@ -119,27 +119,42 @@ export function wiredLensConfig(lensMap, stage, taskType) {
   const rows = lensMap.rows.filter((candidate) => candidate.stage === stage || `code-${candidate.stage}` === stage);
   const row = rows.find((candidate) => candidate.taskTypes?.includes(taskType)) ?? rows.find((candidate) => candidate.taskTypes === undefined);
   if (row === undefined) return { lenses: [] };
-  const { refute, maxRefuters, maxFindingsPerLens } = row;
-  return { lenses: row.taskTypes === undefined && row.wiresAll !== true ? row.lenses.slice(0, 1) : row.lenses, refute, maxRefuters, maxFindingsPerLens };
+  const { refute, maxFindingsPerLens } = row;
+  return { lenses: row.taskTypes === undefined && row.wiresAll !== true ? row.lenses.slice(0, 1) : row.lenses, refute, maxFindingsPerLens };
 }
 
 // What makes two findings one: the same place and the same claim, whichever lens or part said them. A place is a file and
-// its lines ("cart.py:11", "pr-body.md lines 5-7", ".pairingbuddy/run/pr-body.md:5-7 (Impact)" are told the same way);
-// a file alone names no place two findings can share, so such a finding is never merged. Two claims are the same when
-// at least SAME_CLAIM_OVERLAP of their words (the gist: the title, else the claim's first sentence) are shared.
+// its lines ("cart.py:11", "pr-body.md lines 5-7", ".pairingbuddy/run/pr-body.md:5-7 (Impact)" are told the same way).
+// Two places are one when they name the same file and their lines overlap, or when one of them names the file alone and
+// the other its lines: a lens that judges the task as a whole (the done conditions) names the file, and a lens that reads
+// the code names the line, of the one claim (live: the code lens's fix answered it, and the done conditions' saying of
+// it, left as is, became an edge gap the send-back rebuilt). Lines next to each other are two places: two short claims a
+// line apart ("Totals ignore quantity", "Totals ignore discounts") share half their words and are two things. Two
+// findings that both name the file alone share no place, and a finding that names no file is never merged. Two claims are the same when at least SAME_CLAIM_OVERLAP of their words (the gist: the title,
+// else the claim's first sentence) are shared.
 export const SAME_CLAIM_OVERLAP = 0.5;
 const COMMON_WORDS = new Set(['the', 'and', 'for', 'this', 'that', 'with', 'are', 'was', 'its', 'but', 'from', 'only', 'into', 'than', 'has', 'have', 'not']);
 const plainText = (text) => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
-function placeOfFinding(finding) {
+const FILE_LIKE = /^[\w@.~+-][\w@.~+/-]*\.\w+$/;
+// Where a finding points: { file, from, to }, the lines null when it names the file alone; null when it names no file.
+export function placeOfFinding(finding) {
   const where = plainText(finding.where)
     .replace(/\s*\([^()]*\)$/, '')
     .replace(/,?\s+lines?\s+(\d+(?:-\d+)?)$/, ':$1')
     .replace(/^(?:\.\/)?(?:\.pairingbuddy\/run\/)?/, '');
-  return /:\d+(-\d+)?$/.test(where) ? where : null;
+  const match = /^(\S+?)(?::(\d+)(?:-(\d+))?)?$/.exec(where);
+  if (match === null || !FILE_LIKE.test(match[1])) return null;
+  const from = match[2] === undefined ? null : Number(match[2]);
+  return { file: match[1], from, to: match[3] === undefined ? from : Math.max(from, Number(match[3])) };
 }
+const linesOverlap = (a, b) => a.from <= b.to && b.from <= a.to;
+const samePlace = (a, b) => a.file === b.file && ((a.from === null) !== (b.from === null) || (a.from !== null && linesOverlap(a, b)));
 const gistOfFinding = ({ title, claim }) => (typeof title === 'string' && title.trim() !== '' ? title : String(claim ?? '').split(/(?<=[.!?])\s/)[0]);
-const wordsOf = (finding) => new Set(plainText(gistOfFinding(finding)).split(/[^a-z0-9]+/).filter((word) => word.length > 2 && !COMMON_WORDS.has(word)));
-function sameClaim(a, b) {
+// The words a claim is told by: lower case, past the short and the common ones. The edge gaps read them too.
+export const claimWords = (text) => new Set(plainText(text).split(/[^a-z0-9]+/).filter((word) => word.length > 2 && !COMMON_WORDS.has(word)));
+const wordsOf = (finding) => claimWords(gistOfFinding(finding));
+// Whether two sets of claimWords say one thing.
+export function sameClaim(a, b) {
   if (a.size === 0 || b.size === 0) return a.size === b.size;
   const shared = [...a].filter((word) => b.has(word)).length;
   return shared / (a.size + b.size - shared) >= SAME_CLAIM_OVERLAP;
@@ -151,7 +166,7 @@ export function sameFindingGroups(findings) {
   for (const finding of findings) {
     const place = placeOfFinding(finding);
     const words = wordsOf(finding);
-    const group = place === null ? undefined : groups.find((one) => one.place === place && sameClaim(one.words, words));
+    const group = place === null ? undefined : groups.find((one) => one.place !== null && samePlace(one.place, place) && sameClaim(one.words, words));
     if (group === undefined) groups.push({ place, words, members: [finding] });
     else group.members.push(finding);
   }
@@ -186,38 +201,39 @@ function namesOnlyIgnoredFields(lens, finding) {
   return named.length > 0 && named.every((field) => (lens.ignoreFields ?? []).includes(field));
 }
 
-// config: { refute, maxRefuters, maxFindingsPerLens }, as in wiredLensConfig. How many top-ranked findings get a refuter;
-// null when the stage does not refute.
-function refuterCountOf({ refute, maxRefuters }) {
-  return refute === undefined || refute === 'none' ? null : maxRefuters;
-}
+// config: { refute, maxFindingsPerLens }, as in wiredLensConfig. Whether the stage refutes at all.
+const refutesOf = ({ refute }) => refute !== undefined && refute !== 'none';
 
-// returns: one { lens: { name }, result } per configured lens, in lens order. A null or missing result means that lens is uncovered.
+// returns: one { lens: { name }, result } per configured lens, in lens order. A null or missing result means that lens is uncovered, and so does one that said it
+// could not review (could_not_review), which unreviewed names too: G:task-end reads it as a task not reviewed.
 // Each lens's findings are tagged and ranked and cut to config.maxFindingsPerLens (no cap keeps all), then all are ranked
-// together. The plan splits that list: sent is what goes to a refuter (the top maxRefuters, or everything when the stage
-// does not refute), pastCut is the rest, which nobody attacks.
+// together, and the fix takes them all: no count of refuters cuts one (the one stall rule). Only a high finding is worth a
+// refuter, as it blocks and a wrong one costs a fix: sent goes to a refuter, and standing (every other finding) stands as said.
 export function rankLensReturns(returns, config) {
-  const refuterCount = refuterCountOf(config);
+  const refuting = refutesOf(config);
   const perLens = returns.map(({ lens, result }) => {
-    const covered = hasFindings(result) && !(lens.needsCorpus === true && Array.isArray(config.corpus) && config.corpus.length === 0);
+    // A lens that said it could not see its subject checked nothing: its findings are guesses, and it is no pass.
+    const unreviewed = result?.could_not_review === true;
+    const covered = hasFindings(result) && !unreviewed && !(lens.needsCorpus === true && Array.isArray(config.corpus) && config.corpus.length === 0);
     const inScope = covered ? result.findings.filter((finding) => !namesOnlyIgnoredFields(lens, finding)) : [];
     const ranked = inScope.map((finding, n) => tagFinding(lens.name, finding, n)).sort(byRank);
     const kept = config.maxFindingsPerLens === undefined ? ranked : ranked.slice(0, config.maxFindingsPerLens);
-    return { lens: lens.name, covered, kept, dropped: ranked.length - kept.length };
+    return { lens: lens.name, covered, unreviewed, kept, dropped: ranked.length - kept.length };
   });
   // The same finding said by several lenses or parts goes on once, as its highest ranked saying: one refuter, one fix,
   // one line at the gate. duplicates names each saying left out and the one it is a duplicate of.
   const groups = sameFindingGroups(perLens.flatMap(({ kept }) => kept).sort(byRank));
   const ranked = groups.map(([first]) => first);
   const duplicates = groups.flatMap(([first, ...rest]) => rest.map(({ id }) => ({ id, of: first.id })));
-  const cut = refuterCount === null ? ranked.length : refuterCount;
+  const isHigh = ({ severity }) => !refuting || severity === 'high';
   return {
-    refuting: refuterCount !== null,
+    refuting,
     uncovered: perLens.filter(({ covered }) => !covered).map(({ lens }) => lens),
+    unreviewed: perLens.filter(({ unreviewed }) => unreviewed).map(({ lens }) => lens),
     trimmed: perLens.filter(({ dropped }) => dropped > 0).map(({ lens, dropped }) => ({ lens, dropped })),
     duplicates,
-    sent: ranked.slice(0, cut),
-    pastCut: ranked.slice(cut),
+    sent: ranked.filter(isHigh),
+    standing: ranked.filter((finding) => !isHigh(finding)),
   };
 }
 
@@ -225,31 +241,32 @@ export function rankLensReturns(returns, config) {
 const withReason = (finding, verdict) => (typeof verdict?.reason === 'string' ? { ...finding, reason: verdict.reason } : finding);
 
 // verdicts: the verdicts acceptVerdict let through, one per finding at most. They count only when the plan refutes. A sent
-// finding with a "refuted" verdict moves from survivors to refuted; a sent finding with no verdict is unrefuted, like every
-// finding past the cut, and unrefuted findings never block.
+// finding with a "refuted" verdict moves from survivors to refuted; a sent finding with no verdict is unrefuted, and
+// unrefuted findings never block. A standing finding (not high) survives as said.
 // stopReason, attempts and lessons are neutral: lensAttack sets stopReason, and later tasks fill the rest.
-export function settleLensRound({ refuting, uncovered, sent, pastCut }, verdicts = []) {
+export function settleLensRound({ refuting, uncovered, unreviewed = [], sent, standing = [] }, verdicts = []) {
   const byId = new Map(refuting ? verdicts.map((verdict) => [verdict.finding_id, verdict]) : []);
   const answered = refuting ? sent.filter(({ id }) => byId.has(id)) : sent;
   const unanswered = refuting ? sent.filter(({ id }) => !byId.has(id)) : [];
   const isRefuted = ({ id }) => byId.get(id)?.verdict === 'refuted';
   return {
     uncovered,
+    unreviewed,
     refuted: answered.filter(isRefuted).map((finding) => withReason(finding, byId.get(finding.id))),
-    unrefuted: [...unanswered, ...pastCut].map((finding) => ({ ...finding, blocking: false })),
+    unrefuted: unanswered.map((finding) => ({ ...finding, blocking: false })),
     attempts: 0,
     lessons: [],
     stopReason: null,
-    survivors: answered.filter((finding) => !isRefuted(finding)),
+    survivors: [...answered.filter((finding) => !isRefuted(finding)), ...standing],
   };
 }
 
 // What became of each finding of a settled round, in plain words. A refuted finding was not a real problem; a survivor
-// whose lens a kept fix answered was fixed (a fix group is one lens's survivors); every other finding was left as is,
-// since the fix loop is only given survivors. keptLenses: the lenses whose fix group a kept fix answered. The gate's
-// open-doubt check and the stage's return to the session both read this one rule.
+// whose lens the kept fix answered was fixed; every other finding was left as is, since the fix is only given survivors.
+// keptLenses: the lenses the kept fix answered (all of the fix's, or all but a missed finding's). The gate's open-doubt
+// check and the stage's return to the session both read this one rule.
 export function findingOutcomes({ survivors = [], refuted = [], unrefuted = [] }, keptLenses = []) {
-  // A fix group is one lens's survivors from all its parts, so a kept fix answers every part of that lens.
+  // A lens read in parts is still one lens, so a kept fix answers every part of it.
   const kept = new Set([...keptLenses].map(lensOfPart));
   // The title is the gist a lens gives with each new finding; older returns carry none, so it is left out then.
   const outcomeOf = ({ id, title, claim, where }, outcome) => ({ id, ...(typeof title === 'string' ? { title } : {}), claim, where, outcome });
@@ -258,17 +275,6 @@ export function findingOutcomes({ survivors = [], refuted = [], unrefuted = [] }
     ...refuted.map((finding) => outcomeOf(finding, 'not a real problem')),
     ...unrefuted.map((finding) => outcomeOf(finding, 'left as is')),
   ];
-}
-
-// The fix groups of a round's survivors: one per lens, whatever parts of it said them, in survivor order, as g1, g2, ...
-// A lens read in parts is still one lens: its findings are fixed by one redraft or one fix, never one per part.
-export function fixGroupsOf(survivors) {
-  const byLens = new Map();
-  survivors.forEach((finding) => {
-    const lens = lensOfPart(lensOfFinding(finding));
-    byLens.set(lens, [...(byLens.get(lens) ?? []), finding]);
-  });
-  return [...byLens].map(([lens, findings], i) => ({ id: `g${i + 1}`, lens, findings }));
 }
 
 // The report's one call: rank, then settle over the verdicts the tap recorded.

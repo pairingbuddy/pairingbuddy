@@ -7,10 +7,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { STALL_AFTER } from "../../shared-node/limits.mjs";
+import { STALL_AFTER, stallAfter } from "../../shared-node/limits.mjs";
 import {
   STEP_STOPS, STILL_RUNNING_EXIT,
-  checkpointRoute, finishedIn, fixCheckpointOutcome, fixRetryRoute, fixStopReason, okDoc, refusalRoute, resumeAt, returnedRoute,
+  checkpointRoute, finishedIn, fixCheckpointOutcome, fixStopReason, okDoc, refusalRoute, resumeAt, returnedRoute,
   rollbackRoute, runStepHalt, sendBackRoute, triesOutRoute, unfinishedRoute,
 } from "../../shared-node/step-recovery.mjs";
 import { CANNOT_GO_ON_STOPS, DECISION_STOPS, TESTS_NOT_BUILT } from "../../shared-node/stop-codes.mjs";
@@ -24,7 +24,8 @@ import { conflictMendTask, failedSuiteNeedingTask, mendTask, mergeNeedingTask } 
 import { parsePlan, planStep } from "../../shared-node/plan.mjs";
 import { parkingStep } from "../../shared-node/parking.mjs";
 import { stackFor } from "../../shared-node/stack.mjs";
-import { isDecisionFinding, losesWorkFinding, losingDoubts } from "../../shared-node/gates.mjs";
+import { isDecisionFinding, losesWorkFinding } from "../../shared-node/gates.mjs";
+import { findingPrint, reworkDecision } from "../../shared-node/rework-limits.mjs";
 
 // pb's record of a runner call.
 const ok = (doc = { ok: true }) => ({ pb_ran: 1, pb_docs: [doc], cli_exit_code: 0, cli_output: "" });
@@ -43,15 +44,20 @@ function playStep(step, answers) {
   return { routes, end: triesOutRoute(step).route };
 }
 
-// pb's side: what the checkpoint does with each refused try of one step, counting them as pb's ledger does.
+// pb's side: what the checkpoint does with each refused try of one step, counting them as pb's ledger does: a blocker
+// named again is a repeat, which ends the tries at once (limits.mjs stallAfter).
 function playRefusals(step, blockers) {
-  return blockers.map((blocker, i) => refusalRoute({ step, blocked: blocker && i > 0 && blockers[i - 1], refused: i + 1, maxTries: STALL_AFTER }));
+  let state;
+  return blockers.map((blocker, i) => {
+    state = stallAfter(state, null, blocker && i > 0 && blockers[i - 1]);
+    return refusalRoute({ step, refused: state.stalled, maxTries: STALL_AFTER });
+  });
 }
 
 // ---------- one step: what the soak replayed ----------
 
 test("soak: a task whose agents do their job: every step's checkpoint is accepted and the stage's finish is read as done", () => {
-  for (const step of ["placeholders", "red", "green", "refactor", "mend"]) assert.deepEqual(playStep(step, []), { routes: ["accepted"], end: "accepted", routed: { route: "accepted" } }, step);
+  for (const step of ["placeholders", "red", "green", "mend"]) assert.deepEqual(playStep(step, []), { routes: ["accepted"], end: "accepted", routed: { route: "accepted" } }, step);
   assert.equal(finishedIn(ok({ ok: true, finished: true, stage: "code-tdd" }), "code-tdd"), true);
 });
 
@@ -143,13 +149,7 @@ test("soak: a review that leaves a style point, a real problem and a loss-of-wor
   const losing = { severity: "medium", kind: "risk", title: "Cleanup deletes an unmerged branch", loses_work: true };
   assert.deepEqual([style, real, losing].map(isDecisionFinding), [false, true, true]);
   assert.deepEqual([style, real, losing].map(losesWorkFinding), [false, false, true]);
-  assert.equal(losingDoubts([losing], new Set(), "Task A").autoReworked.length, 1, "the loss-of-work one is reworked by pb at once");
-});
-
-test("soak: a new feature whose cycle refactor keeps breaking a test is left as is, and the task ends", () => {
-  assert.deepEqual(playRefusals("refactor", [false, false, false]), ["refuse", "refuse", "leave-refused"]);
-  // pb's checkpoint then answers the third try as done (left as is), so the stage reads it accepted.
-  assert.equal(playStep("refactor", [refused("t0 fails"), refused("t0 fails"), ok({ ok: true, leftAsIs: true })]).end, "accepted");
+  assert.equal(reworkDecision([], { kind: "build", agents: 4, findings: [findingPrint(losing)] }).rework.length, 1, "the loss-of-work one is reworked by pb at once");
 });
 
 test("soak: a refactoring step that breaks a test on its first try, then lands", () => {
@@ -278,7 +278,7 @@ test("soak: a rework on the first parked unit that conflicts with the second is 
 
 test("soak: overnight, two units whose reviews leave unfixed findings are parked at G:publish with their questions, and nothing is pushed", () => {
   const losing = { title: "Cleanup deletes an unmerged branch", claim: "x", loses_work: true };
-  assert.equal(losingDoubts([losing], new Set(), "Task A").items[0].autoAnswer !== undefined, true);
+  assert.equal(reworkDecision([], { kind: "build", agents: 4, findings: [findingPrint(losing)] }).rework.length, 1);
   assert.deepEqual(parkingStep({ active: { unit: "A", kind: "publish", waiting: true }, entries: [], planNext: { unit: "B", chain: [] } }), { do: "park" });
 });
 
@@ -327,17 +327,16 @@ test("stop family: a test that passed at RED on an earlier GREEN's code ends cov
   assert.equal(playStep("green", [refused("test t1 is covered: it passed at RED after an earlier GREEN, so its GREEN is skipped")]).end, "covered");
 });
 
-test("stop family: a cycle's tidy-up that stumbles (breaks tests, blocked, empty, no return, stray, edits a test file) is never worth a stop", () => {
-  assert.deepEqual(playRefusals("refactor", [true, true]), ["refuse", "leave-blocked"]);
-  assert.deepEqual(playRefusals("refactor", [false, false, false]), ["refuse", "refuse", "leave-refused"]);
+test("stop family: a refactoring step that stumbles (breaks tests, blocked, empty, no return, stray, edits a test file) is never worth a stop", () => {
+  assert.deepEqual(playRefusals("refactor-step", [true, true]), ["refuse", "leave-refused"]);
   for (const stumble of ["the tests failed", "a refactor-code fixer may not change tests/a.mjs", "the fix changed nothing", "the return is missing", "notes.txt changed and no step lists it"]) {
-    assert.deepEqual(playStep("refactor", [refused(stumble), ok()]).routes, ["retry", "accepted"], stumble);
+    assert.deepEqual(playStep("refactor-step", [refused(stumble), ok()]).routes, ["retry", "accepted"], stumble);
   }
 });
 
-test("stop family: a light review that comes back with nothing, or with no findings array, runs again", () => {
+test("stop family: an agent whose return is its whole step (the coverage check) that comes back with nothing runs again", () => {
   assert.equal(returnedRoute(null), "retry");
-  assert.equal(triesOutRoute("review").reason, STEP_STOPS.stepFailed, "only every try lost is a failed step");
+  assert.equal(triesOutRoute("returned").reason, STEP_STOPS.stepFailed, "only every try lost is a failed step");
 });
 
 test("stop family: a call pb never answered halts the step as step-failed; a run pb stopped halts with no stop of its own", () => {
@@ -347,29 +346,12 @@ test("stop family: a call pb never answered halts the step as step-failed; a run
 
 // ---------- the stop family in the review: a fix loop that stumbles still lets the safety net finish ----------
 
-// One fix group's life in the fix loop: each try's checkpoint outcome, rolled back and routed until kept or left.
-function playFixes(outcomes, { maxAttempts = 5, blockers = [] } = {}) {
-  let failedAttempts = 0;
-  let blockedBefore = false;
-  const seen = [];
-  for (const [i, outcome] of outcomes.entries()) {
-    if (outcome === "kept") return { seen, end: "kept" };
-    seen.push(outcome);
-    failedAttempts += 1;
-    const route = fixRetryRoute({ printed: null, failedAttempts, maxAttempts, oneTry: false, blocker: blockers[i] ?? "", blockedBefore, groupLintMisses: 0, lintGroup: false });
-    ({ failedAttempts, blockedBefore } = route);
-    if (route.next !== "retry") return { seen, end: route.next };
-  }
-  return { seen, end: "kept" };
-}
-
-test("review family: a fix that breaks the tests, is refused by the hook or for its return, or by pb otherwise, is rolled back and tried again", () => {
+test("review family: a fix that breaks the tests, is refused by the hook or for its return, or by pb otherwise, is rolled back", () => {
   assert.equal(fixCheckpointOutcome(refused("the tests failed, so nothing was committed")).outcome, "red");
   assert.equal(fixCheckpointOutcome(refused("the commit hook refused the fix, so nothing was committed")).outcome, "hook-refused");
   assert.equal(fixCheckpointOutcome(refused("the fix's return was refused, so nothing was committed")).outcome, "return-refused");
   assert.equal(fixCheckpointOutcome(refused("notes.txt changed and the fix does not list it")).outcome, "unjudged");
   assert.equal(fixCheckpointOutcome(unanswered).outcome, "relay-lost");
-  assert.deepEqual(playFixes(["red", "kept"]), { seen: ["red"], end: "kept" });
 });
 
 test("review family: a fix that changed nothing (empty, or unchanged but listed) is kept unchecked: it answered nothing, and nothing stops", () => {
@@ -381,23 +363,13 @@ test("review family: a fix pb refused as new behaviour goes to the build, and a 
   assert.deepEqual(fixCheckpointOutcome(ok({ ok: true, committed: false, handedToBuild: 2 })), { outcome: "kept", checked: false, handedToBuild: 2 });
 });
 
-test("review family: a fixer that names its blocker twice leaves the group as is", () => {
-  assert.equal(playFixes(["red", "red", "red"], { blockers: ["the test file sets it", "the test file sets it"] }).end, "leave");
-});
-
-test("review family: five tries the checker turns down reach the cap: the finding is left as is and the stage finishes", () => {
-  assert.deepEqual(playFixes(["rejected", "rejected", "rejected", "rejected", "rejected"]), { seen: ["rejected", "rejected", "rejected", "rejected", "rejected"], end: "leave" });
+test("review family: a fix the checker turns down is left as is and the stage finishes", () => {
   assert.equal(fixStopReason({ stopReason: null }), null);
 });
 
 test("review family: a rollback with nothing to undo is fine, and one pb refuses leaves the group for the human, never a stop", () => {
   assert.equal(rollbackRoute(refused("k1 was already rolled back, so nothing was touched")).ok, true);
   assert.equal(rollbackRoute(refused("the tree moved")).ok, false);
-});
-
-test("review family: a lint text that keeps missing the format ends only the lint loop", () => {
-  const route = fixRetryRoute({ printed: null, failedAttempts: 0, maxAttempts: 3, oneTry: false, blocker: "", blockedBefore: false, groupLintMisses: 3, lintGroup: true });
-  assert.equal(route.next, "stop-lint-unfixed");
 });
 
 test("review family: a suite already red when the safety net starts sends the run back to the build; red again after the build reran stops as tests-red", () => {

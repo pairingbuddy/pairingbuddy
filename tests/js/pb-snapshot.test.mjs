@@ -11,7 +11,7 @@ import { execFileSync } from "./pb-in-process.mjs";
 import { join } from "node:path";
 import { makeRepo, pb, env } from "./cli-repo-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
-import { writeLedger } from "../../shared-node/ledger.mjs";
+import { updateLedger, writeLedger } from "../../shared-node/ledger.mjs";
 
 // A repo with an open unit and one commit after the unit's base, so HEAD differs from baseSha.
 function repoWithOpenUnitAndCommits() {
@@ -521,6 +521,38 @@ test("snapshot_in_the_safety_net_cuts_tests_for_cases_the_scenarios_fix_dropped"
   assert.deepEqual(repo.ledger().tests.cut.map(({ id, by }) => [id, by]), [["t_dropped", "pb"]]);
 });
 
+// The family lens judges the bug fix's family claim, which sits in a return among many in the artifacts folder: a lens on a
+// build with no Glob cannot list that folder. pb writes the standing claim to a file of its own, in the corpus.
+test("snapshot_of_a_bug_fix_writes_its_family_claim_for_the_family_lens", () => {
+  const artifacts = (repo) => join(repo.dir, ".pairingbuddy", "run", "task", "artifacts");
+  const repo = makeRepo({
+    openTask: true,
+    remote: true,
+    ledger: { taskType: "bug_fix", stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: 1, startedAt: null }, stages: [{ name: "code-scenarios", status: "done", attempt: 1 }] },
+  });
+  assert.equal(pb(repo, "unit", "open", "--type", "fix", "--slug", "x").code, 0);
+  const family = [{ site: "the rename verb", why: "it trims the name the same way", test_case_ids: ["rename-empty"] }];
+  const key = "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1";
+  writeFileSync(join(artifacts(repo), `${key}.json`), JSON.stringify({ pb_key: key, ambiguity: "", scenarios: [], family, family_none_reason: "" }));
+
+  const printed = pbJson(pb(repo, "snapshot").stdout);
+
+  assert.ok(printed.paths.includes(".pairingbuddy/run/family.json"), "the corpus lists the family claim");
+  assert.deepEqual(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "family.json"), "utf8")), { from: key, family, family_none_reason: "" });
+});
+
+// Any other task type has no family: no claim is written, and an old one is removed.
+test("snapshot_of_another_task_type_writes_no_family_claim", () => {
+  const repo = makeRepo({ openTask: true, remote: true, ledger: { taskType: "new_feature", stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: 1, startedAt: null } } });
+  assert.equal(pb(repo, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
+  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "family.json"), "{}\n");
+
+  const printed = pbJson(pb(repo, "snapshot").stdout);
+
+  assert.equal(printed.paths.includes(".pairingbuddy/run/family.json"), false);
+  assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "family.json")), false);
+});
+
 // A cut test left in its file fails the full suite, so the safety net takes it out before its review.
 test("snapshot_names_each_cut_test_still_in_its_file", () => {
   const selector = (id) => ({ runner_id: "fake", test_file: "test_cut.py", test_function: id });
@@ -566,43 +598,11 @@ test("snapshot_outside_a_run_says_nothing_of_a_suite", () => {
   assert.equal(Object.hasOwn(printed, "suiteRun"), Object.hasOwn(printed, "suiteRed"));
 });
 
-// A TDD cycle's light review reads the cycle's own RED and GREEN commits, not the task so far.
-test("snapshot_for_a_cycle_reviews_only_that_cycle_s_commits", () => {
-  const repo = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "code-tdd", status: "active", runId: "wf_1", attempt: 1, startedAt: null } } });
-  assert.equal(pb(repo, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
-  const commit = (name) => {
-    writeFileSync(join(repo.dir, name), `${name}\n`);
-    for (const args of [["add", name], ["commit", "-q", "-m", `add ${name}`]]) execFileSync("git", args, { cwd: repo.dir, env: env(), stdio: "ignore" });
-    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo.dir, encoding: "utf8" }).trim();
-  };
-  commit("earlier-cycle.txt");
-  const red = commit("this-red.txt");
-  commit("this-green.txt");
-  const ledger = repo.ledger();
-  writeLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), { ...ledger, tests: { ...ledger.tests, perTest: { "t-one": { red: { done: true, sha: red } } } } });
+// The build reviews no cycle on its own: the safety net is the one review of a task, so pb snapshot takes no arguments.
+test("snapshot_takes_no_arguments_not_even_a_cycle", () => {
+  const repo = repoWithOpenUnitAndCommits();
 
   const result = pb(repo, "snapshot", "--cycle", "t-one");
-
-  assert.equal(result.code, 0, `pb snapshot --cycle succeeds, stderr: ${result.stderr}`);
-  const diff = readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8");
-  assert.match(diff, /this-red\.txt/, "the cycle's RED is reviewed");
-  assert.match(diff, /this-green\.txt/, "and its GREEN");
-  assert.doesNotMatch(diff, /earlier-cycle\.txt/, "an earlier cycle is not");
-});
-
-test("snapshot_for_a_cycle_pb_has_no_commit_of_reads_the_task_s_changes", () => {
-  const repo = repoWithOpenUnitAndCommits();
-
-  const result = pb(repo, "snapshot", "--cycle", "t-unknown");
-
-  assert.equal(result.code, 0, `a review step never stops over its subject, stderr: ${result.stderr}`);
-  assert.match(readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8"), /b\.txt/);
-});
-
-test("snapshot_refuses_a_cycle_flag_without_a_test_id", () => {
-  const repo = repoWithOpenUnitAndCommits();
-
-  const result = pb(repo, "snapshot", "--cycle");
 
   assert.notEqual(result.code, 0);
   assert.match(result.stderr, /usage: pb snapshot/);
@@ -631,24 +631,19 @@ test("snapshot_records_the_stage_attempt_s_pieces_and_head_and_a_later_round_rev
   const diff = readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8");
   assert.match(diff, /since-then\.txt/);
   assert.doesNotMatch(diff, /first-round\.txt/, "the round before reviewed it");
-  const earlier = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "deferred-findings.json"), "utf8")).earlier;
+  const earlier = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "earlier-round.json"), "utf8")).earlier;
   assert.equal(earlier.reviewedHead, reviewed);
   assert.deepEqual(earlier.gaps, [{ id: "edge-1", text: "the footer", built: false }]);
-  assert.equal(again.paths[0], ".pairingbuddy/run/deferred-findings.json");
+  assert.equal(again.paths[0], ".pairingbuddy/run/earlier-round.json");
   assert.deepEqual(repo.ledger().subjects.at(-1), { stage: "code-safety-net", attempt: 2, pieces: again.pieces, head }, "one record per stage attempt, the last snapshot's");
   assert.deepEqual(first.pieces, again.pieces);
 });
 
-test("snapshot_for_a_cycle_or_outside_a_stage_records_no_stage_subject", () => {
+test("snapshot_outside_a_stage_records_no_stage_subject", () => {
   const idle = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "", status: "idle", runId: null, attempt: 0, startedAt: null } } });
   assert.equal(pb(idle, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
   assert.equal(pb(idle, "snapshot").code, 0);
   assert.equal(JSON.parse(readFileSync(join(idle.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8")).subjects, undefined);
-
-  const cycle = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "code-tdd", status: "active", runId: "wf_1", attempt: 1, startedAt: null } } });
-  assert.equal(pb(cycle, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
-  assert.equal(pb(cycle, "snapshot", "--cycle", "t-one").code, 0);
-  assert.equal(JSON.parse(readFileSync(join(cycle.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8")).subjects, undefined, "a cycle's light review keeps its own record");
 });
 
 // Live, 2026-12-16 (T8a Rework 1): after a base merge a rework's intake read the whole merged diff in 9 pieces, and the
@@ -687,4 +682,163 @@ test("snapshot_after_a_base_merge_mid_task_reads_the_task_s_own_changes_and_its_
   assert.match(diff, /^\+task and base$/m, "and its resolution of the conflict");
   assert.doesNotMatch(diff, /from-base\.txt|first-task\.txt/, "what the base brought in and the ended task are not");
   assert.equal(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8")).subjects, undefined, "intake reads its subject as one");
+});
+
+// The review of the files resolved by hand in a base merge reads only those files, as the merge left them against git's
+// own merge of its two parents (conflicts marked), whatever tasks ended since the merge.
+test("snapshot_of_a_merge_review_reads_only_the_files_resolved_by_hand_against_git_s_own_merge", () => {
+  const repo = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: 1, startedAt: null } } });
+  assert.equal(pb(repo, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
+  const git = (...args) => execFileSync("git", args, { cwd: repo.dir, env: env(), encoding: "utf8" }).trim();
+  const commit = (files, message) => {
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(repo.dir, name), text);
+    git("add", ...Object.keys(files));
+    git("commit", "-q", "-m", message);
+  };
+  const unitPath = join(repo.dir, ".pairingbuddy", "run", "unit.json");
+  const unit = JSON.parse(readFileSync(unitPath, "utf8"));
+  commit({ "a.txt": "task\n", "first-task.txt": "first\n" }, "first task");
+  git("switch", "-q", "-c", "base-work", unit.baseSha);
+  commit({ "from-base.txt": "base\n", "a.txt": "base\n" }, "base work");
+  git("push", "-q", "origin", "base-work:main");
+  git("switch", "-q", unit.branch);
+  assert.throws(() => git("merge", "-q", "origin/main"));
+  writeFileSync(join(repo.dir, "a.txt"), "task and base\n");
+  git("commit", "-q", "-a", "-m", "Merge base, resolved by hand");
+  const merge = git("rev-parse", "HEAD");
+  commit({ "later-task.txt": "later\n" }, "a later task");
+  writeFileSync(unitPath, JSON.stringify({ ...unit, tasks: [{ title: "later", headSha: git("rev-parse", "HEAD") }], baseMerges: [{ sha: merge, resolved: ["a.txt"] }] }));
+  updateLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), (ledger) => ({ ...ledger, taskType: "code_mend", task: `Mend 1 in x: review the files resolved by hand in the merge at ${merge.slice(0, 7)}` }));
+
+  const result = pb(repo, "snapshot");
+
+  assert.equal(result.code, 0, result.stderr);
+  const diff = readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8");
+  assert.match(diff, /^-<<<<<<< /m, "git's own merge marked the conflict");
+  assert.match(diff, /^\+task and base$/m, "the hand resolution is the subject");
+  assert.doesNotMatch(diff, /from-base\.txt|first-task\.txt|later-task\.txt/, "nothing but the files resolved by hand");
+  const changed = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "changed.json"), "utf8"));
+  assert.deepEqual(changed.map(({ path }) => path), ["a.txt"]);
+});
+
+// A unit whose base merge left `file` conflicted, resolved by hand to `resolved`, in a merge review's safety net: the unit
+// wrote `unitText` and the base `baseText` into it.
+function mergeReviewRepo(file, { unitText, baseText, resolved }) {
+  const repo = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: 1, startedAt: null } } });
+  assert.equal(pb(repo, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
+  const git = (...args) => execFileSync("git", args, { cwd: repo.dir, env: env(), encoding: "utf8" }).trim();
+  const commit = (text, message) => {
+    writeFileSync(join(repo.dir, file), text);
+    git("add", file);
+    git("commit", "-q", "-m", message);
+  };
+  const unitPath = join(repo.dir, ".pairingbuddy", "run", "unit.json");
+  const unit = JSON.parse(readFileSync(unitPath, "utf8"));
+  commit(unitText, "unit work");
+  git("switch", "-q", "-c", "base-work", unit.baseSha);
+  commit(baseText, "base work");
+  git("push", "-q", "origin", "base-work:main");
+  git("switch", "-q", unit.branch);
+  assert.throws(() => git("merge", "-q", "origin/main"));
+  writeFileSync(join(repo.dir, file), resolved);
+  git("commit", "-q", "-a", "-m", "Merge base, resolved by hand");
+  const merge = git("rev-parse", "HEAD");
+  writeFileSync(unitPath, JSON.stringify({ ...unit, baseMerges: [{ sha: merge, resolved: [file] }] }));
+  updateLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), (ledger) => ({ ...ledger, taskType: "code_mend", task: `Mend 1 in x: review the files resolved by hand in the merge at ${merge.slice(0, 7)}` }));
+  return { repo, merge };
+}
+
+// A lens has Read, Grep and Glob, and no git: the review of a base merge's files resolved by hand is given every version
+// it compares, written by pb. For each file: the result the merge committed, its version at each parent, at the merge
+// base, and git's own merge with conflict markers. The manifest is the corpus's first file, and the snapshot names it.
+test("snapshot_of_a_merge_review_writes_each_file_s_versions_for_the_lenses_to_read", () => {
+  const { repo, merge } = mergeReviewRepo("a.txt", { unitText: "a\nunit line\n", baseText: "a\nbase line\n", resolved: "a\nunit line\nbase line\n" });
+
+  const result = pb(repo, "snapshot");
+
+  assert.equal(result.code, 0, result.stderr);
+  const printed = pbJson(result.stdout);
+  assert.equal(printed.mergeReview, ".pairingbuddy/run/merge-review.json", "the snapshot names the versions file");
+  const manifest = JSON.parse(readFileSync(join(repo.dir, printed.mergeReview), "utf8"));
+  assert.deepEqual(manifest.merges.map(({ merge: sha }) => sha), [merge], "a list of the merges under review");
+  assert.equal(manifest.merges[0].files.length, 1);
+  const [file] = manifest.merges[0].files;
+  assert.equal(file.path, "a.txt");
+  const read = (path) => readFileSync(join(repo.dir, path), "utf8");
+  assert.equal(read(file.merged), "a\nunit line\nbase line\n", "the result the merge committed");
+  assert.equal(read(file.parent1), "a\nunit line\n", "the unit's side");
+  assert.equal(read(file.parent2), "a\nbase line\n", "what the base brought in");
+  assert.equal(read(file.base), "a\n", "the merge base");
+  assert.match(read(file.gitMerge), /^<<<<<<< /m, "git's own merge, its conflict marked");
+  for (const path of [printed.mergeReview, file.merged, file.parent1, file.parent2, file.base, file.gitMerge]) assert.ok(printed.paths.includes(path), `the corpus lists ${path}`);
+  assert.equal(printed.paths[0], printed.mergeReview, "the versions file is read first");
+});
+
+// A file the merge base does not have (added on both sides) has no version there: null, never a file read as empty.
+test("snapshot_of_a_merge_review_names_no_version_where_the_merge_base_lacks_the_file", () => {
+  const { repo } = mergeReviewRepo("added.txt", { unitText: "unit\n", baseText: "base\n", resolved: "unit\nbase\n" });
+
+  const result = pb(repo, "snapshot");
+
+  assert.equal(result.code, 0, result.stderr);
+  const [file] = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "merge-review.json"), "utf8")).merges[0].files;
+  assert.equal(file.base, null, "the merge base has no such file");
+  assert.equal(readFileSync(join(repo.dir, file.parent1), "utf8"), "unit\n");
+  assert.equal(readFileSync(join(repo.dir, file.parent2), "utf8"), "base\n");
+});
+
+// One review covers every merge waiting on one: a merge made after its task was written (pb run open took the moved base
+// in, with a file resolved by hand) joins it. Each merge's files are read against git's own merge of that merge's parents,
+// and the manifest lists every merge with its files.
+test("snapshot_of_a_merge_review_reads_every_unreviewed_merge_s_files_by_hand_the_later_one_joining", () => {
+  const { repo, merge: first } = mergeReviewRepo("a.txt", { unitText: "a\nunit line\n", baseText: "a\nbase line\n", resolved: "a\nunit line\nbase line\n" });
+  const git = (...args) => execFileSync("git", args, { cwd: repo.dir, env: env(), encoding: "utf8" }).trim();
+  const unitPath = join(repo.dir, ".pairingbuddy", "run", "unit.json");
+  const unit = JSON.parse(readFileSync(unitPath, "utf8"));
+  writeFileSync(join(repo.dir, "b.txt"), "b\nunit\n");
+  git("add", "b.txt");
+  git("commit", "-q", "-m", "unit b");
+  git("switch", "-q", "base-work");
+  git("merge", "-q", "origin/main");
+  writeFileSync(join(repo.dir, "b.txt"), "b\nbase\n");
+  writeFileSync(join(repo.dir, "base-only.txt"), "base only\n");
+  git("add", "b.txt", "base-only.txt");
+  git("commit", "-q", "-m", "base b");
+  git("push", "-q", "origin", "base-work:main");
+  git("switch", "-q", unit.branch);
+  assert.throws(() => git("merge", "-q", "origin/main"));
+  writeFileSync(join(repo.dir, "b.txt"), "b\nunit\nbase\n");
+  git("commit", "-q", "-a", "-m", "Merge base again, resolved by hand");
+  const second = git("rev-parse", "HEAD");
+  writeFileSync(unitPath, JSON.stringify({ ...unit, baseMerges: [...unit.baseMerges, { sha: second, resolved: ["b.txt"] }, { sha: "f".repeat(40), resolved: ["gone.txt"], reviewed: { head: "f".repeat(40) } }] }));
+
+  const result = pb(repo, "snapshot");
+
+  assert.equal(result.code, 0, result.stderr);
+  const manifest = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "merge-review.json"), "utf8"));
+  assert.deepEqual(manifest.merges.map(({ merge }) => merge), [first, second], "the merge the title names, then the one that joined; never a reviewed one");
+  assert.deepEqual(manifest.merges.map(({ files }) => files.map(({ path }) => path)), [["a.txt"], ["b.txt"]]);
+  assert.equal(readFileSync(join(repo.dir, manifest.merges[1].files[0].parent2), "utf8"), "b\nbase\n");
+  const diff = readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8");
+  assert.match(diff, /^diff --git a\/a\.txt[\s\S]*^-<<<<<<< /m, "the first merge's hand resolution, against git's own merge");
+  assert.match(diff, /^diff --git a\/b\.txt[\s\S]*^-<<<<<<< /m, "the second merge's hand resolution, against git's own merge");
+  assert.doesNotMatch(diff, /base-only\.txt/, "nothing but the files resolved by hand");
+  const changed = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "changed.json"), "utf8"));
+  assert.deepEqual(changed.map(({ path }) => path).sort(), ["a.txt", "b.txt"]);
+});
+
+// Any other run leaves no versions behind from a merge review before it.
+test("snapshot_of_another_run_names_no_merge_review_and_removes_an_old_one", () => {
+  const repo = repoWithOpenUnitAndCommits();
+  const runDir = join(repo.dir, ".pairingbuddy", "run");
+  writeFileSync(join(runDir, "merge-review.json"), "{}\n");
+  mkdirSync(join(runDir, "merge-review"), { recursive: true });
+  writeFileSync(join(runDir, "merge-review", "old"), "old\n");
+
+  const result = pb(repo, "snapshot");
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(pbJson(result.stdout).mergeReview, undefined);
+  assert.equal(existsSync(join(runDir, "merge-review.json")), false);
+  assert.equal(existsSync(join(runDir, "merge-review")), false);
 });

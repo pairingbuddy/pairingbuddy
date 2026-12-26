@@ -6,14 +6,12 @@ export const meta = { name: 'code-spike-document', description: 'Internal stage,
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/lens-merge.mjs
 // pb-inline-module shared-node/limits.mjs
-// pb-inline-module shared-node/mistake-check.mjs
 // pb-inline-module shared-node/shell-word.mjs
 // pb-inline-module shared-node/spent-line.mjs
 // pb-inline RESULT_SCHEMA contracts/schemas/document-spike-result.schema.json
 // pb-inline LENSES contracts/lenses.json
 // pb-inline LENS_SCHEMA contracts/schemas/lens-result.schema.json
 // pb-inline REFUTER_SCHEMA contracts/schemas/refuter-verdict.schema.json
-// pb-inline STAGES contracts/stages.json
 // pb-inline COURSE_VERDICT_SCHEMA contracts/schemas/course-verdict.schema.json
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
 
@@ -36,7 +34,6 @@ async function readState() {
 }
 
 const state = await readState();
-const stateRuns = runnerRound;
 if (state === null) {
   const reason = STEP_STOPS.stepFailed;
   const runner = await runCommands(stage, [`stage stop ${reason}`], { round: nextRound() });
@@ -69,16 +66,12 @@ const { run: snapshot, paths: corpus, rolledBack } = read;
 const draft = `.pairingbuddy/run/task/artifacts/${pbKey}.json`;
 
 // Spawns that are not lens agents: the state runners actually spawned, the writer and the snapshot runner (already spawned), and the runner for the write and finish (still to come).
-const reserved = stateRuns + 3;
-const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
-const agentBudget = maxAgents - reserved;
 
 const lensResult = await lensAttack({
-  stage, attempt: pbArgs.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus,
+  stage, attempt: pbArgs.attempt, ...wiredLensConfig(LENSES, stage), corpus,
   subject: { document: draft, spike: state.spike, findings: state.findings },
   schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
   checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack,
-  maxAttempts: LENSES.maxAttempts,
   fix: {
     mode: 'artifact',
     beforeKey: 'document',

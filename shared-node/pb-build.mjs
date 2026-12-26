@@ -33,7 +33,7 @@ function commitOf(dir) {
 
 // pb's own code in the plugin folder: what it runs, loads and hands its agents. pb's state, a project's files and
 // dependencies are none of it.
-const CODE = [".claude-plugin", "agents", "cli", "commands", "contracts", "hooks", "mod", "shared-node", "skills", "workflows"];
+export const CODE = [".claude-plugin", "agents", "cli", "commands", "contracts", "hooks", "mod", "shared-node", "skills", "workflows"];
 const SKIP = new Set(["node_modules", ".pairingbuddy", ".git"]);
 
 function filesOf(dir) {

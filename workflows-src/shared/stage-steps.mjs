@@ -14,15 +14,21 @@ const spentLines = (commands) =>
 // the runner-return hook answers this first call from pb's own records (shared-node/stage-args.mjs): the runner runs no
 // command, and a relay that drifted, or none, reaches nothing the stage does.
 let pbArgs = {};
+// The stage's opening commands, which pb ran on the same call, after the args (call-results.mjs OPENING): the record a
+// stage hands its first runCommands as ranByHook, so they spawn no runner of their own. null when pb ran none.
+let pbOpening = null;
 
 // Reads pb's args, or returns the reason the stage could not start.
 async function pbStart(stage) {
   const pbKey = buildKey({ stage, role: 'runner', item: STAGE_ARGS_ITEM, round: 1, attempt: 1 });
   const prompt = ['Run the commands below, in order, exactly as written.', returnKeyLine(pbKey), '', '<commands>', '</commands>'].join('\n');
   const label = buildLabel({ stage, phase: null, role: 'runner', item: STAGE_ARGS_ITEM, round: 1 });
-  const handed = pbDoc(await pbAgent(prompt, { agentType: 'pairingbuddy:runner', label, schema: RUNNER_SCHEMA }))?.args;
-  if (handed === null || typeof handed !== 'object') return { started: false, reason: 'pb handed no args for this stage: run pb status --action' };
+  const relay = await pbAgent(prompt, { agentType: 'pairingbuddy:runner', label, schema: RUNNER_SCHEMA });
+  const first = pbFirstDoc(relay);
+  const handed = first?.args;
+  if (handed === null || handed === undefined || typeof handed !== 'object') return { started: false, reason: 'pb handed no args for this stage: run pb status --action' };
   pbArgs = handed;
+  pbOpening = Array.isArray(first.opening) ? rideSlice({ ...relay, commands: ['stage args', ...first.opening] }, 1) : null;
   return null;
 }
 
@@ -38,7 +44,7 @@ const cutOffItem = (item, n) => `${item ?? 'run'}-again${n}`;
 // which pb keeps what it printed. A stage that runs it more than once gives each run its own round, since a key is one
 // return. spawn counts it, for a stage that keeps a count. A call pb did not answer to the end is run again from the first
 // command it did not answer, under its own key. result is the last return; whole is pb's record of every command of the
-// call, the ones answered before a cut included, for a step whose commands are read apart (firstAndRest).
+// call, the ones answered before a cut included.
 // ranByHook: the record pb's hook kept as the step's agent returned (its pb_call, hooks/runner-return.mjs). When it ran
 // these very commands no runner is spawned for what pb answered there: only what it left runs, as after a cut.
 async function runCommands(stage, commands, { tddPhase = null, item = null, round = 1, spawn = pbAgent, ranByHook = null } = {}) {
@@ -96,17 +102,19 @@ async function fixStop(stage, lensResult, round) {
 // a restart takes the same path (live safety net, 2026-12-04: the docs commit was refused for a red suite, the runner
 // stopped there, and the stage returned as if it had finished). Its last step ends in pb's finish of this stage, a stop pb
 // recorded, or a send-back.
-// A red suite at the stage's end: the run goes back to the stage before it when pb finds that stage left it red (the
-// build), else the stage stops as tests-red, since no fix of this stage may land on a red suite.
-async function suiteRedEnd(stage, { round, spawn }) {
-  const back = await runCommands(stage, ['stage back'], { round, item: 'end-back', spawn });
-  const routed = sendBackRoute(back.result);
-  if (routed.route === 'sent-back') return { runner: back, stopReason: null, sentBack: routed.to };
-  if (routed.route === 'held') return { runner: back, stopReason: routed.reason };
-  // pb refused the send-back: tests-red. A reply it could not read says nothing of the suite.
-  const stop = await runCommands(stage, [`stage stop ${routed.reason}`], { round, item: 'end-stop', spawn });
-  return { runner: stop, stopReason: routed.reason };
+// The one route of a red suite in every stage that needs green: pb stage back (its runner `back`, run here when not given),
+// then where pb sent the run, a stop pb holds, or the stop of pb's refusal; null when pb went on with it (its mends
+// stalled), and so does the stage.
+async function suiteRedEnd(stage, { round, spawn = pbAgent, back = null }) {
+  const ran = back ?? await runCommands(stage, ['stage back'], { round, item: 'end-back', spawn });
+  const routed = sendBackRoute(ran.result);
+  if (routed.route === 'go-on') return null;
+  if (routed.route === 'sent-back') return { runner: ran, stopReason: null, sentBack: routed.to };
+  if (routed.route === 'held') return { runner: ran, stopReason: routed.reason };
+  return stopEnd(stage, routed.reason ?? STEP_STOPS.testsRed, { round, spawn });
 }
+
+const stopEnd = async (stage, reason, { round, spawn }) => ({ runner: await runCommands(stage, [`stage stop ${reason}`], { round, item: 'end-stop', spawn }), stopReason: reason });
 
 // What a stage's last runner call ended in, settled so pb has it: { runner, stopReason, sentBack? }. stopReason is null
 // for a finished stage or a send-back, 'run-stopped' when pb already holds the stop, else the stop this records. An answer
@@ -121,15 +129,15 @@ async function settleEnd(stage, runner, { round = 1, spawn = pbAgent } = {}) {
   }
   const routed = unfinishedRoute(last.result);
   if (routed.route === 'run-held') return { runner: last, stopReason: STEP_STOPS.runStopped };
-  if (routed.route === 'suite-red') return suiteRedEnd(stage, { round, spawn });
+  if (routed.route === 'suite-red') return (await suiteRedEnd(stage, { round, spawn })) ?? stopEnd(stage, STEP_STOPS.stepFailed, { round, spawn });
   // A finish pb refused is a step that failed; one pb never answered, twice, is a reply the stage could not read.
-  const stop = await runCommands(stage, [`stage stop ${routed.reason}`], { round, item: 'end-stop', spawn });
-  return { runner: stop, stopReason: routed.reason };
+  return stopEnd(stage, routed.reason, { round, spawn });
 }
 
-// Runs a stage's last step (its commands end in stage finish) and settles how it ended.
-async function endStage(stage, commands, { round = 1, spawn = pbAgent } = {}) {
-  return settleEnd(stage, await runCommands(stage, commands, { round, spawn }), { round, spawn });
+// Runs a stage's last step (its commands end in stage finish) and settles how it ended. ranByHook: the record of the
+// agent's return these commands rode on, when they did.
+async function endStage(stage, commands, { round = 1, spawn = pbAgent, ranByHook = null } = {}) {
+  return settleEnd(stage, await runCommands(stage, commands, { round, spawn, ranByHook }), { round, spawn });
 }
 
 // The fields a stage's return takes from how it ended: its last runner, the stop (when there is one) and the send-back.

@@ -2,7 +2,7 @@
 // does and why, and picking one runs the pb human verb. pb's messages name the door ("I did it" in /pb-questions), never
 // the raw `!… pb human …` line, which stays on the record and in the report as the fallback. Pure, with no imports but
 // the pure queue reader, so the mod can load it.
-import { pbConfigChanges } from "./human-queue.mjs";
+import { pbConfigChanges, proposalsOf } from "./human-queue.mjs";
 
 export const DOOR = "/pb-questions";
 
@@ -29,9 +29,11 @@ const CHOICES = [
   [/^accept\b/, "accept", "Accept"],
   [/^adopt --force\b/, "adopt", "Adopt the run anyway"],
   [/^adopt\b/, "adopt", "Adopt the run"],
-  [/^leak allow\b/, "leak", "Allow it"],
+  [/^leak allow\b/, "leak", "Allow all"],
+  [/^leak refuse$/, "leak", "Refuse"],
   [/^allow-folder add\b/, "folder", "Allow the folder"],
   [/^resume$/, "resume", "Resume"],
+  [/^ready all$/, "ready", "Mark all ready"],
 ];
 
 // The one map: a pb human verb's words (argv after "human") to the choice the door offers for it, { kind, label, argv }.
@@ -67,9 +69,11 @@ const keyOf = (argv) => argv.join("\u0000");
 // Every item the door offers beyond the questions and the parked units, in the order it asks them: the config changes pb
 // made, for the end review, the run's gate approval, then what a kept refusal handed the human. Each { kind, summary, choices: [{ label,
 // argv }], typed? }: typed is the verb words typed in the dialog's own free-text choice go after (a gate's redo).
-// unit: the queue's record; ledger: the run's; refusal: run/human-wait.json, whose actions are { label, argv }.
-export function doorItems({ unit, ledger, refusal } = {}) {
-  const items = pbConfigChanges(unit).map(({ n, summary }) => ({ kind: "config", summary: `pb changed the config: ${summary}`, choices: [doorChoice(["config", "keep", String(n)]), doorChoice(["config", "reverse", String(n)])] }));
+// unit: the queue's record; ledger: the run's; refusal: run/human-wait.json, whose actions are { label, argv }; drafts: the
+// draft pull requests pb opened under auto (run/drafts.json), offered last as the one approval that marks them all ready.
+export function doorItems({ unit, ledger, refusal, drafts = [] } = {}) {
+  const groups = new Map(proposalsOf(unit).map(({ n, file, key }) => [n, groupOf(file, key)]));
+  const items = pbConfigChanges(unit).map(({ n, summary }) => ({ kind: "config", n, group: groups.get(n), summary: `pb changed the config: ${summary}`, choices: [doorChoice(["config", "keep", String(n)]), doorChoice(["config", "reverse", String(n)])] }));
   const gate = ledger?.needsHuman?.gate;
   // Only a gate's own question is an approval: a wait (the go-on question after a stop, a line only the human types) is not.
   if (typeof gate === "string" && gate.startsWith("G:") && !ledger.needsHuman.wait && !ledger?.stop) items.push({ kind: "gate", summary: `${gate}: ${oneLine(ledger.needsHuman.reason)}`, choices: [doorChoice(["approve", gate])], typed: ["approve", gate] });
@@ -79,7 +83,39 @@ export function doorItems({ unit, ledger, refusal } = {}) {
   const seen = new Set(items.flatMap(({ choices }) => choices.map(({ argv }) => keyOf(argv))));
   const actions = (Array.isArray(refusal?.actions) ? refusal.actions : []).filter((action) => Array.isArray(action?.argv) && !seen.has(keyOf(action.argv)));
   // One item per action, so steps in turn ("do it, then accept") and alternatives alike are each picked or skipped.
-  return [...items, ...actions.map(({ argv }) => ({ kind: doorChoice(argv).kind, summary: oneLine(refusal.message), choices: [doorChoice(argv)] }))];
+  return [...items, ...actions.map(({ argv }) => ({ kind: doorChoice(argv).kind, summary: oneLine(refusal.message), choices: [doorChoice(argv)] })), ...readyItem(drafts)];
+}
+
+// A config change's kind: its file and its key path but the last part ("test-config.json › runners.*"), or the whole key
+// when it has one part.
+function groupOf(file, key) {
+  const parts = String(key ?? "").split(".");
+  return `${file} › ${parts.length > 1 ? `${parts.slice(0, -1).join(".")}.*` : parts[0]}`;
+}
+
+// The config changes among items offered together when two or more wait (live: nine new runners.<id> entries, each asked
+// on its own with the same "Keep it"): all: keeps every one; kind: keeps every one of the kind the most share, when two or
+// more share it and they are not all of them, else null. Null when fewer than two wait. Each keep is still recorded per
+// change, so the end review lists each. Only config changes: a gate, a parked unit or a kept refusal is a decision of its own.
+export function configBatch(items) {
+  const configs = items.filter(({ kind }) => kind === "config");
+  if (configs.length < 2) return null;
+  const keep = (some) => ["config", "keep", ...some.map(({ n }) => String(n))];
+  const counts = new Map();
+  for (const { group } of configs) counts.set(group, (counts.get(group) ?? 0) + 1);
+  const [group, count] = [...counts].reduce((most, entry) => (entry[1] > most[1] ? entry : most));
+  const kind = count >= 2 && count < configs.length ? { label: `Keep all ${count} of this kind`, argv: keep(configs.filter((item) => item.group === group)), group } : null;
+  return { all: { label: `Keep all ${configs.length}`, argv: keep(configs) }, kind };
+}
+
+// The drafts as one item: Mark all ready, or words typed as "<unit>: what to change", which rework that unit first.
+const LISTED_DRAFTS = 5;
+function readyItem(drafts) {
+  if (!Array.isArray(drafts) || drafts.length === 0) return [];
+  const names = drafts.slice(0, LISTED_DRAFTS).map(({ unit, rework }) => (typeof rework === "string" ? `${unit} (rework asked)` : unit));
+  const more = drafts.length > LISTED_DRAFTS ? ` and ${drafts.length - LISTED_DRAFTS} more` : "";
+  const summary = `${drafts.length} draft pull ${drafts.length === 1 ? "request is" : "requests are"} open on GitHub with what pb decided in each body: ${names.join(", ")}${more}. Mark all ready marks them ready for review, parents first. To reverse a decision first, type "<unit>: what to change".`;
+  return [{ kind: "ready", summary, choices: [doorChoice(["ready", "all"])], typed: ["ready", "rework"] }];
 }
 
 // What /pb-questions <words> runs straight away, for what the human starts themselves rather than answers: a task they
@@ -100,4 +136,4 @@ export function directArgv(words) {
 }
 
 // The kinds /pb-questions <word> jumps to.
-export const DOOR_KINDS = ["config", "gate", "base", "task", "cut-test", "accept", "adopt", "leak"];
+export const DOOR_KINDS = ["config", "gate", "base", "task", "cut-test", "accept", "adopt", "leak", "ready"];

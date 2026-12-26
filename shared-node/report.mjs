@@ -8,7 +8,7 @@ import { gateLine, glance, plural, runStart, stopName, testLabels, currentStep, 
 import { readLabel } from "./labels.mjs";
 import { stageNamesFor } from "./stage-graph.mjs";
 import contract from "./stages-contract.mjs";
-import { FINDING_WORDS, distinctFindings, findingGist, lensRound } from "./lens-round.mjs";
+import { FINDING_WORDS, findingGist, lensRound } from "./lens-round.mjs";
 import { parseKey } from "./keys.mjs";
 import { flakyRows } from "./flaky.mjs";
 import { lensOfFinding, lensOfPart, pieceCoverage, readsPieces } from "./lens-merge.mjs";
@@ -137,7 +137,6 @@ function rerunStep(spawns, tests) {
 
 
 const UNKNOWN = "unknown";
-const REVIEW_ROLE = "lens";
 
 // One row per try: a writing spawn (the label's phase is the step) and the runner spawn that follows it on the same test.
 // Try n is the pane's count: the run of consecutive tries at the same step on the same test (glance's triesAtStep).
@@ -155,9 +154,7 @@ function triesOf(spawns, item) {
       const last = label.item === item ? tries.at(-1) : undefined;
       if (last && !last.ran) Object.assign(last, { ran: true, running: spawn.seconds });
     } else {
-      // A cycle's quick review runs no checks after it, so its running time is none rather than unknown.
-      const running = label.role === REVIEW_ROLE ? 0 : undefined;
-      if (label.item === item) tries.push({ step: label.phase, stage: label.stage, role: label.role, round: label.round, number: triesAtStep(labels, written), writing: spawn.seconds, running, ran: label.role === REVIEW_ROLE });
+      if (label.item === item) tries.push({ step: label.phase, stage: label.stage, role: label.role, round: label.round, number: triesAtStep(labels, written), writing: spawn.seconds, running: undefined, ran: false });
       written++;
     }
   }
@@ -213,38 +210,9 @@ function commitCell(checkpoint) {
   return checkpoint.committed === true && typeof checkpoint.sha === "string" ? checkpoint.sha.slice(0, SHORT_SHA) : "no change";
 }
 
-const REFACTOR = "REFACTOR";
-
-// A REFACTOR try is named by its agent (the quick review, or the tidy of the tests or the code), so the two read apart.
-function stepCell({ step, role }) {
-  if (step !== REFACTOR || !role) return step;
-  return `${REFACTOR}: ${plainName(role === REVIEW_ROLE ? "light-review" : role) ?? role}`;
-}
-
-// What a REFACTOR try did: the quick review's count of distinct findings from its return, a tidy's checkpoint (it commits only while
-// every closed test still passes); unknown without the record.
-function refactorResult(attempt, checkpoint, calls) {
-  if (attempt.role === REVIEW_ROLE) {
-    const own = (Array.isArray(calls) ? calls : []).filter((call) => {
-      const key = keyOf(call?.input?.pb_key);
-      return key?.stage === attempt.stage && key.role === REVIEW_ROLE && key.item === attempt.item && key.round === attempt.round;
-    });
-    const findings = own.at(-1)?.input?.findings;
-    if (!Array.isArray(findings)) return UNKNOWN;
-    const distinct = distinctFindings(findings.filter((finding) => finding !== null && typeof finding === "object"));
-    return distinct.length === 0 ? "no findings" : plural(distinct.length, "finding");
-  }
-  if (!checkpoint) return UNKNOWN;
-  return checkpoint.committed === true ? "tidied, the tests still pass" : "nothing to change";
-}
-
-function tryCells(attempt, tries, perTest, checkpoints, calls) {
+function tryCells(attempt, tries, perTest, checkpoints) {
   const checkpoint = checkpointOf(attempt, checkpoints);
   const times = [clock(attempt.writing + attempt.running), clock(attempt.writing), clock(attempt.running)];
-  if (attempt.step === REFACTOR) {
-    const commit = attempt.role === REVIEW_ROLE ? "" : commitCell(checkpoint);
-    return [stepCell(attempt), attempt.number, ...times, refactorResult(attempt, checkpoint, calls), commit];
-  }
   const result = resultOf(attempt, tries, perTest?.[attempt.step.toLowerCase()], perTest?.covered);
   return [attempt.step, attempt.number, ...times, result, commitCell(checkpoint)];
 }
@@ -277,16 +245,16 @@ const UNKNOWN_CELLS = new Set([UNKNOWN, clock(NaN)]);
 
 // A result's colour: green for a step that met its goal, red for one that did not; unknown and counts take none.
 const RESULT_TONES = [
-  [/^(failed, as it should|passed|already passed|tidied|no findings|nothing to change)/, "done"],
+  [/^(failed, as it should|passed|already passed)/, "done"],
   [/^(passed straight away|still failing|refused|timed out)/, "failed"],
 ];
 const resultTone = (text) => RESULT_TONES.find(([words]) => words.test(String(text)))?.[1];
 
 // A test's tries, as the detail its row on the shared renderer folds away (tries), and what stays open under it (more): that
 // it was not reached, and why it looped.
-function testDetail(spawns, item, perTest, stop, { checkpoints, calls } = {}) {
+function testDetail(spawns, item, perTest, stop, checkpoints) {
   const tries = withLedgerTries(triesOf(spawns, item), perTest?.[item]).map((attempt) => ({ ...attempt, item }));
-  const cells = tries.map((attempt) => tryCells(attempt, tries, perTest?.[item], checkpoints, calls));
+  const cells = tries.map((attempt) => tryCells(attempt, tries, perTest?.[item], checkpoints));
   // Step, Try and Result always stay; a time or commit column is dropped when it is unknown on every try row.
   const kept = TRY_COLUMNS.map((label, column) => !OPTIONAL_COLUMNS.has(label) || cells.length === 0 || cells.some((row) => !UNKNOWN_CELLS.has(row[column])));
   const result = TRY_COLUMNS.indexOf("Result");
@@ -307,7 +275,7 @@ const BUILD_STAGE = "code-tdd";
 // The tests as the task page draws them (shared-node/task-tests.mjs): the scenarios as groups, each test case a row with its
 // state and a short why, its tries folded away. tree and rows: the standing scenarios and the placeholders' test rows, which
 // tie a case to its tests; without them every test is one group. The count leads, in the pane's own sentence.
-function testsSection({ ledger, spawns, tests, calls, tree, rows }) {
+function testsSection({ ledger, spawns, tests, tree, rows }) {
   const perTest = ledger?.tests?.perTest ?? {};
   const keys = Object.keys(perTest);
   // Once perTest has results, a legacy-list id with no result and no spawns is dropped; the numbering keeps the existing order rules.
@@ -316,7 +284,7 @@ function testsSection({ ledger, spawns, tests, calls, tree, rows }) {
   const order = [...new Set([...planned, ...keys])];
   if (order.length === 0 && !(Array.isArray(rows) && rows.length > 0)) return "";
   const last = currentStep(spawns)?.item;
-  const details = new Map(order.map((item) => [item, testDetail(spawns, item, perTest, item === last ? ledger?.stop : null, { checkpoints: ledger?.checkpoints, calls })]));
+  const details = new Map(order.map((item) => [item, testDetail(spawns, item, perTest, item === last ? ledger?.stop : null, ledger?.checkpoints)]));
   const building = ledger?.stage?.name === BUILD_STAGE && ledger?.stage?.status === "active";
   const step = building ? currentStep(spawns, BUILD_STAGE) : undefined;
   const model = taskTests({
@@ -504,7 +472,7 @@ function settledBy({ ambiguity }, task) {
       const stage = stagesOf(run.ledger).find((entry) => entry?.name === key.stage);
       const round = stage === undefined ? undefined : lensRound({ ledger: { stage, fixes: run.ledger.fixes, stop: null }, calls: run.calls, ended: true });
       const found = round?.findings.find((finding) => idsOf(finding).includes(key.item) && finding.verdict === "fixed");
-      const fix = found && round.fixes.find((each) => each.outcome === FIX_KEPT && each.round > key.round && each.lens === lensOfPart(lensOfFinding({ id: key.item })));
+      const fix = found && round.fixes.find((each) => each.outcome === FIX_KEPT && each.round > key.round);
       if (!fix) continue;
       const commit = (Array.isArray(run.ledger?.checkpoints) ? run.ledger.checkpoints : []).find((record) => {
         const at = keyOf(record?.key);
@@ -562,9 +530,6 @@ function commitsSection({ commits, humanCommits = [] }) {
 const findingItem = (finding) =>
   `<li><strong>${escape(findingGist(finding))}</strong> · ${escape(finding.word)}${finding.where ? ` · ${escape(finding.where)}` : ""}<br>${escape(finding.claim)}</li>`;
 
-// A cycle's quick reviews are the TESTS section's REFACTOR rows; every other closed stage's round is a review of the task.
-const CYCLE_STAGE = "code-tdd";
-
 // One run's review rounds in the order its stages ran: each closed stage's, read as over, then the current stage's, as the
 // pane reads it (over too once the run has ended, as a kept run has).
 const typeWord = (type) => plainName(type ?? "") ?? String(type);
@@ -592,7 +557,7 @@ function withClassifiedAgain(round, stage, calls) {
   const keyed = calls.map((call) => ({ key: keyOf(call?.input?.pb_key), input: call?.input })).filter(({ key }) => key?.stage === stage.name && key.attempt === stage.attempt);
   const isClassification = (input) => typeof input?.task_type === "string" && typeof input.confidence === "string";
   const findings = round.findings.map((finding) => {
-    const fix = finding.verdict === "fixed" ? round.fixes.find((each) => each.outcome === FIX_KEPT && each.lens === lensOfPart(lensOfFinding(finding))) : undefined;
+    const fix = finding.verdict === "fixed" ? round.fixes.find((each) => each.outcome === FIX_KEPT) : undefined;
     const after = fix && keyed.find(({ key }) => key.role === "fix" && key.item === fix.group && key.round === fix.round)?.input;
     if (!isClassification(after)) return finding;
     const before = keyed.filter(({ key, input }) => key.round < fix.round && isClassification(input)).sort((a, b) => a.key.round - b.key.round).at(-1)?.input;
@@ -609,7 +574,7 @@ function runRounds(run, spawns) {
 function reviewRounds(run, spawns) {
   const { ledger, calls = [], endedAt } = run;
   const current = ledger?.stage?.name;
-  const closed = stagesOf(ledger).filter((stage) => stage?.name !== current && stage?.name !== CYCLE_STAGE);
+  const closed = stagesOf(ledger).filter((stage) => stage?.name !== current);
   const of = (stageLedger, ended) => ({ round: withClassifiedAgain(lensRound({ ledger: stageLedger, calls, spawns, ended }), stageLedger?.stage, calls), stage: stageLedger?.stage, run, over: ended });
   const rounds = closed.map((stage) => of({ stage, fixes: ledger.fixes, stop: null }, true));
   return [...rounds, of(ledger, endedAt !== undefined)].filter(({ round }) => Boolean(round));
@@ -632,15 +597,13 @@ function reviewSection({ task, spawns }) {
 // A finding the review left with the human once its round is over: one still to fix, or one left as is.
 const LEFT_WORDS = [FINDING_WORDS.toFix, FINDING_WORDS.leftAsIs];
 
-// The findings a return's key is about: a refuter's one finding, a lens's own findings, a fix group's lens (the fix loop
-// groups the upheld findings by lens, in finding order, as g1, g2, ...).
+// The findings a return's key is about: a refuter's one finding, a lens's own findings, or the review's one fix's: every
+// finding no refuter knocked down.
 function findingsOfKey(key, findings) {
   if (key.role === "refuter") return findings.filter((finding) => idsOf(finding).includes(key.item));
   if (key.role === "lens") return findings.filter((finding) => lensesOf(finding).includes(key.item));
   if (key.role !== "fix") return [];
-  const lenses = [...new Set(findings.filter((finding) => finding.verdict !== "knocked-down").flatMap(lensesOf))];
-  const lens = lenses[Number(/^g(\d+)$/.exec(key.item)?.[1]) - 1];
-  return lens === undefined ? [] : findings.filter((finding) => lensesOf(finding).includes(lens));
+  return findings.filter((finding) => finding.verdict !== "knocked-down");
 }
 
 // The finding a doubt is about: one left open in a round over whose reviewer, refuter or fix raised that same question.
@@ -668,7 +631,7 @@ function taskEndedBy(run) {
 // The review findings left open, each with the questions it left for the human, then the doubts no finding holds.
 function leftWithHuman({ ledger, task, spawns }) {
   const left = task.flatMap((run) => reviewRounds(run, spawns ?? []))
-    .filter(({ over, stage }) => over && stage?.name !== CYCLE_STAGE)
+    .filter(({ over }) => over)
     .flatMap((round) => round.round.findings.filter((finding) => LEFT_WORDS.includes(finding.word)).map((finding) => ({ finding, round, questions: [], order: roundOrder(task, round) })));
   // Only the question still asked holds open doubts: one the human answered a gate past is settled.
   const pending = Array.isArray(ledger?.needsHuman?.doubts) ? ledger.needsHuman.doubts.map((doubt) => (doubt !== null && typeof doubt === "object" ? { ...doubt, gate: ledger.needsHuman.gate } : doubt)) : [];
@@ -728,10 +691,6 @@ function questionItem({ ledger, task }) {
   return gate || awaitsSignOff(task) ? ["<li>Review the result and give your sign-off.</li>"] : [];
 }
 
-// A test pb kept itself, with nobody to decide: it passed before any code, and again after its writer's second try.
-const NO_HUMAN_GUARD = "no-human";
-const guardWords = (id) => `Decide: the test ${escape(shortName(id))} passed before any code twice, so with no human to ask it was kept as a regression guard. Cut it, keep it, or say what it should check.`;
-
 // A test kept though it passed at once, before its code was written (an earlier test's code covered it): it never failed
 // first. One pb proved can fail (shared-node/mutation-proof.mjs: it failed under a tiny change to its code) needs no check by
 // hand, so only a record from before the proof, or one existing tests stand for, is listed.
@@ -751,7 +710,6 @@ const existingWords = (id, { existing = [], reason = "", proofs }) => {
 };
 
 function coveredWords(id, covered) {
-  if (covered.guard === NO_HUMAN_GUARD) return guardWords(id);
   if (covered.guard === EXISTING_GUARD) return existingWords(id, covered);
   if (typeof covered.doubt === "string") return `Check by hand: ${escape(covered.doubt)}.`;
   return `Check by hand: the test ${escape(shortName(id))} passed before any new code was written, so it never failed first.`;
@@ -932,9 +890,9 @@ function testsAdded(task) {
   return checks.slice(0, -1).flatMap(({ gaps }) => gaps.map((gap) => `Tests were added because a scenario had none: ${escape(gap?.description)}.`));
 }
 
-// The reviews whose fixes change no plan: the task type's (its fix is a new classification, told apart), a cycle's quick
-// review (tidying is part of every test) and the pull request text's.
-const NOT_THE_WORK = ["intake", CYCLE_STAGE, "pr-draft"];
+// The reviews whose fixes change no plan: the task type's (its fix is a new classification, told apart) and the pull
+// request text's.
+const NOT_THE_WORK = ["intake", "pr-draft"];
 const reviewName = (stage) => (/review$/.test(stage) ? `The ${stage}` : `The review in ${stage}`);
 
 // Each finding a review had fixed in the work itself.
@@ -1083,7 +1041,7 @@ ${familySection({ task })}${finalChecksSection({ task })}${alreadyFailingSection
 ${taskSection(code?.task ?? ledger?.task)}${atAGlance({ ledger, spawns, ranFor: Number.isFinite(ranFor) ? ranFor : timing?.seconds, tests, testsComplete, task, taskType: code?.taskType, now })}${doubtsSection({ task })}
 ${stepsSection({ task })}
 ${tree ? "" : scenariosSection({ scenarios: task.find((run) => Array.isArray(run.scenarios))?.scenarios })}
-${testsSection({ ledger: taskLedgerOf(task), spawns, tests, calls: task.flatMap((run) => run.calls ?? []), tree, rows })}
+${testsSection({ ledger: taskLedgerOf(task), spawns, tests, tree, rows })}
 ${builtSection({ changed })}
 ${reviewSection({ task: runs ? task : [{ ...task[0], endedAt: undefined }], spawns })}
 ${commitsSection({ commits, humanCommits: task.flatMap((run) => run.ledger?.humanCommits ?? []) })}

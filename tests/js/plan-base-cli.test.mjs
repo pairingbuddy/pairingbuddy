@@ -44,18 +44,18 @@ function repoWith(plan) {
   return repo;
 }
 
-test("a plan whose base branch is not on the remote waits for the human to approve pb creating it", () => {
+// Between units nothing waits on the human (principle 5): pb creates the base from the trunk itself, which carries only the
+// trunk's own commits, so nothing unapproved leaves the machine. Only the landing pull request waits for the human.
+test("a plan whose base branch is not on the remote gets it from pb, made from main, and the plan's unit opens on it", () => {
   const repo = repoWith(planText());
 
   const next = pb(repo, "plan", "next", PLAN_PATH);
   const open = pb(repo, "unit", "open", "--type", "chore", "--slug", "widget", "--plan", PLAN_PATH);
 
-  assert.notEqual(next.code, 0);
-  assert.match(outputOf(next), /pb creates feature\/widgets from main and pushes it to origin/);
-  assert.match(outputOf(next), /"Create the base" in \/pb-questions/);
-  assert.notEqual(open.code, 0);
-  assert.match(outputOf(open), /"Create the base" in \/pb-questions/);
-  assert.equal(remoteTip(repo, "feature/widgets"), null, "nothing was pushed before the human approved");
+  assert.equal(next.code, 0, outputOf(next));
+  assert.equal(remoteTip(repo, "feature/widgets"), remoteTip(repo, "main"), "the base holds the trunk's commits and nothing else");
+  assert.equal(open.code, 0, outputOf(open));
+  assert.equal(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8")).planBase, "feature/widgets");
 });
 
 test("pb human base create pushes the base from main, and the plan's unit opens on it", () => {
@@ -72,25 +72,21 @@ test("pb human base create pushes the base from main, and the plan's unit opens 
   assert.equal(unit.planBase, "feature/widgets");
 });
 
-test("when main moves on, the plan waits for the human to approve pb merging main into the base, and goes on after", () => {
+test("when main moves on, the plan goes on between units, and the human may still have pb merge main into the base", () => {
   const repo = repoWith(planText());
   assert.equal(pb(repo, "human", "base", "create", "--plan", PLAN_PATH).code, 0);
   const newMain = pushFromSecondClone(repo, "newer.txt");
   const head = git(repo.dir, "rev-parse", "HEAD");
 
-  const waits = pb(repo, "plan", "next", PLAN_PATH);
+  const goesOn = pb(repo, "plan", "next", PLAN_PATH);
   const updated = pb(repo, "human", "base", "update", "--plan", PLAN_PATH);
-  const next = pb(repo, "plan", "next", PLAN_PATH);
 
-  assert.notEqual(waits.code, 0);
-  assert.match(outputOf(waits), /pb merges main into feature\/widgets and pushes it to origin/);
-  assert.match(outputOf(waits), /"Update the base" in \/pb-questions/);
+  assert.equal(goesOn.code, 0, outputOf(goesOn));
+  assert.equal(JSON.parse(goesOn.stdout).next.title, "Task 2: Add widget");
   assert.equal(updated.code, 0, outputOf(updated));
   const tip = remoteTip(repo, "feature/widgets");
   assert.equal(git(repo.remoteDir, "merge-base", "--is-ancestor", newMain, tip), "", "main's new tip is in the base");
   assert.equal(git(repo.dir, "rev-parse", "HEAD"), head, "the human's branch is not touched");
-  assert.equal(next.code, 0, outputOf(next));
-  assert.equal(JSON.parse(next.stdout).next.title, "Task 2: Add widget");
 });
 
 // Branch work is pb's (#279): a trunk merge git cannot settle takes the mend route a unit's base merge takes. pb opens a

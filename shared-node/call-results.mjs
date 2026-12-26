@@ -87,15 +87,34 @@ export function runnerReturn(toolInput, records) {
   };
 }
 
-// The checkpoint step that judges each build agent's return, by stage and role: the hook runs it as the agent returns,
-// so the stage spawns no runner agent for it. A role's return with no test id is a mend. A new feature's GREEN takes its
-// cycle's snapshot in the same call, for the cycle's refactor. Any other return names nothing, and its stage runs its
-// steps through a runner as before.
+// What pb runs as an agent returns, so no runner agent wraps a command (a runner took 16-28 s to wrap a pb step of 1-5 s).
+// Every command a stage runs rides on the agent before it: the hook runs them under the return's key and puts pb's
+// record in the return (pb_call), and the stage reads that as the step's answer. What rides is read from the return's key
+// and, where the step depends on it, the return itself:
+// - a build agent's checkpoint (code-tdd, refactor-apply; a role's return with no test id is a mend), and a review fix's
+//   in a stage whose fixes are commits;
+// - the snapshot after the classifier, the scenarios and the PR draft (the draft's lint with it), the docs step with the
+//   full suite and the stage's finish after the docs update, the PR lint after a redraft;
+// - the build's finish after a coverage check that found no gap;
+// - the rollback of a fix its course check did not find better (a missed finding of several is the stage's to judge).
+// The stage's opening commands ride on its first call, which reads its args (OPENING). A return no rule names runs
+// nothing, and its stage runs what it needs through a runner.
 const JUDGED = {
-  "code-tdd": { "create-test-placeholders": "placeholders", "implement-tests": "red", "implement-code": "green", "refactor-tests": "refactor", "refactor-code": "refactor" },
+  "code-tdd": { "create-test-placeholders": "placeholders", "implement-tests": "red", "implement-code": "green" },
   "code-refactor-apply": { "refactor-tests": "refactor-step", "refactor-code": "refactor-step" },
 };
 const MENDS = ["implement-tests", "implement-code"];
+// The stages whose review fixes are commits: pb's checkpoint judges each fix, and a rollback undoes a commit.
+const COMMIT_FIX_STAGES = ["code-safety-net"];
+const AFTER = {
+  intake: { "classify-task": () => ["snapshot"] },
+  "code-scenarios": { "enumerate-scenarios-and-test-cases": () => ["snapshot"] },
+  "pr-draft": { "draft-pull-request": () => ["snapshot", "pr lint"], fix: () => ["pr lint"] },
+  "code-safety-net": { "update-documentation": (pbKey) => [`checkpoint --step docs --from ${pbKey}`, "test --full", "stage finish"] },
+  "code-tdd": { "verify-test-coverage": (_pbKey, returned) => (Array.isArray(returned?.gaps) && returned.gaps.length === 0 ? ["stage finish"] : []) },
+};
+// The commands a stage runs first, on the call that reads its args.
+export const OPENING = { intake: ["test --baseline"], "code-tdd": ["tdd state"], "code-safety-net": ["test --full", "snapshot"] };
 
 // A stage's first call, which reads the args the stage runs on: the runner-return hook answers it itself.
 export function asksStageArgs(pbKey) {
@@ -106,7 +125,30 @@ export function asksStageArgs(pbKey) {
   }
 }
 
-export function judgingCommands(pbKey, taskType = null) {
+// Where a stage's opening commands are kept: under its first call's key with the attempt pb runs. The stage cannot know its
+// attempt before it reads its args, so that call always carries attempt 1; kept under it, a later attempt was handed
+// attempt 1's records and ran nothing (live, 2026-12-25: three safety-net attempts each read attempt 1's red suite and
+// stopped tests-red in seconds, never running it). A key that does not parse, or no attempt, is kept as asked.
+export function openingKey(pbKey, attempt) {
+  if (!Number.isInteger(attempt) || attempt < 1) return pbKey;
+  try {
+    const key = parseKey(pbKey);
+    return `${key.stage}.${key.role}.${key.item ?? "-"}.r${key.round}.a${attempt}`;
+  } catch {
+    return pbKey;
+  }
+}
+
+// The fix a course checker judged: the same item and round, under the fix role.
+const fixKeyOf = (key) => `${key.stage}.fix.${key.item}.r${key.round}.a${key.attempt}`;
+
+function rollbackOf(key, returned) {
+  if (typeof returned?.verdict !== "string" || returned.verdict === "better" || returned.mistake === "missed-finding") return [];
+  return [`rollback ${COMMIT_FIX_STAGES.includes(key.stage) ? "" : "--artifact "}--from ${fixKeyOf(key)}`];
+}
+
+// The commands that ride on a return, by its key and what it returned; [] when none do.
+export function judgingCommands(pbKey, returned = {}) {
   let key;
   try {
     key = parseKey(pbKey);
@@ -114,7 +156,8 @@ export function judgingCommands(pbKey, taskType = null) {
     return [];
   }
   const step = JUDGED[key.stage]?.[key.role];
-  if (step === undefined) return [];
-  if (key.item === null && MENDS.includes(key.role)) return [`checkpoint --step mend --from ${pbKey}`];
-  return [`checkpoint --step ${step} --from ${pbKey}`, ...(step === "green" && taskType === "new_feature" ? [`snapshot --cycle ${key.item}`] : [])];
+  if (step !== undefined) return [`checkpoint --step ${key.item === null && MENDS.includes(key.role) ? "mend" : step} --from ${pbKey}`];
+  if (key.role === "fix" && COMMIT_FIX_STAGES.includes(key.stage)) return [`checkpoint --step fix --from ${pbKey}`];
+  if (key.role === "course-checker") return rollbackOf(key, returned);
+  return AFTER[key.stage]?.[key.role]?.(pbKey, returned) ?? [];
 }

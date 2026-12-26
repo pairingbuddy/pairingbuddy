@@ -1,5 +1,7 @@
 // Trims a PR body that is still too long after a redraft: it only removes text, never adds or rewrites any. Bullets and
-// sentences go from the end of the least needed section first; headings, code fences and tables stay. Pure.
+// sentences go from the end of the least needed section first; headings, code fences and tables stay, and so does the
+// list of likely defects pb writes for review (draft-defects.mjs). Pure.
+import { isDefectsHeading } from "./draft-defects.mjs";
 
 // Cut order by heading: the diff already shows the changes; the summary goes last.
 const CUT_ORDER = [/change/i, /impact/i, /finding/i, null, /verif/i, /summary/i];
@@ -19,7 +21,7 @@ function sectionsOf(body) {
       sections.push({ heading: text, lines: [] });
       continue;
     }
-    const fixed = inFence || fence || text.trim() === "" || text.trim().startsWith("|");
+    const fixed = inFence || fence || text.trim() === "" || text.trim().startsWith("|") || isDefectsHeading(sections.at(-1).heading);
     const bullet = /^\s*([-*]|\d+\.)\s/.test(text);
     sections.at(-1).lines.push({ fixed, units: fixed || bullet ? [text] : text.split(/(?<=[.!?])\s+/) });
     if (fence) inFence = !inFence;

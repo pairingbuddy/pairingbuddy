@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { PIECE_MAX_BYTES, PIECE_MAX_LINES, cycleBaseOf, earlierRoundOf, reviewBaseOf, subjectIndex, subjectPieces } from "../../shared-node/snapshot.mjs";
+import { PIECE_MAX_BYTES, PIECE_MAX_LINES, earlierRoundOf, reviewBaseOf, subjectIndex, subjectPieces } from "../../shared-node/snapshot.mjs";
 import { lensParts } from "../../shared-node/lens-merge.mjs";
 
 const fileDiff = (name, lines) => [
@@ -101,11 +101,4 @@ test("every piece goes to one part of each lens, a few pieces per part", () => {
 
   assert.deepEqual(parts, [["p0", "p1", "p2", "p3"], ["p4", "p5", "p6", "p7"], ["p8"]]);
   assert.deepEqual(lensParts([], 4), [[]], "no pieces: one part, as before");
-});
-
-test("a cycle reviews from the parent of its RED commit, else of its GREEN commit, else not at all", () => {
-  assert.equal(cycleBaseOf({ red: { sha: "r1" }, green: { sha: "g1" } }), "r1^");
-  assert.equal(cycleBaseOf({ red: { sha: null }, green: { sha: "g1" } }), "g1^");
-  assert.equal(cycleBaseOf({ red: { done: true } }), null);
-  assert.equal(cycleBaseOf(undefined), null);
 });

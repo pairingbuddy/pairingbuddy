@@ -13,7 +13,6 @@
 export const STEP_STOPS = {
   stepFailed: 'step-failed',
   testsRed: 'tests-red',
-  agentBudget: 'agent-budget',
   runStopped: 'run-stopped',
   lintUnfixed: 'lint-unfixed',
 };
@@ -27,6 +26,19 @@ export const pbAnswered = (relay) => pbRan(relay) > 0;
 
 // The document the last command pb answered printed, or null: a refusal, or no answer.
 export const pbDoc = (relay) => (pbAnswered(relay) ? relay.pb_docs[pbRan(relay) - 1] ?? null : null);
+
+// The document the call's first command printed.
+export const pbFirstDoc = (relay) => (pbAnswered(relay) ? relay.pb_docs[0] ?? null : null);
+
+// The part of a hook's record (a return's pb_call) for its commands from `from` up to `to`, as a record of those commands
+// alone, to hand one step as its ranByHook; null when pb answered none of them. pb stops at the first command that does
+// not exit 0, so a part that ends before the last command pb answered exited 0.
+export function rideSlice(record, from, to = Infinity) {
+  const ran = Math.min(pbRan(record), to) - from;
+  if (!Array.isArray(record?.commands) || ran <= 0) return null;
+  const cut = from + ran < pbRan(record);
+  return { ...record, commands: record.commands.slice(from, to), pb_ran: ran, pb_docs: record.pb_docs.slice(from, from + ran), ...(cut ? { cli_exit_code: 0 } : {}) };
+}
 
 // Every document the call printed, in order.
 export const pbDocs = (relay) => (pbAnswered(relay) ? relay.pb_docs.slice(0, pbRan(relay)).filter((doc) => doc !== null && typeof doc === 'object') : []);
@@ -96,15 +108,6 @@ export function resumedRecord(earlier, standing, last) {
   return { ...last, pb_ran: kept.length + docs.length, pb_docs: [...kept, ...docs] };
 }
 
-// A call of a step's command and the commands that ride with it (a cycle's snapshot after its GREEN checkpoint), read
-// apart: first is the record of the step's command alone, rest the record of the others, or null when pb never got to
-// them. pb answered a later command only when the first exited 0, since the runner stops at the first refusal.
-export function firstAndRest(relay) {
-  const ran = pbRan(relay);
-  if (ran <= 1) return { first: relay, rest: null };
-  return { first: { ...relay, cli_exit_code: 0, pb_ran: 1, pb_docs: relay.pb_docs.slice(0, 1) }, rest: { ...relay, pb_ran: ran - 1, pb_docs: relay.pb_docs.slice(1, ran) } };
-}
-
 // ---------- one step ----------
 
 // A step's call that ends the stage at once: pb already stopped the run (or set it waiting on the human), so no retry
@@ -131,9 +134,16 @@ export function checkpointRoute(relay, step) {
 
 // pb's word on a refused try that made progress (limits.mjs stallAfter): it left fewer failing tests than any try of the
 // step before it, so the step's tries start over, in pb's count and in the stage's loop alike.
+// A try that repeats the one before it brought nothing new: the step's tries end at once, in pb's count and here alike.
 const PROGRESSED = /^pb: progress: /m;
-export const progressLine = (state) => (state?.progressed === true ? `\npb: progress: this try left ${state.best} failing, fewer than any try before, so the step's tries start over` : '');
-export const triesAfter = (tries, refusal) => (PROGRESSED.test(refusal ?? '') ? 0 : tries + 1);
+const REPEATED = /^pb: nothing new: /m;
+export const progressLine = (state) => {
+  if (state?.progressed === true) return `\npb: progress: this try left ${state.best} failing, fewer than any try before, so the step's tries start over`;
+  // A test that needs an environment the run does not give: no new try can change that (shared-node/env-guard.mjs).
+  if (state?.blocked === true) return "\npb: nothing new: the test needs an environment this run does not give, so no new try can change it, and the step's tries end here";
+  return state?.repeated === true ? "\npb: nothing new: this try repeats the one before it while nothing that feeds the step changed, so the step's tries end here" : '';
+};
+export const triesAfter = (tries, refusal) => (PROGRESSED.test(refusal ?? '') ? 0 : REPEATED.test(refusal ?? '') ? Infinity : tries + 1);
 
 // A step whose tries all ran out. A test's RED or GREEN never stops the stage: pb puts its tries away and leaves the test
 // for the build's end (pb tdd skip), which builds it once more and asks the human only then. A mend goes back to the
@@ -178,8 +188,9 @@ export function unfinishedRoute(relay) {
   return { route: 'stop', reason: STEP_STOPS.stepFailed };
 }
 
-// A red suite's send-back (pb stage back): the stage the run goes back to, a stop pb already recorded (held), or the
-// stage's own stop: tests-red when pb refused the send-back, step-failed when its reply said nothing of the suite. A check
+// A red suite's send-back (pb stage back): the stage the run goes back to, go-on (pb's mends of it stalled), a stop pb
+// already recorded (held), or the stage's own stop: tests-red when pb refused the send-back, step-failed when its reply
+// said nothing of the suite. A check
 // red at the start that pb's own commit caused is mended before any of that (shared-node/check-red.mjs): reverted (the
 // stage runs its suite again), or handed to a fixer first with the check's error (fix-first: checks, why, output).
 export function sendBackRoute(relay) {
@@ -188,6 +199,7 @@ export function sendBackRoute(relay) {
   if (printed?.ok === true && printed.stop === undefined && printed.route === 'fix-first' && Array.isArray(printed.checks) && printed.checks.length > 0) {
     return { route: 'fix-first', checks: printed.checks, why: String(printed.why ?? ''), output: String(printed.output ?? '') };
   }
+  if (printed?.ok === true && printed.stop === undefined && printed.goOn === true) return { route: 'go-on' };
   if (printed?.ok === true && printed.stop === undefined && typeof printed.to === 'string') return { route: 'sent-back', to: printed.to };
   if (printed?.ok === true && printed.stop !== undefined) return { route: 'held', reason: STEP_STOPS.stepFailed };
   return { route: 'stop', reason: pbRefused(relay) ? STEP_STOPS.testsRed : STEP_STOPS.stepFailed };
@@ -240,34 +252,15 @@ export function rollbackRoute(relay) {
   return { ok: true, printed: pbDoc(relay) };
 }
 
-// After a fix was rolled back and counted: { next, failedAttempts, capped, blockedBefore }. next is 'retry', 'leave' (the
-// group's findings stay as they are, for the human at G:task-end) or 'stop-lint-unfixed' (the lint group's text keeps
-// missing the format). pb's count covers the stage attempt and can be ahead of the loop's, so the larger wins; the cap
-// ends the group's retries, never the run. A fixer that twice names what blocks it cannot fix the group.
-export function fixRetryRoute({ printed, failedAttempts, maxAttempts, oneTry, blocker, blockedBefore, groupLintMisses, lintGroup }) {
-  const counted = Number.isInteger(printed?.failedAttempts) ? Math.max(failedAttempts, printed.failedAttempts) : failedAttempts;
-  const capped = printed?.capped === true || printed?.stopped === true || counted >= maxAttempts;
-  const at = { failedAttempts: counted, capped };
-  if (capped || oneTry) return { next: 'leave', ...at, blockedBefore };
-  if (blocker !== '' && blockedBefore) return { next: 'leave', ...at, blockedBefore };
-  const blockedNow = blocker !== '';
-  // A text that misses the lint's format is a try with no progress, under the same cap.
-  if (groupLintMisses >= maxAttempts) return { next: lintGroup ? 'stop-lint-unfixed' : 'leave', ...at, blockedBefore: blockedNow };
-  return { next: 'retry', ...at, blockedBefore: blockedNow };
-}
-
 // ---------- pb's own side of a refused try ----------
 
-// A tidy refused on every try the stage gives it is left as is and the run goes on: a cycle's refactor, and a refactoring
-// task's step, whose undone steps the task's end then asks the human about (G:task-end).
-const LEFT_AS_IS_STEPS = ['refactor', 'refactor-step'];
+// A tidy refused on every try the stage gives it is left as is and the run goes on: a refactoring task's step, whose
+// undone steps the task's end then asks the human about (G:task-end).
+const LEFT_AS_IS_STEPS = ['refactor-step'];
 
-// What pb checkpoint does once it has noted a refused try: 'refuse' (the stage's next try gets pb's words),
-// 'leave-blocked' (a cycle's refactor whose fixer twice named what blocks it: undone, left as is), or 'leave-refused' (a
-// tidy refused on every try: left as is). Any other step that names a blocker takes its normal tries: a blocker is never a
-// stop. `blocked` is whether two tries in a row named a blocker, `refused` the count of refused tries of this step.
-export function refusalRoute({ step, blocked, refused, maxTries }) {
-  if (blocked && step === 'refactor') return 'leave-blocked';
-  if (LEFT_AS_IS_STEPS.includes(step) && refused >= maxTries) return 'leave-refused';
-  return 'refuse';
+// What pb checkpoint does once it has noted a refused try: 'refuse' (the stage's next try gets pb's words), or
+// 'leave-refused' (a tidy whose tries ended, on the cap or on a try that brought nothing new: left as is). `refused` is
+// pb's count of this step's tries with no progress (limits.mjs stallAfter): a repeat sets it to the cap at once.
+export function refusalRoute({ step, refused, maxTries }) {
+  return LEFT_AS_IS_STEPS.includes(step) && refused >= maxTries ? 'leave-refused' : 'refuse';
 }

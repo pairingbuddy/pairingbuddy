@@ -78,14 +78,14 @@ const RISK = { rule: "R", severity: "medium", kind: "risk", title: "order_total 
 const STYLE = { rule: "test names state the behaviour", severity: "medium", kind: "fix-here", title: "Usage test depends on CLI usage text", claim: "The test matches the exact usage wording.", where: "tests/js/usage.test.mjs:12" };
 const LOSES = { rule: "R", severity: "medium", kind: "risk", title: "branch -D force-deletes on a missing sha", claim: "git branch -D runs when the view has no head sha, which discards unmerged commits.", where: "cli/pb.mjs:3066", loses_work: true };
 
-// One safety-net round: each lens's findings (all survive their refuters). `fixed` names lenses whose fix group a kept
-// fix answered in round 2.
+// One safety-net round: each lens's findings (all survive their refuters). `fixed` names the lens whose finding the
+// review's one fix's check named when it kept the fix in round 2: a kept fix answers every finding that stands.
 function reviewed(artifacts, findingsByLens, { fixed = [] } = {}) {
   for (const lens of LENSES) writeNet(artifacts, netKey("lens", lens), { findings: findingsByLens[lens] ?? [] });
   for (const lens of LENSES) (findingsByLens[lens] ?? []).forEach((_, i) => writeNet(artifacts, netKey("refuter", `${lens}-${i + 1}`), { finding_id: `${lens}-${i + 1}`, verdict: "survives", reason: "checked" }));
-  fixed.forEach((lens, g) => {
-    writeNet(artifacts, netKey("fix", `g${g + 1}`, 2), { commit_subject: "fix", files_changed: ["x"], approach: "fix" });
-    writeNet(artifacts, netKey("course-checker", `g${g + 1}`, 2), { finding_id: `${lens}-1`, verdict: "better", mistake: "none", what_went_wrong: "" });
+  fixed.forEach((lens) => {
+    writeNet(artifacts, netKey("fix", "g1", 2), { commit_subject: "fix", files_changed: ["x"], approach: "fix" });
+    writeNet(artifacts, netKey("course-checker", "g1", 2), { finding_id: `${lens}-1`, verdict: "better", mistake: "none", what_went_wrong: "" });
   });
 }
 
@@ -107,19 +107,17 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
     assert.equal(repo.ledger().gates[TASK_END].source, "auto");
   });
 
-  test("a style point left unfixed is accepted with a note, never asked", () => {
+  test("a local quality point left unfixed gets its rework round (rework limits), decided by pb", () => {
     const repo = makeRepo();
     reviewed(join(repo.taskDir, "artifacts"), { tests: [STYLE] });
 
     const passed = gateEval(repo);
 
     assert.equal(passed.result, "auto-pass");
-    assert.deepEqual(repo.unit().questions ?? [], [], "no question for a style point");
-    const accepted = repo.unit().acceptedFindings;
-    assert.equal(accepted.length, 1, `accepted with a note: ${JSON.stringify(repo.unit())}`);
-    assert.match(accepted[0].finding, /Usage test depends on CLI usage text/);
-    assert.match(accepted[0].note, /no behaviour risk/);
-    assert.equal(accepted[0].task, TASK);
+    const [question] = repo.unit().questions;
+    assert.match(question.ambiguity, /Usage test depends on CLI usage text/);
+    assert.deepEqual([question.answer, question.answeredBy], ["Rework them in this unit", "pb"]);
+    assert.deepEqual(repo.unit().acceptedFindings ?? [], []);
   });
 
   test("a finding that repeats one a kept fix answered is that one finding, fixed: nothing is left at the gate", () => {
@@ -133,7 +131,7 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
     assert.deepEqual(repo.unit().acceptedFindings ?? [], [], "the repeat is not a second finding to accept");
   });
 
-  test("a finding that repeats one a kept fix answered at other lines is accepted as a repeat", () => {
+  test("a finding another lens said at other lines is answered by the review's one kept fix too: nothing is left at the gate", () => {
     const repo = makeRepo();
     const fixedOne = { ...RISK, title: "Stale placeholder comment in test file", where: "tests/js/a.test.mjs:5", kind: "fix-here" };
     const repeat = { ...RISK, title: "Stale placeholder comment in new test file", where: "tests/js/a.test.mjs:9" };
@@ -141,18 +139,17 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
 
     assert.equal(gateEval(repo).result, "auto-pass");
     assert.deepEqual(repo.unit().questions ?? [], []);
-    assert.match(repo.unit().acceptedFindings[0].note, /repeats a finding a kept fix answered/);
+    assert.deepEqual(repo.unit().acceptedFindings ?? [], []);
   });
 
-  test("the live case: three style or repeated findings end the task with no question", () => {
+  test("three local quality points go to one rework round together: one question, never three", () => {
     const repo = makeRepo();
     const placeholder = { ...STYLE, title: "Stale placeholder comment in new test file", where: "tests/js/b.test.mjs:5" };
     const regexes = { ...STYLE, title: "Plan-skill tests are brittle multi-line regexes", where: "tests/js/b.test.mjs:271-336" };
     reviewed(join(repo.taskDir, "artifacts"), { tests: [placeholder, regexes, STYLE] });
 
     assert.equal(gateEval(repo).result, "auto-pass");
-    assert.deepEqual(repo.unit().questions ?? [], []);
-    assert.equal(repo.unit().acceptedFindings.length, 3);
+    assert.deepEqual(repo.unit().questions.map(({ findings }) => findings.length), [3]);
   });
 
   test("a finding that can lose work is queued and set to be reworked at once, by pb", () => {
@@ -166,8 +163,8 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
     assert.equal(question.answeredBy, "pb");
   });
 
-  test("a loss-of-work finding pb already sent to rework once is decided by pb again, bounded by the follow-up cap", () => {
-    const repo = makeRepo({ unit: { unit: "T1a", tasks: [], commits: [], autoReworked: ["branch -D force-deletes on a missing sha (cli/pb.mjs:3066)"] } });
+  test("a loss-of-work finding left again is decided by pb again, bounded by the rework limits", () => {
+    const repo = makeRepo({ unit: { unit: "T1a", tasks: [], commits: [] } });
     reviewed(join(repo.taskDir, "artifacts"), { code: [LOSES] });
 
     assert.equal(gateEval(repo).result, "auto-pass");
@@ -184,6 +181,19 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
     const [question] = repo.unit().questions;
     assert.match(question.ambiguity, /live-smoke/);
     assert.match(question.ambiguity, /timed out/);
+  });
+
+  // A review that could not see its subject is work left, never a pass: it gets a rework round like a real problem.
+  test("a review whose lens could not see its subject is queued to be reworked, never passed as reviewed", () => {
+    const repo = makeRepo();
+    const artifacts = join(repo.taskDir, "artifacts");
+    reviewed(artifacts, {});
+    writeNet(artifacts, netKey("lens", "code"), { findings: [], could_not_review: true, not_checked: "I could not run git" });
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+    const [question] = repo.unit().questions;
+    assert.match(question.ambiguity, /could not see what it was asked to review/);
+    assert.equal(question.answer, "Rework them in this unit");
   });
 
   test("a refactoring step left undone is queued, and the gate passes", () => {
@@ -251,5 +261,120 @@ describe("the unit record keeps what was set aside in its schema", () => {
 
     const schema = JSON.parse(readFileSync(new URL("../../contracts/schemas/unit.schema.json", import.meta.url), "utf8"));
     assert.deepEqual(violations(schema, repo.unit()), [], "the record validates against the unit schema");
+  });
+});
+
+describe("the review of the files resolved by hand in a base merge", () => {
+  test("its task's end records the merge reviewed at the task's head, so G:publish under auto no longer waits on it", async () => {
+    const { handResolved } = await import("../../shared-node/publish.mjs");
+    const repo = makeRepo();
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "merge"], { cwd: repo.dir });
+    const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo.dir, encoding: "utf8" }).trim();
+    const title = `Mend 1 in T1a: review the files resolved by hand in the merge at ${head.slice(0, 7)}`;
+    writeLedger(repo.ledgerPath, makeLedger({ seq: 1, task: title, taskType: "code_mend", stages: [{ name: SAFETY_NET, status: "done", attempt: 1 }], gates: { [TASK_END]: { source: "auto" } } }));
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "T1a", tasks: [], commits: [], baseMerges: [{ sha: head, resolved: ["a.mjs"] }] }));
+    recordGreenFullSuite(repo.dir, repo.ledgerPath);
+
+    const ended = runPb(repo, ["task", "end"]);
+
+    assert.equal(ended.code, 0, `the task ends: ${ended.stdout} ${ended.stderr}`);
+    assert.deepEqual(repo.unit().baseMerges, [{ sha: head, resolved: ["a.mjs"], reviewed: { head } }]);
+    assert.equal(handResolved(repo.unit()), null);
+    const schema = JSON.parse(readFileSync(new URL("../../contracts/schemas/unit.schema.json", import.meta.url), "utf8"));
+    assert.equal(schema.properties.baseMerges.items.properties.reviewed?.type, "object", "the unit schema names the record");
+    assert.deepEqual(violations(schema, repo.unit()).filter((line) => line.startsWith("$.baseMerges")), [], "the merges validate against the unit schema");
+  });
+
+  // A merge made after the review task was written (pb run open took the moved base in) joined the review: its snapshot
+  // listed it in merge-review.json, so the task's end records it reviewed too, and no second review is added after.
+  test("its task's end records every merge its review was given, the ones that joined it too", async () => {
+    const { handResolved } = await import("../../shared-node/publish.mjs");
+    const repo = makeRepo();
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "merge"], { cwd: repo.dir });
+    const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo.dir, encoding: "utf8" }).trim();
+    const joined = "e".repeat(40);
+    const title = `Mend 1 in T1a: review the files resolved by hand in the merge at ${head.slice(0, 7)}`;
+    writeLedger(repo.ledgerPath, makeLedger({ seq: 1, task: title, taskType: "code_mend", stages: [{ name: SAFETY_NET, status: "done", attempt: 1 }], gates: { [TASK_END]: { source: "auto" } } }));
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "T1a", tasks: [], commits: [], baseMerges: [{ sha: head, resolved: ["a.mjs"] }, { sha: joined, resolved: ["b.mjs"] }] }));
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "merge-review.json"), JSON.stringify({ merges: [{ merge: head, files: [] }, { merge: joined, files: [] }] }));
+    recordGreenFullSuite(repo.dir, repo.ledgerPath);
+
+    const ended = runPb(repo, ["task", "end"]);
+
+    assert.equal(ended.code, 0, `the task ends: ${ended.stdout} ${ended.stderr}`);
+    assert.deepEqual(repo.unit().baseMerges.map(({ reviewed }) => reviewed), [{ head }, { head }]);
+    assert.equal(handResolved(repo.unit()), null);
+  });
+
+  // Live: every lens said it could not run git, and the merge was still recorded as reviewed.
+  test("its task's end leaves the merge unreviewed when lenses of its review could not see the files", async () => {
+    const { handResolved } = await import("../../shared-node/publish.mjs");
+    const repo = makeRepo();
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "merge"], { cwd: repo.dir });
+    const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo.dir, encoding: "utf8" }).trim();
+    const title = `Mend 1 in T1a: review the files resolved by hand in the merge at ${head.slice(0, 7)}`;
+    const record = { stage: SAFETY_NET, attempt: 1, lenses: [], survivors: 0, refuted: 0, unrefuted: 0, uncovered: ["code"], unreviewed: ["code"] };
+    writeLedger(repo.ledgerPath, makeLedger({ seq: 1, task: title, taskType: "code_mend", stages: [{ name: SAFETY_NET, status: "done", attempt: 1 }], gates: { [TASK_END]: { source: "auto" } }, lenses: { "safety-net": record } }));
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "T1a", tasks: [], commits: [], baseMerges: [{ sha: head, resolved: ["a.mjs"] }] }));
+    recordGreenFullSuite(repo.dir, repo.ledgerPath);
+
+    const ended = runPb(repo, ["task", "end"]);
+
+    assert.equal(ended.code, 0, `the task ends: ${ended.stdout} ${ended.stderr}`);
+    assert.deepEqual(repo.unit().baseMerges, [{ sha: head, resolved: ["a.mjs"] }]);
+    assert.match(handResolved(repo.unit()), /a\.mjs/, "G:publish still holds the files for the human");
+  });
+});
+
+// Live: a Mend resolved a merge's conflicts by hand inside its own task, its safety net reviewed that resolution, and pb
+// still added a second Mend to review the same files. The Mend's end records the merge reviewed.
+describe("a Mend that resolved a merge's conflicts by hand", () => {
+  const gitIn = (dir, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8" }).trim();
+
+  // A repo whose task start is a commit before a merge whose conflict in a.mjs was resolved by hand in the merge commit.
+  function mendRepo(record) {
+    const repo = makeRepo();
+    const write = (text) => writeFileSync(join(repo.dir, "a.mjs"), text);
+    write("one\n");
+    gitIn(repo.dir, "add", "a.mjs");
+    gitIn(repo.dir, "commit", "-q", "-m", "base");
+    gitIn(repo.dir, "checkout", "-q", "-b", "side");
+    write("side\n");
+    gitIn(repo.dir, "commit", "-q", "-am", "side");
+    gitIn(repo.dir, "checkout", "-q", "-");
+    write("unit\n");
+    gitIn(repo.dir, "commit", "-q", "-am", "unit");
+    const start = gitIn(repo.dir, "rev-parse", "HEAD");
+    spawnSync("git", ["merge", "-q", "side"], { cwd: repo.dir });
+    write("unit\nside\n");
+    gitIn(repo.dir, "add", "a.mjs");
+    gitIn(repo.dir, "commit", "-q", "--no-edit");
+    const merge = gitIn(repo.dir, "rev-parse", "HEAD");
+    const title = `Mend 2 in T1a: resolve the conflicts the merge of origin/main left at ${merge.slice(0, 7)}`;
+    writeLedger(repo.ledgerPath, makeLedger({ seq: 1, task: title, taskType: "code_mend", stages: [{ name: SAFETY_NET, status: "done", attempt: 1 }], gates: { [TASK_END]: { source: "auto" } }, ...(record === null ? {} : { lenses: { "safety-net": record } }) }));
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "T1a", baseSha: start, tasks: [], commits: [], baseMerges: [{ sha: merge, resolved: ["a.mjs"] }] }));
+    recordGreenFullSuite(repo.dir, repo.ledgerPath);
+    return { repo, merge };
+  }
+  const SEEN = { stage: SAFETY_NET, attempt: 1, lenses: ["code"], survivors: 0, refuted: 0, unrefuted: 0, uncovered: [], unreviewed: [] };
+
+  test("its safety net reviewed the resolution, so its end records the merge reviewed and no second Mend is due", async () => {
+    const { handResolved } = await import("../../shared-node/publish.mjs");
+    const { repo, merge } = mendRepo(SEEN);
+
+    const ended = runPb(repo, ["task", "end"]);
+
+    assert.equal(ended.code, 0, `the task ends: ${ended.stdout} ${ended.stderr}`);
+    assert.deepEqual(repo.unit().baseMerges[0].reviewed, { head: merge });
+    assert.equal(handResolved(repo.unit()), null);
+  });
+
+  test("a safety net whose lenses could not see the files leaves the merge for its review", () => {
+    const { repo } = mendRepo({ ...SEEN, unreviewed: ["code"] });
+
+    const ended = runPb(repo, ["task", "end"]);
+
+    assert.equal(ended.code, 0, `the task ends: ${ended.stdout} ${ended.stderr}`);
+    assert.equal(repo.unit().baseMerges[0].reviewed, undefined);
   });
 });

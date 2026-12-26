@@ -47,10 +47,14 @@ test("a test file ported where no runner reaches it, beside the deleted file it 
   assert.match(text, /pytest 3 → 0/);
 });
 
-test("a deleted test file replaced by a reached one of the same name is no loss, in any of the usual spellings", () => {
-  const baseline = baselineOf(["tests/test_hook_rules.py", "tests/js/b.test.mjs"], [run("node", 1), run("pytest", 2)]);
-  const now = suiteReach(CONFIG, ["tests/js/hook-rules.test.mjs", "tests/js/b.test.mjs"]);
-  assert.deepEqual(shrinkProblems({ baseline, runs: [run("node", 3)], reach: now, config: CONFIG }), []);
+// The intent is that nothing is lost, not that every file stays where it was: tests moved, merged into a shared file or
+// renamed on purpose leave the suite running as many tests as before, and that is no loss (live: a task moved 7 passing
+// tests into a shared file, and the guard read it as a shrink).
+test("test files moved, merged into a shared file or renamed are no loss while the suite runs as many tests", () => {
+  const baseline = baselineOf(["tests/test_one.py", "tests/js/two.test.mjs", "tests/js/three.test.mjs"], [run("node", 4), run("pytest", 2)]);
+  const now = suiteReach(CONFIG, ["tests/js/shared.test.mjs"]);
+  assert.deepEqual(shrinkProblems({ baseline, runs: [run("node", 6), run("pytest", 0)], reach: now, config: CONFIG }), []);
+  assert.deepEqual(shrinkProblems({ baseline, runs: [run("node", 5), run("pytest", 0)], reach: now, config: CONFIG }).map(({ kind }) => kind), ["lost", "count"], "one test fewer is a loss again");
 });
 
 test("a runner config narrowed so a test file still there falls out of reach is a loss, said as out of reach", () => {

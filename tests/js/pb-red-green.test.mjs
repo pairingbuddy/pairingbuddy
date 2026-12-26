@@ -63,7 +63,11 @@ const exit = (code) => { if (code !== 0 && code !== 5) console.log("FAILED " + a
 // An outcome { while: { file: text } } passes only while each file holds its text: a test of that code, which fails once
 // pb's proof puts the code back as it was.
 const holds = (files) => Object.entries(files).every(([file, text]) => { try { return readFileSync(file, "utf8") === text; } catch { return false; } });
-const exitOf = (outcome) => (typeof outcome === "object" && outcome !== null ? (holds(outcome.while) ? 0 : 1) : outcome);
+// An outcome { skipUnless: "VAR", then: outcome } skips the test unless VAR is set, as describe.skipIf(!process.env.VAR)
+// does: the run passes saying it skipped it. With VAR set it is the then outcome.
+const skips = (outcome) => typeof outcome === "object" && outcome !== null && typeof outcome.skipUnless === "string" && !process.env[outcome.skipUnless];
+const exitOf = (outcome) => (skips(outcome) ? 0 : typeof outcome === "object" && outcome !== null && typeof outcome.skipUnless === "string" ? exitOf(outcome.then) : typeof outcome === "object" && outcome !== null ? (holds(outcome.while) ? 0 : 1) : outcome);
+for (const one of argv) if (skips(outcomes[one])) console.log(one + " SKIPPED (needs " + outcomes[one].skipUnless + ")");
 const codeOf = (one) => {
   const inFile = Object.entries(outcomes).filter(([name]) => name.startsWith(one + "::")).map(([, outcome]) => exitOf(outcome));
   if (inFile.includes("broken")) return "broken";
@@ -209,6 +213,21 @@ describe("RED", IN_PARALLEL, () => {
     assert.match(record.red.excerpt, /ran tests\/a\.mjs::t1/);
     assert.deepEqual(repo.ledger().commits, [repo.head()]);
   });
+
+  // A placeholder is never an implemented test (shared-node/placeholder-test.mjs): pb reads the test's own lines, so a RED
+  // that changed its file but left this test's placeholder body, or wrote an assertion that is always true, is refused
+  // before anything runs, however the file changed since the placeholders step.
+  for (const [what, body] of [["its placeholder body", 'throw new Error("not implemented");'], ["an assertion that is always true", "expect(true).toBe(true);"]]) {
+    test(`a RED that leaves ${what} in its test is refused before it runs`, () => {
+      const repo = makeRepo();
+      const seed = repo.head();
+      repo.write("tests/a.mjs", `it("t0", () => {\n  expect(read()).toBe(1);\n});\n\nit("t1", () => {\n  ${body}\n});\n`);
+      writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+
+      assertRefused(repo, seed, step(repo, "red", redKey()), /test t1 fails for the wrong reason: it is still a placeholder in tests\/a\.mjs/);
+      assert.deepEqual(repo.runs(), [], "nothing ran");
+    });
+  }
 
   // Final checks are pb's (live, a base-merge Mend, 2026-12-16): a test that runs the project's own suite from inside it
   // is refused before it runs, and so is one over its runner's max_test_seconds.
@@ -1098,8 +1117,7 @@ describe("pb tdd state", IN_PARALLEL, () => {
 
     const state = assertPasses(pb(repo, "tdd", "state"));
 
-    const { testRunners, ...rest } = state;
-    assert.deepEqual(rest, { ok: true, taskType: "bug_fix", scenarios: path(SCENARIOS_KEY(2)), tests: null, red: [], green: [], covered: [], cut: [], cutPresent: [] });
+    assert.deepEqual(state, { ok: true, scenarios: path(SCENARIOS_KEY(2)), tests: null, red: [], green: [], covered: [], cut: [], cutPresent: [] });
   });
 
   test("lists the tests the human cut, so the stage skips them whatever the test list says", () => {
@@ -1183,29 +1201,12 @@ describe("pb tdd state", IN_PARALLEL, () => {
     assert.deepEqual([cut.by, cut.reason], ["pb", "its test case is no longer in the scenarios G:scenarios passed"]);
   });
 
-  test("tdd-state-includes-test-runners", () => {
-    const repo = makeRepo({ rows: null, ledger: stagesWith(1) });
-    scenarios(repo, 1);
-    const { test_directory, file_pattern } = runner();
-
-    const state = assertPasses(pb(repo, "tdd", "state"));
-
-    assert.deepEqual(state.testRunners, { fake: { test_directory, file_pattern } });
-  });
-
   test("tdd-state-refuses-without-test-config", () => {
     const repo = makeRepo({ rows: null, ledger: stagesWith(1) });
     scenarios(repo, 1);
     rmSync(join(repo.dir, ".pairingbuddy", "test-config.json"));
 
     assertRefused(repo, repo.head(), pb(repo, "tdd", "state"), /missing .*test-config\.json/);
-  });
-
-  test("names the task type from the ledger, since the stage refactors per cycle for new_feature only", () => {
-    const repo = makeRepo({ rows: null, taskType: "new_feature", ledger: stagesWith(1) });
-    scenarios(repo, 1);
-
-    assert.equal(assertPasses(pb(repo, "tdd", "state")).taskType, "new_feature");
   });
 
   test("names the newest rows and what tests{} holds as done", () => {
@@ -1240,7 +1241,7 @@ describe("pb tdd state", IN_PARALLEL, () => {
 });
 
 describe("pb stage stop", IN_PARALLEL, () => {
-  for (const reason of ["agent-budget", "step-failed"]) {
+  for (const reason of ["tests-red", "step-failed"]) {
     test(`${reason} stops the run, and stage fail clears it`, () => {
       const repo = makeRepo();
 
@@ -1303,12 +1304,12 @@ describe("pb stage stop", IN_PARALLEL, () => {
     // Guards that a second pb stage stop does not replace an existing stop (checked by its reason).
     const repo = makeRepo({ ledger: { stop: { reason: "the first one", seq: 1, code: "step-failed" } } });
 
-    assertPasses(pb(repo, "stage", "stop", "agent-budget"));
+    assertPasses(pb(repo, "stage", "stop", "tests-red"));
 
     assert.equal(repo.ledger().stop.reason, "the first one");
   });
 
-  for (const args of [[], ["why not"], ["agent-budget", "extra"], ["constructor"]]) {
+  for (const args of [[], ["why not"], ["tests-red", "extra"], ["constructor"]]) {
     test(`stage stop ${JSON.stringify(args)} is a usage error`, () => {
       const repo = makeRepo();
 
@@ -1320,7 +1321,7 @@ describe("pb stage stop", IN_PARALLEL, () => {
   test("with no active stage it changes nothing", () => {
     const repo = makeRepo({ ledger: { stage: { name: STAGE, status: "done", runId: "wf_1", attempt: 1, startedAt: null } } });
 
-    assertRefused(repo, repo.head(), pb(repo, "stage", "stop", "agent-budget"), /no stage is active/);
+    assertRefused(repo, repo.head(), pb(repo, "stage", "stop", "tests-red"), /no stage is active/);
     assert.equal(repo.ledger().stop, null);
   });
 });
@@ -1492,6 +1493,96 @@ describe("a selected run that ran no test", IN_PARALLEL, () => {
 
     assertPasses(step(repo, "green", greenKey()));
   });
+
+  // Live (an older pb): `it.each(rows)("handles %s")` was selected by its template, matched nothing, and four failing
+  // tests passed. The selector matches every case the template expands to, so the run speaks for them.
+  test("RED of a test declared with a templated name selects its cases, and their failure is its RED", () => {
+    const templated = 'import { test } from "node:test";\nimport assert from "node:assert/strict";\nfor (const what of ["empty", "full"]) test("handles " + what, () => assert.fail("no widget yet"));\n';
+    const repo = makeRepo({ runnerConfig: NODE_RUNNER, rows: [nodeRow("handles %s")] });
+    repo.write("tests/real.test.mjs", templated);
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "cover the widget cases", files_changed: ["tests/real.test.mjs"] }));
+
+    assertPasses(step(repo, "red", redKey()));
+    const red = repo.ledger().tests.perTest.t1.red;
+    assert.equal(red.passed, true);
+    assert.match(red.excerpt, /handles (empty|full)/);
+  });
+});
+
+// A test its runner skips (describe.skipIf on a missing environment, it.skip, a skip marker) ran nothing: it is no RED, no
+// GREEN, and pb runs it again under its runner's full_env when test-config.json names one.
+describe("a selected test its runner skips", IN_PARALLEL, () => {
+  const SKIPS = { skipUnless: "TODO_DB_URL", then: 0 };
+
+  test("GREEN whose test was skipped is refused, saying a skipped test is no GREEN", () => {
+    const repo = makeRepo();
+    greenReady(repo, { outcomes: { "tests/a.mjs::t1": SKIPS } });
+    const seed = repo.head();
+    const refused = step(repo, "green", greenKey());
+
+    assertRefused(repo, seed, refused, /test t1 ran no test: its runner skipped t1/);
+    assert.match(refused.stderr, /no RED, no GREEN and covers nothing/);
+  });
+
+  test("RED whose test was skipped is refused rather than taken as passing at once", () => {
+    const repo = makeRepo({ outcomes: { "tests/a.mjs::t1": { skipUnless: "TODO_DB_URL", then: 1 } } });
+    repo.write("tests/a.mjs", "real test\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "cover the crash", files_changed: ["tests/a.mjs"] }));
+
+    assertRefused(repo, repo.head(), step(repo, "red", redKey()), /test t1 ran no test: its runner skipped t1/);
+  });
+
+  // Live (2026-12-25): a RED whose test skips unless an opt-in variable is set was refused as skipped on every try, 40 RED
+  // agents in all, and nothing named what it lacked. pb reads the guard and names the variable on the first try, and the
+  // step's tries end at once: no new try can set it.
+  const GUARDED = 'describe.skipIf(!process.env.LOCAL_STORES)("store", () => {\n  it("t1", () => {\n    expect(read()).toBe(1);\n  });\n});\n';
+
+  test("RED whose test skips on a variable no full_env gives names it on the first try, ends its tries, and records the blocker", () => {
+    const repo = makeRepo({ outcomes: { "tests/a.mjs::t1": { skipUnless: "LOCAL_STORES", then: 1 } } });
+    repo.write("tests/a.mjs", GUARDED);
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+
+    const refused = step(repo, "red", redKey());
+
+    assertRefused(repo, repo.head(), refused, /skips it unless LOCAL_STORES is set, and no full_env of runner fake/);
+    assert.match(refused.stderr, /runners\.fake\.full_setup_commands/, "it says how test-config.json can give it");
+    assert.match(refused.stderr, /^pb: nothing new: /m, "the step's tries end here");
+    assert.deepEqual(repo.ledger().tests.perTest.t1.red.blocked.missing, ["LOCAL_STORES"]);
+  });
+
+  test("with full_setup_commands, pb starts what the test needs before it runs it again under full_env", () => {
+    const repo = makeRepo({ runnerConfig: { full_env: { LOCAL_STORES: "1" }, full_setup_commands: ["node .git/setup.mjs"] }, outcomes: { "tests/a.mjs::t1": { skipUnless: "LOCAL_STORES", then: 1 } } });
+    repo.write(".git/setup.mjs", 'import { writeFileSync } from "node:fs";\nwriteFileSync(".git/service-up", "1");\n');
+    repo.write("tests/a.mjs", GUARDED);
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+
+    assertPasses(step(repo, "red", redKey()));
+
+    assert.equal(existsSync(join(repo.dir, ".git", "service-up")), true, "the setup ran");
+    assert.equal(repo.ledger().tests.perTest.t1.red.done, true);
+  });
+
+  test("a test still skipped under its full_env is blocked on what is not running, with the setup's error", () => {
+    const repo = makeRepo({ runnerConfig: { full_env: { LOCAL_STORES: "1" }, full_setup_commands: ["node -e process.exit(3)"] }, outcomes: { "tests/a.mjs::t1": { skipUnless: "STORES_UP", then: 1 } } });
+    repo.write("tests/a.mjs", GUARDED);
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+
+    const refused = step(repo, "red", redKey());
+
+    assertRefused(repo, repo.head(), refused, /still skipped under its runner's full_env \(LOCAL_STORES\), so what it needs is not running: the setup command node -e process\.exit\(3\) failed/);
+    assert.match(refused.stderr, /^pb: nothing new: /m);
+  });
+
+  test("with full_env in test-config.json, the skipped test runs there and that run judges RED and GREEN", () => {
+    const repo = makeRepo({ runnerConfig: { full_env: { TODO_DB_URL: "postgres://localhost/todos" } }, outcomes: { "tests/a.mjs::t1": { skipUnless: "TODO_DB_URL", then: 1 } } });
+    redDone(repo);
+    repo.outcomes({ "tests/a.mjs::t1": SKIPS });
+    repo.write("src.mjs", "fixed\n");
+    writeArtifact(repo, greenKey(), fileReturn(greenKey(), { commit_subject: "stop the crash", files_changed: ["src.mjs"] }));
+
+    assertPasses(step(repo, "green", greenKey()));
+    assert.equal(repo.ledger().tests.perTest.t1.green.passed, true);
+  });
 });
 
 describe("the cut step removes a cut test left in its file", IN_PARALLEL, () => {
@@ -1563,6 +1654,38 @@ describe("RED with nothing to write: the case is already covered by existing tes
     assert.equal(readFileSync(join(repo.dir, "src.mjs"), "utf8"), "fixed\n", "the code is back, byte for byte");
   });
 
+  // Live (an older pb): existing tests that skip when a database is missing were taken as covering the planned tests, so
+  // the build never wrote them. A skipped test covers nothing.
+  const skippingRepo = (runnerConfig) => {
+    const repo = makeRepo({ runnerConfig, outcomes: { "tests/a.mjs::existing_case": { skipUnless: "TODO_DB_URL", then: EXISTING_TESTS_THE_FIX } } });
+    onBranch(repo);
+    taskWrote(repo);
+    repo.write("tests/a.mjs", "def existing_case():\n    pass\n\ndef t1():\n    raise NotImplementedError\n");
+    git(repo.dir, "commit", "-q", "-am", "placeholders");
+    repo.write("tests/a.mjs", "def existing_case():\n    pass\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "drop the placeholder, already covered", files_changed: ["tests/a.mjs"], already_covered: alreadyCovered, mutation: breaking("fixed") }));
+    return repo;
+  };
+
+  test("a claim whose existing test is skipped is refused: a skipped test covers nothing, and the planned test is written", () => {
+    const repo = skippingRepo();
+
+    const refused = step(repo, "red", redKey());
+
+    assertRefused(repo, repo.head(), refused, /existing_case in tests\/a\.mjs ran no test: its runner skipped existing_case/);
+    assert.match(refused.stderr, /write the planned test so it runs here/);
+    assert.equal(repo.ledger().tests.perTest.t1.covered, undefined);
+  });
+
+  test("a claim whose existing test is skipped runs it again under its runner's full_env, and the run there decides", () => {
+    const repo = skippingRepo({ full_env: { TODO_DB_URL: "postgres://localhost/todos" } });
+
+    assert.equal(assertPasses(step(repo, "red", redKey())).outcome, "covered");
+    const covered = repo.ledger().tests.perTest.t1.covered;
+    assert.equal(covered.guard, "existing");
+    assert.equal(covered.proofs[0].proof?.file, "src.mjs", "the proof ran the test where it runs, so the mutation made it fail");
+  });
+
   test("a claim whose existing test still passes under the mutation goes back to RED once, then is taken with a doubt", () => {
     const repo = coveredRepo(0);
     repo.write("tests/a.mjs", "def existing_case():\n    pass\n");
@@ -1603,7 +1726,7 @@ describe("RED with nothing to write: the case is already covered by existing tes
     repo.write("tests/a.mjs", "def existing_case():\n    pass\n");
     writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "drop the placeholder", files_changed: ["tests/a.mjs"], already_covered: alreadyCovered, mutation: breaking("fixed") }));
 
-    assertRefused(repo, repo.head(), step(repo, "red", redKey()), /already covered, but the existing tests it names do not pass/);
+    assertRefused(repo, repo.head(), step(repo, "red", redKey()), /already covered, but the existing tests it names do not pass or did not run/);
   });
 
   test("a claim whose change breaks a test an earlier cycle closed is refused, naming it", () => {
@@ -1741,7 +1864,7 @@ describe("pb tdd recheck: the tests already done run again before the build ends
     assert.equal(assertPasses(pb(repo, "tdd", "state")).recheckFirst, undefined, "the check ran at this attempt");
   });
 
-  test("rechecks that stay red stop the run once they stall, naming the tests, and the stop says to report and wait", () => {
+  test("rechecks that stay red stop the run once they stall, naming the tests, and the stop names the one way on for a red suite", () => {
     const repo = recheckRepo({ "tests/a.mjs::t0": 1, "tests/a.mjs::t1": 0 }, { t0: closed("t0"), t1: closed("t1") });
     for (let n = 1; n < STALL_AFTER; n += 1) {
       assertPasses(pb(repo, "tdd", "recheck"));
@@ -1755,6 +1878,6 @@ describe("pb tdd recheck: the tests already done run again before the build ends
     assert.equal(stop.code, "tests-red");
     assert.match(stop.why, /tests already done fail/);
     assert.match(stop.detail, /t0/);
-    assert.match(stop.options.join(" "), /do not try to fix pb/i);
+    assert.match(stop.options.join(" "), /keeping every test that passes/);
   });
 });

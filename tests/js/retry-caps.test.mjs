@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import { PARK, autoDecide, conflictRoute, holdFrom, loopWhy, sendBackMayGo, stageTriesLeft, triesSpentAt, withStageTry } from "../../shared-node/auto-route.mjs";
 import { STALL_AFTER, stallAfter, stalled, stalledTries, withTry } from "../../shared-node/limits.mjs";
-import { fixRetryRoute, progressLine, refusalRoute, triesAfter } from "../../shared-node/step-recovery.mjs";
+import { progressLine, refusalRoute, triesAfter } from "../../shared-node/step-recovery.mjs";
 import { failingCount } from "../../shared-node/run-summary.mjs";
 import { rolledBackCount } from "../../shared-node/stage-run.mjs";
 import { nextStalledRuns, watchDecision } from "../../shared-node/watch.mjs";
@@ -47,6 +47,18 @@ for (const [name, mayGo] of SERIES) {
   });
 }
 
+// The futility rule is part of the one rule: a retry must bring something new. A try that repeats the one before it (the
+// same refusal on the same inputs, or a blocker named again) ends the step's tries at once, in pb's count and in the
+// stage's loop alike, whatever the step (live, 2026-12-22: the same question came back about 110 times).
+test("one rule: a try that repeats the one before it ends the tries at once", () => {
+  const repeated = stallAfter(stallAfter(undefined, 2), 2, true);
+  assert.equal(repeated.stalled, STALL_AFTER, "pb's count is spent");
+  assert.equal(stalled(repeated.stalled), true);
+  assert.ok(triesAfter(1, `pb: refused${progressLine(repeated)}`) >= STALL_AFTER, "the stage's loop of the step ends too");
+  assert.equal(stallAfter(stallAfter(undefined, 2), 1, true).stalled, 0, "fewer failing is progress, never a repeat");
+  assert.equal(stallAfter(stallAfter(undefined, 2), 2).stalled, 2, "a try that is not a repeat counts one");
+});
+
 // Every round that sends work back is one try of one series, whatever sent it and wherever it went: the review, the
 // task end's suite check, its edge gaps and its done conditions alternating never loop past STALL_AFTER.
 const SENDERS = [
@@ -70,9 +82,7 @@ for (const sender of SENDERS) {
 // Tries that carry no count of their own: each made no progress, so STALL_AFTER of them stop.
 const COUNTLESS = [
   ["stalled watch runs", (n) => watchDecision({ failure: null, now: 0, stalledRuns: n }).do === "resume"],
-  ["lint misses in a fix group", (n) => fixRetryRoute({ printed: null, oneTry: false, blocker: "", blockedBefore: false, failedAttempts: 0, maxAttempts: STALL_AFTER, groupLintMisses: n, lintGroup: false }).next === "retry"],
-  ["fix undos", (n) => fixRetryRoute({ printed: null, oneTry: false, blocker: "", blockedBefore: false, failedAttempts: n, maxAttempts: STALL_AFTER, groupLintMisses: 0, lintGroup: false }).next === "retry"],
-  ["refused tidy tries", (n) => refusalRoute({ step: "refactor", refused: n, maxTries: STALL_AFTER }) === "refuse"],
+  ["refused tidy tries", (n) => refusalRoute({ step: "refactor-step", refused: n, maxTries: STALL_AFTER }) === "refuse"],
   ["a stage's stop reruns", (n) => stageTriesLeft({ failed: n }) > 0],
 ];
 
@@ -138,14 +148,12 @@ const sourceFiles = (dir) => readdirSync(dir).flatMap((name) => {
 const SOURCES = SOURCE_DIRS.flatMap((dir) => sourceFiles(join(ROOT, dir))).map((path) => ({ file: relative(ROOT, path), text: readFileSync(path, "utf8") }));
 
 // A numeric constant named like a try count or a loop cap.
-const COUNTER = /^(?:export )?const ([A-Z_]*(?:_TRIES|_ASKS|_MENDS|_RETRIES|_LOOPS|SEND_BACKS|LOOP_LIMIT|CYCLE_LIMIT|CHAIN_CAP|MAX_CHAIN|_BLOCKS|_FINISHES|_CUT_OFFS|_UNDOS|CONFLICT_TASKS|_MISSES|STALLED_RUNS|_IN_ROW|FOLLOW_UPS)) = \d/m;
-// A cap that is no try count: how much new work pb opens on its own from a review is scope, the human's call.
-const SCOPE_CAPS = new Set(["FOLLOW_UPS"]);
+const COUNTER = /^(?:export )?const ([A-Z_]*(?:_TRIES|_ASKS|_MENDS|_RETRIES|_LOOPS|SEND_BACKS|LOOP_LIMIT|CYCLE_LIMIT|CHAIN_CAP|MAX_CHAIN|_BLOCKS|_FINISHES|_CUT_OFFS|_UNDOS|CONFLICT_TASKS|_MISSES|STALLED_RUNS|_IN_ROW|FOLLOW_UPS|EARLY_RUNS|MAX_AGENTS)) = \d/m;
 // The once-only and per-attempt markers the series replaced.
 const ONCE_MARKERS = /\b(?:mendAsked|mendTry|doneAsked|doneConditionAsks|rebuildAsked|sentBackToRed|ownFileRefused|autoRetries)\b|tests\??\.reopened\b|checkRed\??\.mends\b/;
 
 test("grep: no try counter, loop cap or once-only marker is left but STALL_AFTER", () => {
-  const counters = SOURCES.flatMap(({ file, text }) => text.split("\n").map((line) => line.match(COUNTER)?.[1]).filter((name) => name && !SCOPE_CAPS.has(name)).map((name) => `${file}: ${name}`));
+  const counters = SOURCES.flatMap(({ file, text }) => text.split("\n").map((line) => line.match(COUNTER)?.[1]).filter(Boolean).map((name) => `${file}: ${name}`));
   assert.deepEqual(counters, []);
   const markers = SOURCES.flatMap(({ file, text }) => text.split("\n").filter((line) => ONCE_MARKERS.test(line)).map((line) => `${file}: ${line.trim().slice(0, 120)}`));
   assert.deepEqual(markers, []);

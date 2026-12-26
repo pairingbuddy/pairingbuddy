@@ -344,7 +344,7 @@ const withPlanHint = (text: string, width: number) => withHint(text, PLAN_HINTS,
 function planLines(view: View, width = 0, room = PLAN_ROWS): Part[][] {
   const plan = view.plan!
   const publishing = view.planPublishing === true
-  const drawn = planNow({ units: plan.units, states: view.planStates ?? [], open: view.planOpen, openPr: view.planOpenPr, building: view.planBuilding, publishing, planPath: view.planPath, waiting: view.planWaiting ?? [], cap: view.planCap })
+  const drawn = planNow({ units: plan.units, states: view.planStates ?? [], open: view.planOpen, openPr: view.planOpenPr, building: view.planBuilding, publishing, planPath: view.planPath, waiting: view.planWaiting ?? [] })
   // The same unit the states resolved: a record naming only its tracer, or its pull request, shows its facts under that unit.
   const open = drawn.open
   const units: DrawnUnit[] = drawn.units

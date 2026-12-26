@@ -12,6 +12,25 @@ import { stagePaths } from "./stage-paths.mjs";
 // A git failure the caller reports as an expected refusal, not a crash.
 export class RollbackRefused extends Error {}
 
+// A merge in progress (MERGE_HEAD) is never put away: restoring its files to HEAD, or a reset, would drop the half-done merge
+// and its conflicts, and a later commit would be a merge that kept none of the other side's work (live, 2026-12-25: a
+// stage start wiped an agent's git merge of the trunk, then every retry was wiped or refused). Every put-away refuses with
+// the one command that settles the merge.
+export const MERGE_SETTLE = "pb unit merge --continue (it commits the merge, with any conflict left marked for the Mend task), or pb unit merge --abort to drop it";
+export class MergeInProgress extends RollbackRefused {}
+
+// The MERGE_HEAD sha while a merge is in progress, else null.
+export function mergeInProgress(root) {
+  const result = spawnSync("git", ["rev-parse", "-q", "--verify", "MERGE_HEAD"], { cwd: unitGitCwd(root), shell: false, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  return result.status === 0 ? result.stdout.trim() : null;
+}
+
+// Refuses (MergeInProgress) while a merge is in progress; what names what pb was about to do.
+export function refuseMergeInProgress(root, what = "put the uncommitted changes away") {
+  const sha = mergeInProgress(root);
+  if (sha !== null) throw new MergeInProgress(`a merge is in progress (MERGE_HEAD ${sha.slice(0, 12)}), so pb did not ${what}: that would drop the half-done merge. Run ${MERGE_SETTLE}`);
+}
+
 
 function git(root, args, env = {}) {
   const result = spawnSync("git", args, { cwd: unitGitCwd(root), shell: false, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: OUTPUT_MAX_BUFFER, env: { ...process.env, ...env } });
@@ -78,6 +97,7 @@ const withBase = (root, saved) => ({ ...saved, base: git(root, ["rev-parse", "HE
 // Uncommitted fix (red tests): the paths are saved on top of HEAD under the next rollback ref and then put back to HEAD.
 // HEAD itself does not move.
 export function rollbackUncommitted(root, { key, prefix, paths }) {
+  refuseMergeInProgress(root);
   const saved = saveAndRestore(root, key, prefix, paths, null);
   return withBase(root, saved);
 }
@@ -85,15 +105,28 @@ export function rollbackUncommitted(root, { key, prefix, paths }) {
 // Committed fix: the tree goes back to the fix commit's parent. The rejected commit stays reachable under the rollback
 // ref. --keep makes git refuse rather than overwrite work it would lose.
 export function rollbackCommitted(root, { key, prefix, sha }) {
+  refuseMergeInProgress(root, "roll the fix back");
   const saved = saveAndRestore(root, key, prefix, pathsOfCommit(root, sha), sha);
   git(root, ["reset", "--keep", `${sha}^`]);
   return withBase(root, saved);
+}
+
+// The branch moved back to an earlier commit of its own (to): HEAD is kept reachable under the next rollback ref first, and
+// --keep makes git refuse rather than overwrite work it would lose. Returns { ref, sha } (sha: the commit kept).
+export function rollbackTo(root, { prefix, to }) {
+  refuseMergeInProgress(root, "move the branch back");
+  const sha = git(root, ["rev-parse", "HEAD"]);
+  const ref = nextRollbackRef(root, prefix);
+  git(root, ["update-ref", ref, sha, ""]);
+  git(root, ["reset", "--keep", to]);
+  return { ref, sha };
 }
 
 // Untracked files a fix created but did not list (a `sed -i -e` backup, say): kept under the next rollback ref on top of
 // HEAD, then deleted, so nothing is lost and the tree is clean. Returns { ref, paths }, or null when there are none.
 export function removeCreated(root, { key, prefix, paths }) {
   if (paths.length === 0) return null;
+  refuseMergeInProgress(root, "remove the files the fix created");
   const saved = commitDirtyPaths(root, paths, `pairingbuddy rollback ${key}: files the fix created`);
   const ref = nextRollbackRef(root, prefix);
   git(root, ["update-ref", ref, saved, ""]);

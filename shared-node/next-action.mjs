@@ -11,11 +11,11 @@ import { humanCommand, pbCommand, shaMismatchRemedy } from "./verbs.mjs";
 import { SPIKE_SETUP_FILE } from "./unit-files.mjs";
 import { fixesLine, forYou, plainName, stageRun } from "./plain-names.mjs";
 import { HUMAN_WAIT_FILE, withHumanWait } from "./human-wait.mjs";
-import { FINISH_VERBS, refusedAction, standingRefusal } from "./refused-verb.mjs";
+import { namesRefused, refusedAction, refusedRouteAround, standingRefusal } from "./refused-verb.mjs";
 import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
 import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
-import { baseTakeInMoves, baseTakeInRoute, conflictMendAction, unitEndRoute } from "./unit-end.mjs";
+import { baseTakeInMoves, baseTakeInRoute, conflictMendAction, droppedMergeRoute, mergeReviewRoute, unitEndRoute } from "./unit-end.mjs";
 import { parkingAction } from "./park-route.mjs";
 import { nextStart } from "./next-start.mjs";
 import { HARD, STAGE_SILENT_MS, STALL_AFTER, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed, pausedOver, routeOf, triesSpentAt } from "./auto-route.mjs";
@@ -29,6 +29,7 @@ import { readDriftMarker } from "./session-build.mjs";
 import { futileRerun } from "./futile-rerun.mjs";
 import { readStageInputs } from "./stage-inputs.mjs";
 import { answeredLine } from "./glance.mjs";
+import { SKIP_RULE } from "./route-skip.mjs";
 
 const STAGE_SILENT_MINUTES = Math.round(STAGE_SILENT_MS / 60_000);
 
@@ -73,10 +74,11 @@ function nextStep(contract, ledger) {
 export function runStatus(contract, ledger, artifactsDir) {
   const { stage, stop, needsHuman } = ledger;
   const fixes = fixesOf(ledger, artifactsDir);
-  return { stage, next: nextStep(contract, ledger), stop, needsHuman, covered: coveredTests(ledger), spend: spendTotals(ledger, artifactsDir, contract), fixes, say: sayRun(stage, fixes) };
+  return { stage, next: nextStep(contract, ledger), stop, needsHuman, covered: coveredTests(ledger), spend: spendTotals(ledger, artifactsDir), fixes, say: sayRun(stage, fixes) };
 }
 
-// "safety-net review: run 6 (restarted 5 times) · fixes: 4 tried, undone: 1 of 5 allowed"; the fixes part only once one was tried.
+// "safety-net review: run 6 (restarted 5 times) · fixes: 2 tried, 1 undone in a row (pb stops fixing at 3)"; the fixes part
+// only once one was tried.
 function sayRun(stage, fixes) {
   if (!stage.name) return "no stage started yet";
   return [`${plainName(stage.name) ?? stage.name}: ${stageRun(stage.attempt)}`, ...(fixes.attempts > 0 ? [fixesLine(fixes)] : [])].join(" · ");
@@ -147,6 +149,9 @@ export function nextAction(contract, ledger, root, pluginRoot) {
   if (isPublishRun(ledger) && (ledger.needsHuman === null || !waitsOnHuman(ledger, root))) {
     const takeIn = baseTakeInRoute(root);
     if (takeIn !== null) return takeIn;
+    // Under auto a G:publish wait on files resolved by hand gives way to pb's review of them (unit-end.mjs mergeReviewRoute).
+    const review = ledger.needsHuman === null ? null : mergeReviewRoute(root, ledger);
+    if (review !== null) return review;
   }
   if (ledger.needsHuman !== null) {
     const { gate, reason } = ledger.needsHuman;
@@ -191,7 +196,7 @@ function unpublishedAction(root) {
   try {
     const unit = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8"));
     // A unit whose plan still has a task in it (a [HUMAN] one included) is not ready to publish, nor one conflicts hold.
-    const conflicts = conflictMendAction(root, unit);
+    const conflicts = conflictMendAction(root, unit) ?? droppedMergeRoute(root, unit, null);
     if (conflicts !== null) return conflicts;
     return unit.tasks.length > 0 && unitReadyToPublish(root, unit) ? `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` : null;
   } catch {
@@ -213,21 +218,20 @@ export function actionFor(contract, ledger, root, pluginRoot) {
 // The parked units' step (shared-node/park-route.mjs): a unit waiting on the human is set aside while other work can go on,
 // and a parked one the human answered is taken up at a task boundary. Never throws: a store it cannot read leaves the
 // normal next action standing.
-function parkedAction(root, ledger, forced = null) {
+// options.auto: the caller's verdict for the session (readRun's auto), else read from the run or the session's record.
+function parkedAction(root, ledger, forced = null, options = {}) {
   try {
-    return parkingAction(root, ledger, forced);
+    return parkingAction(root, ledger, forced, options);
   } catch {
     return null;
   }
 }
 
-// The finishing verb an action names as the next step ("Run <pb> publish."), or null.
-const namedVerb = (action) => FINISH_VERBS.find((verb) => typeof action === "string" && action.includes(`Run ${pbCommand(verb)}`)) ?? null;
-
-// The kept refusal of the verb the action names, while the state it refused on stands (shared-node/refused-verb.mjs).
-function repeatedRefusal(action, root) {
-  const verb = namedVerb(action);
-  return verb === null ? undefined : standingRefusal(root, readJsonOr(join(root, ".pairingbuddy", "run", HUMAN_WAIT_FILE), undefined), verb);
+// The kept refusal of the verb the action names as the next step ("Run <pb> publish.", "Run <pb> unit status:"), while the
+// state it refused on stands (shared-node/refused-verb.mjs); else undefined.
+export function repeatedRefusal(action, root) {
+  const kept = readJsonOr(join(root, ".pairingbuddy", "run", HUMAN_WAIT_FILE), undefined);
+  return namesRefused(action, kept, pbCommand) ? standingRefusal(root, kept) : undefined;
 }
 
 // An action that would send the session back to a verb pb just refused on this same state names the refusal instead.
@@ -236,11 +240,19 @@ function unlessRefused(action, root) {
   return refusal === undefined ? action : refusedAction(refusal);
 }
 
+// The same with no run open, where no ledger carries a hold for the auto route to take: { action, humanHolds }. With no
+// human in the session the way around it is named (the open unit set aside with the refusal recorded), never the verb.
+export function unlessRefusedNoRun(action, root, auto) {
+  const refusal = repeatedRefusal(action, root);
+  if (refusal === undefined) return { action, humanHolds: false };
+  return auto ? { action: refusedRouteAround(refusal, pbCommand("status --action --skip")), humanHolds: false } : { action: refusedAction(refusal), humanHolds: true };
+}
+
 // status is null when there is nothing to report but the action. action is null for run state with no open task.
 // owner is null with no owner, and for a ledger that cannot say who owns it.
 // A unit open with no run: the session carries the guidance over and opens the next run. Only a session with no human is
 // told, since with a human the session may be rightly waiting on their answer there.
-export const UNIT_WITH_NO_RUN = "A unit is open with no run, and no human answers in this session. Do not wait for one: take the guidance step's no-human path (carry the guidance over as it stands and record it), then run pb status --action and go on with what it says, as opening the next task's run. A stop pb names is not a doubt: at a [HUMAN] task, the plan done, or a line only the human types, do not file a question about it; report it and end the turn.";
+export const UNIT_WITH_NO_RUN = `A unit is open with no run, and no human answers in this session. Do not wait for one: take the guidance step's no-human path (carry the guidance over as it stands and record it), then run pb status --action and go on with what it says, as opening the next task's run. ${SKIP_RULE}`;
 
 // humanHolds: only the human moves the run on from here (a stop, a gate or a line waiting on them, a ledger pb cannot
 // read), so a session that ends its turn is right to wait. Otherwise the next step is the session's own to take.
@@ -254,8 +266,10 @@ function readRunAsIs(pluginRoot, root, { auto = false } = {}) {
   const taskDir = join(root, ".pairingbuddy", "run", "task");
   const ledgerPath = join(taskDir, "ledger.json");
   if (!existsSync(ledgerPath)) {
-    const parked = unitStatusRunning(root) ? null : parkedAction(root, null);
-    const base = { root, taskDir, running: unitStatusRunning(root), owner: null, lastSeen: null, status: null, action: parked?.action ?? unpublishedAction(root), humanHolds: parked?.holds ?? false };
+    // With no run open, the parked units are judged on the caller's verdict for the session: a hook knows it.
+    const parked = unitStatusRunning(root) ? null : parkedAction(root, null, null, { auto });
+    const unpublished = parked === null ? unlessRefusedNoRun(unpublishedAction(root), root, auto) : null;
+    const base = { root, taskDir, running: unitStatusRunning(root), owner: null, lastSeen: null, status: null, action: parked?.action ?? unpublished.action, humanHolds: parked?.holds ?? unpublished.humanHolds };
     return auto ? autoRun(base, null, null, root, pluginRoot) : base;
   }
   try {
@@ -306,7 +320,7 @@ function autoVerdict(humanHeld, contract, ledger, root, pluginRoot) {
   if (hold === null) return null;
   const stage = ledger?.stage?.name || "-";
   const clears = ledger?.stopsCleared?.[stage] ?? 0;
-  const parked = parkedAction(root, ledger, forcedPark(hold));
+  const parked = parkedAction(root, ledger, forcedPark(hold), { auto: true });
   return { hold, clears, parked, decided: autoDecide({ hold, clears, park: parked?.do === "park" ? "park" : null }) };
 }
 
@@ -345,6 +359,7 @@ function autoRun(base, contract, ledger, root, pluginRoot) {
   if (decided.do === "retry") {
     return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${what}. Run ${pbCommand("stage fail")} to clear it, and the stage runs again (${clears + 1} of its ${STALL_AFTER} runs with no progress spent), then run ${pbCommand("status --action")} and do what it says.` };
   }
+  if (decided.do === "decide") return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${hold.why}. Run ${pbCommand("gate eval")}: pb takes the human's words there as their guidance, passes the gate and records the decision for the end review. Then run ${pbCommand("status --action")} and do what it says.` };
   if (decided.do === "park") return { ...base, humanHolds: false, nothingCanGoOn: false, action: `${RECOMMEND_FIRST} ${parked.action}` };
   return { ...base, humanHolds: true, nothingCanGoOn: true, action: waitAction(root, decided.why) };
 }
@@ -365,8 +380,9 @@ function waitAction(root, why) {
   return `Nothing can go on without the human: ${why}.${others} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer, then end the turn.`;
 }
 
-// A publish run's wait at G:publish yields to the base take-in (or its conflicts) pb itself does first: no human holds it.
-const waitsOnHuman = (ledger, root) => ledger.needsHuman !== null && !(isPublishRun(ledger) && ledger.needsHuman.gate === PUBLISH_GATE && baseTakeInMoves(root));
+// A publish run's wait at G:publish yields to the base take-in (or its conflicts) pb itself does first, and under auto to
+// its review of files resolved by hand: no human holds it.
+const waitsOnHuman = (ledger, root) => ledger.needsHuman !== null && !(isPublishRun(ledger) && ledger.needsHuman.gate === PUBLISH_GATE && (baseTakeInMoves(root) || mergeReviewRoute(root, ledger) !== null));
 
 const humanHolds = (contract, ledger, root) =>
   ledger.stop !== null || waitsOnHuman(ledger, root) || answeredGate(gatesFor(contract, ledger.taskType), ledger) !== undefined || humanLineAction(ledger, root) !== undefined;

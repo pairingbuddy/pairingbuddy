@@ -317,6 +317,17 @@ describe("publish-body-snapshot", () => {
     const [create] = gh.prCreates();
     assert.equal(create.bodyFile, CLEAN_BODY, "gh got the bytes that were approved, not the edited file");
   });
+
+  // pb lint can trim run/pr-body.md after a redraft, so the draft's own body can differ from it: only the file goes out.
+  test("the posted body is run/pr-body.md, never the draft's own body", () => {
+    const unit = publishableUnit();
+    changeDraft(unit.repo, { body: "a body pb trimmed away" });
+
+    const { gh, result } = publishUnit(unit);
+
+    assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+    assert.equal(gh.prCreates()[0].bodyFile, CLEAN_BODY, "gh got run/pr-body.md");
+  });
 });
 
 describe("publish-adopts-its-own-pr", () => {

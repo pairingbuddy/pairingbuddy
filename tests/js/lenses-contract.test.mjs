@@ -7,7 +7,6 @@ import { wiredLensConfig } from "../../shared-node/lens-merge.mjs";
 import { KEY_TOKEN } from "../../shared-node/keys.mjs";
 const REAL_LENS_MAP = JSON.parse(readFileSync(new URL("../../contracts/lenses.json", import.meta.url), "utf8"));
 const prDraftBrief = (name) => wiredLensConfig(REAL_LENS_MAP, "pr-draft").lenses.find((lens) => lens.name === name).brief;
-const withLightReview = (patch) => ({ ...REAL_LENS_MAP, lightReview: { ...REAL_LENS_MAP.lightReview, ...patch } });
 
 test("contracts/lenses.json parses and every row has a stage id and a lenses list whose entries each have a non-empty name, in the D8 lens-map shape the label-contract test already reads", () => {
   const { rows } = REAL_LENS_MAP;
@@ -46,10 +45,8 @@ test("lenses-json-rows-with-refute-name-caps", () => {
 
   assert.ok(refuteRows.length > 0, "the real lens map has rows that refute");
   assert.deepEqual(problems, [], "the real lens map reports no cap problems");
-  assert.match(lensMapProblems(noCaps).join("\n"), /scenarios: .*maxRefuters/, "a refuting row without maxRefuters is reported");
   assert.match(lensMapProblems(noCaps).join("\n"), /scenarios: .*maxFindingsPerLens/, "a refuting row without maxFindingsPerLens is reported");
   for (const row of refuteRows) {
-    assert.ok(isPositiveInt(row.maxRefuters), `${row.row} names maxRefuters as a positive integer`);
     assert.ok(isPositiveInt(row.maxFindingsPerLens), `${row.row} names maxFindingsPerLens as a positive integer`);
   }
 });
@@ -57,7 +54,7 @@ test("lenses-json-rows-with-refute-name-caps", () => {
 test("A cap of 0 is reported, on a refuting row or a row that only names a cap", () => {
   const zeroCap = (row) => ({ rows: [{ row: "scenarios", stage: "scenarios", lenses: [{ name: "necessity", model: "sonnet" }], ...row }] });
 
-  const refuting = lensMapProblems(zeroCap({ refute: "one", maxRefuters: 3, maxFindingsPerLens: 0 })).join("\n");
+  const refuting = lensMapProblems(zeroCap({ refute: "one", maxFindingsPerLens: 0 })).join("\n");
   const named = lensMapProblems(zeroCap({ refute: "none", maxFindingsPerLens: 0 })).join("\n");
 
   assert.match(refuting, /scenarios: maxFindingsPerLens must be a positive integer/);
@@ -83,53 +80,15 @@ test("A lens name that fails the key rule is reported, and every real lens name 
   for (const { lenses } of REAL_LENS_MAP.rows) for (const { name } of lenses) assert.ok(KEY_TOKEN.test(name), `${name} fits the key rule`);
 });
 
-// Scenario: light-review-contract. The lightReview block of contracts/lenses.json and its validation.
-test("real-block-has-six-focuses-and-passes", () => {
-  const { lightReview } = REAL_LENS_MAP;
-
-  assert.ok(lightReview, "the real lens map has a lightReview block");
-  assert.equal(lightReview.model, "sonnet", "lightReview runs on sonnet");
-  assert.equal(lightReview.maxFocuses, 2, "lightReview picks at most two focuses");
-  assert.deepEqual(lightReview.rule, { test: "test-quality", production: "code-smell" }, "the focus rule maps test and production changes");
-  assert.deepEqual(
-    lightReview.catalog.map(({ name }) => name),
-    ["code-smell", "naming-and-domain", "duplication-against-corpus", "test-quality", "test-level", "design-fit"],
-    "the catalog holds the six focuses in order",
-  );
-  for (const { name, brief } of lightReview.catalog) assert.ok(typeof brief === "string" && brief.length > 0, `${name} has a non-empty brief`);
-  assert.deepEqual(lensMapProblems(REAL_LENS_MAP), [], "the real lens map has no problems");
+// Scenario: attempt-cap-contract. The fixes' limit is the one stall rule (shared-node/limits.mjs), never a cap of the lens map.
+test("contracts/lenses.json names no fix cap of its own", () => {
+  assert.equal(REAL_LENS_MAP.maxAttempts, undefined);
+  assert.deepEqual(lensMapProblems(REAL_LENS_MAP), []);
 });
-test("rule-focus-outside-catalog-reported", () => {
-  const lensMap = withLightReview({ rule: { ...REAL_LENS_MAP.lightReview.rule, test: "security" } });
-
-  const problems = lensMapProblems(lensMap);
-
-  assert.ok(
-    problems.some((problem) => /lightReview: .*security.*catalog/.test(problem)),
-    `a rule focus outside the catalog is reported, got: ${JSON.stringify(problems)}`,
-  );
-});
-test("catalog-name-breaking-key-rule-reported", () => {
-  const lensMap = withLightReview({ catalog: [...REAL_LENS_MAP.lightReview.catalog, { name: "Code Smell", brief: "x" }] });
-
-  const problems = lensMapProblems(lensMap);
-
-  assert.match(problems.join("\n"), /lightReview: .*Code Smell.*key rule/, `a catalog name that fails the key rule is reported, got: ${JSON.stringify(problems)}`);
-});
-
-// Scenario: attempt-cap-contract. The lenses contract carries the hard cap of fix attempts per stage (node tests, shared-node)
-// Test case: lenses-max-attempts-is-5
-test("contracts/lenses.json caps fix attempts at the one stall rule's STALL_AFTER", async () => {
-  const { STALL_AFTER } = await import("../../shared-node/limits.mjs");
-  assert.equal(REAL_LENS_MAP.maxAttempts, STALL_AFTER);
-});
-// Test case: lens-map-refuses-bad-max-attempts
-test("lensMapProblems reports a problem when maxAttempts is not a positive integer (e.g. 0 or 2.5)", () => {
+test("lensMapProblems refuses any maxAttempts, whatever its value", () => {
   const withCap = (maxAttempts) => ({ ...REAL_LENS_MAP, maxAttempts });
 
-  assert.match(lensMapProblems(withCap(0)).join("\n"), /maxAttempts/, "a zero cap is reported");
-  assert.match(lensMapProblems(withCap(2.5)).join("\n"), /maxAttempts/, "a fractional cap is reported");
-  assert.deepEqual(lensMapProblems(withCap(5)), [], "a positive integer cap passes");
+  for (const cap of [0, 2.5, 3, 5]) assert.match(lensMapProblems(withCap(cap)).join("\n"), /maxAttempts is retired/, `a cap of ${cap} is refused`);
 });
 
 // Scenario: lens-map-wires-pr-draft

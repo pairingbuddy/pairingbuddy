@@ -34,7 +34,8 @@ const taskOf = (task) => ({
 
 export function unitSummary(unit) {
   const tasks = listOf(unit?.tasks).map(taskOf);
-  const questions = listOf(unit?.questions);
+  // A question a later commit closed (questions.mjs rejudgeQuestions) is no doubt for the pull request to raise.
+  const questions = listOf(unit?.questions).filter((one) => typeof one?.fixedAt !== "string");
   const accepted = listOf(unit?.acceptedFindings);
   const summaryOf = (shown) => ({
     ...picked(unit, ["unit", "branch", "base"]),

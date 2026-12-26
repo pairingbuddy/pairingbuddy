@@ -2,7 +2,6 @@
 name: design-ux-gallery-generator
 description: Generates web-hostable gallery for comparing design explorations. Creates index.html, comparison.html, and captures screenshots.
 model: sonnet
-color: cyan
 skills: [generating-exploration-gallery]
 ---
 

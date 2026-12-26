@@ -18,7 +18,6 @@ const TARGET_KEYS = { Write: "file_path", Edit: "file_path", NotebookEdit: "note
 const MAX_SYMLINKS = 40;
 const PLUGIN_PREFIX = "pairingbuddy:";
 const CURATOR = `${PLUGIN_PREFIX}curate-guidance`;
-const POLICY_ENV = "PAIRINGBUDDY_GATE_POLICY";
 const ABSENT_CODES = ["ENOENT", "ENOTDIR"];
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -299,9 +298,6 @@ const GUIDANCE_HEADER = "Guidance";
 const isGuidanceQuestion = ({ agent_type: agentType, tool_input: input }) =>
   agentType === CURATOR || (agentType === undefined && Array.isArray(input?.questions) && input.questions.some((q) => q?.header === GUIDANCE_HEADER));
 
-const noHumanAnswers = ({ permission_mode: mode }) =>
-  mode === "auto" || process.env[POLICY_ENV] === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
-
 const NO_GUIDANCE_ASKED = "No human answers under the auto policy or claude -p, so nothing is asked. Carry the guidance over as it stands, write the output, and finish.";
 
 // May the session ask the human: the one rule (docs/design/strict-at-the-edges.md, the top rule). Under auto, or claude -p,
@@ -310,7 +306,9 @@ const NO_GUIDANCE_ASKED = "No human answers under the auto policy or claude -p, 
 // over is always a move, run or no run, so the guidance question is never asked then. A run another session owns, and a
 // session with no pb run or unit, are left to the other checks. Null when the question may go to the human.
 async function questionDenial(payload, cwd, sessionRoot) {
-  if (payload?.tool_name !== "AskUserQuestion" || !noHumanAnswers(payload)) return null;
+  if (payload?.tool_name !== "AskUserQuestion") return null;
+  const { isAutoMode } = await import("../shared-node/auto-mode.mjs");
+  if (!isAutoMode(payload.permission_mode)) return null;
   if (isGuidanceQuestion(payload)) return NO_GUIDANCE_ASKED;
   if (payload.agent_id !== undefined || payload.agent_type !== undefined) return null;
   let root = sessionRoot ?? pbRepoTop(cwd);
@@ -347,6 +345,30 @@ function isStageSkill(payload) {
   }
 }
 
+// ---------- pb was updated under the session ----------
+
+// Once the session's pb build is not the build on disk, pb starts nothing new until a restart (shared-node/quiet-on-update.mjs):
+// a stage, a pb agent or a pb call that opens or takes up work is refused with one line, run or no run. Only a call that
+// could start pb work pays for the import, and a failure here leaves the call to the other checks.
+const PB_WORD = /(?<![\w.-])pb(?:\.mjs)?\s/;
+const mightStartPbWork = (payload) =>
+  payload?.tool_name === "Workflow" || (payload?.tool_name === "Agent" && payload.tool_input?.subagent_type?.startsWith?.(PLUGIN_PREFIX)) || (payload?.tool_name === "Bash" && PB_WORD.test(payload.tool_input?.command ?? ""));
+
+async function restartDenial(payload, cwd, sessionRoot) {
+  if (payload === null || isSubagent(payload) || !mightStartPbWork(payload)) return null;
+  try {
+    const { restartFirstDenial } = await import("../shared-node/quiet-on-update.mjs");
+    let root = sessionRoot ?? pbRepoTop(cwd);
+    if (root === null) {
+      const { findSessionHome } = await import("../shared-node/run-root.mjs");
+      root = findSessionHome(cwd, payload.session_id);
+    }
+    return restartFirstDenial({ payload, root });
+  } catch {
+    return null;
+  }
+}
+
 // ---------- the repo boundary ----------
 
 // Run or not, a session where pb works stays in its home repo, and a gh call posts no secret or personal data
@@ -356,6 +378,19 @@ function pbRepoTop(cwd) {
   for (let dir = cwd; ; dir = dirname(dir)) {
     if (existsSync(join(dir, ".git"))) return existsSync(join(dir, ".pairingbuddy")) ? dir : null;
     if (dir === dirname(dir)) return null;
+  }
+}
+
+// The session's auto verdict, kept where it survives with no run open (shared-node/session-mode.mjs): the main context's
+// calls carry the session's permission_mode, so each records it in the project's store, where pb works. Never changes a
+// decision: any failure here is ignored.
+async function noteSessionMode(payload, cwd, sessionRoot) {
+  if (payload === null || isSubagent(payload)) return;
+  try {
+    const { recordSessionModeFromHook } = await import("../shared-node/session-mode.mjs");
+    recordSessionModeFromHook({ ...payload, cwd }, sessionRoot === null ? {} : { root: sessionRoot });
+  } catch {
+    // The run's own ledger still carries the verdict while a run is open.
   }
 }
 
@@ -407,13 +442,17 @@ try {
   const cwd = canonicalPath(workingDirectory(payload));
   const sessionRoot = findSessionRoot(cwd, payload?.session_id);
   if (sessionRoot !== null) runRoots.add(sessionRoot);
+  await noteSessionMode(payload, cwd, sessionRoot);
   const targets = targetPaths(payload, cwd);
   const reads = readPaths(payload, cwd);
   targets.forEach(addRunRoot);
   if (payload?.tool_name === "Bash") await addCommandRunRoots(payload, cwd);
-  const crossRepo = (await allowListDenial(payload, cwd, targets)) ?? (await crossRepoDenial(payload, cwd, targets, sessionRoot ?? [...runRoots][0] ?? pbRepoTop(cwd)));
-  const asked = crossRepo === null ? await questionDenial(payload, cwd, sessionRoot).catch(() => null) : null;
-  if (crossRepo !== null) {
+  const restart = await restartDenial(payload, cwd, sessionRoot);
+  const crossRepo = restart === null ? ((await allowListDenial(payload, cwd, targets)) ?? (await crossRepoDenial(payload, cwd, targets, sessionRoot ?? [...runRoots][0] ?? pbRepoTop(cwd)))) : null;
+  const asked = restart === null && crossRepo === null ? await questionDenial(payload, cwd, sessionRoot).catch(() => null) : null;
+  if (restart !== null) {
+    decide("deny", restart);
+  } else if (crossRepo !== null) {
     decide("deny", crossRepo);
   } else if (asked !== null) {
     decide("deny", asked);

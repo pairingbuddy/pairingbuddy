@@ -11,12 +11,12 @@ const piecesRule = (part) => (part.pieces.length === 0 ? [] : [PIECES_RULE]);
 // The subject a part reads: as given when it has no pieces, else the subject with only that part's pieces.
 const subjectOfPart = (subject, part) => (part.pieces.length === 0 ? subject : { ...(typeof subject === 'object' && subject !== null ? subject : { subject }), pieces: part.pieces });
 
-// readers: each { name, ... }, a lens or the light review. callPart(part) spawns one reader for part { base, lens, pieces },
+// readers: each { name, ... }, a lens. callPart(part) spawns one reader for part { base, lens, pieces },
 // where lens is the reader under its part's name. Every piece goes to one part of each reader; no pieces is one part per
 // reader. A part that left pieces unread is run once more, as the reader's next part, on only those pieces.
 // Returns the parts and their results in order, and the coverage record (pieceCoverage): the part names whose own words
 // the record answers, the part names a retry made whole, and a not-covered line for each piece nobody read.
-async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
+async function coverPieces({ readers, pieces, callPart }) {
   const all = Array.isArray(pieces) ? pieces : [];
   const byName = new Map(readers.map((base) => [base.name, base]));
   const asPart = (plain) => ({ base: byName.get(plain.reader), lens: { ...byName.get(plain.reader), name: plain.name }, pieces: plain.pieces, ...(plain.rerunOf === undefined ? {} : { rerunOf: plain.rerunOf }) });
@@ -25,9 +25,9 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
   const firstParts = firstPieceParts([...byName.keys()], all).map(asPart);
   (await Promise.all(firstParts.map(callPart))).forEach((result, i) => results.set(firstParts[i].lens.name, result));
   const retries = retryPieceParts(firstParts.map(({ base, lens, pieces: own }) => ({ reader: base.name, name: lens.name, pieces: own })), resultOf).map(asPart);
-  retries.forEach((part) => log(`${kind} ${part.rerunOf} left ${part.pieces.length} piece(s) unread: ${part.lens.name} reads them`));
+  retries.forEach((part) => log(`lens ${part.rerunOf} left ${part.pieces.length} piece(s) unread: ${part.lens.name} reads them`));
   (await Promise.all(retries.map(callPart))).forEach((result, i) => results.set(retries[i].lens.name, result));
-  const coverage = pieceCoverage({ readers: [...byName.keys()], pieces: all, resultOf, kind });
+  const coverage = pieceCoverage({ readers: [...byName.keys()], pieces: all, resultOf });
   const parts = [...firstParts, ...retries];
   return {
     parts,

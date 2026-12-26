@@ -32,7 +32,7 @@ test('stop-then-different-stop-alerts', HEAVY, async ($, on) => {
 
   run.serve(stopped({ seq: 3 }))
   await clock.advance(POLL_MS)
-  run.serve(stopped({ seq: 5, code: 'agent-budget', reason: 'the stage spawned its maxAgents' }))
+  run.serve(stopped({ seq: 5, code: 'step-failed', reason: 'a step failed past its retries' }))
   await clock.advance(POLL_MS)
 
   expect(run.calls.played.length, 'the first stop and the different stop each play a sound').toBe(2)

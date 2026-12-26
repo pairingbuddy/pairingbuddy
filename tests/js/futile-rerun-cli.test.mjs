@@ -111,6 +111,21 @@ test("the same stop is rerun once an input changed (here the human's guidance)",
   assert.match(action(repo), /stage fail/);
 });
 
+// Live, 2026-12-25: the session recommended the one-line fix at a tests-red stop, pb took it, and the stage was run again;
+// the rerun must carry the rework and never be judged a try on the same inputs.
+test("a recommendation pb takes at a held stop is a changed input: the stage runs again with it in its task, never parked", () => {
+  const repo = makeRepo({ stop: { reason: "tests-red: the full suite fails", seq: 1, code: "tests-red" } });
+  assert.match(action(repo), /unit park/, "with nothing changed the stop parks");
+
+  const took = pb(repo, "question", "add", "--recommend", "Point the test at docs/decisions/0008-x.md", "--text", "The suite is red on one test still on the renumbered path");
+
+  assert.equal(took.code, 0, took.stderr);
+  assert.match(JSON.parse(took.stdout.trim().split("\n").at(-1)).action, /stage runs again/);
+  assert.match(readLedger(repo.ledgerPath).task, /Point the test at docs\/decisions\/0008-x\.md/, "the rework is in the task the rerun reads");
+  const said = action(repo);
+  assert.doesNotMatch(said, /unit park|nothing changed since the last try/, said);
+});
+
 test("the same stop is rerun once the environment changed: packages installed, which git ignores", () => {
   const repo = makeRepo();
   writeFileSync(join(repo.dir, ".git", "info", "exclude"), "node_modules/\n");

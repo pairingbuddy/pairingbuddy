@@ -2,7 +2,6 @@
 name: design-ux-token-generator
 description: Generates three-tier token architecture from design decisions. Rule-based mathematical token generation with color scales and mode variants.
 model: sonnet
-color: green
 skills: []
 ---
 

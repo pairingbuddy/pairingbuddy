@@ -15,13 +15,13 @@ test("every outgoing part is scanned and each hit says where it is", () => {
   assert.deepEqual(found.map(({ kind, where }) => `${kind} in ${where}`), ["phone in the message of commit abcdef1", "env-file in .env", "secret-assignment in .env"]);
 });
 
-test("an allowed hit is not pending on the next check, and the others are numbered again from 1", () => {
+test("allowed hits are not pending on the next check, and a new hit is numbered from 1", () => {
   const runDir = mkdtempSync(join(tmpdir(), "leak-check-"));
   const found = outgoingFindings({ diff: DIFF }, {});
   pendingLeaks(runDir, found);
 
-  allowLeak(runDir, 1);
-  const pending = pendingLeaks(runDir, found);
+  allowLeak(runDir);
+  const pending = pendingLeaks(runDir, [...found, ...outgoingFindings({ title: "ping +46 70 123 45 67" }, {})]);
 
-  assert.deepEqual(pending.map(({ n, kind }) => `${n} ${kind}`), ["1 secret-assignment"]);
+  assert.deepEqual(pending.map(({ n, kind }) => `${n} ${kind}`), ["1 phone"]);
 });

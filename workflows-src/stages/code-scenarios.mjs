@@ -6,14 +6,12 @@ export const meta = { name: 'code-scenarios', description: 'Internal stage, star
 // pb-inline-module shared-node/limits.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/lens-merge.mjs
-// pb-inline-module shared-node/mistake-check.mjs
 // pb-inline-module shared-node/shell-word.mjs
 // pb-inline-module shared-node/spent-line.mjs
 // pb-inline RESULT_SCHEMA contracts/schemas/enumerate-scenarios-and-test-cases-result.schema.json
 // pb-inline LENSES contracts/lenses.json
 // pb-inline LENS_SCHEMA contracts/schemas/lens-result.schema.json
 // pb-inline REFUTER_SCHEMA contracts/schemas/refuter-verdict.schema.json
-// pb-inline STAGES contracts/stages.json
 // pb-inline COURSE_VERDICT_SCHEMA contracts/schemas/course-verdict.schema.json
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
 
@@ -91,7 +89,7 @@ if (refusal !== null && refusal !== undefined) {
   return { started: true, review: null, result, pbKey, label, empty: refusal, ...endOutcome(end) };
 }
 
-const read = await snapshotOrStop(stage, ['snapshot'], { round: 1 });
+const read = await snapshotOrStop(stage, ['snapshot'], { round: 1, ranByHook: result?.pb_call });
 if (read.stopped) return read.stopped;
 const { run: snapshot, paths: corpus, taskType, rolledBack } = read;
 failing = read.failing ?? [];
@@ -109,14 +107,10 @@ if (stillShort !== null) {
 }
 
 // Spawns that are not lens agents: each enumerator try and the snapshot runner (already spawned) and the finishing runner (still to come).
-const reserved = tries + 2;
-const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
-const agentBudget = maxAgents - reserved;
 
 const lensResult = await lensAttack({
-  stage, attempt: pbArgs.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus, subject: result, schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
+  stage, attempt: pbArgs.attempt, ...wiredLensConfig(LENSES, stage), corpus, subject: result, schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
   checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack,
-  maxAttempts: LENSES.maxAttempts,
   fix: {
     mode: 'artifact',
     beforeKey: 'scenarios',

@@ -141,7 +141,8 @@ describe("where a persistent .pairingbuddy file is read", () => {
     mkdirSync(join(linked, ".pairingbuddy"));
     writeFileSync(join(linked, ".pairingbuddy", "git-config.json"), "{}\n");
 
-    assert.deepEqual(homesOf(linked), { "test-config.json": join(main, ".pairingbuddy", "test-config.json") });
+    // The human's guidance is the main checkout's even before it has one, so the answers kept there outlive the worktree.
+    assert.deepEqual(homesOf(linked), { "test-config.json": join(main, ".pairingbuddy", "test-config.json"), "human-guidance.json": join(main, ".pairingbuddy", "human-guidance.json") });
     assert.deepEqual(homesOf(main), {});
   });
 });

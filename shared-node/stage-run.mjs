@@ -10,14 +10,15 @@ import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE } from "./checkpoint.mjs";
 import { pendingEdgeGaps } from "./edge-behaviour.mjs";
 import { parseFixNotes } from "./fix-notes.mjs";
 import { fixKeepProblem, scenariosProblem } from "./handoffs.mjs";
-import { cycleFixSides } from "./light-review.mjs";
 import { plainName } from "./plain-names.mjs";
+import { isTestPath } from "./related-tests.mjs";
 import { currentVersionKey, newestKeyAmong, scenariosKeyOf } from "./standing-scenarios.mjs";
 import { lensSlug, parseKey } from "./keys.mjs";
 import { acceptVerdict, lensOfPart, mergeLensReturns, pieceCoverage, subjectPiecesAt, wiredLensConfig } from "./lens-merge.mjs";
 import { TOKENS_UNIT, isFinishCommand, returnKeyOf, spentTokensOf } from "./spent-line.mjs";
-import { evidenceFor, isVoidedAttempt, maxAgentsOf, returnFileKey } from "./stages.mjs";
+import { evidenceFor, isVoidedAttempt, returnFileKey } from "./stages.mjs";
 import { reviewSkipOf, skippedStepOf, skippedSteps } from "./skipped-steps.mjs";
+import { STALL_AFTER } from "./limits.mjs";
 import { statedOf } from "./stated-type.mjs";
 import { shrinkText } from "./suite-shrink.mjs";
 
@@ -87,12 +88,37 @@ export function standingScope(artifactsDir, ledger) {
   return content === null ? null : { key, content };
 }
 
-// The refactor steps the standing scope plans, code issues first, or null when no scope stands.
+// A finding's place as a scope issue's file and line: "tests/x.json:12 (the call)" is file tests/x.json, line 12.
+function placeOf(where) {
+  const text = String(where ?? "").trim().replace(/\s+\(.*\)\s*$/, "");
+  const found = /^(.*?):(\d+)(?:-\d+)?$/.exec(text);
+  return found === null ? { file: text } : { file: found[1], line: Number(found[2]) };
+}
+
+// The scope review's findings that say the scoped change will break a file the scope leaves alone (breaks: true: a
+// caller, test or fixture of what it deletes or renames), each as a scope issue. Such a break is never left as is: it
+// joins the scope, so this refactor fixes it, rather than the safety net catching it later at a higher cost.
+export function scopeBreaks(artifactsDir, ledger, attempt) {
+  const { survivors = [] } = lensRoundAt(artifactsDir, { name: SCOPE_STAGE, attempt }, ledger?.taskType);
+  return survivors.filter(isBreak).map((finding) => ({
+    ...placeOf(finding.where),
+    issue_type: "known break",
+    description: String(finding.claim ?? finding.title ?? ""),
+    suggestion: "Make it work with the scoped change, in this refactor",
+  }));
+}
+
+// A scope review finding that names a file the scoped change will break.
+export const isBreak = (finding) => finding?.breaks === true && String(finding.where ?? "").trim() !== "";
+
+// The refactor steps the standing scope plans, code issues first, then the breaks its review found (scopeBreaks), each a
+// code or a tests step by its file; or null when no scope stands.
 export function refactorSteps(artifactsDir, ledger) {
   const scope = standingScope(artifactsDir, ledger);
   if (scope === null) return null;
   const { code_issues: code = [], test_issues: tests = [] } = scope.content;
-  return [...code.map((issue) => ({ role: REFACTOR_CODE_ROLE, issue })), ...tests.map((issue) => ({ role: REFACTOR_TESTS_ROLE, issue }))].map((step, index) => ({ item: `step${index + 1}`, ...step }));
+  const breaks = scopeBreaks(artifactsDir, ledger, parseKey(scope.key).attempt).map((issue) => ({ role: isTestPath(issue.file) ? REFACTOR_TESTS_ROLE : REFACTOR_CODE_ROLE, issue }));
+  return [...code.map((issue) => ({ role: REFACTOR_CODE_ROLE, issue })), ...tests.map((issue) => ({ role: REFACTOR_TESTS_ROLE, issue })), ...breaks].map((step, index) => ({ item: `step${index + 1}`, ...step }));
 }
 
 // ---------- evidence ----------
@@ -134,9 +160,15 @@ const HANDOFFS = { "enumerate-scenarios-and-test-cases": standingScenariosProble
 export function suiteRedProblem({ ledger }) {
   const full = ledger.tests?.full;
   if (!suiteRed(full) || full.stage !== ledger.stage?.name || full.attempt !== ledger.stage?.attempt) return null;
-  const failed = (full.runs ?? []).filter(({ exitCode, timedOut }) => exitCode !== 0 || timedOut).length;
+  const failed = (full.runs ?? []).filter(({ exitCode, timedOut, ranNone }) => exitCode !== 0 || timedOut || ranNone === true).length;
   if (failed === 0 && Array.isArray(full.shrink)) return `the full suite shrank before the first fix, so the build left tests out of it. ${shrinkText(full.shrink)}`;
   return `the full suite fails before the first fix (${failed} ${failed === 1 ? "run" : "runs"} failed), so the build left a test failing`;
+}
+
+// The task a red suite's mend clears the way for (pb stage back), until the run is back on its type: { taskType, task }.
+export function resumeOf(ledger) {
+  const resume = (ledger.sentBack ?? []).findLast(({ to }) => to === "intake")?.resume;
+  return resume !== undefined && ledger.taskType !== resume.taskType ? resume : null;
 }
 
 // Behaviour pb handed back to the build (edge-behaviour.mjs): a fix or a step after the build would have written it with
@@ -298,10 +330,9 @@ export function closeStage(ledger, status, spent, notes = {}) {
 const spendFigures = ({ agents, tokens, tokensKnown }, more) => ({ agents: agents + more, tokens, tokensKnown: more === 0 && tokensKnown === true });
 
 // The stage and task totals, with an active stage's returns so far, which no closed attempt has counted yet.
-export function spendTotals(ledger, artifactsDir, contract) {
+export function spendTotals(ledger, artifactsDir) {
   const live = ledger.stage.status === "active" ? returnsAt(artifactsDir, ledger.stage).length : 0;
   return {
-    maxAgents: maxAgentsOf(contract, ledger.stage.name),
     label: SPEND_LABEL,
     stage: { name: ledger.stage.name, ...spendFigures(stageEntry(ledger)?.spend ?? NO_SPEND, live) },
     task: spendFigures(ledger.spend, live),
@@ -432,30 +463,6 @@ function mergedLensRound(current, artifactsDir, stageName, lensMap, taskType, pi
 export const lensRoundAt = (artifactsDir, stage, taskType, lensMap = LENS_MAP, ledger = null) =>
   mergedLensRound(returnsAt(artifactsDir, stage), artifactsDir, stage.name, lensMap, taskType, subjectPiecesAt(ledger, stage)).merged;
 
-// What the ledger keeps of a deferred finding: what the safety net's review needs to judge it again.
-const deferredFinding = ({ focus, rule, severity, title, claim, where }) => ({ focus, rule, severity, ...(typeof title === "string" ? { title } : {}), claim, where });
-
-// The low findings the build's per-cycle reviews left for the safety net, read from what the tap recorded, by the rule the
-// workflow ran (cycleFixSides over the same merge): per cycle of each attempt, the latest round of its light review, every
-// part of it (a subject in pieces). [{ attempt, item, findings }], cycles with none left out.
-export function deferredOfBuild(artifactsDir, stageName = "code-tdd") {
-  const rounds = new Map();
-  for (const key of stageReturns(artifactsDir, stageName).filter(({ role }) => role === LENS_ROLE)) {
-    const item = lensOfPart(key.item ?? "");
-    const at = `${key.attempt} ${item}`;
-    const seen = rounds.get(at);
-    if (seen === undefined || key.round > seen.round) rounds.set(at, { attempt: key.attempt, item, round: key.round, keys: [key.pbKey] });
-    else if (key.round === seen.round) seen.keys.push(key.pbKey);
-  }
-  return [...rounds.values()].flatMap(({ attempt, item, keys }) => {
-    const results = keys.map((pbKey) => readReturn(artifactsDir, pbKey)).filter((result) => Array.isArray(result?.findings));
-    if (results.length === 0) return [];
-    const { survivors } = mergeLensReturns(results.map((result) => ({ lens: { name: "light-review" }, result })), { refute: "none" });
-    const { deferred } = cycleFixSides(survivors);
-    return deferred.length === 0 ? [] : [{ attempt, item, findings: deferred.map(deferredFinding) }];
-  });
-}
-
 // Each coverage round returns the gaps it still sees, so the newest round of the attempt speaks for the stage.
 function coverageGaps(current, returns) {
   const rounds = current.map((key, i) => ({ ...key, artifact: returns[i] })).filter(({ role, item }) => role === COVERAGE_ROLE && item === null);
@@ -482,22 +489,28 @@ export function rolledBackCount(ledger, stage, { sinceKept = false, artifactsDir
   return rollbacks.filter((r) => parseKey(r.key).round > lastKept).length;
 }
 
-export function fixesOf(ledger, artifactsDir, lensMap = LENS_MAP) {
-  const { name } = ledger.stage;
-  // pb rollback refuses any non-fix key, so every rollback key is a fix key. attempts counts every fix attempt, kept or
-  // rolled back; the rollback cap counts only the rolled-back ones.
-  const keys = [...(ledger.checkpoints ?? []).filter(({ step, stage }) => step === "fix" && stage === name).map(({ key }) => key),
-    ...(ledger.fixes?.rollbacks ?? []).map(({ key }) => key).filter((key) => parseKey(key).stage === name),
-    ...fixReturnKeys(artifactsDir, name)];
+// The fixes of the stage's standing run, in the one stall rule's terms (shared-node/limits.mjs): how many it tried, kept or
+// undone; how many were undone since its last kept fix, the count pb rollback stops fixing on; and that limit, STALL_AFTER.
+// A run that starts over (a send-back, a redo, a restart after a stop) puts the earlier runs' fixes away, so they count
+// neither here nor toward the stall. Live: "fixes: 4 tried" beside a limit of 3, counting the fixes of every run.
+export function fixesOf(ledger, artifactsDir) {
+  const { name, attempt } = ledger.stage;
+  const ofRun = (key) => parseKey(key).stage === name && parseKey(key).attempt === attempt;
+  // pb rollback refuses any non-fix key, so every rollback key is a fix key.
+  const keys = [...(ledger.checkpoints ?? []).filter(({ step }) => step === "fix").map(({ key }) => key),
+    ...(ledger.fixes?.rollbacks ?? []).map(({ key }) => key),
+    ...fixReturnKeys(artifactsDir, name)].filter(ofRun);
   const notes = join(dirname(artifactsDir), "notes", `${name}.md`);
-  return { attempts: new Set(keys).size, rolledBack: rolledBackCount(ledger, name), maxAttempts: lensMap.maxAttempts, lessons: existsSync(notes) ? parseFixNotes(readFileSync(notes, "utf8")) : [] };
+  return { attempts: new Set(keys).size, rolledBack: rolledBackCount(ledger, name, { sinceKept: true, artifactsDir }), stallAfter: STALL_AFTER, lessons: existsSync(notes) ? parseFixNotes(readFileSync(notes, "utf8")) : [] };
 }
 
 const COURSE_CHECKER_ROLE = "course-checker";
 
 // A survivor whose fix a course checker judged better than before is reported as fixed; any other survivor is left as it was.
 // One whose fix was rolled back is reported as rolled back: its course checker shares the fix's item, and the ledger holds that rollback.
+// A break the scope review found joined the scope (scopeBreaks): the refactor fixes it, so it is to fix, never left as is.
 function withOutcome(survivor, current, returns, ledger) {
+  if (ledger.stage?.name === SCOPE_STAGE && isBreak(survivor)) return { ...survivor, outcome: "to fix" };
   const rolledBackItems = (ledger.fixes?.rollbacks ?? []).map(({ key }) => parseKey(key).item);
   const rolledBack = current.some(({ role, pbKey }, i) => role === COURSE_CHECKER_ROLE && returns[i].finding_id === survivor.id && rolledBackItems.includes(parseKey(pbKey).item));
   if (rolledBack) return { ...survivor, outcome: "rolled back" };
@@ -526,6 +539,8 @@ export function buildReport(ledger, artifactsDir, lensMap = LENS_MAP) {
     refuted: [...found.refuted, ...merged.refuted],
     unrefuted: [...found.unrefuted, ...merged.unrefuted],
     uncovered: [...found.uncovered, ...uncovered],
+    // The lenses that said they could not see what they were asked to review: G:task-end holds the task as not reviewed.
+    unreviewed: merged.unreviewed ?? [],
     gaps: [...found.gaps, ...coverageGaps(current, returns)],
   };
   const { finisher, ...spent } = stageSpentRead(ledger);
@@ -545,7 +560,7 @@ export function buildReport(ledger, artifactsDir, lensMap = LENS_MAP) {
     },
     ...lists,
     ambiguities,
-    fixes: fixesOf(ledger, artifactsDir, lensMap),
+    fixes: fixesOf(ledger, artifactsDir),
     redEvidence: red,
     greenEvidence: greenEvidence(ledger),
     covered: coveredEvidence(ledger),
@@ -566,6 +581,7 @@ export function lensRecordOf(ledger, report, lensMap = LENS_MAP) {
     refuted: report.refuted.length,
     unrefuted: report.unrefuted.length,
     uncovered: report.uncovered,
+    unreviewed: report.unreviewed ?? [],
   };
 }
 

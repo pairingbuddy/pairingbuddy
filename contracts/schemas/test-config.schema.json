@@ -74,6 +74,11 @@
             "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
             "additionalProperties": { "type": "string" },
             "description": "Environment variables set only on the full suite (task end, publish, pb test --full, the baseline), never on the tests pb runs at each step's commit. A project uses it to keep its slowest tests out of every step, for example {\"PB_SLOW\": \"1\"}"
+          },
+          "full_setup_commands": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "description": "Commands pb runs, in order and with no shell, to start what this runner's full_env tests need (a local service, a database) before every full suite and before it runs a skipped test again under full_env. Each must be safe to run again, for example [\"docker compose up -d --wait store\"]"
           }
         },
         "additionalProperties": false
@@ -87,7 +92,7 @@
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
       "minItems": 1,
-      "description": "Commands that make a fresh checkout ready to run its tests, each with no shell, in order: install the packages, build what the tests import, for example [\"pnpm install --frozen-lockfile\", \"pnpm -r build\"]. pb unit open runs them in the unit's checkout, then checks that each runner's program resolves, and opens no unit when either fails. Omitted, pb proposes an install from the lock file when the checkout has no installed packages"
+      "description": "Commands that make a fresh checkout ready to run its tests, each with no shell, in order: install the packages, build what the tests import, for example [\"pnpm install --frozen-lockfile\", \"pnpm -r build\"]. pb unit open runs them in the unit's checkout, then checks that each runner's program resolves; a failure is a doubt pb decided. pb runs them again after any pb command that moves HEAD to a state other than the one it last made ready (a lock file, a package manifest or the tree differs: run/ready.json), before a full suite on such a state, and once per HEAD when a full suite fails on a package or module that did not resolve. Omitted, pb derives the setup from each lock file at the root or up to two folders below it (for example pnpm --dir app install --frozen-lockfile, then the workspace's build:packages script, or build at a workspace root), runs it when the checkout has no installed packages or moved, and applies it here once it works"
     },
     "lint_commands": {
       "type": "array",

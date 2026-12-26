@@ -5,7 +5,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { TestRunRefused, failedRunsText, filesForm, fullSuitePlans, ownFilePlan, passBudget, runPlan, runPlans, selectedPlans, settledRuns } from "../../shared-node/test-run.mjs";
+import { TestRunRefused, failedRunsText, filesForm, fullSuitePlans, ownFilePlan, passBudget, runPlan, runPlans, selectedPlans, settledRuns, testPlan } from "../../shared-node/test-run.mjs";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,6 +33,19 @@ test("files_form in test-config.json overrides what the template says", () => {
   assert.equal(filesForm(runner({ files_form: "file" })), "file");
   assert.equal(filesForm(runner({ files_form: "suite" })), "suite");
   assert.throws(() => ownFilePlan(config({ r: runner({ files_form: "many" }) }), { runner_id: "r", test_file: "tests/a.test.x" }), TestRunRefused);
+});
+
+// Live, 2026-12-22: a test named with `*` and `()` went unescaped into a -t regex, matched nothing, and a passing test
+// read "not built" 12 times. A name in a pattern flag's value is escaped; a name the runner reads literally is not.
+test("a test name goes into its runner's selector in the form that runner reads it", () => {
+  const name = "sums (a + b) * 2 [ok]? .|$^";
+  const words = (r) => testPlan(config({ r }), { runner_id: "r", test_id: "t", test_file: "tests/a.test.x", test_function: name }).argv;
+  const escaped = String.raw`sums \(a \+ b\) \* 2 \[ok\]\? \.\|\$\^`;
+  assert.deepEqual(words(runner({ selector_template: ["{test_file}", "-t", "{test_function}"] })), ["run-tests", "tests/a.test.x", "-t", escaped], "vitest/jest -t takes a regex");
+  assert.deepEqual(words(NODE), ["node", "--test", `--test-name-pattern=^${escaped}$`, "tests/a.test.x"], "node's pattern flag takes a regex");
+  assert.deepEqual(words(runner({ selector_template: ["-run", "^{test_function}$"] })), ["run-tests", "-run", `^${escaped}$`], "go -run takes a regex");
+  assert.deepEqual(words(MOD), ["node", "cli/mod-test-one.mjs", "tests/a.test.x", name], "a bare name word is read literally");
+  assert.deepEqual(words(runner({ selector_template: ["{test_file}::{test_function}"] })), ["run-tests", `tests/a.test.x::${name}`], "a pytest node id is read literally");
 });
 
 // A test's own file: what pb runs when a run of the test alone cannot be read.

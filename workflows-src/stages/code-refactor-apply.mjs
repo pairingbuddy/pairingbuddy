@@ -9,12 +9,10 @@ export const meta = { name: 'code-refactor-apply', description: 'Internal stage,
 // pb-inline REFACTOR_CODE_SCHEMA contracts/schemas/refactor-code-result.schema.json
 // pb-inline REFACTOR_TESTS_SCHEMA contracts/schemas/refactor-tests-result.schema.json
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
-// pb-inline STAGES contracts/stages.json
 
 const stage = 'code-refactor-apply';
 const unstarted = await pbStart(stage);
 if (unstarted !== null) return unstarted;
-const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const SCHEMAS = { 'refactor-code': REFACTOR_CODE_SCHEMA, 'refactor-tests': REFACTOR_TESTS_SCHEMA };
 const NO_STOP_NEEDED = STEP_STOPS.runStopped;
 const paths = { test_config: homeOf('test-config.json'), human_guidance: homeOf('human-guidance.json') };
@@ -29,12 +27,10 @@ const nextRunnerRound = (item) => {
 
 class StageHalted extends Error {}
 
-// Every spawn counts toward the cap, runners included.
 let spawned = 0;
 
-// The last spawn the cap allows is kept for the runner that records the stop, so a stop never overruns it.
+// Every spawn is counted for the stage's return; no count stops the stage (the one stall rule, shared-node/limits.mjs).
 async function spawn(prompt, options) {
-  if (spawned >= maxAgents - 1) throw new StageHalted(STEP_STOPS.agentBudget);
   spawned += 1;
   try {
     return await pbAgent(prompt, options);
@@ -72,8 +68,8 @@ async function readState() {
 const escapedText = (text) => String(text).replace(/</g, '\\u003c');
 
 // One agent and the checkpoint that judges it. A refusal goes back to a new agent at the next round; only a try that made
-// no progress counts toward the step's tries (triesAfter). A step whose tries run out is left as is, as a cycle's refactor
-// is (step-recovery.mjs LEFT_AS_IS_STEPS): the task's end lists the undone steps for the human.
+// no progress counts toward the step's tries (triesAfter). A step whose tries run out is left as is (step-recovery.mjs
+// LEFT_AS_IS_STEPS): the task's end lists the undone steps for the human.
 async function untilAccepted({ item, role, issue }) {
   let refusal = null;
   for (let round = 1, tries = 0; tries < STALL_AFTER; round += 1) {

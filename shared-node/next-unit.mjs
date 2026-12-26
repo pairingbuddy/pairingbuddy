@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { planFileOf } from "./plan-store.mjs";
-import { blockedUnitNames, parkedUnitNames } from "./parked.mjs";
+import { parkedUnitNames } from "./parked.mjs";
 import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
 import { KEPT_RUNS } from "./unit-files.mjs";
 import { pbCommand } from "./verbs.mjs";
@@ -48,7 +48,7 @@ function publishedPlan(root, sessionId) {
 
 // The plan's step for the unit open as `openUnit`: { next, stop } from planStep, or null when the plan does not read or has
 // format problems.
-function planStepFor(root, plan, openUnit) {
+export function planStepFor(root, plan, openUnit) {
   let text;
   try {
     text = readFileSync(planFileOf(root, plan), "utf8");
@@ -57,7 +57,7 @@ function planStepFor(root, plan, openUnit) {
   }
   const { units, problems } = parsePlan(text);
   if (problems.length > 0) return { problems };
-  const context = { plan, openUnit, parked: parkedUnitNames(root), blocked: blockedUnitNames(root) };
+  const context = { plan, openUnit, parked: parkedUnitNames(root) };
   const stepped = planStep(units, context);
   // Past any number of units whose next task is a human's, to the next unit that depends on none of them.
   return stepped.next ? stepped : { ...stepped, next: stepPastHuman(units, context, stepped.stop) ?? stepped.next };

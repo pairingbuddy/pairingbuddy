@@ -44,6 +44,8 @@ let outcomes = JSON.parse(readFileSync(".git/outcomes.json", "utf8"));
 let messages = outcomes.messages ?? {};
 // needsFiles: a test that passes only while each named file holds its text (a test that uses a shared fixture).
 const needsFiles = outcomes.needsFiles ?? {};
+const opens = outcomes.opens ?? [];
+delete outcomes.opens;
 const registry = outcomes.registry;
 delete outcomes.registry;
 const movedTo = outcomes.inFile ?? {};
@@ -61,6 +63,10 @@ const marks = outcomes.marks === true;
 const noTestsIn = outcomes.noTestsIn ?? [];
 // flips: tests that fail on their first run, pass on the next, and so on, on the same tree (a flaky test).
 const flips = outcomes.flips ?? [];
+// skips: tests the runner skips unless a variable is set ({ "file::name": "VAR" }), as describe.skipIf(!process.env.VAR)
+// does: such a run passes, naming the test SKIPPED.
+const skips = outcomes.skips ?? {};
+delete outcomes.skips;
 // oddExit: every run exits 3 naming no test, as a runner pb calls wrongly does: pb's own check failed, not the code.
 if (outcomes.oddExit === true) { console.log("usage: fake <file>"); process.exit(3); }
 // junk: a file every run writes, as a coverage or cache file the repo does not ignore.
@@ -120,6 +126,13 @@ if (registry !== undefined) {
   messages[registry.test] = "AssertionError: add these to " + registry.list + ": " + unlisted.join(", ");
 }
 for (const [name, wanted] of Object.entries(needsFiles)) outcomes[name] = wanted.every(([path, text]) => readText(path).includes(text)) ? 0 : 1;
+// opens: tests that open the file their own file names on an "opens <path>" line, and fail with ENOENT once it is gone, as
+// a test still on a renamed path does.
+for (const name of opens) {
+  const target = /^opens (.+)$/m.exec(readText(name.split("::")[0]))?.[1] ?? "";
+  outcomes[name] = target !== "" && existsSync(target) ? 0 : 1;
+  messages[name] = "Error: ENOENT: no such file or directory, open '" + target + "'";
+}
 for (const [name, lines] of Object.entries(versions)) {
   const held = readText(name.split("::")[0]).split("\\n");
   const hit = Object.entries(lines).find(([line]) => held.includes(line));
@@ -143,6 +156,11 @@ if (picked.length > 0 && picked.every((one) => noTestsIn.includes(one))) {
   for (const one of picked) console.log("✔ " + one + " (1ms)");
   console.log("ℹ tests " + picked.length);
   process.exit(0);
+}
+for (const [name, variable] of Object.entries(skips)) {
+  if (process.env[variable] || !(selected === undefined || picked.some((one) => name.startsWith(one)))) continue;
+  console.log(name + " SKIPPED");
+  outcomes[name] = 0;
 }
 if (!quiet) console.log("ran " + selected);
 const failingHere = Object.entries(outcomes).filter(([name, code]) => code !== 0 && (selected === undefined || picked.some((one) => name.startsWith(one))));
@@ -195,7 +213,7 @@ function seedRepo() {
   return seed;
 }
 
-export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix", runners = {}, config = {} } = {}) {
+export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix", runners = {}, config = {}, policy = { mode: "", source: "" } } = {}) {
   const { dir } = copyDirs(seedRepo());
   const taskDir = join(dir, ".pairingbuddy", "run", "task");
   mkdirSync(join(taskDir, "artifacts"), { recursive: true });
@@ -209,7 +227,7 @@ export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix", runners = {
   writeLedger(ledgerPath, {
     v: 1, seq: 0, sha: "0".repeat(64), kind: "code", taskType,
     owner: { sessionId: null, lastSeen: null }, task: "Task 1", plan: { path: "", title: "" },
-    configHash: createHash("sha256").update(configText).digest("hex"), policy: { mode: "", source: "" },
+    configHash: createHash("sha256").update(configText).digest("hex"), policy,
     stage: { name: "code-tdd", status: "active", runId: "wf_1", attempt: 1, startedAt: null },
     stages: [{ name: "code-scenarios", status: "done", attempt: 1 }], gates: {}, tests: {}, commits: [], retries: {}, spend: { agents: 0, tokens: 0 }, stop: null, needsHuman: null,
   });

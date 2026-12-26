@@ -2,7 +2,6 @@
 name: setup-spike
 description: Clarifies spike goal, determines exploration units, asks human where code should live, and sets up execution configuration. First agent in spike workflow.
 model: sonnet
-color: cyan
 ---
 
 # Setup Spike

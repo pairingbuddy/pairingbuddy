@@ -330,14 +330,14 @@ const WHYS = [
   ["the return pb1-z.json cannot be read", "A step's result could not be read."],
   ["the G:publish approval no longer holds: HEAD moved from abc1234 to def5678", "Something changed since your last OK: HEAD moved from abc1234 to def5678."],
   ["the G:publish approval no longer holds: HEAD moved from abc1234 to def5678: the base merge def5678 left conflicts for a Mend", "Something changed since your last OK: HEAD moved from abc1234 to def5678: the base merge def5678 left conflicts for a Mend."],
-  [`the G:publish approval no longer holds: ${"x".repeat(300)}`, `Something changed since your last OK: ${"x".repeat(239)}….`],
+  [`the G:publish approval no longer holds: ${"x".repeat(300)}`, `Something changed since your last OK: ${"x".repeat(300)}.`],
   ["the PR lint has not run", "The pull request text has not passed its checks."],
   ["the PR lint is stale: it was run for another body than run/pr-body.md", "The pull request text has not passed its checks."],
   ["the PR lint failed: title-length", "The pull request text has not passed its checks."],
   ["a pull request refresh is approved by a human", "Updating a pull request always asks you."],
   ["no lens record yet for the safety net", "Not every task has had its safety-net review."],
   ["questions for you are open: 3", "Doubts were set aside for you while the run went on."],
-  ["the unit's follow-up rework left open notes: 2", "The unit had its one follow-up rework, so what its review found was set down as open notes for you, not reworked again. Approve to publish with them, or tell the session what to rework."],
+  ["the rework limits left notes for your review: 2", "The unit's reworks reached their limits, so pb set what they left down as notes for you. Approve to publish with them, or tell the session what to rework."],
 ];
 
 describe("the question says why it asks, in plain words", () => {
