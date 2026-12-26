@@ -110,12 +110,9 @@ const STARTED_BY_SKILLS = new Set([
   "commit-changes",
 ]);
 
-// An agent the contract lists as spawned only by a stage is never a skill's to start.
-const startedBySkill = (agent) => STARTED_BY_SKILLS.has(agent) && !loadStages(PLUGIN_ROOT).newPathAgents.includes(agent);
-
 // Why an Agent call with no run is denied, or null. Only the prefixed name reaches this plugin's agent: a project may
 // have a runner of its own.
 export function agentDenial({ subagent_type: agentType }) {
   const agent = pluginName(agentType);
-  return agent === undefined || startedBySkill(agent) ? null : agentNeedsRun(agent);
+  return agent === undefined || STARTED_BY_SKILLS.has(agent) ? null : agentNeedsRun(agent);
 }
