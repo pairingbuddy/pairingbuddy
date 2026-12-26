@@ -422,6 +422,7 @@ JS_TEST_FILES = [
     "tests/js/designing-ux-opening-questions.test.mjs",
     "tests/js/designing-ux-skill-stages.test.mjs",
     "tests/js/design-stages-runnable.test.mjs",
+    "tests/js/design-merge-keep-both.test.mjs",
     "tests/js/suite-shrink.test.mjs",
     "tests/js/suite-shrink-cli.test.mjs",
     "tests/js/green-before-merge.test.mjs",
