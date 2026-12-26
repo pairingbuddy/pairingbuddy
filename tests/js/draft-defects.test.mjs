@@ -5,7 +5,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { DEFECT_LENS, defectFindings, defectReworkAnswer, defectsAmbiguity } from "../../shared-node/draft-defects.mjs";
+import { DEFECT_LENS, DEFECTS_HEADING, defectFindings, defectReworkAnswer, defectsAmbiguity, withDefectsForReview } from "../../shared-node/draft-defects.mjs";
 import { isFindingId } from "../../shared-node/keys.mjs";
 import { findingPrint, publishDefectDecision } from "../../shared-node/rework-limits.mjs";
 import { settleLensRound } from "../../shared-node/lens-merge.mjs";
@@ -110,5 +110,45 @@ describe("the rework limits weigh the drafter's defects", () => {
     assert.deepEqual(decision.rework, []);
     assert.equal(decision.left.length, 2);
     assert.match(decision.left[0].reason, /5 rework rounds/);
+  });
+});
+
+// Past the rework limits pb writes the likely defects left for review into the draft's body itself, so no draft is
+// written again only to list them.
+describe("the likely defects pb lists in the body for review", () => {
+  const BODY = "## Summary\n\nAdds the export button.\n\n## Verification\n\nThe full suite passed.\n";
+  const A = { gist: "The timer outlives the session (src/f.mjs:3)" };
+  const B = { gist: "The lock file is never removed (src/e.mjs:3)" };
+
+  test("each defect is one line of a section of its own, after the body", () => {
+    const listed = withDefectsForReview(BODY, [A, B]);
+
+    assert.ok(listed.startsWith(BODY.trimEnd()), "the drafter's body stands as it was");
+    assert.match(listed, new RegExp(`${DEFECTS_HEADING}\\n\\n- The timer outlives the session \\(src/f\\.mjs:3\\)\\n- The lock file is never removed \\(src/e\\.mjs:3\\)\\n$`));
+  });
+
+  test("writing it again replaces the section, never adds a second one", () => {
+    const again = withDefectsForReview(withDefectsForReview(BODY, [A]), [A, B]);
+
+    assert.equal(again.split(DEFECTS_HEADING).length, 2, "one section");
+    assert.equal(again.match(/timer outlives/g).length, 1, "each defect once");
+    assert.match(again, /lock file is never removed/);
+  });
+
+  test("a defect the drafter's own text already names is not listed again", () => {
+    const named = `${BODY}\n## Decisions\n\n- Left for review: ${A.gist}\n`;
+
+    const listed = withDefectsForReview(named, [A, B]);
+
+    assert.equal(listed.match(/timer outlives/g).length, 1);
+    assert.match(listed, /lock file is never removed/);
+  });
+
+  test("with nothing to list the body is left as it was", () => {
+    assert.equal(withDefectsForReview(BODY, []), BODY);
+    assert.equal(withDefectsForReview(named(), [A]), named());
+    function named() {
+      return `${BODY}\n- ${A.gist}\n`;
+    }
   });
 });

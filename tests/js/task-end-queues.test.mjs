@@ -325,3 +325,56 @@ describe("the review of the files resolved by hand in a base merge", () => {
     assert.match(handResolved(repo.unit()), /a\.mjs/, "G:publish still holds the files for the human");
   });
 });
+
+// Live: a Mend resolved a merge's conflicts by hand inside its own task, its safety net reviewed that resolution, and pb
+// still added a second Mend to review the same files. The Mend's end records the merge reviewed.
+describe("a Mend that resolved a merge's conflicts by hand", () => {
+  const gitIn = (dir, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8" }).trim();
+
+  // A repo whose task start is a commit before a merge whose conflict in a.mjs was resolved by hand in the merge commit.
+  function mendRepo(record) {
+    const repo = makeRepo();
+    const write = (text) => writeFileSync(join(repo.dir, "a.mjs"), text);
+    write("one\n");
+    gitIn(repo.dir, "add", "a.mjs");
+    gitIn(repo.dir, "commit", "-q", "-m", "base");
+    gitIn(repo.dir, "checkout", "-q", "-b", "side");
+    write("side\n");
+    gitIn(repo.dir, "commit", "-q", "-am", "side");
+    gitIn(repo.dir, "checkout", "-q", "-");
+    write("unit\n");
+    gitIn(repo.dir, "commit", "-q", "-am", "unit");
+    const start = gitIn(repo.dir, "rev-parse", "HEAD");
+    spawnSync("git", ["merge", "-q", "side"], { cwd: repo.dir });
+    write("unit\nside\n");
+    gitIn(repo.dir, "add", "a.mjs");
+    gitIn(repo.dir, "commit", "-q", "--no-edit");
+    const merge = gitIn(repo.dir, "rev-parse", "HEAD");
+    const title = `Mend 2 in T1a: resolve the conflicts the merge of origin/main left at ${merge.slice(0, 7)}`;
+    writeLedger(repo.ledgerPath, makeLedger({ seq: 1, task: title, taskType: "code_mend", stages: [{ name: SAFETY_NET, status: "done", attempt: 1 }], gates: { [TASK_END]: { source: "auto" } }, ...(record === null ? {} : { lenses: { "safety-net": record } }) }));
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "T1a", baseSha: start, tasks: [], commits: [], baseMerges: [{ sha: merge, resolved: ["a.mjs"] }] }));
+    recordGreenFullSuite(repo.dir, repo.ledgerPath);
+    return { repo, merge };
+  }
+  const SEEN = { stage: SAFETY_NET, attempt: 1, lenses: ["code"], survivors: 0, refuted: 0, unrefuted: 0, uncovered: [], unreviewed: [] };
+
+  test("its safety net reviewed the resolution, so its end records the merge reviewed and no second Mend is due", async () => {
+    const { handResolved } = await import("../../shared-node/publish.mjs");
+    const { repo, merge } = mendRepo(SEEN);
+
+    const ended = runPb(repo, ["task", "end"]);
+
+    assert.equal(ended.code, 0, `the task ends: ${ended.stdout} ${ended.stderr}`);
+    assert.deepEqual(repo.unit().baseMerges[0].reviewed, { head: merge });
+    assert.equal(handResolved(repo.unit()), null);
+  });
+
+  test("a safety net whose lenses could not see the files leaves the merge for its review", () => {
+    const { repo } = mendRepo({ ...SEEN, unreviewed: ["code"] });
+
+    const ended = runPb(repo, ["task", "end"]);
+
+    assert.equal(ended.code, 0, `the task ends: ${ended.stdout} ${ended.stderr}`);
+    assert.equal(repo.unit().baseMerges[0].reviewed, undefined);
+  });
+});

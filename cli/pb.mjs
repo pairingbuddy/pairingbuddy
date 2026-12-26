@@ -48,8 +48,8 @@ import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPu
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
-import { ceilingReached, ceilingRefusal, findingPrint, leftNote, openedFromReview, publishDefectDecision } from "../shared-node/rework-limits.mjs";
-import { defectReworkAnswer, defectsAmbiguity } from "../shared-node/draft-defects.mjs";
+import { ceilingReached, ceilingRefusal, defectsLeft, findingPrint, leftNote, openedFromReview, publishDefectDecision } from "../shared-node/rework-limits.mjs";
+import { defectReworkAnswer, defectsAmbiguity, withDefectsForReview } from "../shared-node/draft-defects.mjs";
 import { chainOf, readReworkLedger, recordReworkRound, ledgerKeyOf } from "../shared-node/rework-ledger.mjs";
 import { pbConfigChanges, withNotes } from "../shared-node/human-queue.mjs";
 import { approvalSummary } from "../shared-node/approval-summary.mjs";
@@ -102,7 +102,7 @@ import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus,
 import { ConfigHashChanged, NoRunnerTakes, TestRunRefused, exampleFor, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, withFileRunner, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, skippedRerun, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
 import { pendingFinalChecks, unitFinalChecks, withFinalChecks } from "../shared-node/final-check-results.mjs";
-import { isLiveCheck, mainBeforeParityProblems, taskFinalChecks, withOpenChecks } from "../shared-node/plan-checks.mjs";
+import { isLiveCheck, mainBeforeParityProblems, realFinalChecks, taskFinalChecks, withOpenChecks } from "../shared-node/plan-checks.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
 import { FINDINGS_FILE, allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
@@ -135,7 +135,7 @@ import { mergeRefOfTask } from "../shared-node/ref-merge-task.mjs";
 import { releasedBySwitch } from "../shared-node/movable.mjs";
 import { pbTypeLine, statedOf, statedType } from "../shared-node/stated-type.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, isConflictMendTitle, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMergeReviewed } from "../shared-node/unit-end.mjs";
+import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, isConflictMendTitle, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed } from "../shared-node/unit-end.mjs";
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, handedLines, humanCommand, humanLine, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, taskDoneCommand, typedCommand } from "../shared-node/verbs.mjs";
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
@@ -933,10 +933,12 @@ function gateEval(args) {
     throw new Refusal(`run/pr-body.md is missing, so the draft goes back to be written again: run ${pbCommand("status --action")} and start the step it names`);
   }
   // The likely defects the pull request drafter found in the code hold G:publish while one stands: under auto, or once the
-  // human picked rework first, pb queues their rework (or, past the rework limits, sets them down as notes for the draft).
+  // human picked rework first, pb queues their rework. Past the rework limits pb sets them down as notes, writes them into
+  // the draft's body itself and goes on to weigh the gate on that draft: no draft is written again for them.
   if (publishDue && voided === null && !isRefreshRun(standing) && (autoRun(standing) || standing.defectRework !== undefined)) {
     const defects = openDraftDefects(root, standing);
-    if (defects.length > 0) return queueDefectRework(root, path, contract, standing, defects);
+    const queued = defects.length > 0 ? queueDefectRework(root, path, standing, defects) : null;
+    if (queued !== null) return queued;
   }
   const shown = publishDue ? publishShown(root, standing) : null;
   // The binding re-runs the lint (it rewrites run/pr-lint.json), so it is read only when the gate will pass by itself.
@@ -1020,9 +1022,11 @@ function defectFacts(root, ledger) {
 // unit's rework ledger (publishDefectDecision). Those that may have another round become one rework question, answered
 // rework (by pb under auto, or the human's rework first), settled into a rework task of the unit; the idle publish run
 // ends, so the rework runs next and a new publish run drafts again. What the limits hold back is a note for the human's
-// review: with nothing to rework (or the rework past the ceiling), the draft is written again so its body lists those notes
-// as doubts. Each weighing is a publish entry of the ledger, so a defect left once is known and holds nothing again.
-function queueDefectRework(root, path, contract, ledger, defects) {
+// review: with nothing to rework (or the rework past the ceiling), pb writes every likely defect left so far into the
+// draft's body (draft-defects.mjs withDefectsForReview) and returns null, so the gate is weighed on that draft. Never a
+// redraft: live, each redraft's drafter named a new set of likely defects and the loop never ended. Each weighing is a
+// publish entry of the ledger, so a defect left once is known and holds nothing again.
+function queueDefectRework(root, path, ledger, defects) {
   const unit = readUnitOrRefuse(root);
   const name = unit.unit ?? unit.branch;
   const { entries } = chainOf(readReworkLedger(root), ledgerKeyOf(unit));
@@ -1046,11 +1050,16 @@ function queueDefectRework(root, path, contract, ledger, defects) {
     writeJsonAtomic(unitPathOf(root), noted);
   }
   recordReworkRound(root, unit, { round: { ...round, sent: [] } });
-  updateLedger(path, (current) => {
-    const { defectRework: _asked, ...reopened } = reopenStage(current, PUBLISH_GATE, gatesFor(contract, current.taskType));
-    return reopened;
-  });
-  return { ok: true, result: "redraft", gate: PUBLISH_GATE, defects: defects.length, next: `Run ${pbCommand("status --action")} and start the step it names: the likely defects the drafter found are past the rework limits, so the pull request is drafted again with them as notes for the human's review` };
+  const body = readFileSync(prBodyPath(root), "utf8");
+  const listed = withDefectsForReview(body, defectsLeft(chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries));
+  if (listed !== body) {
+    writeWhole(prBodyPath(root), listed);
+    // The lint speaks for the body that stands, so G:publish never shows a lint of the body before the list.
+    const { title, labels } = readDraft(root, ledger.stage);
+    refusing(() => runPrLint(root, title, labels ?? []));
+  }
+  updateLedger(path, ({ defectRework: _asked, ...current }) => current);
+  return null;
 }
 
 // The open unit when it is a fix unit only rebased onto its moved base, with no task commits; else null.
@@ -2063,7 +2072,7 @@ function finalChecksRun() {
   const unit = readOpenUnit(root);
   if (unit === null) throw new Refusal("no unit is open, so there is no final check to run");
   const { path } = runLedgerPath("no run here, so there is no final check to record");
-  const ran = pendingFinalChecks(unitFinalChecks(unit), readLedger(path)).map((check) => {
+  const ran = pendingFinalChecks(realFinalChecks(unitFinalChecks(unit)), readLedger(path)).map((check) => {
     // A live smoke run calls the model and costs money: pb never starts one unattended, whatever command it was given.
     const live = isLiveCheck(check);
     const run = check.person === true || live || !check.command ? null : spawnSync("sh", ["-c", check.command], { cwd: root, encoding: "utf8", timeout: FINAL_CHECK_LIMIT_MS });
@@ -5844,7 +5853,20 @@ function readUnitForRecord(root, ledger) {
   const lessons = taskLessons(root);
   // The merges a merge review was given (its snapshot's manifest): the ones its title names and the ones that joined it.
   const reviewedMerges = isMergeReviewTitle(ledger.task) ? mergesInReviewManifest(root) : [];
-  return { path, unit, record: newTaskRecord({ ledger, headSha, lessons, ...taskScenarios(root, ledger), fromReview: unit.openedFromReview === true }), commits: ledger.commits, humanCommits: ledger.humanCommits ?? [], reviewedMerges };
+  return { path, unit, record: newTaskRecord({ ledger, headSha, lessons, ...taskScenarios(root, ledger), fromReview: unit.openedFromReview === true }), commits: ledger.commits, humanCommits: ledger.humanCommits ?? [], reviewedMerges, mendSeen: mendSeenMerges(root, ledger, unit, headSha) };
+}
+
+// What a Mend's own safety net saw of the base merges waiting on a review (unit-end.mjs withMendReviewedMerges): the
+// merges whose commit is in the task's own commits (HEAD holds it, the task's start does not), and the files of the
+// task's own diff, the subject its review read. Nothing for any other task.
+function mendSeenMerges(root, ledger, unit, headSha) {
+  const waiting = (unit.baseMerges ?? []).filter((merge) => merge.reviewed === undefined && (merge.resolved ?? []).length > 0);
+  const none = { inTask: [], files: [] };
+  if (!/^Mend \d+ in /.test(String(ledger.task ?? "")) || isMergeReviewTitle(ledger.task) || waiting.length === 0) return none;
+  const start = commitsStart(root, ledger, { unit });
+  if (typeof start !== "string") return none;
+  const inTask = waiting.map(({ sha }) => sha).filter((sha) => isAncestor(root, sha, headSha) && !isAncestor(root, sha, start));
+  return { inTask, files: inTask.length === 0 ? [] : taskDiffFiles(root, ledger, { unit }) };
 }
 
 // From the task's standing scenarios: a bug fix's family, so the pull request can say where else the bug was tested (null
@@ -5875,7 +5897,7 @@ function configuredCommands(root, ledger) {
 // A retry after a crash finds its own record last, and appends nothing more.
 function appendTaskRecord(opened) {
   if (opened === null) return;
-  const { path, unit, record, commits, humanCommits, reviewedMerges = [] } = opened;
+  const { path, unit, record, commits, humanCommits, reviewedMerges = [], mendSeen = { inTask: [], files: [] } } = opened;
   const last = unit.tasks.at(-1);
   if (last?.title === record.title && last?.headSha === record.headSha) return;
   unit.tasks.push(record);
@@ -5883,6 +5905,8 @@ function appendTaskRecord(opened) {
   // findings fixed or left as doubts by the rework limits, so G:publish no longer holds the unit for them (unit-end.mjs
   // withMergeReviewed). A review whose lenses could not see the files reviewed nothing: the merges stay unreviewed.
   if (isMergeReviewTitle(record.title)) unit.baseMerges = withMergeReviewed(unit, record.title, record.headSha, record.lenses?.["safety-net"]?.unreviewed ?? [], reviewedMerges).baseMerges;
+  // A Mend that resolved a merge's conflicts by hand, whose own safety net saw that resolution, reviewed that merge too.
+  else if (unit.baseMerges !== undefined) unit.baseMerges = withMendReviewedMerges(unit, { title: record.title, head: record.headSha, ...mendSeen, safetyNet: record.lenses?.["safety-net"] }).baseMerges;
   // The run's mark (pb run open) is now its task's record.
   delete unit.openedFromReview;
   unit.commits = [...new Set([...unit.commits, ...commits])];

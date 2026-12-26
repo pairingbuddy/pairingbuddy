@@ -5,7 +5,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { handResolved } from "../../shared-node/publish.mjs";
-import { isMergeReviewTitle, mergeNeedingReview, mergesNeedingReview, mergeReviewTask, reviewedMergesOf, withMergeReviewed } from "../../shared-node/unit-end.mjs";
+import { isMergeReviewTitle, mergeNeedingReview, mergesNeedingReview, mergeReviewTask, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed } from "../../shared-node/unit-end.mjs";
 import { REVIEW_CHOICE, parkedAnswers, parkedRoute, parkedWait } from "../../shared-node/parked-view.mjs";
 import { PUBLISH_GATE, REVIEW_FIRST_LABEL, gateQuestion, recordAnswer } from "../../shared-node/gates.mjs";
 
@@ -147,6 +147,46 @@ describe("recorded as reviewed", () => {
 
   test("a merge reviewed holds G:publish no more", () => {
     assert.equal(handResolved({ baseMerges: [merged({ reviewed: { head: OTHER } })] }), null);
+  });
+});
+
+// A Mend that resolved a merge's conflicts by hand reviewed that very resolution with its own safety net: the merge commit
+// is in the task's own diff and the merge's files are in the review's subject. Its end records the merge reviewed, so no
+// second Mend reviews the same files again (live: one was added after every conflict Mend).
+describe("a Mend whose own safety net reviewed the resolution", () => {
+  const MEND = "Mend 2 in Export: resolve the conflicts the merge of origin/main left at aaaaaaa";
+  const SEEN = { stage: "safety-net", attempt: 1, lenses: ["code_mend"], unreviewed: [] };
+  const facts = (over = {}) => ({ title: MEND, head: OTHER, inTask: [SHA], files: ["src/a.mjs", "src/b.mjs", "src/c.mjs"], safetyNet: SEEN, ...over });
+
+  test("records the merge reviewed at the task's head, so no review task is added for it", () => {
+    const unit = { baseMerges: [merged()] };
+
+    const after = withMendReviewedMerges(unit, facts());
+
+    assert.deepEqual(after.baseMerges[0].reviewed, { head: OTHER });
+    assert.deepEqual(mergesNeedingReview(after, []), []);
+    assert.equal(handResolved(after), null);
+  });
+
+  const unchanged = {
+    "a merge file the review's subject did not hold": facts({ files: ["src/a.mjs"] }),
+    "a merge outside the task's own commits": facts({ inTask: [] }),
+    "lenses that could not see their subject": facts({ safetyNet: { ...SEEN, unreviewed: ["code_mend"] } }),
+    "no safety-net review at all": facts({ safetyNet: undefined }),
+    "a task that is no Mend": facts({ title: "Task 3: export the table" }),
+  };
+  for (const [what, given] of Object.entries(unchanged)) {
+    test(`leaves the merge unreviewed with ${what}`, () => {
+      const unit = { baseMerges: [merged()] };
+
+      assert.equal(withMendReviewedMerges(unit, given), unit);
+    });
+  }
+
+  test("a merge reviewed already keeps its first record", () => {
+    const unit = { baseMerges: [merged({ reviewed: { head: SHA } })] };
+
+    assert.equal(withMendReviewedMerges(unit, facts()), unit);
   });
 });
 
