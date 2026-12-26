@@ -975,7 +975,7 @@ skills/writing-tests/
 
 ### JSON Schemas
 
-64 JSON schemas define state contracts (all in `contracts/schemas/`):
+63 JSON schemas define state contracts (all in `contracts/schemas/`):
 
 **TDD/Spike schemas (21):**
 - task.schema.json, task-classification.schema.json
