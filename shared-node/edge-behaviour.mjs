@@ -331,6 +331,28 @@ export function withFullEnvCover(tests, finalChecks) {
   return { ...tests, edgeGaps: settled };
 }
 
+// The full-env test a coverage gap stands for, or null. The coverage agent cannot be trusted to fill full_env_test (live:
+// a gap's own words named the full-env test and the final check that ran it green, and task end sent the case back twice),
+// so pb names it from the gap's words: exactly one test they name (a path, and a quoted name or a test_ word) that is in
+// the tree (definedIn(file, name)), and exactly one final check they name (its id, or the id without its task's number)
+// whose newest result passed. finalChecks: the ledger's final check results, the newest last. A gap that names one keeps it.
+const QUOTED = /"([^"\n]+)"|'([^'\n]+)'|`([^`\n]+)`/g;
+const TEST_WORD = /\b[Tt]est\w+\b/g;
+const bareId = (id) => String(id).replace(/^\d+\./, "");
+const namesId = (text, id) => id !== "" && new RegExp(`(?<![\\w.-])${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(text);
+export function namedFullEnvTest(gap, { finalChecks, definedIn }) {
+  if (isFullEnvTest(gap?.full_env_test)) return gap.full_env_test;
+  const text = String(gap?.description ?? "");
+  const files = [...new Set(text.match(NAMED_FILE) ?? [])];
+  const names = [...new Set([...[...text.matchAll(QUOTED)].map((match) => match[1] ?? match[2] ?? match[3]), ...(text.match(TEST_WORD) ?? [])])];
+  const tests = files.flatMap((file) => names.filter((name) => definedIn(file, name)).map((name) => ({ test_file: file, test_function: name })));
+  if (tests.length !== 1) return null;
+  const newest = [...new Map((Array.isArray(finalChecks) ? finalChecks : []).map((one) => [one?.id, one])).values()];
+  const named = newest.filter(({ id }) => typeof id === "string" && (namesId(text, id) || namesId(text, bareId(id))));
+  if (named.length !== 1 || named[0].result !== "pass") return null;
+  return { ...tests[0], final_check: named[0].id };
+}
+
 // A gap is built by a test written for it (a row whose test case or scenario is the gap's id, as the coverage report names
 // it) that the cycle closed as pb status shows it (isClosedCycle): RED, then GREEN, or a pass at once, new test or
 // existing (live, build unit T12d: a new test passed at once; live, 2026-12-18: the behaviours already had tests in the

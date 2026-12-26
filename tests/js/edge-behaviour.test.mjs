@@ -13,13 +13,13 @@ import { EDGE_NEW_LINES, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edge
 test("a gap whose test pb cut for a missing environment is left to the human, naming what it lacks; any other stays open", () => {
   const tests = {
     edgeGaps: [{ id: "edge-1", text: "deleting a stored version is refused" }, { id: "edge-2", text: "another behaviour" }],
-    cut: [{ id: "t0", reason: "pb cut it", blocked: "its file skips it unless LOCAL_STORES is set" }, { id: "t1", reason: "the human cut it" }],
+    cut: [{ id: "t0", reason: "pb cut it", blocked: "its file skips it unless NEEDS_SERVICE is set" }, { id: "t1", reason: "the human cut it" }],
   };
   const rows = [{ test_id: "t0", test_case_id: "edge-1", scenario_id: "edge-1" }, { test_id: "t1", test_case_id: "edge-2", scenario_id: "edge-2" }];
 
   const left = withBlockedGapsLeft(tests, rows);
 
-  assert.match(left.edgeGaps[0].doubt, /needs an environment this run does not give: its file skips it unless LOCAL_STORES is set/);
+  assert.match(left.edgeGaps[0].doubt, /needs an environment this run does not give: its file skips it unless NEEDS_SERVICE is set/);
   assert.equal(left.edgeGaps[1].doubt, undefined);
   assert.deepEqual(unbuiltEdgeGaps({ tests: left, rows }).map(({ id }) => id), ["edge-2"]);
 });

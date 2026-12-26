@@ -288,6 +288,17 @@ export function skippedRerun(config, row, plan, run) {
   return env === undefined || why === null || !why.includes("skipped") ? null : { ...plan, env };
 }
 
+// The plan to run a test in its runner's full tier from its first run: its runner's full_env (none: an empty one) when its
+// file matches a glob of the runner's full_test_files, the test files that need the full environment; null otherwise.
+export function fullTierRun(config, row, plan) {
+  const runner = config.runners?.[row.runner_id] ?? {};
+  const globs = runner.full_test_files;
+  if (globs === undefined) return null;
+  if (!Array.isArray(globs) || !globs.every((glob) => typeof glob === "string" && glob !== "")) throw new TestRunRefused(`runner ${row.runner_id} needs full_test_files to be a list of globs`);
+  if (!globs.some((glob) => matchesGlob(glob, posix.normalize(row.test_file)))) return null;
+  return { ...plan, env: fullEnvOf(row.runner_id, runner) ?? {} };
+}
+
 // Every configured runner, so the evidence for the whole suite covers the whole suite. root: where the run's files are,
 // for a runner that is given its test files by name. tier: one of SUITE_TIERS.
 export function fullSuitePlans(config, root, tier = "full") {

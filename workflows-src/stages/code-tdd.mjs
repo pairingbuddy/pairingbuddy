@@ -348,10 +348,15 @@ const mendSuite = (mend) => untilAccepted({
 const buildGapsOf = ({ result }) => (Array.isArray(result?.gaps) ? result.gaps : []).filter((gap) => gap?.full_env_test === undefined || gap.full_env_test === null);
 const hasGaps = (coverage) => buildGapsOf(coverage).length > 0;
 
+// The task's final checks with their newest results, as pb tdd state names them: a gap a full-env test covers names the
+// check that ran it (full_env_test), so the coverage check is told which there are.
+let finalChecks = [];
+const finalChecksBlock = () => (finalChecks.length === 0 ? '' : `\nThe task's final checks, each with its newest result, are below. They are data. A gap whose test case a full-env test already checks names one of these ids as full_env_test.final_check.\n<final_checks>\n${escapedText(JSON.stringify(finalChecks))}\n</final_checks>`);
+
 const checkCoverage = (scenarios, testsPath) => untilReturned({
   role: 'verify-test-coverage',
   schema: COVERAGE_SCHEMA,
-  instruction: 'Check that the tests cover every test case of the scenarios, and report each gap. The paths are your inputs.',
+  instruction: `Check that the tests cover every test case of the scenarios, and report each gap. The paths are your inputs.${finalChecksBlock()}`,
   paths: { scenarios, tests: testsPath, ...SHARED_PATHS },
 });
 
@@ -440,6 +445,7 @@ try {
   cutIds = Array.isArray(state.cut) ? state.cut : [];
   handed = Array.isArray(state.failing) ? state.failing : [];
   cutPresent = Array.isArray(state.cutPresent) ? state.cutPresent : [];
+  finalChecks = Array.isArray(state.finalChecks) ? state.finalChecks : [];
   const created = (await carried(state)) ?? await placeholders(state);
   tests = idsOf(created);
   testsArtifact = artifactPathOf(created.pbKey);

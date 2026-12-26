@@ -54,7 +54,7 @@ test("a test the file does not declare, or text pb cannot read as tests, says no
 });
 
 test("the variables a skip guard reads are named, in vitest's and pytest's forms", () => {
-  assert.deepEqual(skipGuardVars('describe.skipIf(!process.env.LOCAL_STORES)("store", () => {});\n'), ["LOCAL_STORES"]);
+  assert.deepEqual(skipGuardVars('describe.skipIf(!process.env.NEEDS_SERVICE)("store", () => {});\n'), ["NEEDS_SERVICE"]);
   assert.deepEqual(skipGuardVars('it.runIf(process.env["DB_URL"] && process.env.S3_URL)("x", () => {});\n'), ["DB_URL", "S3_URL"]);
   assert.deepEqual(skipGuardVars('const live = process.env.LIVE_DB === "1";\ndescribe.skipIf(!live)("db", () => {});\n'), ["LIVE_DB"]);
   assert.deepEqual(skipGuardVars('@pytest.mark.skipif(not os.environ.get("PG_URL"), reason="needs pg")\ndef test_x():\n    pass\n'), ["PG_URL"]);
@@ -63,15 +63,15 @@ test("the variables a skip guard reads are named, in vitest's and pytest's forms
 });
 
 test("a skipped test whose guard reads a variable no full_env gives is blocked, naming the variable and the runner's config", () => {
-  const blocked = envBlocker({ vars: ["LOCAL_STORES"], fullEnv: undefined, runner: "backend" });
-  assert.deepEqual(blocked.missing, ["LOCAL_STORES"]);
-  assert.match(blocked.why, /skips it unless LOCAL_STORES is set/);
+  const blocked = envBlocker({ vars: ["NEEDS_SERVICE"], fullEnv: undefined, runner: "backend" });
+  assert.deepEqual(blocked.missing, ["NEEDS_SERVICE"]);
+  assert.match(blocked.why, /skips it unless NEEDS_SERVICE is set/);
   assert.match(blocked.how, /runners\.backend\.full_env/);
   assert.match(blocked.how, /runners\.backend\.full_setup_commands/);
 });
 
 test("a skipped test still skipped under a full_env that gives its variables is blocked on what is not running", () => {
-  const blocked = envBlocker({ vars: ["LOCAL_STORES"], fullEnv: { LOCAL_STORES: "1" }, runner: "backend", setupError: "the setup command docker compose up failed (exit 1): no daemon" });
+  const blocked = envBlocker({ vars: ["NEEDS_SERVICE"], fullEnv: { NEEDS_SERVICE: "1" }, runner: "backend", setupError: "the setup command docker compose up failed (exit 1): no daemon" });
   assert.deepEqual(blocked.missing, []);
   assert.match(blocked.why, /still skipped under its runner's full_env/);
   assert.match(blocked.why, /no daemon/);

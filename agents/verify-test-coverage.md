@@ -85,7 +85,8 @@ Also reads `.pairingbuddy/test-config.json`:
       "max_test_seconds": "optional number (seconds one new test may take on its own at its RED, its runner's start included; over it, the test goes back to be a fast unit test; default 5)",
       "parse_command": "optional string (a cheap check, no shell, that this runner's test files parse: pb adds the test files a test step changed and refuses the try on a non-zero exit; omitted, pb checks JS, TS and Python brackets itself)",
       "full_env": "optional object (variable names to string values, set only on the full suite: task end, publish, pb test --full; never on the tests run at each step)",
-      "full_setup_commands": "optional array of strings (commands pb runs first to start what the full_env tests need, a local service say: before every full suite, and before a skipped test runs again under full_env)"
+      "full_setup_commands": "optional array of strings (commands pb runs first to start what the full_env tests need, a local service say: before every full suite, and once in a run before a single test runs under full_env)",
+      "full_test_files": ["optional array of globs (test files that need the full environment: pb runs such a test under full_env, after full_setup_commands, at RED and GREEN from its first run)"]
     }
   },
   "default_runner": "string (runner ID to use when not specified)",
@@ -155,7 +156,7 @@ Refactoring may have changed tests. Scan actual test files and compare to tests.
    - An entry in tests.json references its test_case_id, AND
    - The referenced test actually exists in the test file
 3. Identify gaps: test_cases with no valid covering test
-4. A gap whose test case is already checked by a full-env test (one the build's single-test runs cannot run, because it needs the full environment, a dev database say) is still a gap, and it names that test in `full_env_test`: its file, its name, and the id of the final check that runs it. pb takes the case as covered once that final check passed, and leaves it as a doubt when it did not, so the build is never sent back for a test it cannot run
+4. A gap whose test case is already checked by a full-env test (one the build's single-test runs cannot run, because it needs the full environment, a dev database say) is still a gap, and it names that test in `full_env_test`: its file, its name, and the id of the final check that runs it. pb takes the case as covered once that final check passed, and leaves it as a doubt when it did not, so the build is never sent back for a test it cannot run. A `<final_checks>` block, when there is one, lists the task's final checks with their newest results: name the final check by one of its ids
 
 ### Step 3: Open Questions
 
