@@ -40,7 +40,8 @@ import { baseRefOf, changeIdOf, changeMoveReason } from "./approval-carry.mjs";
 import { handledQuestions, likelySettledQuestions, pbDecisions, publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
 import { failedFinalChecks } from "./final-check-results.mjs";
 import { settledLine } from "./needs-you.mjs";
-import { findingPrint, followUpName, followUpNote, followUpPlace, inScope, leftNote, outsideNote, publishDefectDecision, reworkDecision, samePrint } from "./rework-limits.mjs";
+import { findingPrint, followUpName, followUpNote, followUpPlace, goneNote, inScope, leftNote, outsideNote, publishDefectDecision, reworkDecision, samePrint } from "./rework-limits.mjs";
+import { gitLooker, standingSplit } from "./finding-standing.mjs";
 import { chainOf, readReworkLedger, ledgerKeyOf } from "./rework-ledger.mjs";
 import { parsePlan } from "./plan.mjs";
 import { notesOf, pbConfigChanges } from "./human-queue.mjs";
@@ -752,6 +753,9 @@ function answeredByFix(a, b) {
 // The run's unfixed findings split: queued (the human decides them) and accepted (each with its note). Each is judged
 // against HEAD first (laterFixed: (where, since) => fixed by a later commit, stale-findings.mjs): the review judged it
 // before the safety net's own fix and the commits after it landed, so one they fixed is accepted, never queued.
+// The blocking survivors of the task's reviews that a kept fix answered, by the lens rule (keptFixLenses).
+const fixedSurvivors = (root, ledger, contract) => reviewedStages(ledger, contract).flatMap((stage) => survivorsWithOutcome(artifactsDir(root), stage, ledger, "fixed"));
+
 export function triageUnfixed(dir, ledger, contract, laterFixed = () => false) {
   const stages = reviewedStages(ledger, contract);
   const fixed = stages.flatMap((stage) => survivorsWithOutcome(dir, stage, ledger, "fixed"));
@@ -1231,7 +1235,11 @@ function taskEndAside(root, ledger, contract, unit) {
   const { kept, outside } = chain.isFollowUp ? inScope(prints, chain.carried) : { kept: prints, outside: [] };
   const current = { kind, agents: Number.isInteger(ledger.spend?.agents) ? ledger.spend.agents : 0, findings: kept };
   const { rework, left, end } = reworkDecision(chain.entries, current);
-  const notes = outside.map((print) => ({ task: title, note: outsideNote(print) }));
+  // Its safety net's fixer was given only what is in scope (lens-attack.mjs), so what lies outside is a note even when the
+  // lens rule counts it answered by the round's kept fix (Gap 15).
+  const answeredOutside = chain.isFollowUp ? inScope(fixedSurvivors(root, ledger, contract).map(findingPrint), chain.carried).outside : [];
+  const setDown = [...outside, ...answeredOutside.filter((print) => !outside.some((other) => samePrint(other, print)))];
+  const notes = setDown.map((print) => ({ task: title, note: outsideNote(print) }));
   const round = { task: title, ...current, sent: rework };
   if (rework.length > 0) {
     const sources = candidates.filter(({ print }) => rework.includes(print)).map(({ finding }) => finding);
@@ -1242,8 +1250,14 @@ function taskEndAside(root, ledger, contract, unit) {
   if (left.length === 0) return { items: [], accepted, notes, round };
   const follows = !chain.isFollowUp && chain.followUp === null && [unit?.plan, unit?.unit].every((value) => typeof value === "string" && value !== "");
   if (!follows) return { items: [], accepted, notes: [...notes, ...left.map((print) => ({ task: title, note: leftNote(print, end) }))], round };
-  const followUp = { name: followUpName(unit.unit), place: followUpPlace(left), findings: left, reason: end };
-  return { items: [], accepted, notes: [...notes, { task: title, note: followUpNote(followUp) }], round: { ...round, sent: left }, followUp };
+  // A finding a later round already resolved never opens work: what it names must still be there at the unit's head
+  // (finding-standing.mjs). One pb cannot judge is carried all the same, and its line in the follow-up says so (Gap 15).
+  const { standing, gone, unclear } = standingSplit(left, gitLooker(root, "HEAD"));
+  const goneNotes = gone.map(({ print, why }) => ({ task: title, note: goneNote(print, end, why) }));
+  if (standing.length === 0) return { items: [], accepted, notes: [...notes, ...goneNotes], round };
+  const carried = standing.map((print) => ({ ...print, ...(unclear.some((one) => one.print === print) ? { unclear: unclear.find((one) => one.print === print).why } : {}) }));
+  const followUp = { name: followUpName(unit.unit), place: followUpPlace(carried), findings: carried, reason: end };
+  return { items: [], accepted, notes: [...notes, ...goneNotes, { task: title, note: followUpNote(followUp) }], round: { ...round, sent: standing }, followUp };
 }
 
 // Under auto with a unit open, a continue gate (or G:scope) that would ask sets every decision aside on the unit's

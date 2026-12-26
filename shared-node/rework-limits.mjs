@@ -150,9 +150,19 @@ function limitsDecision(entries, prints) {
   return { known, rework, left: [...again.map((print) => ({ print, reason: FOUND_AGAIN })), ...left.map((print) => ({ print, reason: end ?? PAST_CLASS }))] };
 }
 
-// A follow-up's scope is fixed to the findings it carries: what else its review finds is kept apart, for the draft's notes.
+// The files a follow-up's carried findings name: each one's place, and the paths its gist names (a finding may point at
+// several files). The safety net's fixer of a follow-up works only in them (pb snapshot followUpScope, Gap 15).
+const PATH_IN_TEXT = /[\w@~+.-]*\/[\w@~+./-]*\.\w+/g;
+export function scopeFiles(carried) {
+  const named = listed(carried).flatMap((print) => [...(typeof print?.file === "string" && print.file !== "" ? [print.file] : []), ...(String(print?.gist ?? "").match(PATH_IN_TEXT) ?? [])]);
+  return [...new Set(named)];
+}
+
+// A follow-up's scope is fixed to the findings it carries: a finding in a file they name (or with no file, which pb cannot
+// tell) is in it; what else its review finds is kept apart, for the draft's notes.
 export function inScope(findings, carried) {
-  const kept = listed(findings).filter((print) => holds(carried, print));
+  const files = new Set(scopeFiles(carried).map((file) => file.toLowerCase()));
+  const kept = listed(findings).filter((print) => holds(carried, print) || print?.file === null || files.has(String(print?.file).toLowerCase()));
   return { kept, outside: listed(findings).filter((print) => !kept.includes(print)) };
 }
 
@@ -170,7 +180,7 @@ export function followUpUnitText({ unit, name, heading, findings, reason }) {
   const title = `Follow-up of ${flat(unit)}: ${counted(findings.length)} left at the rework limit`;
   const body = [
     `**Goal:** Fix the findings ${flat(unit)}'s reworks left when they reached their limit (${flat(reason)}), and only those.`,
-    `**The findings (the whole scope):**\n${findings.map(({ class: cls, gist }) => `- ${cls}: ${flat(gist)}`).join("\n")}`,
+    `**The findings (the whole scope):**\n${findings.map(({ class: cls, gist, unclear }) => `- ${cls}: ${flat(gist)}${typeof unclear === "string" ? ` (${flat(unclear)})` : ""}`).join("\n")}`,
     "**Scope:** Only these findings. Anything else you notice goes in the pull request as a note, not into this task. A finding still left at the end of this task's reworks goes to the human's review as a doubt: a follow-up never opens another.",
     `**Acceptance criteria:**\n- Each finding above is fixed.\n- ${FINAL_CHECK_CRITERION}`,
   ].join("\n\n");
@@ -180,6 +190,8 @@ export function followUpUnitText({ unit, name, heading, findings, reason }) {
 // The draft's notes: the follow-up a limit opened, what is left once a follow-up reaches its own, what a follow-up noticed
 // outside its scope, and a rework the ceiling turned into a doubt. One line each.
 export const followUpNote = ({ name, place, findings, reason }) => `Left at the rework limit (${reason}): ${counted(findings.length)} go to the follow-up ${name}, ${place === "after" ? "right after this unit in the plan" : "at the end of the plan"}: ${findings.map(({ gist }) => gist).join("; ")}`;
+// A finding left at the limit that no longer stands at the unit's head (finding-standing.mjs): no follow-up carries it.
+export const goneNote = (print, reason, why) => `Left at the rework limit (${reason}), but it no longer stands at the unit's head (${why}), so no follow-up carries it: ${print.gist}`;
 export const leftNote = (print, reason) => `Left at the rework limit (${reason}), for your review: ${print.gist}`;
 export const outsideNote = (print) => `Noticed by the follow-up outside its scope, not reworked: ${print.gist}`;
 export const ceilingNote = (ambiguity) => `A rework was asked for, but the unit had reached the ceiling of ${MAX_ROUNDS} rework rounds, so it is a doubt for your review instead: ${flat(ambiguity)}`;

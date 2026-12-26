@@ -118,7 +118,8 @@ a high finding gets a refuter (`rankLensReturns` in `shared-node/lens-merge.mjs`
 said.
 
 **Plan to PRs unattended: the human comes in at the end.** From plan to a list of pull requests (or a stack) pb never waits
-on the human. In auto mode G:type takes the classifier's type and the gate record keeps what it stood on; a test whose
+on the human. In auto mode G:type takes the classifier's type, the gate record keeps what it stood on, and the classifier's doubt is a
+decision pb made on the unit's questions, so the draft shows it; a test whose
 rebuilds stopped making progress is cut by pb (recorded, listed as a check a person still runs, reversible at the end);
 a runner with no selector whose command pb knows gets one, applied as a recorded config change; what pb's own proof left
 changed pb puts back from git; and pb creates a plan's base branch itself (it holds only the trunk's commits), while a
@@ -258,9 +259,15 @@ another worktree goes on from its unit's rounds after that unit's worktree is go
   on:` the unit), named in the draft's notes: right after the unit, before its dependants, while serious findings are
   left, else at the end of the plan. With no plan, or once the unit has its follow-up, what is left is notes for the draft.
   A finding the limits hold back while others go on is accepted with a note, and the next review judges it again.
+- **Only what still stands.** Before a follow-up goes into the plan, and again at `pb unit open --plan` of it, each carried
+  finding is judged at the unit's head (`shared-node/finding-standing.mjs`): every symbol it names gone under `git grep`
+  means it no longer stands, and it is left out with a note; a follow-up left with nothing is not added, or pb skips its
+  task in the plan and opens nothing. A finding that names no symbol, or one git cannot look for, is carried and said to
+  be unclear. A follow-up opens with `--plan`, so it stacks on its unit's branch.
 - **No reset through follow-ups.** A follow-up goes on under its unit's ledger (its task is a round; its rounds count
-  against the same ceiling, class limits and cost), its scope is what it carries (anything else its review finds is a
-  note in the draft, never a rework), and it never opens another follow-up: at its limit what is left goes to the human's
+  against the same ceiling, class limits and cost), its scope is what it carries, the files its findings name (`pb snapshot`
+  `followUpScope`: the safety net's fixer gets only findings there, and anything else its review finds is a note in the
+  draft, never a rework or a fix), and it never opens another follow-up: at its limit what is left goes to the human's
   end review as doubts in the draft.
 - **The human.** An explicit `--rework` still wins over pb's own answer, and counts as a round; past the ceiling it is
   settled as keep with a note saying the ceiling was hit, and `pb run open` refuses a round past it.

@@ -126,6 +126,7 @@ JS_TEST_FILES = [
     "tests/js/task-end-queues.test.mjs",
     "tests/js/stale-findings.test.mjs",
     "tests/js/rework-limits.test.mjs",
+    "tests/js/finding-standing.test.mjs",
     "tests/js/draft-defects.test.mjs",
     "tests/js/rework-limits-cli.test.mjs",
     "tests/js/settle-respects-answer.test.mjs",

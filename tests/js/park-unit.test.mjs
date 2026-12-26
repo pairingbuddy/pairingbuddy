@@ -111,6 +111,40 @@ test("the next unit that depends on a parked unit stacks on its local branch", (
   assert.deepEqual(unit.stackedOn, { unit: "Export", branch, local: true });
 });
 
+// The follow-up of Export (pb's rework ledger links it), carrying the findings given as prints.
+function asFollowUpOfExport(repo, gists) {
+  const carried = gists.map((gist) => ({ file: null, words: [], class: "messy", gist }));
+  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "rework-ledger.json"), JSON.stringify({ units: { Export: { entries: [], followUp: "Import", carried }, Import: { of: "Export" } } }));
+}
+
+// Live (Gap 15): a later round of the unit had removed routeBack everywhere, and its follow-up still opened for it.
+test("a follow-up whose every finding is gone at its unit's branch opens nothing, and pb skips it in the plan", () => {
+  const { repo } = waitingAtPublish();
+  park(repo);
+  asFollowUpOfExport(repo, ["the ledger schema drops routeBack the code still writes"]);
+
+  const refused = pb(repo, "unit", "open", "--type", "chore", "--slug", "import", "--plan", PLAN_PATH);
+
+  assert.equal(refused.code, 1, refused.stdout);
+  assert.match(refused.stderr, /no longer stands.*routeBack is gone/);
+  assert.equal(existsSync(join(runDirOf(repo), "unit.json")), false, "no unit opened");
+  assert.match(readFileSync(planFile(repo), "utf8"), /- \[ \] \*\*Task B\*\*\n\s+Skipped by pb: .*routeBack is gone/);
+  assert.equal(json(pb(repo, "plan", "next", PLAN_PATH)).next.unit, "Report", "pb plan next passes over it");
+});
+
+test("a follow-up with one finding gone opens for the rest, and its doubts name the gone one and the one pb could not judge", () => {
+  const { repo, branch } = waitingAtPublish();
+  park(repo);
+  asFollowUpOfExport(repo, ["the ledger schema drops routeBack the code still writes", "the function is long"]);
+
+  const opened = json(pb(repo, "unit", "open", "--type", "chore", "--slug", "import", "--plan", PLAN_PATH));
+
+  assert.equal(opened.base, branch, "it stacks on its unit's branch");
+  const said = readUnitRecord(repo).questions.map(({ ambiguity }) => ambiguity).join("\n");
+  assert.match(said, /no longer stands at .*routeBack is gone/);
+  assert.match(said, /pb could not tell whether it still stands: it names no symbol to look for/);
+});
+
 test("a next unit that depends on nothing parked branches from the base", () => {
   const { repo } = waitingAtPublish(unitPlan({ importDepends: false }));
   park(repo);

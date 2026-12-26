@@ -417,7 +417,7 @@ async function fixLoop(config, survivors) {
 
 // One read-only lens agent per lens, each at its own model. rankLensReturns, settleLensRound and acceptVerdict come from the stage's pb-inline-module line.
 // Outside names: buildKey, buildLabel, lensSlug, findingOutcomes (the stage's pb-inline-module lines), asPromptData, corpusBlock, taskBlock (the other shared sources), fixLoop (fix-loop.mjs), agent and log (the workflow runtime).
-// Config fields read: stage, attempt, lenses (each { name, model }), subject, pieces (optional: the paths of the subject's pieces, from pb snapshot, read through coverPieces), corpus, priorRollbacks (optional, passed to fixLoop) and fix (optional: turns the fix loop on; fixLoop reads the rest). config.schema is the lens-result schema and config.refuterSchema the refuter-verdict schema; each call pins its own key into its schema, so the tap files the return. The tests' wrapper stage passes no schema, so the call then runs unpinned.
+// Config fields read: stage, attempt, lenses (each { name, model }), subject, pieces (optional: the paths of the subject's pieces, from pb snapshot, read through coverPieces), corpus, priorRollbacks (optional, passed to fixLoop), scope (optional: a follow-up's files, from pb snapshot followUpScope; the fixer gets only the findings inFollowUpScope keeps) and fix (optional: turns the fix loop on; fixLoop reads the rest). config.schema is the lens-result schema and config.refuterSchema the refuter-verdict schema; each call pins its own key into its schema, so the tap files the return. The tests' wrapper stage passes no schema, so the call then runs unpinned.
 
 async function lensAttack(config) {
   const keyOf = (lens) => buildKey({ stage: config.stage, role: 'lens', item: lensSlug(lens.name), round: 1, attempt: config.attempt });
@@ -463,7 +463,12 @@ async function lensAttack(config) {
   const { verdicts, accepted } = await refuteFindings(config, attacked);
   const settled = settleLensRound(plan, accepted);
   settled.unrefuted.forEach(({ id }) => log(`finding ${id} left unrefuted with no refuter verdict`));
-  const fixed = config.fix !== undefined ? await fixLoop(config, settled.survivors) : null;
+  // A follow-up's fixer works only on its scope (config.scope: the files its carried findings name, from pb snapshot):
+  // the rest is left as is, and G:task-end sets it down as a note for the pull request, not new work (Gap 15).
+  const scoped = Array.isArray(config.scope) ? settled.survivors.filter((finding) => inFollowUpScope(finding, config.scope)) : settled.survivors;
+  const outsideScope = settled.survivors.filter((finding) => !scoped.includes(finding));
+  if (outsideScope.length > 0) log(`${outsideScope.length} finding(s) outside the follow-up's scope go to the pull request as notes, not to the fixer`);
+  const fixed = config.fix !== undefined ? await fixLoop(config, scoped) : null;
   const stopReason = fixed?.stopReason ?? null;
   // review is what the session reports from: each finding's end, by the rule the gate reads too. survivors and the other lists are the round before any fix.
   // What a lens or refuter said it could not read or check is a gap in the review, never a doubt for the human.
@@ -472,8 +477,10 @@ async function lensAttack(config) {
   const limits = [...results.filter((_, i) => !answered.has(parts[i].lens.name)), ...verdicts]
     .filter((said) => typeof said?.not_checked === 'string' && said.not_checked.trim() !== '')
     .map(({ not_checked }) => `a reviewer could not check: ${not_checked.trim()}`);
-  const review = { findings: findingOutcomes(settled, fixed?.keptLenses ?? []), notCovered: [...settled.uncovered, ...unreadLines, ...limits] };
-  return { review, ...settled, agentsUsed: results.length + attacked.length + (fixed?.spawned ?? 0), ...(fixed === null ? {} : { attempts: fixed.attempts, lessons: fixed.lessons, final: fixed.final, handedToBuild: fixed.handedToBuild ?? 0 }), stopReason };
+  const setAside = new Set(outsideScope.map(({ id }) => id));
+  const outcomes = findingOutcomes(settled, fixed?.keptLenses ?? []).map((one) => (setAside.has(one.id) ? { ...one, outcome: 'left as is' } : one));
+  const review = { findings: outcomes, notCovered: [...settled.uncovered, ...unreadLines, ...limits] };
+  return { review, ...settled, ...(outsideScope.length === 0 ? {} : { outsideScope }), agentsUsed: results.length + attacked.length + (fixed?.spawned ?? 0), ...(fixed === null ? {} : { attempts: fixed.attempts, lessons: fixed.lessons, final: fixed.final, handedToBuild: fixed.handedToBuild ?? 0 }), stopReason };
 }
 
 // One refuter per finding, each on opus, keyed by the finding's id: the lens attack's high findings, and the code defects
@@ -559,7 +566,7 @@ const SETTLED_ANSWERS_RULE = 'The human\'s answers are settled: a task line endi
 const pbAgent = (prompt, options) => agent(`${toolRuleFor(options?.agentType)}\n${PATH_RULE}\n\n${prompt}`, options);
 
 // The corpus is what pb snapshot found: the last document of the call that names paths, since the step may run another
-// pb command first. A snapshot that failed, or a call with no such document, is no corpus: null. Returns { paths, taskType, rolledBack, cutPresent, pieces, mergeReview }: the paths to attack, the task type pb snapshot printed beside them
+// pb command first. A snapshot that failed, or a call with no such document, is no corpus: null. Returns { paths, taskType, rolledBack, cutPresent, pieces, mergeReview, followUpScope }: the paths to attack, the task type pb snapshot printed beside them
 // (for choosing the lens row), and rolledBack, the stage's rollbacks already made as printed (0 unless a non-negative integer).
 function snapshotResult(relay) {
   const isCorpus = (doc) => doc?.ok === true && Array.isArray(doc.paths) && doc.paths.every((p) => typeof p === 'string');
@@ -578,7 +585,9 @@ function snapshotResult(relay) {
   const pieces = Array.isArray(printed.pieces) && printed.pieces.every((p) => typeof p === 'string') ? printed.pieces : [];
   // A merge review's versions of each file resolved by hand, which pb wrote for reviewers that run no git; null otherwise.
   const mergeReview = typeof printed.mergeReview === 'string' && printed.mergeReview !== '' ? printed.mergeReview : null;
-  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun, pieces, mergeReview };
+  // A follow-up's scope: the files its carried findings name, where its fixer works; null for any other unit.
+  const followUpScope = Array.isArray(printed.followUpScope) && printed.followUpScope.every((p) => typeof p === 'string') ? printed.followUpScope : null;
+  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun, pieces, mergeReview, followUpScope };
 }
 
 // Runs a stage's snapshot step and reads its corpus, or stops the stage as step-failed (pb refused it, or never answered

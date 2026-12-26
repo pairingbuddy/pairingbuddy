@@ -48,7 +48,7 @@ import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPu
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
-import { ceilingReached, ceilingRefusal, defectsLeft, findingPrint, leftNote, openedFromReview, publishDefectDecision } from "../shared-node/rework-limits.mjs";
+import { ceilingReached, ceilingRefusal, defectsLeft, findingPrint, leftNote, openedFromReview, publishDefectDecision, scopeFiles } from "../shared-node/rework-limits.mjs";
 import { defectReworkAnswer, defectsAmbiguity, withDefectsForReview } from "../shared-node/draft-defects.mjs";
 import { chainOf, readReworkLedger, recordReworkRound, ledgerKeyOf } from "../shared-node/rework-ledger.mjs";
 import { pbConfigChanges, withNotes } from "../shared-node/human-queue.mjs";
@@ -74,6 +74,7 @@ import { unitSummary as unitSummaryForLenses } from "../shared-node/unit-summary
 import { clearRunInputs, publishTask, retaskProblem, retaskedLedger, runEndProblem, runTask, stampedTask, taskText, withoutStaleQuestions } from "../shared-node/run-task.mjs";
 import { checkCoverage, missingChecks } from "../shared-node/check-detect.mjs";
 import { shellWord } from "../shared-node/shell-word.mjs";
+import { gitLooker, standingSplit } from "../shared-node/finding-standing.mjs";
 import { findRunRoot } from "../shared-node/run-root.mjs";
 import { healHumanQueue, recoverCountedQuestions } from "../shared-node/question-recovery.mjs";
 import { HUMAN_WAIT_FILE, humanLinesIn } from "../shared-node/human-wait.mjs";
@@ -476,7 +477,8 @@ function planTask(plan) {
   const merge = mergeTaskRoute(next);
   if (merge.mergeRef !== undefined) throw new Refusal(`"${next.title}" brings ${merge.mergeRef} into the branch, which pb does itself, never a stage, ${NO_RUN_OPENED}. Run ${pbCommand(`unit merge ${shellWord(merge.mergeRef)}`)}: it ticks the task once the suite is green, and a conflict adds the Mend task first`);
   if (context.openUnit === null) {
-    throw new Refusal(`a plan task runs inside a unit, and no unit is open, ${NO_RUN_OPENED}. Open one with ${pbCommand("unit open --type <type> --slug <slug>")}`);
+    // --plan runs the stacking rule: without it a unit with a Depends on (a follow-up) opened on the base (live, Gap 15).
+    throw new Refusal(`a plan task runs inside a unit, and no unit is open, ${NO_RUN_OPENED}. Open one with ${pbCommand(`unit open --type <type> --slug <slug> --plan ${shellWord(plan)}`)}, so it stacks on the unit it depends on`);
   }
   assertUnitTakes(context.openUnit, next, context.plan);
   return {
@@ -894,6 +896,15 @@ function recordAuto(ledger, gate, binding = {}, passedOn = null, stated = null) 
   return { ...ledger, gates: { ...ledger.gates, [gate]: record } };
 }
 
+// The doubts open at G:type when the auto policy takes the classifier's type, each answered with that type, for the unit's
+// questions (pb decided under auto). None when nothing was in doubt.
+function typeDecisions(root, ledger, contract) {
+  const confidence = keptIntakeReturn(join(root, ".pairingbuddy", "run", "task", "artifacts"), ledger.stage.attempt)?.content?.confidence;
+  const type = plainName(ledger.taskType ?? "") ?? ledger.taskType;
+  const answer = `Went on as ${type}, the classifier's type${typeof confidence === "string" && confidence !== "certain" ? ` (${confidence})` : ""}: in auto mode nobody is asked, so check it in the draft`;
+  return (gateFacts(TYPE_GATE, root, ledger, contract).doubts ?? []).map(({ step, ambiguity }) => ({ step, ambiguity, autoAnswer: answer }));
+}
+
 // A file written whole or not at all, so a reader never sees half of it.
 function writeWhole(path, text) {
   const temp = `${path}.${process.pid}.tmp`;
@@ -951,6 +962,7 @@ function gateEval(args) {
   let deferred = null;
   let aside = null;
   let stated = null;
+  let typeDecided = [];
   const fullAt = join(ensureRunRoot(root), "question.md");
   const headNow = tryGit(root, ["rev-parse", "--verify", "--quiet", "HEAD"]);
   // One transaction: the void of a stale approval, the due gate and the question, so no state sits between them.
@@ -973,6 +985,9 @@ function gateEval(args) {
     aside = unitOpen && withdrawn === null ? deferredAtGate(contract, open, due, root, readUnit(root)) : null;
     // A gate that would pass still sets aside what the rework limits send to another round or to the draft's notes.
     const holds = aside !== null && (aside.items.length > 0 || aside.notes.length > 0);
+    // Under auto pb takes the classifier's type: its doubt becomes a decision pb made on the unit's questions, so the
+    // draft pull request shows it (live, T14: the doubt waited for the human at G:type).
+    if (reason === null && !holds && gate === TYPE_GATE && stated === null && autoRun(open) && unitOpen) typeDecided = typeDecisions(root, open, contract);
     if (reason === null && !holds) return repeatedAfter(contract, recordAuto(open, gate, autoBinding, typePassedOn(root, open, gate), stated), gate, root);
     if (aside !== null) {
       const doubts = [...(gateFacts(gate, root, open, contract).doubts ?? []), ...(gate === "G:scope" ? scopeDoubts(root, open) : []), ...aside.items];
@@ -1004,6 +1019,7 @@ function gateEval(args) {
     return { ok: true, result: "auto-pass", gate, source: "auto", deferred: deferred.length, ...acceptedCount(queuedAside), ...(queuedAside.notes.length > 0 ? { noted: queuedAside.notes.length } : {}) };
   }
   if (reason === null && queuedAside.accepted.length > 0) queueAtGate(root, { gate, task: readLedger(path).task, doubts: [], ...queuedAside });
+  if (typeDecided.length > 0) queueAtGate(root, { gate, task: readLedger(path).task, doubts: typeDecided });
   if (reason === null) return { ok: true, result: "auto-pass", gate, source: "auto", ...(stated === null ? {} : { stated: stated.type, statedBy: stated.by }), ...acceptedCount(queuedAside) };
   writeWhole(fullAt, full);
   const asked = { ok: true, result: "needs-human", gate, reason, question, humanCommand: approveCommand(root, gate) };
@@ -8035,6 +8051,7 @@ function unitOpen(args) {
   // A unit parked while it waits for its approval has no pull request yet: its local branch is the base.
   const baseSha = stackOn?.at ?? git("rev-parse", stackOn?.local ? `refs/heads/${parent}` : `${gitConfig.remote}/${parent}`);
   if (adopting && git("rev-list", `${baseSha}..HEAD`) !== "") throw new Refusal(`branch ${branch} already exists and has commits of its own; choose another name. ${NOTHING_CHANGED_BUT_FETCH}`);
+  const followUp = planned ? followUpStanding(root, planned, baseSha, parent) : null;
   ensureRunRoot(root);
   const unit = { ...newUnit({ branch, base: parent, baseSha, configHash, gitConfigHash }), type };
   if (stackOn) unit.stackedOn = withoutDepth(stackOn);
@@ -8043,7 +8060,7 @@ function unitOpen(args) {
   if (stacked) Object.assign(unit, { under: stacked.under, otherUnits: stacked.otherUnits });
   const lacking = partParentDoubt(stackOn);
   const placed = inferredStackDoubt(stacked?.inferred, stackOn);
-  const doubts = [placed, lacking].filter((doubt) => doubt !== null);
+  const doubts = [placed, lacking, ...(followUp?.doubts ?? [])].filter((doubt) => doubt !== null);
   if (doubts.length > 0) Object.assign(unit, addQuestions(unit, { gate: "G:next-unit", task: planned.next.title, doubts }));
   writeJsonAtomic(unitPathOf(root), unit, { exclusive: true });
   try {
@@ -8058,6 +8075,32 @@ function unitOpen(args) {
   takePlanQuestions(root);
   const headsUp = stacked?.overCap ? { headsUp: `unit "${unit.unit}" stacks at depth ${stacked.overCap.depth}, past the cap ${stacked.overCap.cap} (pr.stack_depth), because the units below it are parked waiting for the human's approval: their pull requests open as a stack that deep` } : {};
   return { ok: true, branch, base: parent, baseSha, ...headsUp, ...(notReady === null ? {} : { notReady }), ...noticesField(planned ? openingNotices(withInferred(planned, stacked?.inferred)) : []), doctor: doctorReport(root) };
+}
+
+// A follow-up unit (the rework ledger links it to the unit it follows) is opened only for the findings it carries that
+// still stand where it starts, at its unit's branch (finding-standing.mjs): a later round may have resolved them (live,
+// Gap 15: routeBack was gone everywhere and its follow-up still opened). None standing: pb skips its tasks in the plan
+// and opens nothing, so pb plan next passes over it. Some gone, or one pb cannot judge: it opens, and its doubts say so.
+// Null for any other unit.
+function followUpStanding(root, planned, sha, where) {
+  const name = planned.next.unit;
+  const chain = chainOf(readReworkLedger(root), name);
+  if (!chain.isFollowUp || chain.carried.length === 0) return null;
+  const { standing, gone, unclear } = standingSplit(chain.carried, gitLooker(root, sha));
+  const at = `${where} at ${String(sha).slice(0, 12)}`;
+  const goneWords = gone.map(({ print, why }) => `${print.gist} (${why})`).join("; ");
+  if (standing.length === 0) {
+    const reason = `every finding this follow-up carries no longer stands at ${at}: ${goneWords}`;
+    const { realPlan, text } = readPlan(planned.context.plan);
+    const titles = (planned.units.find(({ unit }) => unit === name)?.tasks ?? []).filter((task) => !taskDone(task)).map(({ title }) => title);
+    skipInPlan(realPlan, text, planned.context.plan, titles, reason, "pb");
+    throw new Refusal(`unit "${name}" was not opened: ${reason}. pb skipped its tasks in the plan, so run ${pbCommand(`plan next ${shellWord(planned.context.plan)}`)} and go on`);
+  }
+  const doubts = [
+    ...(gone.length === 0 ? [] : [{ step: "opening the unit", ambiguity: `Not in this follow-up: ${gone.length === 1 ? "a finding it carries no longer stands" : `${gone.length} findings it carries no longer stand`} at ${at}: ${goneWords}. Is it right to leave ${gone.length === 1 ? "it" : "them"} out?`, options: ["Go on: leave them out", "Rework this unit to cover them"] }]),
+    ...unclear.map(({ print, why }) => ({ step: "opening the unit", ambiguity: `This follow-up carries "${print.gist}", though ${why} at ${at}. Does it still need work?`, options: ["Go on: work on it as the task says", "Skip it: it no longer stands"] })),
+  ];
+  return { doubts };
 }
 
 // The unit's checkout made ready before its first step (shared-node/ready.mjs). One pb cannot make ready opens its unit all
@@ -9035,7 +9078,17 @@ function snapshot(args) {
   // The safety net removes cut tests before its review, so pb takes its own cuts first: a build that read stale scenarios
   // left tests for cases they no longer hold.
   const current = ledger !== null && isStageActive(ledger) && ledger.stage.name === SAFETY_NET_STAGE ? cutOffTaskTests(root, ledgerPath, ledger) : ledger;
-  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name, { sinceKept: true, artifactsDir: artifactsDirOf(root) }), cutPresent: current === null ? [] : cutTestRows(root, current), ...suite, ...atStage, ...(failing.length === 0 ? {} : { failing }), pieces, ...(versions.manifest === null ? {} : { mergeReview: versions.manifest }), paths };
+  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name, { sinceKept: true, artifactsDir: artifactsDirOf(root) }), cutPresent: current === null ? [] : cutTestRows(root, current), ...suite, ...atStage, ...(failing.length === 0 ? {} : { failing }), pieces, ...(versions.manifest === null ? {} : { mergeReview: versions.manifest }), ...followUpScopeOf(root), paths };
+}
+
+// The scope of the open unit when it is a follow-up (the rework ledger links it): the files its carried findings name, for
+// the safety net's fixer, which works only there (Gap 15). {} for any other unit, or none open.
+function followUpScopeOf(root) {
+  const unit = unitIsOpen(root) ? readUnit(root) : null;
+  if (unit === null) return {};
+  const chain = chainOf(readReworkLedger(root), ledgerKeyOf(unit));
+  const files = chain.isFollowUp ? scopeFiles(chain.carried) : [];
+  return files.length === 0 ? {} : { followUpScope: files };
 }
 
 // The base merges a merge review's run reviews, each read in git ({ merge, ours, theirs, mergeBase, mergeTree }: its two

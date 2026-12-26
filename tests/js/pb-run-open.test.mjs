@@ -660,6 +660,8 @@ test("open-plan-refuses-with-no-open-unit", (t) => {
 
   assertCleanRefusal(r, /no unit is open/);
   assert.match(r.stderr, /unit open --type <type> --slug <slug>/, "the refusal names the command that opens a unit");
+  // Without --plan the unit opens on the base, so a unit with a Depends on (a follow-up) never stacks (live, Gap 15).
+  assert.ok(r.stderr.includes(`unit open --type <type> --slug <slug> --plan ${plan}`), `the command names the plan, so the stacking rule runs: ${r.stderr}`);
   assert.equal(existsSync(runDir(root)), false, "the refusal writes no run/task");
   assert.equal(existsSync(unitPath(root)), false, "the refusal writes no unit.json");
 });

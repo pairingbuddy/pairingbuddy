@@ -147,6 +147,12 @@ export function placeOfFinding(finding) {
   const from = match[2] === undefined ? null : Number(match[2]);
   return { file: match[1], from, to: match[3] === undefined ? from : Math.max(from, Number(match[3])) };
 }
+// A follow-up's scope is the files its carried findings name (Gap 15): a finding is in it when it points at one of them,
+// or names no file (pb cannot tell, so it is not set aside).
+export function inFollowUpScope(finding, files) {
+  const place = placeOfFinding(finding);
+  return place === null || (Array.isArray(files) ? files : []).some((file) => plainText(file) === place.file);
+}
 const linesOverlap = (a, b) => a.from <= b.to && b.from <= a.to;
 const samePlace = (a, b) => a.file === b.file && ((a.from === null) !== (b.from === null) || (a.from !== null && linesOverlap(a, b)));
 const gistOfFinding = ({ title, claim }) => (typeof title === 'string' && title.trim() !== '' ? title : String(claim ?? '').split(/(?<=[.!?])\s/)[0]);
