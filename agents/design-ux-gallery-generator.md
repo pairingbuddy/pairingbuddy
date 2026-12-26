@@ -32,7 +32,7 @@ The orchestrator passes `{output_path}` (user-specified artifact location).
 
 **Output:**
 ```
-{state_dir}/gallery-output.json                         # State file, with no `<paths>` block
+(the gallery output is returned in `output`, not written)
 {output_path}/index.html                                # Navigation page
 {output_path}/comparison.html                           # Side-by-side comparison
 {output_path}/robots.txt                                # Prevent indexing
@@ -41,10 +41,9 @@ The orchestrator passes `{output_path}` (user-specified artifact location).
 
 ## Input
 
-The one input rule decides what you read and write:
+The prompt contains:
 
-- With a `<paths>` block in the prompt: read only what the paths name, and return your result as StructuredOutput matching the schema the stage gives. `exploration_name` is the exploration this run is for. `{state_dir}` below is the design state folder the paths name, or `.pairingbuddy/design-ux` when they name none; read the files described below from it, and write no output file. The prompt also gives `pb_key`, which you copy exactly into your return.
-- With no `<paths>` block: use the legacy flat files below and write the legacy Output. `{state_dir}` below is then `.pairingbuddy/design-ux`.
+- a `<paths>` block: read only what the paths name, and return your result as StructuredOutput matching the schema the stage gives. `{state_dir}` below is the design state folder the paths name; read the files described below from it, and write no output file.
 
 Reads from `{state_dir}/session.json`:
 
@@ -124,10 +123,7 @@ Disallow: /
 
 ### File Creation Restrictions
 
-With a `<paths>` block, write no output file: return the result as your StructuredOutput. The list below applies to a run with no `<paths>` block.
-
 **You may ONLY write to:**
-- `.pairingbuddy/design-ux/gallery-output.json`
 - `{output_path}/index.html`
 - `{output_path}/comparison.html`
 - `{output_path}/robots.txt`
@@ -140,7 +136,7 @@ With a `<paths>` block, write no output file: return the result as your Structur
 
 ## Output
 
-With no `<paths>` block, writes to `{state_dir}/gallery-output.json`:
+Return your StructuredOutput in the shape the stage gives (`pb_key`, `ambiguity`, `notes`, `commit_subject`, `files_changed`), with the gallery files you wrote under `{output_path}/` in `files_changed`. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question, or an empty string; explanations of your choices go in `notes`. Put the gallery output in its `output` field, in this shape (you write no state file):
 
 ```json
 {
@@ -151,17 +147,3 @@ With no `<paths>` block, writes to `{state_dir}/gallery-output.json`:
   "playwright_available": "boolean"
 }
 ```
-
-With a `<paths>` block, return the result as your StructuredOutput with these fields, plus `output` when the schema the stage gives has it, and write no output file:
-
-```json
-{
-  "pb_key": "string (copied exactly from the prompt)",
-  "ambiguity": "string (only a question a human must answer before the work can be trusted, phrased as a question, or empty string)",
-  "notes": "string (what you want to explain about your choices, in plain words, or empty string; never a question)",
-  "commit_subject": "string (proposed commit subject line, or empty string when nothing changed)",
-  "files_changed": ["string (repo-relative path of each file written)"]
-}
-```
-
-`files_changed` lists the gallery files you wrote under `{output_path}/`. When the stage's schema has an `output` field, put the gallery output in it, in the shape shown above.
