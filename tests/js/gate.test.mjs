@@ -138,7 +138,7 @@ for (const [label, payload] of OUTSIDE_RUN_CALLS) {
     }));
 }
 
-test("no run state denies a direct old-path Agent call", () =>
+test("no run state allows a direct Agent call for an agent a skill starts", () =>
   withRepo({ ledger: null }, async (repo) => {
     assertAllowed(await runGate(agentCall(repo.dir, "pairingbuddy:classify-task")));
     assert.equal(existsSync(join(repo.dir, ".pairingbuddy")), false, "an allow opens nothing");
@@ -243,7 +243,7 @@ for (const agent of ["apply-config-change", "runner"]) {
     }));
 }
 
-test("every pairingbuddy agent is denied with no run, whatever the contract lists", () =>
+test("with no run only the agents a skill starts are allowed, whatever the contract lists", () =>
   withPlugin({ contract: { ...loadStages(ROOT), newPathAgents: ["classify-task"] } }, (plugin) =>
     withRepo({ ledger: null }, async (repo) => {
       assertDenied(await runGate(agentCall(repo.dir, "pairingbuddy:runner"), { pluginRoot: plugin }), MESSAGES.noRunAgent("runner"));
@@ -1001,7 +1001,8 @@ test("a main-context Agent call for a non-pipeline agent is allowed during an ac
   }));
 
 // ---------- Agent deny for every pairingbuddy:* subagent (Task 131) ----------
-// The Agent deny covers every pairingbuddy:* subagent_type; other subagent types stay allowed.
+// During a run the Agent deny covers every pairingbuddy:* subagent_type. With no run the agents a skill starts are
+// allowed. Other subagent types stay allowed.
 
 test("a main-context Agent call for a pairingbuddy agent outside the contract list is denied with run state and the reason names the agent", () =>
   withRepo({}, (repo) =>
