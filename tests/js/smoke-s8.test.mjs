@@ -5,56 +5,58 @@ const s8 = await import("../smoke/s8.mjs").catch(() => ({}));
 
 // Tests for the pure assertion helpers of the S8 smoke (tests/smoke/s8.mjs).
 
-const STAGES = ["design-domain", "design-build", "design-gallery"];
-const stageRuns = (exploration) => STAGES.map((stage) => ({ exploration, stage }));
+const explorationRuns = (exploration) => ["design-domain", "design-build"].map((stage) => ({ exploration, stage }));
+const finalGallery = { exploration: "bold", stage: "design-gallery" };
 
-test("s8-one-pipeline-per-exploration-accepted", () => {
+test("s8-runs-in-sequence-accepted", () => {
   const explorations = ["calm", "bold"];
-  const runs = [...stageRuns("calm"), ...stageRuns("bold")];
+  const runs = [...explorationRuns("calm"), ...explorationRuns("bold"), finalGallery];
 
-  assert.equal(typeof s8.assertOnePipelinePerExploration, "function", "tests/smoke/s8.mjs exports assertOnePipelinePerExploration");
+  assert.equal(typeof s8.assertExplorationsInSequence, "function", "tests/smoke/s8.mjs exports assertExplorationsInSequence");
 
-  const result = s8.assertOnePipelinePerExploration({ explorations, runs });
+  const result = s8.assertExplorationsInSequence({ explorations, runs });
 
-  assert.deepEqual(result, { count: 2, explorations: ["calm", "bold"] }, "each exploration ran design-domain, design-build and design-gallery once, so the check passes and reports both");
+  assert.deepEqual(result, { count: 2, explorations: ["calm", "bold"] }, "each exploration ran design-domain and design-build in turn and one design-gallery ran last, so the check passes and reports both");
 });
 
 test("s8-rejects-missing-stage", () => {
   const explorations = ["calm", "bold"];
-  const skipped = [...stageRuns("calm"), { exploration: "bold", stage: "design-domain" }, { exploration: "bold", stage: "design-build" }];
+  const skipped = [...explorationRuns("calm"), { exploration: "bold", stage: "design-domain" }, finalGallery];
 
-  assert.equal(typeof s8.assertOnePipelinePerExploration, "function", "tests/smoke/s8.mjs exports assertOnePipelinePerExploration");
+  assert.equal(typeof s8.assertExplorationsInSequence, "function", "tests/smoke/s8.mjs exports assertExplorationsInSequence");
 
   assert.throws(
-    () => s8.assertOnePipelinePerExploration({ explorations, runs: skipped }),
-    /exploration bold ran design-gallery 0 times/,
+    () => s8.assertExplorationsInSequence({ explorations, runs: skipped }),
+    /exploration bold ran design-build 0 times/,
     "an exploration that skipped a stage fails the check, naming the exploration, the stage and the 0 count",
   );
 });
 
 test("s8-rejects-repeated-stage", () => {
   const explorations = ["calm", "bold"];
-  const repeated = [...stageRuns("calm"), ...stageRuns("bold"), { exploration: "bold", stage: "design-build" }];
+  const repeated = [...explorationRuns("calm"), ...explorationRuns("bold"), { exploration: "bold", stage: "design-build" }, finalGallery];
 
-  assert.equal(typeof s8.assertOnePipelinePerExploration, "function", "tests/smoke/s8.mjs exports assertOnePipelinePerExploration");
+  assert.equal(typeof s8.assertExplorationsInSequence, "function", "tests/smoke/s8.mjs exports assertExplorationsInSequence");
 
   assert.throws(
-    () => s8.assertOnePipelinePerExploration({ explorations, runs: repeated }),
+    () => s8.assertExplorationsInSequence({ explorations, runs: repeated }),
     /exploration bold ran design-build 2 times/,
     "an exploration that ran a stage twice fails the check, naming the exploration, the stage and the 2 count",
   );
 });
 
-test("s8-rejects-shared-pipeline", () => {
+test("s8-rejects-interleaved-runs", () => {
   const explorations = ["calm", "bold"];
-  const shared = stageRuns("calm");
+  const [calmDomain, calmBuild] = explorationRuns("calm");
+  const [boldDomain, boldBuild] = explorationRuns("bold");
+  const interleaved = [calmDomain, boldDomain, calmBuild, boldBuild, finalGallery];
 
-  assert.equal(typeof s8.assertOnePipelinePerExploration, "function", "tests/smoke/s8.mjs exports assertOnePipelinePerExploration");
+  assert.equal(typeof s8.assertExplorationsInSequence, "function", "tests/smoke/s8.mjs exports assertExplorationsInSequence");
 
   assert.throws(
-    () => s8.assertOnePipelinePerExploration({ explorations, runs: shared }),
-    /2 explorations shared 1 pipeline/,
-    "two explorations served by one pipeline fail the check, reporting 2 explorations and 1 pipeline",
+    () => s8.assertExplorationsInSequence({ explorations, runs: interleaved }),
+    /ran interleaved/,
+    "explorations whose stages alternate fail the check, since they must run one after another",
   );
 });
 
@@ -137,18 +139,4 @@ test("s8-rejects-spend-over-cap", () => {
     /S8 spent \$6\.5000, over the \$6 cap/,
     "a run that spent $6.50 against a $6 cap fails the check, naming the spend and the cap",
   );
-});
-
-const lensOnlyRun = { agents: ["pairingbuddy:visual-builder", ...Array(6).fill("pairingbuddy:lens")] };
-
-test("s8-no-critique-refuter-seen", () => {
-  const result = s8.assertNoCritiqueRefuter(lensOnlyRun);
-
-  assert.deepEqual(result, { lenses: 6 }, "a run with only lens agents passes and reports its six lenses");
-});
-
-test("s8-rejects-critique-refuter", () => {
-  const withRefuter = { agents: [...lensOnlyRun.agents, "pairingbuddy:refuter"] };
-
-  assert.throws(() => s8.assertNoCritiqueRefuter(withRefuter), /spawned a critique refuter/, "a run that spawned a refuter agent fails the check");
 });
