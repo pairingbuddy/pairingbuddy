@@ -90,7 +90,16 @@ test("claude-md-summary-schema-count-matches", () => {
 });
 
 test("architecture-md-schema-counts-match", () => {
-  assert.fail("not implemented: both schema totals in ARCHITECTURE.md must equal the *.schema.json files in contracts/schemas");
+  const architecture = readFileSync(ROOT + "ARCHITECTURE.md", "utf8");
+  const tree = Number(architecture.match(/schemas\/\s+# JSON schemas for state contracts \((\d+) total\)/)?.[1]);
+  const section = Number(architecture.match(/^(\d+) JSON schemas define state contracts/m)?.[1]);
+  const files = readdirSync(ROOT + "contracts/schemas").filter((f) => f.endsWith(".schema.json")).length;
+
+  assert.deepEqual(
+    { tree, section },
+    { tree: files, section: files },
+    `ARCHITECTURE.md says ${tree} schemas in its directory tree and ${section} under JSON Schemas, contracts/schemas has ${files} *.schema.json files`,
+  );
 });
 
 test("architecture-md-schema-group-lists-match", () => {
