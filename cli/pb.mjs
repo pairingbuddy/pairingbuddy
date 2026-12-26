@@ -2228,8 +2228,8 @@ function setupOf(root) {
   } catch {
     return null;
   }
-  if (Array.isArray(config?.setup_commands)) return { commands: config.setup_commands, derived: false };
-  return { commands: derivedSetup(unitGitCwd(root)), derived: true };
+  if (Array.isArray(config?.setup_commands)) return { commands: config.setup_commands, derived: false, env: config.setup_env };
+  return { commands: derivedSetup(unitGitCwd(root)), derived: true, env: config?.setup_env };
 }
 
 // The stamp of a checkout the setup just ran in, at its HEAD (error: the setup failed there, so it is not run again at it).
@@ -2251,7 +2251,7 @@ function rerunSetup(root, why) {
     writeReady(root, { ...setupFields(prev), ...now });
     return null;
   }
-  const failed = runSetup(cwd, { setup_commands: setup.commands });
+  const failed = runSetup(cwd, { setup_env: setup.env, setup_commands: setup.commands });
   if (failed === null && setup.derived) applyConfigChange(root, "test-config.json", "setup_commands", setup.commands, why);
   writeReady(root, setupRan(now, prev, failed?.error));
   return { ran: setup.commands, at: now.head, why, ...(failed === null ? {} : { error: failed.error }) };
@@ -3144,7 +3144,7 @@ function fileTextOrNull(root, file) {
 function startFullServices(root, config, runnerId) {
   const commands = config.runners?.[runnerId]?.full_setup_commands;
   if (!Array.isArray(commands) || commands.length === 0) return null;
-  return runSetup(root, { setup_commands: commands })?.error ?? null;
+  return runSetup(root, { setup_env: config.setup_env, setup_commands: commands })?.error ?? null;
 }
 
 // What keeps a skipped test from running here (shared-node/env-guard.mjs): the variables its file's skip guards read, set

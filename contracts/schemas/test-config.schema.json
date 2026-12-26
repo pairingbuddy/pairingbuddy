@@ -78,7 +78,7 @@
           "full_setup_commands": {
             "type": "array",
             "items": { "type": "string", "minLength": 1 },
-            "description": "Commands pb runs, in order and with no shell, to start what this runner's full_env tests need (a local service, a database) before every full suite and before it runs a skipped test again under full_env. Each must be safe to run again, for example [\"docker compose up -d --wait store\"]"
+            "description": "Commands pb runs, in order and with no shell, to start what this runner's full_env tests need (a local service, a database) before every full suite and before it runs a skipped test again under full_env. Each must be safe to run again, for example [\"docker compose up -d --wait store\"]. In a linked worktree they run under the worktree's own compose project name, and under setup_env"
           }
         },
         "additionalProperties": false
@@ -92,7 +92,13 @@
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
       "minItems": 1,
-      "description": "Commands that make a fresh checkout ready to run its tests, each with no shell, in order: install the packages, build what the tests import, for example [\"pnpm install --frozen-lockfile\", \"pnpm -r build\"]. pb unit open runs them in the unit's checkout, then checks that each runner's program resolves; a failure is a doubt pb decided. pb runs them again after any pb command that moves HEAD to a state other than the one it last made ready (a lock file, a package manifest or the tree differs: run/ready.json), before a full suite on such a state, and once per HEAD when a full suite fails on a package or module that did not resolve. Omitted, pb derives the setup from each lock file at the root or up to two folders below it (for example pnpm --dir app install --frozen-lockfile, then the workspace's build:packages script, or build at a workspace root), runs it when the checkout has no installed packages or moved, and applies it here once it works"
+      "description": "Commands that make a fresh checkout ready to run its tests, each with no shell, in order: install the packages, build what the tests import, for example [\"pnpm install --frozen-lockfile\", \"pnpm -r build\"]. pb unit open runs them in the unit's checkout (in a linked worktree under the worktree's own compose project name, and always under setup_env), then checks that each runner's program resolves; a failure is a doubt pb decided. pb runs them again after any pb command that moves HEAD to a state other than the one it last made ready (a lock file, a package manifest or the tree differs: run/ready.json), before a full suite on such a state, and once per HEAD when a full suite fails on a package or module that did not resolve. Omitted, pb derives the setup from each lock file at the root or up to two folders below it (for example pnpm --dir app install --frozen-lockfile, then the workspace's build:packages script, or build at a workspace root), runs it when the checkout has no installed packages or moved, and applies it here once it works"
+    },
+    "setup_env": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+      "additionalProperties": { "type": "string" },
+      "description": "Environment variables set on setup_commands and full_setup_commands, for example {\"DB_PORT\": \"15432\"} for a host port the compose file reads (${DB_PORT:-5432}), so a worktree's stack can take ports the developer's own stack does not hold. In a linked worktree pb runs those commands with COMPOSE_PROJECT_NAME set to a name of the worktree's own (pb-<worktree folder>-<8 hex of its path>), in place of any the shell had, so a docker compose stack pb starts never recreates the developer's containers; a COMPOSE_PROJECT_NAME set here replaces it. A setup command that fails on a host port already in use says so, naming the port"
     },
     "lint_commands": {
       "type": "array",
