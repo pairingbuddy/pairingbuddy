@@ -441,7 +441,24 @@ test("plans-scan-flags-tests-markdown-only", () => {
 });
 
 test("plans-scan-repo-flags-contributing-skills-agents", () => {
-  assert.fail("not implemented: the repo's docs/plans scan must report planted references in CONTRIBUTING.md, skills/, agents/ and commands/");
+  const root = mkdtempSync(join(tmpdir(), "docs-scan-")) + "/";
+  const planted = ["CONTRIBUTING.md", "skills/a/b/deep.md", "agents/nested/agent.md", "commands/nested/command.md"];
+  try {
+    for (const file of planted) {
+      mkdirSync(join(root, file, ".."), { recursive: true });
+      writeFileSync(root + file, "See docs/plans/x.md.\n");
+    }
+
+    const hits = scanRepoDocs(root);
+
+    assert.deepEqual(
+      hits.sort(),
+      planted.map((file) => `${file}:1: See docs/plans/x.md.`).sort(),
+      "the repo's docs/plans scan must report CONTRIBUTING.md and markdown at any depth under skills/, agents/ and commands/",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("plans-scan-repo-flags-tests-markdown-only", () => {
