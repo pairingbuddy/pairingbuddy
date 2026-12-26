@@ -2919,8 +2919,9 @@ async function placeholdersCheckpoint(context) {
 
 // A placeholders step never changes a finished test. pb's own build, Rework 3 in T11w (2026-12-14): asked for placeholders
 // on a pass sent back to mend, an agent stubbed 29 finished tests and pb committed it. pb puts each finished test the step
-// changed back as it was at HEAD before anything is committed, and the try is refused with their names; on the last try
-// the step goes through with them put back, and the advice says so.
+// changed back as it was at HEAD before anything is committed, and the step goes through with them put back: pb fixed it
+// itself, so a refusal would only spend a try. The ledger's advice names them. Live (2026-12-26): each pass of a build
+// spent a try on this refusal, and on the pass where the gaps took the other tries the step ran out of them.
 function putBackFinishedTests(context) {
   const { root, ledger } = context;
   const finished = Object.entries(ledger.tests?.perTest ?? {})
@@ -2941,7 +2942,7 @@ function putBackFinishedTests(context) {
     mkdirSync(dirname(join(root, file)), { recursive: true });
     writeFileSync(join(root, file), text);
   }
-  advise(context, `the placeholders step changed finished tests, so pb put them back as they were: ${put.restored.join(", ")}. A finished test keeps its body: keep its row as it is and write placeholders only for tests not yet written`);
+  note(context, `the placeholders step changed finished tests, so pb put them back as they were: ${put.restored.join(", ")}. A finished test keeps its body: keep its row as it is and write placeholders only for tests not yet written`);
 }
 
 // The route and this gate read the same rule (shared-node/cycle-route.mjs), so no state routes a test to a refusal here.
@@ -3713,7 +3714,9 @@ const EDGE_STEPS = new Set(["fix", "mend", "docs", "config", "refactor-step"]);
 // The files a step's commit would carry, as they stand at HEAD and in the tree (null: not there).
 const changedFilesOf = (root, paths) => paths.map((path) => ({ path, before: fileAtCommit(root, "HEAD", path), after: textOrNull(join(root, path)) }));
 
-// What a refused step tried to add, in its own return's words.
+// What a refused step tried to add, in its own return's words: each behaviour it named in new_behaviour, else its approach
+// or subject. Live (2026-12-26): a refused fix named eight behaviours, pb kept its approach ("tighten types and wording,
+// ..., leaving new behaviour to the build"), and the build got three gaps that named no behaviour to test.
 function attemptedBehaviour(root, key, step) {
   let artifact = null;
   try {
@@ -3721,8 +3724,10 @@ function attemptedBehaviour(root, key, step) {
   } catch {
     artifact = null;
   }
+  const named = newBehaviourOf(artifact);
+  if (named.length > 0) return named;
   const said = [artifact?.approach, artifact?.commit_subject].find((text) => typeof text === "string" && text.trim() !== "");
-  return said === undefined ? `the behaviour ${step} ${key} tried to add` : said.trim();
+  return [said === undefined ? `the behaviour ${step} ${key} tried to add` : said.trim()];
 }
 
 // Keeps behaviour for the build as edge gaps, each from this key's step. A refused step's own try is kept once per step and
@@ -3745,7 +3750,7 @@ function assertNoEdgeBehaviour(context, plan, { failingFirst = false } = {}) {
   if (!EDGE_STEPS.has(step)) return;
   const problem = edgeBehaviourProblem({ step, role: parseKey(key).role, files: changedFilesOf(root, plan.paths), failingFirst });
   if (problem === null) return;
-  if (problem.kind === "new-behaviour") recordEdgeGaps(path, context, [attemptedBehaviour(root, key, step)], { refused: true, files: codeFilesOf(plan.paths) });
+  if (problem.kind === "new-behaviour") recordEdgeGaps(path, context, attemptedBehaviour(root, key, step), { refused: true, files: codeFilesOf(plan.paths) });
   throw new Refusal(problem.text);
 }
 
@@ -9562,6 +9567,9 @@ function repeatedApproach(root, ledger, key) {
   return earlier ? approach : null;
 }
 
+// The roles whose keys make up a fix group, and share its round: the fix and its course check.
+const FIX_GROUP_ROLES = new Set(["fix", "course-checker"]);
+
 // The ledger-and-disk reasons to refuse a rollback, checked before anything is touched so a refusal changes nothing.
 function assertRollbackAllowed(key, parts, ledger, root) {
   if (parts.role !== "fix") throw new Refusal(`only a fix group rolls back: ${key} is from role ${parts.role}. RED, GREEN and refactor-step commits never do, so nothing was touched`);
@@ -9571,10 +9579,12 @@ function assertRollbackAllowed(key, parts, ledger, root) {
   // A group is undone once: a second rollback of the same key would undo nothing new.
   if (ledger.fixes?.rollbacks?.some((r) => r.key === key)) throw new Refusal(`${key} was already rolled back, so nothing was touched`);
   // Only the newest fix group of an attempt can be undone: an older one sits under a later group (a fix or its course checker).
+  // Rounds count per role, so only a fix group's own keys compare: a runner or a cut step's later round says nothing of
+  // order. Live (2026-12-26): a refused fix was kept in the tree for a runner's round 7, and the suite that ran on it failed.
   const artifactsDir = artifactsDirOf(root);
   const onDisk = existsSync(artifactsDir) ? returnsAt(artifactsDir, { name: parts.stage, attempt: parts.attempt }) : [];
   const recorded = (ledger.checkpoints ?? []).filter(({ key: k }) => isKey(k)).map(({ key: k }) => ({ pbKey: k, ...parseKey(k) }));
-  const newer = [...recorded, ...onDisk].find((other) => other.stage === parts.stage && other.attempt === parts.attempt && other.round > parts.round);
+  const newer = [...recorded, ...onDisk].find((other) => FIX_GROUP_ROLES.has(other.role) && other.stage === parts.stage && other.attempt === parts.attempt && other.round > parts.round);
   if (newer) throw new Refusal(`${key} is not the newest fix group: ${newer.pbKey} came after it, so nothing was touched`);
 }
 

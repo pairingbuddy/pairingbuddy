@@ -4,12 +4,11 @@
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "./pb-in-process.mjs";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { runScript } from "./harness.mjs";
-import { CLI, STAGE_SCRIPT, agents, git, gitEnv, removeTempDirs, row } from "./real-cli-repo.mjs";
+import { STAGE_SCRIPT, agents, git, removeTempDirs, row } from "./real-cli-repo.mjs";
 import { GOOD, SAFETY_NET_SCRIPT, builtThenBroken, pb, stageArgs, startNamed } from "./built-then-broken.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
 
@@ -34,15 +33,6 @@ async function sentBackWithEveryTestFinished() {
   assert.deepEqual(startNamed(repo), { name: "code-tdd", attempt: 2 });
   return built;
 }
-
-const pbRefusal = (repo, ...args) => {
-  try {
-    execFileSync(process.execPath, [CLI, ...args], { cwd: repo.dir, encoding: "utf8", env: gitEnv(), stdio: ["ignore", "pipe", "pipe"] });
-  } catch (error) {
-    return `${error.stdout}${error.stderr}`;
-  }
-  assert.fail(`pb ${args.join(" ")} was not refused`);
-};
 
 test("real CLI: a pass sent back with every test finished carries its list over, asks no placeholders agent, and mends the failing test", async () => {
   const { repo, act, prompts } = await sentBackWithEveryTestFinished();
@@ -84,16 +74,19 @@ test("real CLI: a pass sent back carries the first pass's coverage check even wi
   assert.ok(!roles.includes("create-test-placeholders"), `nothing is planted again: ${roles.join(", ")}`);
 });
 
-test("real CLI: a placeholders step that stubs finished tests is refused, and they are put back as they were", async () => {
+// Live (2026-12-26): every pass of a build spent a try on this refusal, though pb had already put the tests back, and on
+// the pass where the other try was spent too the step's tries ran out. pb fixed it itself, so the try goes through.
+test("real CLI: a placeholders step that stubs finished tests goes through with them put back as they were, and pb notes it", async () => {
   const { repo } = await sentBackWithEveryTestFinished();
   const key = "code-tdd.create-test-placeholders.-.r1.a2";
   repo.write("tests/a.mjs", `${STUBBED}${block("t2", "placeholder")}`);
   repo.artifact(key, { commit_subject: "test: placeholders", files_changed: ["tests/a.mjs"], tests: [row("t0"), row("t1"), row("t2")] });
 
-  const said = pbRefusal(repo, "checkpoint", "--step", "placeholders", "--from", key);
+  const done = pb(repo, "checkpoint", "--step", "placeholders", "--from", key);
 
-  assert.match(said, /changed finished tests, so pb put them back as they were: t0, t1/);
+  assert.equal(done.ok, true);
   assert.equal(readFileSync(join(repo.dir, "tests/a.mjs"), "utf8"), `${FINISHED}${block("t2", "placeholder")}`, "the new placeholder stays beside them");
+  assert.match(repo.ledger().advice.at(-1).text, /changed finished tests, so pb put them back as they were: t0, t1/);
 });
 
 // A placeholder is told by its own lines too (shared-node/placeholder-test.mjs), whichever step wrote them last.
