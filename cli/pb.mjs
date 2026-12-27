@@ -9796,8 +9796,13 @@ function rollback(args) {
     // A draft the PR lint refused is a format miss, not a failed fix: noted, but it uses no fix attempt.
     lint: { wrong: () => artifactAccount(root, parts, key, ledger), undo: () => rollbackArtifactStep(root, key, parts, ledger, none) },
     commit: { wrong: () => checkerAccount(root, parts), undo: () => rollbackCommitted(root, { key, prefix, sha: record.sha }) },
+    // pb's own refusal of the fix's checkpoint, when it gave one, is the reason (live, 2026-12-27: a fix set aside twice
+    // with no reason while pb's refusal named it).
     unjudged: {
-      wrong: () => "Nothing could judge this fix: its checkpoint or its course check came back with nothing usable, so it was set aside and the group is tried again.",
+      wrong: () => {
+        const refused = checkpointRefusalOf(path, ledger, key);
+        return refused === null ? "Nothing could judge this fix: its checkpoint or its course check came back with nothing usable, so it was set aside and the group is tried again." : `pb refused the fix's checkpoint: ${refused}`;
+      },
       undo: () => (record ? rollbackCommitted(root, { key, prefix, sha: record.sha }) : ownChanged ? rollbackUncommitted(root, { key, prefix, paths: own }) : { ...none, base: headOf(root) }),
     },
     red: { wrong: () => failedRunsExcerpts(ledger.tests.checkpoint), undo: () => rollbackUncommitted(root, { key, prefix, paths: own }) },
@@ -9810,7 +9815,8 @@ function rollback(args) {
       undo: () => (ownChanged ? rollbackUncommitted(root, { key, prefix, paths: own }) : { ...none, base: headOf(root) }),
     },
   };
-  const account = steps[kind].wrong();
+  // Every rollback keeps a reason: an account that came back empty takes pb's refusal of the fix, else says so.
+  const account = String(steps[kind].wrong() ?? "").trim() || (checkpointRefusalOf(path, ledger, key) ?? `pb set this fix aside (${kind}) and kept no account of why.`);
   const done = steps[kind].undo();
   const removed = removeCreated(root, { key, prefix, paths: created.filter((p) => !own.includes(p)) });
   const entry = { key, kind, ref: done.ref, sha: done.sha, base: done.base, ...(removed ? { removed } : {}) };
@@ -9823,6 +9829,13 @@ function rollback(args) {
   recordRollback(path, entry, { droppedSha: record?.sha, capReason, ...restored });
   if (capped) writeReport(reportPathOf(root), buildReport(readLedger(path), artifactsDirOf(root)));
   return { ok: true, key, note: wrong, failedAttempts, stallAfter: STALL_AFTER, capped, stopped: false };
+}
+
+// pb's newest refusal of this fix's checkpoint (run/task/last-refusal.json), without its leading "pb: "; null when the
+// newest refusal is another key's.
+function checkpointRefusalOf(path, ledger, key) {
+  const last = readLastRefusal(path, ledger.stage);
+  return last?.key === key && typeof last.text === "string" && last.text.trim() !== "" ? last.text.trim() : null;
 }
 
 // The untracked files that appeared since this stage attempt's snapshot (created: the fix's, removed on rollback) and the

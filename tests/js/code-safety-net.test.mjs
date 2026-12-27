@@ -225,6 +225,16 @@ test("code-safety-net-a-check-pb-own-commit-turned-red-goes-to-a-fixer-first-the
   assert.equal(countOf(calls, "pairingbuddy:update-documentation"), 1, "the stage goes on to its end once the check is green");
 });
 
+// Live (2026-12-27): a fix was set aside twice for the same reason, the second try never told the first's. The fixer
+// reads the stage's rollback notes, where pb keeps why it set each earlier fix of this stage aside.
+test("code-safety-net-the-fixer-reads-why-earlier-fixes-of-this-stage-were-set-aside", async () => {
+  const { calls } = await runStage(ARGS, ownRedThen(fixFirst));
+
+  const fixer = calls.find(({ opts }) => opts.agentType === "pairingbuddy:refactor-code");
+  assert.equal(JSON.parse(blockOf(fixer.prompt, "paths")).rollback_notes, ".pairingbuddy/run/task/notes/code-safety-net.md");
+  assert.match(fixer.prompt, /rollback_notes/);
+});
+
 test("code-safety-net-a-reverted-own-commit-runs-the-suite-again-and-spends-no-fixer", async () => {
   const reverted = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, route: "reverted", commit: "f1".repeat(20) }) };
   const { calls, result } = await runStage(ARGS, ownRedThen(reverted));
@@ -695,11 +705,11 @@ test("The safety net's commands that rode on its agents spawn no runner", async 
   assert.deepEqual(calls.filter(({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && keyInPrompt(prompt).split(".")[2] !== "args").map(({ prompt }) => blockOf(prompt, "commands")), []);
 });
 // Test case: safety-net-fix-prompt-paths
-test("The safety net fix prompt's paths hold exactly the test config and the human guidance", async () => {
+test("The safety net fix prompt's paths hold exactly the test config, the human guidance and the stage's rollback notes", async () => {
   const { calls } = await runStage(ARGS, fixingAgent([]));
 
   const fix = calls.find(({ opts }) => opts.agentType === "pairingbuddy:refactor-code");
-  assert.deepEqual(JSON.parse(blockOf(fix.prompt, "paths")), { test_config: ".pairingbuddy/test-config.json", human_guidance: ".pairingbuddy/human-guidance.json" });
+  assert.deepEqual(JSON.parse(blockOf(fix.prompt, "paths")), { test_config: ".pairingbuddy/test-config.json", human_guidance: ".pairingbuddy/human-guidance.json", rollback_notes: ".pairingbuddy/run/task/notes/code-safety-net.md" });
 });
 // A linked worktree with no config of its own: pb hands the main checkout's files as args.homes (plan-store.mjs homesOf).
 test("The safety net fix prompt's paths are the homes pb hands, for a linked worktree with no config of its own", async () => {
@@ -707,7 +717,7 @@ test("The safety net fix prompt's paths are the homes pb hands, for a linked wor
   const { calls } = await runStage({ ...ARGS, homes }, fixingAgent([]));
 
   const fix = calls.find(({ opts }) => opts.agentType === "pairingbuddy:refactor-code");
-  assert.deepEqual(JSON.parse(blockOf(fix.prompt, "paths")), { test_config: homes["test-config.json"], human_guidance: homes["human-guidance.json"] });
+  assert.deepEqual(JSON.parse(blockOf(fix.prompt, "paths")), { test_config: homes["test-config.json"], human_guidance: homes["human-guidance.json"], rollback_notes: ".pairingbuddy/run/task/notes/code-safety-net.md" });
 });
 // Test case: safety-net-unjudged-fix-return-is-the-finish
 test("The safety net with a fix it could never judge returns its finishing runner, not a stop", async () => {

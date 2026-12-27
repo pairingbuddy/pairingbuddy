@@ -295,6 +295,24 @@ test("fix-return-refused-rolls-back-with-pbs-words", () => {
   assert.equal(readFileSync(join(repo.dir, "src.mjs"), "utf8"), "original code\n", "the tree is back to HEAD");
 });
 
+// Live (2026-12-27): a fix was set aside twice "because nothing could judge it", while pb's own refusal said exactly why
+// (more new code than a fix takes). Every rollback keeps its reason: a fix the fix loop sets aside unjudged after pb
+// refused its checkpoint keeps pb's words in its note, for the next try and the human.
+test("a fix set aside unjudged after pb refused its checkpoint keeps pb's refusal as its note", () => {
+  const added = Array.from({ length: 14 }, (_, i) => `out.push("section ${i}");`).join("\n");
+  const repo = makeRepo({ changes: { "src.mjs": `original code\n${added}\n` } });
+  const refused = checkpointFix(repo);
+  assert.match(refused.stderr, /^pb: the fix adds new behaviour with no failing test first/m);
+
+  const result = pb(repo, "rollback", "--unjudged", "--from", FIX_KEY);
+
+  assert.equal(result.code, 0, `exits 0, stderr: ${result.stderr}`);
+  const { note } = JSON.parse(result.stdout);
+  assert.match(note, /pb refused the fix's checkpoint: the fix adds new behaviour with no failing test first: 14 new lines of code in src\.mjs/);
+  const notes = readFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "notes", `${STAGE}.md`), "utf8");
+  assert.match(notes, /the fix adds new behaviour with no failing test first/);
+});
+
 // A fix is judged on its first test run. A runner that runs the command again after a red one (a cheap model did) must
 // not turn the red fix into a commit: the second run repeats the red verdict, so the fix loop still rolls it back.
 // Test case: fix-red-once-stays-red
