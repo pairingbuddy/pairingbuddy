@@ -2,7 +2,7 @@
 // path pb accounts as no step's change (the tree as the run found it, and files pb's own test runs wrote), with the git
 // blob of its content then. A path dirty now with other content is a change made during the run: a step that listed it
 // owns it, and one no step listed is either a step's miss or the human's, which pb never commits.
-// Live case, Task 115d (2026-12-01): tests/js_suite.py, changed by a step that did not list it, stayed uncommitted
+// Live case, Task 115d (2026-12-01): the former tests/js_suite.py (since removed), changed by a step that did not list it, stayed uncommitted
 // through the build and the safety net, and pb task end refused the dirty tree.
 import { spawnSync } from "node:child_process";
 import { lstatSync } from "node:fs";

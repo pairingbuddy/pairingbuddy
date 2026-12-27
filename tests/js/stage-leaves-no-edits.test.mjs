@@ -1,5 +1,5 @@
 // A stage leaves no edit of its own uncommitted. The live case, Task 115d (2026-12-01): the placeholders step listed
-// tests/js_suite.py (the JS suite's file list, in the pytest runner's folder), pb refused it as outside the test folder
+// the former tests/js_suite.py (since removed; the JS suite's file list, in the pytest runner's folder), pb refused it as outside the test folder
 // of the step's own runner and put it away, the next try changed it again without listing it, and the run went on with
 // it uncommitted through the build and the safety net. pb task end then refused the dirty tree, and the session had to
 // commit it by hand. Against the built code-tdd stage and the real pb CLI.
@@ -24,7 +24,7 @@ const committed = (repo, file) => git(repo.dir, "log", "--format=%H", "--", file
 // The tree as the run found it: no file dirty, as pb run open records it.
 const atRunOpen = (repo) => updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, tree: { at: {} } }));
 
-// A second runner whose test folder is not the rows' own: the repo's suite list lives there, as tests/js_suite.py does.
+// A second runner whose test folder is not the rows' own: the repo's suite list lives there, as the former tests/js_suite.py did.
 function withSuiteListRunner(repo) {
   const path = join(repo.dir, ".pairingbuddy", "test-config.json");
   const config = JSON.parse(readFileSync(path, "utf8"));
