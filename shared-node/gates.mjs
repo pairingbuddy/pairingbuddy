@@ -818,10 +818,23 @@ function unfixedReason(root, ledger, contract) {
   return queued.length === 0 ? null : unfixedText(queued);
 }
 
-// The PR draft's review (claims, permanence) left real problems in the text that goes out: G:publish never passes on them.
+// The real problems the PR draft's review (claims, permanence) left in the text that goes out, after the stage's one
+// redraft (its fix loop) tried them. None outside a pr-draft run.
+export function draftTextProblems(root, ledger) {
+  if (ledger?.stage?.name !== "pr-draft") return [];
+  return unfixedRealFindings(artifactsDir(root), ledger.stage, ledger);
+}
+
+// The line of the body's list for review (draft-defects.mjs withDefectsForReview) a problem left in the text is.
+export const draftTextLine = (finding) => `In this description: ${String(finding?.title ?? finding?.claim ?? "").trim()}`;
+
+// The problems the review left in the text hold G:publish: outside auto the human judges them. Under auto the draft goes
+// out with each one listed in its body for the one approval at the end (pb gap 18: T12c1 went round G:publish, park and
+// switch on four of them), so a problem the body lists holds nothing there.
 function draftUnfixedReason(root, ledger) {
-  if (ledger.stage?.name !== "pr-draft") return null;
-  const left = unfixedRealFindings(artifactsDir(root), ledger.stage, ledger);
+  const found = draftTextProblems(root, ledger);
+  const body = autoRun(ledger) && found.length > 0 && existsSync(prBodyPath(root)) ? readFileSync(prBodyPath(root), "utf8") : null;
+  const left = body === null ? found : found.filter((finding) => !body.split("\n").includes(`- ${draftTextLine(finding)}`));
   return left.length === 0 ? null : unfixedText(left, " in the pull request text");
 }
 

@@ -3,8 +3,8 @@
 // added (live, 2026-12-26, T9b: the human's one rework answer ran as Rework 3, from pb unit rework --onto, and Rework 4,
 // from pb question settle, and the merge 6acbc13 as Mend 3 and Mend 4; pb ran each copy in full). Pure.
 
-const RESTORE = /^Restore the base's work the merge ([0-9a-f]{7,40}) dropped$/;
-const CONFLICT_MEND = /^Mend \d+ in .+: resolve the conflicts the merge of \S+ left at ([0-9a-f]{7,40})$/;
+export const RESTORE = /^Restore the base's work the merge ([0-9a-f]{7,40}) dropped$/;
+export const CONFLICT_MEND = /^Mend \d+ in .+: resolve the conflicts the merge of \S+ left at ([0-9a-f]{7,40})$/;
 const QUESTION_LINE = /^\s*\*\*The question \(from .*?\):\*\* (.*)$/m;
 const ANSWER_LINE = /^\s*\*\*The human's answer:\*\* (.*)$/m;
 // What pb unit rework --onto writes after the human's words (cli/pb.mjs reworkAnswer): the restack's outcome, not the answer.

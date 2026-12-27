@@ -15,7 +15,8 @@ import { join } from "node:path";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { processStart } from "../../shared-node/owner-process.mjs";
-import { parkedRoute, parkedWait, settlesItself } from "../../shared-node/parked-view.mjs";
+import { autoGateCause, autoPublishCause, parkedRoute, parkedWait, settlesItself } from "../../shared-node/parked-view.mjs";
+import { pbBuild } from "../../shared-node/pb-build.mjs";
 import { SESSION_MODE_FILE, autoNow, readSessionMode, recordSessionMode, sessionAuto } from "../../shared-node/session-mode.mjs";
 import { baseLedger } from "./ledger-fixture.mjs";
 import { builtOnce, env, ignorePlan, makeRepo, pbWithEnv } from "./cli-repo-fixture.mjs";
@@ -179,7 +180,7 @@ test("a held unit, a withdrawn approval, a voided one and a publish pb already t
   assert.equal(parkedRoute(publishEntry(), publishLedger(withdrawn), { auto: true }), null);
   const voided = publishLedger({ needsHuman: { gate: "G:publish", reason: "the G:publish approval no longer holds: run/pr-body.md changed", seq: 5 } });
   assert.equal(parkedRoute(publishEntry(), voided, { auto: true }), null);
-  assert.equal(parkedRoute(publishEntry({ offered: [`auto-publish:${HEAD}`] }), publishLedger(), { auto: true }), null);
+  assert.equal(parkedRoute(publishEntry({ offered: [autoPublishCause(publishEntry(), undefined)] }), publishLedger(), { auto: true }), null);
   assert.equal(parkedRoute(publishEntry({ head: "def5678" }), publishLedger(withdrawn), { auto: true })?.route, "auto-publish", "new work is judged afresh");
 });
 
@@ -195,7 +196,7 @@ test("under an auto session a gate question pb answers itself under auto is pb's
   assert.equal(parkedRoute(typeEntry(), typeLedger(), { auto: true })?.route, "auto-gate");
   assert.equal(parkedWait(typeEntry(), typeLedger(), { auto: true }), null);
   assert.equal(parkedRoute(typeEntry(), typeLedger(), {}), null);
-  assert.equal(parkedRoute(typeEntry({ offered: [`auto-gate:G:type:${HEAD}`] }), typeLedger(), { auto: true }), null);
+  assert.equal(parkedRoute(typeEntry({ offered: [autoGateCause(typeEntry(), "G:type", undefined)] }), typeLedger(), { auto: true }), null);
 });
 
 test("a hold, the human's go-on wait, a withdrawn answer and a stopped run keep a gate question the human's", () => {
@@ -331,7 +332,7 @@ test("a parked publish pb took up once at this head and that came back waits for
   record(repo.dir, "auto");
   const entryPath = join(parkedDir(repo.dir, AT_PUBLISH.entry.id), "parked.json");
   const entry = JSON.parse(readFileSync(entryPath, "utf8"));
-  writeFileSync(entryPath, JSON.stringify({ ...entry, offered: [`auto-publish:${entry.head}`] }));
+  writeFileSync(entryPath, JSON.stringify({ ...entry, offered: [autoPublishCause(entry, pbBuild())] }));
 
   assert.match(status(repo).action, /pb-questions/);
 });

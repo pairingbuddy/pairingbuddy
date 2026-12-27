@@ -1,7 +1,7 @@
 // What the pane, the band and /pb-questions show of the parked units that wait on the human, and the choices the human has
 // for each. Pure, with no node: imports, so the mod can load it. The CLI's pb human parked records each choice.
 import { composeAsk, goOnHelps, lineChoices, stopEvidence, withoutRecommended } from "./ask-evidence.mjs";
-import { STALL_AFTER, offeredFor, retryCause } from "./auto-route.mjs";
+import { STALL_AFTER, offeredFor, retryCause, takeUpInputs } from "./auto-route.mjs";
 import { autoRunOf } from "./auto-mode.mjs";
 import { currentCommentWording } from "./pr-comment.mjs";
 import { parkedPaths } from "./parked-paths.mjs";
@@ -231,29 +231,30 @@ const laterInstruction = (entry, ledger, gate) => withdrawnAtHead(ledger, gate, 
 
 // In auto mode no human answers, so a parked unit waiting only on its G:publish approval goes out as a draft pull request
 // (shared-node/drafts.mjs), kept for the one approval at the end: pb unit switch hands G:publish to the auto policy, which
-// passes it once its own checks hold. Once per head (autoPublishCause): one that comes back parked waits on the human.
-export const autoPublishCause = (entry) => `auto-publish:${entry?.head ?? ""}`;
+// passes it once its own checks hold. Once per inputs (autoPublishCause, auto-route.mjs takeUpInputs): one that comes back
+// parked on the same head, base and pb build waits on the human.
+export const autoPublishCause = (entry, build) => `auto-publish:${takeUpInputs(entry, build)}`;
 // One the auto policy can never pass (files resolved by hand in a base merge that pb never reviewed, or a fix branch that
 // publishing would force-push: gates.mjs autoPublishPasses) is the human's: taking it up would only park it back.
 // context.unit: the unit's record.
 export function autoPublishes(entry, ledger, context = {}) {
   if (isHeld(entry) || entry?.kind !== "publish" || !autoNowIn(context) || ledger?.stop) return false;
   if (context.unit != null && (handResolved(context.unit) !== null || rewrittenBranch(context.unit) !== null)) return false;
-  return !laterInstruction(entry, ledger, "G:publish") && !offeredFor(entry, autoPublishCause(entry));
+  return !laterInstruction(entry, ledger, "G:publish") && !offeredFor(entry, autoPublishCause(entry, context.build));
 }
 
 // A parked publish held only by files resolved by hand in a base merge pb never reviewed is taken up for pb's review of
 // them (unit-end.mjs mergeReviewTask), never left waiting on the human: under auto, or once the human picked the review at
 // its G:publish question (ledger mergeReview). The review is a task in the unit's plan, so a unit with no plan waits as
-// before; a fix branch publishing would force-push stays the human's. Once per head (mergeReviewCause).
-export const mergeReviewCause = (entry) => `merge-review:${entry?.head ?? ""}`;
+// before; a fix branch publishing would force-push stays the human's. Once per inputs (mergeReviewCause).
+export const mergeReviewCause = (entry, build) => `merge-review:${takeUpInputs(entry, build)}`;
 const hasPlan = (unit) => typeof unit?.plan === "string" && unit.plan !== "";
 export function reviewsMerge(entry, ledger, context = {}) {
   if (isHeld(entry) || entry?.kind !== "publish" || ledger?.stop) return false;
   if (!autoNowIn(context) && ledger?.mergeReview === undefined) return false;
   const unit = context.unit;
   if (!hasPlan(unit) || handResolved(unit) === null || rewrittenBranch(unit) !== null) return false;
-  return (ledger?.mergeReview !== undefined || !laterInstruction(entry, ledger, "G:publish")) && !offeredFor(entry, mergeReviewCause(entry));
+  return (ledger?.mergeReview !== undefined || !laterInstruction(entry, ledger, "G:publish")) && !offeredFor(entry, mergeReviewCause(entry, context.build));
 }
 
 // The human may pick the review at a parked unit's publish question when the files resolved by hand could be reviewed.
@@ -263,12 +264,12 @@ const reviewOffered = (entry, ledger, context) => !isHeld(entry) && !ledger?.sto
 // gate sets its decisions aside on the unit's questions), so a unit parked at one is taken up and the gate judged again
 // under auto. Never G:publish (autoPublishes), a wait after the human's own answer (go-on), a withdrawn answer, a stop, or
 // a unit pb set aside on a hold of its own (pb was stuck there: retryCause and settlesItself own it).
-export const autoGateCause = (entry, gate) => `auto-gate:${gate}:${entry?.head ?? ""}`;
+export const autoGateCause = (entry, gate, build) => `auto-gate:${gate}:${takeUpInputs(entry, build)}`;
 export function autoAnswersGate(entry, ledger, context = {}) {
   const gate = ledger?.needsHuman?.gate;
   if (isHeld(entry) || entry?.kind !== "decision" || !autoNowIn(context) || ledger?.stop || entry.stopRecord || setAside(entry, context.refusal)) return false;
   if (typeof gate !== "string" || !gate.startsWith("G:") || gate === "G:publish" || ledger.needsHuman.wait !== undefined) return false;
-  return !laterInstruction(entry, ledger, gate) && !offeredFor(entry, autoGateCause(entry, gate));
+  return !laterInstruction(entry, ledger, gate) && !offeredFor(entry, autoGateCause(entry, gate, context.build));
 }
 
 // In auto mode pb never waits on the human mid-plan (ARCHITECTURE.md, Guardrail principles 2 and 4): a unit pb set aside on
@@ -276,12 +277,12 @@ export function autoAnswersGate(entry, ledger, context = {}) {
 // cause left (auto-route.mjs retryCause), is pb's to settle, never the human's: pb unit switch keeps its green work and
 // names the open part as a doubt. The human's one approval at the end reverses it. Outside auto (autoFor: the unit's own
 // ledger, or the caller's verdict for the session) it waits. A unit with no run left in its parked copy has nothing to settle.
-// It is offered once per head (settleCause), so a settle that fails is never named again in a loop.
-export const settleCause = (entry) => `settle:${entry?.head ?? ""}`;
+// It is offered once per inputs (settleCause), so a settle that fails is never named again in a loop.
+export const settleCause = (entry, build) => `settle:${takeUpInputs(entry, build)}`;
 export function settlesItself(entry, ledger, context = {}) {
   // A hold the session set for the human (isHeld) is never pb's to settle.
   if (ledger === null || typeof ledger !== "object") return false;
-  if (isHeld(entry) || entry?.kind !== "decision" || entry.goOn === true || entry.staleCleared !== undefined || !autoFor(ledger, context) || offeredFor(entry, settleCause(entry))) return false;
+  if (isHeld(entry) || entry?.kind !== "decision" || entry.goOn === true || entry.staleCleared !== undefined || !autoFor(ledger, context) || offeredFor(entry, settleCause(entry, context.build))) return false;
   if (ledger.needsHuman || ledger.stop || entry.stopRecord || !setAside(entry, context.refusal)) return false;
   return retryCause(entry, ledger, context) === null;
 }
