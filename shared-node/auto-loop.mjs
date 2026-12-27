@@ -1,14 +1,16 @@
 // The loop guard under auto. The Stop hook blocks every turn end while a route stands, so a step that does not move the run
 // would be told for ever. Each time it tells a step it notes the state it told it on; the same state told STALL_AFTER times is
 // a loop, which shared-node/next-action.mjs reads as a hold whose route sets the unit aside (shared-node/auto-route.mjs).
-// The state is what a step changes: HEAD, the tree, the run's records and the parked units, never the ledger's seq, seal or
-// owner, which move on every read. Never throws: a guard that fails tells as if no loop stood.
+// The state is the step's inputs (stateFingerprint), never the ledger's seq, seal or owner, which move on every read.
+// Never throws: a guard that fails tells as if no loop stood.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { loopHoldFrom } from "./auto-route.mjs";
+import { pbBuild } from "./pb-build.mjs";
+import { configFileOf } from "./plan-store.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 const HISTORY = 40;
@@ -50,22 +52,47 @@ function crashState(path) {
   }
 }
 
-export function stateFingerprint(root) {
+// The tip of the unit's base (unit.json base), or "" when there is none to read.
+function baseTip(root, unitText) {
+  let base = null;
+  try {
+    base = JSON.parse(unitText).base;
+  } catch {
+    return "";
+  }
+  return typeof base === "string" && base !== "" ? gitOut(root, ["rev-parse", "--verify", "-q", `${base}^{commit}`]) : "";
+}
+
+// The one fingerprint of what pb's next step is made from (ARCHITECTURE.md, Progress rules: progress is guaranteed in one
+// place). pb's step is a function of these inputs and of pb's build, so the step and its inputs are fingerprinted as one:
+// HEAD, the branch, the tree outside pb's own state, the base's tip, the unit (its questions and answers), the run's
+// records (the ledger with its task text, a crash, a kept refusal), the parked units, the human's guidance, the config
+// and pb's build. The loop guard counts a step told again on it, and a kept refusal stands while it holds
+// (refused-verb.mjs refusalState, which leaves out the refusal's own record: withWait false).
+export function stateFingerprint(root, { withWait = true } = {}) {
   const run = runDirOf(root);
   const parkedDir = join(root, ".pairingbuddy", "parked");
   const parked = existsSync(parkedDir) ? readdirSync(parkedDir).sort().join(",") : "";
+  const unitText = text(join(run, "unit.json"));
   const parts = [
     gitOut(root, ["rev-parse", "HEAD"]),
-    gitOut(root, ["status", "--porcelain"]),
-    text(join(run, "unit.json")),
+    gitOut(root, ["symbolic-ref", "-q", "HEAD"]),
+    gitOut(root, ["status", "--porcelain", "--untracked-files=all", "--", ".", ":(exclude).pairingbuddy"]),
+    baseTip(root, unitText),
+    unitText,
     ledgerState(join(run, "task", "ledger.json")),
     // The crash as a step changes it: its verb and message, never the time it was kept, which is new on every crash.
     crashState(join(run, "task", "crash.json")),
-    text(join(run, "human-wait.json")),
+    withWait ? text(join(run, "human-wait.json")) : "",
     parked,
+    ...INPUT_FILES.map((name) => text(configFileOf(root, name))),
+    pbBuild(),
   ];
   return createHash("sha256").update(parts.join("\0")).digest("hex");
 }
+
+// The human's guidance and the config: what every step reads besides the tree and the run.
+const INPUT_FILES = ["human-guidance.json", "test-config.json", "git-config.json", "doc-config.json"];
 
 function readMarker(root) {
   try {

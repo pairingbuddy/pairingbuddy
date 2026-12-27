@@ -251,6 +251,24 @@ from wording.
      question declares keeps the work as it is (`keep`, from `acting` in `shared-node/gates.mjs`). Any other answer is a
      decision the build is handed (`decisionBehaviour` in `shared-node/task-decision.mjs`);
    - whether a unit promotes: a `Promotes:` line under its heading (`promotesToMain` in `shared-node/human-step.mjs`).
+2. **Facts come from the tree at HEAD, not stored records.** A claim pb acts on is recomputed at HEAD before pb acts on
+   it: conflict markers and dropped base work (`shared-node/detector-born.mjs` retires a detector's question once it no
+   longer fires), a finding still standing (`shared-node/finding-standing.mjs`, `shared-node/stale-findings.mjs`), a red
+   suite (the checkpoint's own run), and a kept refusal (`standingRefusal` in `shared-node/refused-verb.mjs`, which stands
+   only while the inputs it refused on hold).
+3. **Progress is guaranteed in one place.** pb's next step is a function of the run's inputs and of pb's build, so the
+   step and its inputs have one fingerprint (`stateFingerprint` in `shared-node/auto-loop.mjs`): HEAD, the branch, the
+   tree outside pb's own state, the base's tip, the unit with its answers, the run's records with the task text, the
+   parked units, the human's guidance, the config and pb's build. Two guards read it, both where `pb status --action`
+   chooses the step (`shared-node/next-action.mjs`): a step whose verb refused on these inputs is not named again
+   (`repeatedRefusal`), and a step told `STALL_AFTER` times on them is a loop (`loopHold`). Either way, under auto, the
+   unit is set aside with the doubt recorded for the human, and the next unit goes on. Any input that moves lets the step
+   be tried again. A stage's rerun is judged on the stage's own inputs the same way (`shared-node/futile-rerun.mjs`,
+   `shared-node/stage-inputs.mjs`), and a parked unit pb takes up on its own judgement is taken up once per its head,
+   base and pb build (`takeUpInputs` in `shared-node/auto-route.mjs`): a parked unit is not checked out, so the open
+   run's fingerprint cannot see it.
+4. **In auto, a stuck item becomes a doubt.** pb records it on the unit's questions and goes on; the draft pull request
+   lists it for the human's review. Only steps that reach main, release, or are `[HUMAN]` tasks wait for the human.
 
 ### Rework limits
 
