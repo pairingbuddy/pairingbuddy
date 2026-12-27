@@ -9,7 +9,7 @@ import { readLedger, updateLedger } from "./ledger.mjs";
 import { writePlanText } from "./plan-boxes.mjs";
 import { planFileOf } from "./plan-store.mjs";
 import { withTaskLine } from "./plan-text.mjs";
-import { FIXED_LATER_ANSWER, GO_ON_ANSWER, SETTLED_ANSWER, answerAct, taskTitle } from "./questions.mjs";
+import { FIXED_LATER_ANSWER, GO_ON_ANSWER, SETTLED_ANSWER, answerAct, chosenOption, taskTitle } from "./questions.mjs";
 import { stampedTask } from "./run-task.mjs";
 
 const flat = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
@@ -37,10 +37,11 @@ const lower = (text) => text.toLowerCase();
 const keepOf = ({ keep, options, act }) => (typeof keep === "string" ? keep : act !== undefined && Array.isArray(options) && options.length === 2 ? options.find((option) => option !== act.answer) : undefined);
 
 // The behaviour a decision adds ({ answer, keep?, options?, act? }), or null: the answer past pb's own words, unless it is
-// declared to change nothing (ARCHITECTURE.md, Progress rules: meaning is declared, never told from wording). Any other
-// answer, short or long, is the build's to judge.
+// declared to change nothing (ARCHITECTURE.md, Progress rules: meaning is declared, never told from wording). A typed
+// answer that names an offered option is that option (questions.mjs chosenOption). Any other answer is the build's to judge.
 export function decisionBehaviour(question) {
-  let text = flat(question?.answer);
+  const chosen = chosenOption(question ?? {});
+  let text = flat(chosen ?? question?.answer);
   for (const prefix of [...ANSWER_PREFIXES, ...ANSWER_PREFIXES]) text = text.replace(prefix, "");
   text = text.replace(/\.$/, "").trim();
   const keep = keepOf(question ?? {});
