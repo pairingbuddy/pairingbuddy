@@ -1,12 +1,8 @@
 // A finishing verb pb refused, and the state it refused on. pb status --action names a finishing verb as the session's
 // next step (publish, pr refresh, task end); once that verb refused, naming it again on the same state only repeats the
 // refusal (T11w, 2026-12-11: eighteen hours of "run pb publish"). So the refusal is kept in run/human-wait.json with a
-// fingerprint of the state, and status names the refusal instead while the state is the same. Node built-ins only.
-import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { unitGitCwd } from "./unit-git-cwd.mjs";
+// fingerprint of the state, and status names the refusal instead while the state is the same.
+import { stateFingerprint } from "./auto-loop.mjs";
 
 export const FINISH_VERBS = ["publish", "pr refresh", "task end"];
 
@@ -18,36 +14,11 @@ export const ROUTED_VERBS = [...FINISH_VERBS, "unit status", "run open"];
 // The command a kept refusal is of, as status would name it: a finishing verb by its name alone, any other with its words.
 export const refusedCommand = (refusal) => [refusal.verb, ...(FINISH_VERBS.includes(refusal.verb) || !Array.isArray(refusal.args) ? [] : refusal.args)].join(" ");
 
-const readOr = (path) => {
-  try {
-    return existsSync(path) ? readFileSync(path, "utf8") : "";
-  } catch {
-    return "";
-  }
-};
-
-const gitOr = (root, args) => {
-  try {
-    return execFileSync("git", args, { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  } catch {
-    return "";
-  }
-};
-
-// What a finishing verb's checks read: the run's ledger, the unit record, HEAD, the branch checked out and the tree. Equal fingerprints mean the
-// verb would refuse the same way again.
-export function refusalState(root) {
-  const run = join(root, ".pairingbuddy", "run");
-  const ledger = readOr(join(run, "task", "ledger.json"));
-  let seq = null;
-  try {
-    seq = JSON.parse(ledger).seq ?? null;
-  } catch {
-    // no ledger
-  }
-  const parts = [String(seq), readOr(join(run, "unit.json")), gitOr(root, ["rev-parse", "HEAD"]), gitOr(root, ["symbolic-ref", "-q", "HEAD"]), gitOr(root, ["status", "--porcelain", "--untracked-files=all"])];
-  return createHash("sha256").update(parts.join("\0")).digest("hex");
-}
+// What a routed verb's checks read is what every step is made from: the one fingerprint of the run's inputs the loop
+// guard counts on (auto-loop.mjs stateFingerprint), the kept refusal's own record left out. Equal fingerprints mean the
+// verb would refuse the same way again; any input that moves (HEAD, the tree, the base, an answer, guidance, pb's build)
+// lets it be named again.
+export const refusalState = (root) => stateFingerprint(root, { withWait: false });
 
 // The kept refusal when it is of `verb` (any routed verb when omitted) and the state has not moved since; else undefined.
 export function standingRefusal(root, refusal, verb) {
