@@ -154,6 +154,22 @@ test("final checks before pr-draft: pb runs each with a command and asks nothing
   assert.match(question, /S1 passes against the paid model/, "G:publish notes the check a person runs");
 });
 
+// A rework that replaced a task's final check with its own: the old check fails (a port clash in the live run), and running
+// it failed the publish and queued the same rework again. It is retired: kept in the record, never run, and no question.
+test("final checks before pr-draft: a check a later task replaced is retired, never run, and asks nothing", () => {
+  const { repo } = idlePublishRun();
+  const [first] = readUnitRecord(repo).tasks;
+  changeUnit(repo, { tasks: [{ ...first, finalChecks: [{ id: "stack-up", description: "The stack starts", command: "exit 1" }] }, { ...first, title: "Rework 1 in Export: run the stack on its own ports", finalChecks: [{ id: "stack-up-fresh", description: "The stack starts on its own ports", command: "true", replaces: "stack-up" }] }] });
+
+  const ran = json(pb(repo, "final-check", "run"));
+
+  assert.deepEqual(ran.ran.map(({ description, result }) => [description, result]), [["The stack starts on its own ports", "pass"]]);
+  assert.deepEqual(ran.retired, [{ id: "1.stack-up", by: "2.stack-up-fresh" }]);
+  assert.deepEqual(readUnitRecord(repo).questions ?? [], [], "a retired check asks nothing");
+  assert.equal(readUnitRecord(repo).tasks[0].finalChecks[0].id, "stack-up", "the retired check stays in the record");
+  assert.doesNotMatch(statusAction(repo), /final-check run/, "nothing is left to run");
+});
+
 test("a fourth Rework answer still adds its task: each one is the human's own request", () => {
   const { repo } = idlePublishRun();
   const reworked = [1, 2, 3].map((k) => ({ ...ANSWERED, ambiguity: `Earlier question ${k}?`, settled: "rework", rework: `Rework ${k} in Export: Earlier question ${k}?` }));

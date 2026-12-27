@@ -1,7 +1,7 @@
 // Closing a unit on disk (D19): the I/O half of the unit rules in unit.mjs, which stays pure. Node built-ins, and the pure questions list.
 import { planFileOf } from "./plan-store.mjs";
 import { appendGuidance, guidanceIn } from "./gates.mjs";
-import { addQuestions, taskTitle, answerQuestion, answerAct, closeLikelySettled, isHumanAnswer, openQuestions, QuestionRefused, reworkTask, settleQuestion } from "./questions.mjs";
+import { addQuestions, taskTitle, answerQuestion, answerAct, closeLikelySettled, isHumanAnswer, openQuestions, QuestionRefused, reworkParts, reworkTask, settleQuestion } from "./questions.mjs";
 import { writePlanText } from "./plan-boxes.mjs";
 import { parsePlan } from "./plan.mjs";
 import { knownTaskTitles, nextTaskNumber } from "./task-numbers.mjs";
@@ -307,11 +307,21 @@ export function settleQuestionInUnit(root, n, how, { unitPath = join(root, ".pai
     return { settled: "keep", ceiling: true };
   }
   const planTitles = planTasks.map(({ title: each }) => each);
-  const { title, text } = reworkTask(unit.unit ?? unit.branch, nextTaskNumber("Rework", knownTaskTitles(root, unit, planTitles)), question);
+  // A rework of behaviour and structure runs as two tasks, each on the route that can do its items (questions.mjs
+  // reworkParts): the behaviour first, then the structure, numbered in turn.
+  const name = unit.unit ?? unit.branch;
+  const known = knownTaskTitles(root, unit, planTitles);
+  const parts = reworkParts(question);
+  const numbers = parts.map((_, i) => nextTaskNumber("Rework", known) + i);
+  const titles = numbers.map((k) => reworkTask(name, k, question).title);
+  const tasks = parts.map((part, i) => reworkTask(name, numbers[i], question, { part, other: parts.length === 2 ? titles[1 - i] : null }));
+  const [{ title }] = tasks;
   // The plan is checked before it is written, and before the unit's record is: a refusal leaves both as they were.
-  if (planPath !== null) writePlanText(planPath, insertTaskInUnit(planText, unit.unit, text));
-  writeJson(path, settleQuestion(unit, n, "rework", title));
-  return { settled: "rework", task: title };
+  if (planPath !== null) writePlanText(planPath, insertTaskInUnit(planText, unit.unit, tasks.map(({ text }) => text).join("\n")));
+  const settled = settleQuestion(unit, n, "rework", title);
+  const also = tasks.length === 2 ? { ...settled, questions: settled.questions.map((q, i) => (i === n - 1 ? { ...q, reworkAlso: tasks[1].title } : q)) } : settled;
+  writeJson(path, also);
+  return { settled: "rework", task: title, ...(tasks.length === 2 ? { also: tasks[1].title } : {}) };
 }
 
 // The human agreed the open unit's probably-settled questions are settled (pb human answer settled): each is closed at

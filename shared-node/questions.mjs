@@ -4,6 +4,8 @@
 // (human-queue.mjs). Pure.
 import { kindOf } from "./human-queue.mjs";
 import { dependencyAnswer } from "./stack.mjs";
+import { splitReworkItems } from "./rework-items.mjs";
+import { pbTypeLine } from "./stated-type.mjs";
 
 // A task's title: the first line of its plan text, without bold markers. The ledger keeps the task's whole text, and a
 // question names its task by title only; an old record with the whole text reads the same way.
@@ -237,20 +239,63 @@ export const FINAL_CHECK_CRITERION = "The full suite, lint and format pass: a fi
 
 const cut = (text, max) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 
+// ---------- each rework item on the route that can do it ----------
+// Live: a rework listed behaviour fixes beside renames, doc comments and duplicate tests, ran as one bug fix, and the
+// structural items went back to the build three times, which only adds tests. A rework whose findings hold both kinds
+// (rework-items.mjs) runs as two tasks: the behaviour items as a bug fix (the build, test first), then the structural
+// items as a refactoring (refactor-code and refactor-tests, no failing test first). Each states its type, so intake routes
+// it, and each one's done condition is its own items, so its review and its end check only what its route can do.
+// Returns [{ kind: "behaviour" | "structure" | null, items }]: one part of kind null when nothing is structure (the task
+// as it always was), one structure part when everything is.
+export function reworkParts({ findings } = {}) {
+  const { behaviour, structure } = splitReworkItems(findings);
+  if (structure.length === 0) return [{ kind: null, items: behaviour }];
+  return behaviour.length === 0 ? [{ kind: "structure", items: structure }] : [{ kind: "behaviour", items: behaviour }, { kind: "structure", items: structure }];
+}
+
+const PARTS = {
+  behaviour: {
+    heading: "This task's items (behaviour: each is fixed with a failing test first)",
+    left: "the items that change only structure (names, comments, docs, the tests' own shape), which it does on the refactor route with no failing test first. Leave them to it",
+    type: pbTypeLine("bug_fix", "each of its items changes behaviour, fixed test first"),
+    criterion: "Each of this task's items above follows the answer.",
+  },
+  structure: {
+    heading: "This task's items (structure: names, comments, docs and the tests' own shape; no behaviour changes, so no failing test first)",
+    left: "the items that change behaviour, which the build fixes test first. Leave them to it",
+    type: pbTypeLine("refactoring", "each of its items changes structure, not behaviour"),
+    criterion: "Each of this task's items above follows the answer, and no behaviour changes.",
+  },
+};
+
 // The task rework number k of the unit runs as: its title, its body (context) and the markdown pb inserts into the plan.
-export function reworkTask(unitName, k, { task, ambiguity, answer }) {
+// part: the items this task does (reworkParts), and other: the title of the task that does the rest, when it is split.
+export function reworkTask(unitName, k, { task, ambiguity, answer }, { part = { kind: null }, other = null } = {}) {
   const title = cut(`Rework ${k} in ${flat(unitName)}: ${flat(ambiguity)}`, TITLE_MAX);
-  const context = ["**Goal:** Change the work already done so it follows the human's answer to a question set aside for them.", `**The question (from ${taskTitle(task)}):** ${flat(ambiguity)}`, `**The human's answer:** ${flat(answer)}`, `**Acceptance criteria:**\n- The work already done follows the answer.\n- ${FINAL_CHECK_CRITERION}`].join("\n\n");
+  const own = PARTS[part.kind];
+  const goal = ["**Goal:** Change the work already done so it follows the human's answer to a question set aside for them.", `**The question (from ${taskTitle(task)}):** ${flat(ambiguity)}`, `**The human's answer:** ${flat(answer)}`];
+  const split = own === undefined ? [] : [`**${own.heading}:**\n${part.items.map((item) => `- ${flat(item)}`).join("\n")}`, ...(other === null ? [] : [`**Left to ${flat(other)}:** ${own.left}.`]), own.type];
+  const criterion = own === undefined ? "The work already done follows the answer." : own.criterion;
+  const context = [...goal, ...split, `**Acceptance criteria:**\n- ${criterion}\n- ${FINAL_CHECK_CRITERION}`].join("\n\n");
   return { title, context, text: `- [ ] **${title}**\n\n${context.replace(/^(?=.)/gm, "  ")}\n` };
 }
 
+// The titles a settled rework runs as: its task, and the task that does its structural items when it was split.
+export const reworkTitles = (question) => [question.rework, question.reworkAlso].filter((title) => typeof title === "string" && title !== "");
+
 // The unit's settled rework no task has run yet, as a run's task, or null: with no plan, its own next step, as a Mend is.
-// live(question): whether the question it was settled from still stands (detector-born.mjs: a detector that no longer fires
-// leaves nothing to rework).
+// A split rework runs its tasks in turn. live(question): whether the question it was settled from still stands
+// (detector-born.mjs: a detector that no longer fires leaves nothing to rework).
 export function pendingRework(unit, { live = () => true } = {}) {
   const done = new Set((unit.tasks ?? []).map(({ title }) => String(title ?? "").split("\n\n")[0]));
-  const question = listed(unit).find((each) => each.settled === "rework" && !done.has(each.rework) && live(each));
-  return question === undefined ? null : { description: question.rework, context: reworkTask("", 0, question).context };
+  const question = listed(unit).find((each) => each.settled === "rework" && reworkTitles(each).some((title) => !done.has(title)) && live(each));
+  if (question === undefined) return null;
+  const titles = reworkTitles(question);
+  const parts = reworkParts(question);
+  const at = titles.findIndex((title) => !done.has(title));
+  const part = titles.length === parts.length ? parts[at] : { kind: null };
+  const other = titles.length === 2 ? titles[1 - at] : null;
+  return { description: titles[at], context: reworkTask("", 0, question, { part, other }).context };
 }
 
 // The settle verb an answer that asks pb to act names (rework, run or restack), or null when the session judges it.

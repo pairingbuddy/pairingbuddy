@@ -194,13 +194,14 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
       "description": "string (what the check shows, in the task's words)",
       "command": "string (the command pb runs for it; with needs_person, the exact steps and commands a person follows to test it locally)",
       "why": "string (optional: why no test can show it, with its cost or time when known)",
-      "needs_person": "boolean (optional: true when it needs a person, a paid service or an external account)"
+      "needs_person": "boolean (optional: true when it needs a person, a paid service or an external account)",
+      "replaces": "string (optional: the id of an earlier task's final check this one takes the place of)"
     }
   ]
 }
 ```
 
-`final_checks` is optional: leave it out when every criterion is a test. `family` and `family_none_reason` are for a bug fix only: it gives one of them (Step 2), and any other task leaves both out.
+`final_checks` is optional: leave it out when every criterion is a test. When the prompt lists the unit's earlier final checks and the task replaces one of them with a check of its own, set that check's `replaces` to the earlier check's id: pb retires the earlier one, keeps it in the record and never runs it. `family` and `family_none_reason` are for a bug fix only: it gives one of them (Step 2), and any other task leaves both out.
 
 With no `<paths>` block:
 

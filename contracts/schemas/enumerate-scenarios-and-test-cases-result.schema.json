@@ -152,6 +152,10 @@
           "needs_person": {
             "type": "boolean",
             "description": "True when it needs a person, a paid service or an external account (a paid API, a real deploy, clicking through a UI, real credentials): pb does not run it, and the pull request lists its steps under How to test locally"
+          },
+          "replaces": {
+            "type": "string",
+            "description": "Optional. The id of an earlier task's final check (as the prompt's earlier_final_checks lists it) that this check takes the place of: pb retires that one, keeps it in the record and never runs it"
           }
         },
         "additionalProperties": false

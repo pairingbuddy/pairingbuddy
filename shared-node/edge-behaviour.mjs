@@ -10,6 +10,7 @@ import { isClosedCycle } from "./cycle-route.mjs";
 import { plainName } from "./plain-names.mjs";
 import { isTestPath } from "./related-tests.mjs";
 import { claimWords, sameClaim } from "./lens-merge.mjs";
+import { isStructureItem } from "./rework-items.mjs";
 
 // The most new lines of code a change outside RED and GREEN may add with no failing test first. A fix of existing code,
 // a guard or a call put right, takes a few; an extract or a move adds almost none, its lines moved. A missing section,
@@ -359,7 +360,9 @@ export function behaviourParts(text) {
 
 // The tests record with these gaps added, each text once: { id, text, from, part? }. from: { stage, attempt, key, step,
 // files }. prefix names the ids: edge-<n> for behaviour a step handed back, each of its parts a gap of its own (part:
-// { n, of, whole }), and acceptance-<n> for an acceptance check still failing, kept whole.
+// { n, of, whole }), decision-<n> for behaviour a decision made in the middle of the task adds (task-decision.mjs), kept
+// whole as the one answer it is (its "and a test for each" is no behaviour of its own), and acceptance-<n> for an
+// acceptance check still failing, kept whole.
 export function withEdgeGaps(tests, texts, from, prefix = "edge") {
   const gaps = gapsOf(tests);
   const known = new Set(gaps.map(({ text }) => text));
@@ -519,18 +522,34 @@ export function edgeGapStates({ tests, rows = [], textOnly = () => null, docs = 
     else if (typeof gap.coveredBy === "string") states.push({ ...gap, built: true, by: gap.coveredBy });
     else if (docsOnly(gap, docs)) states.push({ ...gap, built: true, by: DOCS_BY });
     else if (answer !== undefined) states.push({ ...gap, built: true, by: FIXED_BY(answer.id) });
-    else states.push({ ...gap, built: rows.some((row) => (row.test_case_id === gap.id || row.scenario_id === gap.id) && builds(row)) });
+    else {
+      const built = rows.some((row) => (row.test_case_id === gap.id || row.scenario_id === gap.id) && builds(row));
+      states.push({ ...gap, built, ...(!built && isStructureGap(gap) ? { route: REFACTOR_ROUTE } : {}) });
+    }
   }
   return states;
 }
+
+// ---------- structure is the refactor route's ----------
+// Live: a fix refused as new behaviour named structural work (duplicate tests removed, comments updated, cases run from
+// one shared contract), each became a gap, and the safety net sent them back to the build three times: the build only adds
+// tests, so it never made them. A gap whose words are structure (rework-items.mjs) is the refactor route's: it is never
+// work for the build (unbuiltEdgeGaps leaves it out, so it is never handed or sent back), and the task's end hands it on
+// as rework that runs on the refactor route (gates.mjs). An acceptance check's gap is never read as structure.
+export const REFACTOR_ROUTE = "refactor";
+const isStructureGap = (gap) => gap.from?.step !== "acceptance" && !String(gap.id).startsWith("acceptance-") && isStructureItem(gap.text);
+
+// The gaps left to the refactor route: structure no test built, not left to the human and no repeat of another gap.
+export const structureGaps = (facts) => edgeGapStates(facts).filter(({ route, doubt, duplicateOf }) => route === REFACTOR_ROUTE && doubt === undefined && duplicateOf === undefined);
 
 // The code files among paths, tests left out: what a gap's behaviour may live in.
 export const codeFilesOf = (paths) => [...new Set((Array.isArray(paths) ? paths : []).filter((path) => typeof path === "string" && isCode(path)))];
 
 // Every reader of edge gaps (the stop, the hand-off to the build, task end, status, pane and report) reads them from
 // edgeGapStates, so none calls a gap open that another calls built (live, #258: a docs gap shown built, stopped on as open).
-// A gap left to the human (doubt), or one that repeats an earlier gap (duplicateOf), is no work for the build.
-export const unbuiltEdgeGaps = (facts) => edgeGapStates(facts).filter(({ built, doubt, duplicateOf }) => !built && doubt === undefined && duplicateOf === undefined).map(({ built: _built, ...gap }) => gap);
+// A gap left to the human (doubt), one that repeats an earlier gap (duplicateOf), or one the refactor route does (route),
+// is no work for the build.
+export const unbuiltEdgeGaps = (facts) => edgeGapStates(facts).filter(({ built, doubt, duplicateOf, route }) => !built && doubt === undefined && duplicateOf === undefined && route === undefined).map(({ built: _built, ...gap }) => gap);
 
 // The unbuilt gaps no build pass was handed yet.
 export const pendingEdgeGaps = (facts) => unbuiltEdgeGaps(facts).filter((gap) => gap.handed === undefined);
@@ -562,6 +581,7 @@ const STEP_WORDS = { fix: "fix", mend: "mend", "refactor-step": "refactor step",
 // Where a gap came from, in plain words: the stage and step that handed it back, and at which attempt.
 export function gapOrigin({ from = {}, refused }) {
   const stage = plainName(from.stage) ?? from.stage ?? "an unknown stage";
+  if (from.step === "decision") return `from a decision made during the ${stage}${Number.isInteger(from.attempt) ? ` at attempt ${from.attempt}` : ""}`;
   const step = STEP_WORDS[from.step] ?? from.step ?? "step";
   return `from the ${stage}'s ${step}${Number.isInteger(from.attempt) ? ` at attempt ${from.attempt}` : ""}${refused === true ? ", refused as new behaviour with no failing test first" : ""}`;
 }
@@ -628,7 +648,7 @@ const partText = (part) => (part === undefined ? "" : ` It is part ${part.n} of 
 export function edgeGapsReport(gaps) {
   return {
     status: "incomplete",
-    notes: "Behaviour the task needs that no test covers, found after the build (an acceptance check, a done condition, the review). Add a test case and a placeholder for each gap: its RED fails first, then its GREEN writes it. Give each new row the gap's own id as its test_case_id and scenario_id, so pb knows which gap it builds. Each test must call the code the behaviour runs in and check what it does: pb refuses a test that only reads source text and matches words in it. If existing tests already check a gap, its row's RED names them in already_covered instead. A test that passes at once, new or existing, is fine: it must fail under its RED's mutation, a tiny change to the code it tests that pb applies and puts back.",
+    notes: "Behaviour the task needs that no test covers, found after the build (an acceptance check, a done condition, the review, a decision made during the task). Add a test case and a placeholder for each gap: its RED fails first, then its GREEN writes it. Give each new row the gap's own id as its test_case_id and scenario_id, so pb knows which gap it builds. Each test must call the code the behaviour runs in and check what it does: pb refuses a test that only reads source text and matches words in it. If existing tests already check a gap, its row's RED names them in already_covered instead. A test that passes at once, new or existing, is fine: it must fail under its RED's mutation, a tiny change to the code it tests that pb applies and puts back.",
     gaps: gaps.map(({ id, text, part }) => ({ scenario_id: id, test_case_id: id, description: `${text}. No test covers it yet: write a failing test for it first.${partText(part)}` })),
   };
 }

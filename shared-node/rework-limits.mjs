@@ -213,7 +213,7 @@ const humanSpokeSince = (unit, since) => typeof since === "string" && listed(uni
 // settled it: the human's rework counts in the same ledger. A task with no plan (the session wrote it) is when the unit's
 // last task left findings for review and the human said nothing since it ended.
 export function openedFromReview(unit, { planTitle = "" } = {}) {
-  if (typeof planTitle === "string" && planTitle !== "") return listed(unit.questions).some((q) => q.settled === "rework" && q.rework === planTitle);
+  if (typeof planTitle === "string" && planTitle !== "") return listed(unit.questions).some((q) => q.settled === "rework" && (q.rework === planTitle || q.reworkAlso === planTitle));
   const last = listed(unit.tasks).at(-1);
   return last !== undefined && leftReview(unit, last.title) && !humanSpokeSince(unit, last.endedAt);
 }
