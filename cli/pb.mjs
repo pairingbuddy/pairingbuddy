@@ -2246,8 +2246,8 @@ function configRuns(root, ledger) {
   return rows;
 }
 
-// Every runner's test folder: a test step may change any of them. A repo's list of test files (the former tests/js_suite.py, since removed, named the
-// JS files pytest ran) can sit in another runner's folder than the test it lists, and refusing it there left it
+// Every runner's test folder: a test step may change any of them. A repo's list of test files (tests/js_suite.py names the
+// JS files pytest runs) can sit in another runner's folder than the test it lists, and refusing it there left it
 // uncommitted (Task 115d, 2026-12-01).
 // Each row's runner is checked first, so a row naming no runner of the config is refused as before.
 function allTestDirectories(config, rows = []) {
