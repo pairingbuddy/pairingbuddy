@@ -203,13 +203,23 @@ export const handledQuestions = (unit) => listed(unit)
 // the session settles each as rework (the answer changes work already done) or keep (it only guides what comes next).
 export const answeredQuestions = (unit) => listed(unit).map((question, i) => ({ ...question, n: i + 1 })).filter((question) => isAnswered(question) && question.settled === undefined);
 
+// The offered option a typed answer names, or null: an answer equal to an option's label, or to the label's words before
+// its first colon (trimmed, any case), is that option, with the kind it declares (keep, act). Free text that names no
+// option is an instruction of its own. No word lists: only what the question offered.
+const folded = (text) => String(text ?? "").replace(/\s+/g, " ").trim().replace(/\.$/, "").toLowerCase();
+export function chosenOption({ answer, options } = {}) {
+  const said = folded(answer);
+  if (said === "" || !Array.isArray(options)) return null;
+  return options.find((option) => typeof option === "string" && [option, option.split(":")[0]].some((label) => folded(label) === said)) ?? null;
+}
+
 // The one rule at every gate: what the human's answer asks pb to do ({ does: "rework" | "run" | "restack", ... }), or null when it only
 // guides. Picking the option a question offers with an act (its `act`, in data) asks for that act; words that say Rework
 // ask for a rework. Settling the human's answer carries it out whatever verb the session gives, so their answer that asks is
 // never kept only; pb's own answer only proposes, and the session's verb wins over it (unit-files.mjs settleVerbOf).
-export function answerAct({ answer, act } = {}) {
+export function answerAct({ answer, act, options } = {}) {
   const said = String(answer ?? "").trim().toLowerCase();
-  if (act !== undefined && said.startsWith(String(act.answer).toLowerCase())) return act;
+  if (act !== undefined && (said.startsWith(String(act.answer).toLowerCase()) || chosenOption({ answer, options }) === act.answer)) return act;
   return /^rework\b/.test(said) ? { does: "rework" } : null;
 }
 

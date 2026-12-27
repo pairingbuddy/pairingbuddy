@@ -248,8 +248,9 @@ from wording.
    - which symbols a finding is about: a lens finding's `symbols`, looked for at HEAD (`shared-node/finding-standing.mjs`).
      None declared is unclear, and the finding is still queued;
    - whether an answer changes anything: pb's own answers (go on as the task says, a settled note) and the option a
-     question declares keeps the work as it is (`keep`, from `acting` in `shared-node/gates.mjs`). Any other answer is a
-     decision the build is handed (`decisionBehaviour` in `shared-node/task-decision.mjs`);
+     question declares keeps the work as it is (`keep`, from `acting` in `shared-node/gates.mjs`). A typed answer equal to an
+     offered option's label, or to its words before the first colon, is that option with its declared kind (`chosenOption`
+     in `shared-node/questions.mjs`). Any other answer is a decision the build is handed (`decisionBehaviour` in `shared-node/task-decision.mjs`);
    - whether a unit promotes: a `Promotes:` line under its heading (`promotesToMain` in `shared-node/human-step.mjs`).
 2. **Facts come from the tree at HEAD, not stored records.** A claim pb acts on is recomputed at HEAD before pb acts on
    it: conflict markers and dropped base work (`shared-node/detector-born.mjs` retires a detector's question once it no

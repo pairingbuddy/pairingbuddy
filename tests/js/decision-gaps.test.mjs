@@ -10,6 +10,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { decisionBehaviour } from "../../shared-node/task-decision.mjs";
+import { answerAct, chosenOption } from "../../shared-node/questions.mjs";
 import { edgeGapsToHand, gapOrigin, unbuiltEdgeGaps } from "../../shared-node/edge-behaviour.mjs";
 import { decideInUnit } from "../../shared-node/unit-files.mjs";
 import { makeRepo, pb } from "./cli-repo-fixture.mjs";
@@ -39,6 +40,23 @@ test("a decision's behaviour is its answer past pb's own words, and only an answ
   for (const none of [{ answer: "Go on as the task says" }, { answer: "Follow the human's earlier decision: Go on as the task says" }, { answer: "Leave it as it is", keep: "Leave it as it is" }, { answer: "Publish as it is.", keep: "Publish as it is" }, { answer: "Settled: the task that raised it ended with its full suite passing." }, { answer: "" }]) {
     assert.equal(decisionBehaviour(none), null, JSON.stringify(none));
   }
+});
+
+// A typed answer that is one of the offered options, by its whole label or by the label's words before its first colon
+// (trimmed, any case), is that option with its declared kind. Only free text that matches no option is a new instruction.
+test("a typed answer that names an offered option is that option: a keep adds no gap, an act asks for its act", () => {
+  const offered = { options: ["Yes: rework it in this unit", "Go on: leave it as it is"], act: { answer: "Yes: rework it in this unit", does: "rework" }, keep: "Go on: leave it as it is" };
+
+  assert.equal(decisionBehaviour({ ...offered, answer: " go on " }), null, "the keep's leading words");
+  assert.equal(decisionBehaviour({ ...offered, answer: "GO ON: LEAVE IT AS IT IS" }), null, "the keep's whole label");
+  assert.deepEqual(answerAct({ ...offered, answer: "yes" }), offered.act, "the act's leading words ask for its act");
+  assert.equal(chosenOption({ ...offered, answer: "yes" }), offered.options[0]);
+  assert.equal(chosenOption({ ...offered, answer: "yes please, and add a test" }), null, "free text matches no option");
+  assert.equal(decisionBehaviour({ ...offered, answer: "yes please, and add a test" }), "yes please, and add a test");
+});
+
+test("a typed answer naming an option with no declared kind is that option's words", () => {
+  assert.equal(decisionBehaviour({ options: ["Port 8080: the default one", "Port 9090"], answer: "port 8080" }), "Port 8080: the default one");
 });
 
 test("an older question with an act but no keep keeps its other option as the one that changes nothing", () => {
