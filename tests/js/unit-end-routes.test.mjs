@@ -224,6 +224,17 @@ test("a full suite that failed at HEAD after a base merge: status names plan nex
   assert.match(plan, /tests\/x\.mjs::breaks/, "the task names what failed");
 });
 
+// A suite Mend brings no behaviour a failing test could be written for: it opens on the code mend route, whose safety net
+// hands the red to its fixer first (mend-no-new-test.test.mjs), never on a route whose build needs a new failing test.
+test("a suite Mend's run opens on the code mend route, with no intake, scenarios or build", () => {
+  const { repo } = idlePublishRun();
+  changeUnit(repo, { rebaseSuite: failedAt(headOf(repo.dir)) });
+
+  assertTaskNext(repo, /^Mend 1 in Export: the full suite fails at HEAD [0-9a-f]{7}/);
+
+  assert.equal(readLedger(ledgerFile(repo)).taskType, "code_mend");
+});
+
 test("a suite Mend still to do that names an earlier HEAD is written for the HEAD the suite fails at now, never a second Mend", () => {
   const { repo } = idlePublishRun();
   const earlier = headOf(repo.dir);

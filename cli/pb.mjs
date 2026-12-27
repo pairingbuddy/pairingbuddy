@@ -137,7 +137,7 @@ import { mergeRefOfTask } from "../shared-node/ref-merge-task.mjs";
 import { releasedBySwitch } from "../shared-node/movable.mjs";
 import { pbTypeLine, statedOf, statedType } from "../shared-node/stated-type.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, isConflictMendTitle, isSuiteMendTitle, mendTaskEdits, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed, droppedMergeRoute, heldBaseRoute, isRestoreRun, markedFilesAt, restoreRan, restoreStepOf, restoreVerdict } from "../shared-node/unit-end.mjs";
+import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, isConflictMendTitle, isSuiteMendTitle, mendTaskEdits, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMendRun, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed, droppedMergeRoute, heldBaseRoute, isRestoreRun, markedFilesAt, restoreRan, restoreStepOf, restoreVerdict } from "../shared-node/unit-end.mjs";
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, handedLines, humanCommand, humanLine, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, taskDoneCommand, typedCommand } from "../shared-node/verbs.mjs";
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
@@ -146,6 +146,7 @@ import { baseStep, baseStepWords, isBranchWork, planBaseOf, withBasePr } from ".
 import { humanStepWaitWords, unitsBeforeHumanStep, unitsBeforePromotion } from "../shared-node/human-step.mjs";
 import { checkRedText, fixProposal, mendChoice, redCause, redChecks, redSignature, sameRedStart, withGreenChecks } from "../shared-node/check-red.mjs";
 import { readStageInputs } from "../shared-node/stage-inputs.mjs";
+import { inputsChanged } from "../shared-node/futile-rerun.mjs";
 import { renameLeftovers, renamesBetween } from "../shared-node/rename-leftovers.mjs";
 import { stagePaths } from "../shared-node/stage-paths.mjs";
 import { droppedBaseWork, droppedHold, droppedText, restoreTask, restoreTitle } from "../shared-node/dropped-base-work.mjs";
@@ -661,8 +662,9 @@ function endOpenRun(root, ledger, because) {
 // files are prose that no test runner reads as a test, or when the task is a conflict Mend with nothing left to resolve on
 // the branch (it only verifies); null otherwise, so intake types the task.
 function lightMendTypeOf(root, task, configHash = validatedConfigHash(root)) {
-  // The review of a base merge's files resolved by hand is reviewing only: the code mend route, its safety net alone.
-  if (task !== null && isMergeReviewTitle(task.description)) return CODE_MEND_TYPE;
+  // The review of a base merge's files resolved by hand is reviewing only: the code mend route, its safety net alone. A
+  // suite Mend brings no behaviour to test first: the same route, whose safety net hands the red to its fixer first.
+  if (task !== null && (isMergeReviewTitle(task.description) || isSuiteMendTitle(task.description))) return CODE_MEND_TYPE;
   const unit = existsSync(unitPathOf(root)) ? readOpenUnit(root) : null;
   if (unit === null || task === null || !isConflictMendTitle(task.description)) return null;
   const merge = pendingMendMerge(root, unit);
@@ -4528,8 +4530,14 @@ function stageBack(args) {
     if (problem === null) {
       if (red === null) throw new Refusal(`what ${from} was handed is usable, so there is nothing to send back`);
       const named = `the full suite fails at the ${plainName(from) ?? from}, and no build before it left it red`;
-      back = goesOn ? { from, goOn: true, problem: `${named}: ${failingTestIds(countedFailures(ledger.tests.full)).join(", ") || "a runner fails"}, after pb's mends of it stopped making progress` } : { from, to: "intake", problem: named };
-      return goesOn ? ledger : mendFirst(contract, artifactsDir, ledger, red);
+      const ids = failingTestIds(countedFailures(ledger.tests.full));
+      // A Mend's red that names no failing test (a type check, a lint) has nothing a build could write a failing test for:
+      // its fixer had its turn (ownRedAtStart), so the stage goes on with it, as with mends that stalled.
+      const untestable = isMendRun(ledger) && ids.length === 0;
+      const after = untestable ? "after pb's fixer could not turn it green, and no failing test names it for a build to write" : "after pb's mends of it stopped making progress";
+      const failing = ids.join(", ") || redChecks(countedFailures(ledger.tests.full)).map(({ command }) => `\`${command}\``).join(", ") || "a runner fails";
+      back = goesOn || untestable ? { from, goOn: true, problem: `${named}: ${failing}, ${after}` } : { from, to: "intake", problem: named };
+      return goesOn || untestable ? ledger : mendFirst(contract, artifactsDir, ledger, red);
     }
     // Behaviour handed back to the build, with the suite green: gaps go to it while its send-backs make progress; once they
     // stall, the send-back is refused and the stage goes on, and the task's end leaves each gap to the human at G:publish
@@ -4537,7 +4545,7 @@ function stageBack(args) {
     const gaps = upstream === TDD_STAGE && suiteRedProblem({ ledger }) === null ? pendingEdgeGaps(edgeFacts) : [];
     // What the send-back leaves open, so a stage that made progress since its last send-back gets another (limits.mjs).
     const open = gaps.length > 0 ? gaps.length : failingOf(ledger, from);
-    if (!sendBackMayGo(ledger.sentBack, open)) {
+    if (!sendBackMayGo(sentBackSeries(ledger), open)) {
       if (gaps.length > 0) throw new Refusal(`${GAPS_SPENT}, so nothing goes back to it: pb task end leaves ${gaps.map(({ id }) => id).join(", ")} to the human, a doubt G:publish asks. Go on with the stage`);
       // A suite the build left red with its send-backs stalled is the human's to judge at the edge (tests-red). Anything
       // else pb cannot use is pb's own limit: the stage goes on, and the human sees the problem at G:publish.
@@ -4545,10 +4553,14 @@ function stageBack(args) {
         back = { from, goOn: true, problem: `what ${plainName(upstream) ?? upstream} handed on still had a problem after its send-backs stopped making progress: ${problem}` };
         return ledger;
       }
+      // The stop and the send-back it stalled on keep the inputs: a rerun on them is futile, and a run on changed inputs
+      // starts a fresh series of send-backs (sentBackSeries).
       const words = sentBackWords(upstream, problem, redWords);
-      const stop = { reason: `tests-red: ${words.why}`, seq: ledger.seq + 1, code: "tests-red", ...words };
+      const inputs = readStageInputs(root, ledger.task);
+      const stop = { reason: `tests-red: ${words.why}`, seq: ledger.seq + 1, code: "tests-red", ...words, inputs };
       back = { from, to: upstream, problem, stop };
-      return { ...ledger, stop };
+      const sentBack = (ledger.sentBack ?? []).map((entry, i, all) => (i === all.length - 1 ? { ...entry, stalledOn: inputs } : entry));
+      return { ...ledger, stop, ...(sentBack.length === 0 ? {} : { sentBack }) };
     }
     const closed = closeStage(ledger, FAILED_STATUS, unknownSpend(returnsAt(artifactsDir, ledger.stage).length));
     const gates = gatesFor(contract, ledger.taskType).filter(({ stage }) => stage === upstream).map(({ name }) => name);
@@ -4570,7 +4582,16 @@ function backOf(root, contract, artifactsDir, ledger) {
   const edgeFacts = edgeGapFacts(root, ledger);
   const problem = upstream === undefined ? null : handoffProblem(upstream, artifactsDir, ledger, edgeFacts);
   const red = problem === null ? failingOf(ledger, ledger.stage.name) : null;
-  return { upstream, problem, red, goesOn: red !== null && !sendBackMayGo(ledger.sentBack, red), edgeFacts };
+  return { upstream, problem, red, goesOn: red !== null && !sendBackMayGo(sentBackSeries(ledger), red), edgeFacts };
+}
+
+// The send-backs that count toward the stall now: all of them, or only those after the last one the series stalled on
+// (stalledOn) when this stage started on other inputs (futile-rerun.mjs inputsChanged). A run a human answer or new
+// guidance fed is never stopped at once by the old count.
+function sentBackSeries(ledger) {
+  const all = ledger.sentBack ?? [];
+  const at = all.findLastIndex((entry) => entry.stalledOn !== undefined);
+  return at >= 0 && inputsChanged(all[at].stalledOn, ledger.stage?.inputs) ? all.slice(at + 1) : all;
 }
 
 // The run sent to intake as a bug fix (stated, so intake classifies nothing) naming the failing tests by id, this stage's
@@ -4646,8 +4667,9 @@ function testsRedWhy(root, ledger) {
 // A check red at the safety net's start, before pb sends the run back to the build: pb's own commit is mended first
 // (mendChoice: a revert of a lone review fix at HEAD, else a fixer handed the error, as the stage's first work). The same
 // red at the same HEAD as an earlier start is not mended the same way again (futile-rerun), and a commit that is not pb's
-// own, or one pb cannot name, goes on as before: the build is sent back to mend it, never a stop. Returns what pb stage
-// back prints, or null to go on as before.
+// own, or one pb cannot name, goes on as before: the build is sent back to mend it, never a stop. A Mend has no build to
+// send back to and no behaviour to test first, so its red goes to the fixer whatever commit caused it (isMendRun).
+// Returns what pb stage back prints, or null to go on as before.
 function ownRedAtStart(root, path) {
   const ledger = readLedger(path);
   const checks = startRedChecks(ledger);
@@ -4658,7 +4680,7 @@ function ownRedAtStart(root, path) {
   const cause = causeOf(root, ledger, checks);
   const text = checkRedText({ checks, cause });
   const output = failedRunsText(countedFailures(ledger.tests.full)).slice(-4000);
-  const choice = sameRedStart(ledger.checkRed?.starts, start) ? "build" : mendChoice({ cause, head });
+  const choice = sameRedStart(ledger.checkRed?.starts, start) ? "build" : mendChoice({ cause, head, mend: isMendRun(ledger) });
   updateLedger(path, (current) => withRedStart(current, start));
   if (choice === "build") return null;
   if (choice === "revert") {
@@ -5051,9 +5073,12 @@ async function redSuiteToMend(root, path) {
   const record = thisTree ? known : await fullSuiteNow(root, path, ledger);
   if (suiteGreen(record)) return null;
   const failing = countedFailures(record);
-  const before = ledger.tests?.mends ?? { tries: [], role: null };
+  // A series that stalled on other inputs than this run started on starts over: the run a new answer, guidance, task text,
+  // base or HEAD fed has its own tries (futile-rerun.mjs inputsChanged). On the same inputs the stall stands.
+  const kept = ledger.tests?.mends;
+  const before = kept === undefined || inputsChanged(kept.stalledOn, ledger.stage.inputs) ? { tries: [], role: null } : kept;
   const tries = withTry(before.tries, redCount(failing, record));
-  if (stalled(tries)) stopSameFailures(root, path, failing, `the build's ${tries.length} tries to mend them, in its code and in its tests, stopped making progress`, shrinkNote(record));
+  if (stalled(tries)) stopSameFailures(root, path, failing, `the build's ${tries.length} tries to mend them, in its code and in its tests, stopped making progress`, shrinkNote(record), { ...before, tries });
   // Each way to mend keeps its turn while it makes progress: the code first, then the test side (a suite list, a fixture,
   // a registration), which a code mend may not touch. A suite that only shrank is the test side's first: a test file out of
   // reach, or one deleted.
@@ -5132,12 +5157,16 @@ function countedFailures(record) {
 const failingRow = (run) => ({ runner: runKey(run), tests: run.failures ?? [], ...((run.nested ?? []).length > 0 ? { ids: failingTestIds([run]) } : {}), exitCode: run.exitCode, timedOut: run.timedOut === true });
 
 
-function stopSameFailures(root, path, failing, why, shrink = "") {
+// mends: the series that stalled, kept with the inputs it stalled on (stalledOn), as the stop keeps them: a rerun on the
+// same inputs is futile, and one on changed inputs starts a fresh series (redSuiteToMend).
+function stopSameFailures(root, path, failing, why, shrink = "", mends = null) {
   const names = failing.flatMap((run) => ((run.failures ?? []).length > 0 ? failingTestIds([run]) : [`runner ${runKey(run)} (exit ${run.exitCode})`]));
   const shown = names.slice(0, 10).join(", ") + (names.length > 10 ? `, and ${names.length - 10} more` : "");
-  const detail = `The build was sent back because the full suite fails, and ${why}${shown === "" ? "." : `: ${shown}.`}${shrink}${redRunsWords(root, readLedger(path), failing)}`;
+  const ledger = readLedger(path);
+  const detail = `The build was sent back because the full suite fails, and ${why}${shown === "" ? "." : `: ${shown}.`}${shrink}${redRunsWords(root, ledger, failing)}`;
+  const inputs = readStageInputs(root, ledger.task);
   // The failing tests and what was tried are kept on their own too, so every ask about the stop names them (ask-evidence.mjs).
-  updateLedger(path, (current) => ({ ...current, stop: { reason: `tests-red: ${detail}`, seq: current.seq + 1, code: "tests-red", why: `${plainName(TDD_STAGE)}: the same tests still fail`, detail, options: [SUITE_RED_OPTION], output: failedRunsText(failing).slice(-4000), failing: names, tried: why } }));
+  updateLedger(path, (current) => ({ ...current, ...(mends === null ? {} : { tests: { ...current.tests, mends: { ...mends, stalledOn: inputs } } }), stop: { reason: `tests-red: ${detail}`, seq: current.seq + 1, code: "tests-red", why: `${plainName(TDD_STAGE)}: the same tests still fail`, detail, options: [SUITE_RED_OPTION], output: failedRunsText(failing).slice(-4000), failing: names, tried: why, inputs } }));
   throw new Refusal(`the run stopped: ${detail}`);
 }
 

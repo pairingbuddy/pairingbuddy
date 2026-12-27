@@ -422,6 +422,14 @@ export function freshSuiteMendTask(title, failed) {
 // Whether a task's title is a red-suite Mend's.
 export const isSuiteMendTitle = (title) => SUITE_MEND_TITLE.test(String(title ?? ""));
 
+// Whether a run's task is one pb wrote to mend what a base merge left (its conflicts, a red suite, a review of files
+// resolved by hand), or rides a Mend route: it brings no behaviour a failing test could be written for.
+export function isMendRun({ task, taskType }) {
+  if (taskType === CODE_MEND_TYPE || taskType === LIGHT_MEND_TYPE) return true;
+  const title = String(task ?? "").split("\n\n")[0];
+  return isConflictMendTitle(title) || isSuiteMendTitle(title) || isMergeReviewTitle(title);
+}
+
 // The red-suite Mend tasks the unit has done, one after another (tasks: { title, checked }).
 export const suiteMendsDone = (tasks) => (tasks ?? []).filter(({ title, checked }) => checked && SUITE_MEND_TITLE.test(String(title ?? ""))).length;
 

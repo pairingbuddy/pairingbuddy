@@ -56,8 +56,11 @@ export function redCause({ since, pbCommits = [], checkpoints = [] }) {
 //     would undo the task's work, or the commits after it. A fixer is handed the check's error first, and its fix is kept
 //     only when every check passes.
 //   build: a commit that is not pb's own, or a cause pb cannot name: the build is sent back to mend it.
-export function mendChoice({ cause, head }) {
-  if (!cause?.known || !cause.own) return "build";
+// mend: the task is a Mend (a base merge's conflicts, or a suite a merge left red), which brings no behaviour a failing
+// test could be written for, so whatever commit turned it red goes to the fixer first, and the safety net judges the fix
+// (live: a Mend whose merge left only a type check red went to the build, which had no test to write, and stopped).
+export function mendChoice({ cause, head, mend = false }) {
+  if (!cause?.known || !cause.own) return mend ? "fix" : "build";
   return cause.commit !== null && cause.commit.step === "fix" && cause.commit.sha === head ? "revert" : "fix";
 }
 

@@ -16,6 +16,12 @@ export const INPUT_PARTS = Object.keys(INPUT_NAMES);
 
 const complete = (inputs) => inputs !== null && typeof inputs === "object" && INPUT_PARTS.every((part) => typeof inputs[part] === "string" && inputs[part] !== "");
 
+// Whether what feeds a stage changed between two reads of it: any part differs. Inputs not recorded or not read are no
+// change. Every cap pb keeps across a task's runs (a series of mends, say) starts over on a change: the run a human answer
+// or new guidance authorised is never blocked by a count the old inputs ran up (live: every build run after a rework pb
+// accepted stopped at once on the mends' old count).
+export const inputsChanged = (was, now) => complete(was ?? null) && complete(now ?? null) && INPUT_PARTS.some((part) => was[part] !== now[part]);
+
 // stopRecord: the stop (its code, and the inputs as they stood when pb raised it, when it kept them: a stop raised after
 // pb's own commit moved HEAD is judged from there); startedWith: the inputs recorded at the failed try's start; now: the
 // inputs as they stand. Returns { futile: false } or { futile: true, why }. Inputs not recorded or not read are never

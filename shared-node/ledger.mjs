@@ -145,7 +145,7 @@ const isCheckRed = (x) => isObject(x)
 
 // A stage that sent the run back to the stage before it: from, to, the seq of the write that did it, and what it left open.
 const isResume = (x) => isObject(x) && isNonEmptyString(x.taskType) && isString(x.task);
-const isSentBack = (x) => isObject(x) && isNonEmptyString(x.from) && isNonEmptyString(x.to) && Number.isInteger(x.seq) && (x.open === undefined || isCount(x.open)) && (x.resume === undefined || isResume(x.resume));
+const isSentBack = (x) => isObject(x) && isNonEmptyString(x.from) && isNonEmptyString(x.to) && Number.isInteger(x.seq) && (x.open === undefined || isCount(x.open)) && (x.resume === undefined || isResume(x.resume)) && (x.stalledOn === undefined || (isObject(x.stalledOn) && Object.values(x.stalledOn).every(isNullableString)));
 const isCounts = (x) => isObject(x) && Object.values(x).every(isCount);
 
 // The keys of the entries checked above as a whole: any other key is reported by its path, as checkObject reports one, so the
@@ -153,7 +153,7 @@ const isCounts = (x) => isObject(x) && Object.values(x).every(isCount);
 const ENTRY_KEYS = [
   ["needsHuman.doubts.*", ["step", "ambiguity", ...Object.keys(DOUBT_OPTIONAL)]], ["heldComment", ["url", "text", "file", "command"]], ["mergeReview", ["asked", "at"]], ["defectRework", ["asked", "at"]],
   ["stalls.*", ["action", "at", "session", "seq"]], ["checkRed", ["greenAt", "starts", "mends"]], ["checkRed.starts.*", ["stage", "attempt", "head", "signature"]],
-  ["sentBack.*", ["from", "to", "seq", "open", "resume"]], ["sentBack.*.resume", ["taskType", "task"]],
+  ["sentBack.*", ["from", "to", "seq", "open", "resume", "stalledOn"]], ["sentBack.*.resume", ["taskType", "task"]],
 ];
 function checkEntryKeys(value, [first, ...rest], at, keys, errors) {
   if (first === undefined) {

@@ -741,6 +741,16 @@
             "type": "integer",
             "minimum": 0
           },
+          "stalledOn": {
+            "description": "On the send-back the series stalled on, which stopped the run: what fed the stage then, as fingerprints. A later run of the stage on changed inputs counts only the send-backs after it. May be absent.",
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
           "resume": {
             "description": "On a send-back to intake that mends a red suite no build before the stage left: the task and type the run resumes once the mend's build ends.",
             "type": "object", "additionalProperties": false, "required": ["taskType", "task"],

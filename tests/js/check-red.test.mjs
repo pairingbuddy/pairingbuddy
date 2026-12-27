@@ -83,6 +83,12 @@ test("a commit that is not pb's own, or an unknown cause, goes to the build to m
   assert.equal(mendChoice({ cause: redCause({ since: null, pbCommits: [], checkpoints }), head: FIX.sha }), "build");
 });
 
+test("a Mend's red goes to a fixer whatever commit turned it red: it has no behaviour a build could test first", () => {
+  assert.equal(mendChoice({ cause: redCause({ since: [FIX], pbCommits: [], checkpoints }), head: FIX.sha, mend: true }), "fix");
+  assert.equal(mendChoice({ cause: redCause({ since: null, pbCommits: [], checkpoints }), head: FIX.sha, mend: true }), "fix");
+  assert.equal(mendChoice({ cause: redCause({ since: [FIX], pbCommits: [FIX.sha], checkpoints }), head: FIX.sha, mend: true }), "revert", "pb's lone review fix at HEAD is still reverted");
+});
+
 // ---------- no identical rerun ----------
 
 test("a start red the same way at the same HEAD as an earlier start of the stage is the same red", () => {
