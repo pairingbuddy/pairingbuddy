@@ -86,13 +86,13 @@ test("pb stage finish of the mend's build puts the run back on the refactoring, 
   assert.equal(nextStage(graphFor(loadStages(ROOT), ledger.taskType), ledger), "code-refactor-scope");
 });
 
-// Every stage that needs green at its start, on every route with no build before it: the same one rule.
+// Every stage that needs green at its start, on every route with no build before it: the same one rule. The code mend
+// route's safety net hands its red to the fixer first (mend-no-new-test.test.mjs).
 describe("every green-at-start stage with no build before it mends a red suite the same way", () => {
   const CASES = [
     ["refactoring", "code-refactor-scope"],
     ["refactoring", "code-safety-net"],
     ["config_change", "code-safety-net"],
-    ["code_mend", "code-safety-net"],
     ["conflict_mend", "mend-safety-net"],
   ];
   for (const [taskType, stage] of CASES) {

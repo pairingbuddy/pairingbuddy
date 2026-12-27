@@ -118,16 +118,20 @@ test("a red full suite at the light route's final check hands the task to the fu
   assert.match(action(repo), /intake/);
 });
 
-test("a red full suite at the code mend route's safety net hands the task to the full route as a bug fix", () => {
+test("a red full suite at the code mend route's safety net goes to the fixer first, then to the full route as a bug fix", () => {
   const repo = unitWithConflictIn("app.mjs");
   ok(pb(repo, "run", "open", "--kind", "code"));
   writeFileSync(join(repo.dir, "app.mjs"), "ours and theirs\n");
   ok(pb(repo, "unit", "status"));
-  updateLedger(ledgerPath(repo), (ledger) => ({
+  const redAt = (attempt) => (ledger) => ({
     ...ledger,
-    stage: { name: "code-safety-net", status: "active", runId: "wf-1", attempt: 1, startedAt: new Date().toISOString() },
-    tests: { ...ledger.tests, full: { stage: "code-safety-net", attempt: 1, passed: false, head: git(repo, "rev-parse", "HEAD"), runs: [{ runner: "fake", exitCode: 1, failures: ["FAILED tests/test_hooks.py::test_hook_absent", "FAILED tests/test_js_suite.py::test_js_passes"], nested: ["FAILED tests/js/a.test.mjs:", "not ok 2 - a case"], wrappers: ["test_js_passes"] }] } },
-  }));
+    stage: { name: "code-safety-net", status: "active", runId: "wf-1", attempt, startedAt: new Date().toISOString() },
+    tests: { ...ledger.tests, full: { stage: "code-safety-net", attempt, passed: false, head: git(repo, "rev-parse", "HEAD"), runs: [{ runner: "fake", exitCode: 1, failures: ["FAILED tests/test_hooks.py::test_hook_absent", "FAILED tests/test_js_suite.py::test_js_passes"], nested: ["FAILED tests/js/a.test.mjs:", "not ok 2 - a case"], wrappers: ["test_js_passes"] }] } },
+  });
+  updateLedger(ledgerPath(repo), redAt(1));
+  assert.equal(ok(pb(repo, "stage", "back")).route, "fix-first", "a Mend's red goes to the fixer first");
+  // The fixer did not turn it green: the same red at the same HEAD.
+  updateLedger(ledgerPath(repo), redAt(2));
 
   const back = ok(pb(repo, "stage", "back"));
 
