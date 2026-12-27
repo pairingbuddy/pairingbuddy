@@ -212,3 +212,42 @@ test("the structural signs judge a fix, a mend and a config change; a refactor, 
   assert.equal(edgeBehaviourProblem({ step: "config", files: [file("vite.config.ts", null, "export default { plugins: [] };\n")] }), null, "a config file is the config change's own");
   assert.equal(fixOf(file("tests/totals.test.mjs", null, "export function helper() {}\n")), null, "a test file is no production code");
 });
+
+// Live (2026-12-26): a pure rename (one identifier, its interface and 13 calls, 15 changed lines) was refused as over the
+// line limit for one fix, in the refactor step and in the safety net, even in a follow-up made only for it. A line whose
+// only change is a renamed identifier is no new code: pb reads the change token by token, with the old name as the new.
+const RENAMED_BEFORE = `interface Options {\n  makeSubject: () => Thing;\n}\nexport function check({ makeSubject }: Options) {\n${Array.from({ length: 13 }, (_, i) => `  expect(makeSubject().step${i}()).toBe(${i});`).join("\n")}\n}\n`;
+const renamed = (text) => text.replaceAll("makeSubject", "makeHarness");
+
+test("a rename of one identifier is no new code, however many lines it touches, in a fix or a refactor step", () => {
+  const change = file("src/contract.ts", RENAMED_BEFORE, renamed(RENAMED_BEFORE));
+
+  assert.deepEqual(newCodeLines([change]), []);
+  assert.equal(fixOf(change), null);
+  assert.equal(edgeBehaviourProblem({ step: "refactor-step", role: "refactor-code", files: [change] }), null);
+});
+
+test("a rename across files, the declaration in one and its calls in another, is no new code", () => {
+  const declared = "export function makeSubject() {\n  return new Thing();\n}\n";
+  const calls = `import { makeSubject } from "./subject";\n${Array.from({ length: 14 }, (_, i) => `const thing${i} = makeSubject();`).join("\n")}\n`;
+
+  assert.equal(fixOf(file("src/subject.ts", declared, renamed(declared)), file("src/use.ts", calls, renamed(calls))), null);
+});
+
+test("a rename hides no new code beside it: the lines it adds still count", () => {
+  const before = "export function render(makeSubject) {\n  return makeSubject();\n}\n";
+  const after = `export function render(makeHarness) {\n${lines(EDGE_NEW_LINES + 1)}\n  return makeHarness();\n}\n`;
+
+  assert.equal(newCodeLines([file("src/render.mjs", before, after)]).length, EDGE_NEW_LINES + 1);
+});
+
+// Live (2026-12-27): the only red check was a formatter on one file; the fix reflowed one call and pb refused it. A
+// formatter's change (a call split over lines, quotes, a trailing comma, a semicolon) adds no code.
+test("a formatter's reflow of one call over many lines is no new code", () => {
+  const args = Array.from({ length: 14 }, (_, i) => `arg${i}`);
+  const before = `export function up(db) {\n  return db.run('table', ${args.join(", ")})\n}\n`;
+  const after = `export function up(db) {\n  return db.run(\n    "table",\n${args.map((arg) => `    ${arg},`).join("\n")}\n  );\n}\n`;
+
+  assert.deepEqual(newCodeLines([file("src/migration.ts", before, after)]), []);
+  assert.equal(fixOf(file("src/migration.ts", before, after)), null);
+});

@@ -73,7 +73,7 @@
             "type": "object",
             "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
             "additionalProperties": { "type": "string" },
-            "description": "Environment variables set on the full suite (task end, publish, pb test --full, the baseline), never on the tests pb runs at each step's commit. A project uses it to keep its slowest tests out of every step, for example {\"PB_SLOW\": \"1\"}. A single test pb runs at RED, GREEN or a recheck gets it too when its file matches full_test_files, or when its run without it reported it skipped: pb runs full_setup_commands once in the run, then that test again under full_env, and judges the step on that run"
+            "description": "Environment variables set on the full suite (task end, publish, pb test --full, the baseline), and at a step only on the test files that need it. A project uses it to keep its slowest tests out of every step, for example {\"PB_SLOW\": \"1\"}. Every test pb runs on its own or with its related files (RED, GREEN, a recheck, a fix's or refactoring step's related test files) gets it too when its file matches full_test_files, or when its run without it reported it skipped or ran no test: pb runs full_setup_commands once in the run, then that test again under full_env, and judges the step on that run"
           },
           "full_setup_commands": {
             "type": "array",
@@ -83,7 +83,7 @@
           "full_test_files": {
             "type": "array",
             "items": { "type": "string", "minLength": 1 },
-            "description": "Globs of the test files that need this runner's full environment, for example [\"*.db.test.ts\"] (a glob with no slash matches the file name). A single test in such a file runs under full_env, after full_setup_commands, from its first run at RED and GREEN, so pb never sees it skipped. A test in any other file that its single run reports as skipped runs again the same way. A test still skipped there is kept in its file and becomes a doubt with the reason; pb never deletes it"
+            "description": "Globs of the test files that need this runner's full environment, for example [\"*.db.test.ts\"] (a glob with no slash matches the file name). A single test in such a file runs under full_env, after full_setup_commands, from its first run at RED, GREEN, a recheck and a fix's or refactoring step's run of its related test files, so pb never sees it skipped. A step's related file whose full setup fails is left to the full suite at the task's end, with the reason. A test in any other file that its single run reports as skipped runs again the same way. A test still skipped there is kept in its file and becomes a doubt with the reason; pb never deletes it"
           }
         },
         "additionalProperties": false

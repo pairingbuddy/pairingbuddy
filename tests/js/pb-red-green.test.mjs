@@ -1647,6 +1647,22 @@ describe("a selected test its runner skips", IN_PARALLEL, () => {
     assert.equal(setupsRun(repo), 1);
   });
 
+  // Every run of a test pb makes takes the same environment choice: the recheck of a closed test in a full_test_files
+  // file runs under full_env from its first run too.
+  test("a closed test in a file full_test_files names is rechecked under full_env from its first run", () => {
+    const closed = { selector: { runner_id: "fake", test_file: "tests/b.mjs", test_function: "t0" }, red: { done: true }, green: { done: true } };
+    const runnerConfig = { full_env: { NEEDS_SERVICE: "1" }, full_setup_commands: ["node .git/setup.mjs"], full_test_files: ["tests/b.mjs"] };
+    const outcomes = { "tests/b.mjs::t0": { skipUnless: "NEEDS_SERVICE", then: 0 }, "tests/a.mjs::t1": 1 };
+    const repo = makeRepo({ runnerConfig, rows: [{ ...row("t0"), test_file: "tests/b.mjs" }, row("t1")], outcomes, ledger: { tests: { perTest: { t0: closed } } } });
+    repo.write(".git/setup.mjs", COUNTING_SETUP);
+    repo.write("tests/a.mjs", "real t1\n");
+    repo.write("tests/b.mjs", "real t0\n");
+
+    assertPasses(redOf(repo, "t1"));
+
+    assert.equal(repo.runs().filter(([selected]) => selected === "tests/b.mjs::t0").length, 1, "one run, under full_env: no skipped run first");
+  });
+
   // Never a loop: a test the full setup and full_env could not make run is blocked on its first try, whatever its file
   // says, so the build takes it as a doubt and its tries end.
   test("a test still skipped under full_env after a setup that worked is blocked on its first try, even with no guard pb can read", () => {
