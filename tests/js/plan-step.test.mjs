@@ -359,3 +359,48 @@ test("a unit that depends on a parked unit is next in plan order, whatever the p
 
   assert.equal(planStep(units, { plan: "", openUnit: null, parked: ["Export"] }).next?.title, "Task B");
 });
+
+// While a unit is open, pb plan next names only that unit's own next task: a task in another unit (a follow-up earlier in
+// the plan) is one pb run open refuses as another unit's, and the open unit's publish run refuses while its own tasks are
+// unticked, so naming it left no step that goes on (live: two open units were held on exactly that).
+describe("the open unit comes first", () => {
+  const plan = [
+    "## Tasks", "", "### Tracer 1: Data", "",
+    "#### PR: U5", "", "- [x] **Task A**", "",
+    "#### PR: U5 follow-up", "", "Depends on: U5", "", "- [ ] **Task F**", "",
+    "#### PR: U6", "", "Depends on: U5", "", "- [x] **Task B**", "", "- [ ] **Task C**", "",
+  ].join("\n");
+
+  test("an open unit with unticked tasks gets its own next task, not another unit's earlier in the plan", () => {
+    const { units } = parsePlan(plan);
+    const openUnit = { unit: "U6", plan: "docs/plans/p.md", tasks: [{ title: "Task B" }] };
+
+    const result = planStep(units, { plan: "docs/plans/p.md", openUnit, parked: ["U5"] });
+
+    assert.equal(result.next?.unit, "U6");
+    assert.equal(result.next?.title, "Task C");
+  });
+
+  test("an open unit whose tasks are all done stops the plan on itself, so its publish is the next step", () => {
+    const { units } = parsePlan(plan.replace("- [ ] **Task C**", "- [x] **Task C**"));
+    const openUnit = { unit: "U6", plan: "docs/plans/p.md", tasks: [{ title: "Task B" }, { title: "Task C" }] };
+
+    const result = planStep(units, { plan: "docs/plans/p.md", openUnit, parked: ["U5"] });
+
+    assert.equal(result.next, null);
+    assert.deepEqual(result.stop, { reason: "unpublished", unit: "U6" });
+  });
+
+  test("with no unit open, the plan's first unit with work is next as before", () => {
+    const { units } = parsePlan(plan);
+
+    assert.equal(planStep(units, { plan: "docs/plans/p.md", openUnit: null, parked: ["U5"] }).next?.title, "Task F");
+  });
+
+  test("an open unit of another plan does not take the step", () => {
+    const { units } = parsePlan(plan);
+    const openUnit = { unit: "U6", plan: "docs/plans/other.md", tasks: [{ title: "Task B" }] };
+
+    assert.equal(planStep(units, { plan: "docs/plans/p.md", openUnit, parked: ["U5"] }).next?.title, "Task F");
+  });
+});

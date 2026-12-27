@@ -137,6 +137,6 @@
     },
     "openedFromReview": { "description": "The code run open now is a rework round (pb run open, shared-node/rework-limits.mjs); pb task end moves it onto the task's record. May be absent (no).", "type": "boolean" },
     "autoReworked": { "description": "Written by an older pb only: the loss-of-work findings it sent to rework once. The rework limits replace it and pb no longer reads it. May be absent (none).", "type": "array", "items": { "type": "string" } },
-    "heldBase": { "description": "A take-in pb unit switch asked for when it took up a held unit because its base moved past the tip its hold was set on (parked.mjs heldBaseLift): every route names pb unit status first, and pb unit status answers it and removes it. May be absent (none).", "type": "object", "required": ["tip"], "properties": { "tip": { "type": "string" }, "at": { "type": "string" } } }
+    "heldBase": { "description": "A take-in pb unit switch asked for when it took up a held unit because its base moved past the tip its hold was set on (parked.mjs heldBaseLift), or a unit whose parent, the unit it stacked on locally, is published since (parked.mjs parentPublishedOf; tip null, why says so): every route names pb unit status first, and pb unit status answers it and removes it. May be absent (none).", "type": "object", "required": ["tip"], "properties": { "tip": { "type": ["string", "null"] }, "at": { "type": "string" }, "why": { "type": "string" } } }
   }
 }

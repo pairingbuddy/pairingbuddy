@@ -31,7 +31,9 @@ export function staleRecord(entry, row, placeholderPresent) {
     return { why: `its row now names ${row.test_function} in ${row.test_file}, not ${entry.selector.test_function} in ${entry.selector.test_file}, where its records were made`, drop: CYCLE_STEPS };
   }
   const { covered } = entry;
-  if (covered?.done === true && covered.guard === "existing" && placeholderPresent()) {
+  // A row that is itself an existing test it is covered by (a task with nothing to write) stands while its file holds it.
+  const coveredBySelf = Array.isArray(covered?.existing) && covered.existing.some((t) => t?.test_file === row.test_file && t?.test_function === row.test_function);
+  if (covered?.done === true && covered.guard === "existing" && !coveredBySelf && placeholderPresent()) {
     return { why: `${row.test_file} now holds ${row.test_function} (its placeholder, or a test of its own), so the existing tests it was covered by no longer stand for it`, drop: CYCLE_STEPS };
   }
   return null;

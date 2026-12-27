@@ -39,9 +39,15 @@ function actionable(entries) {
   return approved ?? work("mend") ?? work("rework") ?? work(null) ?? ready ?? null;
 }
 
+// The root of units held because the unit under them is not published: a parked unit other parked units stack on, itself
+// stacked on nothing parked. pb can move it (a retry, a rebuild, or settling it to publish its green part), and nothing on
+// it can go out before it does, so it goes first (live: four units waited on one early unit nothing routed back to).
+const isParent = (entries, entry) => entries.some((other) => other.parent === entry.unit);
+const rootReady = (entries) => firstOf(entries, (entry) => (entry.parent ?? null) === null && isParent(entries, entry) && !entry.waiting && entry.later !== true);
+
 export function parkingStep({ active, entries, planNext }) {
   if (active?.busy) return null;
-  const take = actionable(entries);
+  const take = approvedReady(entries, null) ?? rootReady(entries) ?? actionable(entries);
   const canStart = planNext !== null && planNext !== undefined;
   if (active?.waiting) {
     // With units already parked, the open one joins them, so everything waiting on the human is in one queue.

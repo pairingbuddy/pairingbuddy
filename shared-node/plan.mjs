@@ -390,9 +390,20 @@ export function stepPastHumans(units, context, stop) {
 }
 
 // The pure rule behind pb plan next: which task is next and whether anything stops the plan.
+// While a unit of this plan is open with work or a publish left, the step is its own: a task in another unit is one pb run
+// open refuses as another unit's, and the open unit's publish run refuses while its own tasks are unticked (live: a
+// follow-up earlier in the plan was named while the open unit had tasks left, and no step could go on).
+const withWork = (state) => state !== "published" && state !== "accepted" && state !== "parked";
+function openUnitAt(units, states, { plan, openUnit }) {
+  if (typeof openUnit?.plan !== "string" || normalised(openUnit.plan) !== normalised(plan)) return -1;
+  const at = units.findIndex((unit) => unit.unit === openUnit.unit);
+  return at !== -1 && withWork(states[at]) ? at : -1;
+}
+
 export function planStep(units, context) {
   const states = unitStates(units, context);
-  const at = states.findIndex((state) => state !== "published" && state !== "accepted" && state !== "parked");
+  const own = openUnitAt(units, states, context);
+  const at = own !== -1 ? own : states.findIndex(withWork);
   if (at === -1) return { next: null, stop: null };
   const [unit, state] = [units[at], states[at]];
   if (state === "open") {

@@ -112,7 +112,7 @@ import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../s
 import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, MISSING_ARTIFACT, CONFIG_CANNOT_RUN, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
 import { failingCount, refusalSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
-import { baseMoveOf, heldBaseLift, markSettled, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedDirOf, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, retireEntry, retiredRootOf, settledEntries, staleStopOf, unparkRun, writeEntry } from "../shared-node/parked.mjs";
+import { baseMoveOf, heldBaseLift, heldBaseRef, parentPublishedCause, parentPublishedOf, unpublishedRootOf, markSettled, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedDirOf, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, retireEntry, retiredRootOf, settledEntries, staleStopOf, unparkRun, writeEntry } from "../shared-node/parked.mjs";
 import { staleClearing, staleStop, staleWords } from "../shared-node/stale-stop.mjs";
 import { answerWord, autoGateCause, firstPendingTask, greenWorkAt, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk, settlesItself, staleRoute } from "../shared-node/parked-view.mjs";
 import { lineChoices } from "../shared-node/ask-evidence.mjs";
@@ -137,7 +137,7 @@ import { mergeRefOfTask } from "../shared-node/ref-merge-task.mjs";
 import { releasedBySwitch } from "../shared-node/movable.mjs";
 import { pbTypeLine, statedOf, statedType } from "../shared-node/stated-type.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, isConflictMendTitle, isSuiteMendTitle, mendTaskEdits, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed, droppedMergeRoute, heldBaseRoute, isRestoreRun, restoreRan, restoreStepOf, restoreVerdict } from "../shared-node/unit-end.mjs";
+import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, isConflictMendTitle, isSuiteMendTitle, mendTaskEdits, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed, droppedMergeRoute, heldBaseRoute, isRestoreRun, markedFilesAt, restoreRan, restoreStepOf, restoreVerdict } from "../shared-node/unit-end.mjs";
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, handedLines, humanCommand, humanLine, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, taskDoneCommand, typedCommand } from "../shared-node/verbs.mjs";
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
@@ -2988,6 +2988,8 @@ async function placeholdersCheckpoint(context) {
   await acceptanceAtStart(context.root, context.path);
   putBackFinishedTests(context);
   assertCutTestsGone(context, (text) => advise(context, text));
+  const nothing = emptyListOf(context);
+  if (nothing !== null) return allCoveredCheckpoint(context, nothing);
   const { scope, base } = assertListStands(context);
   const recorded = { ...context, record: { base } };
   const plan = planFor(context, scope);
@@ -2996,6 +2998,73 @@ async function placeholdersCheckpoint(context) {
   // here and names them, so the build cycles the test again.
   const healed = healStaleRecords(context.root, context.path, scope.rows.filter(({ test_id: id }) => cutTestOf(context.ledger, id) === undefined));
   return healed.length === 0 ? done : { ...done, healed };
+}
+
+// ---------- a task with nothing to write ----------
+// A task whose every case existing tests already check has nothing for the build to write (live: a verification task whose
+// behaviours earlier tasks had tested, and a Mend whose resolution needed no test). The placeholders step returned an empty
+// list, pb refused it as selecting no tests on every try, and the run stopped with "a step came back with nothing usable",
+// the same on every retry. An empty list that names those tests in already_covered goes through on pb's own run of them:
+// each becomes a row of the list, recorded covered by itself (guard "existing"), so the build cycles nothing, and its end,
+// the coverage check and the safety net judge the task as usual.
+
+// The claim of an empty list ({ existing_tests, reason }, or {} with none), or null when the return lists tests or with
+// no finished test of this task to carry: a pass with finished tests keeps them (testRows puts them back).
+function emptyListOf({ root, key, ledger }) {
+  let artifact;
+  try {
+    artifact = readArtifact(root, key);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(artifact?.tests) || artifact.tests.length > 0) return null;
+  if (Object.values(ledger.tests?.perTest ?? {}).some((entry) => isClosedCycle(entry))) return null;
+  // A gap handed to the build gets a test case of its own: it is never settled by saying existing tests check it.
+  if (gapsWithNoTestCase({ ...edgeGapFacts(root, ledger), rows: [], stage: ledger.stage }).length > 0) return null;
+  return artifact.already_covered !== null && typeof artifact.already_covered === "object" ? artifact.already_covered : {};
+}
+
+const NOTHING_NAMED = "the tests artifact selects no tests, and names no existing test in already_covered. When every test case is already checked by tests in the repo that pass, name each in already_covered (test_file and test_function) with the reason; else list the tests the task needs. Nothing was committed";
+
+async function allCoveredCheckpoint(context, claim) {
+  const { root, ledger, key } = context;
+  const existing = (Array.isArray(claim.existing_tests) ? claim.existing_tests : []).filter((t) => typeof t?.test_file === "string" && typeof t?.test_function === "string");
+  if (existing.length === 0 || typeof claim.reason !== "string" || claim.reason.trim() === "") throw new Refusal(NOTHING_NAMED);
+  const { config, rows } = withRunners(root, ledger, (read) => existing.map((t, i) => withFileRunner(read, { test_id: `covered-${i + 1}`, test_case_id: "already-covered", scenario_id: "already-covered", runner_id: read.default_runner ?? Object.keys(read.runners)[0], test_file: t.test_file, test_function: t.test_function, existing: true })), Refusal);
+  for (const row of rows) checkRowOrRefuse(row);
+  assertNamesAsDeclared(context, rows);
+  const plans = rows.map((row) => testPlan(config, row));
+  const first = await suiteRecord(plans, root, ledger.stage);
+  // A test its runner skips covers nothing: it runs again where test-config gives it its environment (skippedRerun).
+  const runs = [];
+  for (const [i, run] of first.runs.entries()) {
+    const where = skippedRerun(config, rows[i], plans[i], run);
+    if (where !== null) startFullServices(root, config, rows[i].runner_id, { once: true });
+    runs.push(where === null ? run : await runPlan(where, root));
+  }
+  const ran = runRecord(plans, runs, ledger.stage);
+  const none = ran.runs.map((run, i) => ranNoTest(plans[i], run, rows[i])).map((why, i) => (why === null ? null : `${rows[i].test_function} in ${rows[i].test_file} ran no test: ${why}`)).filter(Boolean);
+  if (!ran.passed || none.length > 0) throw new Refusal(`the tests artifact selects no tests, and says existing tests cover every case, but the tests it names do not pass or did not run, so nothing was committed. ${[failedRunsText(ran.runs, rows), ...none].filter(Boolean).join("\n\n")}`);
+  // The list pb reads from now on is these rows (taskTestRows), written into the step's own return.
+  writeFileSync(join(artifactsDirOf(root), `${key}.json`), `${JSON.stringify({ ...readArtifact(root, key), tests: rows.map(({ test_id, test_case_id, scenario_id, runner_id, test_file, test_function }) => ({ test_id, test_case_id, scenario_id, runner_id, test_file, test_function, existing: true })) }, null, 2)}\n`);
+  const head = headOf(root);
+  const evidence = (current) => rows.reduce((ledgerNow, row, i) => {
+    const record = { exitCodes: [ran.runs[i].exitCode], timedOut: ran.runs[i].timedOut === true, excerpt: String(ran.runs[i].excerpt ?? "").slice(-EXCERPT_TAIL), head };
+    const selector = { runner_id: row.runner_id, test_file: row.test_file, test_function: row.test_function };
+    const withSelector = withPerTest(ledgerNow, row.test_id, { ...perTestOf(ledgerNow, row.test_id), selector });
+    const withIt = withCovered(row.test_id, record, null, "existing")(head)(withSelector);
+    const entry = perTestOf(withIt, row.test_id);
+    const doubt = "a test that was in the repo before the task: pb proves the tests a task writes, not the ones it finds";
+    return withPerTest(withIt, row.test_id, { ...entry, covered: { ...entry.covered, existing: [{ test_file: row.test_file, test_function: row.test_function }], reason: claim.reason, proofs: [{ test_file: row.test_file, test_function: row.test_function, doubt }] } });
+  }, current);
+  const done = noChange({ ...context, record: { base: placeholdersBase(context), allCovered: rows.map(({ test_id: id }) => id) } }, evidence);
+  return { ...done, allCovered: rows.map(({ test_id: id }) => id) };
+}
+
+// A row pb built from a return's already_covered is checked as a list row is (checkRow).
+function checkRowOrRefuse(row) {
+  if (typeof row.test_file !== "string" || row.test_file === "" || /^[-@]/.test(row.test_file) || row.test_file.includes("::")) throw new Refusal(`already_covered names a test_file that is more than a file name: ${JSON.stringify(row.test_file)}. Nothing was committed`);
+  if (typeof row.test_function !== "string" || row.test_function === "" || /^[-@]/.test(row.test_function)) throw new Refusal(`already_covered names a test_function that is more than a test name: ${JSON.stringify(row.test_function)}. Nothing was committed`);
 }
 
 // A placeholders step never changes a finished test. pb's own build, Rework 3 in T11w (2026-12-14): asked for placeholders
@@ -5735,6 +5804,10 @@ function planNext(args) {
     if (open === null && context.openUnit === null) assertPlanBase(root, plan);
     // A publish run nothing runs in holds no task: the unit waits there, and gives way when it needs one.
     const idlePublish = open?.kind === "publish" && branchHoldingRun(root) === null;
+    // A problem the unit inherited from the unit it stacks on (markers committed there, a suite red there) is mended in that
+    // unit: its Mend goes there, and this unit waits on it (repairInBase).
+    const repaired = open === null || idlePublish ? repairInBase(root) : null;
+    if (repaired !== null) return { ok: true, plan, next: null, repairInBase: repaired, action: `The open unit's problem is its base unit's: ${repaired.reason}. pb added "${repaired.task}" to "${repaired.unit}" and set the open unit aside waiting on it. Run ${pbCommand("status --action")}: it takes "${repaired.unit}" up for that Mend.` };
     // Conflicts a base merge left marked get the unit's next task, before anything else the unit has to do.
     if ((open === null || idlePublish) && addConflictMendTask(root)) ({ context, next, stop } = planStepOf(plan));
     // So does a merge that dropped the base's work and must not be rewritten: the task that brings that work back.
@@ -5841,6 +5914,66 @@ function addMergeReviewTask(root, open) {
 
 // The task that resolves conflicts a base merge left marked, put first among the unit's tasks still to do, once per merge
 // until the tasks that tried stall. True when a task was added.
+// ---------- a problem in the base unit is mended there ----------
+// A unit stacked on another unit's branch can find a problem that is the base unit's, not its own: conflict markers the base
+// committed when it took its own base in (live: a follow-up found ten such files on the unit under it, rightly said they
+// must be mended there first, and nothing routed there), or a full suite the base itself leaves red. Mended here, the base
+// stays broken and the fix is made twice. So pb adds the Mend to the base unit's plan section, frees the base (a hold on
+// it waited for exactly that work), and sets the open unit aside waiting on the base's branch: once that branch moves past
+// the tip the wait was set on, the unit is taken up to take the fixed base in (parked.mjs heldBaseLift).
+
+// The problem the base unit holds that the open unit inherited, { entry, merge?, failed?, files }, or null: the base is a
+// parked unit of the plan, and every marker in the tree is marked at the base's tip too (or, with no marker, the base's
+// own recorded full suite fails at its tip).
+function baseProblemOf(root, unit) {
+  if (typeof unit?.stackedOn?.unit !== "string" || typeof unit.base !== "string" || typeof unit.plan !== "string" || unit.plan === "") return null;
+  const entry = parkedEntries(root).find((other) => other.unit === unit.stackedOn.unit && typeof other.branch === "string");
+  if (entry === undefined) return null;
+  const ref = unit.stackedOn.local === true ? `refs/heads/${unit.base}` : `refs/remotes/${remoteOf(root)}/${unit.base}`;
+  const tip = tryGit(root, ["rev-parse", "--verify", "--quiet", ref]);
+  if (tip === null || tip === "") return null;
+  const baseUnit = existsSync(parkedUnitPath(root, entry.id)) ? JSON.parse(readFileSync(parkedUnitPath(root, entry.id), "utf8")) : null;
+  const marked = conflictFilesLeft(root, unit).length > 0 ? [] : markedFilesAt(root);
+  if (marked.length > 0) {
+    const atBase = new Set(markedFilesAt(root, tip));
+    if (!marked.every((file) => atBase.has(file))) return null;
+    // The merge the base recorded for them, else the base's tip itself.
+    const recorded = [...(Array.isArray(baseUnit?.mergeConflicts) ? baseUnit.mergeConflicts : [])].reverse().find(({ sha }) => typeof sha === "string" && tryGit(root, ["merge-base", "--is-ancestor", sha, tip]) !== null);
+    return { entry, baseUnit, tip, files: marked, merge: { ...(recorded ?? { sha: tip, target: entry.base ?? "its base" }), files: marked } };
+  }
+  // A red suite is the base's when the open unit's own suite fails at its HEAD and the base's recorded suite fails at its tip.
+  const head = headOf(root);
+  if (baseUnit === null || failedSuiteNeedingTask(unit, undefined, head, treeOfCommit(root, head)) === null) return null;
+  const failed = failedSuiteNeedingTask(baseUnit, undefined, tip, treeOfCommit(root, tip));
+  return failed === null ? null : { entry, baseUnit, tip, files: [], failed };
+}
+
+// Routes the open unit's inherited problem to its base unit, or returns null when there is none: the Mend goes into the
+// base's plan section once, the base's hold goes, and the open unit is parked waiting on the base.
+function repairInBase(root) {
+  const unit = existsSync(unitPathOf(root)) ? readOpenUnit(root) : null;
+  const found = unit === null ? null : baseProblemOf(root, unit);
+  if (found === null) return null;
+  const { entry, baseUnit, files, merge, failed } = found;
+  const planPath = planFileOf(root, entry.plan ?? unit.plan);
+  const text = readFileSync(planPath, "utf8");
+  const tasks = parsePlan(text).units.find((u) => u.unit === entry.unit)?.tasks ?? [];
+  if (tasks.length === 0 && !parsePlan(text).units.some((u) => u.unit === entry.unit)) return null;
+  const done = [...tasks, ...(baseUnit?.tasks ?? []).map(({ title }) => ({ title: String(title ?? "").split("\n\n")[0], checked: true }))];
+  const k = nextMendNumber(root, baseUnit ?? { unit: entry.unit }, tasks.map(({ title }) => title));
+  const mend = merge !== undefined ? conflictMendTask(entry.unit, k, merge) : mendTask(entry.unit, k, failed);
+  // One Mend per merge, or per tip the suite fails at, ever: its number may differ, what it mends does not.
+  const sameMend = (title) => (merge !== undefined ? isConflictMendTitle(title) && title.endsWith(` left at ${String(merge.sha).slice(0, 7)}`) : isSuiteMendTitle(title) && title.endsWith(`fails at HEAD ${String(failed.head).slice(0, 7)}`));
+  const titled = done.find(({ title }) => title === mend.title || sameMend(title));
+  if (titled === undefined) writePlanText(planPath, insertTaskInUnit(text, entry.unit, mend.text));
+  // pb added the work the base waited for: a hold on it goes, as pb unit rework's does.
+  if (isHeld(entry)) writeEntry(root, entry.id, () => ({ hold: undefined, why: entry.hold?.why ?? null }));
+  const what = merge !== undefined ? `conflict markers committed on it in ${files.join(", ")}` : `a full suite that fails at its own tip`;
+  const reason = `it waits for "${entry.unit}", the unit it stacks on, to mend ${what}; it takes the fixed base in once that lands`;
+  const parked = parkOpenUnit(root, { hold: reason });
+  return { unit: entry.unit, task: titled?.title ?? mend.title, files, parked: parked.parked, reason };
+}
+
 function addConflictMendTask(root) {
   const unit = readOpenUnit(root);
   if (unit === null || typeof unit.plan !== "string" || unit.plan === "") return false;
@@ -8414,10 +8547,12 @@ function holdParkedUnit(root, entry, reason) {
 
 // The base tip a hold is set on ({ baseTip }, or {} when it does not read): once the base moves past it, the hold is
 // lifted once to take the base in (parked.mjs heldBaseLift). Read from the last fetch, never fetched here.
+// A unit stacked on another unit's local branch records that branch's tip, and the unpublished root it waits on by name.
 function holdBaseTip(root, unit) {
-  if (typeof unit?.base !== "string" || unit.stackedOn?.local === true) return {};
-  const tip = tryGit(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remoteOf(root)}/${unit.base}`]);
-  return typeof tip === "string" && tip !== "" ? { baseTip: tip } : {};
+  if (typeof unit?.base !== "string") return {};
+  const tip = tryGit(root, ["rev-parse", "--verify", "--quiet", heldBaseRef(root, unit)]);
+  const waitsOn = unit.stackedOn?.local === true ? unpublishedRootOf(unit, parkedEntries(root).filter(({ unit: name }) => name !== unit.unit)) : null;
+  return { ...(typeof tip === "string" && tip !== "" ? { baseTip: tip } : {}), ...(waitsOn === null ? {} : { waitsOn }) };
 }
 
 // ---------- a later instruction wins over an approval not yet taken effect ----------
@@ -8745,7 +8880,9 @@ async function unitSwitch(args) {
   // cause, whether it comes back parked or the switch fails: status never names the same switch in a loop.
   // A held unit whose base moved since its hold is taken up once to take the base in and try again (parked.mjs
   // heldBaseLift): read before its cause is recorded below.
-  const lifted = heldBaseLift(root, entry);
+  // So is one whose parent, the unit it stacked on locally, is published since (parked.mjs parentPublishedOf).
+  const parentOut = parentPublishedOf(entry);
+  const lifted = heldBaseLift(root, entry) ?? (parentOut === null ? null : { tip: null, cause: parentPublishedCause(entry), why: `"${parentOut}", the unit it stacks on, is published now` });
   const cause = offerCause(root, entry);
   recordOffer(root, id, cause);
   // pb's verdict for the session, read before anything moves (session-mode.mjs autoNow): the open run's, or with no run
@@ -8799,7 +8936,7 @@ async function unitSwitch(args) {
   // The base the hold may have waited for comes in next, by pb unit status (a job: it may run the full suite), which every
   // route names first until it ran (unit-end.mjs heldBaseRoute).
   if (lifted !== null) {
-    writeJsonAtomic(unitPathOf(root), { ...readUnitOrRefuse(root), heldBase: { tip: lifted.tip, at: new Date().toISOString() } });
+    writeJsonAtomic(unitPathOf(root), { ...readUnitOrRefuse(root), heldBase: { tip: lifted.tip, at: new Date().toISOString(), ...(typeof lifted.why === "string" ? { why: lifted.why } : {}) } });
     return { ok: true, switched: id, unit: back.unit, branch: back.branch, heldBase: { tip: lifted.tip }, ...(setAside === null ? {} : { setAside }), next: heldBaseRoute(readUnitOrRefuse(root)) };
   }
   if (settling !== null) return { ok: true, switched: id, unit: back.unit, branch: back.branch, settled: settleOpenUnit(root, back, settling), ...(setAside === null ? {} : { setAside }), next: `Run ${pbCommand("status --action")} and go on: the unit goes on to publish its green work as a draft` };
@@ -9058,7 +9195,9 @@ function retargetChildren(root, unitName, url) {
   for (const entry of parkedEntries(root)) {
     if (entry.stackedOn?.local !== true || entry.stackedOn.unit !== unitName) continue;
     const stackedOn = { unit: unitName, pr: url, branch: entry.stackedOn.branch };
-    writeEntry(root, entry.id, () => ({ stackedOn }));
+    // What held it for the parent (its publish refused, a hold of the session's) is gone: pb takes it up once for that
+    // (parked.mjs parentPublishedOf).
+    writeEntry(root, entry.id, () => ({ stackedOn, parentPublished: { unit: unitName, pr: url, at: new Date().toISOString() } }));
     const unitPath = parkedUnitPath(root, entry.id);
     if (existsSync(unitPath)) writeJsonAtomic(unitPath, { ...JSON.parse(readFileSync(unitPath, "utf8")), stackedOn });
   }
