@@ -291,12 +291,28 @@ export function skippedRerun(config, row, plan, run) {
 // The plan to run a test in its runner's full tier from its first run: its runner's full_env (none: an empty one) when its
 // file matches a glob of the runner's full_test_files, the test files that need the full environment; null otherwise.
 export function fullTierRun(config, row, plan) {
-  const runner = config.runners?.[row.runner_id] ?? {};
+  const env = fullTierEnv(config, row.runner_id, row.test_file);
+  return env === null ? null : { ...plan, env };
+}
+
+// The one environment choice for a test file pb runs on its own or with its related files (RED, GREEN, a recheck, a
+// step's narrow run): its runner's full_env (none: an empty one) when the file matches a glob of the runner's
+// full_test_files; null when it runs on the fast tier.
+export function fullTierEnv(config, runnerId, file) {
+  const runner = config.runners?.[runnerId] ?? {};
   const globs = runner.full_test_files;
   if (globs === undefined) return null;
-  if (!Array.isArray(globs) || !globs.every((glob) => typeof glob === "string" && glob !== "")) throw new TestRunRefused(`runner ${row.runner_id} needs full_test_files to be a list of globs`);
-  if (!globs.some((glob) => matchesGlob(glob, posix.normalize(row.test_file)))) return null;
-  return { ...plan, env: fullEnvOf(row.runner_id, runner) ?? {} };
+  if (!Array.isArray(globs) || !globs.every((glob) => typeof glob === "string" && glob !== "")) throw new TestRunRefused(`runner ${runnerId} needs full_test_files to be a list of globs`);
+  if (!globs.some((glob) => matchesGlob(glob, posix.normalize(file)))) return null;
+  return fullEnvOf(runnerId, runner) ?? {};
+}
+
+// The plan to run again in its runner's full tier a step's run of test files that ran no test (they skipped): the plan
+// under the runner's full_env, or null when the runner names none, the plan already had it, or it ran some test.
+export function narrowRerun(config, plan, run) {
+  if (plan.env !== undefined || run.ranNone !== true) return null;
+  const env = fullEnvOf(plan.runner, config.runners?.[plan.runner] ?? {});
+  return env === undefined ? null : { ...plan, env, fullTier: plan.runner };
 }
 
 // Every configured runner, so the evidence for the whole suite covers the whole suite. root: where the run's files are,
@@ -399,8 +415,8 @@ function narrowRunnerPlans(runner, files, filePattern, root, notes) {
 }
 
 // What a step inside the build runs before its commit (a fix, a docs update, a refactoring step): the test files the task
-// touched and those the step's change reaches (shared-node/related-tests.mjs), each by its runner in a form it takes, with
-// no runner's full_env; lint_changed_commands on the files the step changed; and every lint_commands check none of those
+// touched and those the step's change reaches (shared-node/related-tests.mjs), each by its runner in a form it takes, on
+// its fast tier but for a file its runner's full_test_files names (fullTierEnv); lint_changed_commands on the files the step changed; and every lint_commands check none of those
 // covers, whole (a type check, a build). Never the whole test suite, never the slow tier: the full suite runs at the
 // task's end. When the step changed code pb finds no test for and nothing else is there
 // to run, pb cannot narrow: each runner's fast tier runs (the step tier), and the record says why.
@@ -426,9 +442,19 @@ export function narrowPlans(config, { changed, touched, repoFiles, root }) {
     const fallback = `pb could not narrow: no test file for ${unmapped.join(", ")} by its name or related_tests, and the task touched no test file, so each runner ran whole on its fast tier (no full_env)`;
     return { plans: [...fullSuitePlans(config, root, "step").filter(({ runner }) => runner !== LINT_RUNNER), ...lint], narrow: { files, unmapped, notes, fallback } };
   }
+  // A file the runner's full_test_files names runs in its full tier (fullTierEnv), as at RED and GREEN, marked fullTier
+  // for the full setup pb runs first. A runner that runs whole or by package cannot set one file apart.
   const plans = runners.flatMap(({ runner, filePattern }) => {
     const own = files.filter((file) => runnerOfFile(runners, file) === runner);
-    return own.length === 0 ? [] : narrowRunnerPlans(runner, own, filePattern, root, notes);
+    if (own.length === 0) return [];
+    const byFile = !isGoRunner(runner) && runner.filesForm !== "suite";
+    const full = byFile ? own.filter((file) => fullTierEnv(config, runner.id, file) !== null) : [];
+    const fast = own.filter((file) => !full.includes(file));
+    const env = full.length === 0 ? null : fullTierEnv(config, runner.id, full[0]);
+    return [
+      ...(fast.length === 0 ? [] : narrowRunnerPlans(runner, fast, filePattern, root, notes)),
+      ...(full.length === 0 ? [] : narrowRunnerPlans(runner, full, filePattern, root, notes).map((plan) => ({ ...plan, env, fullTier: runner.id }))),
+    ];
   });
   return { plans: [...plans, ...lint], narrow: { files, unmapped, notes } };
 }

@@ -38,7 +38,7 @@ const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "u
 // A repo on the unprotected branch `feature` holding a seed commit and an active safety-net stage ledger. The fake
 // runner passes. `changes` maps a path to its new content: those files are left uncommitted, as a fix agent leaves them,
 // and the fix artifact lists them in files_changed.
-function makeRepo({ changes = { "src.mjs": "fixed code\n" }, ambiguity = "", noChangeReason, runnerPasses = true } = {}) {
+function makeRepo({ changes = { "src.mjs": "fixed code\n" }, ambiguity = "", noChangeReason, runnerPasses = true, runner = {} } = {}) {
   const dir = makeDir("pb-fix-checkpoint-");
   git(dir, "init", "-q", "-b", "feature");
   git(dir, "config", "user.name", "Test");
@@ -54,7 +54,7 @@ function makeRepo({ changes = { "src.mjs": "fixed code\n" }, ambiguity = "", noC
   const taskDir = join(dir, ".pairingbuddy", "run", "task");
   mkdirSync(join(taskDir, "artifacts"), { recursive: true });
   writeFileSync(join(dir, ".pairingbuddy", "run", ".gitignore"), "*\n");
-  const configText = JSON.stringify(CONFIG);
+  const configText = JSON.stringify({ ...CONFIG, runners: { fake: { ...CONFIG.runners.fake, ...runner } } });
   writeFileSync(join(dir, ".pairingbuddy", "test-config.json"), configText);
   const ledgerPath = join(taskDir, "ledger.json");
   writeLedger(ledgerPath, {
@@ -343,6 +343,55 @@ test("fix-runs-only-the-tests-its-change-reaches", () => {
   assert.equal(result.code, 0, `exits 0, stderr: ${result.stderr}`);
   assert.deepEqual(readFileSync(join(repo.dir, ".git", "argv.log"), "utf8").trim().split("\n").map((line) => JSON.parse(line)), [["tests/src.mjs"]]);
   assert.deepEqual(repo.ledger().tests.checkpoint.narrow.files, ["tests/src.mjs"]);
+});
+
+// Live (2026-12-27): a fix that touched a file whose tests need the full tier was rolled back every time: its checkpoint
+// ran their file without full_env, they skipped, and "ran no test" is no pass. Every run of a test pb makes takes the
+// environment RED and GREEN take: a file full_test_files names runs under full_env after the full setup, and any other
+// file whose run ran no test runs again there.
+// The fake runner runs its tests only under NEEDS_SERVICE with the service the setup starts; else it runs none.
+const SERVICE_RUNNER = `import { appendFileSync, existsSync } from "node:fs";\nappendFileSync(".git/argv.log", JSON.stringify([process.env.NEEDS_SERVICE ?? "", ...process.argv.slice(2)]) + "\\n");\nconsole.log(process.env.NEEDS_SERVICE && existsSync(".git/service-up") ? "ran 1 test" : "no tests ran");\n`;
+const SERVICE_SETUP = 'import { appendFileSync, writeFileSync } from "node:fs";\nappendFileSync(".git/setups", "1\\n");\nwriteFileSync(".git/service-up", "1");\n';
+function serviceRepo(runner) {
+  const repo = makeRepo({ runner: { full_env: { NEEDS_SERVICE: "1" }, full_setup_commands: ["node .git/setup.mjs"], ...runner } });
+  writeFileSync(join(repo.dir, "fake.mjs"), SERVICE_RUNNER);
+  writeFileSync(join(repo.dir, ".git", "setup.mjs"), SERVICE_SETUP);
+  writeFileSync(join(repo.dir, "tests", "src.mjs"), "test of src\n");
+  git(repo.dir, "add", "fake.mjs", "tests");
+  git(repo.dir, "commit", "-q", "-m", "tests");
+  return repo;
+}
+const runsOf = (repo) => readFileSync(join(repo.dir, ".git", "argv.log"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+const setupsOf = (repo) => readFileSync(join(repo.dir, ".git", "setups"), "utf8").trim().split("\n").length;
+
+test("a fix whose related test file full_test_files names runs it under full_env after the full setup, and commits", () => {
+  const repo = serviceRepo({ full_test_files: ["tests/src.mjs"] });
+
+  const result = checkpointFix(repo);
+
+  assert.equal(result.code, 0, `exits 0, stderr: ${result.stderr}`);
+  assert.deepEqual(runsOf(repo), [["1", "tests/src.mjs"]], "one run, under full_env: no skipped run first");
+  assert.equal(setupsOf(repo), 1);
+});
+
+test("a fix whose related test file ran no test runs it again under full_env after the full setup, and commits", () => {
+  const repo = serviceRepo({});
+
+  const result = checkpointFix(repo);
+
+  assert.equal(result.code, 0, `exits 0, stderr: ${result.stderr}`);
+  assert.deepEqual(runsOf(repo), [["", "tests/src.mjs"], ["1", "tests/src.mjs"]]);
+  assert.equal(setupsOf(repo), 1);
+});
+
+test("a related full-tier file whose full setup fails is left to the end's full suite, with the setup's error, and the fix commits", () => {
+  const repo = serviceRepo({ full_test_files: ["tests/src.mjs"], full_setup_commands: ["node -e process.exit(3)"] });
+
+  const result = checkpointFix(repo);
+
+  assert.equal(result.code, 0, `exits 0, stderr: ${result.stderr}`);
+  const { notes } = repo.ledger().tests.checkpoint.narrow;
+  assert.ok(notes.some((note) => /tests\/src\.mjs/.test(note) && /full suite at the task's end/.test(note) && /node -e process\.exit\(3\) failed/.test(note)), JSON.stringify(notes));
 });
 
 // pb selects each test of the build by the name its list records. A review fix that renames a misnamed test declares it in

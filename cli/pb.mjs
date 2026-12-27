@@ -100,7 +100,7 @@ import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-
 import { droppedCaseRowIds, familyRows, finalCheckRows, fixesToSetAside, scenariosVersions } from "../shared-node/standing-scenarios.mjs";
 import { failingBlock, failingIdsInTask, failingTestIds, outsideFailures, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
-import { ConfigHashChanged, NoRunnerTakes, TestRunRefused, exampleFor, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, withFileRunner, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, skippedRerun, fullTierRun, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, NoRunnerTakes, TestRunRefused, exampleFor, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, withFileRunner, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, skippedRerun, fullTierRun, fullTierEnv, narrowRerun, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
 import { finalCheckResults, pendingFinalChecks, unitFinalChecks, withFinalChecks } from "../shared-node/final-check-results.mjs";
 import { isLiveCheck, mainBeforeParityProblems, realFinalChecks, taskFinalChecks, withOpenChecks } from "../shared-node/plan-checks.mjs";
@@ -2487,7 +2487,8 @@ function parseCheckpoint(args) {
 
 // A failed run is evidence, so it lands in the ledger before the refusal.
 // Failures the task's baseline already had are excused (judgedRecord), so they never refuse a commit or roll a fix back.
-// A step's commit never runs the slow tier: each runner's full_env waits for the full suite a task ends on (tests.full).
+// A step's commit never runs the slow tier whole: a runner's full_env reaches only the test files that need it
+// (full_test_files, or a file whose run ran no test: narrowRecordInTiers); the rest waits for the task's full suite.
 // A step that runs narrow (a fix, a docs update, a refactoring step) runs only the test files the task touched and those
 // its change reaches (narrowPlans), never the whole suite (human, 2026-12-17); config runs the whole fast tier, as it
 // changes how every test runs. Its record is tests.checkpoint, which no end reads, and says what ran and why.
@@ -2495,9 +2496,49 @@ function parseCheckpoint(args) {
 async function requirePassingTests(root, path, { configHash, stage, tests, commits }, { step, changed = [] } = {}) {
   const config = readTestConfig(root, configHash);
   const { plans, narrow } = step !== undefined && stepTests(step) === "narrow" ? narrowPlans(config, { changed, touched: filesOfCommits(root, commits), repoFiles: repoFiles(root), root }) : { plans: fullSuitePlans(config, root, "step"), narrow: undefined };
-  const record = { ...judgedRecord(await settledSuiteRecord(plans, root, stage, notInBaseline(root, tests?.baseline)), tests?.baseline, baselineFacts(root, tests?.baseline)), ...(narrow === undefined ? {} : { narrow }) };
+  const ran = narrow === undefined ? await settledSuiteRecord(plans, root, stage, notInBaseline(root, tests?.baseline)) : await narrowRecordInTiers(root, config, plans, narrow, stage, notInBaseline(root, tests?.baseline));
+  const record = { ...judgedRecord(ran, tests?.baseline, baselineFacts(root, tests?.baseline)), ...(narrow === undefined ? {} : { narrow }) };
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, checkpoint: record } }));
   if (!suiteGreen(record)) throw new Refusal(`the tests failed, so nothing was committed. ${cutTestsCause(root, { tests })}${failedRunsText(record.runs)}`);
+}
+
+// A step's narrow run in the environment each test file needs, the choice RED and GREEN make (inTestTier): a file its
+// runner's full_test_files names runs under full_env after the runner's full setup (once in the run), and a file whose
+// run ran no test (it skipped) runs again there. Live (2026-12-27): a fix that touched a file whose tests need the full
+// tier was rolled back every time, its tests skipped and "ran no test" read as no pass. A file whose full setup fails is
+// left to the full suite at the task's end, and narrow.notes says so with the setup's error. Mutates narrow.notes.
+async function narrowRecordInTiers(root, config, plans, narrow, stage, counts) {
+  const setups = new Map();
+  const setupOf = (id) => {
+    if (!setups.has(id)) setups.set(id, startFullServices(root, config, id, { once: true }).error);
+    return setups.get(id);
+  };
+  const leftToEnd = (plan, error) => narrow.notes.push(`pb left ${narrow.files.filter((file) => plan.argv.includes(file)).join(", ") || plan.argv.join(" ")} to the full suite at the task's end: runner ${plan.runner}'s full setup failed: ${error}`);
+  const runnable = plans.filter((plan) => {
+    if (plan.fullTier === undefined) return true;
+    const error = setupOf(plan.fullTier);
+    if (error !== null) leftToEnd(plan, error);
+    return error === null;
+  });
+  const first = await settledSuiteRecord(runnable, root, stage, counts);
+  const kept = [];
+  const runs = [];
+  for (const [i, run] of first.runs.entries()) {
+    const again = narrowRerun(config, runnable[i], run);
+    if (again === null) {
+      kept.push(runnable[i]);
+      runs.push(run);
+      continue;
+    }
+    const error = setupOf(again.fullTier);
+    if (error !== null) {
+      leftToEnd(again, error);
+      continue;
+    }
+    kept.push(again);
+    runs.push(await runPlan(again, root));
+  }
+  return { ...runRecord(kept, runs, stage), ...(first.reinstalled === undefined ? {} : { reinstalled: first.reinstalled }) };
 }
 
 // A step at the edge (docs, the safety net's last change before its end) runs the full suite itself, slow tier included,
@@ -3100,16 +3141,16 @@ async function existingCoveredCheckpoint(context, row, claim) {
   assertNamesAsDeclared(context, rows);
   const plans = rows.map((r) => testPlan(config, r));
   const head = headOf(root);
-  const first = await suiteRecord(plans, root, ledger.stage);
-  // An existing test its runner skips covers nothing: it runs again where test-config gives it its environment
-  // (skippedRerun), and one still skipped there leaves the planned test to be written.
+  // An existing test runs in the environment its file needs (inTestTier): a skipped one covers nothing, and one still
+  // skipped in its full tier leaves the planned test to be written.
+  refuseSuiteOnMarkedConflicts(root);
+  const pass = passBudget(plans, root);
   const runs = [];
   const ranPlans = [];
-  for (const [i, run] of first.runs.entries()) {
-    const where = skippedRerun(config, rows[i], plans[i], run);
-    ranPlans.push(where ?? plans[i]);
-    if (where !== null) startFullServices(root, config, rows[i].runner_id, { once: true });
-    runs.push(where === null ? run : await runPlan(where, root));
+  for (const [i, plan] of plans.entries()) {
+    const { run, where } = await inTestTier(root, config, rows[i], plan, pass);
+    ranPlans.push(where ?? plan);
+    runs.push(run);
   }
   const ran = runRecord(plans, runs, ledger.stage);
   const none = ran.runs.map((run, i) => ranNoTest(plans[i], run, rows[i])).map((why, i) => (why === null ? null : `${existing[i].test_function} in ${existing[i].test_file} ran no test: ${why}`)).filter(Boolean);
@@ -3257,8 +3298,8 @@ function takenByProofs({ root, ledger, path }, id, proofs) {
 
 // A run of the test's whole file, read for this test as judgedCycleRun reads it: failing (exit 1) only when the runner
 // names it failing, or names it and lists no failures in a failing run.
-async function fileRunOfTest(config, row, root) {
-  const again = await tolerantRun(ownFilePlan(config, row, root), root);
+async function fileRunOfTest(config, row, root, env) {
+  const again = await tolerantRun(withEnv(ownFilePlan(config, row, root), env), root);
   const listed = again.failures ?? [];
   const failing = typeof again.cannotRun !== "string" && namesTest(again, row) && failedRun(again) && (listed.length === 0 || listed.some((line) => namesIn(line, row.test_function)));
   return { exitCode: failing ? 1 : 0, timedOut: again.timedOut === true, excerpt: String(again.excerpt ?? again.cannotRun ?? "") };
@@ -3302,6 +3343,20 @@ function runKeyOf(root) {
   } catch {
     return null;
   }
+}
+
+// The one environment choice for every run of a single test pb makes (RED, GREEN, a recheck of a closed test, an existing
+// test a RED names; a step's narrow run of files makes the same choice, narrowRecordInTiers): a test whose file its
+// runner's full_test_files names runs in the full tier from its first run (fullTierRun); any other its runner skipped runs
+// again there (skippedRerun). Either way the runner's full_setup_commands start what it needs first, once in the run
+// (inFullTier). first: how the pass runs the plan first. Returns { run, where: the full-tier plan or null, setup }.
+async function inTestTier(root, config, row, plan, pass, first = (one) => pass.first(one)) {
+  const tier = fullTierRun(config, row, plan);
+  let run = tier === null ? await first(plan) : null;
+  const where = tier ?? skippedRerun(config, row, plan, run);
+  let setup = null;
+  if (where !== null) ({ run, setup } = await inFullTier(root, config, row, pass, where));
+  return { run, where, setup };
 }
 
 // A single test that needs its runner's full tier, run there (cause first): the full setup once in the run, then the
@@ -3350,14 +3405,8 @@ async function cycleCheckpoint(context) {
   const head = headOf(root);
   // The test's run, its own file's and its runner's whole run when pb must read them, share its runner's limit (passBudget).
   const pass = passBudget([test], root);
-  // A test whose file needs its runner's full tier (full_test_files) runs there from its first run. Any other test its
-  // runner skipped runs again where test-config can give it its environment (skippedRerun). Either way the runner's
-  // full_setup_commands start what it needs first, once in the run (inFullTier).
-  const tier = fullTierRun(config, row, test);
-  let run = tier === null ? await pass.first(test) : null;
-  const where = tier ?? skippedRerun(config, row, test, run);
-  let setup = null;
-  if (where !== null) ({ run, setup } = await inFullTier(root, config, row, pass, where));
+  // The test runs in the environment its file needs (inTestTier).
+  let { run, where, setup } = await inTestTier(root, config, row, test, pass);
   const none = ranNoTest(test, run, row);
   if (none !== null) {
     const skipped = none.includes("skipped");
@@ -3380,7 +3429,7 @@ async function cycleCheckpoint(context) {
   if (step === "red" && !passed && run.exitCode === 0 && run.timedOut !== true) {
     // When the run of the test alone did not speak for it (its file's run did, judgedCycleRun), it fails whatever the
     // code, so the proof reads the file's run as the RED did: failing only when it names this test failing.
-    const proofRun = judged.run === undefined ? undefined : () => fileRunOfTest(config, row, root);
+    const proofRun = judged.run === undefined ? undefined : () => fileRunOfTest(config, row, root, where?.env);
     const proof = await provedByMutation(context, { config, plan: where ?? test, run: proofRun, testFiles: [row.test_file] });
     const [taken] = takenByProofs(context, id, [{ name: `test ${id}`, proof }]);
     return coveredCheckpoint(context, config, plan, head, id, record, coveredBy(step, run, ledger), taken);
@@ -3588,10 +3637,10 @@ async function requireClosedTestsPass(context, config, rows) {
 // A test run alone that exits outside its runner's failure codes naming no test may be pb's call gone wrong, not the
 // test: the test's own file runs, and when it names the test, that run says whether it passes (live, 2026-12-05). Any
 // other run stands as it was.
-async function judgedAlone(config, row, plan, run, root, pass) {
+async function judgedAlone(config, row, plan, run, root, pass, env) {
   const odd = run.exitCode !== 0 && run.exitCode !== null && !run.timedOut && !plan.failureCodes.includes(run.exitCode) && !namesTest(run, row) && !collectedNoTest(run);
   if (!odd) return run;
-  const again = await pass.again(ownFilePlan(config, row, root));
+  const again = await pass.again(withEnv(ownFilePlan(config, row, root), env));
   if (typeof again.cannotRun === "string" || again.timedOut || !namesTest(again, row)) return run;
   const listed = again.failures ?? [];
   const failing = failedRun(again) && (listed.length === 0 || listed.some((line) => namesIn(line, row.test_function)));
@@ -3627,8 +3676,9 @@ async function runClosedTests(context, config, rows, key) {
 // one batch (closedCheckGroups), and only a batch that does not speak for every test (batchSpeaksForAll) runs them again
 // one by one, from what the pass left, so its failure is named by the test. Returns plans, runs and checkedRows in step:
 // a batch that stood has no row (null), a test's own run its row.
+// A group with a test whose file needs the full tier runs test by test, each in its own tier (inTestTier).
 async function closedRuns(config, closedRows, root) {
-  const groups = closedCheckGroups(config, closedRows);
+  const groups = closedCheckGroups(config, closedRows).map((group) => (group.rows.some((row) => fullTierEnv(config, row.runner_id, row.test_file) !== null) ? { ...group, batch: null } : group));
   const pass = passBudget(groups.flatMap(({ batch, plans }) => (batch === null ? plans : [batch])), root, tolerantRun);
   const checked = [];
   for (const { batch, plans, rows } of groups) {
@@ -3638,12 +3688,9 @@ async function closedRuns(config, closedRows, root) {
       continue;
     }
     for (const [i, plan] of plans.entries()) {
-      const alone = batchRun === null ? await pass.first(plan) : await pass.again(plan);
-      // A closed test its runner skipped runs again where test-config gives it its environment (skippedRerun), after its
-      // runner's full setup, once in the run.
-      const where = skippedRerun(config, rows[i], plan, alone);
-      const run = where === null ? alone : (await inFullTier(root, config, rows[i], pass, where)).run;
-      checked.push({ plan, run: await judgedAlone(config, rows[i], plan, run, root, pass), row: rows[i] });
+      // A closed test runs in the environment its file needs (inTestTier), and so does its file's run.
+      const { run, where } = await inTestTier(root, config, rows[i], plan, pass, (one) => (batchRun === null ? pass.first(one) : pass.again(one)));
+      checked.push({ plan, run: await judgedAlone(config, rows[i], plan, run, root, pass, where?.env), row: rows[i] });
     }
   }
   return { plans: checked.map(({ plan }) => plan), runs: checked.map(({ run }) => run), checkedRows: checked.map(({ row }) => row) };

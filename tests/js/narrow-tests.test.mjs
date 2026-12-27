@@ -1,7 +1,7 @@
 // What a step inside the build runs before its commit (human, 2026-12-17: "run a subset of tests each cycle, as needed,
 // like all the unit tests in the file we are touching ... But the full thing, that's nuts"). A fix, a docs update and a
 // refactoring step run the test files the task touched and the test files of the files the step changed, found by name
-// or by the project's related_tests; never the whole suite, never a runner's full_env. Only when the step changed code
+// or by the project's related_tests; never the whole suite, and a runner's full_env only for the files that need it. Only when the step changed code
 // pb finds no test for, and nothing else is there to run, does it run each runner's fast tier, and the record says so.
 import "./isolated-tmpdir.mjs";
 import { describe, test } from "node:test";
@@ -47,6 +47,19 @@ describe("the test files a step's change reaches", () => {
     const run = narrowPlans(config({ py: { ...PY, full_env: { PB_SLOW: "1" } } }), { changed: ["src/shop/user.py"], touched: [], repoFiles: REPO });
 
     assert.equal(run.plans[0].env, undefined);
+  });
+
+  // Live (2026-12-27): a fix that touched a file whose tests need the full tier ran them without it; they skipped, and
+  // pb read "ran no test" as no pass and rolled the fix back, every time. Such a file runs in its full tier, as at RED.
+  test("a test file the runner's full_test_files names runs on its own under the runner's full_env, marked for its full setup", () => {
+    const runner = { ...PY, full_env: { NEEDS_SERVICE: "1" }, full_test_files: ["tests/test_user.py"] };
+
+    const run = narrowPlans(config({ py: runner }), { changed: ["src/shop/user.py"], touched: ["tests/test_cart.py"], repoFiles: REPO });
+
+    assert.deepEqual(run.plans.map(({ argv, env, fullTier }) => [argv, env, fullTier]), [
+      [["pytest", "tests/test_cart.py", "-q"], undefined, undefined],
+      [["pytest", "tests/test_user.py", "-q"], { NEEDS_SERVICE: "1" }, "py"],
+    ]);
   });
 
   test("the project's related_tests maps a source to tests its name does not give", () => {
