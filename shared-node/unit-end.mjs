@@ -12,7 +12,7 @@ import { STALL_AFTER, stalled } from "./limits.mjs";
 import { fullRunStanding, suiteAtHead, unitSuites } from "./full-suite.mjs";
 import { remainingFiles } from "./checkpoint.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
-import { pendingFinalChecks, unitFinalChecks } from "./final-check-results.mjs";
+import { liveFinalChecks, pendingFinalChecks, unitFinalChecks } from "./final-check-results.mjs";
 import { realFinalChecks } from "./plan-checks.mjs";
 import { declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
 import { unitPlanStep, unitPlanTasks } from "./next-unit.mjs";
@@ -809,7 +809,7 @@ export function unitEndRoute(root, ledger) {
   }
   const review = mergeReviewRoute(root, ledger);
   if (review !== null) return review;
-  const checks = pendingFinalChecks(realFinalChecks(unitFinalChecks(unit)), ledger).length;
+  const checks = pendingFinalChecks(realFinalChecks(liveFinalChecks(unitFinalChecks(unit))), ledger).length;
   if (checks > 0) return `The unit's tasks named ${checks === 1 ? "a final check" : `${checks} final checks`} no test covers, which go before the draft. Run ${pbCommand("final-check run")}: pb runs each it can and records its result for the draft; one that needs a person goes in the draft's How to test locally. Ask the human nothing about them. Then run ${pbCommand("status --action")} again.`;
   let stale = null;
   try {

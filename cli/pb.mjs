@@ -28,7 +28,7 @@ import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, codeFilesO
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, REVIEW_FIRST_LABEL, acting, draftTextLine, draftTextProblems, confirmedPrints, openDraftDefects, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, fixedReviewFindings, runLaterFixJudge, suiteGreenAtHead, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish, withdrawApproval, withdrawnStanding } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
-import { writeDecision } from "../shared-node/task-decision.mjs";
+import { handDecisionToBuild, writeDecision } from "../shared-node/task-decision.mjs";
 import { typedRule } from "../shared-node/typed-answer.mjs";
 import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs, seenRecently, LedgerRefused, LedgerShaMismatch, NoHandEdit, acceptLedger, readLedger, updateLedger, writeLedger } from "../shared-node/ledger.mjs";
 import { adoptNeedsForce, ownerProcessAlive } from "../shared-node/stranded.mjs";
@@ -102,7 +102,7 @@ import { failingBlock, failingIdsInTask, failingTestIds, outsideFailures, scenar
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { ConfigHashChanged, NoRunnerTakes, TestRunRefused, exampleFor, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, withFileRunner, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, skippedRerun, fullTierRun, fullTierEnv, narrowRerun, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
-import { finalCheckResults, pendingFinalChecks, unitFinalChecks, withFinalChecks } from "../shared-node/final-check-results.mjs";
+import { finalCheckResults, liveFinalChecks, pendingFinalChecks, unitFinalChecks, withFinalChecks } from "../shared-node/final-check-results.mjs";
 import { isLiveCheck, mainBeforeParityProblems, realFinalChecks, taskFinalChecks, withOpenChecks } from "../shared-node/plan-checks.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
@@ -1818,7 +1818,11 @@ function questionAdd(args) {
   const marks = { ...(recommend === null ? {} : { recommended: recommend }), ...(takes ? { settled: "rework", rework: taskTitle(where.task), takenAt: ledger.stage.name } : {}) };
   const added = { ...linked, questions: linked.questions.map((q, i) => (i === n - 1 ? { ...q, ...marks } : q)) };
   writeJsonAtomic(file, added);
-  if (takes) takeRecommended(root, path);
+  // A rework taken into this task is its build work: its behaviour goes to the build as a gap (task-decision.mjs).
+  if (takes) {
+    takeRecommended(root, path);
+    handDecisionToBuild(root, added.questions[n - 1]);
+  }
   const { answer } = added.questions[n - 1];
   return { ok: true, added: true, n, answer, action: `pb decided it: ${answer}. ${takes ? "The stop is cleared and the stage runs again with it as guidance. " : ""}It is written into the task, and the end review lists it. Run ${pbCommand("status --action")} and go on.` };
 }
@@ -2124,13 +2128,16 @@ const FINAL_CHECK_LIMIT_MS = 30 * 60 * 1000;
 // pb final-check run: the final checks the unit's tasks named, before the draft, with no question. Each with a command runs
 // once in the repo; one that needs a person, or whose command pb could not run, is not run and goes to the draft's How to
 // test locally and a line at G:publish, holding nothing. All are recorded on the publish run's ledger; a failed one is a
-// G:publish question.
+// G:publish question. A check a later task's check replaced is retired (final-check-results.mjs unitFinalChecks): it stays
+// in the unit's record and is never run, and the run names it with the check that replaced it.
 function finalChecksRun() {
   const root = toplevel();
   const unit = readOpenUnit(root);
   if (unit === null) throw new Refusal("no unit is open, so there is no final check to run");
   const { path } = runLedgerPath("no run here, so there is no final check to record");
-  const ran = pendingFinalChecks(realFinalChecks(unitFinalChecks(unit)), readLedger(path)).map((check) => {
+  const named = unitFinalChecks(unit);
+  const retired = named.filter(({ retired: by }) => by !== undefined).map(({ id, retired: { by } }) => ({ id, by }));
+  const ran = pendingFinalChecks(realFinalChecks(liveFinalChecks(named)), readLedger(path)).map(({ replaces: _replaces, ...check }) => {
     // A live smoke run calls the model and costs money: pb never starts one unattended, whatever command it was given.
     const live = isLiveCheck(check);
     const run = check.person === true || live || !check.command ? null : spawnSync("sh", ["-c", check.command], { cwd: root, encoding: "utf8", timeout: FINAL_CHECK_LIMIT_MS });
@@ -2144,7 +2151,7 @@ function finalChecksRun() {
   for (const doubt of failed) next = addQuestions(next, { gate: PUBLISH_GATE, task: doubt.task, doubts: [doubt] });
   if (failed.length > 0) writeJsonAtomic(unitPathOf(root), next);
   carryOpenChecks(root, unit, ran.filter(({ result }) => result === "not run"));
-  return { ok: true, ran: ran.map(({ description, result, note }) => ({ description, result, note })) };
+  return { ok: true, ran: ran.map(({ description, result, note }) => ({ description, result, note })), ...(retired.length === 0 ? {} : { retired }) };
 }
 
 // The checks pb did not run, each written once into the plan's final verification task (plan-checks.mjs withOpenChecks),
@@ -4053,7 +4060,7 @@ function edgeGapFacts(root, ledger) {
 // Each edge gap with whether it is built, for pb status; none on a run with no gaps.
 function edgeGapsShown(root, ledger) {
   if (!Array.isArray(ledger.tests?.edgeGaps) || ledger.tests.edgeGaps.length === 0) return {};
-  return { edgeGaps: edgeGapStates(edgeGapFacts(root, ledger)).map(({ id, text, built, by, doubt, duplicateOf }) => ({ id, text, built, ...(by === undefined ? {} : { by }), ...(duplicateOf === undefined ? {} : { duplicateOf }), ...(doubt === undefined ? {} : { doubt }) })) };
+  return { edgeGaps: edgeGapStates(edgeGapFacts(root, ledger)).map(({ id, text, built, by, doubt, duplicateOf, route }) => ({ id, text, built, ...(by === undefined ? {} : { by }), ...(duplicateOf === undefined ? {} : { duplicateOf }), ...(doubt === undefined ? {} : { doubt }), ...(route === undefined ? {} : { route }) })) };
 }
 
 const EDGE_SENDER = "task end: edge gaps";
@@ -4082,7 +4089,7 @@ function assertEdgeGapsBuilt(root, path, ledger) {
   }
   const left = withGapsLeft(ledger.tests, unbuilt.map(({ id }) => id), hasBuild ? GAPS_SPENT : GAPS_NO_BUILD);
   if (unbuilt.length > 0) updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, edgeGaps: left.edgeGaps } }));
-  return edgeGapStates({ ...facts, tests: left }).map(({ id, text, from, built, doubt, duplicateOf }) => ({ id, text, from, built, ...(duplicateOf === undefined ? {} : { duplicateOf }), ...(doubt === undefined || built ? {} : { doubt }) }));
+  return edgeGapStates({ ...facts, tests: left }).map(({ id, text, from, built, doubt, duplicateOf, route }) => ({ id, text, from, built, ...(duplicateOf === undefined ? {} : { duplicateOf }), ...(doubt === undefined || built ? {} : { doubt }), ...(route === undefined ? {} : { route }) }));
 }
 
 // pb's own limit is never a stop or a question (docs/design/strict-at-the-edges.md): what pb could not settle itself goes

@@ -16,8 +16,27 @@ export const failedFinalChecks = (ledger) => finalCheckResults(ledger).filter(({
 export const withFinalChecks = (ledger, checks) => ({ ...ledger, finalChecks: [...recorded(ledger), ...checks] });
 
 // Every final check the unit's task records name, each with its task and an id unique in the unit (the task's place first).
-export const unitFinalChecks = (unit) =>
-  (Array.isArray(unit?.tasks) ? unit.tasks : []).flatMap(({ title, finalChecks: checks }, i) => (Array.isArray(checks) ? checks : []).map((check, j) => ({ ...check, id: `${i + 1}.${check.id ?? j + 1}`, task: title })));
+// A check a later task's check replaces (its replaces: the earlier check's id in the unit, or its own id when only one
+// earlier check has it) is retired: kept in the list with retired: { by }, and never run (liveFinalChecks). Live: a rework
+// added a check on its own ports to replace an earlier task's check of the same stack, both ran, and the old one failed on
+// the port clash.
+export function unitFinalChecks(unit) {
+  const checks = (Array.isArray(unit?.tasks) ? unit.tasks : []).flatMap(({ title, finalChecks: own }, i) => (Array.isArray(own) ? own : []).map((check, j) => ({ ...check, id: `${i + 1}.${check.id ?? j + 1}`, task: title, place: i })));
+  const retiredBy = new Map();
+  for (const check of checks) {
+    const named = typeof check.replaces === "string" ? check.replaces.trim() : "";
+    if (named === "") continue;
+    const earlier = checks.filter(({ place }) => place < check.place);
+    const exact = earlier.filter(({ id }) => id === named);
+    const bare = earlier.filter(({ id }) => id.slice(id.indexOf(".") + 1) === named);
+    const target = exact.length === 1 ? exact[0] : bare.length === 1 ? bare[0] : null;
+    if (target !== null && !retiredBy.has(target.id)) retiredBy.set(target.id, check.id);
+  }
+  return checks.map(({ place: _place, ...check }) => (retiredBy.has(check.id) ? { ...check, retired: { by: retiredBy.get(check.id) } } : check));
+}
+
+// The checks no later check retired: the ones pb runs.
+export const liveFinalChecks = (checks) => checks.filter(({ retired }) => retired === undefined);
 
 // The checks with no result in the ledger yet.
 export const pendingFinalChecks = (checks, ledger) => checks.filter(({ id }) => !recorded(ledger).some((check) => check.id === id));

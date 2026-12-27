@@ -22,6 +22,7 @@ import { typedRule } from "./typed-answer.mjs";
 import { acceptVerdict, findingOutcomes, lensOfFinding, lensOfPart, settleLensRound } from "./lens-merge.mjs";
 import { defectFindings } from "./draft-defects.mjs";
 import { isPassed } from "./gate-passed.mjs";
+import { structureGaps } from "./edge-behaviour.mjs";
 import { flakyTestName } from "./flaky.mjs";
 import { forYou, plainName } from "./plain-names.mjs";
 import { unitPbGaps } from "./pb-gaps.mjs";
@@ -1137,6 +1138,15 @@ function undoneRefactorReason(ledger, root = null) {
   return `the refactoring left ${counted(items.length, "refactoring step")} undone: ${items.map(told).join("; ")}`;
 }
 
+// Structure a step handed back as gaps (edge-behaviour.mjs structureGaps): the build only adds tests, so it never makes a
+// rename, a comment or a duplicate test's removal, and no send-back goes to it for them. The task's end hands each on as
+// rework, which runs on the refactor route (questions.mjs reworkParts).
+const structureLeft = (ledger) => structureGaps({ tests: ledger.tests });
+function structureReason(ledger) {
+  const left = structureLeft(ledger);
+  return left.length === 0 ? null : `${counted(left.length, "item")} of structure the build cannot make, for the refactor route: ${left.map(({ text }) => text).join("; ")}`;
+}
+
 // A failed final check (final-check-results.mjs) is no doubt to set aside: G:task-end asks the human under any policy.
 function finalCheckReason(ledger) {
   const failed = failedFinalChecks(ledger).map(({ id }) => id);
@@ -1145,7 +1155,7 @@ function finalCheckReason(ledger) {
 
 // The reasons only one gate has, by gate name.
 const GATE_REASONS = {
-  [TASK_END_GATE]: ({ root, ledger, contract }) => finalCheckReason(ledger) ?? unreviewedReason(root, ledger, contract) ?? unfixedReason(root, ledger, contract) ?? undoneRefactorReason(ledger, root),
+  [TASK_END_GATE]: ({ root, ledger, contract }) => finalCheckReason(ledger) ?? unreviewedReason(root, ledger, contract) ?? unfixedReason(root, ledger, contract) ?? undoneRefactorReason(ledger, root) ?? structureReason(ledger),
   [SCOPE_GATE]: ({ root, ledger }) => scopeReason(root, ledger),
   [TYPE_GATE]: ({ root, ledger, contract }) => typeReason(root, ledger, contract),
   [PUBLISH_GATE]: ({ root, ledger, voided }) => publishReason(ledger, root, voided),
@@ -1224,7 +1234,8 @@ function taskEndFindings(root, ledger, contract) {
   // A review that could not see its subject is work left (serious): under auto it gets another round like any real problem.
   const unreviewed = unreviewedLenses(root, ledger, contract);
   const blind = unreviewed.length === 0 ? [] : [{ title: unreviewedText(unreviewed), where: "", severity: "high" }];
-  const found = [...queued, ...accepted.filter(({ note }) => note === ACCEPTED_STYLE).map(({ finding }) => finding), ...decideFindings(root, ledger), ...failed, ...blind, ...(undone === null ? [] : [{ title: undone, where: "", severity: "medium" }])];
+  const structure = structureLeft(ledger).map(({ text, from }) => ({ title: text, where: Array.isArray(from?.files) && from.files.length > 0 ? from.files[0] : "", severity: "medium" }));
+  const found = [...queued, ...accepted.filter(({ note }) => note === ACCEPTED_STYLE).map(({ finding }) => finding), ...decideFindings(root, ledger), ...failed, ...blind, ...(undone === null ? [] : [{ title: undone, where: "", severity: "medium" }]), ...structure];
   const candidates = [];
   for (const finding of found) {
     const print = findingPrint(finding);
