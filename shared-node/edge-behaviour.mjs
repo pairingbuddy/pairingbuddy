@@ -32,6 +32,106 @@ const isCode = (path) => CODE_FILE.test(path) && !isTestPath(path);
 const BRACKETS = /^[{}()[\];,]*$/;
 const isBehaviourLine = (line) => !BRACKETS.test(line) && !COMMENT.test(line) && !IMPORT.test(line);
 
+// ---------- what no line count takes: a reflow, a rename ----------
+// Live (2026-12-26/27): a formatter's reflow of one call, and a rename of one identifier across its 13 calls, were each
+// refused as more new code than a fix takes. pb reads a change token by token: a line whose tokens all stand in the file
+// as they stood (a call split over lines, other quotes, a trailing comma, a semicolon) or stand there under a renamed
+// identifier is no line the change adds. Deterministic, with no parser: words, numbers, strings and single characters.
+const TOKEN = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`|[A-Za-z_$][\w$]*|\d[\w.]*|\S/g;
+const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+const CLOSER = new Set([")", "]", "}"]);
+// The most token pairs pb compares for one file; past it the file is counted line by line, as before.
+const MAX_TOKEN_PAIRS = 4_000_000;
+
+// A file's tokens, each with the line it stands on. A string is kept by its text, whatever its quotes; a semicolon, and a
+// comma right before a closing bracket, are a formatter's and kept out.
+function tokensOf(text) {
+  const out = [];
+  const source = String(text ?? "");
+  let line = 0;
+  let at = 0;
+  for (const match of source.matchAll(TOKEN)) {
+    for (; at < match.index; at += 1) if (source[at] === "\n") line += 1;
+    const word = match[0];
+    const quoted = /^["'`]/.test(word) ? `"${word.slice(1, -1)}"` : word;
+    if (word !== ";") out.push({ word: quoted, line });
+  }
+  return out.filter((token, i) => !(token.word === "," && CLOSER.has(out[i + 1]?.word)));
+}
+
+// The identifiers a change renames: each name it takes out everywhere it changed, matched to a name it brings in
+// everywhere, used as often. Only a match no other name shares is a rename. Returns Map(old name, new name).
+function renamesOf(files) {
+  const counts = (side) => {
+    const seen = new Map();
+    for (const one of files) for (const { word } of tokensOf(one[side])) if (IDENTIFIER.test(word)) seen.set(word, (seen.get(word) ?? 0) + 1);
+    return seen;
+  };
+  const before = counts("before");
+  const after = counts("after");
+  const byCount = (from, to) => {
+    const out = new Map();
+    for (const [name, count] of from) if (!to.has(name)) out.set(count, [...(out.get(count) ?? []), name]);
+    return out;
+  };
+  const gone = byCount(before, after);
+  const fresh = byCount(after, before);
+  const renames = new Map();
+  for (const [count, names] of gone) if (names.length === 1 && fresh.get(count)?.length === 1) renames.set(names[0], fresh.get(count)[0]);
+  return renames;
+}
+
+// The lines of the new side that hold a token the old side does not (a longest common subsequence of the tokens, the
+// old side's renamed identifiers read as their new names). Null when the file is too large to compare.
+function unmatchedLines(before, after, renames) {
+  const left = tokensOf(before).map((token) => ({ ...token, word: renames.get(token.word) ?? token.word }));
+  const right = tokensOf(after);
+  let start = 0;
+  while (start < left.length && start < right.length && left[start].word === right[start].word) start += 1;
+  let end = 0;
+  while (end < left.length - start && end < right.length - start && left[left.length - 1 - end].word === right[right.length - 1 - end].word) end += 1;
+  const a = left.slice(start, left.length - end);
+  const b = right.slice(start, right.length - end);
+  if (a.length * b.length > MAX_TOKEN_PAIRS) return null;
+  const width = b.length + 1;
+  const table = new Uint32Array((a.length + 1) * width);
+  for (let i = a.length - 1; i >= 0; i -= 1) {
+    for (let j = b.length - 1; j >= 0; j -= 1) table[i * width + j] = a[i].word === b[j].word ? table[(i + 1) * width + j + 1] + 1 : Math.max(table[(i + 1) * width + j], table[i * width + j + 1]);
+  }
+  const added = new Set();
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i].word === b[j].word) {
+      i += 1;
+      j += 1;
+    } else if (table[(i + 1) * width + j] >= table[i * width + j + 1]) i += 1;
+    else added.add(b[j++].line);
+  }
+  for (; j < b.length; j += 1) added.add(b[j].line);
+  return added;
+}
+
+// The lines the change adds to a file, past a reflow and a rename: those addedLines gives that hold a token the file did
+// not hold before.
+function changedLinesOf({ before, after }, renames) {
+  const listed = addedLines(before ?? "", after ?? "");
+  if (before == null || after == null) return listed;
+  const added = unmatchedLines(before, after, renames);
+  if (added === null) return listed;
+  const kept = new Map();
+  for (const line of listed) kept.set(line, (kept.get(line) ?? 0) + 1);
+  const text = String(after).split("\n");
+  const out = [];
+  for (const at of [...added].sort((x, y) => x - y)) {
+    const left = kept.get(text[at]) ?? 0;
+    if (left === 0) continue;
+    kept.set(text[at], left - 1);
+    out.push(text[at]);
+  }
+  return out;
+}
+
 // The lines a change takes out of a file, each as often as it takes it out.
 const removedLines = ({ before, after }) => addedLines(after ?? "", before ?? "");
 
@@ -41,12 +141,14 @@ const moveKey = (line) => line.trim().replace(/^\}\s*/, "").replace(/^else\s+(?=
 
 // The code a change adds, each line with its raw text: what newCodeLines returns, and what the structural signs read.
 function addedCode(files, skip) {
+  const renames = renamesOf(files.filter(({ path }) => isCode(path)));
   const moved = new Map();
   for (const one of files) for (const line of removedLines(one)) moved.set(moveKey(line), (moved.get(moveKey(line)) ?? 0) + 1);
   const out = [];
-  for (const { path, before, after } of files) {
+  for (const one of files) {
+    const { path } = one;
     if (!isCode(path) || skip(path)) continue;
-    for (const raw of addedLines(before ?? "", after ?? "")) {
+    for (const raw of changedLinesOf(one, renames)) {
       const line = raw.trim();
       if (!isBehaviourLine(line)) continue;
       const left = moved.get(moveKey(raw)) ?? 0;
