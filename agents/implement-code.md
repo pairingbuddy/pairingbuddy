@@ -152,7 +152,8 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
   "ambiguity": "string (only a question a human must answer before the work can be trusted, phrased as a question, or empty string)",
   "notes": "string (explanations of your choices, or empty string; no gate reads it)",
   "commit_subject": "string (proposed commit subject line, or empty string when nothing changed)",
-  "new_behaviour": ["optional string (a mend only: each behaviour a done condition needs that the code does not have yet, which you did not write: pb hands it to the build as a new test case)"],
+  "new_behaviour": ["optional string (a mend only: each behaviour a done condition needs that the code does not have yet, which you did not write, one behaviour per item: pb hands each to the build as a new test case)"],
+  "new_structure": ["optional string (a mend only: each change you did not make that alters only how code or tests are written, never what they do, such as a rename or a duplicate test, one per item: pb hands each to the refactor route)"],
   "files_changed": ["string (repo-relative path of each modified file, never absolute)"]
 }
 ```

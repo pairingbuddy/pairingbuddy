@@ -112,8 +112,9 @@ test("the next unit that depends on a parked unit stacks on its local branch", (
 });
 
 // The follow-up of Export (pb's rework ledger links it), carrying the findings given as prints.
+// gists: each carried finding's gist, with the symbols its reviewer declared after it when it declared some.
 function asFollowUpOfExport(repo, gists) {
-  const carried = gists.map((gist) => ({ file: null, words: [], class: "messy", gist }));
+  const carried = gists.map((said) => (Array.isArray(said) ? { file: null, words: [], class: "messy", gist: said[0], symbols: said[1] } : { file: null, words: [], class: "messy", gist: said }));
   writeFileSync(join(repo.dir, ".pairingbuddy", "run", "rework-ledger.json"), JSON.stringify({ units: { Export: { entries: [], followUp: "Import", carried }, Import: { of: "Export" } } }));
 }
 
@@ -121,7 +122,7 @@ function asFollowUpOfExport(repo, gists) {
 test("a follow-up whose every finding is gone at its unit's branch opens nothing, and pb skips it in the plan", () => {
   const { repo } = waitingAtPublish();
   park(repo);
-  asFollowUpOfExport(repo, ["the ledger schema drops routeBack the code still writes"]);
+  asFollowUpOfExport(repo, [["the ledger schema drops routeBack the code still writes", ["routeBack"]]]);
 
   const refused = pb(repo, "unit", "open", "--type", "chore", "--slug", "import", "--plan", PLAN_PATH);
 
@@ -135,7 +136,7 @@ test("a follow-up whose every finding is gone at its unit's branch opens nothing
 test("a follow-up with one finding gone opens for the rest, and its doubts name the gone one and the one pb could not judge", () => {
   const { repo, branch } = waitingAtPublish();
   park(repo);
-  asFollowUpOfExport(repo, ["the ledger schema drops routeBack the code still writes", "the function is long"]);
+  asFollowUpOfExport(repo, [["the ledger schema drops routeBack the code still writes", ["routeBack"]], "the function is long"]);
 
   const opened = json(pb(repo, "unit", "open", "--type", "chore", "--slug", "import", "--plan", PLAN_PATH));
 

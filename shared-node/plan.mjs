@@ -20,6 +20,9 @@ function normalised(path) {
 const FENCE = /^\s*(```|~~~)/;
 const LEGACY_LINE = /^Legacy: accepted\s*$/;
 const DEPENDS_LINE = /^Depends on:\s*(.+?)\s*$/;
+// A unit that merges to main, lands the plan or releases says so under its heading (Promotes: main, Promotes: release v2):
+// its human step then waits for every other unit (human-step.mjs). Declared, never guessed from words.
+const PROMOTES_LINE = /^Promotes:\s*\S/;
 const TRACER_LEVEL = 3;
 const TRACER_INTRO_LINE = /^\*\*(Goal|Verification):\*\*\s*(.+?)\s*$/;
 const SECTION_LEVEL = 2;
@@ -77,10 +80,10 @@ function bodyText(bodyLines) {
 
 const isIndented = (line) => /^\s/.test(line);
 
-// A unit waiting for its first box: its name and the PR: / Legacy / Depends on / Adds lines seen under its heading.
+// A unit waiting for its first box: its name and the PR: / Legacy / Depends on / Promotes / Adds lines seen under its heading.
 // When a unit has more than one Depends on line the first wins: dependsOn keeps it, and the other checks judge it;
 // repeatedDepends only records that a later line was seen, so the repeat is reported as a problem.
-const opening = (name, direct, headingLine) => ({ name, direct, headingLine, pr: null, legacy: false, dependsOn: null, repeatedDepends: false });
+const opening = (name, direct, headingLine) => ({ name, direct, headingLine, pr: null, legacy: false, dependsOn: null, repeatedDepends: false, promotes: false });
 
 // What a heading opens: { direct, name } for a PR: group (direct false) or a level-3 tracer (direct true), or null when it
 // opens neither. The name may be empty.
@@ -89,11 +92,12 @@ function unitHeading({ level, text }) {
   return level === TRACER_LEVEL ? { direct: true, name: headingName(text) } : null;
 }
 
-// Records the PR: / Legacy / Depends on lines seen under a pending unit's heading.
+// Records the PR: / Legacy / Promotes / Depends on lines seen under a pending unit's heading.
 function notePendingLine(pending, line) {
   const pr = PR_LINE.exec(line)?.[1];
   if (pr) pending.pr = pr;
   if (LEGACY_LINE.test(line)) pending.legacy = true;
+  if (PROMOTES_LINE.test(line)) pending.promotes = true;
   const dependsOn = DEPENDS_LINE.exec(line)?.[1];
   if (!dependsOn) return;
   if (pending.dependsOn) pending.repeatedDepends = true;
@@ -264,7 +268,7 @@ export function parsePlan(text) {
   const lines = linesWithFences(text);
   const hasTasks = lines.some(({ line, fenced }) => !fenced && isTasksHeading(headingOf(line)));
   const openUnit = (waiting, owner) => {
-    const opened = { unit: waiting.name, tracer: owner?.name ?? null, pr: waiting.pr, legacy: waiting.legacy, dependsOn: waiting.dependsOn, headingLine: waiting.headingLine, tasks: [] };
+    const opened = { unit: waiting.name, tracer: owner?.name ?? null, pr: waiting.pr, legacy: waiting.legacy, dependsOn: waiting.dependsOn, headingLine: waiting.headingLine, ...(waiting.promotes ? { promotes: true } : {}), tasks: [] };
     units.push(opened);
     if (waiting.repeatedDepends) repeatedDepends.add(opened);
     if (waiting.direct) directUnits.push({ opened, owner });

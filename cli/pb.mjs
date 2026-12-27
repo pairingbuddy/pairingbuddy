@@ -24,7 +24,7 @@ import { baselineFailures, excusedByBaseline, failed, greenBefore, judgedRecord,
 import { judgedShrink, shrankDoubt, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, leftChanged, proofDoubtText, proveByMutation, sendBackText } from "../shared-node/mutation-proof.mjs";
-import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withBlockedGapsLeft, namedFullEnvTest, withEdgeGaps, withFullEnvCover, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
+import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withBlockedGapsLeft, namedFullEnvTest, newStructureOf, withEdgeGaps, withFullEnvCover, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, REVIEW_FIRST_LABEL, acting, draftTextLine, draftTextProblems, confirmedPrints, openDraftDefects, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, fixedReviewFindings, runLaterFixJudge, suiteGreenAtHead, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish, withdrawApproval, withdrawnStanding } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
@@ -3941,12 +3941,12 @@ function attemptedBehaviour(root, key, step) {
 // Keeps behaviour for the build as edge gaps, each from this key's step. A refused step's own try is kept once per step and
 // item of the attempt, so its retries add no copy of it. files: the code files the step changed, where the behaviour
 // lives (a gap whose files are all docs is no behaviour: edgeGapStates).
-function recordEdgeGaps(path, { step, key }, texts, { refused = false, files = [] } = {}) {
+function recordEdgeGaps(path, { step, key }, texts, { refused = false, files = [], kind = null } = {}) {
   const { stage, attempt, role, item } = parseKey(key);
   const source = `${stage}.${role}.${item ?? "-"}.a${attempt}`;
   updateLedger(path, (ledger) => {
     if (refused && (ledger.tests?.edgeGaps ?? []).some(({ from }) => from?.source === source && from.refused === true)) return ledger;
-    return { ...ledger, tests: withEdgeGaps(ledger.tests, texts, { stage, attempt, key, step, source, ...(refused ? { refused: true } : {}), ...(files.length > 0 ? { files } : {}) }) };
+    return { ...ledger, tests: withEdgeGaps(ledger.tests, texts, { stage, attempt, key, step, source, ...(refused ? { refused: true } : {}), ...(files.length > 0 ? { files } : {}) }, "edge", { kind }) };
   });
 }
 
@@ -3962,16 +3962,20 @@ function assertNoEdgeBehaviour(context, plan, { failingFirst = false } = {}) {
   throw new Refusal(problem.text);
 }
 
-// The behaviour a step's return names in new_behaviour, kept as edge gaps for the build. Returns how many it named.
+// The behaviour a step's return names in new_behaviour, kept as edge gaps for the build, and the structure it names in
+// new_structure, kept as gaps of kind structure for the refactor route. Returns how many behaviours it named.
 function handNewBehaviour(context) {
   if (!EDGE_STEPS.has(context.step)) return 0;
-  let texts = [];
+  let artifact = null;
   try {
-    texts = newBehaviourOf(readReturnOf(context.root, context.key));
+    artifact = readReturnOf(context.root, context.key);
   } catch {
     return 0;
   }
-  if (texts.length > 0) recordEdgeGaps(context.path, context, texts, { files: codeFilesOf(pathsOfArtifact(context.root, context.key)) });
+  const [texts, structure] = [newBehaviourOf(artifact), newStructureOf(artifact)];
+  const files = texts.length + structure.length > 0 ? codeFilesOf(pathsOfArtifact(context.root, context.key)) : [];
+  if (texts.length > 0) recordEdgeGaps(context.path, context, texts, { files });
+  if (structure.length > 0) recordEdgeGaps(context.path, context, structure, { files, kind: "structure" });
   return texts.length;
 }
 

@@ -631,6 +631,22 @@ const LENS_SCHEMA = {
           "breaks": {
             "type": "boolean",
             "description": "True when the planned change will make a file it leaves alone fail (a caller, test or fixture of something it deletes or renames), with where naming that file; such a finding joins the work to fix, never left as is"
+          },
+          "changes": {
+            "type": "string",
+            "enum": [
+              "behaviour",
+              "structure"
+            ],
+            "description": "What fixing it changes: behaviour (what the code does; fixed with a failing test first) or structure (only how the code or its tests are written, never what they do: a name, a comment or doc, a duplicate test, cases moved into a shared contract; fixed on the refactor route with no failing test). Leave it out when unsure: pb then fixes it test first"
+          },
+          "symbols": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "The code names the finding is about (a function, field, type or constant), each exactly as the code spells it, so pb can tell later whether it still stands by looking for them. Leave it out when it is about no name"
           }
         }
       }

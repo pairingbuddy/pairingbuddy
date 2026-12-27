@@ -28,13 +28,21 @@ const gapsOf = (repo) => repo.ledger().tests?.edgeGaps ?? [];
 const agentDoubt = (options) => ({ gate: "G:task-end", task: "Task 20", doubts: [{ step: "a reviewer", ambiguity: "Which rows does the nightly run count?", options }] });
 const decide = (repo, where) => writeFileSync(unitFile(repo), JSON.stringify(decideInUnit(repo.dir, JSON.parse(readFileSync(unitFile(repo), "utf8")), where)));
 
-test("a decision's behaviour is its answer past pb's own words, and an answer that changes nothing has none", () => {
-  assert.equal(decisionBehaviour(`Do as recommended: ${RECOMMEND}`), RECOMMEND);
-  assert.equal(decisionBehaviour(`Follow the human's earlier decision: ${RECOMMEND}.`), RECOMMEND);
-  assert.equal(decisionBehaviour(OPTION), OPTION, "a chosen option or the human's own answer");
-  for (const none of ["Go on as the task says", "Follow the human's earlier decision: Go on as the task says", "Leave it as it is", "Leave them as they are", "Publish as it is", "Yes", "No, keep it", "Settled: the task that raised it ended with its full suite passing.", ""]) {
-    assert.equal(decisionBehaviour(none), null, none);
+// Whether an answer changes anything is declared, never told from its words: pb's own answers that change nothing (go on
+// as the task says, a settled note) are pb's to know, and the option a doubt offers that keeps the work as it is is
+// declared on it (keep, from acting). Any other answer, short or long, is a decision the build is handed.
+test("a decision's behaviour is its answer past pb's own words, and only an answer declared to change nothing has none", () => {
+  assert.equal(decisionBehaviour({ answer: `Do as recommended: ${RECOMMEND}` }), RECOMMEND);
+  assert.equal(decisionBehaviour({ answer: `Follow the human's earlier decision: ${RECOMMEND}.` }), RECOMMEND);
+  assert.equal(decisionBehaviour({ answer: OPTION }), OPTION, "a chosen option or the human's own answer");
+  assert.equal(decisionBehaviour({ answer: "Leave it as it is" }), "Leave it as it is", "words alone never declare that nothing changes");
+  for (const none of [{ answer: "Go on as the task says" }, { answer: "Follow the human's earlier decision: Go on as the task says" }, { answer: "Leave it as it is", keep: "Leave it as it is" }, { answer: "Publish as it is.", keep: "Publish as it is" }, { answer: "Settled: the task that raised it ended with its full suite passing." }, { answer: "" }]) {
+    assert.equal(decisionBehaviour(none), null, JSON.stringify(none));
   }
+});
+
+test("an older question with an act but no keep keeps its other option as the one that changes nothing", () => {
+  assert.equal(decisionBehaviour({ answer: "Leave them as they are", options: ["Rework them in this unit", "Leave them as they are"], act: { answer: "Rework them in this unit", does: "rework" } }), null);
 });
 
 test("a doubt pb decides past the test list by the option it offers becomes a decision gap the build is handed", () => {

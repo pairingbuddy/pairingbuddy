@@ -132,3 +132,9 @@ Depends on: TB1: Parse units
 
 - [ ] **Task 4: ...**
 ```
+
+### Promotes Lines
+
+A unit whose work merges into main, lands the plan or cuts a release gets a `Promotes: <what>` line under its heading, before its first task (for example `Promotes: main` or `Promotes: release v2`).
+pb reads only this line to know a unit promotes: it never guesses it from the words of the unit or its tasks.
+A human step in such a unit waits for every other unit of the plan to be done, so nothing unfinished reaches main.

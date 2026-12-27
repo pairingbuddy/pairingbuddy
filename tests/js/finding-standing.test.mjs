@@ -1,6 +1,7 @@
 // Whether a finding a follow-up would carry still stands at the unit's head (shared-node/finding-standing.mjs): the
-// symbol or code it names, looked for with git grep. Live (Gap 15): pb queued a follow-up for "Ledger
-// schema drops routeBack" after a later round had removed routeBack everywhere.
+// symbols its reviewer declared it is about (a lens finding's `symbols`, kept on its print), looked for with git grep. pb
+// never guesses symbols from a finding's words. Live (Gap 15): pb queued a follow-up for "Ledger schema drops routeBack"
+// after a later round had removed routeBack everywhere.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -8,42 +9,39 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { findingStanding, gitLooker, namedSymbols, standingSplit } from "../../shared-node/finding-standing.mjs";
+import { findingStanding, gitLooker, standingSplit } from "../../shared-node/finding-standing.mjs";
+import { findingPrint } from "../../shared-node/rework-limits.mjs";
 
-const print = (gist, file = null) => ({ file, words: [], class: "messy", gist });
+const print = (gist, symbols, file = null) => ({ file, words: [], class: "messy", gist, ...(symbols === undefined ? {} : { symbols }) });
 
-describe("the symbols a finding names", () => {
-  test("a camelCase or snake_case name, and code in backticks", () => {
-    assert.deepEqual(namedSymbols("Ledger schema drops routeBack the code still writes (contracts/schemas/ledger.schema.json; shared-node/ledger.mjs:193)"), ["routeBack"]);
-    assert.deepEqual(namedSymbols("`writeLedger(x)` keeps max_rounds"), ["writeLedger(x)", "max_rounds"]);
-  });
-
-  test("plain words and file paths name no symbol", () => {
-    assert.deepEqual(namedSymbols("the function is long (src/long_file.mjs:3)"), []);
+describe("the symbols a finding is about are declared", () => {
+  test("a finding's print keeps the symbols its reviewer declared, and none when it declared none", () => {
+    assert.deepEqual(findingPrint({ title: "drops routeBack", claim: "x", where: "a.mjs", severity: "medium", symbols: ["routeBack", " ", 3] }).symbols, ["routeBack"]);
+    assert.equal(findingPrint({ title: "Ledger schema drops routeBack the code still writes", claim: "x", where: "a.mjs", severity: "medium" }).symbols, undefined, "never guessed from its words");
   });
 });
 
 describe("whether a finding still stands", () => {
-  test("every symbol it names gone: it no longer stands", () => {
-    const standing = findingStanding(print("Ledger schema drops routeBack the code still writes"), { has: () => false });
+  test("every symbol it declares gone: it no longer stands", () => {
+    const standing = findingStanding(print("Ledger schema drops routeBack the code still writes", ["routeBack"]), { has: () => false });
     assert.equal(standing.stands, "no");
     assert.match(standing.why, /routeBack/);
   });
 
-  test("a symbol it names still there: it stands", () => {
-    assert.equal(findingStanding(print("drops routeBack and namedRoute"), { has: (symbol) => symbol === "namedRoute" }).stands, "yes");
+  test("a symbol it declares still there: it stands", () => {
+    assert.equal(findingStanding(print("drops two names", ["routeBack", "namedRoute"]), { has: (symbol) => symbol === "namedRoute" }).stands, "yes");
   });
 
-  test("no symbol to look for, or git that cannot answer: unclear, with why", () => {
-    const none = findingStanding(print("the function is long", "src/a.mjs"), { has: () => null });
+  test("no symbol declared, or git that cannot answer: unclear, with why, so it is still queued", () => {
+    const none = findingStanding(print("drops routeBack", undefined, "src/a.mjs"), { has: () => false });
     assert.equal(none.stands, "unclear");
     assert.match(none.why, /could not tell/);
-    assert.equal(findingStanding(print("drops routeBack"), { has: () => null }).stands, "unclear");
+    assert.equal(findingStanding(print("drops routeBack", ["routeBack"]), { has: () => null }).stands, "unclear");
   });
 
   test("a split keeps what stands and what is unclear, and names what is gone", () => {
     const has = (symbol) => symbol === "keptName";
-    const { standing, gone, unclear } = standingSplit([print("uses keptName"), print("drops goneName"), print("the function is long")], { has });
+    const { standing, gone, unclear } = standingSplit([print("uses keptName", ["keptName"]), print("drops goneName", ["goneName"]), print("the function is long")], { has });
     assert.deepEqual(standing.map(({ gist }) => gist), ["uses keptName", "the function is long"]);
     assert.deepEqual(gone.map(({ print: { gist } }) => gist), ["drops goneName"]);
     assert.deepEqual(unclear.map(({ print: { gist } }) => gist), ["the function is long"]);

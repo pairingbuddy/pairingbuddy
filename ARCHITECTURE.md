@@ -233,6 +233,25 @@ Structure in pb is guardrails, not rigid rules: flexible enough to get the work 
 4. **Genuinely stuck is rare and never stops the night.** pb commits the green part, names the open part as a doubt in the
    draft PR, carries on, and re-plans what depended on it.
 
+### Progress rules
+
+How pb keeps moving without special cases. Agents decide WHAT; pb enforces deterministically, and never guesses meaning
+from wording.
+
+1. **Meaning is declared, not guessed.** Where pb needs to know an item's kind, the agent or plan that writes the item
+   declares it in a schema field, and pb validates and enforces it. A missing declaration takes the safe route, never a
+   loop. Declared today:
+   - whether fixing a finding changes behaviour or only structure: a lens finding's `changes`, and a step's
+     `new_structure` beside `new_behaviour` (`reworkParts` in `shared-node/questions.mjs`, `structureGaps` in
+     `shared-node/edge-behaviour.mjs`). Undeclared is behaviour, fixed test first;
+   - a step's behaviours: one per `new_behaviour` item, each kept whole as one gap;
+   - which symbols a finding is about: a lens finding's `symbols`, looked for at HEAD (`shared-node/finding-standing.mjs`).
+     None declared is unclear, and the finding is still queued;
+   - whether an answer changes anything: pb's own answers (go on as the task says, a settled note) and the option a
+     question declares keeps the work as it is (`keep`, from `acting` in `shared-node/gates.mjs`). Any other answer is a
+     decision the build is handed (`decisionBehaviour` in `shared-node/task-decision.mjs`);
+   - whether a unit promotes: a `Promotes:` line under its heading (`promotesToMain` in `shared-node/human-step.mjs`).
+
 ### Rework limits
 
 A rework round is worth it while it fixes more than it costs. The severity of what is left sets how far to go; it is
@@ -244,9 +263,9 @@ another worktree goes on from its unit's rounds after that unit's worktree is go
   `--rework` counts too), or with no plan a task opened from what the last task's review left. Each task end is an entry
   of the unit's ledger: its kind (build, rework, follow-up), the agents its run recorded, what its review left and what it
   sent on. One round is one rework task: G:task-end asks one question for everything that may have another round.
-  A rework whose findings hold behaviour and structure (`shared-node/rework-items.mjs`: renames, comments, docs, the
-  tests' own shape) runs as two tasks, each on a route that can do its items (`reworkParts` in `shared-node/questions.mjs`):
-  the behaviour as a bug fix, then the structure as a refactoring (`reworkAlso` on the question). A gap whose words are
+  A rework whose findings hold behaviour and structure (declared: a lens finding's `changes`, a step's `new_structure`)
+  runs as two tasks, each on a route that can do its items (`reworkParts` in `shared-node/questions.mjs`):
+  the behaviour as a bug fix, then the structure as a refactoring (`reworkAlso` on the question). A gap declared
   structure is never work for the build (`structureGaps`): G:task-end hands it on as rework.
 - **Classes.** serious (correctness, security, data loss: high severity, a behaviour risk, loss of work), messy
   (maintainability: medium), style (low). Failed final checks are serious, refactoring steps left undone messy.
@@ -264,9 +283,9 @@ another worktree goes on from its unit's rounds after that unit's worktree is go
   left, else at the end of the plan. With no plan, or once the unit has its follow-up, what is left is notes for the draft.
   A finding the limits hold back while others go on is accepted with a note, and the next review judges it again.
 - **Only what still stands.** Before a follow-up goes into the plan, and again at `pb unit open --plan` of it, each carried
-  finding is judged at the unit's head (`shared-node/finding-standing.mjs`): every symbol it names gone under `git grep`
+  finding is judged at the unit's head (`shared-node/finding-standing.mjs`): every symbol it declares (`symbols`) gone under `git grep`
   means it no longer stands, and it is left out with a note; a follow-up left with nothing is not added, or pb skips its
-  task in the plan and opens nothing. A finding that names no symbol, or one git cannot look for, is carried and said to
+  task in the plan and opens nothing. A finding that declares no symbol, or one git cannot look for, is carried and said to
   be unclear. A follow-up opens with `--plan`, so it stacks on its unit's branch.
 - **No reset through follow-ups.** A follow-up goes on under its unit's ledger (its task is a round; its rounds count
   against the same ceiling, class limits and cost), its scope is what it carries, the files its findings name (`pb snapshot`

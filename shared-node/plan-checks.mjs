@@ -153,13 +153,6 @@ const PARITY_FIX =
 
 const DEFAULT_MAIN = ["main", "master"];
 
-// Whether text plainly merges, pushes, lands or promotes into a main branch (mainBranches), with no negating word before
-// it: the words the parity check and the human-step rule (human-step.mjs) both read.
-export function reachesMain(text, mainBranches = DEFAULT_MAIN) {
-  const main = mainPattern(mainBranches);
-  return main !== null && saysPlainly(String(text ?? ""), main);
-}
-
 export function mainBeforeParityProblems(units, { mainBranches = DEFAULT_MAIN } = {}) {
   const main = mainPattern(mainBranches);
   return units

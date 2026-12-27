@@ -34,10 +34,18 @@ const gistOf = ({ title, claim, where }) => {
 
 // A finding's fingerprint: its file and its claim's words (lens-merge.mjs claimWords), with its class and gist. Lines are
 // left out: a rework moves them, and the same claim in the same file is the same finding however it is worded again.
+// It keeps what its reviewer declared (ARCHITECTURE.md, Progress rules: meaning is declared, never guessed): the symbols
+// it is about (symbols, which finding-standing.mjs looks for at HEAD) and that fixing it changes only structure
+// (changes: "structure", which the refactor route does). Nothing declared is nothing kept: the safe route is taken.
 export function findingPrint(finding) {
   const gist = gistOf(finding);
-  return { file: placeOfFinding(finding)?.file ?? null, words: [...claimWords(String(finding?.title ?? "").trim() || gist)].sort(), class: findingClass(finding), gist };
+  const symbols = listed(finding?.symbols).filter((symbol) => typeof symbol === "string" && symbol.trim() !== "").map((symbol) => symbol.trim());
+  const declared = { ...(symbols.length > 0 ? { symbols } : {}), ...(finding?.changes === STRUCTURE ? { changes: STRUCTURE } : {}) };
+  return { file: placeOfFinding(finding)?.file ?? null, words: [...claimWords(String(finding?.title ?? "").trim() || gist)].sort(), class: findingClass(finding), gist, ...declared };
 }
+
+// What a finding declares fixing it changes when it changes only how code or tests are written, never what they do.
+export const STRUCTURE = "structure";
 
 export const samePrint = (a, b) => a.file === b.file && sameClaim(new Set(a.words), new Set(b.words));
 const holds = (list, print) => listed(list).some((other) => samePrint(other, print));

@@ -41,7 +41,7 @@ import { baseRefOf, changeIdOf, changeMoveReason } from "./approval-carry.mjs";
 import { handledQuestions, likelySettledQuestions, pbDecisions, publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
 import { failedFinalChecks } from "./final-check-results.mjs";
 import { settledLine } from "./needs-you.mjs";
-import { findingPrint, followUpName, followUpNote, followUpPlace, goneNote, inScope, leftNote, outsideNote, publishDefectDecision, reworkDecision, samePrint } from "./rework-limits.mjs";
+import { STRUCTURE, findingPrint, followUpName, followUpNote, followUpPlace, goneNote, inScope, leftNote, outsideNote, publishDefectDecision, reworkDecision, samePrint } from "./rework-limits.mjs";
 import { gitLooker, standingSplit } from "./finding-standing.mjs";
 import { chainOf, readReworkLedger, ledgerKeyOf } from "./rework-ledger.mjs";
 import { parsePlan } from "./plan.mjs";
@@ -185,9 +185,10 @@ function localCheckLines(finalChecks, fullAt) {
   return folded(local.map(({ description, id }) => `Not run by pb, steps in the body's How to test locally: ${doubtText(description ?? id)}. Publish as it is, or tell the session to run it first.`), MAX_FINAL_CHECKS, fullAt);
 }
 
-// A question's two options when the first asks pb to act: the act goes with it in data, so picking it always runs (answerAct).
+// A question's two options when the first asks pb to act: the act goes with it in data, so picking it always runs (answerAct),
+// and the second is declared to keep the work as it is (keep), so picking it adds no decision gap (task-decision.mjs).
 export function acting(yes, no, act) {
-  return { options: [yes, no], act: { answer: yes, ...act } };
+  return { options: [yes, no], act: { answer: yes, ...act }, keep: no };
 }
 const REWORK_ACT = { does: "rework" };
 const REWORK_THEM = acting("Rework them in this unit", "Leave them as they are", REWORK_ACT);
@@ -1193,6 +1194,13 @@ const NEVER_DEFERS = [PUBLISH_GATE, TYPE_GATE];
 // questions while the run goes on (strict-at-the-edges.md).
 const askingHold = (ledger, root) => holdFrom({ held: ledger.stop === null ? null : { code: ledger.stop.code, text: ledger.stop.reason } }) ?? configStop(ledger, root);
 
+// The gists of the prints whose findings declared fixing them changes only structure (rework-limits.mjs findingPrint), for
+// the question's structureFindings: the rework runs them on the refactor route (questions.mjs reworkParts).
+const structureFindingsOf = (prints) => {
+  const gists = prints.filter(({ changes }) => changes === STRUCTURE).map(({ gist }) => gist);
+  return gists.length > 0 ? { structureFindings: gists } : {};
+};
+
 // The findings only the human decides (class decide) that survived the task's review.
 function decideFindings(root, ledger) {
   const report = standingReport(taskReportPath(root), ledger);
@@ -1204,7 +1212,7 @@ function decideFindings(root, ledger) {
 // the human decides (class decide). G:task-end weighs them under the rework limits instead (taskEndAside).
 function reviewItems(root, ledger) {
   const decide = decideFindings(root, ledger);
-  return decide.length === 0 ? [] : [{ step: "a reviewer", ambiguity: `A finding only you can decide survived the review: ${decide.map(findingGist).join("; ")}. Should it be reworked?`, ...REWORK_THEM, findings: decide.map(findingGist) }];
+  return decide.length === 0 ? [] : [{ step: "a reviewer", ambiguity: `A finding only you can decide survived the review: ${decide.map(findingGist).join("; ")}. Should it be reworked?`, ...REWORK_THEM, findings: decide.map(findingGist), ...structureFindingsOf(decide.map((finding) => ({ changes: finding.changes, gist: findingGist(finding) }))) }];
 }
 
 // What the task's review and coverage left on pb's own limits, each a doubt G:publish lists, never a question at a gate
@@ -1234,7 +1242,7 @@ function taskEndFindings(root, ledger, contract) {
   // A review that could not see its subject is work left (serious): under auto it gets another round like any real problem.
   const unreviewed = unreviewedLenses(root, ledger, contract);
   const blind = unreviewed.length === 0 ? [] : [{ title: unreviewedText(unreviewed), where: "", severity: "high" }];
-  const structure = structureLeft(ledger).map(({ text, from }) => ({ title: text, where: Array.isArray(from?.files) && from.files.length > 0 ? from.files[0] : "", severity: "medium" }));
+  const structure = structureLeft(ledger).map(({ text, from }) => ({ title: text, where: Array.isArray(from?.files) && from.files.length > 0 ? from.files[0] : "", severity: "medium", changes: STRUCTURE }));
   const found = [...queued, ...accepted.filter(({ note }) => note === ACCEPTED_STYLE).map(({ finding }) => finding), ...decideFindings(root, ledger), ...failed, ...blind, ...(undone === null ? [] : [{ title: undone, where: "", severity: "medium" }]), ...structure];
   const candidates = [];
   for (const finding of found) {
@@ -1267,7 +1275,7 @@ function taskEndAside(root, ledger, contract, unit) {
   const round = { task: title, ...current, sent: rework };
   if (rework.length > 0) {
     const sources = candidates.filter(({ print }) => rework.includes(print)).map(({ finding }) => finding);
-    const item = { step: "the final review", ambiguity: `${title} left ${rework.length === 1 ? "a problem" : `${rework.length} problems`} to rework: ${rework.map(({ gist }) => gist).join("; ")}. Should they be reworked?`, ...REWORK_THEM, distinct: true, findings: rework.map(({ gist }) => gist), ...placesOf(sources) };
+    const item = { step: "the final review", ambiguity: `${title} left ${rework.length === 1 ? "a problem" : `${rework.length} problems`} to rework: ${rework.map(({ gist }) => gist).join("; ")}. Should they be reworked?`, ...REWORK_THEM, distinct: true, findings: rework.map(({ gist }) => gist), ...structureFindingsOf(rework), ...placesOf(sources) };
     const held = left.map(({ gist, class: cls }) => ({ finding: gist, note: `past the rework limit for its class (${cls}): the next review judges it again` }));
     return { items: [item], accepted: [...accepted, ...held], notes, round };
   }
