@@ -25,7 +25,7 @@ import { judgedShrink, shrankDoubt, shrinkText, suiteReach } from "../shared-nod
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, leftChanged, proofDoubtText, proveByMutation, sendBackText } from "../shared-node/mutation-proof.mjs";
 import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withBlockedGapsLeft, namedFullEnvTest, withEdgeGaps, withFullEnvCover, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
-import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, REVIEW_FIRST_LABEL, acting, confirmedPrints, openDraftDefects, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, fixedReviewFindings, runLaterFixJudge, suiteGreenAtHead, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish, withdrawApproval, withdrawnStanding } from "../shared-node/gates.mjs";
+import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, REVIEW_FIRST_LABEL, acting, draftTextLine, draftTextProblems, confirmedPrints, openDraftDefects, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, fixedReviewFindings, runLaterFixJudge, suiteGreenAtHead, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish, withdrawApproval, withdrawnStanding } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
 import { writeDecision } from "../shared-node/task-decision.mjs";
@@ -117,6 +117,7 @@ import { staleClearing, staleStop, staleWords } from "../shared-node/stale-stop.
 import { answerWord, autoGateCause, firstPendingTask, greenWorkAt, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk, settlesItself, staleRoute } from "../shared-node/parked-view.mjs";
 import { lineChoices } from "../shared-node/ask-evidence.mjs";
 import { pbBuild } from "../shared-node/pb-build.mjs";
+import { firesFor, retireStale, staleRestoreTasks } from "../shared-node/detector-born.mjs";
 import { parkedPaths } from "../shared-node/parked-paths.mjs";
 import { isOrphaned, parkingAction, parkingFacts } from "../shared-node/park-route.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
@@ -952,6 +953,9 @@ function gateEval(args) {
     const queued = defects.length > 0 ? queueDefectRework(root, path, standing, defects) : null;
     if (queued !== null) return queued;
   }
+  // Under auto the problems the draft's review left in the text after its one redraft go out in the body's list for
+  // review, never to the human: the draft opens and the one approval at the end judges them (pb gap 18).
+  if (publishDue && voided === null && !isRefreshRun(standing) && autoRun(standing) && draftTextProblems(root, standing).length > 0) writeReviewList(root, standing);
   const shown = publishDue ? publishShown(root, standing) : null;
   // The binding re-runs the lint (it rewrites run/pr-lint.json), so it is read only when the gate will pass by itself.
   const autoBinding = shown !== null && voided === null && autoPublishPasses(standing, root) ? refusing(() => publishBinding(root, standing, shown)) : undefined;
@@ -1071,16 +1075,24 @@ function queueDefectRework(root, path, ledger, defects) {
     writeJsonAtomic(unitPathOf(root), noted);
   }
   recordReworkRound(root, unit, { round: { ...round, sent: [] } });
-  const body = readFileSync(prBodyPath(root), "utf8");
-  const listed = withDefectsForReview(body, defectsLeft(chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries));
-  if (listed !== body) {
-    writeWhole(prBodyPath(root), listed);
-    // The lint speaks for the body that stands, so G:publish never shows a lint of the body before the list.
-    const { title, labels } = readDraft(root, ledger.stage);
-    refusing(() => runPrLint(root, title, labels ?? []));
-  }
+  writeReviewList(root, ledger, unit);
   updateLedger(path, ({ defectRework: _asked, ...current }) => current);
   return null;
+}
+
+// The body's list for review (draft-defects.mjs withDefectsForReview), written by pb itself so no draft is written again
+// only to add it: every likely code defect left so far past the rework limits, and under auto every real problem the
+// draft's review left in the text after its one redraft (gates.mjs draftTextProblems), which then holds G:publish no more.
+// The lint runs again on the body that stands, so G:publish never shows a lint of the body before the list.
+function writeReviewList(root, ledger, unit = readUnitOrRefuse(root)) {
+  const defects = defectsLeft(chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries);
+  const text = autoRun(ledger) ? draftTextProblems(root, ledger).map((finding) => ({ gist: draftTextLine(finding) })) : [];
+  const body = readFileSync(prBodyPath(root), "utf8");
+  const listed = withDefectsForReview(body, [...defects, ...text]);
+  if (listed === body) return;
+  writeWhole(prBodyPath(root), listed);
+  const { title, labels } = readDraft(root, ledger.stage);
+  refusing(() => runPrLint(root, title, labels ?? []));
 }
 
 // The open unit when it is a fix unit only rebased onto its moved base, with no task commits; else null.
@@ -1721,6 +1733,8 @@ function questionSettle(args) {
   // A publish run nothing runs in waits on the unit, so an answer is settled there too (pb plan next then ends that run).
   if (branchHoldingRun(root) !== null) throw new Refusal("a task's run is open, so the answer waits: answers are settled between tasks, when pb plan next asks. Nothing was touched");
   const n = Number(number);
+  // An answer a detector raised that no longer fires at HEAD is retired, never settled into work (pb gap 17).
+  if (retireDetectorWork(root).some((retired) => retired.n === n)) return { ok: true, n, settled: "retired", note: readOpenUnit(root).questions[n - 1].retired };
   const restack = restackSettle(root, n, flag.slice(2));
   if (restack !== null) return restack;
   try {
@@ -5801,6 +5815,7 @@ function addConflictMendTask(root) {
 // fails at now. Run where a merge may have moved on: at pb run open before the task is read, at pb plan next, after every
 // conflict merge pb makes, and at pb unit status.
 function freshenMendTasks(root) {
+  retireDetectorWork(root);
   const unit = existsSync(unitPathOf(root)) ? readOpenUnit(root) : null;
   if (unit === null) return;
   const merge = pendingMendMerge(root, unit);
@@ -5831,6 +5846,30 @@ function freshenMendTasks(root) {
   const fresh = running === null ? null : (runFresh ?? (planText === null || isSuiteMendTitle(running) ? freshOf(running) : null));
   if (fresh !== null) freshenRunTask(root, path, ledger, fresh, planText, unit);
   if (merge !== null || failed !== null) pinMendRoute(root);
+}
+
+// What a detector raised that no longer fires at HEAD is retired with a note before anything runs it (detector-born.mjs,
+// pb gap 17): its questions on the unit's record, a rework settled from one that no task ran yet, and with it that
+// rework's task in the unit's plan, beside a plan's restore task whose merge drops nothing now. Never the task a run is
+// running. Run wherever freshenMendTasks runs (pb run open, pb plan next, a take-in) and before an answer is settled.
+// Returns what was retired ([{ n, rework? }]).
+function retireDetectorWork(root) {
+  const unit = existsSync(unitPathOf(root)) ? readOpenUnit(root) : null;
+  if (unit === null) return [];
+  const path = ledgerPathOf(root);
+  const ledger = existsSync(path) ? readLedger(path) : null;
+  const running = ledger?.kind === "code" ? String(ledger.task ?? "").split("\n\n")[0] : null;
+  const fires = firesFor(root, unit);
+  const { unit: next, retired } = retireStale(unit, { fires, running });
+  if (retired.length > 0) writeJsonAtomic(unitPathOf(root), next);
+  const planPath = typeof unit.plan === "string" && unit.plan !== "" ? planFileOf(root, unit.plan) : null;
+  if (planPath === null || !existsSync(planPath)) return retired;
+  const planText = readFileSync(planPath, "utf8");
+  const tasks = parsePlan(planText).units.find((u) => u.unit === unit.unit)?.tasks ?? [];
+  const drop = new Set([...retired.flatMap(({ rework }) => (typeof rework === "string" ? [rework] : [])), ...staleRestoreTasks(tasks, { fires, running })]);
+  const left = tasks.filter((task) => !taskDone(task) && task.title !== running && drop.has(task.title)).reduce((text, task) => removeTask(text, task.title), planText);
+  if (left !== planText) writePlanText(planPath, left);
+  return retired;
 }
 
 // The open code run's task, rewritten for the Mend that names the merge open now (freshenMendTasks).
@@ -8693,7 +8732,7 @@ async function unitSwitch(args) {
     // the session it was parked in said; the gate hook records the session's own verdict at its next call.
     if (sessionAuto) updateLedger(ledgerPathOf(root), (ledger) => (autoRunOf(ledger) ? ledger : { ...ledger, policy: { mode: "auto", source: SESSION_RECORD_SOURCE } }));
     // A gate question taken up for pb to answer (parked-view.mjs autoAnswersGate) goes, so gate eval judges it under auto.
-    updateLedger(ledgerPathOf(root), (ledger) => (typeof ledger.needsHuman?.gate === "string" && cause === autoGateCause(entry, ledger.needsHuman.gate) ? { ...ledger, needsHuman: null } : ledger));
+    updateLedger(ledgerPathOf(root), (ledger) => (typeof ledger.needsHuman?.gate === "string" && cause === autoGateCause(entry, ledger.needsHuman.gate, pbBuild()) ? { ...ledger, needsHuman: null } : ledger));
     // A G:type question on a Mend whose type pb pins is pb's: the run goes on along the Mend's route (movable.mjs typePinned).
     pinMendRoute(root);
     // The human said go on from /pb-questions: the stop (or crash) is cleared as pb stage fail clears it, and the stage gets

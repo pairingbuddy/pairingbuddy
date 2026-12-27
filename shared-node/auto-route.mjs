@@ -273,6 +273,12 @@ export const buildCause = (build) => `build:${build}`;
 export const baseCause = (tip) => `base:${tip}`;
 export const offeredFor = (entry, cause) => (Array.isArray(entry?.offered) ? entry.offered : []).includes(cause);
 
+// The inputs a take-up of a parked unit runs on: its head, the base it holds and pb's build. A route pb takes a unit up on
+// by its own judgement (a draft, a gate pb answers, a settle, a merge review) is spent for these inputs: back parked on the
+// same ones, the same route lands the same way, so only a changed input (the base moved in, pb changed, the human answered,
+// which is a route of its own) takes it up again (live, 2026-12-26, pb gap 18: T12c1 went round G:publish, park and switch).
+export const takeUpInputs = (entry, build) => `${entry?.head ?? ""}:${entry?.baseSha ?? entry?.baseTip ?? ""}:${build ?? ""}`;
+
 // Whether a unit set aside for pb's own failure is taken up again on its own, not yet the human's decision: once per kind
 // of failure, as a rerun on the same failure is futile.
 export const retryLater = (entry) => entry.selfFault === true && entry.goOn !== true && !offeredFor(entry, failureCause(entry));

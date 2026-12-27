@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 
 import { handResolved } from "../../shared-node/publish.mjs";
 import { isMergeReviewTitle, mergeNeedingReview, mergesNeedingReview, mergeReviewTask, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed } from "../../shared-node/unit-end.mjs";
-import { REVIEW_CHOICE, parkedAnswers, parkedRoute, parkedWait } from "../../shared-node/parked-view.mjs";
+import { REVIEW_CHOICE, mergeReviewCause, parkedAnswers, parkedRoute, parkedWait } from "../../shared-node/parked-view.mjs";
 import { PUBLISH_GATE, REVIEW_FIRST_LABEL, gateQuestion, recordAnswer } from "../../shared-node/gates.mjs";
 
 const SHA = "a".repeat(40);
@@ -203,7 +203,7 @@ describe("a parked publish blocked only by files resolved by hand", () => {
   });
 
   test("once per head: taken up for it at this head already, it waits on the human", () => {
-    const offered = { ...entry, offered: [`merge-review:${OTHER}`] };
+    const offered = { ...entry, offered: [mergeReviewCause(entry, undefined)] };
 
     assert.equal(parkedRoute(offered, ledger, { auto: true, unit }), null);
   });

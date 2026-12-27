@@ -26,6 +26,11 @@ describe("the drafter's defects field", () => {
     assert.deepEqual([...items.properties.line.type].sort(), ["integer", "null"], "line is null when the drafter does not know it");
   });
 
+  test("the drafter writes no section that tells how the run went: the body describes the change (pb gap 18)", () => {
+    assert.doesNotMatch(AGENT, /in a Decisions section/, "no instruction to list pb's decisions in the body");
+    assert.match(AGENT, /never how the run went/, "the drafter is told not to narrate the build");
+  });
+
   test("the drafter agent's inline schema and instructions name the defects field", () => {
     assert.match(AGENT, /"defects":/, "the Output block lists defects");
     assert.match(AGENT, /`defects`/, "the instructions say when to fill it");

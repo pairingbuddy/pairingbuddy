@@ -30,6 +30,7 @@ import { autoRunOf } from "./auto-mode.mjs";
 import { rewrittenBranch } from "./publish.mjs";
 import { leftoverText } from "./rename-leftovers.mjs";
 import { existingTaskFor } from "./task-once.mjs";
+import { detectorKeyOf, firesFor } from "./detector-born.mjs";
 
 const gitOr = (root, args) => {
   try {
@@ -492,10 +493,20 @@ function conflictRouteOf(root, unit, inPublishRun) {
   return { hold, tasks, route: conflictRoute({ inPublishRun, hasPlan: planNextOf(unit) !== null, tried: conflictsPastTasks(root, unit, tasks).length > 0 ? STALL_AFTER : 0 }) };
 }
 
+// Whether a question a rework was settled from still stands: one no detector raised does, and one a detector raised while
+// that detector still fires at HEAD (detector-born.mjs, pb gap 17).
+const detectorLive = (root, unit) => {
+  const fires = firesFor(root, unit);
+  return (question) => {
+    const key = detectorKeyOf(question);
+    return key === null || fires(key);
+  };
+};
+
 // The unit's own step before it publishes: the conflicts' route, else with no plan its pending rework's code run.
 export function conflictMendAction(root, unit, { inPublishRun = false } = {}) {
   const found = conflictRouteOf(root, unit, inPublishRun);
-  const rework = found === null && planNextOf(unit) === null ? pendingRework(unit) : null;
+  const rework = found === null && planNextOf(unit) === null ? pendingRework(unit, { live: detectorLive(root, unit) }) : null;
   if (rework !== null) return `The unit has a rework to run first, so it is not ready to publish. Open its code run with ${pbCommand("run open --kind code")}: pb takes that task from the unit's record ("${rework.description}"), so write no task.json for it.`;
   if (found === null) return null;
   const { hold, tasks, route } = found;
@@ -724,7 +735,7 @@ export function conflictMendStep(root, unit) {
   const pending = pendingMendMerge(root, unit);
   const titles = (unit.tasks ?? []).map(({ title }) => String(title ?? ""));
   // One Mend per merge, ever (task-once.mjs), and it lists the files marked now.
-  if (pending === null || existingTaskFor({ tasks: titles.map((title) => ({ title })) }, { merge: pending }) !== null) return restoreStep(root, unit) ?? pendingRework(unit);
+  if (pending === null || existingTaskFor({ tasks: titles.map((title) => ({ title })) }, { merge: pending }) !== null) return restoreStep(root, unit) ?? pendingRework(unit, { live: detectorLive(root, unit) });
   const merge = conflictsLeft(root, unit).find(({ sha }) => sha === pending.sha) ?? pending;
   return { description: conflictMendTask(unit.unit ?? unit.branch, nextMendNumber(root, unit, titles), merge).title, context: MEND_CONTEXT };
 }

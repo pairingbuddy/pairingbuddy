@@ -7,6 +7,7 @@ import { parsePlan } from "./plan.mjs";
 import { knownTaskTitles, nextTaskNumber } from "./task-numbers.mjs";
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { existingTaskFor } from "./task-once.mjs";
+import { firesFor, stampDetector } from "./detector-born.mjs";
 import { writeDecision } from "./task-decision.mjs";
 import { kindOf, withNotes, withProposals } from "./human-queue.mjs";
 import { chainOf, ledgerKeyOf, readReworkLedger } from "./rework-ledger.mjs";
@@ -144,10 +145,21 @@ export function humanRecordOf(root, unit) {
 // (task-decision.mjs), so every step after it reads the decision. G:publish lists them for the human's end review.
 // The human's decisions on record come first (questions.mjs humanDecisionFor): beside the unit's own answered questions,
 // those written into the plan's text and the persistent guidance.
+// A doubt raised in a task a detector added, while that detector fires at HEAD, carries its key (detector-born.mjs), so pb
+// retires it once the detector stops firing.
 export function decideInUnit(root, unit, { gate, task, doubts }) {
-  const next = addQuestions(unit, { gate, task, doubts }, { human: humanRecordOf(root, unit) });
+  const next = addQuestions(unit, { gate, task, doubts, detector: detectorStampOf(root, unit, task) }, { human: humanRecordOf(root, unit) });
   for (const question of next.questions.slice(next.questions.length - doubts.length)) writeDecision(root, question);
   return next;
+}
+
+// The key a question raised in the task carries, or null; a detector git cannot read stamps nothing.
+function detectorStampOf(root, unit, task) {
+  try {
+    return stampDetector(task, firesFor(root, unit));
+  } catch {
+    return null;
+  }
 }
 
 // The doubts a run raised, decided by pb on the open unit's questions. With no unit open there is nowhere to keep them:

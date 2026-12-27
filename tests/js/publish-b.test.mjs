@@ -468,8 +468,10 @@ describe("pb-publish-accepts-auto-pass", () => {
 
 });
 
-// The PR draft's review checks the text that goes out. A real problem it found that no fix answered (a claim the diff does
-// not show, say) never goes out under the auto policy: G:publish asks the human.
+// The PR draft's review checks the text that goes out, and its one redraft fixes what it can. A real problem it left (a
+// claim the diff does not show, say) is the human's to judge: outside auto G:publish asks them. Under auto the draft goes
+// out all the same, with each problem left a line of the body's list for review, and the one approval at the end judges
+// it (pb gap 18: T12c1 went round G:publish, park and switch on four such problems).
 describe("publish-draft-review-left-unfixed", () => {
   const draftReviewKey = (role, item) => `pr-draft.${role}.${item}.r1.a1`;
   const writeDraftReview = (repo, findings) => {
@@ -478,15 +480,31 @@ describe("publish-draft-review-left-unfixed", () => {
     writeFileSync(join(dir, `${draftReviewKey("lens", "permanence")}.json`), JSON.stringify({ pb_key: draftReviewKey("lens", "permanence"), ambiguity: "", findings: [] }));
   };
   const unfixedClaim = { rule: "claims", severity: "high", kind: "fix-here", title: "Body claims a CSV export the diff lacks", claim: "The body says the button exports CSV; the diff adds no CSV code.", where: "pr-body.md" };
+  const bodyOf = (repo) => readFileSync(join(repo.dir, ".pairingbuddy", "run", "pr-body.md"), "utf8");
 
-  test("G:publish asks under auto while the draft's review left a real problem unfixed, and names it", () => {
-    const unit = publishableUnit({ mode: "auto", approval: "none", coordination: null, tasks: [{ lenses: { "safety-net": { lenses: ["bugs"], findings: 0 } } }] });
+  test("outside auto G:publish asks while the draft's review left a real problem unfixed, and names it", () => {
+    const unit = publishableUnit({ mode: "default", approval: "none", coordination: null, tasks: [{ lenses: { "safety-net": { lenses: ["bugs"], findings: 0 } } }] });
     writeDraftReview(unit.repo, [unfixedClaim]);
+    const before = bodyOf(unit.repo);
 
     const asked = evalGate(unit.repo);
 
     assert.equal(asked.result, "needs-human", `G:publish asks: ${JSON.stringify(asked)}`);
     assert.match(asked.reason, /the review left 1 real problem unfixed in the pull request text: Body claims a CSV export the diff lacks \(pr-body\.md\)/);
+    assert.equal(bodyOf(unit.repo), before, "the body is left as the drafter wrote it");
+  });
+
+  test("under auto the draft goes out with the problem the review left listed in the body for review, never asking", () => {
+    const unit = publishableUnit({ mode: "auto", approval: "none", coordination: null, tasks: [{ lenses: { "safety-net": { lenses: ["bugs"], findings: 0 } } }] });
+    writeDraftReview(unit.repo, [unfixedClaim]);
+
+    const passed = evalGate(unit.repo);
+
+    assert.equal(passed.result, "auto-pass", `G:publish passes under auto: ${JSON.stringify(passed)}`);
+    const body = bodyOf(unit.repo);
+    assert.match(body, /^## Likely defects left for review$/m, "the body has the list for review");
+    assert.match(body, /^- In this description: Body claims a CSV export the diff lacks$/m, "the problem is one line of it");
+    assert.equal(unit.repo.ledger().gates["G:publish"]?.bodyHash, sha256(body), "the pass binds the body with the list in it");
   });
 
   test("a draft review with no real problem left still auto-passes", () => {

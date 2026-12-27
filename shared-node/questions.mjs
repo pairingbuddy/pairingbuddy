@@ -84,7 +84,8 @@ const graphAnswer = (ambiguity, unit, suggested) => {
 // The unit with the doubts added, each with the gate and the task that raised it, decided by pb (pbAnswer). An answer that
 // asks pb to act (answerAct: a rework) is settled at the next task boundary; any other is kept at once: it only guides.
 // human: the human's decisions on record beyond the unit's own questions (the plan's, guidance), which come first.
-export function addQuestions(unit, { gate, task, doubts }, { at: answeredAt = new Date().toISOString(), human: record = [] } = {}) {
+// detector: the key of the detector whose task raised them while it fired (detector-born.mjs), carried on each one.
+export function addQuestions(unit, { gate, task, doubts, detector = null }, { at: answeredAt = new Date().toISOString(), human: record = [] } = {}) {
   const onRecord = [...humanDecisionsOf(unit), ...record];
   const added = doubts.map(({ step, ambiguity, options, act, autoAnswer, places, findings }) => {
     const human = humanDecisionFor(ambiguity, onRecord);
@@ -96,7 +97,7 @@ export function addQuestions(unit, { gate, task, doubts }, { at: answeredAt = ne
     // A restack the graph asks for goes with its answer, unless the doubt brought an act or an answer of its own.
     // A followed decision of the human's only guides: it brings no act of pb's own.
     const acts = human !== null ? undefined : act ?? (typeof autoAnswer === "string" ? undefined : graph?.act);
-    const question = { gate, task: taskTitle(task), step, ambiguity, ...(suggested.length > 0 ? { options: suggested } : {}), ...(acts === undefined ? {} : { act: acts }), ...where, answer: pbAnswer({ autoAnswer, options, dependency: graph?.answer ?? null, human }), answeredBy: "pb", answeredAt, ...(human === null ? {} : { followed: human }) };
+    const question = { gate, task: taskTitle(task), step, ambiguity, ...(suggested.length > 0 ? { options: suggested } : {}), ...(acts === undefined ? {} : { act: acts }), ...where, answer: pbAnswer({ autoAnswer, options, dependency: graph?.answer ?? null, human }), answeredBy: "pb", answeredAt, ...(human === null ? {} : { followed: human }), ...(detector === null ? {} : { detector }) };
     return answerAct(question) === null ? { ...question, settled: "keep" } : question;
   });
   return { ...unit, questions: [...listed(unit), ...added] };
@@ -244,9 +245,11 @@ export function reworkTask(unitName, k, { task, ambiguity, answer }) {
 }
 
 // The unit's settled rework no task has run yet, as a run's task, or null: with no plan, its own next step, as a Mend is.
-export function pendingRework(unit) {
+// live(question): whether the question it was settled from still stands (detector-born.mjs: a detector that no longer fires
+// leaves nothing to rework).
+export function pendingRework(unit, { live = () => true } = {}) {
   const done = new Set((unit.tasks ?? []).map(({ title }) => String(title ?? "").split("\n\n")[0]));
-  const question = listed(unit).find(({ settled, rework }) => settled === "rework" && !done.has(rework));
+  const question = listed(unit).find((each) => each.settled === "rework" && !done.has(each.rework) && live(each));
   return question === undefined ? null : { description: question.rework, context: reworkTask("", 0, question).context };
 }
 
