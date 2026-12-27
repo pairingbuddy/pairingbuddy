@@ -2,6 +2,7 @@
 // for each. Pure, with no node: imports, so the mod can load it. The CLI's pb human parked records each choice.
 import { composeAsk, goOnHelps, lineChoices, stopEvidence, withoutRecommended } from "./ask-evidence.mjs";
 import { STALL_AFTER, offeredFor, retryCause, takeUpInputs } from "./auto-route.mjs";
+import { HUMAN_STOPPED } from "./stop-codes.mjs";
 import { autoRunOf } from "./auto-mode.mjs";
 import { currentCommentWording } from "./pr-comment.mjs";
 import { parkedPaths } from "./parked-paths.mjs";
@@ -121,7 +122,7 @@ export function parkedWait(entry, ledger, context = {}) {
 function waitOf(entry, ledger, context) {
   if (parkedRoute(entry, ledger, context) !== null) return null;
   const base = { id: entry?.id, unit: parkedUnitName(entry, context.planText), kind: entry?.kind };
-  if (isHeld(entry)) return { ...base, what: `held: ${oneLine(entry.hold.reason)}`, ask: `"${base.unit}" is held for you: ${oneLine(entry.hold.reason)}. pb does not take it up on its own while the hold stands. Pick ${GO_ON_CHOICE} to release it, or type what should change first: pb reworks it, then asks again.`, options: [GO_ON_CHOICE], typed: HELD_TYPED };
+  if (isHeld(entry)) return { ...base, what: `held: ${oneLine(entry.hold.reason)}${typeof entry.hold.waitsOn === "string" ? `; it waits for "${entry.hold.waitsOn}" to publish, and pb takes it up once the unit it stacks on is out` : ""}`, ask: `"${base.unit}" is held for you: ${oneLine(entry.hold.reason)}. pb does not take it up on its own while the hold stands. Pick ${GO_ON_CHOICE} to release it, or type what should change first: pb reworks it, then asks again.`, options: [GO_ON_CHOICE], typed: HELD_TYPED };
   // A publish unit pb does not take up on its own waits for the human's approval, asked from its ledger's question or,
   // with none there, from the question its parked entry kept (live, 2026-12-17: two finished pull requests showed nowhere).
   if (entry?.kind === "publish") {
@@ -167,6 +168,8 @@ export const ROUTES = {
   "auto-publish": "no human answers in this session (auto mode), so pb takes it up to publish it as a draft pull request, kept for the one approval at the end that marks the drafts ready",
   "auto-gate": "no human answers in this session (auto mode), so pb takes it up and answers its gate question itself, as it does in an open run under auto, recording the answer for the end review",
   "held-base": "it was held for the human, and its base moved since the hold was set, which may bring what it waited for, so pb takes it up once to take the base in and try again",
+  "waits-on-root": "it stacks on a unit that is not published yet, so its publish would be refused: pb takes that root unit up first, and this unit goes on once it is out",
+  "parent-published": "the unit it stacks on is published now, so pb takes it up once to take that base in and go on, a hold of the session's included",
   "merge-review": "files were resolved by hand in a merge of its base and pb never reviewed them, so pb takes it up to review just those files (a task that checks the merge kept both sides' work), then it goes on to publish",
 };
 const routed = (route, why = ROUTES[route]) => ({ route, why });
@@ -279,13 +282,23 @@ export function autoAnswersGate(entry, ledger, context = {}) {
 // ledger, or the caller's verdict for the session) it waits. A unit with no run left in its parked copy has nothing to settle.
 // It is offered once per inputs (settleCause), so a settle that fails is never named again in a loop.
 export const settleCause = (entry, build) => `settle:${takeUpInputs(entry, build)}`;
+// A unit stacked on an unpublished unit is never settled: the publish settling leads to is refused until the root is out
+// (context.waitsOn names it). A root other units stack on (context.holdsUp) is settled past a stop of pb's own too: under
+// auto nothing else moves it, and every unit on it waits for it (live: four units waited on one stopped early unit).
+const rootStop = (entry, ledger, context) => context.holdsUp === true && !ledger.needsHuman && (ledger.stop ?? entry.stopRecord ?? null) !== null && (ledger.stop ?? entry.stopRecord).code !== HUMAN_STOPPED;
 export function settlesItself(entry, ledger, context = {}) {
   // A hold the session set for the human (isHeld) is never pb's to settle.
   if (ledger === null || typeof ledger !== "object") return false;
   if (isHeld(entry) || entry?.kind !== "decision" || entry.goOn === true || entry.staleCleared !== undefined || !autoFor(ledger, context) || offeredFor(entry, settleCause(entry, context.build))) return false;
-  if (ledger.needsHuman || ledger.stop || entry.stopRecord || !setAside(entry, context.refusal)) return false;
+  if (typeof context.waitsOn === "string") return false;
+  if (!rootStop(entry, ledger, context) && (ledger.needsHuman || ledger.stop || entry.stopRecord || !setAside(entry, context.refusal))) return false;
   return retryCause(entry, ledger, context) === null;
 }
+
+// What a unit stacked on an unpublished root waits for, named for pb status and pb human parked list.
+export const waitsOnRootWhy = (rootUnit) => `it stacks on "${rootUnit}", which is not published yet, so its publish would be refused: pb takes "${rootUnit}" up first, and this unit goes on once "${rootUnit}" is out`;
+// Why a unit is taken up once the unit it stacked on locally is published.
+export const parentPublishedWhy = (parentUnit) => `"${parentUnit}", the unit it stacks on, is published now, so pb takes it up once to take that base in and go on, a hold of the session's included`;
 
 // The commit a unit's green work ends at, what settling keeps: its newest ended task's head (a task ends only once pb task
 // end took its checks), or null when no task ended, so there is no green work to publish.
@@ -315,12 +328,17 @@ export function staleRoute(entry, stale) {
 // then asks): exactly one of the two holds for every parked unit. context: parkedWait's, with { unit } the parked copy's
 // unit.json and { parked } the names of the units parked now.
 export function parkedRoute(entry, ledger, context = {}) {
+  if (typeof context.parentPublished === "string") return routed("parent-published", parentPublishedWhy(context.parentPublished));
   if (isHeld(entry)) return context.heldBase === true ? routed("held-base") : null;
+  const waitsOnRoot = typeof context.waitsOn === "string" ? routed("waits-on-root", waitsOnRootWhy(context.waitsOn)) : null;
   if (entry?.kind === "publish") {
     const first = firstPendingTask(unitsOf(context.planText), entry.unit);
     const standing = publishStanding(entry, ledger, { answered: answeredQuestions(context.unit).length > 0, first });
     if (standing.needsWork) return routed("work");
     if (standing.approved) return routed("approved");
+    // Under auto it would go out as a draft, and pb publish refuses it until the root is out: it waits on the root. With
+    // a human it is asked for its approval as before, and goes out after its parent.
+    if (waitsOnRoot !== null && autoFor(ledger, context)) return waitsOnRoot;
     if (autoPublishes(entry, ledger, context)) return routed("auto-publish");
     return reviewsMerge(entry, ledger, context) ? routed("merge-review") : null;
   }
@@ -332,6 +350,7 @@ export function parkedRoute(entry, ledger, context = {}) {
     const stale = staleRoute(entry, context.stale);
     if (stale !== null) return routed(stale);
     if (settlesItself(entry, ledger, context)) return routed("settle");
+    if (waitsOnRoot !== null && (ledger?.stop || entry.stopRecord || setAside(entry, context.refusal))) return waitsOnRoot;
     if (ledger?.stop || entry.stopRecord || setAside(entry, context.refusal)) return null;
     return routed("free");
   }

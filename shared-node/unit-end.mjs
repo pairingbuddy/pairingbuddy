@@ -177,7 +177,7 @@ export const unitDeletedIn = (lines) => (lines ?? []).map((line) => /^DU (.+)$/.
 // from a record.
 const MARKER_GREP = ["grep", "-l", "-E", "^(<<<<<<< |>>>>>>> )"];
 const lines = (text) => (text ?? "").split("\n").filter(Boolean);
-function markedFilesAt(root, ref = null) {
+export function markedFilesAt(root, ref = null) {
   if (ref !== null) return lines(gitOr(root, [...MARKER_GREP, ref])).map((line) => line.slice(ref.length + 1));
   return [...new Set([...lines(gitOr(root, MARKER_GREP)), ...lines(gitOr(root, ["diff", "--name-only", "--diff-filter=U"]))])];
 }
@@ -552,7 +552,7 @@ const baseToTakeIn = (root, unit) => baseMoved(root, unit) && publishTakeInOf(ro
 
 // A held unit taken up because its base moved since its hold (parked.mjs heldBaseLift) takes that base in first: pb unit
 // switch records the request on the unit (heldBase), and pb unit status answers it, whatever it finds. The step, or null.
-export const heldBaseRoute = (unit) => (unit?.heldBase === undefined ? null : `The unit was held, and its base ${unit.base} moved past the tip its hold was set on, which may bring what it waited for, so pb takes that base in before anything else. Run ${pbCommand("unit status")}: it brings the base in when nothing stands in the way (any conflicts are left marked for a task that resolves them, and anything that holds the base back is said). Then run ${pbCommand("status --action")} again.`);
+export const heldBaseRoute = (unit) => (unit?.heldBase === undefined ? null : `${typeof unit.heldBase.why === "string" ? `The unit waited: ${unit.heldBase.why}, so pb takes its base ${unit.base} in before anything else.` : `The unit was held, and its base ${unit.base} moved past the tip its hold was set on, which may bring what it waited for, so pb takes that base in before anything else.`} Run ${pbCommand("unit status")}: it brings the base in when nothing stands in the way (any conflicts are left marked for a task that resolves them, and anything that holds the base back is said). Then run ${pbCommand("status --action")} again.`);
 
 export function baseTakeInRoute(root) {
   const unit = openUnitOf(root);

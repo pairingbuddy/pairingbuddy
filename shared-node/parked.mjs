@@ -63,7 +63,54 @@ export function parkedContext(root, entry, { auto } = {}) {
   const own = typeof entry.id === "string";
   const unit = own ? jsonOr(parkedUnitPath(root, entry.id), null) : null;
   const stale = own ? staleStopOf(root, entry, jsonOr(parkedLedgerPath(root, entry.id), null), unit) : null;
-  return { build: pbBuild(), baseMove: baseMoveOf(root, entry), heldBase: heldBaseLift(root, entry) !== null, refusal: own ? jsonOr(parkedRefusalPath(root, entry.id), null) : null, plan, planText, unit, parked: parkedUnitNames(root), stale, auto: auto ?? autoNow(root, null) };
+  return { build: pbBuild(), baseMove: baseMoveOf(root, entry), heldBase: heldBaseLift(root, entry) !== null, refusal: own ? jsonOr(parkedRefusalPath(root, entry.id), null) : null, plan, planText, unit, parked: parkedUnitNames(root), stale, auto: auto ?? autoNow(root, null), ...stackFacts(root, entry) };
+}
+
+// ---------- units held on an unpublished root ----------
+// A unit stacked on a local branch waits for the unit under it to publish: pb publish refuses it until then (live: four
+// units were held on one stopped early unit, each "until it is published", and nothing routed back to it). The root, the
+// topmost unpublished unit of that stack, is pb's to move first (parking.mjs); the units on it wait on it by name and are
+// taken up once the unit they stack on is published (retargetChildren in cli/pb.mjs records parentPublished).
+
+const openUnitRecord = (root) => jsonOr(join(runOf(root), "unit.json"), null);
+
+// The unpublished unit at the top of the local stack under entry, or null when it stacks on nothing unpublished. A parent
+// that is open, or not parked, ends the walk: it is the root as far as pb can tell.
+export function unpublishedRootOf(entry, entries) {
+  let current = entry;
+  const seen = new Set();
+  while (current?.stackedOn?.local === true && typeof current.stackedOn.unit === "string" && !seen.has(current.stackedOn.unit)) {
+    const name = current.stackedOn.unit;
+    seen.add(name);
+    const parent = entries.find((other) => other.unit === name);
+    if (parent === undefined || parent.stackedOn?.local !== true) return name;
+    current = parent;
+  }
+  return null;
+}
+
+// Whether other units stack on entry's branch while it is unpublished: parked ones, or the open one.
+export function holdsUpOf(entry, entries, open) {
+  if (typeof entry?.unit !== "string") return false;
+  const on = (other) => other?.stackedOn?.local === true && other.stackedOn.unit === entry.unit;
+  return entries.some((other) => other.id !== entry.id && on(other)) || on(open);
+}
+
+// The unit it stacked on locally, now published (retargetChildren records it), until pb took it up for that once.
+export const parentPublishedCause = (entry) => `parent-published:${entry?.parentPublished?.pr ?? entry?.parentPublished?.at ?? ""}`;
+export function parentPublishedOf(entry) {
+  const published = entry?.parentPublished;
+  if (typeof published?.unit !== "string" || entry.kind === "human-task" || offeredFor(entry, parentPublishedCause(entry))) return null;
+  return published.unit;
+}
+
+// What the parking rule and the views read of entry's stack: holdsUp (a root other units wait on), waitsOn (the unpublished
+// root it waits on) and parentPublished (the unit it stacked on, published since).
+function stackFacts(root, entry) {
+  const entries = parkedEntries(root);
+  const waitsOn = entry.stackedOn?.local === true ? unpublishedRootOf(entry, entries) : null;
+  const parentPublished = parentPublishedOf(entry);
+  return { holdsUp: waitsOn === null && holdsUpOf(entry, entries, openUnitRecord(root)), ...(waitsOn === null ? {} : { waitsOn }), ...(parentPublished === null ? {} : { parentPublished }) };
 }
 
 // The parked unit's stop judged at its branch's HEAD (stale-stop.mjs staleStop), or null with no stop to judge. Its run's
@@ -269,10 +316,14 @@ export function baseMoveOf(root, entry) {
 // in and the unit tries again. A new hold set after that try waits for the next move. Read from the last fetch, never
 // fetched here. { tip, cause }, or null.
 export const heldBaseCause = (entry) => `held-base:${entry?.hold?.at ?? ""}`;
+// A unit stacked on another unit's local branch reads that branch (a Mend that lands there, say), never a remote copy.
+export const heldBaseRef = (root, entry) => (entry?.stackedOn?.local === true ? `refs/heads/${entry.base}` : `refs/remotes/${remoteOf(root)}/${entry.base}`);
 export function heldBaseLift(root, entry) {
-  if (!isHeld(entry) || typeof entry.base !== "string" || typeof entry.branch !== "string" || entry.stackedOn?.local === true) return null;
+  if (!isHeld(entry) || typeof entry.base !== "string" || typeof entry.branch !== "string") return null;
   if (offeredFor(entry, heldBaseCause(entry))) return null;
-  const tip = gitOr(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remoteOf(root)}/${entry.base}`]);
+  // Held on a local base with no tip recorded: no move can be told from one.
+  if (entry.stackedOn?.local === true && typeof entry.hold.baseTip !== "string") return null;
+  const tip = gitOr(root, ["rev-parse", "--verify", "--quiet", heldBaseRef(root, entry)]);
   if (tip === null || tip === "" || tip === (entry.hold.baseTip ?? entry.baseTip ?? null)) return null;
   if (gitOr(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${entry.branch}`]) === null) return null;
   return gitOr(root, ["merge-base", "--is-ancestor", tip, entry.branch]) === null ? { tip, cause: heldBaseCause(entry) } : null;
@@ -321,6 +372,10 @@ export function entryFacts(root, entry, units, { auto: given } = {}) {
   const parent = entry.stackedOn?.local === true ? entry.stackedOn.unit : null;
   const queued = entry.kind === "human-task" && typeof entry.branch !== "string" ? { queued: true } : {};
   const facts = { id: entry.id, unit: entry.unit, kind: entry.kind, parent, waiting: false, approved: false, needsWork: false, dependents: dependentsOf(units, entry.unit), ...queued };
+  const stack = stackFacts(root, entry);
+  // The unit it stacked on locally is published now: pb takes it up once to take that base in and go on, whatever held it
+  // for that (a hold of the session's, a refused publish, a draft not sent), as a held unit's base move does (heldBaseLift).
+  if (stack.parentPublished !== undefined && (entry.kind !== "publish" || auto)) return { ...facts, waiting: false, approved: entry.kind === "publish", cause: parentPublishedCause(entry), route: "parent-published" };
   // A hold the session set for the human (pb unit park --hold) stands over every route (parked-view.mjs isHeld).
   // Its base moved since the hold was set: pb takes it up once to take the base in and try again (heldBaseLift).
   if (isHeld(entry)) {
@@ -333,6 +388,8 @@ export function entryFacts(root, entry, units, { auto: given } = {}) {
     // this work, or to go out, at this very head already, and back unchanged, it waits on the human too (offeredFor).
     const standing = publishStanding(entry, ledger, { answered: answeredQuestions(unitFile).length > 0, first, parentMoved: parentMoved(root, entry) });
     const route = standing.needsWork ? "work" : standing.approved ? "approved" : null;
+    // Stacked on an unpublished root, its publish would be refused: it waits on that root, which pb takes up first.
+    if (route === null && stack.waitsOn !== undefined && autoPublishes(entry, ledger, { auto, unit: unitFile, build })) return { ...facts, waiting: true, waitsOn: stack.waitsOn };
     // In auto mode a unit that waits only on its approval goes out as a draft (parked-view.mjs autoPublishes): pb takes
     // it up as it takes an approved one, once per head.
     if (route === null && autoPublishes(entry, ledger, { auto, unit: unitFile, build })) return { ...facts, waiting: false, approved: true, needsWork: false, cause: autoPublishCause(entry, build), route: "auto-publish" };
@@ -358,7 +415,8 @@ export function entryFacts(root, entry, units, { auto: given } = {}) {
       return { ...facts, waiting: false, retryLater: false, rebuilt: false, green: entry.green === true, ...staleOffer, route: stale };
     }
     // In auto mode a hold of pb's own with no retry cause left is pb's to settle (parked-view.mjs settlesItself), last of all.
-    if (found === null && settlesItself(entry, ledger, { refusal: jsonOr(parkedRefusalPath(root, entry.id), null), auto, build })) return { ...facts, waiting: false, retryLater: false, rebuilt: false, green: entry.green === true, settles: true, cause: settleCause(entry, build), route: "settle" };
+    // A root other units stack on is settled past a stop of pb's own; a unit stacked on an unpublished root never is.
+    if (found === null && settlesItself(entry, ledger, { refusal: jsonOr(parkedRefusalPath(root, entry.id), null), auto, build, holdsUp: stack.holdsUp, waitsOn: stack.waitsOn })) return { ...facts, waiting: false, retryLater: false, rebuilt: false, green: entry.green === true, settles: true, cause: settleCause(entry, build), route: "settle" };
     const later = found?.route === "retry-later";
     const rebuilt = found !== null && !later;
     // It waits exactly when pb unit switch would bring it back still held (movable.mjs, the one predicate).
@@ -366,7 +424,7 @@ export function entryFacts(root, entry, units, { auto: given } = {}) {
     const cause = found?.cause ?? null;
     // The route pb takes it up on, named for pb status (parked-view.mjs ROUTES).
     const route = waiting ? null : found?.route ?? (entry.goOn === true ? "go-on" : entry.staleCleared !== undefined ? "stale-stop" : "free");
-    return { ...facts, waiting, retryLater: later, rebuilt, green: entry.green === true, ...(cause !== null && !waiting ? { cause } : {}), ...(route !== null ? { route } : {}) };
+    return { ...facts, waiting, retryLater: later, rebuilt, green: entry.green === true, ...(cause !== null && !waiting ? { cause } : {}), ...(route !== null ? { route } : {}), ...(waiting && stack.waitsOn !== undefined ? { waitsOn: stack.waitsOn } : {}) };
   }
   if (entry.kind === "human-task") {
     // A [HUMAN] task whose unit depends on units not done yet is later: not the human's now, and not taken up either.

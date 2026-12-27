@@ -110,3 +110,30 @@ test("dependencies first: of two units equally close to merge, the one later uni
   const baseMend = parked({ id: "002-base", unit: "Base", needsWork: true, work: "mend", dependents: 1 });
   assert.deepEqual(parkingStep({ active: null, entries: [leafMend, baseMend], planNext: null }), { do: "switch", id: "002-base" });
 });
+
+// Units held because the unit under them is not published wait on that root: pb takes the root up first, before the plan's
+// next unit, so it is retried, rebuilt or settled and goes out, and the units on it can follow (live: four units waited on
+// one early unit that nothing routed back to).
+test("a root that units stack on is taken up before the plan's next unit, even when pb only settles it", () => {
+  const root = parked({ id: "001-root", unit: "Root", kind: "decision", waiting: false, settles: true });
+  const child = parked({ id: "002-child", unit: "Child", kind: "decision", parent: "Root", waiting: true });
+  assert.deepEqual(parkingStep({ active: null, entries: [root, child], planNext: next("New") }), { do: "switch", id: "001-root" });
+});
+
+test("a root retried for pb's own failure is taken up before the plan's next unit", () => {
+  const root = parked({ id: "001-root", unit: "Root", kind: "decision", waiting: false, retryLater: true });
+  const child = parked({ id: "002-child", unit: "Child", kind: "publish", parent: "Root", waiting: true });
+  assert.deepEqual(parkingStep({ active: null, entries: [root, child], planNext: next("New") }), { do: "switch", id: "001-root" });
+});
+
+test("of a chain, the topmost unit is the root: one stacked on a parked unit is never taken up for it", () => {
+  const top = parked({ id: "001-top", unit: "Top", kind: "decision", waiting: true });
+  const middle = parked({ id: "002-middle", unit: "Middle", kind: "decision", parent: "Top", waiting: false, settles: true });
+  const leaf = parked({ id: "003-leaf", unit: "Leaf", kind: "decision", parent: "Middle", waiting: true });
+  assert.deepEqual(parkingStep({ active: null, entries: [top, middle, leaf], planNext: next("New") }), { do: "plan-next" });
+});
+
+test("a unit nothing stacks on that pb only settles still comes after the plan's next unit", () => {
+  const lone = parked({ id: "001-lone", unit: "Lone", kind: "decision", waiting: false, settles: true });
+  assert.deepEqual(parkingStep({ active: null, entries: [lone], planNext: next("New") }), { do: "plan-next" });
+});

@@ -91,6 +91,46 @@ const PLACEHOLDERS_SCHEMA = {
         },
         "additionalProperties": false
       }
+    },
+    "already_covered": {
+      "type": "object",
+      "description": "Only with an empty tests list, when every test case is already checked by tests in the repo that pass (a verification task whose behaviours earlier tasks tested, a Mend that adds no behaviour). Name those tests and say why. pb runs each one; when they pass, each becomes a row of the list, recorded as covered, and the build has nothing to write. An empty list without it is refused. Leave it out otherwise",
+      "required": [
+        "existing_tests",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "existing_tests": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Each existing test that checks this test case",
+          "items": {
+            "type": "object",
+            "required": [
+              "test_file",
+              "test_function"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "test_file": {
+                "type": "string",
+                "pattern": "^(?!/)",
+                "description": "Repo-relative path of the test file"
+              },
+              "test_function": {
+                "type": "string",
+                "description": "The test's name, as the runner selects it"
+              }
+            }
+          }
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "In plain words, why these tests already cover the case"
+        }
+      }
     }
   },
   "additionalProperties": false
