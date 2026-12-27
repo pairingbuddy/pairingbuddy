@@ -1,7 +1,8 @@
 // A unit's human step is asked only once the units before it are done (live, 2026-12-26): /pb-questions asked for the last
 // unit's "Cut the release branch" while six earlier units were still parked, since the plan had no Depends on lines and
-// the rule followed only those. With no Depends on lines in the plan, every earlier unit comes first; a unit that promotes,
-// merges to main or releases waits for every other unit, whatever the plan declares. One rule, read by the parked units'
+// the rule followed only those. With no Depends on lines in the plan, every earlier unit comes first; a unit the plan
+// declares promotes (a Promotes: line under its heading: it merges to main or releases) waits for every other unit,
+// whatever else the plan declares. pb never guesses a promotion from a unit's or task's words. One rule, read by the parked units'
 // asks, pb plan next and the plan base's landing.
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
@@ -22,13 +23,13 @@ const NO_DEPENDS = [
   ...unit("U1: Storage — rows are kept", " ", "Task 120: store rows"),
   ...unit("U2: Search — rows are found", "x", "Task 130: find rows"),
   ...unit("U3: Export — rows leave as CSV", " ", "Task 134: export rows"),
-  ...unit("U4: Promotion to main — main gains the work", " ", "Task 135: [HUMAN] Cut the release branch"),
+  ...unit("U4: Promotion to main — main gains the work", " ", "Task 135: [HUMAN] Cut the release branch", ["Promotes: main", ""]),
   ...unit("U5: Import — rows arrive from CSV", " ", "Task 140: import rows"),
 ].join("\n");
 const unitsOf = (text) => parsePlan(text).units;
 const PROMOTION = "U4: Promotion to main — main gains the work";
 const ticked = (text, ...numbers) => numbers.reduce((at, n) => at.replace(`- [ ] **Task ${n}:`, `- [x] **Task ${n}:`), text);
-const PLAIN = NO_DEPENDS.replace(PROMOTION, "U4: Docs").replace("Cut the release branch", "Write the notes");
+const PLAIN = NO_DEPENDS.replace(PROMOTION, "U4: Docs").replace("Cut the release branch", "Write the notes").replace("Promotes: main\n", "");
 
 test("with no Depends on lines, a unit's human step waits for every earlier unit not done, parked ones too", () => {
   const before = unitsBeforeHumanStep(unitsOf(PLAIN), "U4: Docs", { parked: ["U2: Search — rows are found"] });
@@ -50,22 +51,18 @@ test("in a plan with Depends on lines, a plain unit waits only for its chain", (
 });
 
 test("a unit that promotes, merges to main or releases waits for every other unit, later ones and declared chains alike", () => {
-  const text = ["## Tasks", "", ...unit("T1: one", " ", "Task 1: a"), ...unit("T2: Ship", " ", "Task 2: [HUMAN] Cut the release", ["Depends on: T1: one", ""]), ...unit("T3: three", " ", "Task 3: c")].join("\n");
+  const text = ["## Tasks", "", ...unit("T1: one", " ", "Task 1: a"), ...unit("T2: Ship", " ", "Task 2: [HUMAN] Cut the release", ["Depends on: T1: one", "Promotes: main", ""]), ...unit("T3: three", " ", "Task 3: c")].join("\n");
 
   assert.deepEqual(unitsBeforeHumanStep(unitsOf(text), "T2: Ship"), ["T1: one", "T3: three"]);
   assert.deepEqual(unitsBeforeHumanStep(unitsOf(NO_DEPENDS), PROMOTION), ["U1: Storage — rows are kept", "U3: Export — rows leave as CSV", "U5: Import — rows arrive from CSV"]);
 });
 
-test("what promotes: a unit or human task that merges, lands or promotes into main, or releases; not one that only reads main", () => {
-  const planUnit = (name, title, body = "") => ({ unit: name, tasks: [{ title, checked: false, human: true, body }] });
+test("what promotes is what the plan declares: a Promotes: line under the unit's heading, never its words", () => {
+  const declared = ["## Tasks", "", ...unit("T9: Done", " ", "Task 9: [HUMAN] Check it", ["Promotes: release v2", ""])].join("\n");
+  const undeclared = ["## Tasks", "", ...unit("T9: Promotion to main", " ", "Task 9: [HUMAN] Merge the integration branch into main and cut the release")].join("\n");
 
-  assert.equal(promotesToMain(planUnit(PROMOTION, "Task 135: [HUMAN] Cut the release branch")), true);
-  assert.equal(promotesToMain(planUnit("T9: Done", "Task 9: [HUMAN] Merge the integration branch into main")), true);
-  assert.equal(promotesToMain(planUnit("T9: Done", "Task 9: [HUMAN] Tag the release")), true);
-  assert.equal(promotesToMain(planUnit("T9: Done", "Task 9: [HUMAN] Merge it", "Merge it into trunk."), { mainBranches: ["trunk"] }), true);
-  assert.equal(promotesToMain(planUnit("T9: Probes", "Task 9: [HUMAN] Run the probe by hand")), false);
-  assert.equal(promotesToMain(planUnit("T9: Probes", "Task 9: [HUMAN] Merge main into the branch")), false);
-  assert.equal(promotesToMain(planUnit("T9: Notes", "Task 9: [HUMAN] Write the release notes")), false);
+  assert.equal(promotesToMain(unitsOf(declared)[0]), true);
+  assert.equal(promotesToMain(unitsOf(undeclared)[0]), false);
 });
 
 test("the wait reads short: the first unit's id and how many more", () => {
@@ -106,7 +103,7 @@ test("the plan base lands only once every unit is done: a parked unit holds the 
 
 test("pb plan next at the last unit's human step, with an earlier unit parked, queues it quietly instead of asking", () => {
   const repo = makeRepo({ openTask: false });
-  writePlan(repo, ["## Tasks", "", ...unit("T1: one", " ", "Task 1: a"), ...unit("T2: Promotion to main", " ", "Task 2: [HUMAN] Cut the release branch")].join("\n"));
+  writePlan(repo, ["## Tasks", "", ...unit("T1: one", " ", "Task 1: a"), ...unit("T2: Promotion to main", " ", "Task 2: [HUMAN] Cut the release branch", ["Promotes: main", ""])].join("\n"));
   const parked = join(repo.dir, ".pairingbuddy", "parked", "001-t1-one");
   mkdirSync(parked, { recursive: true });
   writeFileSync(join(parked, "parked.json"), JSON.stringify({ unit: "T1: one", plan: "docs/plan.md", branch: "t1", kind: "decision", why: "it waits for the human at G:task-end", place: 1, parkedAt: "2026-12-26T00:00:00.000Z" }));

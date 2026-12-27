@@ -9,7 +9,7 @@ import { readLedger, updateLedger } from "./ledger.mjs";
 import { writePlanText } from "./plan-boxes.mjs";
 import { planFileOf } from "./plan-store.mjs";
 import { withTaskLine } from "./plan-text.mjs";
-import { answerAct, taskTitle } from "./questions.mjs";
+import { FIXED_LATER_ANSWER, GO_ON_ANSWER, SETTLED_ANSWER, answerAct, taskTitle } from "./questions.mjs";
 import { stampedTask } from "./run-task.mjs";
 
 const flat = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
@@ -28,18 +28,24 @@ const withLine = (text, line) => (flat(text) === "" ? line : `${String(text).tri
 
 // What pb's own answers start with before the decision itself.
 const ANSWER_PREFIXES = [/^Do as recommended:\s*/i, /^Follow the human's earlier decision:\s*/i];
-// Answers that change nothing: go on, leave or keep it as it is, publish as it is, or a settled note.
-const NO_CHANGE = /^(?:go on\b|leave (?:it|them|the work) as\b|keep (?:it|them|the work)?\s*as (?:it is|they are)\b|publish as it is\b|settled:)/i;
-// Fewer words than this is a yes, a no or a go-ahead, never a behaviour.
-const MIN_WORDS = 4;
+// pb's own answers that change nothing: going on as the task says, and its settled notes.
+const PB_NO_CHANGE = [GO_ON_ANSWER, SETTLED_ANSWER, FIXED_LATER_ANSWER].map((answer) => flat(answer).replace(/\.$/, ""));
+const lower = (text) => text.toLowerCase();
 
-// The behaviour a decision's answer adds, or null: the answer past pb's own words, unless it changes nothing.
-export function decisionBehaviour(answer) {
-  let text = flat(answer);
+// The option a question declares keeps the work as it is (keep, from acting in gates.mjs); an older question with an act
+// and no keep declared its other option that way.
+const keepOf = ({ keep, options, act }) => (typeof keep === "string" ? keep : act !== undefined && Array.isArray(options) && options.length === 2 ? options.find((option) => option !== act.answer) : undefined);
+
+// The behaviour a decision adds ({ answer, keep?, options?, act? }), or null: the answer past pb's own words, unless it is
+// declared to change nothing (ARCHITECTURE.md, Progress rules: meaning is declared, never told from wording). Any other
+// answer, short or long, is the build's to judge.
+export function decisionBehaviour(question) {
+  let text = flat(question?.answer);
   for (const prefix of [...ANSWER_PREFIXES, ...ANSWER_PREFIXES]) text = text.replace(prefix, "");
   text = text.replace(/\.$/, "").trim();
-  if (text === "" || NO_CHANGE.test(text) || text.split(" ").length < MIN_WORDS) return null;
-  return text;
+  const keep = keepOf(question ?? {});
+  const keeps = [...PB_NO_CHANGE, ...(keep === undefined ? [] : [flat(keep).replace(/\.$/, "")])].map(lower);
+  return text === "" || keeps.includes(lower(text)) ? null : text;
 }
 
 const SCENARIOS_STAGE = "code-scenarios";
@@ -49,7 +55,7 @@ const pastTestList = (ledger) => (Array.isArray(ledger.stages) ? ledger.stages :
 // behaviour. An answer that asks pb to act (a rework, a restack) is that act's work, done by the task it settles into, so
 // it adds none here; a rework taken into this very task does (handDecisionToBuild).
 function withDecisionGap(ledger, question, { taken = false } = {}) {
-  const behaviour = !taken && answerAct(question) !== null ? null : decisionBehaviour(question.answer);
+  const behaviour = !taken && answerAct(question) !== null ? null : decisionBehaviour(question);
   if (behaviour === null || !pastTestList(ledger)) return ledger;
   const from = { stage: ledger.stage?.name, attempt: ledger.stage?.attempt, step: "decision", ...(typeof question.gate === "string" ? { gate: question.gate } : {}) };
   return { ...ledger, tests: withEdgeGaps(ledger.tests ?? {}, [behaviour], from, "decision") };

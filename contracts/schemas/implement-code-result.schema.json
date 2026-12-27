@@ -33,7 +33,12 @@
     },
     "new_behaviour": {
       "type": "array",
-      "description": "Only for a fix, a mend or a refactor outside RED and GREEN: each behaviour the findings or the conditions need that the code does not have yet (a missing section, a new case, a new output), in a short plain line. Change nothing for it: pb hands each to the build as a new test case, whose RED fails first and whose GREEN writes it. Leave it out, or empty, when there is none",
+      "description": "Only for a fix, a mend or a refactor outside RED and GREEN: each behaviour the findings or the conditions need that the code does not have yet (a missing section, a new case, a new output), one behaviour per item, in a short plain line. Change nothing for it: pb hands each item to the build as a new test case, whose RED fails first and whose GREEN writes it. Leave it out, or empty, when there is none",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "new_structure": {
+      "type": "array",
+      "description": "Only for a fix, a mend or a refactor outside RED and GREEN: each change the findings need that you did not make and that changes only how the code or its tests are written, never what they do (a rename, a comment or doc, a duplicate test removed, cases moved into a shared contract), one change per item, in a short plain line. pb hands each item to the refactor route, never to the build. Leave it out, or empty, when there is none",
       "items": { "type": "string", "minLength": 1 }
     },
     "files_changed": {

@@ -168,9 +168,9 @@ describe("at a limit, what is left becomes one follow-up unit in the plan", () =
   });
 
   // Live (Gap 15): a follow-up was queued for "Ledger schema drops routeBack" though routeBack was gone at the unit's head.
-  test("a finding whose named symbol is gone at the unit's head opens no follow-up, and a note says why", () => {
+  test("a finding whose declared symbol is gone at the unit's head opens no follow-up, and a note says why", () => {
     const repo = makeRepo({ unit: { openedFromReview: true }, ledger: { task: "Rework 5 in T1a: x" }, rework: atCeiling() });
-    reviewed(repo, [{ ...MESSY, title: "the ledger schema drops routeBack the code still writes" }]);
+    reviewed(repo, [{ ...MESSY, title: "the ledger schema drops routeBack the code still writes", symbols: ["routeBack"] }]);
 
     assert.equal(pbJson(runPb(repo, ["gate", "eval"]).stdout).result, "auto-pass");
     assert.deepEqual(parsePlan(repo.plan()).units.map(({ unit }) => unit), ["T1a", "T1b"], "no follow-up unit");
@@ -185,7 +185,7 @@ describe("at a limit, what is left becomes one follow-up unit in the plan", () =
     writeFileSync(join(repo.dir, "parse.py"), "def parseDate():\n    pass\n");
     git(repo.dir, "add", "parse.py");
     git(repo.dir, "commit", "-q", "-m", "parse");
-    reviewed(repo, [{ ...MESSY, title: "parseDate repeats the date block" }, STYLE]);
+    reviewed(repo, [{ ...MESSY, title: "parseDate repeats the date block", symbols: ["parseDate"] }, STYLE]);
 
     assert.equal(pbJson(runPb(repo, ["gate", "eval"]).stdout).result, "auto-pass");
     const followUp = parsePlan(repo.plan()).units.find(({ unit }) => unit === "T1a follow-up");

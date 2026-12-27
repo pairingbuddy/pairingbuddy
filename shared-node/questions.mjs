@@ -4,7 +4,6 @@
 // (human-queue.mjs). Pure.
 import { kindOf } from "./human-queue.mjs";
 import { dependencyAnswer } from "./stack.mjs";
-import { splitReworkItems } from "./rework-items.mjs";
 import { pbTypeLine } from "./stated-type.mjs";
 
 // A task's title: the first line of its plan text, without bold markers. The ledger keeps the task's whole text, and a
@@ -89,12 +88,14 @@ const graphAnswer = (ambiguity, unit, suggested) => {
 // detector: the key of the detector whose task raised them while it fired (detector-born.mjs), carried on each one.
 export function addQuestions(unit, { gate, task, doubts, detector = null }, { at: answeredAt = new Date().toISOString(), human: record = [] } = {}) {
   const onRecord = [...humanDecisionsOf(unit), ...record];
-  const added = doubts.map(({ step, ambiguity, options, act, autoAnswer, places, findings }) => {
+  const added = doubts.map(({ step, ambiguity, options, act, keep, autoAnswer, places, findings, structureFindings }) => {
     const human = humanDecisionFor(ambiguity, onRecord);
     const suggested = suggestedAnswers(options);
-    // Its places, so the end judges it again against HEAD, and its findings, one line each, for the human.
+    // Its places, so the end judges it again against HEAD, and its findings, one line each, for the human, with those
+    // declared structure (reworkParts) and the option declared to change nothing (keep, decisionBehaviour).
     const named = Array.isArray(findings) ? findings.filter((finding) => typeof finding === "string" && finding.trim() !== "") : [];
-    const where = { ...(Array.isArray(places) && places.length > 0 ? { places } : {}), ...(named.length > 0 ? { findings: named } : {}) };
+    const structure = Array.isArray(structureFindings) ? named.filter((finding) => structureFindings.includes(finding)) : [];
+    const where = { ...(Array.isArray(places) && places.length > 0 ? { places } : {}), ...(named.length > 0 ? { findings: named } : {}), ...(structure.length > 0 ? { structureFindings: structure } : {}), ...(typeof keep === "string" && keep !== "" ? { keep } : {}) };
     const graph = graphAnswer(ambiguity, unit, suggested);
     // A restack the graph asks for goes with its answer, unless the doubt brought an act or an answer of its own.
     // A followed decision of the human's only guides: it brings no act of pb's own.
@@ -242,13 +243,17 @@ const cut = (text, max) => (text.length <= max ? text : `${text.slice(0, max - 1
 // ---------- each rework item on the route that can do it ----------
 // Live: a rework listed behaviour fixes beside renames, doc comments and duplicate tests, ran as one bug fix, and the
 // structural items went back to the build three times, which only adds tests. A rework whose findings hold both kinds
-// (rework-items.mjs) runs as two tasks: the behaviour items as a bug fix (the build, test first), then the structural
-// items as a refactoring (refactor-code and refactor-tests, no failing test first). Each states its type, so intake routes
-// it, and each one's done condition is its own items, so its review and its end check only what its route can do.
+// runs as two tasks: the behaviour items as a bug fix (the build, test first), then the structural items as a refactoring
+// (refactor-code and refactor-tests, no failing test first). Each states its type, so intake routes it, and each one's
+// done condition is its own items, so its review and its end check only what its route can do. An item is structure only
+// when its finding declared so (structureFindings, from a lens finding's changes or a step's new_structure): pb never tells
+// a kind from wording, and an item nobody declared is behaviour, the route that writes a failing test first.
 // Returns [{ kind: "behaviour" | "structure" | null, items }]: one part of kind null when nothing is structure (the task
 // as it always was), one structure part when everything is.
-export function reworkParts({ findings } = {}) {
-  const { behaviour, structure } = splitReworkItems(findings);
+export function reworkParts({ findings, structureFindings } = {}) {
+  const listedItems = (Array.isArray(findings) ? findings : []).filter((item) => typeof item === "string" && item.trim() !== "");
+  const declared = new Set(Array.isArray(structureFindings) ? structureFindings : []);
+  const [behaviour, structure] = [listedItems.filter((item) => !declared.has(item)), listedItems.filter((item) => declared.has(item))];
   if (structure.length === 0) return [{ kind: null, items: behaviour }];
   return behaviour.length === 0 ? [{ kind: "structure", items: structure }] : [{ kind: "behaviour", items: behaviour }, { kind: "structure", items: structure }];
 }

@@ -105,6 +105,18 @@ test("a fix whose return names new_behaviour commits the rest, and pb hands each
   assert.deepEqual(repo.ledger().tests.edgeGaps.map(({ from }) => from.files), [["render.mjs"], ["render.mjs"]]);
 });
 
+// Which kind an item a step leaves is, is the step's to declare: new_behaviour items go to the build, new_structure items
+// (a rename, a comment, a duplicate test removed) to the refactor route. pb never sorts them by their words.
+test("a fix whose return names new_structure keeps each item as a structure gap, which the build is never handed", () => {
+  const key = "code-safety-net.fix.g1.r2.a1";
+  const repo = makeRepo({ stage: "code-safety-net", key, changes: { "render.mjs": "export function render(out) {\n  return out ?? [];\n}\n" }, artifact: { new_behaviour: ["the totals row"], new_structure: ["the render test repeats the totals test"] } });
+
+  const { status, stderr } = pb(repo, "checkpoint", "--step", "fix", "--from", key);
+
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(repo.ledger().tests.edgeGaps.map(({ text, kind }) => [text, kind ?? null]), [["the totals row", null], ["the render test repeats the totals test", "structure"]]);
+});
+
 test("the build's finish hands the edge gaps and a failing acceptance check to its placeholders step as one coverage report", () => {
   const check = "node accept.mjs";
   const repo = makeRepo({ stage: "code-tdd", extraConfig: { acceptance_commands: [check] }, task: `Render the template\n\nDone when: \`${check}\` passes` });

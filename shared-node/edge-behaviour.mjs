@@ -10,7 +10,10 @@ import { isClosedCycle } from "./cycle-route.mjs";
 import { plainName } from "./plain-names.mjs";
 import { isTestPath } from "./related-tests.mjs";
 import { claimWords, sameClaim } from "./lens-merge.mjs";
-import { isStructureItem } from "./rework-items.mjs";
+
+// The kind a step declares for an item that changes only how code or tests are written (new_structure), as a lens
+// finding declares it (changes, rework-limits.mjs STRUCTURE).
+const STRUCTURE = "structure";
 
 // The most new lines of code a change outside RED and GREEN may add with no failing test first. A fix of existing code,
 // a guard or a call put right, takes a few; an extract or a move adds almost none, its lines moved. A missing section,
@@ -259,8 +262,11 @@ export function edgeBehaviourProblem({ step, role = null, files, failingFirst = 
   return { kind: "new-behaviour", text: `the ${step} adds new behaviour with no failing test first: ${what}. New behaviour is written only by a RED then GREEN. ${HAND_BACK}. Nothing was committed` };
 }
 
+const itemsOf = (list) => (Array.isArray(list) ? list : []).filter((text) => typeof text === "string" && text.trim() !== "").map((text) => text.trim());
 // The behaviour a return hands to the build: its new_behaviour strings, trimmed, the empty ones dropped.
-export const newBehaviourOf = (artifact) => (Array.isArray(artifact?.new_behaviour) ? artifact.new_behaviour : []).filter((text) => typeof text === "string" && text.trim() !== "").map((text) => text.trim());
+export const newBehaviourOf = (artifact) => itemsOf(artifact?.new_behaviour);
+// The structure a return hands to the refactor route, declared in new_structure, the same way.
+export const newStructureOf = (artifact) => itemsOf(artifact?.new_structure);
 
 // ---------- a review converges ----------
 // Live, build unit T8c (Task 121): the build wrote what one review round asked for, the next round asked to undo it, the
@@ -293,91 +299,29 @@ export function withBlockedGapsLeft(tests, rows = []) {
 // A gap left to the human, as the question G:publish asks about it.
 export const gapDoubtText = (gap) => `${gap.id}: ${gap.text} (${gapOrigin(gap)}). pb did not have it built: ${gap.doubt}. Keep the work as it is, or ask for this in a new task`;
 
-// ---------- a gap with several parts is several gaps ----------
-// Live (twice on one unit): a fix refused as new behaviour was kept as one gap in its own words ("share the constants,
-// type the handler, and derive the amounts"), the build wrote one test for one part, and the gap counted as built: the
-// other parts dropped silently. Each part is kept as a gap of its own, so each needs its own test. Deterministic, with no
-// agent: the text splits at a semicolon, or at a comma whose next words start a new action (a word shaped like the
-// first action's verb). A comma inside brackets, quotes or code never splits, and a list of things inside one action (the
-// port, the store and the fake) stays in it. A split can be wrong, so each part keeps the whole it came from.
-const JOINING = /^(?:and|then|also|plus)\s+/i;
-// Words that start a list item, never an action.
-const NOT_ACTIONS = new Set(`a an the this that these those its it their them his her our your my each every all both any some no not none one two three
-with without from to into onto in on at by for of as or but so if when where while which who whose than then also plus only
-null true false empty missing new old other same more less most least many much few several`.split(/\s+/));
-const PAST_IRREGULAR = new Set(["made", "gave", "put", "set", "kept", "wrote", "took", "built", "sent", "split", "cut", "left", "ran", "got", "brought", "found", "held", "let", "met", "read"]);
-const firstWord = (text) => text.trim().split(/\s+/)[0] ?? "";
-const isPast = (word) => /ed$/i.test(word) || PAST_IRREGULAR.has(word.toLowerCase());
+// ---------- each gap is one behaviour, of the kind its writer declared ----------
+// A step names each behaviour it leaves as one item of its return (new_behaviour), and each structural change it leaves
+// as one item of new_structure: pb keeps each item whole as one gap, and never splits or sorts items by their wording
+// (ARCHITECTURE.md, Progress rules: meaning is declared). Live (twice on one unit): a refused fix was kept as one gap in
+// its own words ("share the constants, type the handler, and derive the amounts"), the build wrote one test for one part,
+// and the other parts dropped silently; the steps' schemas ask for one behaviour per item.
 
-// Whether a chunk's first word can start an action in a list whose first action starts with lead: a plain word (no
-// hyphen, digit or inner capital, so no code name or acronym) that starts no list item, in the lead's tense.
-function startsAction(chunk, lead) {
-  const word = firstWord(chunk);
-  if (!/^[A-Za-z][a-z]+$/.test(word) || NOT_ACTIONS.has(word.toLowerCase())) return false;
-  return !isPast(lead) || isPast(word);
-}
-
-// The text cut at each comma or semicolon outside brackets, quotes and code: [{ chunk, hard }], hard when a semicolon
-// comes before the chunk.
-function topLevelChunks(text) {
-  const chunks = [];
-  let depth = 0;
-  let quote = null;
-  let start = 0;
-  let hard = false;
-  for (let i = 0; i < text.length; i += 1) {
-    const char = text[i];
-    if (quote !== null) {
-      if (char === quote) quote = null;
-    } else if (char === "`" || char === '"') quote = char;
-    else if ("([{".includes(char)) depth += 1;
-    else if (")]}".includes(char)) depth = Math.max(0, depth - 1);
-    else if (depth === 0 && (char === ";" || (char === "," && text[i + 1] === " "))) {
-      chunks.push({ chunk: text.slice(start, i), hard });
-      hard = char === ";";
-      start = i + 1;
-    }
-  }
-  chunks.push({ chunk: text.slice(start), hard });
-  return chunks;
-}
-
-// The parts of a behaviour text, each trimmed, its joining word and closing stop dropped. A text of one part comes back
-// as it was, in a list of one.
-export function behaviourParts(text) {
-  const whole = String(text ?? "").trim();
-  const chunks = topLevelChunks(whole);
-  const lead = firstWord(whole);
-  const parts = [];
-  for (const { chunk, hard } of chunks) {
-    const bare = chunk.trim().replace(JOINING, "");
-    if (parts.length > 0 && !hard && !startsAction(bare, lead)) parts[parts.length - 1] += `,${chunk}`;
-    else parts.push(parts.length === 0 ? chunk : bare);
-  }
-  if (parts.length < 2) return [whole];
-  return parts.map((part) => part.trim().replace(/\.$/, "")).filter((part) => part !== "");
-}
-
-// The tests record with these gaps added, each text once: { id, text, from, part? }. from: { stage, attempt, key, step,
-// files }. prefix names the ids: edge-<n> for behaviour a step handed back, each of its parts a gap of its own (part:
-// { n, of, whole }), decision-<n> for behaviour a decision made in the middle of the task adds (task-decision.mjs), kept
-// whole as the one answer it is (its "and a test for each" is no behaviour of its own), and acceptance-<n> for an
-// acceptance check still failing, kept whole.
-export function withEdgeGaps(tests, texts, from, prefix = "edge") {
+// The tests record with these gaps added, each text once: { id, text, from, kind? }. from: { stage, attempt, key, step,
+// files }. prefix names the ids: edge-<n> for behaviour a step handed back, decision-<n> for behaviour a decision made in
+// the middle of the task adds (task-decision.mjs), and acceptance-<n> for an acceptance check still failing. kind:
+// "structure" when the step declared the item structure, the refactor route's and never the build's. An old record's gap
+// may still carry the part ({ n, of, whole }) an older pb split it into.
+export function withEdgeGaps(tests, texts, from, prefix = "edge", { kind = null } = {}) {
   const gaps = gapsOf(tests);
   const known = new Set(gaps.map(({ text }) => text));
   const numbered = gaps.filter(({ id }) => String(id).startsWith(`${prefix}-`)).length;
   const handled = new Set(gaps.filter(({ handed }) => handed !== undefined).flatMap((gap) => gap.from?.files ?? []));
   const rework = Array.isArray(from?.files) && from.files.length > 0 && from.files.every((file) => handled.has(file));
   const added = [];
-  for (const whole of texts) {
-    const parts = prefix === "edge" ? behaviourParts(whole) : [whole];
-    parts.forEach((text, i) => {
-      if (known.has(text)) return;
-      known.add(text);
-      const part = parts.length > 1 ? { part: { n: i + 1, of: parts.length, whole } } : {};
-      added.push({ id: `${prefix}-${numbered + added.length + 1}`, text, from, ...part, ...(rework ? { doubt: GAPS_REWORK } : {}) });
-    });
+  for (const text of texts) {
+    if (known.has(text)) continue;
+    known.add(text);
+    added.push({ id: `${prefix}-${numbered + added.length + 1}`, text, from, ...(kind === STRUCTURE ? { kind } : {}), ...(rework ? { doubt: GAPS_REWORK } : {}) });
   }
   return { ...tests, edgeGaps: [...gaps, ...added] };
 }
@@ -533,11 +477,11 @@ export function edgeGapStates({ tests, rows = [], textOnly = () => null, docs = 
 // ---------- structure is the refactor route's ----------
 // Live: a fix refused as new behaviour named structural work (duplicate tests removed, comments updated, cases run from
 // one shared contract), each became a gap, and the safety net sent them back to the build three times: the build only adds
-// tests, so it never made them. A gap whose words are structure (rework-items.mjs) is the refactor route's: it is never
-// work for the build (unbuiltEdgeGaps leaves it out, so it is never handed or sent back), and the task's end hands it on
-// as rework that runs on the refactor route (gates.mjs). An acceptance check's gap is never read as structure.
+// tests, so it never made them. A gap its step declared structure (new_structure, kind) is the refactor route's: it is
+// never work for the build (unbuiltEdgeGaps leaves it out, so it is never handed or sent back), and the task's end hands
+// it on as rework that runs on the refactor route (gates.mjs). A gap nobody declared is behaviour.
 export const REFACTOR_ROUTE = "refactor";
-const isStructureGap = (gap) => gap.from?.step !== "acceptance" && !String(gap.id).startsWith("acceptance-") && isStructureItem(gap.text);
+const isStructureGap = (gap) => gap.kind === STRUCTURE;
 
 // The gaps left to the refactor route: structure no test built, not left to the human and no repeat of another gap.
 export const structureGaps = (facts) => edgeGapStates(facts).filter(({ route, doubt, duplicateOf }) => route === REFACTOR_ROUTE && doubt === undefined && duplicateOf === undefined);
