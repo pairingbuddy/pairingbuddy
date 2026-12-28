@@ -159,3 +159,43 @@ test("the gate refuses to start a stage past its tries", () =>
     assert.equal(out.permissionDecision, "deny");
     assert.match(out.permissionDecisionReason, new RegExp(`^Stage tries: pairingbuddy:${CONFIG} cannot start attempt ${STALL_AFTER + 1}`));
   }));
+
+// One fact, one source (shared-node/auto-route.mjs stageRuns): whether a stage may run again is read in one place, and an
+// accepted answer pb has not handed to any step yet is a reason to run, whatever the tries say (Progress rule 5). Live
+// (2026-12-28): past a stage's cap, pb accepted a recommended rework, said the stage runs again and does it first, and the
+// same status said no try is left and offered only recommend or park, so the accepted rework never ran.
+const REWORK = "Pass an empty payload in the two queue tests";
+const recommend = (repo) => pb(repo, "question", "add", "--recommend", REWORK, "--text", "The type check fails only on the two payload lines.");
+
+test("past its cap, a recommended rework pb accepts is work the stage runs: status names the start, and the gate lets it through", async () => {
+  const repo = spentRun();
+
+  const added = recommend(repo);
+
+  assert.equal(added.code, 0, added.stderr);
+  const said = status(repo);
+  assert.match(said.action, /Start the workflow/, said.action);
+  assert.doesNotMatch(said.action, /no try is left|unit park/, said.action);
+  const gate = await runGate(stageCall(repo.dir, "code-tdd", { pluginRoot: ROOT, attempt: STALL_AFTER + 1, task: { description: "Task 9: Rounding" } }));
+  assert.notEqual(JSON.parse(gate.stdout || "{}").hookSpecificOutput?.permissionDecision, "deny", gate.stdout);
+});
+
+test("a second recommended rework in the same task and stage is accepted as work too, and runs", () => {
+  const repo = spentRun();
+  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "T1a", branch: "feat/x", base: "main", tasks: [], commits: [], questions: [{ gate: "session", task: "Task 9: Rounding", step: "the session", ambiguity: "an earlier rework", answer: "Do as recommended: an earlier rework", answeredBy: "pb", settled: "rework", takenAt: "code-tdd" }] }));
+
+  assert.equal(recommend(repo).code, 0);
+
+  assert.match(status(repo).action, /Start the workflow/);
+});
+
+test("once the stage was handed the accepted work, its spent tries hold again: a repeat of the same rework buys no run", () => {
+  const repo = spentRun();
+  recommend(repo);
+  const ledger = readLedger(repo.ledgerPath);
+  writeLedger(repo.ledgerPath, { ...ledger, tests: { ...ledger.tests, edgeGaps: ledger.tests.edgeGaps.map((gap) => ({ ...gap, handed: { stage: "code-tdd", attempt: STALL_AFTER + 1 } })) } });
+
+  assert.equal(recommend(repo).code, 0);
+
+  assert.match(status(repo).action, /unit park/);
+});

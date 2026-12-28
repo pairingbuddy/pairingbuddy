@@ -303,7 +303,11 @@ from wording.
    commit, handed on as the gaps it named, or refused with the reason pb set the fix aside, a doubt for the human. The
    safety net neither finishes nor sends the run back while an item was not handed (`refuseUntriedAccepted` in
    `cli/pb.mjs`). The answer is a changed input: it is in the task text and the unit, so the futile-rerun guard and the
-   step fingerprint (rule 3) both see it.
+   step fingerprint (rule 3) both see it. An item no step was handed yet is a reason for its stage to run, past its tries
+   too: whether a stage may run again is one function (`stageRuns` in `shared-node/auto-route.mjs`, read by the cap
+   `triesSpentAt` and the hold's route `autoDecide`), so the gate, `pb status`, the preconditions' route, the park and
+   `pb question add` never disagree. Every recommended rework pb takes while the run is held becomes such an item; no
+   counter is reset for it. Each item buys the run that hands it, once: a repeat is no new item, so it buys none.
 
 ### Rework limits
 

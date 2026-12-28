@@ -76,11 +76,11 @@ test("under auto, a stop question with a recommended rework is decided by pb and
   assert.equal(asked.settled, "rework", "settled once, as the rework this task runs now");
   const ledger = repo.ledger();
   assert.equal(ledger.stop, null, "the stop is cleared, not parked");
-  assert.equal(ledger.stopsCleared["code-tdd"], 0, "the stage gets its tries again");
+  assert.equal(ledger.stopsCleared["code-tdd"], 2, "no counter is reset: the accepted work is the stage's reason to run (auto-route.mjs stageRuns)");
   assert.match(ledger.task, new RegExp(`pb decided under auto: .* → Do as recommended: ${REWORK}$`), "pb's answer is in the task's text");
 });
 
-test("a second stop of the same stage in the same task is decided too, but gives the stage no new tries", () => {
+test("a second stop of the same stage in the same task is taken as work too, and gives the stage no new tries", () => {
   const repo = makeRepo({ ledger: { ...redAtBuild, ...AUTO } });
   openUnit(repo);
   pb(repo, "question", "add", "--recommend", REWORK, "--text", WHY);
@@ -93,7 +93,7 @@ test("a second stop of the same stage in the same task is decided too, but gives
   const second = unitOf(repo).questions.at(-1);
   assert.equal(second.recommended, "Restore orders_v2 from widgets");
   assert.equal(second.answer, "Do as recommended: Restore orders_v2 from widgets", "nobody is asked");
-  assert.equal(second.takenAt, undefined, "not taken as a rerun of the stage");
+  assert.equal(second.settled, "rework", "taken as work of this task, as the first was");
   assert.equal(repo.ledger().stopsCleared["code-tdd"], 2, "the stall rule still counts the stage's tries");
 });
 

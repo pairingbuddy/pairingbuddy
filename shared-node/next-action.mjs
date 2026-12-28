@@ -18,7 +18,7 @@ import { unitReadyToPublish } from "./next-unit.mjs";
 import { baseTakeInMoves, baseTakeInRoute, conflictMendAction, droppedMergeRoute, heldBaseRoute, mergeReviewRoute, unitEndRoute } from "./unit-end.mjs";
 import { parkingAction } from "./park-route.mjs";
 import { nextStart } from "./next-start.mjs";
-import { HARD, STAGE_SILENT_MS, STALL_AFTER, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed, pausedOver, routeOf, triesSpentAt } from "./auto-route.mjs";
+import { HARD, STAGE_SILENT_MS, STALL_AFTER, acceptedNotHanded, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed, pausedOver, routeOf, triesSpentAt } from "./auto-route.mjs";
 import { stalled } from "./limits.mjs";
 import { loopHold } from "./auto-loop.mjs";
 import { parkedEntries } from "./parked.mjs";
@@ -322,7 +322,7 @@ function autoVerdict(humanHeld, contract, ledger, root, refused) {
   const stage = ledger?.stage?.name || "-";
   const clears = ledger?.stopsCleared?.[stage] ?? 0;
   const parked = parkedAction(root, ledger, forcedPark(hold), { auto: true });
-  return { hold, clears, parked, decided: autoDecide({ hold, clears, park: parked?.do === "park" ? "park" : null }) };
+  return { hold, clears, parked, decided: autoDecide({ hold, clears, accepted: acceptedNotHanded(ledger).length, park: parked?.do === "park" ? "park" : null }) };
 }
 
 // What pb unit park sets the open unit aside as under auto: forced is { kind: "decision", why } when the route is to park it

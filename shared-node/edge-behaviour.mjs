@@ -5,6 +5,7 @@
 // before any test runs; what is new behaviour goes back to the build as a new test case (edge gaps), which writes its
 // failing test first. The task's acceptance checks are judged here too, so a gap shows as failing acceptance during the
 // build. Pure: pb reads the files and runs the commands.
+import { ACCEPTED_STEP } from "./auto-route.mjs";
 import { addedLines } from "./final-checks.mjs";
 import { isClosedCycle } from "./cycle-route.mjs";
 import { plainName } from "./plain-names.mjs";
@@ -456,7 +457,6 @@ export const FIXED_BY = (id) => `fixed by the review's own fix of ${id}`;
 // tried, with the key that fix answers to), and what that fix did settles it, from pb's own records: a commit under the
 // key did it; behaviour or structure the fixer named instead (new_behaviour, new_structure) hands it on as the gaps named
 // under the key, to the build or the refactor route; a fix pb set aside refuses it, the reason a doubt for the human.
-export const ACCEPTED_STEP = "decision";
 const isAccepted = (gap) => gap.from?.step === ACCEPTED_STEP;
 function triedState(gap, all, checkpoints, rollbacks) {
   const key = gap.tried?.key;
