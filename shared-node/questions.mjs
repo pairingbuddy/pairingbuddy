@@ -24,72 +24,27 @@ export function suggestedAnswers(options) {
 }
 
 // pb decides every question a run raises (ARCHITECTURE.md, "Plan to PRs unattended"): the run never waits on the human.
-// Its answer is the one pb was handed (autoAnswer: the session's recommendation, a problem pb reworks itself), else the
-// first option the question offers (the recommended one), else to go on as the task says. A doubt about another unit's
-// work that is not on this branch is answered from the plan's graph and the branches instead (stack.mjs dependencyAnswer,
-// passed as dependency): going on as the task says there would break what the task needs. Work under the unit only
-// answers a doubt that offers no option of its own. Each is kept answered by pb, and the human reviews it
-// at the end, where answering it again reverses it.
+// Its answer is one of the question's own offered options (ARCHITECTURE.md, Progress rules: meaning is declared): the one
+// pb was handed (autoAnswer: the session's recommendation, the option "Do as recommended" with its words; a problem pb
+// reworks itself), else the first option the question offers (the recommended one), else to go on as the task says. Only
+// a doubt that offers no option of its own and names another unit's work that is not on this branch is answered from the
+// plan's graph and the branches instead (stack.mjs dependencyAnswer, passed as dependency): going on as the task says
+// there would break what the task needs. Live: pb matched the human's earlier answers to a new doubt by shared words, and
+// answered with a reply about something else; what the human decided reaches every step in the task, the plan and the
+// guidance instead. Each is kept answered by pb, and the human reviews it at the end, where answering it again reverses it.
 export const GO_ON_ANSWER = "Go on as the task says";
 const firstOption = (options) => (Array.isArray(options) ? options.find((option) => typeof option === "string" && option.trim() !== "") : undefined);
-// Before any of those, the human's own earlier decision that covers the doubt (humanDecisionFor): pb follows it (human).
-export const pbAnswer = ({ autoAnswer, options, dependency = null, human = null }) => (human !== null ? followedAnswer(human) : typeof autoAnswer === "string" ? autoAnswer : dependency ?? firstOption(options) ?? GO_ON_ANSWER);
+export const pbAnswer = ({ autoAnswer, options, dependency = null }) => (typeof autoAnswer === "string" ? autoAnswer : firstOption(options) ?? dependency ?? GO_ON_ANSWER);
 
-// ---------- the human's earlier decisions come first ----------
-
-// Live (an older pb): in auto mode pb answered a doubt against a decision the human had given earlier in the same plan
-// (whether a kind of file may be edited in place). Every decision of the human's on record, { source, said, answer }:
-// source "question" (a question of this unit the human answered), "plan" (a "The human decided" line in the plan's text),
-// "guidance" (human-guidance.json); said is what was asked or the guidance itself. A doubt one of them covers is answered
-// by it; only a doubt none covers is decided freshly.
-const FOLLOW = "Follow the human's earlier decision";
-const followedAnswer = ({ answer }) => `${FOLLOW}: ${String(answer).trim()}`;
-
-// Words that carry no topic, so two doubts about different things never match on them.
-const STOPWORDS = new Set("the a an and or but if then than that this these those there their them they it its is are was were be been being to of in on at by for from with as into onto over under about may might can could should would will shall must do does did done not no nor yes pb we you your our has have had any all each every some such what which who whom whose when where why how here now just only also very more most other same so too own out up down off again once let lets need needs".split(" "));
-// A crude stem, so "files", "file", "generated" and "generate" read as the same words.
-const unSuffix = (word, end) => (word.endsWith(end) && word.length - end.length >= 3 ? word.slice(0, -end.length) : word);
-const stem = (word) => unSuffix(unSuffix(unSuffix(unSuffix(word, "ing"), "ed"), "s"), "e");
-const topicWords = (text) => new Set(String(text ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length >= 3 && !STOPWORDS.has(word)).map(stem));
-
-// How closely two texts share their topic: the Dice coefficient of their topic words, 0 under three shared words.
-const MIN_SHARED = 3;
-const MIN_LIKENESS = 0.45;
-function likeness(a, b) {
-  const [wa, wb] = [topicWords(a), topicWords(b)];
-  const shared = [...wa].filter((word) => wb.has(word)).length;
-  return shared < MIN_SHARED ? 0 : (2 * shared) / (wa.size + wb.size);
-}
-
-// The human's decision on record that covers the doubt: the closest one by topic, or null when none is close enough.
-export function humanDecisionFor(ambiguity, record) {
-  let best = null;
-  let bestScore = MIN_LIKENESS;
-  for (const decision of Array.isArray(record) ? record : []) {
-    if (typeof decision?.answer !== "string" || decision.answer.trim() === "") continue;
-    const score = likeness(ambiguity, decision.said);
-    if (score >= bestScore) [best, bestScore] = [decision, score];
-  }
-  return best;
-}
-
-// The human's decisions a unit's own questions hold.
-export const humanDecisionsOf = (unit) => listed(unit).filter((q) => isHumanAnswer(q) && kindOf(q) === "question").map((q) => ({ source: "question", said: q.ambiguity, answer: q.answer }));
-
-// The graph's answer, with the act it asks for (a restack onto the unit whose branch has the work), or null.
-const graphAnswer = (ambiguity, unit, suggested) => {
-  const found = dependencyAnswer(ambiguity, unit);
-  return found === null || (found.under && suggested.length > 0) ? null : found;
-};
+// The graph's answer, with the act it asks for (a restack onto the unit whose branch has the work), or null: none for a
+// doubt that offers options of its own.
+const graphAnswer = (ambiguity, unit, suggested) => (suggested.length > 0 ? null : dependencyAnswer(ambiguity, unit));
 
 // The unit with the doubts added, each with the gate and the task that raised it, decided by pb (pbAnswer). An answer that
 // asks pb to act (answerAct: a rework) is settled at the next task boundary; any other is kept at once: it only guides.
-// human: the human's decisions on record beyond the unit's own questions (the plan's, guidance), which come first.
 // detector: the key of the detector whose task raised them while it fired (detector-born.mjs), carried on each one.
-export function addQuestions(unit, { gate, task, doubts, detector = null }, { at: answeredAt = new Date().toISOString(), human: record = [] } = {}) {
-  const onRecord = [...humanDecisionsOf(unit), ...record];
+export function addQuestions(unit, { gate, task, doubts, detector = null }, { at: answeredAt = new Date().toISOString() } = {}) {
   const added = doubts.map(({ step, ambiguity, options, act, keep, autoAnswer, places, findings, structureFindings }) => {
-    const human = humanDecisionFor(ambiguity, onRecord);
     const suggested = suggestedAnswers(options);
     // Its places, so the end judges it again against HEAD, and its findings, one line each, for the human, with those
     // declared structure (reworkParts) and the option declared to change nothing (keep, decisionBehaviour).
@@ -98,9 +53,8 @@ export function addQuestions(unit, { gate, task, doubts, detector = null }, { at
     const where = { ...(Array.isArray(places) && places.length > 0 ? { places } : {}), ...(named.length > 0 ? { findings: named } : {}), ...(structure.length > 0 ? { structureFindings: structure } : {}), ...(typeof keep === "string" && keep !== "" ? { keep } : {}) };
     const graph = graphAnswer(ambiguity, unit, suggested);
     // A restack the graph asks for goes with its answer, unless the doubt brought an act or an answer of its own.
-    // A followed decision of the human's only guides: it brings no act of pb's own.
-    const acts = human !== null ? undefined : act ?? (typeof autoAnswer === "string" ? undefined : graph?.act);
-    const question = { gate, task: taskTitle(task), step, ambiguity, ...(suggested.length > 0 ? { options: suggested } : {}), ...(acts === undefined ? {} : { act: acts }), ...where, answer: pbAnswer({ autoAnswer, options, dependency: graph?.answer ?? null, human }), answeredBy: "pb", answeredAt, ...(human === null ? {} : { followed: human }), ...(detector === null ? {} : { detector }) };
+    const acts = act ?? (typeof autoAnswer === "string" ? undefined : graph?.act);
+    const question = { gate, task: taskTitle(task), step, ambiguity, ...(suggested.length > 0 ? { options: suggested } : {}), ...(acts === undefined ? {} : { act: acts }), ...where, answer: pbAnswer({ autoAnswer, options, dependency: graph?.answer ?? null }), answeredBy: "pb", answeredAt, ...(detector === null ? {} : { detector }) };
     return answerAct(question) === null ? { ...question, settled: "keep" } : question;
   });
   return { ...unit, questions: [...listed(unit), ...added] };
@@ -285,10 +239,14 @@ const PARTS = {
 
 // The task rework number k of the unit runs as: its title, its body (context) and the markdown pb inserts into the plan.
 // part: the items this task does (reworkParts), and other: the title of the task that does the rest, when it is split.
-export function reworkTask(unitName, k, { task, ambiguity, answer }, { part = { kind: null }, other = null } = {}) {
+// Who gave an answer, as its record declares it (answeredBy): pb deciding under auto, else the human.
+const answerer = ({ answeredBy }) => (answeredBy === "pb" ? { goal: "pb's answer under auto to a question it decided", label: "pb's answer under auto" } : { goal: "the human's answer to a question set aside for them", label: "The human's answer" });
+
+export function reworkTask(unitName, k, { task, ambiguity, answer, answeredBy }, { part = { kind: null }, other = null } = {}) {
   const title = cut(`Rework ${k} in ${flat(unitName)}: ${flat(ambiguity)}`, TITLE_MAX);
   const own = PARTS[part.kind];
-  const goal = ["**Goal:** Change the work already done so it follows the human's answer to a question set aside for them.", `**The question (from ${taskTitle(task)}):** ${flat(ambiguity)}`, `**The human's answer:** ${flat(answer)}`];
+  const by = answerer({ answeredBy });
+  const goal = [`**Goal:** Change the work already done so it follows ${by.goal}.`, `**The question (from ${taskTitle(task)}):** ${flat(ambiguity)}`, `**${by.label}:** ${flat(answer)}`];
   const split = own === undefined ? [] : [`**${own.heading}:**\n${part.items.map((item) => `- ${flat(item)}`).join("\n")}`, ...(other === null ? [] : [`**Left to ${flat(other)}:** ${own.left}.`]), own.type];
   const criterion = own === undefined ? "The work already done follows the answer." : own.criterion;
   const context = [...goal, ...split, `**Acceptance criteria:**\n- ${criterion}\n- ${FINAL_CHECK_CRITERION}`].join("\n\n");

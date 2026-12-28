@@ -17,7 +17,7 @@ import { readDrafts, recordDraft } from "../../shared-node/drafts.mjs";
 import { appendGuidance, guidanceIn } from "../../shared-node/gates.mjs";
 import { PROJECT_RUN_FILES, projectRootOf } from "../../shared-node/project-store.mjs";
 import { chainOf, readReworkLedger, recordReworkRound } from "../../shared-node/rework-ledger.mjs";
-import { humanRecordOf, proposalsPathOf, readProposals } from "../../shared-node/unit-files.mjs";
+import { proposalsPathOf, readProposals } from "../../shared-node/unit-files.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
@@ -137,13 +137,13 @@ describe("the config proposals outlive the unit's worktree", () => {
 });
 
 describe("the answers kept as guidance outlive the unit's worktree", () => {
-  test("an answer kept as guidance in one unit's worktree is on the human's record in a later unit's", () => {
+  test("an answer kept as guidance in one unit's worktree is in a later unit's guidance", () => {
     const { main, unitTree, remove } = project();
     const first = unitTree("unit-a");
     appendGuidance(first, [{ agent: "all", timestamp: "2026-01-01T00:00:00Z", context: "answer", feedback: "Question: Which store?\nAnswer: The shared one." }]);
     remove(first);
     const later = unitTree("unit-b");
-    assert.deepEqual(humanRecordOf(later, {}).map(({ said, answer }) => [said, answer]), [["Which store?", "The shared one."]]);
+    assert.deepEqual(guidanceIn(later).map(({ feedback }) => feedback), ["Question: Which store?\nAnswer: The shared one."]);
     assert.equal(guidanceIn(main).length, 1);
   });
 

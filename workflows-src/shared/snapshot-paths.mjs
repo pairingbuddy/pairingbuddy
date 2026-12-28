@@ -20,7 +20,9 @@ function snapshotResult(relay) {
   const mergeReview = typeof printed.mergeReview === 'string' && printed.mergeReview !== '' ? printed.mergeReview : null;
   // A follow-up's scope: the files its carried findings name, where its fixer works; null for any other unit.
   const followUpScope = Array.isArray(printed.followUpScope) && printed.followUpScope.every((p) => typeof p === 'string') ? printed.followUpScope : null;
-  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun, pieces, mergeReview, followUpScope };
+  // The work pb accepted into the task, for the fixer first: the key its fix answers to and the items; null with none.
+  const accepted = typeof printed.accepted?.key === 'string' && Array.isArray(printed.accepted.findings) && printed.accepted.findings.length > 0 ? printed.accepted : null;
+  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun, pieces, mergeReview, followUpScope, accepted };
 }
 
 // Runs a stage's snapshot step and reads its corpus, or stops the stage as step-failed (pb refused it, or never answered

@@ -448,9 +448,33 @@ const answeredBy = (gap, finding) => {
 };
 export const FIXED_BY = (id) => `fixed by the review's own fix of ${id}`;
 
+// ---------- an accepted answer is work ----------
+// Live: pb accepted the session's one-line fix for a red type check as a recommended rework, and passed it on only as
+// text in the task; the safety net ran the same check on the same HEAD and stopped the same way, again and again, its
+// fixer handed the check's error and never the answer. An answer pb accepts into the open run is an item (a decision gap,
+// task-decision.mjs): the safety net hands it to its fixer first, whatever its try counters say (pb snapshot marks it
+// tried, with the key that fix answers to), and what that fix did settles it, from pb's own records: a commit under the
+// key did it; behaviour or structure the fixer named instead (new_behaviour, new_structure) hands it on as the gaps named
+// under the key, to the build or the refactor route; a fix pb set aside refuses it, the reason a doubt for the human.
+export const ACCEPTED_STEP = "decision";
+const isAccepted = (gap) => gap.from?.step === ACCEPTED_STEP;
+function triedState(gap, all, checkpoints, rollbacks) {
+  const key = gap.tried?.key;
+  if (typeof key !== "string") return null;
+  const named = all.filter((other) => other.from?.key === key).map(({ id }) => id);
+  if (named.length > 0) return { built: true, by: `handed on by the fixer's ${key} as ${named.join(", ")}` };
+  const setAside = rollbacks.find((rollback) => rollback?.key === key);
+  if (setAside !== undefined) return { built: false, doubt: `the safety net's fixer tried it (${key}), and pb set that fix aside (${setAside.kind ?? "rolled back"})` };
+  return checkpoints.some((checkpoint) => checkpoint?.key === key) ? { built: true, by: `done by the fixer's ${key}` } : null;
+}
+
+// The accepted items the stage hands its fixer now: each open one not tried at this stage attempt yet.
+export const acceptedToHand = ({ stage, ...facts }) => unbuiltEdgeGaps(facts).filter((gap) => isAccepted(gap) && !(gap.tried?.stage === stage.name && gap.tried.attempt === stage.attempt));
+
 // fixed: the review findings a kept fix answered ({ id, title, claim, where }): a gap making one's claim is built by that
 // fix. A gap that repeats an earlier gap (duplicateOf) is built when that one is, and is never handed or sent back itself.
-export function edgeGapStates({ tests, rows = [], textOnly = () => null, docs = [], fixed = [] }) {
+// checkpoints, rollbacks: the ledger's, which settle an accepted item its fixer tried (triedState).
+export function edgeGapStates({ tests, rows = [], textOnly = () => null, docs = [], fixed = [], checkpoints = [], rollbacks = [] }) {
   const cut = new Set((Array.isArray(tests?.cut) ? tests.cut : []).map(({ id }) => id));
   const perTest = tests?.perTest ?? {};
   const builds = (row) => {
@@ -462,9 +486,11 @@ export function edgeGapStates({ tests, rows = [], textOnly = () => null, docs = 
   for (const gap of gapsOf(tests)) {
     const first = states.find((one) => one.duplicateOf === undefined && sameGap(one, gap));
     const answer = fixed.find((finding) => answeredBy(gap, finding));
+    const settled = triedState(gap, gapsOf(tests), checkpoints, rollbacks);
     if (first !== undefined) states.push({ ...gap, built: first.built, ...(first.by === undefined ? {} : { by: first.by }), duplicateOf: first.id });
     else if (typeof gap.coveredBy === "string") states.push({ ...gap, built: true, by: gap.coveredBy });
     else if (docsOnly(gap, docs)) states.push({ ...gap, built: true, by: DOCS_BY });
+    else if (settled !== null) states.push({ ...gap, ...settled });
     else if (answer !== undefined) states.push({ ...gap, built: true, by: FIXED_BY(answer.id) });
     else {
       const built = rows.some((row) => (row.test_case_id === gap.id || row.scenario_id === gap.id) && builds(row));

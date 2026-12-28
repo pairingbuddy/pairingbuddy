@@ -3,6 +3,7 @@
 // reader (a stage, a pb check such as the test-count guard, the pane) reads the one task text, and an answer is a change.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { withEdgeGaps } from "./edge-behaviour.mjs";
 import { readLedger, updateLedger } from "./ledger.mjs";
@@ -11,6 +12,7 @@ import { planFileOf } from "./plan-store.mjs";
 import { withTaskLine } from "./plan-text.mjs";
 import { FIXED_LATER_ANSWER, GO_ON_ANSWER, SETTLED_ANSWER, answerAct, chosenOption, taskTitle } from "./questions.mjs";
 import { stampedTask } from "./run-task.mjs";
+import { loadStages, stageNamesFor } from "./stages.mjs";
 
 const flat = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
 const short = (text) => flat(String(text ?? "").trim().split("\n")[0]).replace(/^(.{159}).+$/, "$1…");
@@ -49,21 +51,31 @@ export function decisionBehaviour(question) {
   return text === "" || keeps.includes(lower(text)) ? null : text;
 }
 
-const SCENARIOS_STAGE = "code-scenarios";
-const pastTestList = (ledger) => (Array.isArray(ledger.stages) ? ledger.stages : []).some(({ name, status }) => name === SCENARIOS_STAGE && status === "done");
+// The step that reads the task for its work list is the route's stage after intake (the scenarios step's test list, a
+// refactoring's scope, a config change's). It reads a decision in the task while it is still to run; once it is done, or
+// on a route with none (a code mend), no step reads the task for new work, so the decision is kept as an item. A run that
+// is no code run (a publish) keeps none.
+const PLUGIN_ROOT = fileURLToPath(new URL("..", import.meta.url));
+function pastWorkList(ledger) {
+  if (ledger.kind !== "code") return false;
+  const route = stageNamesFor(loadStages(PLUGIN_ROOT), ledger);
+  const reader = route[0] === "intake" ? route[1] : undefined;
+  return reader === undefined || (Array.isArray(ledger.stages) ? ledger.stages : []).some(({ name, status }) => name === reader && status === "done");
+}
 
-// The ledger with the decision's behaviour kept as a gap for the build, when its test list is made and the answer adds
-// behaviour. An answer that asks pb to act (a rework, a restack) is that act's work, done by the task it settles into, so
-// it adds none here; a rework taken into this very task does (handDecisionToBuild).
+// The ledger with the decision's behaviour kept as an item, once the work list is made and the answer adds something. An
+// answer that asks pb to act (a rework, a restack) is that act's work, done by the task it settles into, so it adds none
+// here; a rework taken into this very task does (handDecisionToBuild).
 function withDecisionGap(ledger, question, { taken = false } = {}) {
   const behaviour = !taken && answerAct(question) !== null ? null : decisionBehaviour(question);
-  if (behaviour === null || !pastTestList(ledger)) return ledger;
+  if (behaviour === null || !pastWorkList(ledger)) return ledger;
   const from = { stage: ledger.stage?.name, attempt: ledger.stage?.attempt, step: "decision", ...(typeof question.gate === "string" ? { gate: question.gate } : {}) };
   return { ...ledger, tests: withEdgeGaps(ledger.tests ?? {}, [behaviour], from, "decision") };
 }
 
-// A recommended rework pb took into the open run's own task (cli/pb.mjs questionAdd, while the run was held): the stage
-// runs again with it as guidance, and its behaviour is build work of this task, kept as a gap as any decision's is.
+// A recommended rework pb took into the open run's own task (cli/pb.mjs questionAdd, while the run was held) is work of
+// this task, kept as an item as any decision's is: the build's finish hands it to its placeholders step, and the safety
+// net to its fixer first (edge-behaviour.mjs acceptedToHand).
 export function handDecisionToBuild(root, question) {
   const ledgerPath = join(root, ".pairingbuddy", "run", "task", "ledger.json");
   if (existsSync(ledgerPath)) updateLedger(ledgerPath, (current) => withDecisionGap(current, question, { taken: true }));

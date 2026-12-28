@@ -27,6 +27,8 @@ const RESNAPSHOT_ROUND = 4;
 const SUITE_RED_ROUND = 7;
 // The runner round of the suite and snapshot after pb mended its own commit that left a check red at the start.
 const MENDED_ROUND = 8;
+// The runner round of the suite and snapshot after the fixer did the work pb accepted into the task.
+const ACCEPTED_ROUND = 9;
 // The full suite runs before the snapshot and before any fix, in the same runner call: pb snapshot names the suite red
 // (suiteRed) when it failed, and says whether it ran at this attempt (suiteRun).
 const START_COMMANDS = ['test --full', 'snapshot'];
@@ -82,6 +84,19 @@ const FIX = {
   paths: { test_config: homeOf('test-config.json'), human_guidance: homeOf('human-guidance.json'), rollback_notes: `.pairingbuddy/run/task/notes/${stage}.md` },
 };
 
+// An answer pb accepted into this task (a recommended rework it took, a decision) is work, never only text: pb snapshot
+// names each such item with the key its fix answers to, and the fixer is handed it first, before any red route or review,
+// whatever this stage's try counters say. What that fix does settles the item (edge-behaviour.mjs triedState), and the
+// suite runs again on it.
+let accepted = null;
+if (snapshot.accepted) {
+  accepted = await fixLoop({ stage, attempt: pbArgs.attempt, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: snapshot.rolledBack, key: snapshot.accepted.key, fix: FIX }, snapshot.accepted.findings);
+  const fixStopped = await fixStop(stage, { ...accepted, review: { findings: [], notCovered: [] } }, 2);
+  if (fixStopped !== null) return fixStopped;
+  snapshot = await suiteThenSnapshot(ACCEPTED_ROUND);
+  if (snapshot.stopped) return snapshot.stopped;
+}
+
 let { paths: corpus, taskType, rolledBack, suiteRed, pieces, mergeReview, followUpScope } = snapshot;
 
 // A check red at the start whose commit is pb's own is never the human's first (shared-node/check-red.mjs): pb stage back
@@ -95,7 +110,7 @@ if (suiteRed) {
   if (routed.route === 'reverted' || routed.route === 'fix-first') {
     if (routed.route === 'fix-first') {
       const finding = { id: 'check-red-1', rule: 'every final check passes', severity: 'high', kind: 'fix-here', title: 'a check is red at the start', claim: `${routed.why} Make it pass again, and keep what the commit meant to do. Its output:\n${routed.output}`, where: routed.checks.join(', ') };
-      redFix = await fixLoop({ stage, attempt: pbArgs.attempt, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack, fix: FIX }, [finding]);
+      redFix = await fixLoop({ stage, attempt: pbArgs.attempt, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack, priorAttempts: accepted?.attempts ?? 0, fix: FIX }, [finding]);
       const fixStopped = await fixStop(stage, { ...redFix, review: { findings: [], notCovered: [] } }, 2);
       if (fixStopped !== null) return fixStopped;
     }
@@ -117,7 +132,7 @@ const lensResult = await lensAttack({
   attempt: pbArgs.attempt,
   ...wiredLensConfig(LENSES, stage, taskType),
   priorRollbacks: redFix === null ? rolledBack : redFix.failedAttempts,
-  ...(redFix === null ? {} : { priorAttempts: redFix.attempts }),
+  ...((redFix ?? accepted) === null ? {} : { priorAttempts: (redFix ?? accepted).attempts }),
   corpus,
   // A merge review's reviewers run no git: the versions pb wrote of each file resolved by hand are part of their subject.
   subject: { subject_diff: '.pairingbuddy/run/subject.diff', changed: '.pairingbuddy/run/changed.json', ...(mergeReview === null || mergeReview === undefined ? {} : { merge_review: mergeReview }) },
@@ -136,7 +151,7 @@ if (stopped !== null) return stopped;
 // Behaviour a fix would have written with no failing test first is the build's, test first (edge-behaviour.mjs): pb kept
 // each as an edge gap, and the run goes back to the build, whose finish hands them to its placeholders step as new test
 // cases. No docs run for a task the build is not done with. With no build to go back to, pb refuses and the stage goes on.
-if ((lensResult.handedToBuild ?? 0) > 0) {
+if ((lensResult.handedToBuild ?? 0) + (accepted?.handedToBuild ?? 0) > 0) {
   const back = await runCommands(stage, ['stage back'], { round: SUITE_RED_ROUND, item: 'edge-back' });
   const routed = sendBackRoute(back.result);
   if (routed.route === 'sent-back') return { started: true, stopReason: null, sentBack: routed.to, review: lensResult.review, lensAttack: lensResult, runner: back };
