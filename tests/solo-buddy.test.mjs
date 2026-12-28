@@ -163,19 +163,19 @@ test("custom retries accepted", (t) => {
 test("api key unset by default", (t) => {
   const { binDir, repo, planFile, envFile } = setup(t);
 
-  runScript([planFile], { binDir, cwd: repo, env: { ANTHROPIC_API_KEY: "sk-test-key-should-be-removed" } });
+  runScript([planFile], { binDir, cwd: repo, env: { ANTHROPIC_API_KEY: "fake-api-key-should-be-removed" } });
 
   const envText = readFileSync(envFile, "utf8");
-  assert.ok(!envText.includes("sk-test-key-should-be-removed"));
+  assert.ok(!envText.includes("fake-api-key-should-be-removed"));
   assert.ok(!envText.includes("ANTHROPIC_API_KEY"));
 });
 
 test("api key preserved with use api key flag", (t) => {
   const { binDir, repo, planFile, envFile } = setup(t);
 
-  runScript(["--use-api-key", planFile], { binDir, cwd: repo, env: { ANTHROPIC_API_KEY: "sk-test-key-should-be-kept" } });
+  runScript(["--use-api-key", planFile], { binDir, cwd: repo, env: { ANTHROPIC_API_KEY: "fake-api-key-should-be-kept" } });
 
-  assert.ok(readFileSync(envFile, "utf8").includes("sk-test-key-should-be-kept"));
+  assert.ok(readFileSync(envFile, "utf8").includes("fake-api-key-should-be-kept"));
 });
 
 // Scenario: help-flag
