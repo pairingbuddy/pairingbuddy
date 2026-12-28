@@ -125,9 +125,10 @@ test("each is offered once per HEAD: taken up for it and back the same, the unit
   assert.equal(parkedRoute(stopped({ offered: [...tried, recheckCause(recheck)] }), stoppedLedger(AUTO), { stale: recheck }), null);
 });
 
-test("a stop that still holds at HEAD waits on the human as before", () => {
-  assert.equal(parkedRoute(stopped(), stoppedLedger(AUTO), { stale: { stale: false, code: "tests-red", at: HEAD } }), null);
-  assert.notEqual(parkedWait(stopped(), stoppedLedger(AUTO), { stale: { stale: false, code: "tests-red", at: HEAD } }), null);
+test("a stop that still holds at HEAD is pb's to settle under auto, and waits on the human with one present", () => {
+  assert.equal(parkedRoute(stopped(), stoppedLedger(AUTO), { stale: { stale: false, code: "tests-red", at: HEAD }, unit: { tasks: [{ title: "Task A", headSha: HEAD }] } })?.route, "settle");
+  assert.equal(parkedRoute(stopped(), stoppedLedger(DEFAULT), { stale: { stale: false, code: "tests-red", at: HEAD } }), null);
+  assert.notEqual(parkedWait(stopped(), stoppedLedger(DEFAULT), { stale: { stale: false, code: "tests-red", at: HEAD } }), null);
 });
 
 // ---------- the CLI ----------
@@ -255,9 +256,11 @@ test("with a human present the open run's stale stop names the one command that 
   assert.notEqual(readLedger(ledgerFile(repo)).stop, null, "nothing is cleared before the command runs");
 });
 
-test("a stop the run at HEAD still shows waits on the human as before", () => {
+test("a stop the run at HEAD still shows is pb's to settle under auto: its green work goes out as a draft (progress rule 4)", () => {
   const { repo, id } = parkedOnOldStop({ proof: "red" });
 
-  assert.match(statusAction(repo), /pb-questions/);
-  assert.notEqual(readLedger(parkedLedgerPath(repo.dir, id)).stop, null);
+  const action = statusAction(repo);
+  assert.match(action, new RegExp(`unit switch ${id}\\b`), action);
+  assert.match(action, /settles it itself/);
+  assert.notEqual(readLedger(parkedLedgerPath(repo.dir, id)).stop, null, "the stop is not cleared: it is the doubt the draft carries");
 });
