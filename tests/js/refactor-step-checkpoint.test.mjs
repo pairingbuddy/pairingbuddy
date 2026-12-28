@@ -14,6 +14,9 @@ import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 // drives the real CLI as a subprocess in a temp git repo with an active code-refactor-apply ledger on a refactoring task.
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const CLI = join(ROOT, "cli", "pb.mjs");
+// The gate compares a command's CLI path with this copy's plugin root, so an inherited CLAUDE_PLUGIN_ROOT naming another
+// pb copy must not reach it.
+process.env.CLAUDE_PLUGIN_ROOT = ROOT;
 const STAGE = "code-refactor-apply";
 const ATTEMPT = 1;
 const stepKey = (role = "refactor-code", item = "step1") => `${STAGE}.${role}.${item}.r1.a${ATTEMPT}`;
