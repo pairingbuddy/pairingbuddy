@@ -133,7 +133,7 @@ test("of a chain, the topmost unit is the root: one stacked on a parked unit is 
   assert.deepEqual(parkingStep({ active: null, entries: [top, middle, leaf], planNext: next("New") }), { do: "plan-next" });
 });
 
-test("a unit nothing stacks on that pb only settles still comes after the plan's next unit", () => {
+test("a unit pb settles goes before the plan's next unit, whether or not units stack on it (progress rule 4)", () => {
   const lone = parked({ id: "001-lone", unit: "Lone", kind: "decision", waiting: false, settles: true });
-  assert.deepEqual(parkingStep({ active: null, entries: [lone], planNext: next("New") }), { do: "plan-next" });
+  assert.deepEqual(parkingStep({ active: null, entries: [lone], planNext: next("New") }), { do: "switch", id: "001-lone" });
 });

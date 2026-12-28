@@ -26,6 +26,7 @@ import { unitSuites } from "./full-suite.mjs";
 import { recheckCause, staleCause, staleStop } from "./stale-stop.mjs";
 import { readReady } from "./ready-stamp.mjs";
 import { humanCommand, taskDoneCommand } from "./verbs.mjs";
+import { promotesToMain } from "./human-step.mjs";
 import { staysInRun } from "./parked-paths.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 import { slug } from "./unit-names.mjs";
@@ -68,11 +69,10 @@ export function parkedContext(root, entry, { auto } = {}) {
 
 // ---------- units held on an unpublished root ----------
 // A unit stacked on a local branch waits for the unit under it to publish: pb publish refuses it until then (live: four
-// units were held on one stopped early unit, each "until it is published", and nothing routed back to it). The root, the
-// topmost unpublished unit of that stack, is pb's to move first (parking.mjs); the units on it wait on it by name and are
-// taken up once the unit they stack on is published (retargetChildren in cli/pb.mjs records parentPublished).
-
-const openUnitRecord = (root) => jsonOr(join(runOf(root), "unit.json"), null);
+// units were held on one stopped early unit, each "until it is published", and nothing routed back to it). Under auto the
+// root, the topmost unpublished unit of that stack, publishes its green work as a draft once stuck (progress rule 4); the
+// units on it wait on it by name and are taken up once the unit they stack on is published (retargetChildren in
+// cli/pb.mjs records parentPublished).
 
 // The unpublished unit at the top of the local stack under entry, or null when it stacks on nothing unpublished. A parent
 // that is open, or not parked, ends the walk: it is the root as far as pb can tell.
@@ -89,13 +89,6 @@ export function unpublishedRootOf(entry, entries) {
   return null;
 }
 
-// Whether other units stack on entry's branch while it is unpublished: parked ones, or the open one.
-export function holdsUpOf(entry, entries, open) {
-  if (typeof entry?.unit !== "string") return false;
-  const on = (other) => other?.stackedOn?.local === true && other.stackedOn.unit === entry.unit;
-  return entries.some((other) => other.id !== entry.id && on(other)) || on(open);
-}
-
 // The unit it stacked on locally, now published (retargetChildren records it), until pb took it up for that once.
 export const parentPublishedCause = (entry) => `parent-published:${entry?.parentPublished?.pr ?? entry?.parentPublished?.at ?? ""}`;
 export function parentPublishedOf(entry) {
@@ -104,13 +97,12 @@ export function parentPublishedOf(entry) {
   return published.unit;
 }
 
-// What the parking rule and the views read of entry's stack: holdsUp (a root other units wait on), waitsOn (the unpublished
-// root it waits on) and parentPublished (the unit it stacked on, published since).
+// What the parking rule and the views read of entry's stack: waitsOn (the unpublished root it waits on) and parentPublished
+// (the unit it stacked on, published since).
 function stackFacts(root, entry) {
-  const entries = parkedEntries(root);
-  const waitsOn = entry.stackedOn?.local === true ? unpublishedRootOf(entry, entries) : null;
+  const waitsOn = entry.stackedOn?.local === true ? unpublishedRootOf(entry, parkedEntries(root)) : null;
   const parentPublished = parentPublishedOf(entry);
-  return { holdsUp: waitsOn === null && holdsUpOf(entry, entries, openUnitRecord(root)), ...(waitsOn === null ? {} : { waitsOn }), ...(parentPublished === null ? {} : { parentPublished }) };
+  return { ...(waitsOn === null ? {} : { waitsOn }), ...(parentPublished === null ? {} : { parentPublished }) };
 }
 
 // The parked unit's stop judged at its branch's HEAD (stale-stop.mjs staleStop), or null with no stop to judge. Its run's
@@ -149,14 +141,14 @@ function allEntries(root) {
     .map((id) => ({ ...jsonOr(join(dir, id, ENTRY), {}), id }));
 }
 
-// The parked units, oldest first. A unit pb settled with no green work to publish (settled) waits in no queue any more.
+// The parked units, oldest first. A unit an earlier pb settled with no green work to publish (settled) waits in no queue.
 export const parkedEntries = (root) => allEntries(root).filter((entry) => !isSettled(entry));
 
-// The units pb settled in auto mode with no green work to publish: each keeps its parked copy and its branch, and its
-// settled record ({ at, why, doubt }) is the doubt pb status shows for the end review.
+// The units an earlier pb settled in auto mode with no green work to publish: each kept its parked copy and its branch, and
+// its settled record ({ at, why, doubt }) is the doubt pb status shows for the end review. pb now leaves such a unit parked
+// with its doubt (progress rule 4), and reads these only for the records a build before it wrote.
 const isSettled = (entry) => entry?.settled !== null && typeof entry?.settled === "object";
 export const settledEntries = (root) => allEntries(root).filter(isSettled);
-export const markSettled = (root, id, settled) => writeEntry(root, id, () => ({ settled }));
 
 // The retired units: parked units taken out of the queue for good (pb unit drop), kept for the report under
 // .pairingbuddy/retired/<id>/ as they were parked, their parked.json carrying retired: { at, why, by } (by: "pb" under auto,
@@ -414,9 +406,9 @@ export function entryFacts(root, entry, units, { auto: given } = {}) {
       const staleOffer = staleJudged === null ? {} : { cause: stale === "recheck" ? recheckCause(staleJudged) : staleCause(staleJudged) };
       return { ...facts, waiting: false, retryLater: false, rebuilt: false, green: entry.green === true, ...staleOffer, route: stale };
     }
-    // In auto mode a hold of pb's own with no retry cause left is pb's to settle (parked-view.mjs settlesItself), last of all.
-    // A root other units stack on is settled past a stop of pb's own; a unit stacked on an unpublished root never is.
-    if (found === null && settlesItself(entry, ledger, { refusal: jsonOr(parkedRefusalPath(root, entry.id), null), auto, build, holdsUp: stack.holdsUp, waitsOn: stack.waitsOn })) return { ...facts, waiting: false, retryLater: false, rebuilt: false, green: entry.green === true, settles: true, cause: settleCause(entry, build), route: "settle" };
+    // In auto mode a stuck unit with no retry cause left is pb's to settle (parked-view.mjs settlesItself, progress rule 4);
+    // a unit stacked on an unpublished root waits for it, and one that reaches main or releases waits for the human.
+    if (found === null && settlesItself(entry, ledger, { refusal: jsonOr(parkedRefusalPath(root, entry.id), null), auto, build, unit: unitFile, waitsOn: stack.waitsOn, promotes: promotesToMain(units?.find(({ unit }) => unit === entry.unit)) })) return { ...facts, waiting: false, retryLater: false, rebuilt: false, green: entry.green === true, settles: true, cause: settleCause(entry, build), route: "settle" };
     const later = found?.route === "retry-later";
     const rebuilt = found !== null && !later;
     // It waits exactly when pb unit switch would bring it back still held (movable.mjs, the one predicate).

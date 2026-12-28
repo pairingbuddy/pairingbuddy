@@ -29,15 +29,17 @@ const DEFAULT = { mode: "default", source: "constant" };
 const refused = (over = {}) => ({ id: "001-export", unit: "Export", kind: "decision", held: true, selfFault: true, failure: "pb task end refused", failureKey: "refused", offered: ["failure:refused"], head: "abc1234", ...over });
 const REFUSAL = { verb: "task end", message: "a test went missing", lines: ["pb human accept"], at: "2026-12-23T10:00:00.000Z" };
 const ledgerOf = (policy) => ({ policy, stop: null, needsHuman: null });
+// Its parked unit.json, with its ended task: green work to publish.
+const GREEN = { tasks: [{ title: "Task A", headSha: "abc1234" }] };
 
 test("under auto, a unit set aside on a refusal whose retry brought nothing new is pb's to settle, not the human's", () => {
-  assert.equal(parkedRoute(refused(), ledgerOf(AUTO), { refusal: REFUSAL })?.route, "settle");
-  assert.equal(parkedWait(refused(), ledgerOf(AUTO), { refusal: REFUSAL }), null, "nobody is asked");
+  assert.equal(parkedRoute(refused(), ledgerOf(AUTO), { refusal: REFUSAL, unit: GREEN })?.route, "settle");
+  assert.equal(parkedWait(refused(), ledgerOf(AUTO), { refusal: REFUSAL, unit: GREEN }), null, "nobody is asked");
 });
 
 test("under auto, a unit set aside on a loop whose retry brought nothing new is pb's to settle", () => {
   const loop = refused({ failure: "pb named the same step on the same state 3 times", failureKey: "loop", offered: ["failure:loop"] });
-  assert.equal(parkedRoute(loop, ledgerOf(AUTO), {})?.route, "settle");
+  assert.equal(parkedRoute(loop, ledgerOf(AUTO), { unit: GREEN })?.route, "settle");
 });
 
 test("a unit whose own retry is still to come is retried first, never settled", () => {
@@ -49,18 +51,18 @@ test("outside auto, a unit set aside on a refusal waits for the human as before"
   assert.notEqual(parkedWait(refused(), ledgerOf(DEFAULT), { refusal: REFUSAL }), null);
 });
 
-test("a stopped run and a gate's question are not settled by this rule", () => {
-  assert.equal(parkedRoute(refused(), { ...ledgerOf(AUTO), stop: { code: "tests-red", reason: "red", seq: 1 } }, {}), null);
-  assert.equal(parkedRoute(refused({ stopRecord: { code: "tests-red", reason: "red" } }), ledgerOf(AUTO), {}), null);
-  assert.equal(parkedRoute(refused(), { ...ledgerOf(AUTO), needsHuman: { gate: "G:task-end", reason: "asked" } }, {}), null);
+test("a stopped run and a gate's question are settled the same way (progress rule 4)", () => {
+  assert.equal(parkedRoute(refused(), { ...ledgerOf(AUTO), stop: { code: "tests-red", reason: "red", seq: 1 } }, { unit: GREEN })?.route, "settle");
+  assert.equal(parkedRoute(refused({ stopRecord: { code: "tests-red", reason: "red" } }), ledgerOf(AUTO), { unit: GREEN })?.route, "settle");
+  assert.equal(parkedRoute(refused(), { ...ledgerOf(AUTO), needsHuman: { gate: "G:task-end", reason: "asked" } }, { auto: true, unit: GREEN })?.route, "settle");
 });
 
 const settling = (over = {}) => ({ id: "001-export", unit: "Export", kind: "decision", waiting: false, approved: false, needsWork: false, parent: null, settles: true, route: "settle", ...over });
 
-test("a unit to settle comes last: the plan's next unit and a unit's own retry go first", () => {
-  assert.deepEqual(parkingStep({ active: null, entries: [settling()], planNext: { unit: "Import", chain: [] } }), { do: "plan-next" });
+test("a unit to settle goes first: before the plan's next unit and a unit's own retry (progress rule 4)", () => {
+  assert.deepEqual(parkingStep({ active: null, entries: [settling()], planNext: { unit: "Import", chain: [] } }), { do: "switch", id: "001-export" });
   const retry = { ...settling({ id: "002-import", unit: "Import", settles: false, route: "retry-later" }), retryLater: true };
-  assert.deepEqual(parkingStep({ active: null, entries: [settling(), retry], planNext: null }), { do: "switch", id: "002-import" });
+  assert.deepEqual(parkingStep({ active: null, entries: [settling(), retry], planNext: null }), { do: "switch", id: "001-export" });
   assert.deepEqual(parkingStep({ active: null, entries: [settling()], planNext: null }), { do: "switch", id: "001-export" });
 });
 
@@ -147,21 +149,14 @@ test("a loop is settled the same way", () => {
   assert.equal(git(repo, "rev-parse", "HEAD"), greenHead);
 });
 
-test("a unit with no green work is recorded as a doubt pb status shows, and the plan goes on past it", () => {
+test("a unit with no green work stays parked with its doubt: pb takes it up for no settle (progress rule 4)", () => {
   const { repo, id, branch, wip } = setAside({ green: false });
 
-  const said = json(pb(repo, "unit", "switch", id));
-
-  assert.equal(said.settled?.as, "unpublished", JSON.stringify(said));
+  assert.doesNotMatch(statusAction(repo), new RegExp(`unit switch ${id}\\b`));
+  assert.equal(entryFacts(repo.dir, parkedEntries(repo.dir)[0], null, { auto: true }).settles, undefined);
   assert.equal(git(repo, "rev-parse", `refs/heads/${branch}`), wip, "its branch stays where it was");
-  assert.equal(parkedEntries(repo.dir).length, 0, "it no longer waits in the queue");
-  const [settled] = settledEntries(repo.dir);
-  assert.equal(settled.unit, "Export");
-  assert.match(settled.settled.doubt, /no green work/);
-  assert.match(planText(repo), /- \[ \] \*\*Task A2\*\*\n\s+Skipped by pb:/);
-  const status = json(pb(repo, "status", "--action", "--json"));
-  assert.equal(status.settled?.[0]?.unit, "Export", JSON.stringify(status));
-  assert.doesNotMatch(status.action, /pb-questions/);
+  assert.equal(parkedEntries(repo.dir).length, 1, "it waits in the queue with its doubt");
+  assert.equal(settledEntries(repo.dir).length, 0);
 });
 
 test("outside auto the same unit waits for the human, and the switch settles nothing", () => {

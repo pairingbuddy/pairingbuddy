@@ -12,7 +12,7 @@ import { parsePlan } from "./plan.mjs";
 import { handResolved, rewrittenBranch } from "./publish.mjs";
 import { answeredQuestions } from "./questions.mjs";
 import { dependencyChainOf } from "./stack.mjs";
-import { humanStepWaitWords, unitsBeforeHumanStep } from "./human-step.mjs";
+import { humanStepWaitWords, promotesToMain, unitsBeforeHumanStep } from "./human-step.mjs";
 import { typedRule } from "./typed-answer.mjs";
 
 export const PUBLISH_CHOICE = "Publish";
@@ -164,7 +164,7 @@ export const ROUTES = {
   aside: "pb set it aside for another unit and takes it up at the next task boundary",
   "stale-stop": "the stop it was parked on no longer holds at its HEAD (a check pb recorded there shows its cause gone), so pb clears it, records the clearing and takes the unit up at the next task boundary",
   recheck: "the stop it was parked on was recorded at an older commit and no full run is recorded at its HEAD yet, so pb takes it up to run the suites there (pb test --full) instead of asking",
-  settle: "pb set it aside on a refusal or a loop and no retry brings anything new, so in auto mode pb settles it itself: it keeps the unit's green work, names the open part as a doubt in the draft pull request, and goes on",
+  settle: "it is stuck (a stop past its retries, a cap, a refusal, a loop, or a question a draft can carry) and no retry brings anything new, so in auto mode pb settles it itself: it keeps the unit's green work, names the open part as a doubt in the draft pull request, and goes on",
   "auto-publish": "no human answers in this session (auto mode), so pb takes it up to publish it as a draft pull request, kept for the one approval at the end that marks the drafts ready",
   "auto-gate": "no human answers in this session (auto mode), so pb takes it up and answers its gate question itself, as it does in an open run under auto, recording the answer for the end review",
   "held-base": "it was held for the human, and its base moved since the hold was set, which may bring what it waited for, so pb takes it up once to take the base in and try again",
@@ -275,25 +275,34 @@ export function autoAnswersGate(entry, ledger, context = {}) {
   return !laterInstruction(entry, ledger, gate) && !offeredFor(entry, autoGateCause(entry, gate, context.build));
 }
 
-// In auto mode pb never waits on the human mid-plan (ARCHITECTURE.md, Guardrail principles 2 and 4): a unit pb set aside on
-// a hold of its own (a refusal, a line only the human types, a loop), with no stop and no question in its run and no retry
-// cause left (auto-route.mjs retryCause), is pb's to settle, never the human's: pb unit switch keeps its green work and
-// names the open part as a doubt. The human's one approval at the end reverses it. Outside auto (autoFor: the unit's own
-// ledger, or the caller's verdict for the session) it waits. A unit with no run left in its parked copy has nothing to settle.
+// Progress rule 4 (ARCHITECTURE.md): in auto mode a stuck unit opens as a draft carrying its doubt. A unit that cannot go
+// on (a stop past its retries, a cap, a refusal no step gets past, a loop, a gate asking for something a draft can carry),
+// with no retry cause left (auto-route.mjs retryCause), is pb's to settle, never the human's: pb unit switch keeps its
+// green work, names the open part as a doubt the draft lists for review, and goes on. The human's one approval at the end
+// reverses it. Outside auto (autoFor: the unit's own ledger, or the caller's verdict for the session) it waits, and so do
+// the human's own stop or question and a unit that reaches main or releases (its Promotes: line). A unit stacked on one
+// not published yet (context.waitsOn) is not settled: its publish is refused until that unit is out, which settles first.
 // It is offered once per inputs (settleCause), so a settle that fails is never named again in a loop.
 export const settleCause = (entry, build) => `settle:${takeUpInputs(entry, build)}`;
-// A unit stacked on an unpublished unit is never settled: the publish settling leads to is refused until the root is out
-// (context.waitsOn names it). A root other units stack on (context.holdsUp) is settled past a stop of pb's own too: under
-// auto nothing else moves it, and every unit on it waits for it (live: four units waited on one stopped early unit).
-const rootStop = (entry, ledger, context) => context.holdsUp === true && !ledger.needsHuman && (ledger.stop ?? entry.stopRecord ?? null) !== null && (ledger.stop ?? entry.stopRecord).code !== HUMAN_STOPPED;
+const stuckOn = (entry, ledger, refusal) => Boolean(ledger.needsHuman || ledger.stop || entry.stopRecord) || setAside(entry, refusal);
+// A gate's question is the human's whenever the session has one (autoAnswersGate reads the session's verdict too), and so is
+// their own stop, their own question, a later instruction of theirs at the gate, and a unit that reaches main or releases.
+const humansOnly = (entry, ledger, context) =>
+  (ledger.stop ?? entry.stopRecord)?.code === HUMAN_STOPPED || (ledger.needsHuman ? !autoNowIn(context) || ledger.needsHuman.wait !== undefined || laterInstruction(entry, ledger, ledger.needsHuman.gate) : false) || (context.promotes ?? promotesToMain(unitsOf(context.planText)?.find(({ unit }) => unit === entry.unit)));
 export function settlesItself(entry, ledger, context = {}) {
   // A hold the session set for the human (isHeld) is never pb's to settle.
   if (ledger === null || typeof ledger !== "object") return false;
   if (isHeld(entry) || entry?.kind !== "decision" || entry.goOn === true || entry.staleCleared !== undefined || !autoFor(ledger, context) || offeredFor(entry, settleCause(entry, context.build))) return false;
-  if (typeof context.waitsOn === "string") return false;
-  if (!rootStop(entry, ledger, context) && (ledger.needsHuman || ledger.stop || entry.stopRecord || !setAside(entry, context.refusal))) return false;
-  return retryCause(entry, ledger, context) === null;
+  // A unit with no green commit has nothing to publish: it stays parked with its doubt (context.unit: its parked unit.json).
+  if (greenWorkAt(context.unit) === null || typeof context.waitsOn === "string" || !stuckOn(entry, ledger, context.refusal) || humansOnly(entry, ledger, context)) return false;
+  // pb's other routes go first: a gate it answers itself, a retry that brings something new, a stop gone at HEAD.
+  return !autoAnswersGate(entry, ledger, context) && retryCause(entry, ledger, context) === null && staleRoute(entry, context.stale) === null;
 }
+
+// The step that writes the settle's doubt on the unit (pb unit switch), and that doubt as the line the draft's body lists
+// for review (draft-defects.mjs withDefectsForReview), so the draft names what it leaves open.
+export const SETTLE_STEP = "pb unit switch";
+export const settleDoubts = (unit) => (unit?.questions ?? []).filter((question) => question.step === SETTLE_STEP && typeof question.ambiguity === "string").map(({ ambiguity }) => ({ gist: ambiguity }));
 
 // What a unit stacked on an unpublished root waits for, named for pb status and pb human parked list.
 export const waitsOnRootWhy = (rootUnit) => `it stacks on "${rootUnit}", which is not published yet, so its publish would be refused: pb takes "${rootUnit}" up first, and this unit goes on once "${rootUnit}" is out`;
@@ -343,7 +352,7 @@ export function parkedRoute(entry, ledger, context = {}) {
     return reviewsMerge(entry, ledger, context) ? routed("merge-review") : null;
   }
   if (entry?.kind === "decision") {
-    if (ledger?.needsHuman) return autoAnswersGate(entry, ledger, context) ? routed("auto-gate") : null;
+    if (ledger?.needsHuman) return autoAnswersGate(entry, ledger, context) ? routed("auto-gate") : settlesItself(entry, ledger, context) ? routed("settle") : null;
     const found = retryCause(entry, ledger, context);
     if (found !== null) return routed(found.route);
     if (entry.goOn === true) return routed("go-on");

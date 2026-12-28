@@ -545,12 +545,13 @@ describe("a held parked unit is taken up by no route", () => {
     const AUTO_LEDGER = { policy: { mode: "auto", source: "permission_mode" }, stop: null, needsHuman: null };
     const REFUSAL = { verb: "task end", message: "a test went missing", lines: ["pb human accept"], at: "2026-12-23T10:00:00.000Z" };
     const aside = { id: "001-export", unit: "Export", kind: "decision", held: true, selfFault: true, failure: "pb task end refused", failureKey: "refused", offered: ["failure:refused"], head: "abc1234" };
-    assert.equal(settlesItself(aside, AUTO_LEDGER, { refusal: REFUSAL }), true, "with no hold, pb settles it");
+    const unit = { tasks: [{ title: "Task A", headSha: "abc1234" }] };
+    assert.equal(settlesItself(aside, AUTO_LEDGER, { refusal: REFUSAL, unit }), true, "with no hold, pb settles it");
     const held = { ...aside, hold: { reason: HELD_WHY } };
 
-    assert.equal(settlesItself(held, AUTO_LEDGER, { refusal: REFUSAL }), false);
-    assert.equal(parkedRoute(held, AUTO_LEDGER, { refusal: REFUSAL }), null);
-    assert.equal(parkedRoute({ ...held, offered: [], pbBuild: "old" }, AUTO_LEDGER, { refusal: REFUSAL, build: "new" }), null);
+    assert.equal(settlesItself(held, AUTO_LEDGER, { refusal: REFUSAL, unit }), false);
+    assert.equal(parkedRoute(held, AUTO_LEDGER, { refusal: REFUSAL, unit }), null);
+    assert.equal(parkedRoute({ ...held, offered: [], pbBuild: "old" }, AUTO_LEDGER, { refusal: REFUSAL, build: "new", unit }), null);
   });
 });
 

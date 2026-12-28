@@ -165,6 +165,8 @@ test("autoNow: an open run's ledger rules while it is open; with none open, the 
 // ---------- the routes, pure ----------
 
 const HEAD = "abc1234";
+// A parked unit.json with an ended task: green work to publish.
+const GREEN = { tasks: [{ title: "Task A", headSha: HEAD }] };
 const publishEntry = (over = {}) => ({ id: "001-export", unit: "Export", kind: "publish", head: HEAD, ...over });
 const publishLedger = (over = {}) => ({ policy: DEFAULT, gates: {}, stop: null, needsHuman: { gate: "G:publish", reason: "the pull request waits for the human's approval", seq: 4 }, ...over });
 
@@ -196,23 +198,23 @@ test("under an auto session a gate question pb answers itself under auto is pb's
   assert.equal(parkedRoute(typeEntry(), typeLedger(), { auto: true })?.route, "auto-gate");
   assert.equal(parkedWait(typeEntry(), typeLedger(), { auto: true }), null);
   assert.equal(parkedRoute(typeEntry(), typeLedger(), {}), null);
-  assert.equal(parkedRoute(typeEntry({ offered: [autoGateCause(typeEntry(), "G:type", undefined)] }), typeLedger(), { auto: true }), null);
+  assert.equal(parkedRoute(typeEntry({ offered: [autoGateCause(typeEntry(), "G:type", undefined)] }), typeLedger(), { auto: true, unit: GREEN })?.route, "settle", "back the same, pb settles it and its draft carries the question (progress rule 4)");
 });
 
-test("a hold, the human's go-on wait, a withdrawn answer and a stopped run keep a gate question the human's", () => {
+test("a hold, the human's go-on wait and a withdrawn answer keep a gate question the human's; a stopped run is pb's to settle", () => {
   assert.equal(parkedRoute(typeEntry({ hold: { reason: "ask me" } }), typeLedger(), { auto: true }), null);
   assert.equal(parkedRoute(typeEntry(), typeLedger({ needsHuman: { gate: "G:type", wait: "go-on", reason: "the human said stop", seq: 3 } }), { auto: true }), null);
   const withdrawn = { voidedGates: [{ gate: "G:type", record: { source: "human" }, reason: "withdrawn by human: wrong type", withdrawn: { by: "human", at: "2026-12-24T10:00:00.000Z", headSha: HEAD } }] };
   assert.equal(parkedRoute(typeEntry(), typeLedger(withdrawn), { auto: true }), null);
-  assert.equal(parkedRoute(typeEntry(), typeLedger({ stop: { code: "tests-red", reason: "red", seq: 1 } }), { auto: true }), null);
+  assert.equal(parkedRoute(typeEntry(), typeLedger({ stop: { code: "tests-red", reason: "red", seq: 1 } }), { auto: true, unit: GREEN })?.route, "settle");
 });
 
 test("a unit set aside on pb's own refusal is settled under an auto session, though its own ledger was not auto", () => {
   const refused = { id: "003-x", unit: "X", kind: "decision", held: true, selfFault: true, failure: "pb task end refused", failureKey: "refused", offered: ["failure:refused"], head: HEAD };
   const ledger = { policy: DEFAULT, stop: null, needsHuman: null };
 
-  assert.equal(settlesItself(refused, ledger, { auto: true }), true);
-  assert.equal(settlesItself(refused, ledger, {}), false);
+  assert.equal(settlesItself(refused, ledger, { auto: true, unit: GREEN }), true);
+  assert.equal(settlesItself(refused, ledger, { unit: GREEN }), false);
 });
 
 test("a [HUMAN] task still waits on the human under an auto session", () => {

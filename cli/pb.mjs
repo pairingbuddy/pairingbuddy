@@ -112,9 +112,9 @@ import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../s
 import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, MISSING_ARTIFACT, CONFIG_CANNOT_RUN, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
 import { failingCount, refusalSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
-import { baseMoveOf, heldBaseLift, heldBaseRef, parentPublishedCause, parentPublishedOf, unpublishedRootOf, markSettled, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedDirOf, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, retireEntry, retiredRootOf, settledEntries, staleStopOf, unparkRun, writeEntry } from "../shared-node/parked.mjs";
+import { baseMoveOf, heldBaseLift, heldBaseRef, parentPublishedCause, parentPublishedOf, unpublishedRootOf, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedDirOf, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, retireEntry, retiredRootOf, settledEntries, staleStopOf, unparkRun, writeEntry } from "../shared-node/parked.mjs";
 import { staleClearing, staleStop, staleWords } from "../shared-node/stale-stop.mjs";
-import { answerWord, autoGateCause, firstPendingTask, greenWorkAt, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk, settlesItself, staleRoute } from "../shared-node/parked-view.mjs";
+import { SETTLE_STEP, settleDoubts, answerWord, autoGateCause, firstPendingTask, greenWorkAt, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk, settlesItself, staleRoute } from "../shared-node/parked-view.mjs";
 import { lineChoices } from "../shared-node/ask-evidence.mjs";
 import { pbBuild } from "../shared-node/pb-build.mjs";
 import { firesFor, retireStale, staleRestoreTasks } from "../shared-node/detector-born.mjs";
@@ -928,8 +928,9 @@ function gateEval(args) {
     if (queued !== null) return queued;
   }
   // Under auto the problems the draft's review left in the text after its one redraft go out in the body's list for
-  // review, never to the human: the draft opens and the one approval at the end judges them (pb gap 18).
-  if (publishDue && voided === null && !isRefreshRun(standing) && autoRun(standing) && draftTextProblems(root, standing).length > 0) writeReviewList(root, standing);
+  // review, never to the human: the draft opens and the one approval at the end judges them (pb gap 18). So does the doubt
+  // a stuck unit pb settled carries (progress rule 4).
+  if (publishDue && voided === null && !isRefreshRun(standing) && autoRun(standing)) writeReviewList(root, standing);
   const shown = publishDue ? publishShown(root, standing) : null;
   // The binding re-runs the lint (it rewrites run/pr-lint.json), so it is read only when the gate will pass by itself.
   const autoBinding = shown !== null && voided === null && autoPublishPasses(standing, root) ? refusing(() => publishBinding(root, standing, shown)) : undefined;
@@ -1056,11 +1057,12 @@ function queueDefectRework(root, path, ledger, defects) {
 
 // The body's list for review (draft-defects.mjs withDefectsForReview), written by pb itself so no draft is written again
 // only to add it: every likely code defect left so far past the rework limits, and under auto every real problem the
-// draft's review left in the text after its one redraft (gates.mjs draftTextProblems), which then holds G:publish no more.
+// draft's review left in the text after its one redraft (gates.mjs draftTextProblems), which then holds G:publish no more,
+// and the doubt of a stuck unit pb settled (parked-view.mjs settleDoubts, progress rule 4).
 // The lint runs again on the body that stands, so G:publish never shows a lint of the body before the list.
 function writeReviewList(root, ledger, unit = readUnitOrRefuse(root)) {
   const defects = defectsLeft(chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries);
-  const text = autoRun(ledger) ? draftTextProblems(root, ledger).map((finding) => ({ gist: draftTextLine(finding) })) : [];
+  const text = autoRun(ledger) ? [...draftTextProblems(root, ledger).map((finding) => ({ gist: draftTextLine(finding) })), ...settleDoubts(unit)] : [];
   const body = readFileSync(prBodyPath(root), "utf8");
   const listed = withDefectsForReview(body, [...defects, ...text]);
   if (listed === body) return;
@@ -8841,8 +8843,6 @@ async function unitSwitch(args) {
   // open the session's record. The unit's run takes it on, so its gates are judged as this session's are.
   const sessionAuto = autoNow(root, null);
   const staleCleared = stale?.route === "stale-stop" && stale.judged?.stale === true ? clearStaleParkedStop(root, entry, stale.judged) : entry.staleCleared;
-  // A unit with no green work has nothing to publish: pb records it as a doubt and goes on, its branch where it is.
-  if (settling !== null && greenWorkAt(settling.unit) === null) return settleUnpublished(root, entry, settling);
   // pb changed since the unit stopped, or its base moved over the unit's files: it is taken up once more, as go-on does
   // (auto-route.mjs retryCause). What it releases is decided on the entry as it was offered.
   const parkedLedger = existsSync(parkedLedgerPath(root, id)) ? readLedger(parkedLedgerPath(root, id)) : null;
@@ -8957,21 +8957,11 @@ function settleOpenUnit(root, entry, { refusal, plan }) {
   const name = unit.unit ?? unit.branch;
   const open = [...new Set([stuck, ...skipped].filter(Boolean))];
   const ambiguity = `In auto mode pb settled "${name}" itself: ${why}, and no retry brought anything new. It publishes the unit's green work (its ended tasks, up to ${at.slice(0, 12)}) as a draft and leaves the open part: ${open.join(", ") || "what the stuck run was building"}${kept === null ? "" : `, with what that run built kept under ${kept.ref}`}. ${reverseLine(name)}`;
-  const doubt = { step: "pb unit switch", ambiguity, autoAnswer: "Publish the green work as a draft; the open part is left for the human" };
+  const doubt = { step: SETTLE_STEP, ambiguity, autoAnswer: "Publish the green work as a draft; the open part is left for the human" };
   writeJsonAtomic(unitPathOf(root), decideInUnit(root, readOpenUnit(root), { gate: PUBLISH_GATE, task: stuck ?? open[0] ?? name, doubts: [doubt] }));
   return { as: "publish", at, ...(kept === null ? {} : { keptAt: kept.ref }), skipped };
 }
 
-// A unit with no green work cannot publish: pb records the open part as a doubt pb status shows for the end review, sets
-// its open tasks aside so the plan goes on past it, and keeps its parked copy and its branch as they are.
-function settleUnpublished(root, entry, { refusal, plan }) {
-  const why = openPartOf(entry, refusal);
-  const skipped = skipOpenTasks(plan, entry.unit, why);
-  const name = entry.unit ?? entry.branch;
-  const doubt = `In auto mode pb settled "${name}" itself: ${why}, and no retry brought anything new. It has no green work to publish, so no pull request opens; its branch ${entry.branch} keeps what it built, and its open tasks were set aside: ${skipped.join(", ") || "none left"}. ${reverseLine(name)}`;
-  markSettled(root, entry.id, { at: new Date().toISOString(), why, doubt, skipped });
-  return { ok: true, switched: null, unit: entry.unit, settled: { as: "unpublished", unit: entry.unit, branch: entry.branch, doubt }, next: `Run ${pbCommand("status --action")} and go on: nothing was pushed, and pb status lists the unit for the end review` };
-}
 
 // Runs the pb human verb a parked unit's kept refusal handed the human, picked from /pb-questions (pb human parked <id>
 // <word>), once the unit's run is back in the root, where the verb acts. Only lines lineChoices takes are ever stored.

@@ -20,6 +20,8 @@ const typeEntry = (over = {}) => ({ id: "002-t8", unit: "T8", kind: "decision", 
 const typeLedger = () => ({ policy: DEFAULT, gates: {}, stop: null, needsHuman: { gate: "G:type", reason: "the classifier does not report certain", seq: 3 } });
 const settleEntry = (over = {}) => ({ id: "003-x", unit: "X", kind: "decision", held: true, selfFault: true, failure: "pb task end refused", failureKey: "refused", offered: ["failure:refused"], head: HEAD, baseSha: BASE, ...over });
 const settleLedger = () => ({ policy: DEFAULT, stop: null, needsHuman: null });
+// A parked unit.json with an ended task: green work to publish.
+const GREEN = { tasks: [{ title: "Task A", headSha: HEAD }] };
 
 describe("the inputs a take-up ran on", () => {
   test("name the head, the base and pb's build, so a change in any one is a new key", () => {
@@ -45,37 +47,40 @@ describe("the inputs a take-up ran on", () => {
 describe("a parked unit pb took up and that came back on the same inputs", () => {
   const routes = {
     "a publish sent out as a draft": { entry: publishEntry, ledger: publishLedger, cause: (entry) => autoPublishCause(entry, BUILD), route: "auto-publish" },
-    "a gate question pb answers under auto": { entry: typeEntry, ledger: typeLedger, cause: (entry) => autoGateCause(entry, "G:type", BUILD), route: "auto-gate" },
+    "a gate question pb answers under auto": { entry: typeEntry, ledger: typeLedger, cause: (entry) => autoGateCause(entry, "G:type", BUILD), route: "auto-gate", then: { cause: (entry) => settleCause(entry, BUILD), route: "settle" } },
     "a hold of pb's own it settles": { entry: settleEntry, ledger: settleLedger, cause: (entry) => settleCause(entry, BUILD), route: "settle" },
   };
-  for (const [what, { entry, ledger, cause, route }] of Object.entries(routes)) {
+  for (const [what, { entry, ledger, cause, route, then }] of Object.entries(routes)) {
     test(`${what} waits: the same route would land the same way`, () => {
       const fresh = entry();
-      assert.equal(parkedRoute(fresh, ledger(), { auto: true, build: BUILD })?.route, route, "taken up the first time");
+      assert.equal(parkedRoute(fresh, ledger(), { auto: true, unit: GREEN, build: BUILD })?.route, route, "taken up the first time");
 
       const back = { ...fresh, offered: [...(fresh.offered ?? []), cause(fresh)] };
+      // Back the same from a gate pb answered, the unit is stuck: pb settles it once (progress rule 4), then it waits.
+      const after = then === undefined ? back : { ...back, offered: [...back.offered, then.cause(back)] };
+      if (then !== undefined) assert.equal(parkedRoute(back, ledger(), { auto: true, unit: GREEN, build: BUILD })?.route, then.route);
 
-      assert.equal(parkedRoute(back, ledger(), { auto: true, build: BUILD }), null);
+      assert.equal(parkedRoute(after, ledger(), { auto: true, unit: GREEN, build: BUILD }), null);
     });
 
     test(`${what} is taken up once more on a new pb build`, () => {
       const fresh = entry();
       const back = { ...fresh, offered: [...(fresh.offered ?? []), cause(fresh)] };
 
-      assert.equal(parkedRoute(back, ledger(), { auto: true, build: "build-2" })?.route, route);
+      assert.equal(parkedRoute(back, ledger(), { auto: true, unit: GREEN, build: "build-2" })?.route, route);
     });
 
     test(`${what} is taken up once more on a base it took in since`, () => {
       const fresh = entry();
       const back = { ...fresh, offered: [...(fresh.offered ?? []), cause(fresh)], baseSha: "base222" };
 
-      assert.equal(parkedRoute(back, ledger(), { auto: true, build: BUILD })?.route, route);
+      assert.equal(parkedRoute(back, ledger(), { auto: true, unit: GREEN, build: BUILD })?.route, route);
     });
   }
 
   test("a mark an older pb left, keyed by the head alone, is no take-up on this build: T12c1 goes out once more", () => {
     const back = publishEntry({ offered: [`auto-publish:${HEAD}`] });
 
-    assert.equal(parkedRoute(back, publishLedger(), { auto: true, build: BUILD })?.route, "auto-publish");
+    assert.equal(parkedRoute(back, publishLedger(), { auto: true, unit: GREEN, build: BUILD })?.route, "auto-publish");
   });
 });

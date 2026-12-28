@@ -30,18 +30,20 @@ const approvedReady = (entries, active) => firstOf(entries, (entry) => entry.kin
 const NAMED_WORK = ["mend", "rework"];
 
 // A unit set aside for pb's own failure (retryLater) is tried again only once no other work is left: other work first.
+// Under auto a stuck unit pb settles (settles, progress rule 4) goes right after an approved one, its parent out first: it
+// publishes its green work as a draft, so the units stacked on it can publish on top of it, and nothing waits behind it.
 function actionable(entries) {
   const approved = approvedReady(entries, null);
+  const settle = firstOf(entries, (entry) => entry.settles === true && !parentUnpublished(entries, entry, null));
   const work = (kind) => firstOf(entries, (entry) => entry.needsWork && (kind === null ? !NAMED_WORK.includes(entry.work) : entry.work === kind));
   // A [HUMAN] task that comes after unfinished units (later) waits on nobody now, and is not taken up either.
-  // A unit pb settles itself (settles) comes last of all: nothing new can be tried on it.
   const ready = firstOf(entries, (entry) => entry.kind !== "publish" && !entry.waiting && entry.retryLater !== true && entry.later !== true && entry.settles !== true);
-  return approved ?? work("mend") ?? work("rework") ?? work(null) ?? ready ?? null;
+  return approved ?? settle ?? work("mend") ?? work("rework") ?? work(null) ?? ready ?? null;
 }
 
 // The root of units held because the unit under them is not published: a parked unit other parked units stack on, itself
-// stacked on nothing parked. pb can move it (a retry, a rebuild, or settling it to publish its green part), and nothing on
-// it can go out before it does, so it goes first (live: four units waited on one early unit nothing routed back to).
+// stacked on nothing parked. pb can move it (a retry or a rebuild), and nothing on it can go out before it does, so it goes
+// first (live: four units waited on one early unit nothing routed back to). Under auto a stuck root settles first anyway.
 const isParent = (entries, entry) => entries.some((other) => other.parent === entry.unit);
 const rootReady = (entries) => firstOf(entries, (entry) => (entry.parent ?? null) === null && isParent(entries, entry) && !entry.waiting && entry.later !== true);
 
@@ -50,8 +52,9 @@ export function parkingStep({ active, entries, planNext }) {
   const take = approvedReady(entries, null) ?? rootReady(entries) ?? actionable(entries);
   const canStart = planNext !== null && planNext !== undefined;
   if (active?.waiting) {
-    // With units already parked, the open one joins them, so everything waiting on the human is in one queue.
-    return take !== null || canStart || entries.length > 0 ? { do: "park" } : null;
+    // With units already parked, the open one joins them, so everything waiting on the human is in one queue. Under auto a
+    // stuck one with green work (settles) is set aside to settle even when nothing else is left.
+    return take !== null || canStart || entries.length > 0 || active.settles === true ? { do: "park" } : null;
   }
   if (active) {
     // An open unit whose own approval is in publishes first; else an approved parked unit goes out at this task boundary.
@@ -62,10 +65,6 @@ export function parkingStep({ active, entries, planNext }) {
   if (canStart) return { do: "plan-next" };
   const retry = firstOf(entries, (entry) => entry.retryLater === true);
   if (retry !== undefined) return { do: "switch", id: retry.id };
-  // In auto mode a unit set aside on a refusal or a loop, with no retry left that brings anything new, is settled by pb once
-  // nothing else can move (parked-view.mjs settlesItself): pb unit switch keeps its green work and goes on.
-  const settle = firstOf(entries, (entry) => entry.settles === true);
-  if (settle !== undefined) return { do: "switch", id: settle.id };
   if (entries.length === 0) return null;
   return { do: "wait", waiting: entries.filter((entry) => entry.waiting).map((entry) => entry.id) };
 }
