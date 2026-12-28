@@ -30,11 +30,11 @@ export function withHumanWait(ledger, { refusal } = {}) {
   return { ...(ledger ?? {}), needsHuman: refusalWait(refusal) };
 }
 
-// A finishing verb pb refused on the run as it stands (shared-node/refused-verb.mjs): a rerun only repeats the refusal,
-// so the views say WAITING with its reason until the run moves. The CLI also checks HEAD and the tree; the views read
+// A step pb status --action names as a refusal, since its precondition fails on the run as it stands
+// (shared-node/preconditions.mjs): the views say WAITING with its reason until status names a step again. The views read
 // the ledger only.
 function repeatWait(refusal) {
-  return { gate: HUMAN_LINE, why: `pb ${refusal.verb} refused and would refuse again`, detail: String(refusal.message ?? ""), options: ["Tell the session how to go on, or say why it should not"], seq: seqOf(refusal.at, 1) };
+  return { gate: HUMAN_LINE, why: `pb ${refusal.verb} would refuse as the run stands`, detail: String(refusal.message ?? ""), options: ["Tell the session how to go on, or say why it should not"], seq: seqOf(refusal.at, 1) };
 }
 
 // Where a typed line ends inside a refusal's words: the next clause ("; or …", ", then …"), the next sentence, or the end.

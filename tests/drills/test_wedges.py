@@ -522,12 +522,9 @@ class TestNoUnit:
         assert abandoned.returncode == 0, abandoned.stderr
         report = json.loads(abandoned.stdout)
         assert report["result"] == "abandoned"
-        # The refused task end left its refusal for pb status (run/human-wait.json):
-        # it goes with the run.
-        assert report["removed"] == [
-            ".pairingbuddy/run/human-wait.json",
-            ".pairingbuddy/run/task",
-        ]
+        # A refused verb keeps nothing: pb status checks the step's precondition
+        # each time it names one (shared-node/preconditions.mjs).
+        assert report["removed"] == [".pairingbuddy/run/task"]
         assert not (clone / RUN_STATE / "task").exists()
         assert not (clone / RUN_STATE / "human-wait.json").exists()
         assert "no run here" in pb(clone, tmp_path, "status").stderr

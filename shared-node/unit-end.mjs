@@ -14,7 +14,7 @@ import { remainingFiles } from "./checkpoint.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
 import { liveFinalChecks, pendingFinalChecks, unitFinalChecks } from "./final-check-results.mjs";
 import { realFinalChecks } from "./plan-checks.mjs";
-import { declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
+import { declaredGenerators, generatorsOf, isGeneratedOf } from "./generated-files.mjs";
 import { unitPlanStep, unitPlanTasks } from "./next-unit.mjs";
 import { FINAL_CHECK_CRITERION, answeredQuestions, pendingRework, settleVerb } from "./questions.mjs";
 import { pbTypeLine } from "./stated-type.mjs";
@@ -582,7 +582,7 @@ export function baseTakeInRoute(root) {
 // as its Mends run: with pb's own publish run open, pb unit status ends that run and names it. The run of that very task
 // (ledger: the open run's) is never held by the merge it repairs.
 export function droppedMergeRoute(root, unit, ledger = openLedgerOf(root)) {
-  const hold = droppedHold(root, unit, { remote: remoteOf(root) });
+  const hold = droppedHoldAt(root, unit);
   if (hold === null || isRestoreRun(ledger, hold)) return null;
   const { merge } = hold;
   const lead = `The unit's branch holds a merge that dropped the base's work: ${droppedText(merge)}. Nothing builds on it, is ticked or is published until it is settled.`;
@@ -592,19 +592,44 @@ export function droppedMergeRoute(root, unit, ledger = openLedgerOf(root)) {
   return `${lead} Run ${pbCommand("unit status")}: under auto it rolls an unpushed merge back and takes the base in again, it adds the task that brings the work back to a merge it must not rewrite, and otherwise it names the stop for the human. Then run ${pbCommand("status --action")} again.`;
 }
 
+// The first merge on the unit's line that dropped base work still dropped at HEAD, or null: { merge, pushed, rollback,
+// reason }. rollback: unpushed, and HEAD itself, so nothing stands on it. One reading for every verb and route: the
+// generators are read from git-config.json without writing it, unless the caller has its settings (gitConfig).
+export function droppedHoldAt(root, unit, gitConfig = null) {
+  const isGenerated = isGeneratedOf(gitConfig === null ? declaredGenerators(root) : generatorsOf(gitConfig));
+  const hold = droppedHold(root, unit, { remote: gitConfig?.remote ?? remoteOf(root), isGenerated });
+  return hold === null ? null : { ...hold, reason: droppedText(hold.merge) };
+}
+
+// What fixes the hold, in plain words. A unit with no plan runs the task from its own record (restoreStep), as its Mends
+// run; once that task ran and the work is still dropped, the human brings it back.
+export function droppedRemedy(unit, hold) {
+  const { merge, pushed, rollback } = hold;
+  const parent = merge.firstParent.slice(0, 12);
+  if (rollback) return `The merge is not pushed and nothing stands on it, so the remedy is to roll the branch back to its first parent ${parent} and take the base in again: pb does that itself in auto mode; here the human decides, with \`git reset --keep ${parent}\` and then ${pbCommand("unit status")}`;
+  const why = pushed ? "The merge is pushed" : "Later commits stand on the merge";
+  const task = `"${restoreTitle(merge)}"`;
+  if (restoreRan(unit, hold)) return `${why}, so pb never rewrites or force-pushes it, and the unit's own task ${task} already ran with the work still dropped: the human brings it back in a commit on top (each file listed takes the base's version at ${merge.base.slice(0, 12)}), or settles that nothing is to restore`;
+  if (typeof unit?.plan === "string" && unit.plan !== "") return `${why}, so pb never rewrites or force-pushes it: the unit's next task, ${task}, brings the base's work back in a commit on top. Run ${pbCommand(`plan next ${unit.plan}`)}`;
+  if (restoreStepOf(unit, hold) !== null) return `${why}, so pb never rewrites or force-pushes it: the unit has no plan, so its own next task, ${task}, brings the base's work back in a commit on top. ${restoreNext(task)}`;
+  return `${why}, so pb never rewrites or force-pushes it, and the unit has no plan to hold the task ${task}: the human brings the work back in a commit on top (each file listed takes the base's version at ${merge.base.slice(0, 12)})`;
+}
+
+export const restoreNext = (task) => `Open its code run with ${pbCommand("run open --kind code")}: pb takes that task from the unit's record (${task}), so write no task.json for it.`;
+
 // Whether the open run (its ledger) is the run of the task that brings back the work the held merge dropped.
 export const isRestoreRun = (ledger, hold) => hold !== null && ledger?.kind === "code" && runTitleOf(ledger) === restoreTitle(hold.merge);
 
 // Whether the open run is the restore run of a merge that still holds the unit: its base waits for the restore commit, as
 // no base is taken in on top of a merge that dropped the base's work (live, 2026-12-26: the base first named pb unit status,
 // which held on that merge and named the run already open).
-export const restoreRunOpen = (root, unit, ledger = openLedgerOf(root)) => isRestoreRun(ledger, droppedHold(root, unit, { remote: remoteOf(root) }));
+export const restoreRunOpen = (root, unit, ledger = openLedgerOf(root)) => isRestoreRun(ledger, droppedHoldAt(root, unit));
 
 // The task that brings back the base's work a merge dropped, for a unit with no plan: its own next step, run from its record
 // as a run's task ({ description, context }), once per merge. Null with a plan (the plan holds it), for a merge pb may roll
 // back, or once a task of that title ran: the stop is then the human's, never the same task again.
 export function restoreStep(root, unit) {
-  return restoreStepOf(unit, droppedHold(root, unit, { remote: remoteOf(root) }));
+  return restoreStepOf(unit, droppedHoldAt(root, unit));
 }
 
 export function restoreStepOf(unit, hold) {

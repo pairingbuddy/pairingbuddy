@@ -67,9 +67,9 @@ function baseTip(root, unitText) {
 // place). pb's step is a function of these inputs and of pb's build, so the step and its inputs are fingerprinted as one:
 // HEAD, the branch, the tree outside pb's own state, the base's tip, the unit (its questions and answers), the run's
 // records (the ledger with its task text, a crash, a kept refusal), the parked units, the human's guidance, the config
-// and pb's build. The loop guard counts a step told again on it, and a kept refusal stands while it holds
-// (refused-verb.mjs refusalState, which leaves out the refusal's own record: withWait false).
-export function stateFingerprint(root, { withWait = true } = {}) {
+// and pb's build. The loop guard counts a step told again on it: a refusal a verb meets only by acting, which its
+// precondition cannot see (shared-node/preconditions.mjs), is caught here.
+export function stateFingerprint(root) {
   const run = runDirOf(root);
   const parkedDir = join(root, ".pairingbuddy", "parked");
   const parked = existsSync(parkedDir) ? readdirSync(parkedDir).sort().join(",") : "";
@@ -83,7 +83,7 @@ export function stateFingerprint(root, { withWait = true } = {}) {
     ledgerState(join(run, "task", "ledger.json")),
     // The crash as a step changes it: its verb and message, never the time it was kept, which is new on every crash.
     crashState(join(run, "task", "crash.json")),
-    withWait ? text(join(run, "human-wait.json")) : "",
+    text(join(run, "human-wait.json")),
     parked,
     ...INPUT_FILES.map((name) => text(configFileOf(root, name))),
     pbBuild(),

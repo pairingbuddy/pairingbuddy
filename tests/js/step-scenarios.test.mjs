@@ -179,11 +179,10 @@ test("soak: the unit end runs a Rework the human answered as its 21st question, 
   assert.match(task.text, /write JSON too/);
 });
 
-test("soak: a publish refused over the human's own uncommitted file waits on the human, never run again on the same state", async () => {
-  const { FINISH_VERBS, refusedAction } = await import("../../shared-node/refused-verb.mjs");
-  assert.ok(FINISH_VERBS.includes("publish"));
-  const said = refusedAction({ verb: "publish", message: "the tree holds notes.txt, which no task changed" });
-  assert.match(said, /Do not run pb publish again as things stand/);
+test("soak: a publish its precondition refuses waits on the human, never named while it would refuse", async () => {
+  const { refusedAction } = await import("../../shared-node/preconditions.mjs");
+  const said = refusedAction({ verb: "publish", command: "publish", message: "the checked-out branch is elsewhere" });
+  assert.match(said, /Do not run pb publish as things stand/);
 });
 
 test("soak: a full suite whose tests start pb gives its own result: pb's job variables never reach the project's commands", () => {

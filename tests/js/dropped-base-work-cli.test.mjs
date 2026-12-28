@@ -156,7 +156,7 @@ describe("the take-in never records a merge that dropped the base's work", () =>
     assert.equal(readUnit(repo).baseSha, oldBase);
     const action = pb(repo, "status", "--action");
     assert.equal(action.code, 0, outputOf(action));
-    assert.match(JSON.parse(action.stdout).action, /dropped the base's work[\s\S]*unit status/);
+    assert.match(JSON.parse(action.stdout).action, /would refuse[\s\S]*dropped its work[\s\S]*git reset --keep[\s\S]*unit status/);
   });
 
   test("a merge an earlier pb recorded as taken in is still named before the next stage", () => {
@@ -168,7 +168,7 @@ describe("the take-in never records a merge that dropped the base's work", () =>
     const action = pb(repo, "status", "--action");
 
     assert.equal(action.code, 0, outputOf(action));
-    assert.match(JSON.parse(action.stdout).action, /dropped the base's work[\s\S]*unit status/);
+    assert.match(JSON.parse(action.stdout).action, /would refuse[\s\S]*dropped its work[\s\S]*git reset --keep[\s\S]*unit status/);
   });
 });
 
@@ -272,7 +272,7 @@ describe("a unit with no plan on its record brings the base's work back through 
     assert.ok(String(ledgerOf(repo).task).startsWith(restore(merge)));
   });
 
-  test("once that task ran and the work is still dropped, the stop is the human's, and pb status --action never names the refused verb again", () => {
+  test("once that task ran and the work is still dropped, the stop is the human's, and pb status --action never names the verb that would refuse", () => {
     const { repo, merge } = unitWithDroppedMerge({ push: true, planless: true });
     const unit = readUnit(repo);
     writeUnit(repo, { ...unit, tasks: [...unit.tasks, { ...unit.tasks[0], title: restore(merge) }] });
@@ -283,28 +283,29 @@ describe("a unit with no plan on its record brings the base's work back through 
 
     const read = actionOf(repo, AUTO);
     assert.doesNotMatch(read.action, /Run (?:node )?\S*pb(?:\.mjs)? unit status/, read.action);
-    assert.match(read.action, /refused/);
+    assert.match(read.action, /pb unit status would refuse/);
     assert.match(read.action, /--skip/, "the route around it: the unit is set aside with the refusal recorded, and the next step named");
     assert.equal(read.nothingCanGoOn ?? false, false);
 
-    const skipped = pbWithEnv(repo, AUTO, "status", "--action", "--skip", "pb unit status refused on this state");
+    const skipped = pbWithEnv(repo, AUTO, "status", "--action", "--skip", "pb unit status would refuse on this state");
     assert.equal(skipped.code, 0, outputOf(skipped));
     assert.equal(JSON.parse(skipped.stdout).skipped?.set?.kind, "open-unit", skipped.stdout);
     assert.equal(existsSync(unitPath(repo)), false, "the unit is set aside, its branch and commits untouched");
     assert.equal(git(repo, "rev-parse", "HEAD"), merge);
   });
 
-  test("in a run, a verb that refused on this same state is named as refused, never as the step", () => {
+  test("in a run, a verb whose precondition fails is named as a refusal, never as the step, and refuses the same way", () => {
     const { repo, merge } = unitWithDroppedMerge({ push: true, planless: true, publishFirst: true });
     const unit = readUnit(repo);
     writeUnit(repo, { ...unit, tasks: [...unit.tasks, { ...unit.tasks[0], title: restore(merge) }] });
-    assert.match(actionOf(repo).action, /Run (?:node )?\S*pb(?:\.mjs)? unit status/);
-
-    assert.equal(pb(repo, "unit", "status").code, 1);
 
     const read = actionOf(repo);
     assert.doesNotMatch(read.action, /Run (?:node )?\S*pb(?:\.mjs)? unit status/, read.action);
-    assert.match(read.action, /pb unit status refused/);
+    assert.match(read.action, /pb unit status would refuse/);
+
+    const refused = pb(repo, "unit", "status");
+    assert.equal(refused.code, 1);
+    assert.match(outputOf(refused), /the base was not taken in, and nothing was recorded/);
   });
 });
 

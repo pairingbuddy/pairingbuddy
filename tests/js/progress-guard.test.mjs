@@ -12,7 +12,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { stateFingerprint } from "../../shared-node/auto-loop.mjs";
-import { refusalState, standingRefusal } from "../../shared-node/refused-verb.mjs";
 
 const dirs = [];
 after(() => {
@@ -74,15 +73,4 @@ test("the base's tip is an input: a base that moved lets the same step be tried 
   commitOnBase();
 
   assert.notEqual(stateFingerprint(dir), before);
-});
-
-test("a kept refusal is judged on the same fingerprint, its own record left out: it stands until an input moves", () => {
-  const { dir } = repo();
-  const refusal = { verb: "publish", args: [], message: "no", lines: [], state: refusalState(dir) };
-  writeFileSync(join(dir, ".pairingbuddy", "run", "human-wait.json"), JSON.stringify(refusal));
-
-  assert.equal(refusalState(dir), stateFingerprint(dir, { withWait: false }));
-  assert.equal(standingRefusal(dir, refusal), refusal, "keeping the refusal is no input of its own");
-  writeFileSync(join(dir, ".pairingbuddy", "human-guidance.json"), JSON.stringify({ entries: [{ text: "publish as a draft" }] }));
-  assert.equal(standingRefusal(dir, refusal), undefined, "new guidance lets the verb be named again");
 });
