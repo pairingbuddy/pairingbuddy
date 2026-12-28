@@ -4,7 +4,8 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { planFileOf } from "./plan-store.mjs";
 import { parkedUnitNames } from "./parked.mjs";
-import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
+import { handDoneTitles, parsePlan, planStep, stepPastHuman } from "./plan.mjs";
+import { boxesUnder, humanTasksLeft } from "./plan-text.mjs";
 import { KEPT_RUNS } from "./unit-files.mjs";
 import { pbCommand } from "./verbs.mjs";
 
@@ -68,6 +69,23 @@ export function planStepFor(root, plan, openUnit) {
 export function readUnitPlanTasks(root, unitFile) {
   if (!inRepo(unitFile?.plan) || typeof unitFile.unit !== "string" || unitFile.unit === "") return [];
   return parsePlan(readFileSync(planFileOf(root, unitFile.plan), "utf8")).units.find(({ unit }) => unit === unitFile.unit)?.tasks ?? [];
+}
+
+// The labels of the plan boxes under the unit's heading, and planUnticked, the unticked [HUMAN] ones (pb task end ticks
+// an agent box, a person ticks a human one). Both are null with no plan, no heading to go by, or no such heading;
+// planProblem says when the plan cannot be read. planHandDone names the tasks the human recorded with pb human task done.
+export function unitPlanFacts(root, unit) {
+  if (typeof unit.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string" || unit.unit === "") return { planBoxes: null, planUnticked: null, planProblem: null };
+  try {
+    const tasks = readUnitPlanTasks(root, unit);
+    // A task the human skipped is no part of the unit: it needs no record and no tick.
+    // Nor does a merge task pb ran itself (pb unit merge): it needs no record.
+    const skipped = new Set(tasks.filter((task) => task.skipped === true || (task.mergedByPb === true && task.checked === true)).map(({ title }) => title));
+    const boxes = boxesUnder(readFileSync(planFileOf(root, unit.plan), "utf8"), unit.unit)?.filter(({ label }) => !skipped.has(label));
+    return { planBoxes: boxes?.map(({ label }) => label) ?? null, planUnticked: boxes ? humanTasksLeft(boxes) : null, planHandDone: handDoneTitles(tasks), planProblem: null };
+  } catch (e) {
+    return { planBoxes: null, planUnticked: null, planProblem: `the plan ${unit.plan} cannot be read: ${e.code ?? e.message}` };
+  }
 }
 
 // The same, [] when the plan does not read.

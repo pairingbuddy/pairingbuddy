@@ -84,8 +84,11 @@ test("the step tier's record is tests.checkpoint, never tests.full or the baseli
 });
 
 test("task end and publish judge the suite by tests.full alone", () => {
-  for (const name of ["taskEnd", "assertGreenRunStands", "publish", "executePublish", "assertPublishable"]) {
+  for (const name of ["taskEnd", "assertGreenRunStands", "publish", "executePublish"]) {
     assert.doesNotMatch(bodyOf("cli/pb.mjs", name), /\.checkpoint\b/, `${name} never reads the step suite's verdict`);
+  }
+  for (const name of ["runOpenProblem", "publishProblem", "taskEndProblem"]) {
+    assert.doesNotMatch(bodyOf("shared-node/preconditions.mjs", name), /\.checkpoint\b/, `${name} never reads the step suite's verdict`);
   }
   assert.match(bodyOf("cli/pb.mjs", "taskEnd"), /assertGreenRunStands\(/);
   assert.match(bodyOf("cli/pb.mjs", "assertGreenRunStands"), /ledger\.tests\.full\b/);

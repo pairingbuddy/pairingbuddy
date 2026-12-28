@@ -68,7 +68,7 @@ test("publish's take-in decision reads the unit's worktree, not the root checkou
 
 // The modules whose git calls act on the unit's branch. Each git process they start takes its cwd from unitGitCwd, so a
 // unit in a worktree is read and changed there; the only exceptions are named with the reason.
-const UNIT_GIT_FILES = ["cli/pb.mjs", ...["unit-end", "checkpoint", "rollback", "attempt-start", "auto-loop", "leftovers", "stage-inputs", "park-route", "pr-lint-run", "refused-verb", "parked"].map((name) => `shared-node/${name}.mjs`)];
+const UNIT_GIT_FILES = ["cli/pb.mjs", ...["unit-end", "checkpoint", "rollback", "attempt-start", "auto-loop", "leftovers", "stage-inputs", "park-route", "pr-lint-run", "preconditions", "parked"].map((name) => `shared-node/${name}.mjs`)];
 const NOT_THE_UNIT = [
   /\["rev-parse", "--show-toplevel"\], \{ cwd: process\.cwd\(\)/, // the checkout the command was started in
 ];

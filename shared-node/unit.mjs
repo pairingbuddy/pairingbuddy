@@ -41,3 +41,10 @@ export function newTaskRecord({ ledger, headSha, lessons, family = null, finalCh
     endedAt,
   };
 }
+
+// The unit's own commits past baseSha. A fix unit that took its PR's base in by a merge has the base's commits past its
+// PR head too, so its base tip (fixBase) is left out; after a rebase fixBase is under baseSha and leaves nothing out.
+// The unit's own range: past its base, and past what each ref pb unit merge brought in (refMerges), so that ref's commits
+// are never read as the unit's own or a human's.
+export const ownRange = (baseSha, fixBase, refMerges = []) => [`${baseSha}..HEAD`, ...(typeof fixBase === "string" ? [`^${fixBase}`] : []), ...refShas(refMerges).map((sha) => `^${sha}^2`)];
+export const refShas = (refMerges) => (Array.isArray(refMerges) ? refMerges : []).map(({ sha }) => sha).filter((sha) => typeof sha === "string" && sha !== "");

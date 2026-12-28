@@ -242,6 +242,17 @@ function pureRebaseSteps(facts) {
   };
 }
 
+// The checks a unit with commits meets: closing it in place, or the evidence and the branch for a push.
+const checksFor = ({ publishMode }) => (publishMode === "none" ? LOCAL_CHECKS : [...EVIDENCE_CHECKS, ...BRANCH_CHECKS]);
+
+// The checks that read only the unit, its plan and the checked-out branch: no draft, remote or suite.
+const LOCAL_FACT_CHECKS = new Set([recordedTasks, untickedTasks, unsettledAnswers, notOnUnitBranch]);
+
+// The reasons publishSteps would refuse that pb tells from those local facts alone ({ unit, commits, publishMode,
+// currentBranch } and the unit's plan facts): pb publish's precondition (preconditions.mjs), so pb status --action never
+// names a publish these checks refuse.
+export const localPublishRefusals = (facts) => (facts.commits.length === 0 ? [] : reasonsOf(checksFor(facts).filter((check) => LOCAL_FACT_CHECKS.has(check)), facts));
+
 // The whole sequence of pb publish, decided from the gathered facts. Returns { refusals, steps }: either reasons and no
 // steps, or the steps in the order to run them. Facts:
 //   runStop, publishMode, commits (SHAs past the base), taskRunOpen (a run other than the publish run is open),
@@ -254,12 +265,9 @@ export function publishSteps(facts) {
   if (facts.commits.length === 0) {
     return facts.taskRunOpen ? refused(["a task run is open, so the unit is not finished"]) : { refusals: [], steps: [{ do: "close", result: "skip", reason: NO_COMMITS_REASON }] };
   }
-  if (facts.publishMode === "none") {
-    const reasons = reasonsOf(LOCAL_CHECKS, facts);
-    return reasons.length > 0 ? refused(reasons) : { refusals: [], steps: [{ do: "close", result: "local", reason: LOCAL_REASON }] };
-  }
-  const reasons = [...evidenceRefusals(facts), ...reasonsOf(BRANCH_CHECKS, facts)];
+  const reasons = reasonsOf(checksFor(facts), facts);
   if (reasons.length > 0) return refused(reasons);
+  if (facts.publishMode === "none") return { refusals: [], steps: [{ do: "close", result: "local", reason: LOCAL_REASON }] };
   const { branch, pr } = facts.unit;
   // Only a human who answered a question that showed the comment lets pb post it as them; an auto pass holds it back for them.
   const text = postableComment(facts.coordination);

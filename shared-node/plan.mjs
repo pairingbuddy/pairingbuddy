@@ -393,22 +393,30 @@ export function stepPastHumans(units, context, stop) {
   return { next: null, humans: [] };
 }
 
-// The pure rule behind pb plan next: which task is next and whether anything stops the plan.
-// While a unit of this plan is open with work or a publish left, the step is its own: a task in another unit is one pb run
-// open refuses as another unit's, and the open unit's publish run refuses while its own tasks are unticked (live: a
-// follow-up earlier in the plan was named while the open unit had tasks left, and no step could go on).
-const withWork = (state) => state !== "published" && state !== "accepted" && state !== "parked";
-function openUnitAt(units, states, { plan, openUnit }) {
-  if (typeof openUnit?.plan !== "string" || normalised(openUnit.plan) !== normalised(plan)) return -1;
-  const at = units.findIndex((unit) => unit.unit === openUnit.unit);
-  return at !== -1 && withWork(states[at]) ? at : -1;
+// pb run open --plan's precondition (progress rule 3): the refusal it gives when the open unit cannot take a task of the
+// plan's unit `unit`, or null. It is another unit, from another plan, or a unit opened with no plan that already holds a
+// task. With no unit open there is nothing to take it: pb run open names pb unit open first.
+export function unitTakesProblem(openUnit, unit, plan) {
+  if (openUnit === null || openUnit === undefined) return null;
+  if (openUnit.unit != null) {
+    if (openUnit.unit !== unit) return `the open unit is "${openUnit.unit}", but the plan's next task is in "${unit}", so no run was opened. Publish or close the open unit first`;
+    if (normalised(openUnit.plan ?? "") !== normalised(plan ?? "")) return `the open unit "${openUnit.unit}" is from ${openUnit.plan}, but the plan's next task is from ${plan}, so no run was opened. Publish or close the open unit first`;
+    return null;
+  }
+  return (openUnit.tasks ?? []).length > 0 ? "the open unit already holds a task that is not from a plan, so no run was opened. Publish or close it first" : null;
 }
+
+// The pure rule behind pb plan next: which task is next and whether anything stops the plan. The step is the first unit
+// with work left that the open unit can take (unitTakesProblem), so with a unit of this plan open pb plan next names its
+// own work, never a task pb run open refuses. An open unit that takes none (one of another plan) has no say in the plan.
+const withWork = (state) => state !== "published" && state !== "accepted" && state !== "parked";
 
 export function planStep(units, context) {
   const states = unitStates(units, context);
-  const own = openUnitAt(units, states, context);
-  const at = own !== -1 ? own : states.findIndex(withWork);
-  if (at === -1) return { next: null, stop: null };
+  const candidates = units.filter((_, i) => withWork(states[i]));
+  if (candidates.length === 0) return { next: null, stop: null };
+  const taken = candidates.find((candidate) => unitTakesProblem(context.openUnit, candidate.unit, context.plan) === null) ?? candidates[0];
+  const at = units.indexOf(taken);
   const [unit, state] = [units[at], states[at]];
   if (state === "open") {
     const task = firstUncheckedTask(unit);

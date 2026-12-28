@@ -11,7 +11,7 @@ import { humanCommand, pbCommand, shaMismatchRemedy } from "./verbs.mjs";
 import { SPIKE_SETUP_FILE } from "./unit-files.mjs";
 import { fixesLine, forYou, plainName, stageRun } from "./plain-names.mjs";
 import { HUMAN_WAIT_FILE, withHumanWait } from "./human-wait.mjs";
-import { namesRefused, refusedAction, refusedRouteAround, standingRefusal } from "./refused-verb.mjs";
+import { firstPassing, refusedAction, refusedRouteAround } from "./preconditions.mjs";
 import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
 import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
@@ -210,9 +210,20 @@ export function seenRun(ledger, taskDir) {
   return withCrash(ledger, crash);
 }
 
+// The step pb names now (ARCHITECTURE.md, progress rule 3): a line only the human types, else the parked units' step,
+// else the run's own, each taken only when the step it names passes its precondition (shared-node/preconditions.mjs).
+// { action, refused, parked }: action null with refused, the first refusal met, when none passes; parked, the parked
+// units' step when it is the one named.
+export function stepFor(contract, ledger, root, pluginRoot) {
+  if (ledger.crashed !== undefined) return { action: crashAction(ledger.stop, pbCommand(ledger.crashed)), refused: null, parked: null };
+  let parked = null;
+  const step = firstPassing(root, [() => humanLineAction(ledger, root), () => (parked = parkedAction(root, ledger))?.action, () => nextAction(contract, ledger, root, pluginRoot)]);
+  return { action: step.action, refused: step.refused, parked: step.at === 1 ? parked : null };
+}
+
 export function actionFor(contract, ledger, root, pluginRoot) {
-  if (ledger.crashed !== undefined) return crashAction(ledger.stop, pbCommand(ledger.crashed));
-  return humanLineAction(ledger, root) ?? parkedAction(root, ledger)?.action ?? unlessRefused(nextAction(contract, ledger, root, pluginRoot), root);
+  const step = stepFor(contract, ledger, root, pluginRoot);
+  return step.action ?? refusedAction(step.refused);
 }
 
 // The parked units' step (shared-node/park-route.mjs): a unit waiting on the human is set aside while other work can go on,
@@ -227,26 +238,17 @@ function parkedAction(root, ledger, forced = null, options = {}) {
   }
 }
 
-// The kept refusal of the verb the action names as the next step ("Run <pb> publish.", "Run <pb> unit status:"), while the
-// state it refused on stands (shared-node/refused-verb.mjs); else undefined.
-export function repeatedRefusal(action, root) {
-  const kept = readJsonOr(join(root, ".pairingbuddy", "run", HUMAN_WAIT_FILE), undefined);
-  return namesRefused(action, kept, pbCommand) ? standingRefusal(root, kept) : undefined;
+// The step with no run open, where no ledger carries a hold for the auto route to take: the first candidate whose step
+// passes, as { action, at, refused, humanHolds }. With none passing, the refusal; with no human in the session, the way
+// around it (the open unit set aside with the refusal recorded), never the verb.
+export function noRunStep(root, candidates, auto) {
+  const step = firstPassing(root, candidates);
+  if (step.refused === null) return { ...step, humanHolds: false };
+  return { ...step, action: auto ? refusedRouteAround(step.refused, pbCommand("status --action --skip")) : refusedAction(step.refused), humanHolds: !auto };
 }
 
-// An action that would send the session back to a verb pb just refused on this same state names the refusal instead.
-function unlessRefused(action, root) {
-  const refusal = repeatedRefusal(action, root);
-  return refusal === undefined ? action : refusedAction(refusal);
-}
-
-// The same with no run open, where no ledger carries a hold for the auto route to take: { action, humanHolds }. With no
-// human in the session the way around it is named (the open unit set aside with the refusal recorded), never the verb.
-export function unlessRefusedNoRun(action, root, auto) {
-  const refusal = repeatedRefusal(action, root);
-  if (refusal === undefined) return { action, humanHolds: false };
-  return auto ? { action: refusedRouteAround(refusal, pbCommand("status --action --skip")), humanHolds: false } : { action: refusedAction(refusal), humanHolds: true };
-}
+// The refusal a run's step met, as readRun carries it for pb status (which keeps it for the views) and the auto route.
+const refusedField = (refused) => (refused === null || refused === undefined ? {} : { refused });
 
 // status is null when there is nothing to report but the action. action is null for run state with no open task.
 // owner is null with no owner, and for a ledger that cannot say who owns it.
@@ -268,20 +270,19 @@ function readRunAsIs(pluginRoot, root, { auto = false } = {}) {
   if (!existsSync(ledgerPath)) {
     // With no run open, the parked units are judged on the caller's verdict for the session: a hook knows it.
     const parked = unitStatusRunning(root) ? null : parkedAction(root, null, null, { auto });
-    const unpublished = parked === null ? unlessRefusedNoRun(unpublishedAction(root), root, auto) : null;
-    const base = { root, taskDir, running: unitStatusRunning(root), owner: null, lastSeen: null, status: null, action: parked?.action ?? unpublished.action, humanHolds: parked?.holds ?? unpublished.humanHolds };
-    return auto ? autoRun(base, null, null, root, pluginRoot) : base;
+    const step = noRunStep(root, [() => parked?.action, () => unpublishedAction(root)], auto);
+    const base = { root, taskDir, running: unitStatusRunning(root), owner: null, lastSeen: null, status: null, action: step.action, humanHolds: step.at === 0 ? parked.holds : step.humanHolds, ...refusedField(step.refused) };
+    return auto ? autoRun(base, null, null, root) : base;
   }
   try {
     const contract = loadStages(pluginRoot);
     const ledger = seenRun(readLedger(ledgerPath), taskDir);
     if (process.env.PAIRINGBUDDY_TEST_READRUN_THROW === "1") throw new Error("a bug in pb, as the test asked");
     const status = runStatus(contract, ledger, join(taskDir, "artifacts"));
-    const action = actionFor(contract, ledger, root, pluginRoot);
-    const parked = ledger.crashed === undefined && humanLineAction(ledger, root) === undefined ? parkedAction(root, ledger) : null;
-    const holds = parked !== null ? parked.holds : humanHolds(contract, ledger, root) || repeatedRefusal(nextAction(contract, ledger, root, pluginRoot), root) !== undefined;
-    const base = { root, taskDir, running: isRunning(ledger, root) || unitStatusRunning(root), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action, humanHolds: holds };
-    return auto && !base.running ? autoRun(base, contract, ledger, root, pluginRoot) : { ...base, ...(auto ? { nothingCanGoOn: false } : {}) };
+    const step = stepFor(contract, ledger, root, pluginRoot);
+    const holds = step.parked !== null ? step.parked.holds : humanHolds(contract, ledger, root) || step.refused !== null;
+    const base = { root, taskDir, running: isRunning(ledger, root) || unitStatusRunning(root), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action: step.action ?? refusedAction(step.refused), humanHolds: holds, ...refusedField(step.refused) };
+    return auto && !base.running ? autoRun(base, contract, ledger, root) : { ...base, ...(auto ? { nothingCanGoOn: false } : {}) };
   } catch (e) {
     // Only a ledger that does not read (bad JSON, a broken seal, a record pb refuses) holds the run for the human. Any other
     // error is a bug in pb while reading it: under auto the session reads the run again, and the loop guard sets the unit
@@ -296,7 +297,7 @@ function readRunAsIs(pluginRoot, root, { auto = false } = {}) {
 
 // The hold a run is in when only the human would move it, in the words the queue shows, or null: the facts read here,
 // classified by the one failure pattern (shared-node/auto-route.mjs holdFrom).
-function holdOf(contract, ledger, root, pluginRoot) {
+function holdOf(contract, ledger, root, refused) {
   const answered = answeredGate(gatesFor(contract, ledger.taskType), ledger);
   return holdFrom({
     crashed: ledger.crashed,
@@ -308,15 +309,15 @@ function holdOf(contract, ledger, root, pluginRoot) {
     spent: spentOf(contract, ledger),
     needsHuman: !waitsOnHuman(ledger, root) ? null : { gate: plainGate(ledger.needsHuman.gate), reason: ledger.needsHuman.reason },
     humanLine: humanLineAction(ledger, root) !== undefined,
-    refusal: () => repeatedRefusal(nextAction(contract, ledger, root, pluginRoot), root),
+    refusal: () => refused ?? undefined,
   });
 }
 
 // The hold a run under auto is in and what its route decides, or null when the normal next action stands.
-function autoVerdict(humanHeld, contract, ledger, root, pluginRoot) {
+function autoVerdict(humanHeld, contract, ledger, root, refused) {
   const loop = loopHold(root);
   const weighed = isWeighed({ hasLedger: ledger !== null, humanHeld, stopped: ledger?.stop != null, crashed: ledger?.crashed !== undefined, silent: ledger !== null && stageDead(ledger, root), spent: ledger !== null && spentOf(contract, ledger) !== null });
-  const hold = loop ?? (weighed ? holdOf(contract, ledger, root, pluginRoot) : null);
+  const hold = loop ?? (weighed ? holdOf(contract, ledger, root, refused) : null);
   if (hold === null) return null;
   const stage = ledger?.stage?.name || "-";
   const clears = ledger?.stopsCleared?.[stage] ?? 0;
@@ -333,7 +334,7 @@ export function autoParkInfo(pluginRoot, root) {
     const ledgerPath = join(taskDir, "ledger.json");
     const ledger = existsSync(ledgerPath) ? seenRun(readLedger(ledgerPath), taskDir) : null;
     const contract = ledger === null ? null : loadStages(pluginRoot);
-    const verdict = autoVerdict(true, contract, ledger, root, pluginRoot);
+    const verdict = autoVerdict(true, contract, ledger, root, ledger === null ? null : stepFor(contract, ledger, root, pluginRoot).refused);
     if (verdict === null) return null;
     const forced = verdict.decided?.do === "park" ? forcedPark(verdict.hold) : null;
     // key: the failure's kind (its hold, the stage, its stop code), never its words, so the unit's offer again is once per
@@ -346,8 +347,8 @@ export function autoParkInfo(pluginRoot, root) {
 }
 
 // The run under auto: the hold's route in place of a wait on the human, or the one queue when nothing can go on.
-function autoRun(base, contract, ledger, root, pluginRoot) {
-  const verdict = autoVerdict(base.humanHolds, contract, ledger, root, pluginRoot);
+function autoRun(base, contract, ledger, root) {
+  const verdict = autoVerdict(base.humanHolds, contract, ledger, root, base.refused);
   if (verdict === null) return { ...base, nothingCanGoOn: base.humanHolds === true };
   const { hold, clears, parked, decided } = verdict;
   if (decided.futile === true) return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: the run stopped (${hold.code}). ${RECOMMEND_FIRST} ${futileStep(hold.futileWhy)}` };

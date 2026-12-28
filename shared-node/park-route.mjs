@@ -1,7 +1,6 @@
 // What pb status --action and the stop hook say about parked units: park the open unit while it waits on the human and
 // other work can go on, take a parked unit up at a task boundary, open the plan's next unit past the parked ones, or wait
 // on the human when nothing else can go on. It reads the run, the parked store, the plan and git; it writes nothing.
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -22,7 +21,6 @@ import { isStageActive } from "./stages.mjs";
 import { unitPlanTasks, unitReadyToPublish } from "./next-unit.mjs";
 import { baseTakeInMoves, conflictsPastTasks, suiteMendsSpent, tasksForConflicts } from "./unit-end.mjs";
 import { pbCommand } from "./verbs.mjs";
-import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 const jsonOr = (path, fallback) => {
   try {
@@ -64,14 +62,6 @@ export function isOrphaned(root, entry) {
   if (problems.length > 0 || units.some(({ unit }) => unit === entry.unit)) return false;
   return unitOfBranch(text, entry.branch) === null;
 }
-
-const cleanTree = (root) => {
-  try {
-    return execFileSync("git", ["status", "--porcelain"], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === "";
-  } catch {
-    return false;
-  }
-};
 
 // The open unit's first task still to do in the plan, or undefined.
 const firstPending = (units, unitFile) => units?.find(({ unit }) => unit === unitFile?.unit)?.tasks.find(({ checked, skipped }) => !checked && !skipped);
@@ -178,7 +168,6 @@ function stepAction(root, ledger, step, { active, entries, planNext, plan, planP
     return { holds: false, action: `The open unit waits on the human (${active.why}), and that never stops the work: other work can go on. Run ${pbCommand("unit park")}: it sets the unit aside with its branch and its run kept, and nothing is pushed; the human answers it from /pb-questions whenever they come back. Then run ${pbCommand("status --action")} and go on.` };
   }
   if (step.do === "switch") {
-    if (!cleanTree(root)) return null;
     const entry = entries.find(({ id }) => id === step.id);
     // The route it is on, by its one name (parked-view.mjs ROUTES), so status never guesses why a unit can go on.
     const why = ROUTES[entry.route] ?? "the human answered what it waited on";
