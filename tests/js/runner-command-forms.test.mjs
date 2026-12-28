@@ -9,15 +9,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { checkCall } from "../../shared-node/gate-rules.mjs";
 import { checkpointVerbSteps, keyFitsStep, stepRoles } from "../../shared-node/checkpoint.mjs";
 import { buildKey } from "../../shared-node/keys.mjs";
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { STAGE_STOP_REASONS } from "../../shared-node/stop-codes.mjs";
-import { VERB_CLASSES, pbCommand } from "../../shared-node/verbs.mjs";
 import { baseLedger } from "./ledger-fixture.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+// The gate compares a command's CLI path with this copy's plugin root, so an inherited CLAUDE_PLUGIN_ROOT naming another
+// pb copy must not reach it.
+process.env.CLAUDE_PLUGIN_ROOT = ROOT.replace(/\/$/, "");
+const { checkCall } = await import("../../shared-node/gate-rules.mjs");
+const { VERB_CLASSES, pbCommand } = await import("../../shared-node/verbs.mjs");
 const ALLOWED = "Runner CLI command, auto-allowed by the Pairing Buddy gate.";
 const SLOT = "${}";
 const dirs = [];
