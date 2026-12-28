@@ -1788,9 +1788,9 @@ function questionAdd(args) {
   const doubt = { step: "the session", ambiguity: text, ...(recommend === null ? {} : { ...acting(TAKE_RECOMMENDED, "Leave it as it is", { does: "rework" }), autoAnswer: `${TAKE_RECOMMENDED}: ${recommend}` }) };
   const linked = withStopLink(decideInUnit(root, record, { ...where, doubts: [doubt] }), ledger?.stop ?? null, text);
   const n = linked.questions.length;
-  const takes = recommend !== null && ledger !== null && takesRecommended(ledger, record);
+  const takes = recommend !== null && ledger !== null && takesRecommended(ledger);
   // A recommended rework taken while the run is held is work of the held task, so it is settled as that.
-  const marks = { ...(recommend === null ? {} : { recommended: recommend }), ...(takes ? { settled: "rework", rework: taskTitle(where.task), takenAt: ledger.stage.name } : {}) };
+  const marks = { ...(recommend === null ? {} : { recommended: recommend }), ...(takes ? { settled: "rework", rework: taskTitle(where.task) } : {}) };
   const added = { ...linked, questions: linked.questions.map((q, i) => (i === n - 1 ? { ...q, ...marks } : q)) };
   writeJsonAtomic(file, added);
   // A rework taken into this task is its work: an item the stage's doer is handed (task-decision.mjs).
@@ -1817,23 +1817,17 @@ function pbGapAdd(text) {
 // The option a question offers for the rework the session recommends (--recommend): picking it asks for that rework.
 const TAKE_RECOMMENDED = "Do as recommended";
 
-// Whether pb's decision reruns the held stage: under auto, while the run is held on its way to being set aside (a stop only
-// the human cannot lift, or a stage whose tries are spent), once per task and stage, since it gives the stage its tries
-// again. A second hold there parks.
-function takesRecommended(ledger, record) {
+// Whether pb's decision is work the held stage runs: under auto, while the run is held on its way to being set aside (a
+// stop only the human cannot lift, or a stage whose tries are spent). It is kept as an item, which is the stage's reason to
+// run (auto-route.mjs stageRuns): no counter is reset for it, and a repeat of it is no new item.
+function takesRecommended(ledger) {
   if (!autoRun(ledger)) return false;
-  const held = ledger.stop !== null ? holdRouteOf({ kind: "stop", code: ledger.stop.code }) !== HARD : triesSpentAt(ledger, ledger.stage?.name);
-  const title = taskTitle(taskTitleOf(ledger));
-  return held && !(record.questions ?? []).some((q) => q.takenAt === ledger.stage?.name && q.task === title);
+  return ledger.stop !== null ? holdRouteOf({ kind: "stop", code: ledger.stop.code }) !== HARD : triesSpentAt(ledger, ledger.stage?.name);
 }
 
-// pb's decision is new input, as the human's is: the stop clears as an answered one does, and the stage gets its tries again.
+// pb's decision is new input, as the human's is: the stop clears as an answered one does.
 function takeRecommended(root, path) {
-  const name = readLedger(path).stage?.name || "intake";
-  updateLedger(path, (current) => {
-    const cleared = current.stop === null ? current : answeredCleared(root, current);
-    return { ...cleared, stopsCleared: { ...(cleared.stopsCleared ?? {}), [name]: 0 } };
-  });
+  updateLedger(path, (current) => (current.stop === null ? current : answeredCleared(root, current)));
 }
 
 // A doubt asked while a stop stands is raised at that stop: it carries the stop's link, so the stop is answered once

@@ -8,7 +8,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { PARK, autoDecide, conflictRoute, holdFrom, loopWhy, sendBackMayGo, stageTriesLeft, triesSpentAt, withStageTry } from "../../shared-node/auto-route.mjs";
+import { PARK, autoDecide, conflictRoute, holdFrom, loopWhy, sendBackMayGo, stageRuns, stageTriesLeft, triesSpentAt, withStageTry } from "../../shared-node/auto-route.mjs";
 import { STALL_AFTER, stallAfter, stalled, stalledTries, withTry } from "../../shared-node/limits.mjs";
 import { progressLine, refusalRoute, triesAfter } from "../../shared-node/step-recovery.mjs";
 import { failingCount } from "../../shared-node/run-summary.mjs";
@@ -105,6 +105,21 @@ test("a stage's stop on a try with tries left is rerun; its last is set aside", 
   const stop = holdFrom({ crashed: undefined, silentStage: null, goOnGate: null, answered: undefined, held: { code: "step-failed", text: "a step failed" }, needsHuman: null, humanLine: false, refusal: () => undefined });
   for (let failed = 0; failed < STALL_AFTER - 1; failed += 1) assert.deepEqual(autoDecide({ hold: stop, clears: failed, park: null }), { do: "retry" });
   assert.deepEqual(autoDecide({ hold: stop, clears: STALL_AFTER - 1, park: null }), { do: "park", spent: true });
+});
+
+// One fact, one source: whether a stage may run again is stageRuns, which the cap (triesSpentAt) and the hold's route
+// (autoDecide) both read. Accepted work no step was handed yet is a reason to run past the tries; once handed, it is none.
+test("a stage may run again while it has tries, or while accepted work no step was handed waits", () => {
+  const item = (extra = {}) => ({ id: "decision-1", text: "pass an empty payload", from: { stage: "code-safety-net", attempt: 3, step: "decision" }, ...extra });
+  const spent = (gaps) => ({ stage: { name: "code-safety-net", status: "failed", attempt: 3 }, stopsCleared: { "code-safety-net": STALL_AFTER }, tests: { edgeGaps: gaps } });
+  assert.equal(stageRuns({ failed: STALL_AFTER, accepted: 1 }), true);
+  assert.equal(stageRuns({ failed: STALL_AFTER, accepted: 0 }), false);
+  assert.equal(triesSpentAt(spent([item()]), "code-safety-net"), false, "an accepted item not handed yet runs");
+  assert.equal(triesSpentAt(spent([item({ tried: { stage: "code-safety-net", attempt: 4, key: "k" } })]), "code-safety-net"), true, "tried once, it buys no further run");
+  assert.equal(triesSpentAt(spent([item({ handed: { stage: "code-tdd", attempt: 2 } })]), "code-safety-net"), true);
+  assert.equal(triesSpentAt(spent([{ ...item(), from: { step: "review" } }]), "code-safety-net"), true, "only accepted answers count");
+  const stop = holdFrom({ crashed: undefined, silentStage: null, goOnGate: null, answered: undefined, held: { code: "step-failed", text: "a step failed" }, needsHuman: null, humanLine: false, refusal: () => undefined });
+  assert.deepEqual(autoDecide({ hold: stop, clears: STALL_AFTER - 1, accepted: 1, park: null }), { do: "retry" });
 });
 
 test("watch: an API failure keeps the stalled count; a run that moved starts it over", () => {

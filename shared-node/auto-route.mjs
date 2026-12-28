@@ -32,9 +32,19 @@ export function withStageTry(ledger, name, failing = null) {
 }
 // failed: the stage's runs that failed with no progress and were closed (stopsCleared); standing: one more failed now.
 export const stageTriesLeft = ({ failed = 0, standing = false } = {}) => Math.max(0, STALL_AFTER - failed - (standing ? 1 : 0));
-// Whether the stage's next attempt would be past its tries: it failed last, and its failed runs stalled. A stage the
-// human sent back (redo) or another stage is not judged.
-export const triesSpentAt = (ledger, stage) => ledger?.stage?.name === stage && ledger.stage.status === "failed" && stageTriesLeft({ failed: ledger.stopsCleared?.[stage] ?? 0 }) === 0;
+// The step an accepted answer's item is kept under (edge-behaviour.mjs, task-decision.mjs withDecisionGap).
+export const ACCEPTED_STEP = "decision";
+// The accepted items no step was handed yet: work pb took into the run that nothing has tried (Progress rule 5).
+export const acceptedNotHanded = (ledger) => (Array.isArray(ledger?.tests?.edgeGaps) ? ledger.tests.edgeGaps : []).filter((gap) => gap.from?.step === ACCEPTED_STEP && gap.tried === undefined && gap.handed === undefined && gap.doubt === undefined);
+// Whether a stage may run again, the one reading of it (the gate, pb status, the hold's route, the park, question add):
+// while its tries are not spent, or while accepted work no step was handed yet waits, which the run does first. Each item
+// buys the run that hands it, once: a repeat of it is no new item (edge-behaviour.mjs withEdgeGaps), so it buys none.
+// failed: the stage's runs that failed with no progress and were closed; standing: one more failed now; accepted: the
+// count of acceptedNotHanded.
+export const stageRuns = ({ failed = 0, standing = false, accepted = 0 } = {}) => stageTriesLeft({ failed, standing }) > 0 || accepted > 0;
+// Whether the stage's next attempt would be past its tries: it failed last, and it may not run again (stageRuns). A stage
+// the human sent back (redo) or another stage is not judged.
+export const triesSpentAt = (ledger, stage) => ledger?.stage?.name === stage && ledger.stage.status === "failed" && !stageRuns({ failed: ledger.stopsCleared?.[stage] ?? 0, accepted: acceptedNotHanded(ledger).length });
 
 // A send-back goes while the task's send-backs make progress: every one is a try of one series, whatever sent it (a stage,
 // the task end's checks) and wherever it went. Each keeps what it left open (open: failing tests, gaps or unmet
@@ -210,14 +220,14 @@ export const routeOf = (hold) => (hold.kind === "stop" ? (STOP_ROUTES[hold.code]
 // futile: true }), whether or not other work goes on meanwhile.
 // A stage's tries (stageTriesLeft) are spent when the hold's own failed run was its last: it is set aside the same way
 // ({ do: "park", spent: true }), as is a stage that failed its last try with its stop already cleared (tries-spent).
-export function autoDecide({ hold, clears = 0, park = null }) {
+export function autoDecide({ hold, clears = 0, accepted = 0, park = null }) {
   if (hold === null || hold === undefined) return null;
   const route = routeOf(hold);
   if (route === HARD) return { do: "wait", why: hold.why ?? hold.kind };
   if (route === DECIDE) return { do: "decide" };
   if (hold.futile === true) return { do: "park", futile: true };
   if (hold.kind === "tries-spent") return { do: "park", spent: true };
-  if (route === RETRY) return stageTriesLeft({ failed: clears, standing: true }) > 0 ? { do: "retry" } : { do: "park", spent: true };
+  if (route === RETRY) return stageRuns({ failed: clears, standing: true, accepted }) ? { do: "retry" } : { do: "park", spent: true };
   return park === "park" ? { do: "park" } : { do: "wait", why: hold.why ?? hold.kind };
 }
 
