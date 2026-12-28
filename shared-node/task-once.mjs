@@ -6,7 +6,8 @@
 export const RESTORE = /^Restore the base's work the merge ([0-9a-f]{7,40}) dropped$/;
 export const CONFLICT_MEND = /^Mend \d+ in .+: resolve the conflicts the merge of \S+ left at ([0-9a-f]{7,40})$/;
 const QUESTION_LINE = /^\s*\*\*The question \(from .*?\):\*\* (.*)$/m;
-const ANSWER_LINE = /^\s*\*\*The human's answer:\*\* (.*)$/m;
+// Whoever answered (questions.mjs answerer).
+const ANSWER_LINE = /^\s*\*\*(?:The human's answer|pb's answer under auto):\*\* (.*)$/m;
 // What pb unit rework --onto writes after the human's words (cli/pb.mjs reworkAnswer): the restack's outcome, not the answer.
 const RESTACK_TAIL = /\.\s*(?:Merging .+'s branch into the unit conflicted in .+|The unit could not be moved onto .+)$/s;
 

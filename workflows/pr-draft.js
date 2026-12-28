@@ -947,6 +947,7 @@ async function coverPieces({ readers, pieces, callPart }) {
 //   required: stage, attempt, checkSchema (the course verdict schema passed to courseCheck)
 //   priorRollbacks (optional, default 0): the stage's rollbacks made before this fix, which pick the checker's model
 //   priorAttempts (optional, default 0): the fixes an earlier call in the same stage made, so this fix's key comes after theirs
+//   key (optional): the key pb named for this fix (an accepted item's, which pb settles by what the fix under it did)
 //   fix (required): instruction, agentType, schemaByAgentType, and optionally agentTypeByLens (agent type per lens, else agentType)
 //   fix.paths: the fix agent's inputs (in artifact mode too)
 //   artifact mode only (code mode ignores these):
@@ -987,7 +988,7 @@ async function fixOnce(config, group, fixAttempt, spent) {
   const artifactMode = fix.mode === 'artifact';
   const round = fixAttemptRound(fixAttempt);
   const agentType = fixAgentType(fix, group.lenses);
-  const key = buildKey({ stage: config.stage, role: 'fix', item: group.id, round, attempt: config.attempt });
+  const key = config.key ?? buildKey({ stage: config.stage, role: 'fix', item: group.id, round, attempt: config.attempt });
   const before = fix.before;
   const prompt = [
     fix.instruction,
@@ -1261,7 +1262,9 @@ function snapshotResult(relay) {
   const mergeReview = typeof printed.mergeReview === 'string' && printed.mergeReview !== '' ? printed.mergeReview : null;
   // A follow-up's scope: the files its carried findings name, where its fixer works; null for any other unit.
   const followUpScope = Array.isArray(printed.followUpScope) && printed.followUpScope.every((p) => typeof p === 'string') ? printed.followUpScope : null;
-  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun, pieces, mergeReview, followUpScope };
+  // The work pb accepted into the task, for the fixer first: the key its fix answers to and the items; null with none.
+  const accepted = typeof printed.accepted?.key === 'string' && Array.isArray(printed.accepted.findings) && printed.accepted.findings.length > 0 ? printed.accepted : null;
+  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun, pieces, mergeReview, followUpScope, accepted };
 }
 
 // Runs a stage's snapshot step and reads its corpus, or stops the stage as step-failed (pb refused it, or never answered

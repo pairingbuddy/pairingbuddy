@@ -24,7 +24,7 @@ import { baselineFailures, excusedByBaseline, failed, greenBefore, judgedRecord,
 import { judgedShrink, shrankDoubt, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, leftChanged, proofDoubtText, proveByMutation, sendBackText } from "../shared-node/mutation-proof.mjs";
-import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withBlockedGapsLeft, namedFullEnvTest, newStructureOf, withEdgeGaps, withFullEnvCover, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
+import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, acceptedToHand, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withBlockedGapsLeft, namedFullEnvTest, newStructureOf, withEdgeGaps, withFullEnvCover, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, REVIEW_FIRST_LABEL, acting, draftTextLine, draftTextProblems, confirmedPrints, openDraftDefects, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, fixedReviewFindings, runLaterFixJudge, suiteGreenAtHead, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish, withdrawApproval, withdrawnStanding } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
@@ -81,7 +81,7 @@ import { HUMAN_WAIT_FILE, humanLinesIn } from "../shared-node/human-wait.mjs";
 import { droppedMergeProblem, publishStateProblem, refusedAction, runOpenProblem, runOpenRefusal, taskEndProblem, unitSwitchProblem } from "../shared-node/preconditions.mjs";
 import { planStepFor, unitPlanFacts, unitReadyToPublish } from "../shared-node/next-unit.mjs";
 import { CRASH_FILE } from "../shared-node/crash.mjs";
-import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
+import { KEY_TOKEN, buildKey, fixAttemptRound, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
 import { LOOP_FILE, noteTold, stateFingerprint } from "../shared-node/auto-loop.mjs";
 import { SKIP_HOLD, planShaOf, readSkips, skipsPathOf } from "../shared-node/route-skip.mjs";
@@ -1788,19 +1788,18 @@ function questionAdd(args) {
   const doubt = { step: "the session", ambiguity: text, ...(recommend === null ? {} : { ...acting(TAKE_RECOMMENDED, "Leave it as it is", { does: "rework" }), autoAnswer: `${TAKE_RECOMMENDED}: ${recommend}` }) };
   const linked = withStopLink(decideInUnit(root, record, { ...where, doubts: [doubt] }), ledger?.stop ?? null, text);
   const n = linked.questions.length;
-  // A recommendation the human's earlier decision overrides (questions.mjs humanDecisionFor) is never taken.
-  const takes = recommend !== null && ledger !== null && linked.questions[n - 1].followed === undefined && takesRecommended(ledger, record);
-  // A recommended rework taken while the run is held reruns the held stage with it as guidance, so it is settled as that.
+  const takes = recommend !== null && ledger !== null && takesRecommended(ledger, record);
+  // A recommended rework taken while the run is held is work of the held task, so it is settled as that.
   const marks = { ...(recommend === null ? {} : { recommended: recommend }), ...(takes ? { settled: "rework", rework: taskTitle(where.task), takenAt: ledger.stage.name } : {}) };
   const added = { ...linked, questions: linked.questions.map((q, i) => (i === n - 1 ? { ...q, ...marks } : q)) };
   writeJsonAtomic(file, added);
-  // A rework taken into this task is its build work: its behaviour goes to the build as a gap (task-decision.mjs).
+  // A rework taken into this task is its work: an item the stage's doer is handed (task-decision.mjs).
   if (takes) {
     takeRecommended(root, path);
     handDecisionToBuild(root, added.questions[n - 1]);
   }
   const { answer } = added.questions[n - 1];
-  return { ok: true, added: true, n, answer, action: `pb decided it: ${answer}. ${takes ? "The stop is cleared and the stage runs again with it as guidance. " : ""}It is written into the task, and the end review lists it. Run ${pbCommand("status --action")} and go on.` };
+  return { ok: true, added: true, n, answer, action: `pb decided it: ${answer}. ${takes ? "The stop is cleared, and the stage runs again and does it first. " : ""}It is written into the task, and the end review lists it. Run ${pbCommand("status --action")} and go on.` };
 }
 
 // pb question add --pb-gap --text <words>: a gap in pb itself (a step that cannot work, a check pb lacks, a wrong route),
@@ -4034,7 +4033,30 @@ function edgeGapFacts(root, ledger) {
     }
   };
   const gaps = Array.isArray(ledger.tests?.edgeGaps) && ledger.tests.edgeGaps.length > 0;
-  return { tests: ledger.tests, rows: edgeGapRows(root, ledger), textOnly, docs: inRepoDocs(root), fixed: gaps ? fixedReviewFindings(artifactsDirOf(root), ledger) : [] };
+  return { tests: ledger.tests, rows: edgeGapRows(root, ledger), textOnly, docs: inRepoDocs(root), fixed: gaps ? fixedReviewFindings(artifactsDirOf(root), ledger) : [], checkpoints: ledger.checkpoints ?? [], rollbacks: ledger.fixes?.rollbacks ?? [] };
+}
+
+// ---------- an accepted answer is work (edge-behaviour.mjs acceptedToHand) ----------
+// The safety net's first work: the accepted items not tried at this attempt, handed to its fixer under the key of the
+// stage attempt's first fix, and marked tried with it, so what that fix does settles each (edge-behaviour.mjs triedState).
+// Null with none, or at any other stage.
+function handAcceptedWork(root, path, ledger) {
+  if (!isStageActive(ledger) || ledger.stage.name !== SAFETY_NET_STAGE || ledger.stop !== null) return null;
+  const items = acceptedToHand({ ...edgeGapFacts(root, ledger), stage: ledger.stage });
+  if (items.length === 0) return null;
+  const { name, attempt } = ledger.stage;
+  const key = buildKey({ stage: name, role: "fix", item: "g1", round: fixAttemptRound(1), attempt });
+  const ids = items.map(({ id }) => id);
+  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, edgeGaps: current.tests.edgeGaps.map((gap) => (ids.includes(gap.id) ? { ...gap, tried: { stage: name, attempt, key } } : gap)) } }));
+  const claim = (text) => `pb accepted this answer as work for this task: ${text}. Do it now. If it asks for behaviour the code does not have yet, change nothing for it and name it in new_behaviour; if it changes only structure and you cannot do it as a fix, name it in new_structure.`;
+  return { key, findings: items.map(({ id, text }) => ({ id, rule: "work pb accepted into this task is done", severity: "high", kind: "fix-here", title: text, claim: claim(text), where: "" })) };
+}
+
+// Why the safety net may not finish or send the run back yet: an accepted item its fixer was not handed at this attempt.
+function refuseUntriedAccepted(root, ledger) {
+  if (!isStageActive(ledger) || ledger.stage.name !== SAFETY_NET_STAGE || ledger.stop !== null) return;
+  const items = acceptedToHand({ ...edgeGapFacts(root, ledger), stage: ledger.stage });
+  if (items.length > 0) throw new Refusal(`pb accepted ${items.map(({ id, text }) => `${id} (${text})`).join("; ")} as work for this task, and the stage has not handed it to its fixer at this attempt: an accepted answer is done or refused with a reason before the stage ends or sends the run back. Run pb snapshot, which hands it on`);
 }
 
 // Each edge gap with whether it is built, for pb status; none on a run with no gaps.
@@ -4293,6 +4315,7 @@ async function stageFinish(args) {
   // A second finish of the stage that just finished says so and changes nothing: a stage whose runner relay came back
   // unreadable asks again rather than guess, and a stage that ended is not stopped for it.
   if (active.stage.status === "done" && active.stop === null) return { ok: true, finished: true, stage: active.stage.name, attempt: active.stage.attempt, already: true, report: reportPathOf(root) };
+  refuseUntriedAccepted(root, active);
   if (isStageActive(active) && active.stop === null && active.stage.name === TDD_STAGE) {
     const rechecked = await recheckForFinish();
     if (rechecked.reopened.length > 0) return { ok: true, finished: false, stage: TDD_STAGE, reopened: rechecked.reopened, evidence: rechecked.evidence };
@@ -4494,6 +4517,7 @@ function stageStop(args) {
 function stageBack(args) {
   assertNoArgs(args, "stage back");
   const { root, path } = runLedgerPath();
+  refuseUntriedAccepted(root, readLedger(path));
   const mended = ownRedAtStart(root, path);
   if (mended !== null) return mended;
   const redWords = redCheckWords(root, readLedger(path));
@@ -5551,7 +5575,7 @@ function clearChangedRedStop(root) {
 // The action after a stop cleared says so first, so the session knows why the run goes on.
 function withAnsweredAction(answer, cleared) {
   if (cleared === null || typeof answer.action !== "string") return answer;
-  const why = cleared.stale !== undefined ? `Under auto pb cleared a stop whose cause is gone: ${staleWords(cleared.judged)}. The clearing is recorded on the stage, and the stage runs again.` : cleared.answers === undefined ? `The code changed since its checks ran red, so pb cleared the stop "${cleared.cleared}": the stage runs again and judges every check on it.` : `The human answered every question the stop "${cleared.cleared}" raised (${cleared.answers}), so pb cleared the stop and passed their answers on as guidance.`;
+  const why = cleared.stale !== undefined ? `Under auto pb cleared a stop whose cause is gone: ${staleWords(cleared.judged)}. The clearing is recorded on the stage, and the stage runs again.` : cleared.answers === undefined ? `The code changed since its checks ran red, so pb cleared the stop "${cleared.cleared}": the stage runs again and judges every check on it.` : `The human answered every question the stop "${cleared.cleared}" raised (${cleared.answers}), so pb cleared the stop, and the stage runs again and does what each answer asks first.`;
   const { judged: _judged, ...said } = cleared;
   return { ...answer, answeredStop: said, action: `${why} ${answer.action}` };
 }
@@ -5590,7 +5614,7 @@ function status(args) {
   if (withAction && unitRoot !== null) settleParkedTypeAsks(unitRoot);
   // A parked unit's stop whose cause is gone at its HEAD is pb's, never the human's: under auto pb clears it here.
   if (withAction && unitRoot !== null) clearStaleParkedStops(unitRoot);
-  // A stop whose every question the human answered: its answers go on as guidance and it clears, as pb stage fail does.
+  // A stop whose every question the human answered: its answers are in the task, each one that adds work an item, and it clears, as pb stage fail does.
   // A stop whose cause is gone at HEAD clears too (under auto; with a human the action names the command).
   const staleStanding = withAction && unitRoot !== null ? clearStaleOpenStop(unitRoot) : null;
   const answeredStop = withAction && unitRoot !== null ? (clearAnsweredStop(unitRoot) ?? (staleStanding?.cleared === undefined ? null : staleStanding) ?? clearChangedRedStop(unitRoot)) : null;
@@ -9386,7 +9410,8 @@ function snapshot(args) {
   // The safety net removes cut tests before its review, so pb takes its own cuts first: a build that read stale scenarios
   // left tests for cases they no longer hold.
   const current = ledger !== null && isStageActive(ledger) && ledger.stage.name === SAFETY_NET_STAGE ? cutOffTaskTests(root, ledgerPath, ledger) : ledger;
-  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name, { sinceKept: true, artifactsDir: artifactsDirOf(root) }), cutPresent: current === null ? [] : cutTestRows(root, current), ...suite, ...atStage, ...(failing.length === 0 ? {} : { failing }), pieces, ...(versions.manifest === null ? {} : { mergeReview: versions.manifest }), ...followUpScopeOf(root), paths };
+  const accepted = current === null ? null : handAcceptedWork(root, ledgerPath, current);
+  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name, { sinceKept: true, artifactsDir: artifactsDirOf(root) }), cutPresent: current === null ? [] : cutTestRows(root, current), ...suite, ...atStage, ...(accepted === null ? {} : { accepted }), ...(failing.length === 0 ? {} : { failing }), pieces, ...(versions.manifest === null ? {} : { mergeReview: versions.manifest }), ...followUpScopeOf(root), paths };
 }
 
 // The scope of the open unit when it is a follow-up (the rework ledger links it): the files its carried findings name, for

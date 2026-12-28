@@ -17,8 +17,8 @@ import { makeRepo, pb } from "./cli-repo-fixture.mjs";
 
 const AUTO = { policy: { mode: "auto", source: "permission_mode" } };
 const STAGES_PAST_LIST = [{ name: "code-scenarios", status: "done", attempt: 1 }, { name: "code-tdd", status: "done", attempt: 1 }];
-const PAST_LIST = { stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: 1, startedAt: null }, stages: STAGES_PAST_LIST };
-const BEFORE_LIST = { stage: { name: "code-scenarios", status: "active", runId: "wf_1", attempt: 1, startedAt: null }, stages: [] };
+const PAST_LIST = { taskType: "new_feature", stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: 1, startedAt: null }, stages: STAGES_PAST_LIST };
+const BEFORE_LIST = { taskType: "new_feature", stage: { name: "code-scenarios", status: "active", runId: "wf_1", attempt: 1, startedAt: null }, stages: [] };
 // A stop under auto, which pb takes a recommended rework for once: the run is held, so the rework is this task's.
 const HELD = { ...PAST_LIST, ...AUTO, stop: { code: "tests-red", reason: "tests-red: 2 tests fail", seq: 7, why: "the same tests still fail" }, stopsCleared: { "code-safety-net": 2 } };
 const RECOMMEND = "Count only rows of kind ORDER, leave out rows in state VOID, and add a test for each";

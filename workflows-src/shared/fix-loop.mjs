@@ -12,6 +12,7 @@
 //   required: stage, attempt, checkSchema (the course verdict schema passed to courseCheck)
 //   priorRollbacks (optional, default 0): the stage's rollbacks made before this fix, which pick the checker's model
 //   priorAttempts (optional, default 0): the fixes an earlier call in the same stage made, so this fix's key comes after theirs
+//   key (optional): the key pb named for this fix (an accepted item's, which pb settles by what the fix under it did)
 //   fix (required): instruction, agentType, schemaByAgentType, and optionally agentTypeByLens (agent type per lens, else agentType)
 //   fix.paths: the fix agent's inputs (in artifact mode too)
 //   artifact mode only (code mode ignores these):
@@ -52,7 +53,7 @@ async function fixOnce(config, group, fixAttempt, spent) {
   const artifactMode = fix.mode === 'artifact';
   const round = fixAttemptRound(fixAttempt);
   const agentType = fixAgentType(fix, group.lenses);
-  const key = buildKey({ stage: config.stage, role: 'fix', item: group.id, round, attempt: config.attempt });
+  const key = config.key ?? buildKey({ stage: config.stage, role: 'fix', item: group.id, round, attempt: config.attempt });
   const before = fix.before;
   const prompt = [
     fix.instruction,
