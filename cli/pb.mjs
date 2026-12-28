@@ -2,6 +2,7 @@
 // pb: deterministic workflow CLI. Verbs live in the VERBS table; later tasks add more.
 import { postableComment, postedLine } from "../shared-node/pr-comment.mjs";
 import { changeMoveReason } from "../shared-node/approval-carry.mjs";
+import { strictlyBetter } from "../shared-node/strict-progress.mjs";
 import { earlySuiteDue, fullRunStanding, fullSuiteStage, lastGreenSha, lastTaskGreen, reusableFull, suiteAtHead, suiteSummary, unitSuites } from "../shared-node/full-suite.mjs";
 import { laterFixJudge } from "../shared-node/stale-findings.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -2475,7 +2476,39 @@ async function requirePassingTests(root, path, { configHash, stage, tests, commi
   const ran = narrow === undefined ? await settledSuiteRecord(plans, root, stage, notInBaseline(root, tests?.baseline)) : await narrowRecordInTiers(root, config, plans, narrow, stage, notInBaseline(root, tests?.baseline));
   const record = { ...judgedRecord(ran, tests?.baseline, baselineFacts(root, tests?.baseline)), ...(narrow === undefined ? {} : { narrow }) };
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, checkpoint: record } }));
-  if (!suiteGreen(record)) throw new Refusal(`the tests failed, so nothing was committed. ${cutTestsCause(root, { tests })}${failedRunsText(record.runs)}`);
+  const kept = keptChange(root, tests, record);
+  if (!kept.better) throw new Refusal(`the tests failed, so nothing was committed.${notBetterText(kept)} ${cutTestsCause(root, { tests })}${failedRunsText(record.runs)}`);
+  return record;
+}
+
+// ---------- a change is kept when it makes things strictly better (Progress rule 6, shared-node/strict-progress.mjs) ----------
+// Every step that keeps or rolls back an agent's change (a fix, a mend, a refactoring step, a config step, the docs step)
+// asks here: green, or fewer failures than HEAD had and none new. A kept change that leaves the checks red leaves the stage
+// red, and the next fix goes on from it.
+
+// What pb measured failing on HEAD's content before the step changed it: the runs of every record that ran on HEAD
+// (fullRunStanding: the last kept step's own checks, tests.kept, and a full run), or null when none did, so only green is
+// kept.
+function failuresBefore(root, tests) {
+  const head = headOf(root);
+  const tree = treeOfCommit(root, head);
+  const on = [tests?.kept, tests?.full].filter((record) => record !== undefined && fullRunStanding(record, head, tree) !== "moved");
+  return on.length === 0 ? null : { runs: on.flatMap((record) => record.runs ?? []), preexisting: on.flatMap((record) => record.preexisting ?? []) };
+}
+
+const keptChange = (root, tests, record) => strictlyBetter(failuresBefore(root, tests), record);
+
+// Why a red change was not kept, in a few words the next try can act on.
+function notBetterText({ gone, added }) {
+  const shown = (items) => items.slice(0, 5).join("; ") + (items.length > 5 ? `; and ${items.length - 5} more` : "");
+  if (added.length > 0) return ` It made new failures: ${shown(added)}.`;
+  return gone.length === 0 ? " It mended nothing that failed before it." : "";
+}
+
+// After a kept change, its checks are what pb knows failing on the new HEAD: the next step's change is judged from them.
+function keepChecks(root, path, record, sha) {
+  if (record === undefined || record === null) return;
+  updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, kept: { ...record, head: sha, tree: treeOfCommit(root, sha) } } }));
 }
 
 // A step's narrow run in the environment each test file needs, the choice RED and GREEN make (inTestTier): a file its
@@ -2523,7 +2556,9 @@ async function narrowRecordInTiers(root, config, plans, narrow, stage, counts) {
 // kept as tests.checkpoint, so the stage's start suite still tells whether the stage found the suite red or the step made it.
 async function requireFullSuite({ root, path, ledger }) {
   const record = await fullSuiteNow(root, path, ledger, workingTreeOf(root), (judged) => (suiteGreen(judged) ? "full" : "checkpoint"));
-  if (!suiteGreen(record)) throw new Refusal(`the tests failed, so nothing was committed.${shrinkNote(record)} ${cutTestsCause(root, ledger)}${failedRunsText(countedFailures(record))}`);
+  const kept = keptChange(root, ledger.tests, record);
+  if (!kept.better) throw new Refusal(`the tests failed, so nothing was committed.${shrinkNote(record)}${notBetterText(kept)} ${cutTestsCause(root, ledger)}${failedRunsText(countedFailures(record))}`);
+  return record;
 }
 
 // A cut test left in its file is the likeliest cause of a red suite no change of the step's own explains, so it comes first.
@@ -2650,7 +2685,7 @@ function hookRefusalOfStep(root, step, commit) {
 async function fixJudgedOnce({ key, path, ledger }, run) {
   if ((ledger.tests?.redFixes ?? []).includes(key)) throw new Refusal(`the tests failed, so nothing was committed: ${key} already ran red, and a fix is judged on its first run. Roll it back.`);
   try {
-    await run();
+    return await run();
   } catch (e) {
     if (e instanceof Refusal && /^the tests failed/.test(e.message)) updateLedger(path, (now) => ({ ...now, tests: { ...now.tests, redFixes: [...(now.tests?.redFixes ?? []), key] } }));
     throw e;
@@ -2697,10 +2732,11 @@ async function suiteCheckpoint(context) {
   const head = headOf(context.root);
   const renamed = testRenamesOf(context, plan);
   const scope = { step: context.step, changed: plan.paths ?? [] };
-  if (context.step === "fix") await fixJudgedOnce(context, () => requirePassingTests(context.root, context.path, context.ledger, scope));
-  else if (stepTests(context.step) === "suite") await requireFullSuite(context);
-  else await requirePassingTests(context.root, context.path, context.ledger, scope);
+  const checks = context.step === "fix" ? await fixJudgedOnce(context, () => requirePassingTests(context.root, context.path, context.ledger, scope))
+    : stepTests(context.step) === "suite" ? await requireFullSuite(context)
+    : await requirePassingTests(context.root, context.path, context.ledger, scope);
   const done = commitPlan(context, plan, head, Object.keys(renamed).length === 0 ? undefined : () => withTestRenames(renamed));
+  keepChecks(context.root, context.path, checks, done.sha);
   // The whole checks the step ran before its commit (tests.checkpoint: a step that ran the full suite left its record in
   // tests.full, which already moved them) passed on the tree it committed.
   if (context.step === "fix" || stepTests(context.step) !== "suite") updateLedger(context.path, (ledger) => withGreenAt(ledger, ledger.tests?.checkpoint?.runs ?? [], done.sha, false));
@@ -5177,11 +5213,14 @@ async function mendCheckpoint(context) {
   assertNoEdgeBehaviour(context, plan, { failingFirst: suiteRed(ledger.tests?.full) });
   const head = headOf(root);
   const record = await fullSuiteNow(root, path, ledger);
-  if (!suiteGreen(record)) {
+  const kept = keptChange(root, ledger.tests, record);
+  if (!kept.better) {
     const failing = countedFailures(record);
-    throw new Refusal(`the full suite still fails, so nothing was committed.${shrinkNote(record)} Make these tests pass, and keep every other test passing:\n${failedRunsText(failing)}`);
+    throw new Refusal(`the full suite still fails, so nothing was committed.${shrinkNote(record)}${notBetterText(kept)} Make these tests pass, and keep every other test passing:\n${failedRunsText(failing)}`);
   }
-  return commitPlan(context, plan, head);
+  const done = commitPlan(context, plan, head);
+  keepChecks(root, path, record, done.sha);
+  return done;
 }
 
 // The closed tests run first (pb tdd recheck), once per attempt, in one batched run: in a build the safety net sent back

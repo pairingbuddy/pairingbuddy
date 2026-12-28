@@ -308,6 +308,18 @@ from wording.
    `triesSpentAt` and the hold's route `autoDecide`), so the gate, `pb status`, the preconditions' route, the park and
    `pb question add` never disagree. Every recommended rework pb takes while the run is held becomes such an item; no
    counter is reset for it. Each item buys the run that hands it, once: a repeat is no new item, so it buys none.
+6. **A change is kept when it makes things strictly better.** Every step that keeps or rolls back an agent's change (a
+   safety-net fix, a mend, a refactoring step, a config step, the docs step) asks one helper (`keptChange` in
+   `cli/pb.mjs`, over `strictlyBetter` in `shared-node/strict-progress.mjs`): the change is kept when the checks pass, or
+   when the set of failures shrinks and nothing new fails. Failures are compared at the finest grain pb reads
+   deterministically: per check, then per test the runner names failing, else per error the check reports (an output line
+   that names a place in a file, without its line and column: `diagnosticOf` in `shared-node/failure-signature.mjs`), else
+   the check as it failed (its normalised output). The failures before are what pb measured on HEAD (`fullRunStanding`):
+   the stage's full run, or the checks the last kept change ran (`tests.kept`); with none, only green is kept. Only a run of the same
+   check over the same files shows a failure gone; anything failing that no run of that check failed before is new. Green
+   stays the goal: a kept change that leaves a check red leaves the stage red, and the next fix goes on from it. A check
+   that stops at its first failure hides what lies after it, so an error it shows only once another is mended counts as
+   new: name both mends as one change.
 
 ### Rework limits
 

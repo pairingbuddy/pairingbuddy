@@ -17,6 +17,7 @@ import { returnFileKey } from "./stages.mjs";
 import { applyRenames } from "./test-renames.mjs";
 import { isClosedCycle } from "./cycle-route.mjs";
 import { humanCommand } from "./verbs.mjs";
+import { diagnosticOf } from "./failure-signature.mjs";
 import { isKnownConfig, recordConfigChange } from "./config-known.mjs";
 import { keepConfigSeen } from "./config-seen.mjs";
 import { configFileOf } from "./plan-store.mjs";
@@ -751,6 +752,8 @@ const PYTEST_SECTION = /^_{3,} (.+?) _{3,}$/;
 export function failureScanner() {
   const found = new Set();
   const nested = new Set();
+  // The diagnostics the output names (failure-signature.mjs diagnosticOf): the reported errors of a check that names no test.
+  const diagnostics = new Set();
   const wrappers = new Set();
   let section = null;
   let partial = "";
@@ -768,6 +771,8 @@ export function failureScanner() {
   const take = (line) => {
     const raw = line.replace(ANSI, "").trimEnd();
     const clean = raw.trim();
+    const diagnostic = diagnostics.size < MAX_FAILURE_LINES ? diagnosticOf(clean) : null;
+    if (diagnostic !== null) diagnostics.add(diagnostic);
     const heading = PYTEST_SECTION.exec(clean);
     if (heading !== null) {
       section = heading[1];
@@ -796,6 +801,7 @@ export function failureScanner() {
     },
     nested: () => [...nested],
     wrappers: () => [...wrappers],
+    diagnostics: () => [...diagnostics],
   };
 }
 
@@ -854,7 +860,8 @@ export function runPlan({ runner, argv, timeoutMs: limit, env: planEnv, sharedLi
       const failures = exitCode === 0 && !timedOut ? [] : scanner.lines();
       const nested = failures.length === 0 ? [] : scanner.nested();
       const wrappers = nested.length === 0 ? [] : scanner.wrappers();
-      resolve({ runner, argv, exitCode, signal, timedOut, limitSeconds: (sharedLimitMs ?? limit) / 1000, ...(sharedRuns === undefined ? {} : { sharedRuns }), durationMs: Date.now() - started, excerpt: tail.text(), excerptTruncated: tail.truncated(), ...(failures.length > 0 ? { failures } : {}), ...(nested.length > 0 ? { nested } : {}), ...(wrappers.length > 0 ? { wrappers } : {}) });
+      const errors = exitCode === 0 && !timedOut ? [] : scanner.diagnostics();
+      resolve({ runner, argv, exitCode, signal, timedOut, limitSeconds: (sharedLimitMs ?? limit) / 1000, ...(sharedRuns === undefined ? {} : { sharedRuns }), durationMs: Date.now() - started, excerpt: tail.text(), excerptTruncated: tail.truncated(), ...(failures.length > 0 ? { failures } : {}), ...(nested.length > 0 ? { nested } : {}), ...(wrappers.length > 0 ? { wrappers } : {}), ...(errors.length > 0 ? { errors } : {}) });
     };
     child.once("spawn", () => {
       stopForwarding = forwardSignals(child.pid, token);

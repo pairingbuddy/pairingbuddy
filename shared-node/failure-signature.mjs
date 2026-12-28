@@ -24,6 +24,18 @@ export function normalizedOutput(text) {
     .trim();
 }
 
+// A diagnostic: an output line that names a place in a file (path.ext:line[:col], or path.ext(line[,col]) as tsc writes
+// it), the one shape type checkers, linters and compilers share. Kept without its line and column, which move with any
+// edit above it, so the same error reads the same before and after a change. Null for any other line (a summary, a stack
+// frame, a line longer than any diagnostic, which is never scanned).
+const PLACE = /(?<![^\s(:'"`])([^\s():'"`]+\.[A-Za-z]\w*)(?:\(\d+(?:,\d+)?\)|:\d+(?::\d+)?)/;
+const DIAGNOSTIC_MAX = 1000;
+export function diagnosticOf(line) {
+  const text = String(line ?? "").trim();
+  if (text.length > DIAGNOSTIC_MAX || /^at\s/.test(text) || !PLACE.test(text)) return null;
+  return normalizedOutput(text.replace(new RegExp(PLACE.source, "g"), "$1"));
+}
+
 // A run record as the ledger keeps it: { exitCodes, timedOut, excerpt }. A timeout has no output worth comparing.
 export function failureSignature({ exitCodes = [], timedOut = false, excerpt = "" }) {
   return `${timedOut ? "timeout" : exitCodes.join(",")}|${normalizedOutput(excerpt)}`;

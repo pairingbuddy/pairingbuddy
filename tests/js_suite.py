@@ -98,6 +98,8 @@ JS_TEST_FILES = [
     "tests/js/retry-caps.test.mjs",
     "tests/js/real-decisions.test.mjs",
     "tests/js/stage-tries-cli.test.mjs",
+    "tests/js/strict-progress.test.mjs",
+    "tests/js/strict-progress-cli.test.mjs",
     "tests/js/skip-markers.test.mjs",
     "tests/js/placeholder-test.test.mjs",
     "tests/js/env-blocked-build.test.mjs",
