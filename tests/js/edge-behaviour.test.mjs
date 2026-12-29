@@ -64,6 +64,7 @@ test("a fix that adds more new code than a fix takes, with no failing test first
   assert.match(problem.text, /new behaviour/);
   assert.match(problem.text, /new_behaviour/);
   assert.match(problem.text, /src\/render\.mjs/);
+  assert.match(problem.text, /pb question add --new-behaviour/, "a rework recommended for it is pointed at the build");
 });
 
 test("a fix of existing code, or a refactor that only moves code, is no new behaviour", () => {

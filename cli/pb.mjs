@@ -88,7 +88,7 @@ import { LOOP_FILE, noteTold, stateFingerprint } from "../shared-node/auto-loop.
 import { SKIP_HOLD, planShaOf, readSkips, skipsPathOf } from "../shared-node/route-skip.mjs";
 import { autoRunOf, isAutoMode } from "../shared-node/auto-mode.mjs";
 import { SESSION_RECORD_SOURCE, autoNow } from "../shared-node/session-mode.mjs";
-import { HARD, STALL_AFTER, routeOf as holdRouteOf, conflictRunStep, pausedOver, retryCause, sendBackMayGo, dirtyHold, takeBaseHold, takeInStep, takeInWay, triesSpentAt, withStageTry } from "../shared-node/auto-route.mjs";
+import { HARD, NEW_BEHAVIOUR, STALL_AFTER, acceptedRoute, routeOf as holdRouteOf, conflictRunStep, pausedOver, retryCause, sendBackMayGo, dirtyHold, takeBaseHold, takeInStep, takeInWay, triesSpentAt, withStageTry } from "../shared-node/auto-route.mjs";
 import { clearPause, limitHold, readPause, writePause } from "../shared-node/pause.mjs";
 import { noteBuildDrift, readDriftMarker } from "../shared-node/session-build.mjs";
 import { driftOver } from "../shared-node/build-drift.mjs";
@@ -202,7 +202,7 @@ export const USAGE = {
   "plan slices": "pb plan slices [<plan id>]",
   "plan draft": "pb plan draft [<plan id>] [--no-open]",
   "question settle": "pb question settle <n> --rework | --run | --restack | --keep",
-  "question add": "pb question add [--defect (the review found a defect in the code being built: pb fixes it)] [--recommend '<what you would do, which pb takes as its answer>'] --text <one plain line on what is decided and why it matters, then the details> | --text-file <path|->   (a gap in pb itself, not in the project: pb question add --pb-gap --text <what is wrong in pb>, which goes to pb's gaps record and never into the task)",
+  "question add": "pb question add [--defect (the review found a defect in the code being built: pb fixes it)] [--new-behaviour (the rework writes behaviour the code does not have yet: the build writes it test first)] [--recommend '<what you would do, which pb takes as its answer>'] --text <one plain line on what is decided and why it matters, then the details> | --text-file <path|->   (a gap in pb itself, not in the project: pb question add --pb-gap --text <what is wrong in pb>, which goes to pb's gaps record and never into the task)",
   "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> | --value-file <path|-> --reason <words> | --reason-file <path|->   (a file under .pairingbuddy/run/input/, written with the Write tool, holds a value the Bash guard refuses inline)",
   checks: "pb checks",
   "final-check": "pb final-check <id> --pass|--fail --note <what happened> | --note-file <path|-> | pb final-check run",
@@ -1776,8 +1776,10 @@ function questionAdd(args) {
   const pbGap = rest.includes("--pb-gap");
   // --defect: the review declared it a defect in the code under build, which is work: pb's own answer is to fix it.
   const defect = rest.includes("--defect");
-  const flags = rest.filter((flag) => flag !== "--pb-gap" && flag !== "--defect");
-  if (at === -1 || said === "" || recommend === "" || flags.length > 0 || (pbGap && (recommend !== null || defect))) throw new UsageError(usage);
+  // --new-behaviour: the rework writes behaviour the code does not have yet, which the build writes test first.
+  const newBehaviour = rest.includes("--new-behaviour");
+  const flags = rest.filter((flag) => flag !== "--pb-gap" && flag !== "--defect" && flag !== "--new-behaviour");
+  if (at === -1 || said === "" || recommend === "" || flags.length > 0 || (pbGap && (recommend !== null || defect)) || (newBehaviour && recommend === null && !defect)) throw new UsageError(usage);
   if (pbGap) return pbGapAdd(said);
   const text = recommend === null ? said : `${said} Recommended: ${recommend}`;
   const root = toplevel();
@@ -1795,16 +1797,35 @@ function questionAdd(args) {
   const n = linked.questions.length;
   const takes = option !== null && ledger !== null && takesRecommended(ledger);
   // A rework taken while the run is held is work of the held task, so it is settled as that.
-  const marks = { ...(recommend === null ? {} : { recommended: recommend }), ...(defect ? { defect } : {}), ...(takes ? { settled: "rework", rework: taskTitle(where.task) } : {}) };
+  const marks = { ...(recommend === null ? {} : { recommended: recommend }), ...(defect ? { defect } : {}), ...(newBehaviour ? { changes: NEW_BEHAVIOUR } : {}), ...(takes ? { settled: "rework", rework: taskTitle(where.task) } : {}) };
   const added = { ...linked, questions: linked.questions.map((q, i) => (i === n - 1 ? { ...q, ...marks } : q)) };
   writeJsonAtomic(file, added);
-  // A rework taken into this task is its work: an item the stage's doer is handed (task-decision.mjs).
+  // A rework taken into this task is its work: an item the step it declares is handed (task-decision.mjs), the build for
+  // new behaviour, else the stage's fixer first.
+  let item = null;
   if (takes) {
     takeRecommended(root, path);
-    handDecisionToBuild(root, added.questions[n - 1]);
+    item = handDecisionToBuild(root, added.questions[n - 1]);
   }
+  const built = item !== null && acceptedRoute(item) === "build" && backToBuild(path);
   const { answer } = added.questions[n - 1];
-  return { ok: true, added: true, n, answer, action: `pb decided it: ${answer}. ${takes ? "The stop is cleared, and the stage runs again and does it first. " : ""}It is written into the task, and the end review lists it. Run ${pbCommand("status --action")} and go on.` };
+  const taken = built ? "The stop is cleared, and the run goes back to the build, which writes it test first; the safety net runs again after it. " : takes ? "The stop is cleared, and the stage runs again and does it first. " : "";
+  return { ok: true, added: true, n, answer, action: `pb decided it: ${answer}. ${taken}It is written into the task, and the end review lists it. Run ${pbCommand("status --action")} and go on.` };
+}
+
+const QUESTION_SENDER = "question add: new behaviour";
+
+// An accepted item declared new behaviour sends the run back to the build that already ran, as the safety net's own
+// send-back does (sentBackTo): it buys that send-back once, as each item buys the run that hands it. Returns whether it went.
+function backToBuild(path) {
+  const contract = loadStages(PLUGIN_ROOT);
+  let went = false;
+  updateLedger(path, (ledger) => {
+    if (!(ledger.stages ?? []).some(({ name, status }) => name === TDD_STAGE && status === "done")) return ledger;
+    went = true;
+    return sentBackTo(ledger, contract, { from: QUESTION_SENDER, upstream: TDD_STAGE, open: 1 });
+  });
+  return went;
 }
 
 // pb question add --pb-gap --text <words>: a gap in pb itself (a step that cannot work, a check pb lacks, a wrong route),
@@ -4556,16 +4577,20 @@ function stageBack(args) {
   assertNoArgs(args, "stage back");
   const { root, path } = runLedgerPath();
   refuseUntriedAccepted(root, readLedger(path));
-  const mended = ownRedAtStart(root, path);
-  if (mended !== null) return mended;
-  const redWords = redCheckWords(root, readLedger(path));
   const contract = loadStages(PLUGIN_ROOT);
   const artifactsDir = artifactsDirOf(root);
+  // Declared new behaviour is the build's before a red check is the fixer's: that fixer only repairs what is there.
+  const start = readLedger(path);
+  const toBuild = isStageActive(start) && start.stop === null && gapsForBuild(start, backOf(root, contract, artifactsDir, start)).length > 0;
+  const mended = toBuild ? null : ownRedAtStart(root, path);
+  if (mended !== null) return mended;
+  const redWords = redCheckWords(root, readLedger(path));
   let back;
   updateLedger(path, (ledger) => {
     assertStageActive(ledger, "send back");
     if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
-    const { upstream, problem, red, goesOn, edgeFacts } = backOf(root, contract, artifactsDir, ledger);
+    const facts = backOf(root, contract, artifactsDir, ledger);
+    const { upstream, problem, red, goesOn } = facts;
     const from = ledger.stage.name;
     if (problem === null) {
       if (red === null) throw new Refusal(`what ${from} was handed is usable, so there is nothing to send back`);
@@ -4579,10 +4604,10 @@ function stageBack(args) {
       back = goesOn || untestable ? { from, goOn: true, problem: `${named}: ${failing}, ${after}` } : { from, to: "intake", problem: named };
       return goesOn || untestable ? ledger : mendFirst(contract, artifactsDir, ledger, red);
     }
-    // Behaviour handed back to the build, with the suite green: gaps go to it while its send-backs make progress; once they
-    // stall, the send-back is refused and the stage goes on, and the task's end leaves each gap to the human at G:publish
-    // (assertEdgeGapsBuilt). Never a stop.
-    const gaps = upstream === TDD_STAGE && suiteRedProblem({ ledger }) === null ? pendingEdgeGaps(edgeFacts) : [];
+    // Behaviour handed back to the build (gapsForBuild): gaps go to it while its send-backs make progress; once they stall,
+    // a green suite's send-back is refused and the stage goes on, and the task's end leaves each gap to the human at
+    // G:publish (assertEdgeGapsBuilt). Never a stop.
+    const gaps = gapsForBuild(ledger, facts);
     // What the send-back leaves open, so a stage that made progress since its last send-back gets another (limits.mjs).
     const open = gaps.length > 0 ? gaps.length : failingOf(ledger, from);
     if (!sendBackMayGo(sentBackSeries(ledger), open)) {
@@ -4603,15 +4628,29 @@ function stageBack(args) {
       return { ...ledger, stop, ...(sentBack.length === 0 ? {} : { sentBack }) };
     }
     const closed = closeStage(ledger, FAILED_STATUS, unknownSpend(returnsAt(artifactsDir, ledger.stage).length));
-    const gates = gatesFor(contract, ledger.taskType).filter(({ stage }) => stage === upstream).map(({ name }) => name);
-    const kept = Object.fromEntries(Object.entries(closed.gates).filter(([name]) => !gates.includes(name)));
-    const sent = withStageStatus({ ...closed, gates: kept, sentBack: [...(ledger.sentBack ?? []), { from, to: upstream, seq: ledger.seq + 1, ...(open === null ? {} : { open }) }] }, upstream, REDO_STATUS);
+    const sent = sentBackTo(closed, contract, { from, upstream, open });
     back = { from, to: upstream, problem, nextAttempt: nextAttempt(sent, upstream) };
     return sent;
   });
   // pb's own limit is never a stop: the stage goes on, the problem a doubt at G:publish.
   if (back.goOn === true) doubtAtPublish(root, readLedger(path).task, plainName(back.from) ?? back.from, `${back.problem}. pb went on with the task. Ship it as it is?`);
   return { ok: true, ...back };
+}
+
+// The ledger with the run sent back to upstream: its gates cleared, it set to run again, and the send-back kept in the
+// task's one series (open: what it leaves open, null when not known).
+function sentBackTo(ledger, contract, { from, upstream, open }) {
+  const gates = gatesFor(contract, ledger.taskType).filter(({ stage }) => stage === upstream).map(({ name }) => name);
+  const kept = Object.fromEntries(Object.entries(ledger.gates ?? {}).filter(([name]) => !gates.includes(name)));
+  return withStageStatus({ ...ledger, gates: kept, sentBack: [...(ledger.sentBack ?? []), { from, to: upstream, seq: ledger.seq + 1, ...(open === null ? {} : { open }) }] }, upstream, REDO_STATUS);
+}
+
+// The gaps the build is handed now: declared new behaviour no build pass was handed yet, when the build ran before this
+// stage. They go first, red suite or not, as the red may be just what they lack (Progress rule 5); a red suite takes its
+// own route only once their send-backs stall.
+function gapsForBuild(ledger, { upstream, edgeFacts }) {
+  const pending = upstream === TDD_STAGE ? pendingEdgeGaps(edgeFacts) : [];
+  return suiteRedProblem({ ledger }) === null || sendBackMayGo(sentBackSeries(ledger), pending.length) ? pending : [];
 }
 
 // What pb stage back reads: the stage before this one and the problem it handed on, else this attempt's red run (red: how
