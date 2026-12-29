@@ -117,6 +117,39 @@ test("a recommended rework pb takes into a held refactoring run is an item for i
   assert.deepEqual((repo.ledger().tests.edgeGaps ?? []).map(({ id, text }) => [id, text]), [["decision-1", "give the two widget tests the widget type"]]);
 });
 
+// The route an accepted item takes is what it declares. Live: the safety net stopped red on a type check that needs a
+// recorder the code does not have yet; its fixer was refused for writing new behaviour with no failing test; the session
+// recommended building the recorder test first, and pb handed that to the same repair-only fixer, which was refused
+// again, until the loop guard named only a park. A rework declared new behaviour (--new-behaviour) goes to the build.
+const RECORDER = "Build the widget recorder test first, then the recorder the sender is given";
+const REFUSED = { id: "edge-1", text: "A widget recorder the sender is given", from: { stage: "code-safety-net", attempt: 2, step: "fix", key: KEY, refused: true } };
+function heldOnNewBehaviour() {
+  const held = { stage: NET, taskType: "new_feature", policy: { mode: "auto", source: "permission_mode" }, stages: [{ name: "code-scenarios", status: "done", attempt: 1 }, { name: "code-tdd", status: "done", attempt: 1 }, NET], stop: { code: "tests-red", reason: "tests-red: the type check fails", seq: 7, why: "the widget sender needs a recorder" }, stopsCleared: { "code-safety-net": 2 }, gates: { "G:scenarios": { source: "auto" } }, tests: { edgeGaps: [REFUSED] } };
+  const repo = makeRepo({ ledger: held });
+  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "TB1", plan: "docs/plan.md", tasks: [], commits: [] }));
+  return repo;
+}
+const actionOf = (repo) => pbJson(pb(repo, "status", "--action", "--json").stdout).action;
+
+test("at a held safety net, pb's way out names the declaration that sends a rework writing new behaviour to the build", () => {
+  assert.match(actionOf(heldOnNewBehaviour()), /question add --new-behaviour --recommend/);
+});
+
+test("a rework declared new behaviour, taken while the safety net is held red, goes to the build: status names the build, not the safety net or a park", () => {
+  const repo = heldOnNewBehaviour();
+
+  const added = pb(repo, "question", "add", "--new-behaviour", "--recommend", RECORDER, "--text", "The", "type", "check", "needs", "a", "recorder.");
+
+  assert.equal(added.code, 0, added.stderr);
+  const action = actionOf(repo);
+  assert.match(action, /code-tdd/, action);
+  assert.doesNotMatch(action, /code-safety-net|unit park/, action);
+  const ledger = repo.ledger();
+  const item = ledger.tests.edgeGaps.find(({ text }) => text === RECORDER);
+  assert.equal(item.kind, "behaviour", "the item keeps what it declares");
+  assert.deepEqual(acceptedToHand({ tests: ledger.tests, rows: [], stage: { ...NET, attempt: 3 } }), [], "never handed to the repair-only fixer");
+});
+
 // ---------- the stage ----------
 
 const STAGE = fileURLToPath(new URL("../../workflows/code-safety-net.js", import.meta.url));

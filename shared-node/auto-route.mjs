@@ -34,8 +34,16 @@ export function withStageTry(ledger, name, failing = null) {
 export const stageTriesLeft = ({ failed = 0, standing = false } = {}) => Math.max(0, STALL_AFTER - failed - (standing ? 1 : 0));
 // The step an accepted answer's item is kept under (edge-behaviour.mjs, task-decision.mjs withDecisionGap).
 export const ACCEPTED_STEP = "decision";
-// The accepted items no step was handed yet: work pb took into the run that nothing has tried (Progress rule 5).
-export const acceptedNotHanded = (ledger) => (Array.isArray(ledger?.tests?.edgeGaps) ? ledger.tests.edgeGaps : []).filter((gap) => gap.from?.step === ACCEPTED_STEP && gap.tried === undefined && gap.handed === undefined && gap.doubt === undefined);
+// What an accepted item declares it changes, when the session declared it (pb question add --new-behaviour, kept as the
+// item's kind): behaviour the code does not have yet.
+export const NEW_BEHAVIOUR = "behaviour";
+// The one place an accepted item's route is read (Progress rules 1 and 5): an item declared new behaviour is the build's,
+// written test first, and never the safety net's repair-only fixer; any other goes to that fixer first, which does it or
+// declares what it is.
+export const acceptedRoute = (gap) => (gap?.kind === NEW_BEHAVIOUR ? "build" : "fixer");
+// The accepted items no step was handed yet: work pb took into the run that nothing has tried (Progress rule 5). Only the
+// fixer's buy its stage a run; the build's go to the build.
+export const acceptedNotHanded = (ledger) => (Array.isArray(ledger?.tests?.edgeGaps) ? ledger.tests.edgeGaps : []).filter((gap) => gap.from?.step === ACCEPTED_STEP && acceptedRoute(gap) === "fixer" && gap.tried === undefined && gap.handed === undefined && gap.doubt === undefined);
 // Whether a stage may run again, the one reading of it (the gate, pb status, the hold's route, the park, question add):
 // while its tries are not spent, or while accepted work no step was handed yet waits, which the run does first. Each item
 // buys the run that hands it, once: a repeat of it is no new item (edge-behaviour.mjs withEdgeGaps), so it buys none.

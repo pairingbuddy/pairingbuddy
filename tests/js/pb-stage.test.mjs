@@ -1568,6 +1568,22 @@ describe("stage back", IN_PARALLEL, () => {
     assert.ok(fix);
   });
 
+  // Live: a type check the build's own commit turned red needed a recorder the code did not have. Its fixer declared that
+  // new behaviour, and pb handed the check to the same repair-only fixer again and again. Declared new behaviour goes to
+  // the build first, red check or not; the safety net judges the checks once the build wrote it test first.
+  test("a red check with declared new behaviour no build was handed goes to the build, not to the fixer", () => {
+    const { repo } = netOnOwnFixRed();
+    const ledger = repo.ledger();
+    const gap = { id: "edge-1", text: "A widget recorder the sender is given", from: { stage: NET, attempt: 1, step: "fix", key: `${NET}.fix.g1.r2.a1` } };
+    writeLedger(repo.ledgerPath, { ...ledger, checkpoints: ledger.checkpoints.map((one) => ({ ...one, step: "green", key: `${TDD}.implement-code.widget.r1.a1` })), tests: { ...ledger.tests, edgeGaps: [gap] } });
+
+    const result = ok(repo, "stage", "back");
+
+    assert.notEqual(result.route, "fix-first");
+    assert.equal(result.to, TDD);
+    assert.equal(repo.ledger().stop, null);
+  });
+
   test("red suites whose send-backs stalled stop the run: the failure is not one the build can mend", () => {
     const repo = netOnRedSuite({ sentBack: Array.from({ length: STALL_AFTER - 1 }, (_, seq) => ({ from: NET, to: TDD, seq })) });
 

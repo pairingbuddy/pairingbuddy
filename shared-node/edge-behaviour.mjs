@@ -5,7 +5,7 @@
 // before any test runs; what is new behaviour goes back to the build as a new test case (edge gaps), which writes its
 // failing test first. The task's acceptance checks are judged here too, so a gap shows as failing acceptance during the
 // build. Pure: pb reads the files and runs the commands.
-import { ACCEPTED_STEP } from "./auto-route.mjs";
+import { ACCEPTED_STEP, NEW_BEHAVIOUR, acceptedRoute } from "./auto-route.mjs";
 import { addedLines } from "./final-checks.mjs";
 import { isClosedCycle } from "./cycle-route.mjs";
 import { plainName } from "./plain-names.mjs";
@@ -234,7 +234,7 @@ function changedTests(files) {
   return files.filter(({ path, before, after }) => isTestPath(path) && [...addedLines(before ?? "", after ?? ""), ...removedLines({ before, after })].some((line) => line.trim() !== "" && !IMPORT.test(line.trim())));
 }
 
-const HAND_BACK = "Change nothing for it: name each behaviour the code still lacks in new_behaviour in your return, and pb hands it to the build as a new test case, whose RED fails first and whose GREEN writes it. Fix only what is wrong in the code that is there";
+const HAND_BACK = "Change nothing for it: name each behaviour the code still lacks in new_behaviour in your return, and pb hands it to the build as a new test case, whose RED fails first and whose GREEN writes it. Fix only what is wrong in the code that is there. A rework recommended for it goes to the build the same way, declared with pb question add --new-behaviour --recommend, never to this fix again";
 
 // Why a step's change outside RED and GREEN is refused, or null: { kind, text }. kind is new-behaviour (more new code
 // than a fix takes, with no failing test first), docs-code (the docs step changed code) or tests-changed (a code step of a
@@ -310,7 +310,8 @@ export const gapDoubtText = (gap) => `${gap.id}: ${gap.text} (${gapOrigin(gap)})
 // The tests record with these gaps added, each text once: { id, text, from, kind? }. from: { stage, attempt, key, step,
 // files }. prefix names the ids: edge-<n> for behaviour a step handed back, decision-<n> for behaviour a decision made in
 // the middle of the task adds (task-decision.mjs), and acceptance-<n> for an acceptance check still failing. kind:
-// "structure" when the step declared the item structure, the refactor route's and never the build's. An old record's gap
+// "structure" when the step declared the item structure, the refactor route's and never the build's; "behaviour" when an
+// accepted item was declared new behaviour (auto-route.mjs acceptedRoute), the build's and never the fixer's. An old record's gap
 // may still carry the part ({ n, of, whole }) an older pb split it into.
 export function withEdgeGaps(tests, texts, from, prefix = "edge", { kind = null } = {}) {
   const gaps = gapsOf(tests);
@@ -322,7 +323,7 @@ export function withEdgeGaps(tests, texts, from, prefix = "edge", { kind = null 
   for (const text of texts) {
     if (known.has(text)) continue;
     known.add(text);
-    added.push({ id: `${prefix}-${numbered + added.length + 1}`, text, from, ...(kind === STRUCTURE ? { kind } : {}), ...(rework ? { doubt: GAPS_REWORK } : {}) });
+    added.push({ id: `${prefix}-${numbered + added.length + 1}`, text, from, ...(kind === STRUCTURE || kind === NEW_BEHAVIOUR ? { kind } : {}), ...(rework ? { doubt: GAPS_REWORK } : {}) });
   }
   return { ...tests, edgeGaps: [...gaps, ...added] };
 }
@@ -468,8 +469,9 @@ function triedState(gap, all, checkpoints, rollbacks) {
   return checkpoints.some((checkpoint) => checkpoint?.key === key) ? { built: true, by: `done by the fixer's ${key}` } : null;
 }
 
-// The accepted items the stage hands its fixer now: each open one not tried at this stage attempt yet.
-export const acceptedToHand = ({ stage, ...facts }) => unbuiltEdgeGaps(facts).filter((gap) => isAccepted(gap) && !(gap.tried?.stage === stage.name && gap.tried.attempt === stage.attempt));
+// The accepted items the stage hands its fixer now: each open one not tried at this stage attempt yet, and not declared
+// new behaviour, which is the build's.
+export const acceptedToHand = ({ stage, ...facts }) => unbuiltEdgeGaps(facts).filter((gap) => isAccepted(gap) && acceptedRoute(gap) === "fixer" && !(gap.tried?.stage === stage.name && gap.tried.attempt === stage.attempt));
 
 // fixed: the review findings a kept fix answered ({ id, title, claim, where }): a gap making one's claim is built by that
 // fix. A gap that repeats an earlier gap (duplicateOf) is built when that one is, and is never handed or sent back itself.

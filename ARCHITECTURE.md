@@ -254,6 +254,9 @@ from wording.
    - whether a session's doubt is a defect the review found in the code under build: `pb question add --defect`, kept
      as the question's `defect`. A defect is work, not a doubt (rule 5): pb's own answer is the rework that fixes it,
      never to go on as the task says. Undeclared, it is a doubt about meaning or scope, and pb's default keeps the work;
+   - whether an accepted rework writes behaviour the code does not have yet: `pb question add --new-behaviour`, kept as
+     the question's `changes` and the item's `kind` (`acceptedRoute` in `shared-node/auto-route.mjs`). Declared, it is the
+     build's (rule 5); undeclared, the safety net's fixer does it or declares what it is;
    - who answered: the answer's `answeredBy`, pb under auto, else the human, which every label reads (`decisionLine` in
      `shared-node/task-decision.mjs`, `reworkTask` in `shared-node/questions.mjs`). A note the session files in the guidance
      is never the human's decision;
@@ -311,7 +314,11 @@ from wording.
    placeholders step, and the safety net hands it to its fixer before its red route or its review, whatever its try
    counters say (`acceptedToHand` in `shared-node/edge-behaviour.mjs`, named by `pb snapshot` with the key that fix
    answers to). The fixer does it, or declares it behaviour or structure (`new_behaviour`, `new_structure`), which hands it
-   on to the build or the refactor route. What that fix did settles the item from pb's records (`triedState`): done by its
+   on to the build or the refactor route. An item declared new behaviour (rule 1) is the build's and never that
+   repair-only fixer's: taken while the run is held, it sends the run back to the build at once (`acceptedRoute`). New
+   behaviour declared and not yet handed to a build pass (a fixer's `new_behaviour`, or its refused fix) goes to the build
+   before any fixer takes a red check (`gapsForBuild` in `cli/pb.mjs`), and the safety net judges the checks once the
+   build wrote it test first. What that fix did settles the item from pb's records (`triedState`): done by its
    commit, handed on as the gaps it named, or refused with the reason pb set the fix aside, a doubt for the human. The
    safety net neither finishes nor sends the run back while an item was not handed (`refuseUntriedAccepted` in
    `cli/pb.mjs`). The answer is a changed input: it is in the task text and the unit, so the futile-rerun guard and the

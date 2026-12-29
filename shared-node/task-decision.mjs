@@ -5,6 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { NEW_BEHAVIOUR } from "./auto-route.mjs";
 import { withEdgeGaps } from "./edge-behaviour.mjs";
 import { readLedger, updateLedger } from "./ledger.mjs";
 import { writePlanText } from "./plan-boxes.mjs";
@@ -70,15 +71,18 @@ function withDecisionGap(ledger, question, { taken = false } = {}) {
   const behaviour = !taken && answerAct(question) !== null ? null : decisionBehaviour(question);
   if (behaviour === null || !pastWorkList(ledger)) return ledger;
   const from = { stage: ledger.stage?.name, attempt: ledger.stage?.attempt, step: "decision", ...(typeof question.gate === "string" ? { gate: question.gate } : {}) };
-  return { ...ledger, tests: withEdgeGaps(ledger.tests ?? {}, [behaviour], from, "decision") };
+  return { ...ledger, tests: withEdgeGaps(ledger.tests ?? {}, [behaviour], from, "decision", { kind: question.changes === NEW_BEHAVIOUR ? NEW_BEHAVIOUR : null }) };
 }
 
 // A recommended rework pb took into the open run's own task (cli/pb.mjs questionAdd, while the run was held) is work of
 // this task, kept as an item as any decision's is: the build's finish hands it to its placeholders step, and the safety
-// net to its fixer first (edge-behaviour.mjs acceptedToHand).
+// net to its fixer first (edge-behaviour.mjs acceptedToHand). Returns the item it made, or null (none, or a repeat).
 export function handDecisionToBuild(root, question) {
   const ledgerPath = join(root, ".pairingbuddy", "run", "task", "ledger.json");
-  if (existsSync(ledgerPath)) updateLedger(ledgerPath, (current) => withDecisionGap(current, question, { taken: true }));
+  if (!existsSync(ledgerPath)) return null;
+  const before = readLedger(ledgerPath).tests?.edgeGaps?.length ?? 0;
+  updateLedger(ledgerPath, (current) => withDecisionGap(current, question, { taken: true }));
+  return readLedger(ledgerPath).tests?.edgeGaps?.[before] ?? null;
 }
 
 function readJson(path) {
