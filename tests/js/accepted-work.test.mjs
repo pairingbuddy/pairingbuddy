@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 
 import { edgeGapStates, acceptedToHand } from "../../shared-node/edge-behaviour.mjs";
 import { readStageInputs } from "../../shared-node/stage-inputs.mjs";
+import { changesOf, workRoute } from "../../shared-node/auto-route.mjs";
 import { stateFingerprint } from "../../shared-node/auto-loop.mjs";
 import { blockOf, runScript } from "./harness.mjs";
 import { makeRepo, pb } from "./cli-repo-fixture.mjs";
@@ -148,6 +149,27 @@ test("a rework declared new behaviour, taken while the safety net is held red, g
   const item = ledger.tests.edgeGaps.find(({ text }) => text === RECORDER);
   assert.equal(item.kind, "behaviour", "the item keeps what it declares");
   assert.deepEqual(acceptedToHand({ tests: ledger.tests, rows: [], stage: { ...NET, attempt: 3 } }), [], "never handed to the repair-only fixer");
+});
+
+// A defect the review found is a behaviour change: the same one declaration sends it to the build, with no recommendation.
+test("a defect declared behaviour with no recommendation, taken while the safety net is held red, goes to the build too", () => {
+  const repo = heldOnNewBehaviour();
+
+  assert.equal(pb(repo, "question", "add", "--new-behaviour", "--text", "The", "widget", "retry", "skips", "step", "two").code, 0);
+
+  assert.match(actionOf(repo), /code-tdd/);
+  assert.equal(repo.ledger().tests.edgeGaps.at(-1).kind, "behaviour");
+});
+
+// One router decides who does a piece of work, from what it declares it changes.
+test("what work declares it changes decides who does it; an older question's defect: true reads as behaviour", () => {
+  const accepted = { from: { step: "decision" } };
+  assert.equal(workRoute({ ...accepted, kind: "behaviour" }), "build");
+  assert.equal(workRoute(accepted), "fixer", "an accepted repair declaring nothing is the fixer's");
+  assert.equal(workRoute({ from: { step: "fix" } }), "build", "a step's new_behaviour item is behaviour");
+  assert.equal(workRoute({ from: { step: "fix" }, kind: "structure" }), "refactor");
+  assert.equal(workRoute({ changes: "structure", kind: "fix-here" }), "refactor", "a finding's changes");
+  assert.equal(changesOf({ defect: true, kind: "question" }), "behaviour");
 });
 
 // ---------- the stage ----------

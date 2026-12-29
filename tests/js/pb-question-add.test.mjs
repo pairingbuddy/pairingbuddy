@@ -51,19 +51,20 @@ test("pb takes the session's recommendation as its answer, to be settled as a re
 
 // Live case: the task's review found a defect in the code it built (a two-step write whose retry skips the second step),
 // and the session set it aside with no recommendation, so pb went on as the task says and the defect was kept. A defect
-// the review declares is work, not a doubt (ARCHITECTURE.md, Progress rules 1 and 5): the session declares it with
-// --defect, never by its words, and pb's own answer is to fix it, settled as a rework at the next boundary.
-test("a doubt the session declares a defect is answered by pb with a fix, settled as a rework, and listed in the end review", () => {
+// the review declares is a behaviour change, work and not a doubt (ARCHITECTURE.md, Progress rules 1 and 5): the session
+// declares it with the one declaration, --new-behaviour, never by its words, and pb's own answer is the work, settled as a
+// rework at the next boundary.
+test("a defect the session declares behaviour is answered by pb with the work, settled as a rework, and listed in the end review", () => {
   const repo = makeRepo();
   openUnit(repo);
 
-  const { code, stdout, stderr } = pb(repo, "question", "add", "--defect", "--text", "The", "widget", "retry", "skips", "step", "two");
+  const { code, stdout, stderr } = pb(repo, "question", "add", "--new-behaviour", "--text", "The", "widget", "retry", "skips", "step", "two");
 
   assert.equal(code, 0, stderr);
   const [question] = unitOf(repo).questions;
   assert.equal(pbJson(stdout).answer, question.answer);
   assert.notEqual(question.answer, GO_ON_ANSWER);
-  assert.equal(question.defect, true);
+  assert.equal(question.changes, "behaviour");
   assert.equal(question.answeredBy, "pb");
   assert.equal(question.settled, undefined, "never kept: a rework is settled by the session at the next task boundary");
   assert.equal(settleVerb(question), "rework");
@@ -80,14 +81,15 @@ test("the same words with no declaration stay a doubt pb keeps: pb reads no mean
   const [question] = unitOf(repo).questions;
   assert.equal(question.answer, GO_ON_ANSWER);
   assert.equal(question.settled, "keep");
-  assert.equal(question.defect, undefined);
+  assert.equal(question.changes, undefined);
 });
 
-test("a gap in pb is never a defect in the project", () => {
+test("a gap in pb is never a behaviour change in the project, and --defect is no declaration of its own", () => {
   const repo = makeRepo();
   openUnit(repo);
 
-  assert.notEqual(pb(repo, "question", "add", "--pb-gap", "--defect", "--text", "A gap").code, 0);
+  assert.notEqual(pb(repo, "question", "add", "--pb-gap", "--new-behaviour", "--text", "A gap").code, 0);
+  assert.notEqual(pb(repo, "question", "add", "--defect", "--text", "The", "widget", "retry", "skips", "step", "two").code, 0);
   assert.equal(unitOf(repo).questions, undefined);
 });
 

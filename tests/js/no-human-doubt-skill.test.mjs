@@ -45,15 +45,18 @@ test("the Stop hook's no-human rule and its unit-with-no-run step say the same",
   sayAll(UNIT_WITH_NO_RUN);
 });
 
-// A defect the task's review found in the code under build is work, not a doubt: the session declares it (--defect), so pb's
-// answer is to fix it, never to go on as the task says. Every text that tells a session with no human to file a doubt says so.
-const DEFECT_RULE = /defect[^\n]*--defect/i;
+// Work that changes behaviour (a defect the task's review found, or behaviour the code lacks) is work, not a doubt: the
+// session declares it with the one declaration (--new-behaviour), so pb sends it to the build, never to go on as the task
+// says. Every text that tells a session with no human to file a doubt says so, and names no other declaration.
+const BEHAVIOUR_DECLARED = /defect[^\n]*--new-behaviour/i;
 
-test("the coding skill, the SessionStart note and the Stop hook say to declare a defect the review found", async () => {
-  const { DEFECT_DOUBT } = await import("../../shared-node/route-skip.mjs");
+test("the coding skill, the SessionStart note and the Stop hook say to declare work that changes behaviour, one way", async () => {
+  const { BEHAVIOUR_RULE } = await import("../../shared-node/route-skip.mjs");
+  const texts = [readFileSync(join(ROOT, "skills", "coding", "SKILL.md"), "utf8"), readFileSync(join(ROOT, "hooks", "session-start.mjs"), "utf8"), BEHAVIOUR_RULE];
 
-  assert.match(readFileSync(join(ROOT, "skills", "coding", "SKILL.md"), "utf8"), DEFECT_RULE);
-  assert.match(readFileSync(join(ROOT, "hooks", "session-start.mjs"), "utf8"), DEFECT_RULE);
-  assert.match(DEFECT_DOUBT, DEFECT_RULE);
-  assert.match(readFileSync(join(ROOT, "hooks", "stop.mjs"), "utf8"), /noHumanRule\(SKIP_RULE, DEFECT_DOUBT\)/);
+  for (const text of texts) {
+    assert.match(text, BEHAVIOUR_DECLARED);
+    assert.doesNotMatch(text, /--defect/);
+  }
+  assert.match(readFileSync(join(ROOT, "hooks", "stop.mjs"), "utf8"), /noHumanRule\(SKIP_RULE, BEHAVIOUR_RULE\)/);
 });

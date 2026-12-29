@@ -34,16 +34,19 @@ export function withStageTry(ledger, name, failing = null) {
 export const stageTriesLeft = ({ failed = 0, standing = false } = {}) => Math.max(0, STALL_AFTER - failed - (standing ? 1 : 0));
 // The step an accepted answer's item is kept under (edge-behaviour.mjs, task-decision.mjs withDecisionGap).
 export const ACCEPTED_STEP = "decision";
-// What an accepted item declares it changes, when the session declared it (pb question add --new-behaviour, kept as the
-// item's kind): behaviour the code does not have yet.
-export const NEW_BEHAVIOUR = "behaviour";
-// The one place an accepted item's route is read (Progress rules 1 and 5): an item declared new behaviour is the build's,
-// written test first, and never the safety net's repair-only fixer; any other goes to that fixer first, which does it or
-// declares what it is.
-export const acceptedRoute = (gap) => (gap?.kind === NEW_BEHAVIOUR ? "build" : "fixer");
+// What a piece of work changes, its one declaration (Progress rule 1): a finding's or a question's `changes`, an item's
+// `kind`. An older question's `defect: true` is behaviour.
+export const BEHAVIOUR = "behaviour";
+export const STRUCTURE = "structure";
+export const changesOf = (work) => [work?.changes, work?.kind, work?.defect === true && BEHAVIOUR].find((said) => said === BEHAVIOUR || said === STRUCTURE) ?? null;
+// What a piece of work changes decides who does it, the one router wherever pb sends work: behaviour (a defect fix, or
+// behaviour the code lacks) is the build's, test first; structure the refactor route's; an accepted answer declaring
+// neither is a repair, the safety net's fixer's, which does it or declares what it is; anything else undeclared (a step's
+// new_behaviour, a finding) is behaviour. A doubt about meaning or scope is no work: the human's, or pb's default.
+export const workRoute = (work) => (changesOf(work) === STRUCTURE ? "refactor" : changesOf(work) !== BEHAVIOUR && work?.from?.step === ACCEPTED_STEP ? "fixer" : "build");
 // The accepted items no step was handed yet: work pb took into the run that nothing has tried (Progress rule 5). Only the
 // fixer's buy its stage a run; the build's go to the build.
-export const acceptedNotHanded = (ledger) => (Array.isArray(ledger?.tests?.edgeGaps) ? ledger.tests.edgeGaps : []).filter((gap) => gap.from?.step === ACCEPTED_STEP && acceptedRoute(gap) === "fixer" && gap.tried === undefined && gap.handed === undefined && gap.doubt === undefined);
+export const acceptedNotHanded = (ledger) => (Array.isArray(ledger?.tests?.edgeGaps) ? ledger.tests.edgeGaps : []).filter((gap) => workRoute(gap) === "fixer" && gap.tried === undefined && gap.handed === undefined && gap.doubt === undefined);
 // Whether a stage may run again, the one reading of it (the gate, pb status, the hold's route, the park, question add):
 // while its tries are not spent, or while accepted work no step was handed yet waits, which the run does first. Each item
 // buys the run that hands it, once: a repeat of it is no new item (edge-behaviour.mjs withEdgeGaps), so it buys none.

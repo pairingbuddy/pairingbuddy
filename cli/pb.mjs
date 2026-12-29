@@ -88,7 +88,7 @@ import { LOOP_FILE, noteTold, stateFingerprint } from "../shared-node/auto-loop.
 import { SKIP_HOLD, planShaOf, readSkips, skipsPathOf } from "../shared-node/route-skip.mjs";
 import { autoRunOf, isAutoMode } from "../shared-node/auto-mode.mjs";
 import { SESSION_RECORD_SOURCE, autoNow } from "../shared-node/session-mode.mjs";
-import { HARD, NEW_BEHAVIOUR, STALL_AFTER, acceptedRoute, routeOf as holdRouteOf, conflictRunStep, pausedOver, retryCause, sendBackMayGo, dirtyHold, takeBaseHold, takeInStep, takeInWay, triesSpentAt, withStageTry } from "../shared-node/auto-route.mjs";
+import { BEHAVIOUR, HARD, STALL_AFTER, workRoute, routeOf as holdRouteOf, conflictRunStep, pausedOver, retryCause, sendBackMayGo, dirtyHold, takeBaseHold, takeInStep, takeInWay, triesSpentAt, withStageTry } from "../shared-node/auto-route.mjs";
 import { clearPause, limitHold, readPause, writePause } from "../shared-node/pause.mjs";
 import { noteBuildDrift, readDriftMarker } from "../shared-node/session-build.mjs";
 import { driftOver } from "../shared-node/build-drift.mjs";
@@ -202,7 +202,7 @@ export const USAGE = {
   "plan slices": "pb plan slices [<plan id>]",
   "plan draft": "pb plan draft [<plan id>] [--no-open]",
   "question settle": "pb question settle <n> --rework | --run | --restack | --keep",
-  "question add": "pb question add [--defect (the review found a defect in the code being built: pb fixes it)] [--new-behaviour (the rework writes behaviour the code does not have yet: the build writes it test first)] [--recommend '<what you would do, which pb takes as its answer>'] --text <one plain line on what is decided and why it matters, then the details> | --text-file <path|->   (a gap in pb itself, not in the project: pb question add --pb-gap --text <what is wrong in pb>, which goes to pb's gaps record and never into the task)",
+  "question add": "pb question add [--new-behaviour (the work changes behaviour, a defect the review found or behaviour the code lacks: the build writes it test first)] [--recommend '<what you would do, which pb takes as its answer>'] --text <one plain line on what is decided and why it matters, then the details> | --text-file <path|->   (a gap in pb itself, not in the project: pb question add --pb-gap --text <what is wrong in pb>, which goes to pb's gaps record and never into the task)",
   "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> | --value-file <path|-> --reason <words> | --reason-file <path|->   (a file under .pairingbuddy/run/input/, written with the Write tool, holds a value the Bash guard refuses inline)",
   checks: "pb checks",
   "final-check": "pb final-check <id> --pass|--fail --note <what happened> | --note-file <path|-> | pb final-check run",
@@ -1774,12 +1774,11 @@ function questionAdd(args) {
   const rest = r === -1 ? before : [...before.slice(0, r), ...before.slice(r + 2)];
   // --pb-gap: the doubt is a gap in pb itself, not in the project, so it takes no recommendation for the project.
   const pbGap = rest.includes("--pb-gap");
-  // --defect: the review declared it a defect in the code under build, which is work: pb's own answer is to fix it.
-  const defect = rest.includes("--defect");
-  // --new-behaviour: the rework writes behaviour the code does not have yet, which the build writes test first.
+  // --new-behaviour: the one declaration that the work changes behaviour (a defect the review found, or behaviour the code
+  // lacks), which decides who does it (auto-route.mjs workRoute): pb's own answer is that work, for the build, test first.
   const newBehaviour = rest.includes("--new-behaviour");
-  const flags = rest.filter((flag) => flag !== "--pb-gap" && flag !== "--defect" && flag !== "--new-behaviour");
-  if (at === -1 || said === "" || recommend === "" || flags.length > 0 || (pbGap && (recommend !== null || defect)) || (newBehaviour && recommend === null && !defect)) throw new UsageError(usage);
+  const flags = rest.filter((flag) => flag !== "--pb-gap" && flag !== "--new-behaviour");
+  if (at === -1 || said === "" || recommend === "" || flags.length > 0 || (pbGap && (recommend !== null || newBehaviour))) throw new UsageError(usage);
   if (pbGap) return pbGapAdd(said);
   const text = recommend === null ? said : `${said} Recommended: ${recommend}`;
   const root = toplevel();
@@ -1790,24 +1789,23 @@ function questionAdd(args) {
   const record = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   const ledger = inUnit && existsSync(path) ? readLedger(path) : null;
   const where = inUnit ? { gate: "session", task: ledger !== null ? taskTitleOf(ledger) : "between tasks" } : { gate: "plan", task: "the plan" };
-  // The rework pb answers with: the session's recommendation, else the fix of the defect it declared. Neither: go on.
-  const [option, work] = recommend !== null ? [TAKE_RECOMMENDED, recommend] : defect ? [FIX_DEFECT, said] : [null, null];
+  // The rework pb answers with: the session's recommendation, else the behaviour it declared. Neither: go on.
+  const [option, work] = recommend !== null ? [TAKE_RECOMMENDED, recommend] : newBehaviour ? [CHANGE_BEHAVIOUR, said] : [null, null];
   const doubt = { step: "the session", ambiguity: text, ...(option === null ? {} : { ...acting(option, "Leave it as it is", { does: "rework" }), autoAnswer: `${option}: ${work}` }) };
   const linked = withStopLink(decideInUnit(root, record, { ...where, doubts: [doubt] }), ledger?.stop ?? null, text);
   const n = linked.questions.length;
   const takes = option !== null && ledger !== null && takesRecommended(ledger);
   // A rework taken while the run is held is work of the held task, so it is settled as that.
-  const marks = { ...(recommend === null ? {} : { recommended: recommend }), ...(defect ? { defect } : {}), ...(newBehaviour ? { changes: NEW_BEHAVIOUR } : {}), ...(takes ? { settled: "rework", rework: taskTitle(where.task) } : {}) };
+  const marks = { ...(recommend === null ? {} : { recommended: recommend }), ...(newBehaviour ? { changes: BEHAVIOUR } : {}), ...(takes ? { settled: "rework", rework: taskTitle(where.task) } : {}) };
   const added = { ...linked, questions: linked.questions.map((q, i) => (i === n - 1 ? { ...q, ...marks } : q)) };
   writeJsonAtomic(file, added);
-  // A rework taken into this task is its work: an item the step it declares is handed (task-decision.mjs), the build for
-  // new behaviour, else the stage's fixer first.
+  // A rework taken into this task is its work: an item (task-decision.mjs) for whoever what it changes names (workRoute).
   let item = null;
   if (takes) {
     takeRecommended(root, path);
     item = handDecisionToBuild(root, added.questions[n - 1]);
   }
-  const built = item !== null && acceptedRoute(item) === "build" && backToBuild(path);
+  const built = item !== null && workRoute(item) === "build" && backToBuild(path);
   const { answer } = added.questions[n - 1];
   const taken = built ? "The stop is cleared, and the run goes back to the build, which writes it test first; the safety net runs again after it. " : takes ? "The stop is cleared, and the stage runs again and does it first. " : "";
   return { ok: true, added: true, n, answer, action: `pb decided it: ${answer}. ${taken}It is written into the task, and the end review lists it. Run ${pbCommand("status --action")} and go on.` };
@@ -1842,8 +1840,8 @@ function pbGapAdd(text) {
 
 // The option a question offers for the rework the session recommends (--recommend): picking it asks for that rework.
 const TAKE_RECOMMENDED = "Do as recommended";
-// The option a doubt declared a defect (--defect) offers with no recommendation: picking it asks for the rework that fixes it.
-const FIX_DEFECT = "Fix the defect the review found";
+// The option a doubt declared behaviour (--new-behaviour) offers with no recommendation: picking it asks for that rework.
+const CHANGE_BEHAVIOUR = "Build it test first";
 
 // Whether pb's decision is work the held stage runs: under auto, while the run is held on its way to being set aside (a
 // stop only the human cannot lift, or a stage whose tries are spent). It is kept as an item, which is the stage's reason to
@@ -4579,10 +4577,9 @@ function stageBack(args) {
   refuseUntriedAccepted(root, readLedger(path));
   const contract = loadStages(PLUGIN_ROOT);
   const artifactsDir = artifactsDirOf(root);
-  // Declared new behaviour is the build's before a red check is the fixer's: that fixer only repairs what is there.
+  // Work the build does (gapsForBuild) goes to it before a red check goes to the repair-only fixer.
   const start = readLedger(path);
-  const toBuild = isStageActive(start) && start.stop === null && gapsForBuild(start, backOf(root, contract, artifactsDir, start)).length > 0;
-  const mended = toBuild ? null : ownRedAtStart(root, path);
+  const mended = isStageActive(start) && start.stop === null && gapsForBuild(start, backOf(root, contract, artifactsDir, start)).length > 0 ? null : ownRedAtStart(root, path);
   if (mended !== null) return mended;
   const redWords = redCheckWords(root, readLedger(path));
   let back;
@@ -4645,11 +4642,11 @@ function sentBackTo(ledger, contract, { from, upstream, open }) {
   return withStageStatus({ ...ledger, gates: kept, sentBack: [...(ledger.sentBack ?? []), { from, to: upstream, seq: ledger.seq + 1, ...(open === null ? {} : { open }) }] }, upstream, REDO_STATUS);
 }
 
-// The gaps the build is handed now: declared new behaviour no build pass was handed yet, when the build ran before this
-// stage. They go first, red suite or not, as the red may be just what they lack (Progress rule 5); a red suite takes its
-// own route only once their send-backs stall.
+// The gaps the build is handed now: behaviour (workRoute) no build pass was handed yet, when the build ran before this
+// stage. They go first, red suite or not, as the red may be just what they lack; a red suite takes its own route only
+// once their send-backs stall.
 function gapsForBuild(ledger, { upstream, edgeFacts }) {
-  const pending = upstream === TDD_STAGE ? pendingEdgeGaps(edgeFacts) : [];
+  const pending = upstream === TDD_STAGE ? pendingEdgeGaps(edgeFacts).filter((gap) => workRoute(gap) === "build") : [];
   return suiteRedProblem({ ledger }) === null || sendBackMayGo(sentBackSeries(ledger), pending.length) ? pending : [];
 }
 
