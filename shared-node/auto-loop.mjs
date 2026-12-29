@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { loopHoldFrom } from "./auto-route.mjs";
 import { pbBuild } from "./pb-build.mjs";
 import { configFileOf } from "./plan-store.mjs";
+import { humanWaitIn } from "./leak-check.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 const HISTORY = 40;
@@ -66,7 +67,7 @@ function baseTip(root, unitText) {
 // The one fingerprint of what pb's next step is made from (ARCHITECTURE.md, Progress rules: progress is guaranteed in one
 // place). pb's step is a function of these inputs and of pb's build, so the step and its inputs are fingerprinted as one:
 // HEAD, the branch, the tree outside pb's own state, the base's tip, the unit (its questions and answers), the run's
-// records (the ledger with its task text, a crash, a kept refusal), the parked units, the human's guidance, the config
+// records (the ledger with its task text, a crash, the wait on a human line), the parked units, the human's guidance, the config
 // and pb's build. The loop guard counts a step told again on it: a refusal a verb meets only by acting, which its
 // precondition cannot see (shared-node/preconditions.mjs), is caught here.
 export function stateFingerprint(root) {
@@ -83,7 +84,8 @@ export function stateFingerprint(root) {
     ledgerState(join(run, "task", "ledger.json")),
     // The crash as a step changes it: its verb and message, never the time it was kept, which is new on every crash.
     crashState(join(run, "task", "crash.json")),
-    text(join(run, "human-wait.json")),
+    // The wait on the human's line: leak hits not allowed, else the kept refusal (human-wait.mjs humanWaitOf).
+    JSON.stringify(humanWaitIn(run) ?? null),
     parked,
     ...INPUT_FILES.map((name) => text(configFileOf(root, name))),
     pbBuild(),

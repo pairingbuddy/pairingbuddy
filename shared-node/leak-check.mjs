@@ -7,6 +7,9 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { redacted, scanDiff, scanText } from "./leak-scan.mjs";
+import { HUMAN_WAIT_FILE, humanWaitOf, unallowedLeaks } from "./human-wait.mjs";
+
+export { leakRefusalText } from "./human-wait.mjs";
 
 export const FINDINGS_FILE = "leak-findings.json";
 export const ALLOWED_FILE = "leak-allowed.json";
@@ -30,8 +33,7 @@ const readJson = (path, fallback) => (existsSync(path) ? JSON.parse(readFileSync
 
 // The hits the human has not allowed, numbered from 1 and kept for pb human leak allow.
 export function pendingLeaks(runDir, findings) {
-  const allowed = new Set(readJson(join(runDir, ALLOWED_FILE), []).map(({ fingerprint }) => fingerprint));
-  const pending = findings.filter(({ fingerprint }) => !allowed.has(fingerprint)).map((finding, i) => ({ n: i + 1, ...finding }));
+  const pending = unallowedLeaks(findings, readJson(join(runDir, ALLOWED_FILE), [])).map((finding, i) => ({ n: i + 1, ...finding }));
   writeFileSync(join(runDir, FINDINGS_FILE), `${JSON.stringify(pending, null, 2)}\n`);
   return pending;
 }
@@ -44,8 +46,18 @@ export function allowLeak(runDir) {
   writeFileSync(join(runDir, ALLOWED_FILE), `${JSON.stringify(allowed, null, 2)}\n`);
 }
 
-// The refusal's words: each hit, what to do, and the one decision for all of them (line(verb) gives the human's choice).
-export function leakRefusalText(pending, line) {
-  const hits = pending.map(({ n, kind, shown, where }) => `${n}. ${kind} ${shown} in ${where}`).join("; ");
-  return `not published: what would leave the machine looks like it holds a secret or personal data: ${hits}. Nothing was pushed or opened, and no attempt was used. Take it out (rewrite the commit, or the draft) and run the same pb command again. If they are false alarms, only the human can let them through, with one decision for all ${pending.length}: ${line("leak allow all")}, or ${line("leak refuse")} to have them taken out`;
+// pb human leak refuse: the human's answer to the hits of the last check, so they no longer wait on the human; the next
+// check finds what is still there.
+export const refuseLeak = (runDir) => writeFileSync(join(runDir, FINDINGS_FILE), "[]\n");
+
+// The wait on the human's line the run in runDir stands on (human-wait.mjs humanWaitOf), or undefined. Never throws.
+export function humanWaitIn(runDir) {
+  const read = (name) => {
+    try {
+      return readJson(join(runDir, name), undefined);
+    } catch {
+      return undefined;
+    }
+  };
+  return humanWaitOf({ refusal: read(HUMAN_WAIT_FILE), findings: read(FINDINGS_FILE), allowed: read(ALLOWED_FILE) });
 }

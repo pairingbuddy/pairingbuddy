@@ -122,7 +122,7 @@ export function parkedWait(entry, ledger, context = {}) {
 function waitOf(entry, ledger, context) {
   if (parkedRoute(entry, ledger, context) !== null) return null;
   const base = { id: entry?.id, unit: parkedUnitName(entry, context.planText), kind: entry?.kind };
-  if (isHeld(entry)) return { ...base, what: `held: ${oneLine(entry.hold.reason)}${typeof entry.hold.waitsOn === "string" ? `; it waits for "${entry.hold.waitsOn}" to publish, and pb takes it up once the unit it stacks on is out` : ""}`, ask: `"${base.unit}" is held for you: ${oneLine(entry.hold.reason)}. pb does not take it up on its own while the hold stands. Pick ${GO_ON_CHOICE} to release it, or type what should change first: pb reworks it, then asks again.`, options: [GO_ON_CHOICE], typed: HELD_TYPED };
+  if (isHeld(entry)) return { ...base, what: `held: ${oneLine(entry.hold.reason)}`, ask: `"${base.unit}" is held for you: ${oneLine(entry.hold.reason)}. pb does not take it up on its own while the hold stands. Pick ${GO_ON_CHOICE} to release it, or type what should change first: pb reworks it, then asks again.`, options: [GO_ON_CHOICE], typed: HELD_TYPED };
   // A publish unit pb does not take up on its own waits for the human's approval, asked from its ledger's question or,
   // with none there, from the question its parked entry kept (live, 2026-12-17: two finished pull requests showed nowhere).
   if (entry?.kind === "publish") {
@@ -308,6 +308,21 @@ export const settleDoubts = (unit) => (unit?.questions ?? []).filter((question) 
 
 // What a unit stacked on an unpublished root waits for, named for pb status and pb human parked list.
 export const waitsOnRootWhy = (rootUnit) => `it stacks on "${rootUnit}", which is not published yet, so its publish would be refused: pb takes "${rootUnit}" up first, and this unit goes on once "${rootUnit}" is out`;
+// The unpublished unit at the top of the local stack under entry, or null when it stacks on nothing unpublished. A parent
+// that is open, or not parked, ends the walk: it is the root as far as pb can tell.
+export function unpublishedRootOf(entry, entries) {
+  let current = entry;
+  const seen = new Set();
+  while (current?.stackedOn?.local === true && typeof current.stackedOn.unit === "string" && !seen.has(current.stackedOn.unit)) {
+    const name = current.stackedOn.unit;
+    seen.add(name);
+    const parent = entries.find((other) => other.unit === name);
+    if (parent === undefined || parent.stackedOn?.local !== true) return name;
+    current = parent;
+  }
+  return null;
+}
+
 // Why a unit is taken up once the unit it stacked on locally is published.
 export const parentPublishedWhy = (parentUnit) => `"${parentUnit}", the unit it stacks on, is published now, so pb takes it up once to take that base in and go on, a hold of the session's included`;
 
@@ -340,8 +355,10 @@ export function staleRoute(entry, stale) {
 // unit.json and { parked } the names of the units parked now.
 export function parkedRoute(entry, ledger, context = {}) {
   if (typeof context.parentPublished === "string") return routed("parent-published", parentPublishedWhy(context.parentPublished));
-  if (isHeld(entry)) return context.heldBase === true ? routed("held-base") : null;
   const waitsOnRoot = typeof context.waitsOn === "string" ? routed("waits-on-root", waitsOnRootWhy(context.waitsOn)) : null;
+  // A hold on a unit stacked on an unpublished one is no human question: no answer moves it before that unit is out, and
+  // once it is, pb takes it up on its own (parent-published, above), the hold included.
+  if (isHeld(entry)) return context.heldBase === true ? routed("held-base") : waitsOnRoot;
   if (entry?.kind === "publish") {
     const first = firstPendingTask(unitsOf(context.planText), entry.unit);
     const standing = publishStanding(entry, ledger, { answered: answeredQuestions(context.unit).length > 0, first });

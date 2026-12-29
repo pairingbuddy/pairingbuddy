@@ -45,6 +45,15 @@ test('with no run open, the parked units waiting are still counted, and STATUS s
   expect(band, 'the band says it with no run as well').toContain('◆ 1 needs you · /pb-questions')
 })
 
+// A unit held on top of a unit not published yet waits on that unit: no answer of the human's moves it, so it is not counted.
+test('a held unit stacked on an unpublished parked unit is not counted as waiting on the human', HEAVY, async ($, on) => {
+  const held = { id: '002-orders', unit: 'Orders', kind: 'aside', branch: 'feat/orders', stackedOn: { unit: 'Export', branch: 'feat/export', local: true }, hold: { reason: 'skipped: its base is not published', at: '2026-11-14T09:00:00.000Z', why: null } }
+  const { lines } = await shown($, on, { ...parkedFiles, '.pairingbuddy/parked/002-orders/parked.json': held })
+
+  const at = lines.findIndex(line => line.startsWith('FOR YOU'))
+  expect(lines.slice(at, at + 2).map(line => line.trim()), JSON.stringify(lines)).toEqual(['FOR YOU  1 needs your answer · /pb-questions', 'Export'])
+})
+
 function recordRuns(on: Function) {
   const runs: string[][] = []
   on('process.run', async (_: unknown, e: { argv: string[] }) => (runs.push(e.argv), { value: { stdout: '{"ok":true}', stderr: '', exitCode: 0 } }))

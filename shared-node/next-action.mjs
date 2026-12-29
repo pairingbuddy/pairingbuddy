@@ -10,7 +10,8 @@ import { graphFor, isStageActive, isStageUnstarted, loadStages, nextAttempt, nex
 import { humanCommand, pbCommand, shaMismatchRemedy } from "./verbs.mjs";
 import { SPIKE_SETUP_FILE } from "./unit-files.mjs";
 import { fixesLine, forYou, plainName, stageRun } from "./plain-names.mjs";
-import { HUMAN_WAIT_FILE, withHumanWait } from "./human-wait.mjs";
+import { withHumanWait } from "./human-wait.mjs";
+import { humanWaitIn } from "./leak-check.mjs";
 import { firstPassing, refusedAction, refusedRouteAround } from "./preconditions.mjs";
 import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
 import { unitStatusRunning } from "./unit-status-mark.mjs";
@@ -405,8 +406,7 @@ function humanLineAction(ledger, root) {
 
 // That wait, { why, lines } (what the human picks or types, as sentences), or undefined.
 function humanLineWait(ledger, root) {
-  const run = join(root, ".pairingbuddy", "run");
-  const refusal = readJsonOr(join(run, HUMAN_WAIT_FILE), undefined);
+  const refusal = humanWaitIn(join(root, ".pairingbuddy", "run"));
   if (Array.isArray(refusal?.lines) && refusal.lines.length === 0) return undefined;
   const wait = withHumanWait(ledger, { refusal })?.needsHuman;
   if (wait === ledger.needsHuman || wait?.gate === undefined) return undefined;

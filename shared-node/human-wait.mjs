@@ -3,7 +3,7 @@
 // the band, the alert and the status line say WAITING FOR YOU with what to type, instead of "working" while nothing
 // moves.
 
-import { DOOR } from "./human-door.mjs";
+import { DOOR, doorChoice } from "./human-door.mjs";
 
 // The gate-like id the wait stands under in needsHuman.
 export const HUMAN_LINE = "human-line";
@@ -28,6 +28,28 @@ export function withHumanWait(ledger, { refusal } = {}) {
   if (ledger?.stop || ledger?.needsHuman || !refusal?.verb) return ledger;
   if (Array.isArray(refusal.lines) && refusal.lines.length === 0) return refusal.seq === (ledger?.seq ?? null) ? { ...(ledger ?? {}), needsHuman: repeatWait(refusal) } : ledger;
   return { ...(ledger ?? {}), needsHuman: refusalWait(refusal) };
+}
+
+// The hits of pb publish's last leak check (run/leak-findings.json) the human has not allowed (run/leak-allowed.json).
+export function unallowedLeaks(findings, allowed) {
+  const through = new Set((Array.isArray(allowed) ? allowed : []).map((hit) => hit?.fingerprint));
+  return (Array.isArray(findings) ? findings : []).filter((hit) => !through.has(hit?.fingerprint));
+}
+
+// The refusal's words: each hit, what to do, and the one decision for all of them (line(verb) gives the human's choice).
+export function leakRefusalText(pending, line) {
+  const hits = pending.map(({ n, kind, shown, where }) => `${n}. ${kind} ${shown} in ${where}`).join("; ");
+  return `not published: what would leave the machine looks like it holds a secret or personal data: ${hits}. Nothing was pushed or opened, and no attempt was used. Take it out (rewrite the commit, or the draft) and run the same pb command again. If they are false alarms, only the human can let them through, with one decision for all ${pending.length}: ${line("leak allow all")}, or ${line("leak refuse")} to have them taken out`;
+}
+
+// The wait on a line only the human types that a run stands on (progress rule 3): leak hits not allowed are one by
+// themselves, whether or not pb kept the refusal that named them (a session that starts its stage again loses it), else
+// the kept refusal. refusal: run/human-wait.json; findings, allowed: the leak check's two files.
+const LEAK_ARGVS = [["leak", "allow", "all"], ["leak", "refuse"]];
+export function humanWaitOf({ refusal, findings, allowed } = {}) {
+  const pending = unallowedLeaks(findings, allowed);
+  if (pending.length === 0) return refusal ?? undefined;
+  return { verb: "publish", message: leakRefusalText(pending, (verb) => `pb human ${verb}`), lines: LEAK_ARGVS.map((argv) => `pb human ${argv.join(" ")}`), actions: LEAK_ARGVS.map((argv) => ({ label: doorChoice(argv).label, argv })) };
 }
 
 // A step pb status --action names as a refusal, since its precondition fails on the run as it stands
