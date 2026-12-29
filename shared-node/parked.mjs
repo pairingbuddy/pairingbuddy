@@ -370,12 +370,12 @@ export function entryFacts(root, entry, units, { auto: given } = {}) {
     const route = standing.needsWork ? "work" : standing.approved ? "approved" : null;
     // Stacked on an unpublished root, its publish would be refused: it waits on that root, which pb takes up first.
     if (route === null && stack.waitsOn !== undefined && autoPublishes(entry, ledger, { auto, unit: unitFile, build })) return { ...facts, waiting: true, waitsOn: stack.waitsOn };
-    // In auto mode a unit that waits only on its approval goes out as a draft (parked-view.mjs autoPublishes): pb takes
-    // it up as it takes an approved one, once per head.
-    if (route === null && autoPublishes(entry, ledger, { auto, unit: unitFile, build })) return { ...facts, waiting: false, approved: true, needsWork: false, cause: autoPublishCause(entry, build), route: "auto-publish" };
     // Held only by files resolved by hand that pb never reviewed: under auto, or at the human's pick, pb takes it up to
     // review them (parked-view.mjs reviewsMerge), work of the kind a Mend is, once per head.
     if (route === null && reviewsMerge(entry, ledger, { auto, unit: unitFile, build })) return { ...facts, waiting: false, approved: false, needsWork: true, work: "mend", cause: mergeReviewCause(entry, build), route: "merge-review" };
+    // In auto mode a unit that waits only on its approval, or on a doubt its draft carries, goes out as a draft
+    // (parked-view.mjs autoPublishes): pb takes it up as it takes an approved one, once per head.
+    if (route === null && autoPublishes(entry, ledger, { auto, unit: unitFile, build })) return { ...facts, waiting: false, approved: true, needsWork: false, cause: autoPublishCause(entry, build), route: "auto-publish" };
     return { ...facts, waiting: standing.waiting, approved: standing.approved, needsWork: standing.needsWork, ...(standing.work !== null ? { work: standing.work } : {}), ...(standing.cause !== null ? { cause: standing.cause } : {}), ...(route !== null ? { route } : {}) };
   }
   if (entry.kind === "decision") {

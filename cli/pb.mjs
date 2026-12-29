@@ -45,7 +45,7 @@ import { insertTaskInUnit, removeTask, replaceTask } from "../shared-node/plan-t
 import { choosePlan, configFileOf, createPlan, listPlans, planDirOf, planFileOf } from "../shared-node/plan-store.mjs";
 import { sliceProblems } from "../shared-node/slice-check.mjs";
 import { draftSteps, renderPlanDraftPage } from "../shared-node/plan-draft-page.mjs";
-import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPureRebase, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, SUITE_STAGE, suiteMissingOnHead, refreshPrReason, targetBranch, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
+import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPureRebase, handResolved, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, SUITE_STAGE, suiteMissingOnHead, refreshPrReason, targetBranch, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, ownRange, refShas, renderBranch } from "../shared-node/unit.mjs";
@@ -1059,11 +1059,11 @@ function queueDefectRework(root, path, ledger, defects) {
 // The body's list for review (draft-defects.mjs withDefectsForReview), written by pb itself so no draft is written again
 // only to add it: every likely code defect left so far past the rework limits, and under auto every real problem the
 // draft's review left in the text after its one redraft (gates.mjs draftTextProblems), which then holds G:publish no more,
-// and the doubt of a stuck unit pb settled (parked-view.mjs settleDoubts, progress rule 4).
-// The lint runs again on the body that stands, so G:publish never shows a lint of the body before the list.
+// the doubt of a stuck unit pb settled (parked-view.mjs settleDoubts, progress rule 4) and files resolved by hand that no
+// review saw (publish.mjs handResolved). The lint runs again on the body that stands, never a lint of the body before it.
 function writeReviewList(root, ledger, unit = readUnitOrRefuse(root)) {
   const defects = defectsLeft(chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries);
-  const text = autoRun(ledger) ? [...draftTextProblems(root, ledger).map((finding) => ({ gist: draftTextLine(finding) })), ...settleDoubts(unit)] : [];
+  const text = autoRun(ledger) ? [...draftTextProblems(root, ledger).map((finding) => ({ gist: draftTextLine(finding) })), ...settleDoubts(unit), ...[handResolved(unit)].filter(Boolean).map((gist) => ({ gist }))] : [];
   const body = readFileSync(prBodyPath(root), "utf8");
   const listed = withDefectsForReview(body, [...defects, ...text]);
   if (listed === body) return;
@@ -8978,6 +8978,9 @@ async function unitSwitch(args) {
     // What it releases is the one rule the chooser read (shared-node/movable.mjs releasedBySwitch), so a unit named "can go
     // on" is never parked again on the next status: its kept refusal goes too, unless the line the human picked runs below.
     if (released) {
+      // Their go-on after their own stop at a gate is their answer there, as at the go-on question: the gate is approved as theirs.
+      const stoppedAt = entry.goOn === true && parkedLedger !== null ? answeredGate(gatesFor(loadStages(PLUGIN_ROOT), parkedLedger.taskType), parkedLedger) : undefined;
+      if (stoppedAt?.answer === "stop") updateLedger(ledgerPathOf(root), (ledger) => recordApproval(ledger, stoppedAt.name, gatesFor(loadStages(PLUGIN_ROOT), ledger.taskType), {}, undefined, "human"));
       const held = readLedger(ledgerPathOf(root));
       if (held.stop !== null || existsSync(join(taskDirOf(root), CRASH_FILE)) || stageDead(held, root)) stageFail([]);
       updateLedger(ledgerPathOf(root), (ledger) => ({ ...withoutPublishTries(ledger), stopsCleared: {}, ...(retry ? { task: retryNote(ledger.task, back.failure) } : {}) }));

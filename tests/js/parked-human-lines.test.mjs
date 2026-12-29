@@ -76,6 +76,24 @@ test("pb human parked <id> go-on answers the go-on question a parked unit's stop
   assert.equal(entryFacts(repo.dir, entryOf(repo.dir, "003-t9a"), null).waiting, false);
 });
 
+// The human stopped a parked unit at G:type, and later picked Go on for it from /pb-questions, which pb kept on its entry
+// only: the go-on is their answer at that gate. pb takes the unit up on its own, and the switch approves the gate as theirs.
+test("a parked unit the human said go on to after their own stop at a gate is taken up, and the switch approves that gate", () => {
+  const { repo } = fixture({ openUnit: false });
+  const ledgerPath = join(parkedRun(repo.dir, "003-t9a"), "task", "ledger.json");
+  writeLedger(ledgerPath, { ...readLedger(ledgerPath), needsHuman: null });
+  const entryPath = join(repo.dir, ".pairingbuddy", "parked", "003-t9a", "parked.json");
+  writeFileSync(entryPath, JSON.stringify({ ...JSON.parse(readFileSync(entryPath, "utf8")), goOn: true }));
+
+  assert.equal(entryFacts(repo.dir, entryOf(repo.dir, "003-t9a"), null).route, "go-on");
+  const said = pb(repo, "unit", "switch", "003-t9a");
+
+  assert.equal(said.code, 0, `${said.stderr}${said.stdout}`);
+  const ledger = readLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"));
+  assert.equal(ledger.stop, null);
+  assert.deepEqual([ledger.gates["G:type"].source, ledger.gates["G:type"].answer], ["human", "approve"]);
+});
+
 test("pb human approve <gate> for a gate a parked unit holds is refused with the line that answers it", () => {
   const { repo } = fixture();
 
