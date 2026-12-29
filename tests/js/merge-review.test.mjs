@@ -202,14 +202,15 @@ describe("a parked publish blocked only by files resolved by hand", () => {
     assert.match(routed.why, /review/);
   });
 
-  test("once per head: taken up for it at this head already, it waits on the human", () => {
+  // Progress rule 4: what no review settles is a doubt the draft carries, never a wait on the human under auto.
+  test("once per head: taken up for it at this head already, it goes out as a draft that carries the doubt", () => {
     const offered = { ...entry, offered: [mergeReviewCause(entry, undefined)] };
 
-    assert.equal(parkedRoute(offered, ledger, { auto: true, unit }), null);
+    assert.equal(parkedRoute(offered, ledger, { auto: true, unit })?.route, "auto-publish");
   });
 
-  test("with no plan to hold the review task, it waits on the human as before", () => {
-    assert.equal(parkedRoute(entry, ledger, { auto: true, unit: { ...unit, plan: null } }), null);
+  test("with no plan to hold the review task, it goes out as a draft that carries the doubt", () => {
+    assert.equal(parkedRoute(entry, ledger, { auto: true, unit: { ...unit, plan: null } })?.route, "auto-publish");
   });
 
   test("a fix branch publishing would force-push stays the human's", () => {

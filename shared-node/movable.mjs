@@ -22,7 +22,7 @@ const TYPE_GATE = "G:type";
 // Whether taking the unit up clears what it holds of its own: the human said go on, pb takes its own failure up again,
 // pb changed since it stopped, pb cleared a stop whose cause is gone at its HEAD (staleCleared, stale-stop.mjs), or pb set
 // it aside for another unit (nobody was asked anything). A gate's open question, and the human's answer at one, are
-// released only by the human.
+// released only by the human: their go-on after their own stop at a gate is their answer there (pb unit switch approves it).
 export function releasedBySwitch(entry, { rebuilt = false } = {}) {
   if (entry?.kind === "aside") return true;
   return entry?.kind === "decision" && (entry.goOn === true || entry.staleCleared !== undefined || retryLater(entry) || rebuilt === true);
@@ -40,6 +40,7 @@ export function afterSwitch(state) {
     ...state,
     entry: released ? { ...state.entry, held: false } : state.entry,
     ledger: ledger === null ? null : { ...ledger, stop: released ? null : ledger.stop ?? null, needsHuman: asked?.gate === PUBLISH_GATE || (asked?.gate === TYPE_GATE && state.typePinned === true) ? null : asked },
+    answered: state.entry?.goOn === true && state.answered?.answer === "stop" ? undefined : state.answered,
     refusal: released ? null : (state.refusal ?? null),
     crashed: released ? false : state.crashed === true,
   };

@@ -237,12 +237,11 @@ const laterInstruction = (entry, ledger, gate) => withdrawnAtHead(ledger, gate, 
 // passes it once its own checks hold. Once per inputs (autoPublishCause, auto-route.mjs takeUpInputs): one that comes back
 // parked on the same head, base and pb build waits on the human.
 export const autoPublishCause = (entry, build) => `auto-publish:${takeUpInputs(entry, build)}`;
-// One the auto policy can never pass (files resolved by hand in a base merge that pb never reviewed, or a fix branch that
-// publishing would force-push: gates.mjs autoPublishPasses) is the human's: taking it up would only park it back.
+// One the auto policy can never pass (a fix branch that publishing would force-push: gates.mjs autoPublishPasses) is the
+// human's: taking it up would only park it back. Files resolved by hand that no review saw are a doubt the draft carries.
 // context.unit: the unit's record.
 export function autoPublishes(entry, ledger, context = {}) {
-  if (isHeld(entry) || entry?.kind !== "publish" || !autoNowIn(context) || ledger?.stop) return false;
-  if (context.unit != null && (handResolved(context.unit) !== null || rewrittenBranch(context.unit) !== null)) return false;
+  if (isHeld(entry) || entry?.kind !== "publish" || !autoNowIn(context) || ledger?.stop || rewrittenBranch(context.unit ?? {}) !== null) return false;
   return !laterInstruction(entry, ledger, "G:publish") && !offeredFor(entry, autoPublishCause(entry, context.build));
 }
 
@@ -367,8 +366,8 @@ export function parkedRoute(entry, ledger, context = {}) {
     // Under auto it would go out as a draft, and pb publish refuses it until the root is out: it waits on the root. With
     // a human it is asked for its approval as before, and goes out after its parent.
     if (waitsOnRoot !== null && autoFor(ledger, context)) return waitsOnRoot;
-    if (autoPublishes(entry, ledger, context)) return routed("auto-publish");
-    return reviewsMerge(entry, ledger, context) ? routed("merge-review") : null;
+    if (reviewsMerge(entry, ledger, context)) return routed("merge-review");
+    return autoPublishes(entry, ledger, context) ? routed("auto-publish") : null;
   }
   if (entry?.kind === "decision") {
     if (ledger?.needsHuman) return autoAnswersGate(entry, ledger, context) ? routed("auto-gate") : settlesItself(entry, ledger, context) ? routed("settle") : null;

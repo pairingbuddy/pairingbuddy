@@ -1347,7 +1347,7 @@ const handDoneReason = (root) => {
   return titles.length === 0 ? null : `these tasks were done by hand and pb never reviewed them: ${titles.join(", ")}`;
 };
 
-export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && autoRun(ledger) && draftUnfixedReason(root, ledger) === null && openDraftDefects(root, ledger).length === 0 && unitHasLensRecords(readUnit(root)) && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && rewrittenBranch(readUnit(root)) === null;
+export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && autoRun(ledger) && draftUnfixedReason(root, ledger) === null && openDraftDefects(root, ledger).length === 0 && unitHasLensRecords(readUnit(root)) && handDoneTasks(root).length === 0 && rewrittenBranch(readUnit(root)) === null;
 
 // What the human reviews at G:publish outside auto: what pb decided for them while the run went on (its answers to the
 // unit's questions, the config changes it applied in the unit), the notes the rework limits left, and any question

@@ -22,12 +22,20 @@ test("a unit held on a line the human has not answered cannot move", () => {
   assert.equal(movableNow({ entry: { kind: "decision", held: true }, ledger: { stop: null, needsHuman: null }, refusal: LINE }), false);
 });
 
-test("a gate question, or the human's stop answer at a gate, is no hold any go-on releases", () => {
+test("a gate question still open is no hold any go-on releases", () => {
   const asked = { entry: { kind: "decision", goOn: true }, ledger: { stop: null, needsHuman: { gate: "G:scenarios" } }, refusal: null };
-  const stopped = { entry: { kind: "decision", goOn: true }, ledger: { stop: null, needsHuman: null }, answered: { answer: "stop", gate: "G:scenarios" }, refusal: null };
 
   assert.equal(movableNow(asked), false);
-  assert.equal(movableNow(stopped), false);
+});
+
+test("the human's go-on after their own stop at a gate lifts that stop: the go-on is their answer there", () => {
+  const stop = { code: "human-stopped", reason: "the human answered stop at G:type" };
+  const stopped = { entry: { kind: "decision", goOn: true }, ledger: { stop, needsHuman: null }, answered: { answer: "stop", gate: "G:type" }, refusal: null };
+
+  assert.equal(movableNow(stopped), true);
+  assert.equal(afterSwitch(stopped).answered, undefined);
+  assert.equal(movableNow({ ...stopped, entry: { kind: "decision" } }), false, "with no go-on their stop stands");
+  assert.equal(movableNow({ ...stopped, entry: { kind: "decision" }, rebuilt: true }), false, "a new pb build never lifts the human's own stop");
 });
 
 test("a stop moves only once released: the human's go-on, pb's own retry, or a new pb build", () => {

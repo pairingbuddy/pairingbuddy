@@ -133,16 +133,12 @@ describe("evidence reasons", () => {
     assert.deepEqual(refusals, [], "the hand-done box is not asked for a record");
   });
 
-  test("publish-auto-refuses-a-hand-resolved-base-merge: only the human's approval publishes what was resolved by hand", () => {
+  // Under auto the draft carries the files resolved by hand as a doubt in its body (progress rule 4): no refusal.
+  test("publish-auto-takes-a-hand-resolved-base-merge: the draft carries it, so no approval refuses it", () => {
     const unit = { ...facts().unit, tasks: [task({ lenses: { "safety-net": { code: {} } } })], baseMerges: [{ sha: HEAD, resolved: ["a.mjs"] }, { sha: OLD, resolved: [] }] };
-    const clean = { ...unit, baseMerges: [{ sha: OLD, resolved: [] }] };
 
-    const auto = evidenceRefusals(facts({ unit, approval: "auto" }));
-
-    assert.equal(auto.length, 1, `one refusal under auto: ${auto}`);
-    assert.match(auto[0], /resolved by hand in a merge of the base, which pb never reviewed: a\.mjs\. The human approves it in \/pb-questions/);
+    assert.deepEqual(evidenceRefusals(facts({ unit, approval: "auto" })), []);
     assert.deepEqual(evidenceRefusals(facts({ unit, approval: "human" })), []);
-    assert.deepEqual(evidenceRefusals(facts({ unit: clean, approval: "auto" })), [], "a clean merge holds nothing a review missed");
   });
 
   test("publish-auto-refuses-hand-done-work: pb never reviewed a hand-done task, so only the human's approval publishes it", () => {

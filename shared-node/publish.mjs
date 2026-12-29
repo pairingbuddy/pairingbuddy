@@ -57,8 +57,8 @@ const autoWithHandDone = ({ approval, planHandDone }) => {
 
 const LISTED_FILES = 8;
 
-// Why the unit's base merges need a human: the files written by hand in them, which no review has seen. Null when every
-// merge was git's own, or pb's review of the files resolved by hand in it ended (reviewed: unit-end.mjs withMergeReviewed).
+// The files written by hand in the unit's base merges, which no review saw: the human's outside auto, under auto a doubt
+// the draft lists. Null when every merge was git's own, or pb's review of them ended (unit-end.mjs withMergeReviewed).
 export function handResolved(unit) {
   const files = [...new Set((unit.baseMerges ?? []).filter((merge) => merge.reviewed === undefined).flatMap((merge) => merge.resolved))];
   if (files.length === 0) return null;
@@ -73,11 +73,6 @@ export function rewrittenBranch(unit) {
   const { onto, parentFrom, parentTo, headBefore } = unit.rebased;
   return `${unit.branch} was rebased onto ${onto} (its base moved from ${short(parentFrom)} to ${short(parentTo)}), so publishing force-pushes it over the PR head ${short(headBefore)}`;
 }
-
-const autoWithHandResolved = ({ unit, approval }) => {
-  const reason = approval === "auto" ? handResolved(unit) : null;
-  return reason === null ? null : `G:publish was passed by the auto policy, but there are ${reason}. The human approves it in /pb-questions`;
-};
 
 // The stage the publish run sends back to when no suite ran on HEAD: it runs the full suite itself (pr-draft). pb runs its
 // own suite: the human never types it.
@@ -139,7 +134,7 @@ export const BRANCH_CHECKS = [branchUnusable, branchProtected, notOnUnitBranch, 
 
 // The evidence checks, in the order they are reported.
 export const EVIDENCE_CHECKS = [
-  recordedTasks, untickedTasks, unsettledAnswers, withoutSafetyNet, staleFullSuite, staleApproval, unapproved, autoWithoutLensRecord, autoWithHandDone, autoWithHandResolved,
+  recordedTasks, untickedTasks, unsettledAnswers, withoutSafetyNet, staleFullSuite, staleApproval, unapproved, autoWithoutLensRecord, autoWithHandDone,
 ];
 
 // What closing in place of a push needs: the same fresh approval and green full suite on HEAD as a publish (H3: closing the

@@ -486,16 +486,31 @@ describe("auto-publish-gate-pass", () => {
     assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");
   });
 
-  test("publish-gate-asks-when-a-base-merge-was-resolved-by-hand", () => {
-    const { repo, recorded } = publishRepo({ mode: "auto" });
+  const HAND_RESOLVED = "files resolved by hand in a merge of the base, which pb never reviewed: file-1.mjs, file-2.mjs, file-3.mjs, file-4.mjs, file-5.mjs, file-6.mjs, file-7.mjs, file-8.mjs and 2 more";
+  const resolvedByHand = (mode) => {
+    const { repo, recorded } = publishRepo({ mode });
     seedTaskLensRecord(repo, recorded);
-    const resolved = Array.from({ length: 10 }, (_, i) => `file-${i + 1}.mjs`);
-    changeUnit(repo, { baseMerges: [{ sha: recorded[0], resolved }] });
+    changeUnit(repo, { baseMerges: [{ sha: recorded[0], resolved: Array.from({ length: 10 }, (_, i) => `file-${i + 1}.mjs`) }] });
+    return repo;
+  };
 
-    const asked = evalGate(repo);
+  test("publish-gate-asks-when-a-base-merge-was-resolved-by-hand", () => {
+    const asked = evalGate(resolvedByHand("default"));
 
     assert.equal(asked.result, "needs-human");
-    assert.equal(asked.reason, "files resolved by hand in a merge of the base, which pb never reviewed: file-1.mjs, file-2.mjs, file-3.mjs, file-4.mjs, file-5.mjs, file-6.mjs, file-7.mjs, file-8.mjs and 2 more");
+    assert.equal(asked.reason, HAND_RESOLVED);
+  });
+
+  // Progress rule 4: under auto a draft can carry what only a review would settle, so it opens with that doubt in its body.
+  test("under auto a base merge resolved by hand goes out as a draft whose body lists it for review", () => {
+    const repo = resolvedByHand("auto");
+
+    const passed = evalGate(repo);
+
+    assert.equal(passed.result, "auto-pass", JSON.stringify(passed));
+    const body = readFileSync(join(repo.dir, ".pairingbuddy", "run", "pr-body.md"), "utf8");
+    assert.match(body, /^## Likely defects left for review$/m);
+    assert.ok(body.includes(`- ${HAND_RESOLVED}`), body);
   });
 
   // A task with no title (a /code task whose text starts on a blank line) leaves a question's task empty: G:publish still

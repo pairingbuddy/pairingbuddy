@@ -116,7 +116,8 @@ test("status --action never routes the same parked publish units in a circle: no
   assert.equal(switchOf(last), undefined, last);
 });
 
-test("a parked publish whose G:publish auto cannot pass (files resolved by hand, never reviewed) is not taken up under auto", () => {
+// With no plan to hold a review task, the draft carries the files resolved by hand as its doubt (progress rule 4).
+test("a parked publish held by files resolved by hand that no review task can reach is taken up under auto to go out as a draft", () => {
   const { repo } = fixture({ reason: "files resolved by hand in a merge of the base, which pb never reviewed: a.txt" });
   for (const [n, unit] of UNITS.entries()) {
     const path = join(parkedRun(repo.dir, idOf(unit, n)), "unit.json");
@@ -126,8 +127,8 @@ test("a parked publish whose G:publish auto cannot pass (files resolved by hand,
 
   const said = status(repo);
 
-  assert.equal(switchOf(said.action), undefined, said.action);
-  assert.match(said.action, /pb-questions/, said.action);
+  assert.equal(switchOf(said.action), "001-alpha", said.action);
+  assert.doesNotMatch(said.action, /pb-questions/, said.action);
 });
 
 // A plan whose units are the parked ones, each with its one task done.
