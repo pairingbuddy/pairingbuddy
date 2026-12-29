@@ -286,9 +286,11 @@ export function autoAnswersGate(entry, ledger, context = {}) {
 export const settleCause = (entry, build) => `settle:${takeUpInputs(entry, build)}`;
 const stuckOn = (entry, ledger, refusal) => Boolean(ledger.needsHuman || ledger.stop || entry.stopRecord) || setAside(entry, refusal);
 // A gate's question is the human's whenever the session has one (autoAnswersGate reads the session's verdict too), and so is
-// their own stop, their own question, a later instruction of theirs at the gate, and a unit that reaches main or releases.
+// their own stop, their own question, a later instruction of theirs at the gate, a unit that reaches main or releases, and
+// a refusal of the step a settle ends at (pb publish) whose way through is a line only the human types (progress rule 3):
+// settling would meet it again on the same inputs, so the unit waits on that line until the human answers.
 const humansOnly = (entry, ledger, context) =>
-  (ledger.stop ?? entry.stopRecord)?.code === HUMAN_STOPPED || (ledger.needsHuman ? !autoNowIn(context) || ledger.needsHuman.wait !== undefined || laterInstruction(entry, ledger, ledger.needsHuman.gate) : false) || (context.promotes ?? promotesToMain(unitsOf(context.planText)?.find(({ unit }) => unit === entry.unit)));
+  (ledger.stop ?? entry.stopRecord)?.code === HUMAN_STOPPED || (heldOnLine(entry, ledger, context.refusal) && context.refusal.verb === "publish") || (ledger.needsHuman ? !autoNowIn(context) || ledger.needsHuman.wait !== undefined || laterInstruction(entry, ledger, ledger.needsHuman.gate) : false) || (context.promotes ?? promotesToMain(unitsOf(context.planText)?.find(({ unit }) => unit === entry.unit)));
 export function settlesItself(entry, ledger, context = {}) {
   // A hold the session set for the human (isHeld) is never pb's to settle.
   if (ledger === null || typeof ledger !== "object") return false;

@@ -290,7 +290,11 @@ from wording.
    stacked on it then publish on top of it (`retargetChildren` records their parent published), so no routing back to an
    unpublished root is needed beyond the units that wait on it by name. What still waits: the human's own stop or
    question, a later instruction of theirs at the gate, a unit that reaches main or releases (`Promotes:`), a `[HUMAN]`
-   task, a unit stacked on one not published yet, and a unit with no green commit, which stays parked with its doubt.
+   task, a unit stacked on one not published yet, a unit with no green commit, which stays parked with its doubt, and a
+   unit `pb publish` refused with a line only the human types (a leak hit: `pb human leak allow all` or `leak refuse`),
+   since the settle's draft would meet the same refusal: it waits on that line, other work goes on, and with none left pb
+   names the line. The human's answer clears the kept refusal (`run/human-wait.json`, in the fingerprint), and the same
+   draft goes out.
 5. **An accepted answer is work, and work reaches a step that can do it.** An answer pb accepts into the open run (a
    recommended rework it takes while the run is held, a decision that adds something, the human's answer to a stop) is
    kept as an item, a decision gap (`withDecisionGap` in `shared-node/task-decision.mjs`), never only as text in the task

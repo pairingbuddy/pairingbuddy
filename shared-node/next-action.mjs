@@ -308,7 +308,7 @@ function holdOf(contract, ledger, root, refused) {
     held: ledger.stop === null ? null : { code: ledger.stop.code, text: ledger.stop.why ?? ledger.stop.reason, futile: futileOf(ledger, root).why },
     spent: spentOf(contract, ledger),
     needsHuman: !waitsOnHuman(ledger, root) ? null : { gate: plainGate(ledger.needsHuman.gate), reason: ledger.needsHuman.reason },
-    humanLine: humanLineAction(ledger, root) !== undefined,
+    humanLine: humanLineWait(ledger, root)?.lines ?? false,
     refusal: () => refused ?? undefined,
   });
 }
@@ -399,13 +399,18 @@ function readJsonOr(path, fallback) {
 // What stands between the run and its next step while the human has a line to type (a refusal pb handed them): the session waits for it, so the Stop hook tells it once and lets it idle, never "task end"
 // again. Undefined while no such wait stands, or while a stop or a gate question already has the human.
 function humanLineAction(ledger, root) {
+  const wait = humanLineWait(ledger, root);
+  return wait === undefined ? undefined : `The run waits on a line only the human types: ${wait.why}. ${wait.lines} You have shown it to them: go no further until they have, then go on.`;
+}
+
+// That wait, { why, lines } (what the human picks or types, as sentences), or undefined.
+function humanLineWait(ledger, root) {
   const run = join(root, ".pairingbuddy", "run");
   const refusal = readJsonOr(join(run, HUMAN_WAIT_FILE), undefined);
   if (Array.isArray(refusal?.lines) && refusal.lines.length === 0) return undefined;
   const wait = withHumanWait(ledger, { refusal })?.needsHuman;
   if (wait === ledger.needsHuman || wait?.gate === undefined) return undefined;
-  const lines = wait.options.map((option) => (option.endsWith(".") ? option : `${option}.`)).join(" ");
-  return `The run waits on a line only the human types: ${wait.why}. ${lines} You have shown it to them: go no further until they have, then go on.`;
+  return { why: wait.why, lines: wait.options.map((option) => (option.endsWith(".") ? option : `${option}.`)).join(" ") };
 }
 
 // How the human moves the run here. An owner seen recently makes a plain adopt refuse, so the line is the --force one at
