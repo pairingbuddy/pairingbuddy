@@ -52,7 +52,8 @@ function decide({ taskDir, action }, sessionId, inChain) {
 
 // What a session with no human is told with the next step: its own doubt holds nothing up, since nobody would answer.
 // A step that is wrong has its way out (shared-node/route-skip.mjs SKIP_RULE): the hook names it with the step.
-const noHumanRule = (skipRule) => `No human answers in this session, so a turn that ends here waits for good. If you doubt the next step, set the doubt aside with pb question add --text and the question in single quotes (one with a single quote: write it under .pairingbuddy/run/input/ and pass --text-file <path>), then do the step anyway: pb's gates decide what needs the human. ${skipRule}`;
+// A defect the review found is work (route-skip.mjs DEFECT_DOUBT): the hook says to declare it.
+const noHumanRule = (skipRule, defectRule) => `No human answers in this session, so a turn that ends here waits for good. If you doubt the next step, set the doubt aside with pb question add --text and the question in single quotes (one with a single quote: write it under .pairingbuddy/run/input/ and pass --text-file <path>), then do the step anyway: pb's gates decide what needs the human. ${defectRule} ${skipRule}`;
 
 // Under auto (docs/design/strict-at-the-edges.md, the top rule) the turn never ends while any work can move: every hold
 // takes its automatic route (shared-node/auto-route.mjs), and the hook blocks the end with pb's next step every time, fresh
@@ -99,8 +100,8 @@ async function tellUnderAuto(payload, root) {
     said = afterLoop(run, payload.session_id);
   }
   if (said !== "block") return;
-  const { SKIP_RULE } = await import("../shared-node/route-skip.mjs");
-  process.stdout.write(JSON.stringify({ decision: "block", reason: `Pairing Buddy run at ${root}. ${noHumanRule(SKIP_RULE)} Next step: ${run.action}` }));
+  const { SKIP_RULE, DEFECT_DOUBT } = await import("../shared-node/route-skip.mjs");
+  process.stdout.write(JSON.stringify({ decision: "block", reason: `Pairing Buddy run at ${root}. ${noHumanRule(SKIP_RULE, DEFECT_DOUBT)} Next step: ${run.action}` }));
 }
 
 async function tellNextAction() {

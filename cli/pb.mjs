@@ -202,7 +202,7 @@ export const USAGE = {
   "plan slices": "pb plan slices [<plan id>]",
   "plan draft": "pb plan draft [<plan id>] [--no-open]",
   "question settle": "pb question settle <n> --rework | --run | --restack | --keep",
-  "question add": "pb question add [--recommend '<what you would do, which pb takes as its answer>'] --text <one plain line on what is decided and why it matters, then the details> | --text-file <path|->   (a gap in pb itself, not in the project: pb question add --pb-gap --text <what is wrong in pb>, which goes to pb's gaps record and never into the task)",
+  "question add": "pb question add [--defect (the review found a defect in the code being built: pb fixes it)] [--recommend '<what you would do, which pb takes as its answer>'] --text <one plain line on what is decided and why it matters, then the details> | --text-file <path|->   (a gap in pb itself, not in the project: pb question add --pb-gap --text <what is wrong in pb>, which goes to pb's gaps record and never into the task)",
   "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> | --value-file <path|-> --reason <words> | --reason-file <path|->   (a file under .pairingbuddy/run/input/, written with the Write tool, holds a value the Bash guard refuses inline)",
   checks: "pb checks",
   "final-check": "pb final-check <id> --pass|--fail --note <what happened> | --note-file <path|-> | pb final-check run",
@@ -1774,8 +1774,10 @@ function questionAdd(args) {
   const rest = r === -1 ? before : [...before.slice(0, r), ...before.slice(r + 2)];
   // --pb-gap: the doubt is a gap in pb itself, not in the project, so it takes no recommendation for the project.
   const pbGap = rest.includes("--pb-gap");
-  const flags = rest.filter((flag) => flag !== "--pb-gap");
-  if (at === -1 || said === "" || recommend === "" || flags.length > 0 || (pbGap && recommend !== null)) throw new UsageError(usage);
+  // --defect: the review declared it a defect in the code under build, which is work: pb's own answer is to fix it.
+  const defect = rest.includes("--defect");
+  const flags = rest.filter((flag) => flag !== "--pb-gap" && flag !== "--defect");
+  if (at === -1 || said === "" || recommend === "" || flags.length > 0 || (pbGap && (recommend !== null || defect))) throw new UsageError(usage);
   if (pbGap) return pbGapAdd(said);
   const text = recommend === null ? said : `${said} Recommended: ${recommend}`;
   const root = toplevel();
@@ -1786,12 +1788,14 @@ function questionAdd(args) {
   const record = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   const ledger = inUnit && existsSync(path) ? readLedger(path) : null;
   const where = inUnit ? { gate: "session", task: ledger !== null ? taskTitleOf(ledger) : "between tasks" } : { gate: "plan", task: "the plan" };
-  const doubt = { step: "the session", ambiguity: text, ...(recommend === null ? {} : { ...acting(TAKE_RECOMMENDED, "Leave it as it is", { does: "rework" }), autoAnswer: `${TAKE_RECOMMENDED}: ${recommend}` }) };
+  // The rework pb answers with: the session's recommendation, else the fix of the defect it declared. Neither: go on.
+  const [option, work] = recommend !== null ? [TAKE_RECOMMENDED, recommend] : defect ? [FIX_DEFECT, said] : [null, null];
+  const doubt = { step: "the session", ambiguity: text, ...(option === null ? {} : { ...acting(option, "Leave it as it is", { does: "rework" }), autoAnswer: `${option}: ${work}` }) };
   const linked = withStopLink(decideInUnit(root, record, { ...where, doubts: [doubt] }), ledger?.stop ?? null, text);
   const n = linked.questions.length;
-  const takes = recommend !== null && ledger !== null && takesRecommended(ledger);
-  // A recommended rework taken while the run is held is work of the held task, so it is settled as that.
-  const marks = { ...(recommend === null ? {} : { recommended: recommend }), ...(takes ? { settled: "rework", rework: taskTitle(where.task) } : {}) };
+  const takes = option !== null && ledger !== null && takesRecommended(ledger);
+  // A rework taken while the run is held is work of the held task, so it is settled as that.
+  const marks = { ...(recommend === null ? {} : { recommended: recommend }), ...(defect ? { defect } : {}), ...(takes ? { settled: "rework", rework: taskTitle(where.task) } : {}) };
   const added = { ...linked, questions: linked.questions.map((q, i) => (i === n - 1 ? { ...q, ...marks } : q)) };
   writeJsonAtomic(file, added);
   // A rework taken into this task is its work: an item the stage's doer is handed (task-decision.mjs).
@@ -1817,6 +1821,8 @@ function pbGapAdd(text) {
 
 // The option a question offers for the rework the session recommends (--recommend): picking it asks for that rework.
 const TAKE_RECOMMENDED = "Do as recommended";
+// The option a doubt declared a defect (--defect) offers with no recommendation: picking it asks for the rework that fixes it.
+const FIX_DEFECT = "Fix the defect the review found";
 
 // Whether pb's decision is work the held stage runs: under auto, while the run is held on its way to being set aside (a
 // stop only the human cannot lift, or a stage whose tries are spent). It is kept as an item, which is the stage's reason to
