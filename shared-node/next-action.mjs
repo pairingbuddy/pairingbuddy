@@ -367,9 +367,8 @@ function autoRun(base, contract, ledger, root) {
 }
 
 // Under auto a park comes second to a rework the session can name: a stop question that names it as recommended is taken
-// once in place of the park (pb question add --recommend), and G:publish asks the human whether to keep it. A rework that
-// writes behaviour the code lacks is declared so (--new-behaviour), and goes to the build (auto-route.mjs acceptedRoute).
-const RECOMMEND_FIRST = `If you can name one rework inside this unit that gets past this (no publish, push or plan change outside it), run ${pbCommand("question add --recommend '<that rework>' --text '<why>'")} first, with no single quote inside either, and do what it says: pb takes it once in place of the park. When that rework writes behaviour the code does not have yet (a fix was refused as new behaviour with no failing test), run ${pbCommand("question add --new-behaviour --recommend '<that rework>' --text '<why>'")} instead: it goes to the build, which writes it test first. Otherwise:`;
+// once in place of the park (pb question add --recommend), and G:publish asks the human whether to keep it.
+const RECOMMEND_FIRST = `If you can name one rework inside this unit that gets past this (no publish, push or plan change outside it), run ${pbCommand("question add --recommend '<that rework>' --text '<why>'")} first, or ${pbCommand("question add --new-behaviour --recommend '<that rework>' --text '<why>'")} when it changes behaviour (the build writes it test first), with no single quote inside either, and do what it says: pb takes it once in place of the park. Otherwise:`;
 
 // What the session says when nothing can go on: the open unit's reason and every parked unit waiting, in one queue.
 function waitAction(root, why) {

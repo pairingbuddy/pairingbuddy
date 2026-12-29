@@ -5,16 +5,12 @@
 // before any test runs; what is new behaviour goes back to the build as a new test case (edge gaps), which writes its
 // failing test first. The task's acceptance checks are judged here too, so a gap shows as failing acceptance during the
 // build. Pure: pb reads the files and runs the commands.
-import { ACCEPTED_STEP, NEW_BEHAVIOUR, acceptedRoute } from "./auto-route.mjs";
+import { workRoute } from "./auto-route.mjs";
 import { addedLines } from "./final-checks.mjs";
 import { isClosedCycle } from "./cycle-route.mjs";
 import { plainName } from "./plain-names.mjs";
 import { isTestPath } from "./related-tests.mjs";
 import { claimWords, sameClaim } from "./lens-merge.mjs";
-
-// The kind a step declares for an item that changes only how code or tests are written (new_structure), as a lens
-// finding declares it (changes, rework-limits.mjs STRUCTURE).
-const STRUCTURE = "structure";
 
 // The most new lines of code a change outside RED and GREEN may add with no failing test first. A fix of existing code,
 // a guard or a call put right, takes a few; an extract or a move adds almost none, its lines moved. A missing section,
@@ -309,10 +305,9 @@ export const gapDoubtText = (gap) => `${gap.id}: ${gap.text} (${gapOrigin(gap)})
 
 // The tests record with these gaps added, each text once: { id, text, from, kind? }. from: { stage, attempt, key, step,
 // files }. prefix names the ids: edge-<n> for behaviour a step handed back, decision-<n> for behaviour a decision made in
-// the middle of the task adds (task-decision.mjs), and acceptance-<n> for an acceptance check still failing. kind:
-// "structure" when the step declared the item structure, the refactor route's and never the build's; "behaviour" when an
-// accepted item was declared new behaviour (auto-route.mjs acceptedRoute), the build's and never the fixer's. An old record's gap
-// may still carry the part ({ n, of, whole }) an older pb split it into.
+// the middle of the task adds (task-decision.mjs), and acceptance-<n> for an acceptance check still failing. kind: what
+// the item was declared to change, which decides who does it (auto-route.mjs workRoute). An old record's gap may still
+// carry the part ({ n, of, whole }) an older pb split it into.
 export function withEdgeGaps(tests, texts, from, prefix = "edge", { kind = null } = {}) {
   const gaps = gapsOf(tests);
   const known = new Set(gaps.map(({ text }) => text));
@@ -323,7 +318,7 @@ export function withEdgeGaps(tests, texts, from, prefix = "edge", { kind = null 
   for (const text of texts) {
     if (known.has(text)) continue;
     known.add(text);
-    added.push({ id: `${prefix}-${numbered + added.length + 1}`, text, from, ...(kind === STRUCTURE || kind === NEW_BEHAVIOUR ? { kind } : {}), ...(rework ? { doubt: GAPS_REWORK } : {}) });
+    added.push({ id: `${prefix}-${numbered + added.length + 1}`, text, from, ...(kind === null ? {} : { kind }), ...(rework ? { doubt: GAPS_REWORK } : {}) });
   }
   return { ...tests, edgeGaps: [...gaps, ...added] };
 }
@@ -458,7 +453,6 @@ export const FIXED_BY = (id) => `fixed by the review's own fix of ${id}`;
 // tried, with the key that fix answers to), and what that fix did settles it, from pb's own records: a commit under the
 // key did it; behaviour or structure the fixer named instead (new_behaviour, new_structure) hands it on as the gaps named
 // under the key, to the build or the refactor route; a fix pb set aside refuses it, the reason a doubt for the human.
-const isAccepted = (gap) => gap.from?.step === ACCEPTED_STEP;
 function triedState(gap, all, checkpoints, rollbacks) {
   const key = gap.tried?.key;
   if (typeof key !== "string") return null;
@@ -469,9 +463,8 @@ function triedState(gap, all, checkpoints, rollbacks) {
   return checkpoints.some((checkpoint) => checkpoint?.key === key) ? { built: true, by: `done by the fixer's ${key}` } : null;
 }
 
-// The accepted items the stage hands its fixer now: each open one not tried at this stage attempt yet, and not declared
-// new behaviour, which is the build's.
-export const acceptedToHand = ({ stage, ...facts }) => unbuiltEdgeGaps(facts).filter((gap) => isAccepted(gap) && acceptedRoute(gap) === "fixer" && !(gap.tried?.stage === stage.name && gap.tried.attempt === stage.attempt));
+// The accepted items the stage hands its fixer now (workRoute): each open one not tried at this stage attempt yet.
+export const acceptedToHand = ({ stage, ...facts }) => unbuiltEdgeGaps(facts).filter((gap) => workRoute(gap) === "fixer" && !(gap.tried?.stage === stage.name && gap.tried.attempt === stage.attempt));
 
 // fixed: the review findings a kept fix answered ({ id, title, claim, where }): a gap making one's claim is built by that
 // fix. A gap that repeats an earlier gap (duplicateOf) is built when that one is, and is never handed or sent back itself.
@@ -496,7 +489,7 @@ export function edgeGapStates({ tests, rows = [], textOnly = () => null, docs = 
     else if (answer !== undefined) states.push({ ...gap, built: true, by: FIXED_BY(answer.id) });
     else {
       const built = rows.some((row) => (row.test_case_id === gap.id || row.scenario_id === gap.id) && builds(row));
-      states.push({ ...gap, built, ...(!built && isStructureGap(gap) ? { route: REFACTOR_ROUTE } : {}) });
+      states.push({ ...gap, built, ...(!built && workRoute(gap) === REFACTOR_ROUTE ? { route: REFACTOR_ROUTE } : {}) });
     }
   }
   return states;
@@ -507,9 +500,8 @@ export function edgeGapStates({ tests, rows = [], textOnly = () => null, docs = 
 // one shared contract), each became a gap, and the safety net sent them back to the build three times: the build only adds
 // tests, so it never made them. A gap its step declared structure (new_structure, kind) is the refactor route's: it is
 // never work for the build (unbuiltEdgeGaps leaves it out, so it is never handed or sent back), and the task's end hands
-// it on as rework that runs on the refactor route (gates.mjs). A gap nobody declared is behaviour.
+// it on as rework that runs on the refactor route (gates.mjs). A gap nobody declared is behaviour (workRoute).
 export const REFACTOR_ROUTE = "refactor";
-const isStructureGap = (gap) => gap.kind === STRUCTURE;
 
 // The gaps left to the refactor route: structure no test built, not left to the human and no repeat of another gap.
 export const structureGaps = (facts) => edgeGapStates(facts).filter(({ route, doubt, duplicateOf }) => route === REFACTOR_ROUTE && doubt === undefined && duplicateOf === undefined);

@@ -1,6 +1,6 @@
 // Gates: which gate is due, why it must ask, and what counts as passing it. The policy itself is
 // recorded by the gate hook and read here from the ledger, so no caller can supply it. Node built-ins only.
-import { holdFrom } from "./auto-route.mjs";
+import { STRUCTURE, holdFrom, workRoute } from "./auto-route.mjs";
 import { autoRunOf } from "./auto-mode.mjs";
 import { VOIDED_PUBLISH_LEAD, withdrawnAtHead } from "./parked-view.mjs";
 import { handDoneTitles } from "./plan.mjs";
@@ -41,7 +41,7 @@ import { baseRefOf, changeIdOf, changeMoveReason } from "./approval-carry.mjs";
 import { handledQuestions, likelySettledQuestions, pbDecisions, publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
 import { failedFinalChecks } from "./final-check-results.mjs";
 import { settledLine } from "./needs-you.mjs";
-import { STRUCTURE, findingPrint, followUpName, followUpNote, followUpPlace, goneNote, inScope, leftNote, outsideNote, publishDefectDecision, reworkDecision, samePrint } from "./rework-limits.mjs";
+import { findingPrint, followUpName, followUpNote, followUpPlace, goneNote, inScope, leftNote, outsideNote, publishDefectDecision, reworkDecision, samePrint } from "./rework-limits.mjs";
 import { gitLooker, standingSplit } from "./finding-standing.mjs";
 import { chainOf, readReworkLedger, ledgerKeyOf } from "./rework-ledger.mjs";
 import { parsePlan } from "./plan.mjs";
@@ -1197,7 +1197,7 @@ const askingHold = (ledger, root) => holdFrom({ held: ledger.stop === null ? nul
 // The gists of the prints whose findings declared fixing them changes only structure (rework-limits.mjs findingPrint), for
 // the question's structureFindings: the rework runs them on the refactor route (questions.mjs reworkParts).
 const structureFindingsOf = (prints) => {
-  const gists = prints.filter(({ changes }) => changes === STRUCTURE).map(({ gist }) => gist);
+  const gists = prints.filter((print) => workRoute(print) === "refactor").map(({ gist }) => gist);
   return gists.length > 0 ? { structureFindings: gists } : {};
 };
 

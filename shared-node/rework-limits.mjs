@@ -3,6 +3,7 @@
 // what is left becomes one follow-up unit in the plan, or doubts in the draft pull request. Every rule is deterministic and
 // reads the unit's rework ledger (shared-node/rework-ledger.mjs): one entry per task end, each with what its review left as
 // fingerprints and what that review sent onward. Pure, with no imports but pure modules.
+import { STRUCTURE, workRoute } from "./auto-route.mjs";
 import { claimWords, placeOfFinding, sameClaim } from "./lens-merge.mjs";
 import { kindOf } from "./human-queue.mjs";
 import { FINAL_CHECK_CRITERION, isHumanAnswer, taskTitle } from "./questions.mjs";
@@ -40,12 +41,9 @@ const gistOf = ({ title, claim, where }) => {
 export function findingPrint(finding) {
   const gist = gistOf(finding);
   const symbols = listed(finding?.symbols).filter((symbol) => typeof symbol === "string" && symbol.trim() !== "").map((symbol) => symbol.trim());
-  const declared = { ...(symbols.length > 0 ? { symbols } : {}), ...(finding?.changes === STRUCTURE ? { changes: STRUCTURE } : {}) };
+  const declared = { ...(symbols.length > 0 ? { symbols } : {}), ...(workRoute(finding) === "refactor" ? { changes: STRUCTURE } : {}) };
   return { file: placeOfFinding(finding)?.file ?? null, words: [...claimWords(String(finding?.title ?? "").trim() || gist)].sort(), class: findingClass(finding), gist, ...declared };
 }
-
-// What a finding declares fixing it changes when it changes only how code or tests are written, never what they do.
-export const STRUCTURE = "structure";
 
 export const samePrint = (a, b) => a.file === b.file && sameClaim(new Set(a.words), new Set(b.words));
 const holds = (list, print) => listed(list).some((other) => samePrint(other, print));
