@@ -14,6 +14,7 @@ import { parkedPaths } from "./parked-paths.mjs";
 import { autoNow } from "./session-mode.mjs";
 import { ROUTES, settlesItself } from "./parked-view.mjs";
 import { promotesToMain } from "./human-step.mjs";
+import { HUMAN_WAIT_FILE } from "./human-wait.mjs";
 import { skipHeld, skippedPlanOf, skippedPlanUnits } from "./route-skip.mjs";
 import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
 import { unitOfBranch } from "./plan-text.mjs";
@@ -123,9 +124,10 @@ function parkingFactsOf(root, ledger, forced, given, entries, all) {
   // So is a unit whose task is done with no run open (a task end has just removed it): its publish run opens next.
   const ownDraft = auto && wait?.kind === "aside" && (isPublishRun(ledger) || awaitsPublishRun(root, ledger, unitFile));
   // Under auto a stuck open unit with green work settles once set aside, so it is set aside even with nothing else to go
-  // on to (progress rule 4): the entry it parks as, held, read by the one settle rule (parked-view.mjs settlesItself).
+  // on to (progress rule 4): the entry it parks as, held, with the refusal it would keep, read by the one settle rule
+  // (parked-view.mjs settlesItself).
   const settles = wait?.kind === "decision" && wait.why !== undefined && ledger !== null && unitFile !== null && (given ?? autoNow(root, ledger))
-    && settlesItself({ kind: "decision", unit: unitFile.unit, held: true }, ledger, { auto: true, unit: unitFile, ...(unitFile.stackedOn?.local === true ? { waitsOn: unitFile.stackedOn.unit } : {}), promotes: promotesToMain(units?.find(({ unit }) => unit === unitFile.unit)) });
+    && settlesItself({ kind: "decision", unit: unitFile.unit, held: true }, ledger, { auto: true, unit: unitFile, refusal: jsonOr(join(root, ".pairingbuddy", "run", HUMAN_WAIT_FILE), null), ...(unitFile.stackedOn?.local === true ? { waitsOn: unitFile.stackedOn.unit } : {}), promotes: promotesToMain(units?.find(({ unit }) => unit === unitFile.unit)) });
   const active = wait === null ? null : { unit: unitFile?.unit ?? null, kind: wait.kind, busy: wait.busy === true, waiting: wait.why !== undefined, why: wait.why, approved: wait.approved === true || ownDraft, settles };
   const facts = entries.map((entry) => ({ ...entryFacts(root, entry, units, { auto }), why: parkedPaths(entry.why, entry.id) }));
   const parkedNames = [...facts.map(({ unit }) => unit), ...(active?.waiting && active.unit ? [active.unit] : []), ...skipped];

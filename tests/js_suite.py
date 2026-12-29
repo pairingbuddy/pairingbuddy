@@ -84,6 +84,7 @@ JS_TEST_FILES = [
     "tests/js/progress-guard.test.mjs",
     "tests/js/precondition-guard.test.mjs",
     "tests/js/stuck-unit-draft.test.mjs",
+    "tests/js/human-only-block.test.mjs",
     "tests/js/ask-evidence.test.mjs",
     "tests/js/parked-asks-cli.test.mjs",
     "tests/js/futile-rerun.test.mjs",

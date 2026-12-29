@@ -241,7 +241,7 @@ export function autoDecide({ hold, clears = 0, accepted = 0, park = null }) {
 // of a gate the human answered, or undefined); held ({ code, text, futile? } of the run's stop, or null; futile: why a rerun
 // is futile, shared-node/futile-rerun.mjs); spent ({ stage, tries } of a failed stage with no tries left, triesSpentAt, or
 // null); needsHuman ({ gate, reason } or null);
-// humanLine (a line only the human types stands); refusal (a function giving the finishing verb pb refused on this same
+// humanLine (a line only the human types stands: true, or what the human picks or types); refusal (a function giving the finishing verb pb refused on this same
 // state, or undefined; called only when nothing before it holds, since working it out reads the next action).
 export function holdFrom(facts) {
   if (facts.crashed !== undefined) return { kind: "crash", why: facts.crashDetail };
@@ -252,7 +252,7 @@ export function holdFrom(facts) {
   if (facts.held !== null && facts.held !== undefined) return { kind: "stop", code: facts.held.code, why: `its run stopped: ${facts.held.text}`, ...(facts.held.futile ? { futile: true, futileWhy: facts.held.futile } : {}) };
   if (facts.spent !== null && facts.spent !== undefined) return { kind: "tries-spent", why: `${facts.spent.stage} failed on each of its ${facts.spent.tries} tries, so pb starts no further attempt` };
   if (facts.needsHuman !== null && facts.needsHuman !== undefined) return { kind: "gate", why: `it waits for the human at ${facts.needsHuman.gate}: ${facts.needsHuman.reason ?? ""}`.replace(/: $/, "") };
-  if (facts.humanLine === true) return { kind: "human-line", why: "pb handed the human a line only they type" };
+  if (facts.humanLine === true || typeof facts.humanLine === "string") return { kind: "human-line", why: `pb handed the human a line only they type${typeof facts.humanLine === "string" ? ` (${facts.humanLine.replace(/\.$/, "")})` : ""}` };
   const refusal = facts.refusal?.();
   if (refusal !== undefined) return { kind: "refused", why: `pb ${refusal.verb ?? "refused a step"} refused: ${String(refusal.message ?? refusal.reason ?? "").slice(0, 300)}` };
   return null;
