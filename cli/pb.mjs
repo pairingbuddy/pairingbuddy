@@ -55,7 +55,7 @@ import { chainOf, readReworkLedger, recordReworkRound, ledgerKeyOf } from "../sh
 import { pbConfigChanges, withNotes } from "../shared-node/human-queue.mjs";
 import { approvalSummary } from "../shared-node/approval-summary.mjs";
 import { ANSWERED, linkedToStop, questionCounts, stopLink, stopStanding } from "../shared-node/needs-you.mjs";
-import { QuestionRefused, addQuestions, taskTitle, answerAct, answeredQuestions, rejudgeQuestions, settleQuestion, settleVerb, markLikelySettled } from "../shared-node/questions.mjs";
+import { QuestionRefused, addQuestions, taskTitle, answerAct, answeredQuestions, isOrderedWork, reworkTitles, rejudgeQuestions, settleQuestion, settleVerb, markLikelySettled } from "../shared-node/questions.mjs";
 import { isKnownConfig, putBack, recordConfigChange } from "../shared-node/config-known.mjs";
 import { dropDrafts, holdDraft, readDrafts, recordDraft } from "../shared-node/drafts.mjs";
 import { unitCandidates, unitNamed } from "../shared-node/unit-names.mjs";
@@ -235,7 +235,7 @@ export const EFFECTS = {
   status: "Prints the run's state; --action adds the one next step. --skip '<why>' (with --action) is the way out of a step the session finds wrong: pb records the doubt for the human to keep or reverse from /pb-questions, sets aside what the step named (a parked unit is held, the open unit is parked with a hold, the plan's next unit is set aside while the plan reads as it does) and prints the next step. Commits and branches stay as they are; nothing is pushed, published, deleted or approved. A hold or stop only the human lifts, or a safety refusal, is not skipped: the answer is that dead end, unchanged.",
   "run retask": "Sets the open code run's task to the unit's pb-named step (a Mend). While only intake and G:type judged the old task they are set aside and the run starts again at intake; past that it is refused, and pb run end is the way out. Commits and the tree are not touched.",
   "unit park": "Sets the open unit aside under .pairingbuddy/parked/: its run moves there and its branch stays where it is; nothing is pushed. What the run left uncommitted is put away under a rollback ref; the human's own changes refuse it. Parks a unit waiting on the human, between tasks, or stopped with no stage running (its stop is kept for the human's ask); refused while a stage runs. pb unit switch takes it up again. Parking alone holds nothing: a unit whose next step needs no one (its G:publish approved, say) is taken up again at the next task boundary and goes on, publish included. With --hold '<why>' it stays parked whatever its next step, its reason shown in /pb-questions, until the human picks go on there or pb unit rework adds the work it waits for. pb unit park <unit> --hold '<why>' holds a unit already parked, where it is: no route takes it up (status, the stop hook, a task boundary, an approved publish, pb settling it); the unit is named by its plan title, parked id, branch, or pull request URL or number.",
-  "unit rework": "Sends a unit that is approved but not published yet (open, or parked) back for rework, as a later instruction from the human: its G:publish approval, the human's or pb's own, is withdrawn and kept in the ledger's voidedGates with the reason, and pb never passes G:publish again on that same HEAD on its own. A rework task is added to the unit through the rework ledger (past the ceiling it is a note for the human's review instead), and an idle publish run ends, kept for the report; pb status then routes to the rework, not to publish. With --onto <unit> the unit is first moved onto that unit's branch as pb unit rebase --onto moves it (a parked unit is taken up first, as pb unit switch takes it; what the move would refuse is refused before that, and a refusal after it puts the unit back parked as it was, with the unit set aside open again); a conflict is left marked for the Mend, which runs first, and the rework task names the files. Each unit is named by any of its names, as pb unit rebase --onto names it. A draft already out is refused: pb human ready rework asks for its rework. Refused while a task's run is open.",
+  "unit rework": "Sends a unit that is approved but not published yet (open, or parked) back for rework, as a later instruction from the human: its G:publish approval, the human's or pb's own, is withdrawn and kept in the ledger's voidedGates with the reason, and pb never passes G:publish again on that same HEAD on its own. A rework task is added to the unit through the rework ledger (the human's rework is never kept at its ceiling), and an idle publish run ends, kept for the report; pb status then routes to the rework, not to publish. With --onto <unit> the unit is first moved onto that unit's branch as pb unit rebase --onto moves it (a parked unit is taken up first, as pb unit switch takes it; what the move would refuse is refused before that, and a refusal after it puts the unit back parked as it was, with the unit set aside open again); a conflict is left marked for the Mend, which runs first, and the rework task names the files. Each unit is named by any of its names, as pb unit rebase --onto names it. A draft already out is refused: pb human ready rework asks for its rework. Refused while a task's run is open.",
   "gate withdraw": "Withdraws the open run's answer at a gate, the human's or pb's own, before it took effect (no stage after the gate has started): the record leaves the gates and is kept in voidedGates with the reason, the gate comes due again, and pb asks the human at it, never passing it on its own again on the same HEAD. Refused once a later stage started.",
   "unit drop": "Retires a parked unit for good, named by its parked id, plan title, branch, or pull request URL or number: its entry moves from .pairingbuddy/parked/ to .pairingbuddy/retired/, kept for the report with why it went and who decided (pb under auto, else the human). Its branch and its commits stay as they are; nothing is deleted or pushed. The open unit with no run open is parked first. Refused for the open unit while a run is open in it, and for a unit whose pull request is open and not a draft. A parked unit whose plan no longer holds its unit (its heading removed, or renamed with no PR line naming its branch) takes no route: under auto pb status sends pb to retire it with this verb, and with a human present it names this verb.",
   "unit switch": "Takes a parked unit up again, named by its parked id, plan title or branch (as every verb that takes a unit names it): the open unit, if any, is parked first, and the parked unit's run comes back with its branch checked out. Once the human said go on, or pb changed since it stopped, its stop is cleared and its stage runs again, keeping every test done. In auto mode a unit set aside on a refusal or a loop that no retry can move is settled instead: its stuck run ends, its branch goes back to its ended tasks (the rest kept under a rollback ref), its open tasks are skipped by pb and named as a decision pb made, and it goes on to publish as a draft; with no ended task it publishes nothing and pb status lists it. Refused on a dirty tree.",
@@ -547,7 +547,7 @@ function runOpen(args) {
   const planned = hasPlan ? planTask(planPath) : null;
   const task = openTaskOf(root, kind, planned);
   const taskType = kind === "publish" ? "publish" : kind === "code" ? lightMendTypeOf(root, task, configHash) : null;
-  const fromReview = kind === "code" ? reviewBorn(root, planned) : null;
+  const fromReview = kind === "code" ? reviewBorn(root, planned, task) : null;
 
   const curated = kind === "code" ? curatedGuidance(root) : null;
   const dir = claimRun({ root, kind, taskType, task, configHash, plan: planned?.plan, guidance: curated && { mode: curated.mode, kept: curated.kept, dropped: curated.dropped } });
@@ -665,12 +665,12 @@ function fetchedQuietly(root, remote) {
 }
 
 // Whether the code run opening on the open unit is a rework round (shared-node/rework-limits.mjs), or null with no unit
-// open. A round past the ceiling is refused before anything is claimed: what the reworks left is in the unit's notes.
-function reviewBorn(root, planned) {
+// open. A round past the ceiling not doing ordered work (isOrderedWork) is refused before anything is claimed.
+function reviewBorn(root, planned, task) {
   const unit = readOpenUnit(root);
   if (unit === null) return null;
   const fromReview = openedFromReview(unit, { planTitle: planned?.plan.title });
-  if (fromReview && ceilingReached(chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries, 1)) throw new Refusal(ceilingRefusal(pbCommand("run open --kind publish")));
+  if (fromReview && !(unit.questions ?? []).some((q) => q.settled === "rework" && isOrderedWork(q) && reworkTitles(q).includes(planned?.plan.title ?? taskTitle(task?.description))) && ceilingReached(chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries, 1)) throw new Refusal(ceilingRefusal(pbCommand("run open --kind publish")));
   return fromReview;
 }
 
@@ -8765,17 +8765,15 @@ function reworkOpenUnit(root, what, onto) {
   const unit = readUnitOrRefuse(root);
   const name = unit.unit ?? unit.branch;
   writeJsonAtomic(unitPathOf(root), { ...unit, questions: [...(unit.questions ?? []), reworkQuestion(name, reworkAnswer(what, onto, restack))] });
-  const settled = settleQuestionInUnit(root, (unit.questions ?? []).length + 1, "rework");
-  // An idle publish run the rework outgrew ends, kept for the report with the withdrawn approval; past the rework ceiling
-  // it stays, so its withdrawal keeps pb from passing G:publish again on the same work.
-  const ended = settled.settled === "rework" && openRunOf(root)?.kind === "publish" ? endIdlePublishRun(root) : null;
+  // The human's rework is ordered work no ceiling keeps; an idle publish run it outgrew ends, kept for the report.
+  const { task } = settleQuestionInUnit(root, (unit.questions ?? []).length + 1, "rework");
+  const ended = openRunOf(root)?.kind === "publish" ? endIdlePublishRun(root) : null;
   return {
-    ok: true, unit: name,
+    ok: true, unit: name, task,
     withdrawn: record === undefined ? null : { gate: PUBLISH_GATE, source: record.source, reason: what },
-    ...(settled.settled === "rework" ? { task: settled.task } : { ceiling: true }),
     ...(restack === null ? {} : { restack }),
     ...(ended === null ? {} : { endedPublishRun: ended }),
-    next: `Run ${pbCommand("status --action")} and go on: ${settled.settled === "rework" ? "the rework runs next, and G:publish is asked again once it is done" : "the unit is at its rework ceiling, so the rework is a note for the human's review and G:publish waits for the human again"}`,
+    next: `Run ${pbCommand("status --action")} and go on: the rework runs next, and G:publish is asked again once it is done`,
   };
 }
 
@@ -8789,12 +8787,11 @@ function reworkParkedUnit(root, entry, what, onto) {
   const unit = JSON.parse(readFileSync(unitPath, "utf8"));
   const name = unit.unit ?? entry.unit ?? unit.branch;
   writeJsonAtomic(unitPath, { ...unit, questions: [...(unit.questions ?? []), reworkQuestion(name, reworkAnswer(what, onto, null))] });
-  const settled = settleQuestionInUnit(root, (unit.questions ?? []).length + 1, "rework", { unitPath });
+  const { task } = settleQuestionInUnit(root, (unit.questions ?? []).length + 1, "rework", { unitPath });
   writeEntry(root, entry.id, () => ({ hold: undefined, binding: undefined }));
   return {
-    ok: true, unit: name, parked: entry.id,
+    ok: true, unit: name, parked: entry.id, task,
     withdrawn: record === undefined ? null : { gate: PUBLISH_GATE, source: record.source, reason: what },
-    ...(settled.settled === "rework" ? { task: settled.task } : { ceiling: true }),
     next: `Run ${pbCommand("status --action")} and go on: pb takes "${name}" up for the rework at the next task boundary, never to publish what was approved before`,
   };
 }

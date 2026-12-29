@@ -284,8 +284,8 @@ approval with open questions shown is the human accepting them as they are.
   5 rounds per unit, rework agents below the build's) is one question pb answers rework, so the next task boundary turns
   it into one rework task with no human. At a limit what is left becomes one follow-up unit in the plan, named in the
   draft's notes (queue entries of kind `note`); a follow-up goes on under the unit's ledger, holds to what it carries and
-  never opens another, so at its limit what is left is notes. A rework anybody settles past the ceiling is a note saying
-  so, and `pb run open` refuses a round past it. Outside auto G:publish never passes on its own over notes: it lists
+  never opens another, so at its limit what is left is notes. A rework of pb's own settled past the ceiling is a note saying
+  so, and `pb run open` refuses such a round (the human's answer and a declared defect are built). Outside auto G:publish never passes on its own over notes: it lists
   them, and the unit waits there for the human (a gate, so set aside), who can still ask for another rework. Live case:
   one unit went from Rework 3e to 3j over a day, each opened from the last one's review, until the human capped it by
   hand.

@@ -123,6 +123,31 @@ describe("settling an answered question at the task boundary", () => {
   });
 });
 
+describe("an answer an older pb kept at the rework ceiling", () => {
+  const CEILING = "A rework was asked for, but the unit had reached the ceiling of 5 rework rounds, so it is a doubt for your review instead: Should a retried order cancel heal itself?";
+  const kept = (over) => unit({ questions: [{ gate: "session", task: "Task 3: cancel an order", step: "the session", ambiguity: "Should a retried order cancel heal itself?", answer: "Yes, it is a bug: make the cancel resume where it stopped.", answeredAt: AT, settled: "keep", ...over }, { kind: "note", gate: "session", task: "Task 3: cancel an order", note: CEILING }] });
+
+  test("the human's answer comes back to be settled as the rework it was, and settling reopens it", async () => {
+    const { answeredQuestions, settleQuestion, settleVerb } = await import("../../shared-node/questions.mjs");
+    const [back] = answeredQuestions(kept({}));
+
+    assert.equal(back.n, 1);
+    assert.equal(settleVerb(back), "rework");
+    assert.equal(settleQuestion(kept({}), 1, "rework", "Rework 6 in T1a: x").questions[0].rework, "Rework 6 in T1a: x");
+  });
+
+  test("a declared behaviour change pb answered comes back too", async () => {
+    const { answeredQuestions } = await import("../../shared-node/questions.mjs");
+    assert.deepEqual(answeredQuestions(kept({ answeredBy: "pb", changes: "behaviour" })).map(({ n }) => n), [1]);
+  });
+
+  test("pb's own rework at the ceiling, or an answer kept with no ceiling note, stays settled", async () => {
+    const { answeredQuestions } = await import("../../shared-node/questions.mjs");
+    assert.deepEqual(answeredQuestions(kept({ answeredBy: "pb" })), []);
+    assert.deepEqual(answeredQuestions(unit({ questions: [kept({}).questions[0]] })), []);
+  });
+});
+
 describe("the rework task an answer adds", () => {
   test("its plan text names the unit, the question and the answer, on one bounded title line", async () => {
     const { reworkTask } = await import("../../shared-node/questions.mjs");

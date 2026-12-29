@@ -6,9 +6,8 @@
 import { STRUCTURE, workRoute } from "./auto-route.mjs";
 import { claimWords, placeOfFinding, sameClaim } from "./lens-merge.mjs";
 import { kindOf } from "./human-queue.mjs";
-import { FINAL_CHECK_CRITERION, isHumanAnswer, taskTitle } from "./questions.mjs";
+import { FINAL_CHECK_CRITERION, MAX_ROUNDS, flat, isHumanAnswer, taskTitle } from "./questions.mjs";
 
-export const MAX_ROUNDS = 5;
 const STYLE_ROUNDS = 1;
 const MESSY_ROUNDS = 2;
 const MESSY_ROUNDS_MANY = 3;
@@ -177,7 +176,6 @@ export function inScope(findings, carried) {
 export const followUpPlace = (findings) => (count(findings, "serious") > 0 ? "after" : "end");
 
 export const followUpName = (unit) => `${unit} follow-up`;
-const flat = (text) => String(text).replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
 const counted = (n) => `${n} ${n === 1 ? "finding" : "findings"}`;
 
 // The follow-up as plan text: one unit under heading (the heading's marks, as "### " or "#### PR: "), stacked on the unit
@@ -194,13 +192,12 @@ export function followUpUnitText({ unit, name, heading, findings, reason }) {
 }
 
 // The draft's notes: the follow-up a limit opened, what is left once a follow-up reaches its own, what a follow-up noticed
-// outside its scope, and a rework the ceiling turned into a doubt. One line each.
+// outside its scope (questions.mjs ceilingNote: a rework the ceiling turned into a doubt). One line each.
 export const followUpNote = ({ name, place, findings, reason }) => `Left at the rework limit (${reason}): ${counted(findings.length)} go to the follow-up ${name}, ${place === "after" ? "right after this unit in the plan" : "at the end of the plan"}: ${findings.map(({ gist }) => gist).join("; ")}`;
 // A finding left at the limit that no longer stands at the unit's head (finding-standing.mjs): no follow-up carries it.
 export const goneNote = (print, reason, why) => `Left at the rework limit (${reason}), but it no longer stands at the unit's head (${why}), so no follow-up carries it: ${print.gist}`;
 export const leftNote = (print, reason) => `Left at the rework limit (${reason}), for your review: ${print.gist}`;
 export const outsideNote = (print) => `Noticed by the follow-up outside its scope, not reworked: ${print.gist}`;
-export const ceilingNote = (ambiguity) => `A rework was asked for, but the unit had reached the ceiling of ${MAX_ROUNDS} rework rounds, so it is a doubt for your review instead: ${flat(ambiguity)}`;
 
 // ---------- which run is a rework round ----------
 

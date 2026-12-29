@@ -1,7 +1,7 @@
 // Closing a unit on disk (D19): the I/O half of the unit rules in unit.mjs, which stays pure. Node built-ins, and the pure questions list.
 import { planFileOf } from "./plan-store.mjs";
 import { appendGuidance } from "./gates.mjs";
-import { addQuestions, taskTitle, answerQuestion, answerAct, closeLikelySettled, isHumanAnswer, openQuestions, QuestionRefused, reworkParts, reworkTask, settleQuestion } from "./questions.mjs";
+import { addQuestions, taskTitle, answerQuestion, answerAct, ceilingNote, closeLikelySettled, isHumanAnswer, isOrderedWork, openQuestions, QuestionRefused, reworkParts, reworkTask, settleQuestion } from "./questions.mjs";
 import { writePlanText } from "./plan-boxes.mjs";
 import { parsePlan } from "./plan.mjs";
 import { knownTaskTitles, nextTaskNumber } from "./task-numbers.mjs";
@@ -12,7 +12,7 @@ import { writeDecision } from "./task-decision.mjs";
 import { kindOf, withNotes, withProposals } from "./human-queue.mjs";
 import { chainOf, ledgerKeyOf, readReworkLedger } from "./rework-ledger.mjs";
 import { PROJECT_RUN_FILES, PROPOSALS_FILE, projectFileOf } from "./project-store.mjs";
-import { ceilingNote, ceilingReached, pendingReworks } from "./rework-limits.mjs";
+import { ceilingReached, pendingReworks } from "./rework-limits.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -256,12 +256,10 @@ export function settleVerbOf(question, how) {
 
 // The session settled the answer to question n at a task boundary (settleVerbOf decides what it does). "rework" adds a
 // task that changes the work already done: in the plan before the unit's next task, or with no plan as the unit's own next
-// step (pendingRework). A question pb settled as keep on its own answer is reopened by a rework (settleQuestion). Every
-// rework, the human's included, is a round of the unit's rework ledger (shared-node/rework-limits.mjs): one that would
-// pass the ceiling is settled as keep, with a note for the draft that says the ceiling was hit. unitPath: the unit.json
-// to settle in when it is not the open unit's (a parked unit's copy); the plan and the rework ledger are the root's.
-export function settleQuestionInUnit(root, n, how, { unitPath = join(root, ".pairingbuddy", "run", "unit.json") } = {}) {
-  const path = unitPath;
+// step (pendingRework); a question pb kept is reopened (settleQuestion). Every rework is a round of the rework ledger
+// (rework-limits.mjs); one not isOrderedWork past the ceiling is kept with a note saying so. unitPath: the unit.json to
+// settle in when it is not the open unit's (a parked unit's copy); the plan and the rework ledger are the root's.
+export function settleQuestionInUnit(root, n, how, { unitPath: path = join(root, ".pairingbuddy", "run", "unit.json") } = {}) {
   if (!existsSync(path)) throw new QuestionRefused("no unit is open, so there is no answer to settle");
   const unit = JSON.parse(readFileSync(path, "utf8"));
   const does = settleVerbOf(unit.questions?.[n - 1], how);
@@ -280,7 +278,7 @@ export function settleQuestionInUnit(root, n, how, { unitPath = join(root, ".pai
     writeJson(path, settleQuestion(unit, n, "rework", existing));
     return { settled: "rework", task: existing, existing: true };
   }
-  if (ceilingReached(chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries, pendingReworks(unit) + 1)) {
+  if (!isOrderedWork(question) && ceilingReached(chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries, pendingReworks(unit) + 1)) {
     writeJson(path, withNotes(settleQuestion(unit, n, "keep"), [{ gate: question.gate, task: question.task, note: ceilingNote(question.ambiguity) }]));
     return { settled: "keep", ceiling: true };
   }
