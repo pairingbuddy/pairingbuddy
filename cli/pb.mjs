@@ -107,13 +107,13 @@ import { finalCheckResults, liveFinalChecks, pendingFinalChecks, unitFinalChecks
 import { isLiveCheck, mainBeforeParityProblems, realFinalChecks, taskFinalChecks, withOpenChecks } from "../shared-node/plan-checks.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
-import { FINDINGS_FILE, allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
+import { FINDINGS_FILE, allowLeak, leakRefusalText, outgoingFindings, pendingLeaks, refuseLeak } from "../shared-node/leak-check.mjs";
 import { HOME_REPO_FILE, authorEmails, crossRepo, homeRepoOf, identityOf } from "../shared-node/repo-boundary.mjs";
 import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../shared-node/runner-names.mjs";
 import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, MISSING_ARTIFACT, CONFIG_CANNOT_RUN, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
 import { failingCount, refusalSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
-import { baseMoveOf, heldBaseLift, heldBaseRef, parentPublishedCause, parentPublishedOf, unpublishedRootOf, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedDirOf, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, retireEntry, retiredRootOf, settledEntries, staleStopOf, unparkRun, writeEntry } from "../shared-node/parked.mjs";
+import { baseMoveOf, heldBaseLift, heldBaseRef, parentPublishedCause, parentPublishedOf, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedDirOf, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, retireEntry, retiredRootOf, settledEntries, staleStopOf, unparkRun, writeEntry } from "../shared-node/parked.mjs";
 import { staleClearing, staleStop, staleWords } from "../shared-node/stale-stop.mjs";
 import { SETTLE_STEP, settleDoubts, answerWord, autoGateCause, firstPendingTask, greenWorkAt, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk, settlesItself, staleRoute } from "../shared-node/parked-view.mjs";
 import { lineChoices } from "../shared-node/ask-evidence.mjs";
@@ -1965,8 +1965,10 @@ function humanLeak(args) {
   const hits = (jsonOrNull(join(runDir, FINDINGS_FILE)) ?? []).map(({ kind, shown, where }) => `${kind} ${shown} in ${where}`);
   if (!["allow all", "refuse"].includes(args.join(" "))) throw usageError("human leak");
   if (hits.length === 0) throw new Refusal("there is no leak finding from the last pb publish. Nothing was recorded");
-  if (args[0] === "refuse") addTypedNote(root, jsonOrNull(ledgerPathOf(root)), `Take out what the leak check found before anything is published: ${hits.join("; ")}.`, []);
-  else allowLeak(runDir);
+  if (args[0] === "refuse") {
+    addTypedNote(root, jsonOrNull(ledgerPathOf(root)), `Take out what the leak check found before anything is published: ${hits.join("; ")}.`, []);
+    refuseLeak(runDir);
+  } else allowLeak(runDir);
   return { ok: true, [args[0] === "refuse" ? "refused" : "allowed"]: hits, next: "Tell the session to go on: pb publish checks again" };
 }
 
@@ -8558,12 +8560,12 @@ function holdParkedUnit(root, entry, reason) {
 
 // The base tip a hold is set on ({ baseTip }, or {} when it does not read): once the base moves past it, the hold is
 // lifted once to take the base in (parked.mjs heldBaseLift). Read from the last fetch, never fetched here.
-// A unit stacked on another unit's local branch records that branch's tip, and the unpublished root it waits on by name.
+// A unit stacked on another unit's local branch records that branch's tip. The unpublished root it waits on is read from
+// the parked units each time (parked.mjs stackFacts), never kept.
 function holdBaseTip(root, unit) {
   if (typeof unit?.base !== "string") return {};
   const tip = tryGit(root, ["rev-parse", "--verify", "--quiet", heldBaseRef(root, unit)]);
-  const waitsOn = unit.stackedOn?.local === true ? unpublishedRootOf(unit, parkedEntries(root).filter(({ unit: name }) => name !== unit.unit)) : null;
-  return { ...(typeof tip === "string" && tip !== "" ? { baseTip: tip } : {}), ...(waitsOn === null ? {} : { waitsOn }) };
+  return typeof tip === "string" && tip !== "" ? { baseTip: tip } : {};
 }
 
 // ---------- a later instruction wins over an approval not yet taken effect ----------

@@ -5,12 +5,15 @@
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { parkedRoute, parkedWait } from "../../shared-node/parked-view.mjs";
+import { parkedContext } from "../../shared-node/parked.mjs";
+import { doorItems } from "../../shared-node/human-door.mjs";
+import { humanWaitOf } from "../../shared-node/human-wait.mjs";
 import { CLEAN_BODY, REFUSED, evalGate } from "./publish-fixture.mjs";
-import { pb } from "./cli-repo-fixture.mjs";
+import { makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { publishableUnit, publishUnit, statusAction } from "./publishable-unit-fixture.mjs";
 
 const AUTO = { mode: "auto", source: "permission_mode" };
@@ -54,4 +57,67 @@ test("once the human allows the hits, pb names publish again and the same draft 
   assert.match(action, /pb\.mjs publish\b/, action);
   assert.equal(result.code, 0, result.stderr);
   assert.match(draft, /\+46 70 000 00 01/, "the draft the human allowed is the one that went out");
+});
+
+// The pending hits are the fact, not the refusal pb kept: a session that started its stage again (the kept refusal gone)
+// still waits on the human's one line, and /pb-questions still offers it.
+test("a leak hit not allowed yet waits on the human's line even once the kept refusal is gone", () => {
+  const unit = publishableUnit({ mode: "auto", approval: "none", coordination: null, body: LEAKY_BODY, tasks: [{ lenses: { "safety-net": { lenses: ["bugs"], findings: 0 } } }] });
+  assert.equal(evalGate(unit.repo).result, "auto-pass");
+  publishUnit(unit);
+  rmSync(join(unit.repo.dir, ".pairingbuddy", "run", "human-wait.json"), { force: true });
+
+  const action = statusAction(unit.repo);
+
+  assert.doesNotMatch(action, /unit park|unit switch|publish/i, action);
+  assert.match(action, /Allow all/, action);
+});
+
+test("the human's refuse answers the hits: the run no longer waits on their line, and the session takes them out", () => {
+  const unit = publishableUnit({ mode: "auto", approval: "none", coordination: null, body: LEAKY_BODY, tasks: [{ lenses: { "safety-net": { lenses: ["bugs"], findings: 0 } } }] });
+  assert.equal(evalGate(unit.repo).result, "auto-pass");
+  publishUnit(unit);
+
+  const refused = pb(unit.repo, "human", "leak", "refuse");
+  rmSync(join(unit.repo.dir, ".pairingbuddy", "run", "human-wait.json"), { force: true });
+  const action = statusAction(unit.repo);
+
+  assert.equal(refused.code, 0, refused.stderr);
+  assert.doesNotMatch(action, /Allow all|leak allow/, action);
+});
+
+const HIT = { n: 1, kind: "phone", where: "the pull request body", shown: "+46…01", fingerprint: "f".repeat(64) };
+
+test("pending hits offer the leak decision in /pb-questions with no kept refusal, and allowed ones offer nothing", () => {
+  const asked = doorItems({ refusal: humanWaitOf({ findings: [HIT], allowed: [] }) }).map(({ kind, choices }) => `${kind}: ${choices.map(({ label }) => label).join("/")}`);
+
+  assert.deepEqual(asked, ["leak: Allow all", "leak: Refuse"]);
+  assert.deepEqual(doorItems({ refusal: humanWaitOf({ findings: [HIT], allowed: [{ ...HIT, at: "2026-12-28T10:00:00.000Z" }] }) }), []);
+});
+
+test("a parked unit with leak hits not allowed is not settled, even with no kept refusal in its run", () => {
+  const entry = { id: "001-widget", unit: "Widget", kind: "decision", held: true, head: HEAD, offered: [] };
+  const ledger = { policy: AUTO, stop: null, needsHuman: null };
+  const repo = makeRepo({ openTask: false });
+  const run = join(repo.dir, ".pairingbuddy", "parked", entry.id, ".pairingbuddy", "run");
+  mkdirSync(join(run, "task"), { recursive: true });
+  writeFileSync(join(repo.dir, ".pairingbuddy", "parked", entry.id, "parked.json"), JSON.stringify(entry));
+  writeFileSync(join(run, "unit.json"), JSON.stringify({ unit: "Widget", ...GREEN }));
+  writeFileSync(join(run, "task", "ledger.json"), JSON.stringify(ledger));
+  writeFileSync(join(run, "leak-findings.json"), JSON.stringify([HIT]));
+
+  const context = parkedContext(repo.dir, entry, { auto: true });
+
+  assert.equal(parkedRoute(entry, ledger, context), null, "no route takes it up while the hits stand");
+  assert.match(parkedWait(entry, ledger, context).what, /a line only you type/);
+});
+
+// Gap B: a unit whose only block is the unpublished unit it stacks on waits on that unit, not on the human: no answer of
+// theirs moves it, and pb takes it up on its own once the base is published (parent-published).
+test("a held unit stacked on an unpublished unit waits on that unit, not on the human", () => {
+  const entry = { id: "005-orders", unit: "Orders", kind: "aside", stackedOn: { unit: "Widget", branch: "widget", local: true }, hold: { reason: "skipped: its base is not published", at: "2026-12-28T10:00:00.000Z", why: null } };
+
+  assert.equal(parkedRoute(entry, null, { waitsOn: "Widget" })?.route, "waits-on-root");
+  assert.equal(parkedWait(entry, null, { waitsOn: "Widget" }), null, "not asked");
+  assert.equal(parkedWait(entry, null, {})?.options[0], "Go on", "a hold with no unpublished base is still the human's");
 });

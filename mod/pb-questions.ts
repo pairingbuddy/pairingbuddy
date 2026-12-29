@@ -5,7 +5,7 @@ import { humanQueue } from '../shared-node/human-queue.mjs'
 import { DOOR_KINDS, configBatch, directArgv, doorItems } from '../shared-node/human-door.mjs'
 import { stampOf } from './plan-page'
 import { REPORTS_DIR } from './report'
-import { readParked, readQueue, sessionHome, type ParkedWait } from './inputs'
+import { readHumanWait, readParked, readQueue, sessionHome, type ParkedWait } from './inputs'
 import { dialogHeader, parkedLine, replyWord } from '../shared-node/parked-view.mjs'
 import { forYou, forYouSummary } from '../shared-node/needs-you.mjs'
 import { answeredLine } from '../shared-node/glance.mjs'
@@ -237,12 +237,12 @@ async function keepTogether($: EngineInterface, all: DoorItem[], opening: string
 }
 type Batch = { label: string; argv: string[] }
 
-// The door's items as they stand now: the queue's, the run's gate, the kept refusal's and the drafts pb opened under auto.
+// The door's items as they stand now: the queue's, the run's gate, the wait on the human's line (leak hits not allowed, or
+// a kept refusal) and the drafts pb opened under auto.
 // kind: only those of that kind.
-const REFUSAL = '.pairingbuddy/run/human-wait.json'
 const DRAFTS = '.pairingbuddy/run/drafts.json'
 async function readItems($: EngineInterface, unit: UnitRecord | null, kind: string | undefined): Promise<DoorItem[]> {
-  const [ledger, refusal, drafts] = await Promise.all([recordAt($, LEDGER), recordAt($, REFUSAL), recordAt($, DRAFTS)])
+  const [ledger, refusal, drafts] = await Promise.all([recordAt($, LEDGER), readHumanWait($), recordAt($, DRAFTS)])
   return (doorItems({ unit, ledger, refusal, drafts: (drafts as { drafts?: unknown } | null)?.drafts ?? [] }) as DoorItem[]).filter(item => kind === undefined || item.kind === kind)
 }
 

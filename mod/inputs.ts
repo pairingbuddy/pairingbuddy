@@ -5,7 +5,7 @@ import { withPermissionAsk } from '../shared-node/permission-wait.mjs'
 import { standingGateOff, withGateOff } from '../shared-node/gate-off.mjs'
 import { withBuildDrift } from '../shared-node/build-drift.mjs'
 import { ownerProbePid, withStranded } from '../shared-node/stranded.mjs'
-import { withHumanWait } from '../shared-node/human-wait.mjs'
+import { humanWaitOf, withHumanWait } from '../shared-node/human-wait.mjs'
 import { humanQueue, withProposals } from '../shared-node/human-queue.mjs'
 import { withCrash } from '../shared-node/crash.mjs'
 import { readLabel } from '../shared-node/labels.mjs'
@@ -14,7 +14,7 @@ import { gitDirFrom, mainCheckoutFrom, sessionCheckout } from '../shared-node/pl
 import { parsePlan } from '../shared-node/plan.mjs'
 import { openQuestions } from '../shared-node/questions.mjs'
 import { questionCounts, withAnsweredStop } from '../shared-node/needs-you.mjs'
-import { byUnblocking, parkedWait } from '../shared-node/parked-view.mjs'
+import { byUnblocking, parkedWait, unpublishedRootOf } from '../shared-node/parked-view.mjs'
 
 const TESTS = '.pairingbuddy/tests.json'
 const LEDGER = '.pairingbuddy/run/task/ledger.json'
@@ -24,9 +24,6 @@ const ARTIFACTS = '.pairingbuddy/run/task/artifacts'
 const GATE_OFF = '.pairingbuddy/run/gate-off.json'
 // The session runs another pb build than the CLI it calls (shared-node/session-build.mjs): a stop until a restart.
 const PB_CHANGED = '.pairingbuddy/pb-changed.json'
-// A wait on a line only the human types (shared-node/human-wait.mjs): the last pb refusal whose only way through is a pb
-// human verb.
-const HUMAN_WAIT = '.pairingbuddy/run/human-wait.json'
 // A pb verb that failed with a bug in pb (shared-node/crash.mjs).
 const CRASH = '.pairingbuddy/run/task/crash.json'
 // The stage's newest refused try, with pb's count of the step's tries that made no progress (shared-node/limits.mjs).
@@ -112,6 +109,13 @@ async function readJson($: EngineInterface, relative: string): Promise<unknown> 
   } catch {
     return undefined
   }
+}
+
+// The wait on a line only the human types that the run under dir stands on: its leak hits not allowed, else the refusal pb
+// kept (human-wait.mjs humanWaitOf, the one rule pb status reads). Never throws.
+export async function readHumanWait($: EngineInterface, dir = '.pairingbuddy/run'): Promise<unknown> {
+  const [refusal, findings, allowed] = await Promise.all(['human-wait.json', 'leak-findings.json', 'leak-allowed.json'].map(name => readJson($, `${dir}/${name}`)))
+  return humanWaitOf({ refusal, findings, allowed })
 }
 
 // The test ids a test list holds, in its order: the placeholders return, or the legacy tests.json (same `tests[].test_id` shape).
@@ -257,8 +261,10 @@ export async function readParked($: EngineInterface): Promise<ParkedWait[]> {
   const parked = entries.map(entry => entry.unit).filter((name): name is string => typeof name === 'string')
   const waits = await Promise.all(entries.map(async entry => {
     const run = `${PARKED_DIR}/${entry.id}/.pairingbuddy/run`
-    const [ledger, refusal, unit] = await Promise.all([readJson($, `${run}/task/ledger.json`), readJson($, `${run}/human-wait.json`), readJson($, `${run}/unit.json`)])
-    const wait = parkedWait(entry, ledger ?? null, { build, refusal: refusal ?? null, planText, unit: unit ?? null, parked }) as ParkedWait | null
+    const [ledger, refusal, unit] = await Promise.all([readJson($, `${run}/task/ledger.json`), readHumanWait($, run), readJson($, `${run}/unit.json`)])
+    // The unpublished unit it stacks on, read from the parked units as pb reads it (parked.mjs stackFacts): it waits on that.
+    const waitsOn = unpublishedRootOf(entry, entries) ?? undefined
+    const wait = parkedWait(entry, ledger ?? null, { build, refusal: refusal ?? null, planText, unit: unit ?? null, parked, waitsOn }) as ParkedWait | null
     // The question the dialog asks cut to its box is on the questions page in full (shared-node/bounded-ask.mjs).
     const full = wait === null ? null : await $.fs.read(`${await sessionHome($)}/${run}/question.md`).catch(() => null)
     return wait === null || full === null ? wait : { ...wait, full }
@@ -374,7 +380,7 @@ async function readGateOff($: EngineInterface): Promise<unknown> {
 // Claude Code's permission prompt, while it stands, reads as the question waiting on the human (withPermissionAsk), so STATUS,
 // the band and the alert treat it as any NEEDS YOU.
 async function readInputsAndTests($: EngineInterface, spawns: Spawn[]): Promise<Inputs> {
-  const [read, legacyFile, now, gateOff, ledgerWrittenMs, shim, refusal, crash, self, pbChanged, lastRefusal] = await Promise.all([readJson($, LEDGER) as Promise<Ledger>, readJson($, TESTS), readClock($), readGateOff($), writtenMs($, LEDGER), exists($, SHIM), readJson($, HUMAN_WAIT), readJson($, CRASH), readSelf($), readJson($, PB_CHANGED), readJson($, LAST_REFUSAL)])
+  const [read, legacyFile, now, gateOff, ledgerWrittenMs, shim, refusal, crash, self, pbChanged, lastRefusal] = await Promise.all([readJson($, LEDGER) as Promise<Ledger>, readJson($, TESTS), readClock($), readGateOff($), writtenMs($, LEDGER), exists($, SHIM), readHumanWait($), readJson($, CRASH), readSelf($), readJson($, PB_CHANGED), readJson($, LAST_REFUSAL)])
   const last = spawns.at(-1)
   const stageRanHere = spawns.some(spawn => readLabel(spawn.name).stage === read?.stage?.name)
   // self: this session's id, so a run it owns never reads as its session gone (shared-node/stranded.mjs, the gone rule).

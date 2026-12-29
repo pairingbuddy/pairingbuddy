@@ -471,6 +471,23 @@ test('pb-questions <kind> asks only the waits of that kind', HEAVY, async ($, on
   expect(asked.map(a => a.header)).toEqual(['Base 1 of 1'])
 })
 
+// The leak hits not allowed are the question, whether or not pb kept the refusal that named them (a session that started
+// its stage again has lost it).
+test('pb-questions offers the leak decision for hits not allowed yet, with no kept refusal', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(`${ROOT}/.pairingbuddy/run/leak-findings.json`, JSON.stringify([{ n: 1, kind: 'phone', where: 'the pull request body', shown: '+46…01', fingerprint: 'f'.repeat(64) }]))
+  recordWrites(on)
+  const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true }) })
+  const asked = playDialogs(rig, ['Allow all', 'Skip this one'])
+  await start($)
+
+  await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(asked[0].question).toContain('phone +46…01 in the pull request body')
+  expect(asked[0].options).toEqual(['Allow all', 'Skip this one', 'Stop answering'])
+  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))[0]).toEqual(['human', 'leak', 'allow', 'all'])
+})
+
 test('pb-questions done <n> records the task the human did at once, with no dialog', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   recordWrites(on)
