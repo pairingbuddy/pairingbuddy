@@ -15,6 +15,10 @@ export const skipsPathOf = (root) => join(root, ".pairingbuddy", "run", SKIPS_FI
 // The words every text that names a step to a session with no human gives for a step that is wrong.
 export const SKIP_RULE = "A stop pb names is not a doubt: at a [HUMAN] task or a line only the human types, do not file a question about it, since a question there is answered by default and hides the stop. If pb's step is wrong (it names a unit the plan no longer has, state the human changed, or a step that cannot work in pb as it stands), do not stop and do not work around pb by hand: run pb status --action --skip '<why the named step is wrong>' (no single quote inside). pb sets that step aside without touching a commit or a branch, records it for the human to keep or reverse from /pb-questions, and names the next step: do that one. A gap in pb itself (a step that cannot work, a check or route pb lacks), not in the project, is reported with pb question add --pb-gap --text '<what is wrong in pb>' while you go on, never by ending the turn: it goes to pb's gaps record, never into the task as a decision. Never end the turn while anything can go on: end it only when pb status --action says nothing can go on.";
 
+// The words they give for a defect the review found in the code under build: work, not a doubt, so the session declares
+// it (pb question add --defect) and pb answers with a rework that fixes it, never by going on as the task says.
+export const DEFECT_DOUBT = "A defect the review found in the code being built is work, not a doubt: file it with pb question add --defect --text '<the defect>', and pb answers with a rework that fixes it.";
+
 export function readSkips(root) {
   try {
     const skips = JSON.parse(readFileSync(skipsPathOf(root), "utf8"));

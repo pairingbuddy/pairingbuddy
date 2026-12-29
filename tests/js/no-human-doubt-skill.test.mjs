@@ -40,7 +40,20 @@ test("the Stop hook's no-human rule and its unit-with-no-run step say the same",
   const { UNIT_WITH_NO_RUN } = await import("../../shared-node/next-action.mjs");
   const stopHook = readFileSync(join(ROOT, "hooks", "stop.mjs"), "utf8");
 
-  assert.match(stopHook, /noHumanRule\(SKIP_RULE\)/);
+  assert.match(stopHook, /noHumanRule\(SKIP_RULE\b/);
   sayAll(SKIP_RULE);
   sayAll(UNIT_WITH_NO_RUN);
+});
+
+// A defect the task's review found in the code under build is work, not a doubt: the session declares it (--defect), so pb's
+// answer is to fix it, never to go on as the task says. Every text that tells a session with no human to file a doubt says so.
+const DEFECT_RULE = /defect[^\n]*--defect/i;
+
+test("the coding skill, the SessionStart note and the Stop hook say to declare a defect the review found", async () => {
+  const { DEFECT_DOUBT } = await import("../../shared-node/route-skip.mjs");
+
+  assert.match(readFileSync(join(ROOT, "skills", "coding", "SKILL.md"), "utf8"), DEFECT_RULE);
+  assert.match(readFileSync(join(ROOT, "hooks", "session-start.mjs"), "utf8"), DEFECT_RULE);
+  assert.match(DEFECT_DOUBT, DEFECT_RULE);
+  assert.match(readFileSync(join(ROOT, "hooks", "stop.mjs"), "utf8"), /noHumanRule\(SKIP_RULE, DEFECT_DOUBT\)/);
 });

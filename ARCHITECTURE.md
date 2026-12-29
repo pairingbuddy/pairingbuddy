@@ -251,6 +251,9 @@ from wording.
      in `shared-node/questions.mjs`). Any other answer is work, an item (rule 5; `decisionBehaviour` in `shared-node/task-decision.mjs`);
    - which answer pb gives a question: one of that question's own offered options (`pbAnswer` in `shared-node/questions.mjs`),
      never another answer matched to it by shared words;
+   - whether a session's doubt is a defect the review found in the code under build: `pb question add --defect`, kept
+     as the question's `defect`. A defect is work, not a doubt (rule 5): pb's own answer is the rework that fixes it,
+     never to go on as the task says. Undeclared, it is a doubt about meaning or scope, and pb's default keeps the work;
    - who answered: the answer's `answeredBy`, pb under auto, else the human, which every label reads (`decisionLine` in
      `shared-node/task-decision.mjs`, `reworkTask` in `shared-node/questions.mjs`). A note the session files in the guidance
      is never the human's decision;
