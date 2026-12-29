@@ -39,8 +39,8 @@ const PATHS = {
   "publish as a PR": (record) => !suiteRefused(publishSteps(publishFacts({ unit: { branch: "feat/x", tasks: [task(record)], commits: [HEAD] } }))),
   "publish closing locally (publish: none)": (record) => !suiteRefused(publishSteps(publishFacts({ publishMode: "none", unit: { branch: "feat/x", tasks: [task(record)], commits: [HEAD] } }))),
   "publish of a rebased fix unit": (record) => {
-    const unit = { branch: "fix/x", fixOf: "feat/x", rebased: { headBefore: OLD, onto: "main", parentFrom: OLD, parentTo: OLD }, tasks: [], commits: [], rebaseSuite: record === undefined ? undefined : { passed: record.passed, head: record.head } };
-    return !suiteRefused(publishSteps(publishFacts({ unit, commits: [], approvedHead: HEAD, remoteSha: OLD })));
+    const unit = { branch: "fix/x", fixOf: "feat/x", tasks: [], commits: [], rebaseSuite: record === undefined ? undefined : { passed: record.passed, head: record.head } };
+    return !suiteRefused(publishSteps(publishFacts({ unit, commits: [], approvedHead: HEAD, remoteSha: OLD, remoteRebased: true, rewritten: "publishing fix/x force-pushes it" })));
   },
   "park: dependants stack on a green unit": (record) => lastTaskGreen({ tasks: [task(record)] }, HEAD, []),
   "park: dependants of a unit not green stack on its last green commit": (record) => lastGreenSha({ baseSha: OLD, tasks: [task(record)] }) === HEAD,

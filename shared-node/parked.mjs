@@ -20,6 +20,7 @@ import { parsePlan } from "./plan.mjs";
 import { HUMAN_WAIT_FILE } from "./human-wait.mjs";
 import { humanWaitIn } from "./leak-check.mjs";
 import { pbBuild } from "./pb-build.mjs";
+import { rewrittenBranch } from "./approval-carry.mjs";
 import { skippedPlanUnits } from "./route-skip.mjs";
 import { autoAnswersGate, autoGateCause, autoPublishCause, autoPublishes, firstPendingTask, humanTaskStanding, isHeld, mergeReviewCause, parkedAnswers, parkedRoute, parkedWait, publishStanding, replyWord, reviewsMerge, settleCause, settlesItself, staleRoute, unpublishedRootOf } from "./parked-view.mjs";
 import { autoNow } from "./session-mode.mjs";
@@ -67,7 +68,7 @@ export function parkedContext(root, entry, { auto } = {}) {
   const own = typeof entry.id === "string";
   const unit = own ? jsonOr(parkedUnitPath(root, entry.id), null) : null;
   const stale = own ? staleStopOf(root, entry, jsonOr(parkedLedgerPath(root, entry.id), null), unit) : null;
-  return { build: pbBuild(), baseMove: baseMoveOf(root, entry), heldBase: heldBaseLift(root, entry) !== null, refusal: own ? parkedRefusal(root, entry.id) : null, plan, planText, unit, parked: parkedUnitNames(root), stale, auto: auto ?? autoNow(root, null), ...stackFacts(root, entry) };
+  return { build: pbBuild(), baseMove: baseMoveOf(root, entry), heldBase: heldBaseLift(root, entry) !== null, refusal: own ? parkedRefusal(root, entry.id) : null, plan, planText, unit, rewritten: rewrittenBranch(root, unit), parked: parkedUnitNames(root), stale, auto: auto ?? autoNow(root, null), ...stackFacts(root, entry) };
 }
 
 // ---------- units held on an unpublished root ----------
@@ -368,14 +369,15 @@ export function entryFacts(root, entry, units, { auto: given } = {}) {
     // this work, or to go out, at this very head already, and back unchanged, it waits on the human too (offeredFor).
     const standing = publishStanding(entry, ledger, { answered: answeredQuestions(unitFile).length > 0, first, parentMoved: parentMoved(root, entry) });
     const route = standing.needsWork ? "work" : standing.approved ? "approved" : null;
+    const context = { auto, unit: unitFile, build, rewritten: rewrittenBranch(root, unitFile) };
     // Stacked on an unpublished root, its publish would be refused: it waits on that root, which pb takes up first.
-    if (route === null && stack.waitsOn !== undefined && autoPublishes(entry, ledger, { auto, unit: unitFile, build })) return { ...facts, waiting: true, waitsOn: stack.waitsOn };
+    if (route === null && stack.waitsOn !== undefined && autoPublishes(entry, ledger, context)) return { ...facts, waiting: true, waitsOn: stack.waitsOn };
     // Held only by files resolved by hand that pb never reviewed: under auto, or at the human's pick, pb takes it up to
     // review them (parked-view.mjs reviewsMerge), work of the kind a Mend is, once per head.
-    if (route === null && reviewsMerge(entry, ledger, { auto, unit: unitFile, build })) return { ...facts, waiting: false, approved: false, needsWork: true, work: "mend", cause: mergeReviewCause(entry, build), route: "merge-review" };
+    if (route === null && reviewsMerge(entry, ledger, context)) return { ...facts, waiting: false, approved: false, needsWork: true, work: "mend", cause: mergeReviewCause(entry, build), route: "merge-review" };
     // In auto mode a unit that waits only on its approval, or on a doubt its draft carries, goes out as a draft
     // (parked-view.mjs autoPublishes): pb takes it up as it takes an approved one, once per head.
-    if (route === null && autoPublishes(entry, ledger, { auto, unit: unitFile, build })) return { ...facts, waiting: false, approved: true, needsWork: false, cause: autoPublishCause(entry, build), route: "auto-publish" };
+    if (route === null && autoPublishes(entry, ledger, context)) return { ...facts, waiting: false, approved: true, needsWork: false, cause: autoPublishCause(entry, build), route: "auto-publish" };
     return { ...facts, waiting: standing.waiting, approved: standing.approved, needsWork: standing.needsWork, ...(standing.work !== null ? { work: standing.work } : {}), ...(standing.cause !== null ? { cause: standing.cause } : {}), ...(route !== null ? { route } : {}) };
   }
   if (entry.kind === "decision") {

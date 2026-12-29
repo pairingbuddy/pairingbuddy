@@ -33,11 +33,11 @@ import { needsTestSelection } from "./stage-graph.mjs";
 import { ARTIFACT_PRODUCERS, currentVersionKey } from "./standing-scenarios.mjs";
 import { cycleDoubtSettled } from "./build-pass.mjs";
 import { readTestConfig, selectorAdvice } from "./test-run.mjs";
-import { targetBranch, unitHasLensRecords, handResolved, rewrittenBranch } from "./publish.mjs";
+import { targetBranch, unitHasLensRecords, handResolved } from "./publish.mjs";
 import { headOf, treeOfCommit } from "./checkpoint.mjs";
 import { fullRunStanding } from "./full-suite.mjs";
 import { laterFixJudge, placeOf } from "./stale-findings.mjs";
-import { baseRefOf, changeIdOf, changeMoveReason } from "./approval-carry.mjs";
+import { baseRefOf, changeIdOf, changeMoveReason, rewrittenBranch } from "./approval-carry.mjs";
 import { handledQuestions, likelySettledQuestions, pbDecisions, publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
 import { failedFinalChecks } from "./final-check-results.mjs";
 import { settledLine } from "./needs-you.mjs";
@@ -1347,7 +1347,7 @@ const handDoneReason = (root) => {
   return titles.length === 0 ? null : `these tasks were done by hand and pb never reviewed them: ${titles.join(", ")}`;
 };
 
-export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && autoRun(ledger) && draftUnfixedReason(root, ledger) === null && openDraftDefects(root, ledger).length === 0 && unitHasLensRecords(readUnit(root)) && handDoneTasks(root).length === 0 && rewrittenBranch(readUnit(root)) === null;
+export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && autoRun(ledger) && draftUnfixedReason(root, ledger) === null && openDraftDefects(root, ledger).length === 0 && unitHasLensRecords(readUnit(root)) && handDoneTasks(root).length === 0 && rewrittenBranch(root, readUnit(root)) === null;
 
 // What the human reviews at G:publish outside auto: what pb decided for them while the run went on (its answers to the
 // unit's questions, the config changes it applied in the unit), the notes the rework limits left, and any question
@@ -1388,7 +1388,7 @@ export function endReviewFacts(root) {
 // Why the publish gate asks whatever the policy says, or null. Under auto it passes once autoPublishPasses holds; any other policy is left to policyReason.
 function publishReason(ledger, root, voided) {
   if (voided === null && autoPublishPasses(ledger, root)) return null;
-  return voided ?? draftUnfixedReason(root, ledger) ?? draftDefectsReason(root, ledger) ?? (autoRun(ledger) ? null : queueReason(ledger, root)) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? null : handResolved(readUnit(root)) ?? rewrittenBranch(readUnit(root))) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (autoRun(ledger) ? "no lens record yet for the safety net" : null);
+  return voided ?? draftUnfixedReason(root, ledger) ?? draftDefectsReason(root, ledger) ?? (autoRun(ledger) ? null : queueReason(ledger, root)) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? null : handResolved(readUnit(root)) ?? rewrittenBranch(root, readUnit(root))) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (autoRun(ledger) ? "no lens record yet for the safety net" : null);
 }
 
 const publishRecord = (ledger) => (Object.hasOwn(ledger.gates, PUBLISH_GATE) ? ledger.gates[PUBLISH_GATE] : undefined);

@@ -214,9 +214,14 @@ describe("a parked publish blocked only by files resolved by hand", () => {
   });
 
   test("a fix branch publishing would force-push stays the human's", () => {
-    const rebased = { ...unit, fixOf: "https://example.invalid/pr/1", branch: "fix", rebased: { onto: "main", parentFrom: SHA, parentTo: OTHER, headBefore: SHA } };
+    assert.equal(parkedRoute(entry, ledger, { auto: true, unit, rewritten: "publishing fix force-pushes it" }), null);
+  });
 
-    assert.equal(parkedRoute(entry, ledger, { auto: true, unit: rebased }), null);
+  // Progress rule 2: what git says at HEAD decides it, never a stored record of an earlier rebase.
+  test("a fix branch whose push only adds commits is taken up, whatever a stored rebase record says", () => {
+    const fix = { ...unit, fixOf: "https://example.invalid/pr/1", branch: "fix", rebased: { onto: "main", parentFrom: SHA, parentTo: OTHER, headBefore: SHA } };
+
+    assert.equal(parkedRoute(entry, ledger, { auto: true, unit: fix, rewritten: null })?.route, "merge-review");
   });
 
   test("with a human, the publish question offers the review beside publish and keep local", () => {

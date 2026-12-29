@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // pb: deterministic workflow CLI. Verbs live in the VERBS table; later tasks add more.
 import { postableComment, postedLine } from "../shared-node/pr-comment.mjs";
-import { changeMoveReason } from "../shared-node/approval-carry.mjs";
+import { changeMoveReason, rewrittenBranch } from "../shared-node/approval-carry.mjs";
 import { strictlyBetter } from "../shared-node/strict-progress.mjs";
 import { earlySuiteDue, fullRunStanding, fullSuiteStage, lastGreenSha, lastTaskGreen, reusableFull, suiteAtHead, suiteSummary, unitSuites } from "../shared-node/full-suite.mjs";
 import { laterFixJudge } from "../shared-node/stale-findings.mjs";
@@ -45,7 +45,7 @@ import { insertTaskInUnit, removeTask, replaceTask } from "../shared-node/plan-t
 import { choosePlan, configFileOf, createPlan, listPlans, planDirOf, planFileOf } from "../shared-node/plan-store.mjs";
 import { sliceProblems } from "../shared-node/slice-check.mjs";
 import { draftSteps, renderPlanDraftPage } from "../shared-node/plan-draft-page.mjs";
-import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPureRebase, handResolved, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, SUITE_STAGE, suiteMissingOnHead, refreshPrReason, targetBranch, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
+import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, handResolved, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, SUITE_STAGE, suiteMissingOnHead, refreshPrReason, targetBranch, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, ownRange, refShas, renderBranch } from "../shared-node/unit.mjs";
@@ -1076,7 +1076,7 @@ function writeReviewList(root, ledger, unit = readUnitOrRefuse(root)) {
 function rebaseOnlyUnit(root) {
   if (!unitIsOpen(root)) return null;
   const unit = readUnitOrRefuse(root);
-  return unitCommits(root, unit).length === 0 && isPureRebase(unit) ? unit : null;
+  return unitCommits(root, unit).length === 0 && rewrittenBranch(root, unit) !== null ? unit : null;
 }
 
 // What a human approves for a pure rebase is the rewritten branch the question showed: its change (approval-carry.mjs).
@@ -1094,7 +1094,7 @@ function pureRebaseAsk(contract, path, ledger, root) {
   if (dueGate(gatesFor(contract, ledger.taskType), ledger)?.name !== PUBLISH_GATE || isRefreshRun(ledger)) return null;
   const unit = rebaseOnlyUnit(root);
   if (unit === null) return null;
-  const reason = `${rewrittenBranch(unit)} of ${unit.fixOf}, and it has no other change: the new head is ${headOf(root).slice(0, 7)}, and the push is leased on the old one`;
+  const reason = `${rewrittenBranch(root, unit)}, for ${unit.fixOf}, and it has no other change: the new head is ${headOf(root).slice(0, 7)}, and the push is leased on the old one`;
   updateLedger(path, (open) => ({ ...open, needsHuman: { gate: PUBLISH_GATE, reason, seq: open.seq + 1, askedAt: new Date().toISOString(), shown: { headSha: headOf(root), changeId: refusing(() => publishFacts(root)).changeId, base: unit.base, target: unit.base }, question: { question: `${reason}. To push it, type: ${approveCommand(root, PUBLISH_GATE)}`, header: "Publish", options: [], multiSelect: false } } }));
   return { ok: true, result: "needs-human-command", gate: PUBLISH_GATE, reason, humanCommand: approveCommand(root, PUBLISH_GATE) };
 }
@@ -6671,21 +6671,21 @@ function publishingFacts(root, unit, gitConfig, head) {
     safetyNets: safetyNetStages(loadStages(PLUGIN_ROOT)), ...unitPlanFacts(root, unit), head, branchProblem,
     branchIsProtected: usable && isProtected(gitConfig, root, unit.branch), currentBranch: branchOf(root),
     branchTip: usable ? tryGit(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${unit.branch}`]) : null,
-    remoteSha, remoteRebased: remoteSha !== null && remoteIsRebasedCopy(root, unit, remoteSha, head),
+    remoteSha, remoteRebased: remoteSha !== null && remoteIsRebasedCopy(root, remoteSha, head),
   };
 }
 
 // HEAD's tree, so a suite on a reworded commit still counts (fullRunStanding).
 const suiteTreeFacts = (root, head) => (head === undefined ? {} : { headTree: tryGit(root, ["rev-parse", "--verify", "--quiet", `${head}^{tree}`]) });
 
-// The remote branch holds an earlier copy of the unit from before a rebase: it is not behind HEAD, yet every commit only
-// it has makes a change some unit commit makes. Then the push may replace it, leased on that tip. Work only the remote
-// has, or a tip whose objects were never fetched, keeps the plain push, which git rejects.
-function remoteIsRebasedCopy(root, unit, remoteSha, head) {
+// The remote branch holds an earlier copy of the branch from before a rebase: it is not behind HEAD, yet every commit
+// only it has makes a change some commit only HEAD has makes. Then the push may replace it, leased on that tip. Work only
+// the remote has, or a tip whose objects were never fetched, keeps the plain push, which git rejects.
+function remoteIsRebasedCopy(root, remoteSha, head) {
   if (tryGit(root, ["merge-base", "--is-ancestor", remoteSha, head]) !== null) return false;
   const onlyRemote = tryGit(root, ["rev-list", `${head}..${remoteSha}`]);
   if (onlyRemote === null) return false;
-  const ours = new Set(unitCommits(root, unit).map((sha) => patchIdOf(root, sha)));
+  const ours = new Set((tryGit(root, ["rev-list", `${remoteSha}..${head}`]) ?? "").split("\n").filter(Boolean).map((sha) => patchIdOf(root, sha)));
   return onlyRemote.split("\n").filter(Boolean).every((sha) => {
     const id = patchIdOf(root, sha);
     return id !== "" && ours.has(id);
@@ -6722,10 +6722,11 @@ async function publish(args) {
   // The body bytes and the draft are read once: what the approval is checked against is what gh gets.
   const bound = commits.length === 0 ? null : readBound(root, ledger);
   // A fix unit only rebased onto its moved base has no draft to bind: what goes out is HEAD, its rewritten branch.
-  const rebaseOnly = commits.length === 0 && isPureRebase(unit);
+  const rewritten = rewrittenBranch(root, unit);
+  const rebaseOnly = commits.length === 0 && rewritten !== null;
   const voidReason = bound === null ? null : refusing(() => publishVoidReason(ledger, root, bound.current));
   const facts = {
-    unit, runStop: ledger.stop, publishMode: mode, coordination: bound?.draft.coordination ?? null, commits, approval: publishApproval(ledger), voidReason, lint: bound === null ? null : publishLint(root, bound.current.bodyHash),
+    unit, rewritten, runStop: ledger.stop, publishMode: mode, coordination: bound?.draft.coordination ?? null, commits, approval: publishApproval(ledger), voidReason, lint: bound === null ? null : publishLint(root, bound.current.bodyHash),
     taskRunOpen: !isPublishRun(ledger), runSuite: suiteSummary(ledger.tests?.full),
     ...(rebaseOnly ? { approvalMoved: changeMoveReason(ledger.gates[PUBLISH_GATE] ?? {}, refusing(() => publishFacts(root))) } : {}),
     ...(mode === "none" ? { head: headOf(root) } : bound !== null ? publishingFacts(root, unit, gitConfig, bound.current.headSha) : rebaseOnly ? publishingFacts(root, unit, gitConfig, headOf(root)) : {}),
@@ -8385,15 +8386,11 @@ function refuseRebaseNeeded(unit, result) {
 }
 
 // The unit record after a reconcile: the new base and tip, and stackedOn dropped only when the unit unstacks. A fix unit
-// also moves fixBase; one the human rebased keeps, in rebased, the parent it moved across and the PR head the remote still has.
+// also moves fixBase. Whether publishing then rewrites its PR branch is read from git (approval-carry.mjs rewrittenBranch).
 function reconciledUnit(unit, result) {
   const { stackedOn, ...unstacked } = unit;
   const moved = { ...(result.unstack ? unstacked : unit), base: result.base, baseSha: result.baseSha };
-  if (!result.fixRebased) return moved;
-  // A base merged in rewrote nothing: the PR head stands, and publishing pushes on top of it, never over it.
-  if (result.baseSha === unit.baseSha) return { ...moved, fixBase: result.fixBase };
-  const rebased = { onto: result.base, parentFrom: unit.rebased?.parentFrom ?? unit.fixBase, parentTo: result.fixBase, headBefore: unit.rebased?.headBefore ?? unit.baseSha };
-  return { ...moved, fixBase: result.fixBase, rebased };
+  return result.fixRebased ? { ...moved, fixBase: result.fixBase } : moved;
 }
 
 // The PR head's copy after a fix unit's rebase: the newest PR commit whose change is still in the rebased range. A PR

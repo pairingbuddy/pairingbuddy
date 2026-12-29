@@ -27,7 +27,7 @@ import { remoteOf } from "./git-files.mjs";
 import { droppedHold, droppedText, restoreTask, restoreTitle } from "./dropped-base-work.mjs";
 import { knownTaskTitles, nextTaskNumber } from "./task-numbers.mjs";
 import { autoRunOf } from "./auto-mode.mjs";
-import { rewrittenBranch } from "./publish.mjs";
+import { rewrittenBranch } from "./approval-carry.mjs";
 import { leftoverText } from "./rename-leftovers.mjs";
 import { existingTaskFor } from "./task-once.mjs";
 import { detectorKeyOf, firesFor } from "./detector-born.mjs";
@@ -798,7 +798,7 @@ function reviewTitles(root, unit) {
 // ledger: the publish run's, or null with none open (auto: the session's verdict then). The merges the one review task
 // covers (mergesNeedingReview), or null when none is due.
 export function mergeReviewDue(root, unit, ledger, auto = autoRunOf(ledger)) {
-  if (planNextOf(unit) === null || (!auto && ledger?.mergeReview === undefined) || rewrittenBranch(unit) !== null) return null;
+  if (planNextOf(unit) === null || (!auto && ledger?.mergeReview === undefined) || rewrittenBranch(root, unit) !== null) return null;
   const merges = mergesNeedingReview(unit, reviewTitles(root, unit));
   return merges.length === 0 ? null : merges;
 }

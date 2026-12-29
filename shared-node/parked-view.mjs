@@ -9,7 +9,7 @@ import { parkedPaths } from "./parked-paths.mjs";
 import { recheckCause, staleCause } from "./stale-stop.mjs";
 import { unitOfBranch } from "./plan-text.mjs";
 import { parsePlan } from "./plan.mjs";
-import { handResolved, rewrittenBranch } from "./publish.mjs";
+import { handResolved } from "./publish.mjs";
 import { answeredQuestions } from "./questions.mjs";
 import { dependencyChainOf } from "./stack.mjs";
 import { humanStepWaitWords, promotesToMain, unitsBeforeHumanStep } from "./human-step.mjs";
@@ -239,9 +239,10 @@ const laterInstruction = (entry, ledger, gate) => withdrawnAtHead(ledger, gate, 
 export const autoPublishCause = (entry, build) => `auto-publish:${takeUpInputs(entry, build)}`;
 // One the auto policy can never pass (a fix branch that publishing would force-push: gates.mjs autoPublishPasses) is the
 // human's: taking it up would only park it back. Files resolved by hand that no review saw are a doubt the draft carries.
-// context.unit: the unit's record.
+// context.unit: the unit's record; context.rewritten: why publishing it force-pushes, read from git (approval-carry.mjs
+// rewrittenBranch), absent when it only adds commits.
 export function autoPublishes(entry, ledger, context = {}) {
-  if (isHeld(entry) || entry?.kind !== "publish" || !autoNowIn(context) || ledger?.stop || rewrittenBranch(context.unit ?? {}) !== null) return false;
+  if (isHeld(entry) || entry?.kind !== "publish" || !autoNowIn(context) || ledger?.stop || context.rewritten) return false;
   return !laterInstruction(entry, ledger, "G:publish") && !offeredFor(entry, autoPublishCause(entry, context.build));
 }
 
@@ -255,12 +256,12 @@ export function reviewsMerge(entry, ledger, context = {}) {
   if (isHeld(entry) || entry?.kind !== "publish" || ledger?.stop) return false;
   if (!autoNowIn(context) && ledger?.mergeReview === undefined) return false;
   const unit = context.unit;
-  if (!hasPlan(unit) || handResolved(unit) === null || rewrittenBranch(unit) !== null) return false;
+  if (!hasPlan(unit) || handResolved(unit) === null || context.rewritten) return false;
   return (ledger?.mergeReview !== undefined || !laterInstruction(entry, ledger, "G:publish")) && !offeredFor(entry, mergeReviewCause(entry, context.build));
 }
 
 // The human may pick the review at a parked unit's publish question when the files resolved by hand could be reviewed.
-const reviewOffered = (entry, ledger, context) => !isHeld(entry) && !ledger?.stop && hasPlan(context.unit) && handResolved(context.unit) !== null && rewrittenBranch(context.unit) === null;
+const reviewOffered = (entry, ledger, context) => !isHeld(entry) && !ledger?.stop && hasPlan(context.unit) && handResolved(context.unit) !== null && !context.rewritten;
 
 // In auto mode pb answers a gate's question itself (gates.mjs askReason: G:type takes the classifier's type, a continue
 // gate sets its decisions aside on the unit's questions), so a unit parked at one is taken up and the gate judged again
