@@ -66,14 +66,6 @@ export function handResolved(unit) {
   return `files resolved by hand in a merge of the base, which pb never reviewed: ${list(files.slice(0, LISTED_FILES))}${more}`;
 }
 
-// Why a fix unit's publish needs a human: its published branch was rebased, so publishing force-pushes it. Null otherwise.
-export function rewrittenBranch(unit) {
-  if (typeof unit?.fixOf !== "string" || typeof unit?.rebased?.headBefore !== "string") return null;
-  const short = (sha) => String(sha).slice(0, 7);
-  const { onto, parentFrom, parentTo, headBefore } = unit.rebased;
-  return `${unit.branch} was rebased onto ${onto} (its base moved from ${short(parentFrom)} to ${short(parentTo)}), so publishing force-pushes it over the PR head ${short(headBefore)}`;
-}
-
 // The stage the publish run sends back to when no suite ran on HEAD: it runs the full suite itself (pr-draft). pb runs its
 // own suite: the human never types it.
 export const SUITE_STAGE = "pr-draft";
@@ -207,30 +199,22 @@ export const prEditArgv = ({ url, title, bodyFile }) => ["pr", "edit", url, "--t
 
 const refused = (refusals) => ({ refusals, steps: [] });
 
-// The remote branch may be replaced, leased on its tip: it is the unit's own pre-rebase copy, or the PR head a fix unit
-// was rebased from (pb unit status recorded it), and nothing else.
-const leaseOf = ({ remoteRebased, remoteSha, unit }) => remoteRebased === true || (typeof unit?.rebased?.headBefore === "string" && remoteSha === unit.rebased.headBefore);
-
-// A fix unit that was only rebased onto its moved base: its branch is rewritten, with no task commits of its own.
-export const isPureRebase = (unit) => typeof unit?.fixOf === "string" && typeof unit?.rebased?.headBefore === "string";
-
 // The rewritten branch goes to its PR only with a human's approval, a full suite passed at HEAD after the rebase, and the
-// remote still at the PR head pb rebased from, which the push is leased on: anything pushed since is never overwritten.
+// remote still the branch's own pre-rebase copy, which the push is leased on: anything pushed since is never overwritten.
 function pureRebaseSteps(facts) {
   const { unit, head, remoteSha } = facts;
-  const before = unit.rebased.headBefore;
   const reasons = [
     ...(facts.taskRunOpen ? ["a task run is open, so the unit is not finished"] : []),
     ...(facts.approval === "human" ? [] : ["a rewritten published branch is pushed only with a human's approval at G:publish"]),
     ...(facts.approval !== "human" || (facts.approvalMoved ?? null) === null ? [] : [`the G:publish approval no longer holds: ${facts.approvalMoved}`]),
     ...(fullRunStanding(unit.rebaseSuite, head, facts.headTree) === "green" ? [] : [`no full suite passed at HEAD ${String(head).slice(0, 7)} after the rebase: run pb unit status`]),
-    ...(remoteSha === before ? [] : [`the remote ${unit.branch} is at ${String(remoteSha).slice(0, 7)}, not the PR head ${before.slice(0, 7)} it was rebased from, so someone pushed since and nothing was pushed`]),
+    ...(facts.remoteRebased === true ? [] : [`the remote ${unit.branch} at ${String(remoteSha).slice(0, 7)} holds work the rebased branch does not, so someone pushed since and nothing was pushed`]),
   ];
   if (reasons.length > 0) return refused(reasons);
   return {
     refusals: [],
     steps: [
-      { do: "push", sha: head, branch: unit.branch, leaseFrom: before },
+      { do: "push", sha: head, branch: unit.branch, leaseFrom: remoteSha },
       { do: "delete-refs", prefix: unitRefPrefix(unit.branch) },
       { do: "close", result: "published" },
     ],
@@ -253,10 +237,10 @@ export const localPublishRefusals = (facts) => (facts.commits.length === 0 ? [] 
 //   runStop, publishMode, commits (SHAs past the base), taskRunOpen (a run other than the publish run is open),
 //   approval ("human" | "keep-local" | "auto" | "none"), voidReason, head (the approved SHA),
 //   remoteSha (null when absent or unreadable), remoteRebased (the remote branch is the unit's own pre-rebase copy), unit,
-//   plus what the checks above read.
+//   rewritten (approval-carry.mjs rewrittenBranch: publishing overwrites the PR head), plus what the checks above read.
 export function publishSteps(facts) {
   if (facts.runStop !== null && facts.runStop !== undefined) return refused([stopped(facts)]);
-  if (facts.commits.length === 0 && isPureRebase(facts.unit)) return pureRebaseSteps(facts);
+  if (facts.commits.length === 0 && typeof facts.rewritten === "string") return pureRebaseSteps(facts);
   if (facts.commits.length === 0) {
     return facts.taskRunOpen ? refused(["a task run is open, so the unit is not finished"]) : { refusals: [], steps: [{ do: "close", result: "skip", reason: NO_COMMITS_REASON }] };
   }
@@ -271,7 +255,7 @@ export function publishSteps(facts) {
   return {
     refusals: [],
     steps: [
-      ...(facts.remoteSha === facts.head ? [] : [{ do: "push", sha: facts.head, branch, ...(leaseOf(facts) && { leaseFrom: facts.remoteSha }) }]),
+      ...(facts.remoteSha === facts.head ? [] : [{ do: "push", sha: facts.head, branch, ...(facts.remoteRebased === true && { leaseFrom: facts.remoteSha }) }]),
       { do: "set-upstream", branch },
       { do: "open-pr", recordedUrl: pr?.url ?? null },
       ...(comment === null || pr?.commented === true ? [] : [{ do: "comment", text: comment }]),

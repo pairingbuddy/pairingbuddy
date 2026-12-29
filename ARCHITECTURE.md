@@ -236,6 +236,9 @@ Structure in pb is guardrails, not rigid rules: flexible enough to get the work 
 How pb keeps moving without special cases. Agents decide WHAT; pb enforces deterministically, and never guesses meaning
 from wording.
 
+0. **Keep going as far as you can.** The principle the rules below serve. While any work can go on, nothing stops the
+   run: a stuck unit is parked, or carried by a draft with its doubt (rule 4), and the next work starts. Only a line only
+   the human can type waits, and other work goes on meanwhile.
 1. **Meaning is declared, not guessed.** Where pb needs to know an item's kind, the agent or plan that writes the item
    declares it in a schema field, and pb validates and enforces it. A missing declaration takes the safe route, never a
    loop. Declared today:
@@ -263,7 +266,8 @@ from wording.
 2. **Facts come from the tree at HEAD, not stored records.** A claim pb acts on is recomputed at HEAD before pb acts on
    it: conflict markers and dropped base work (`shared-node/detector-born.mjs` retires a detector's question once it no
    longer fires), a finding still standing (`shared-node/finding-standing.mjs`, `shared-node/stale-findings.mjs`), a red
-   suite (the checkpoint's own run), and whether a step would be refused (its precondition, rule 3, read again each time
+   suite (the checkpoint's own run), whether publishing force-pushes a fix unit's PR branch (its PR head is not in the
+   branch's history: `rewrittenBranch` in `shared-node/approval-carry.mjs`), and whether a step would be refused (its precondition, rule 3, read again each time
    pb names it).
 3. **pb never names a step the next command would refuse.** Each verb a route can name with a refusal on the run's
    state exposes that refusal as its precondition (`shared-node/preconditions.mjs`: `pb task end`, `pb publish`,
@@ -290,7 +294,7 @@ from wording.
    the stage's own inputs (`shared-node/futile-rerun.mjs`, `shared-node/stage-inputs.mjs`), as no verb refuses it; and
    a parked unit pb takes up on its own judgement, taken up once per its head, base and pb build (`takeUpInputs` in
    `shared-node/auto-route.mjs`): it is not checked out, so the open run's fingerprint cannot see it.
-4. **In auto, a stuck unit opens as a draft carrying its doubt.** Genuinely stuck never stops the night. A unit that
+4. **In auto, a stuck unit opens as a draft carrying its doubt.** A unit that
    cannot go on (rule 3 finds no passing step, a stop past its retries, a cap, a loop, or a gate asking for something a
    draft can carry, once pb's own answer to it came back the same) is set aside and settled before anything else moves
    (`settlesItself` in `shared-node/parked-view.mjs`, first after an approved unit in `shared-node/parking.mjs`, and set
@@ -303,7 +307,7 @@ from wording.
    task, a unit stacked on one not published yet (it waits on that unit, not the human), a unit with no green commit,
    which stays parked with its doubt, and a unit `pb publish` refuses with a line only the human types (leak hits not
    allowed: `pb human leak allow all` or `leak refuse`), since the settle's draft would meet the same refusal: it waits
-   on that line, other work goes on, and with none left pb names the line. The human's answer ends that wait (an allow
+   on that line (rule 0), and with none left pb names the line. The human's answer ends that wait (an allow
    lets the hits through, a refuse answers them; both are in the fingerprint), and the same draft goes out.
 5. **An accepted answer is work, and work reaches a step that can do it.** An answer pb accepts into the open run (a
    recommended rework it takes while the run is held, a decision that adds something, the human's answer to a stop) is

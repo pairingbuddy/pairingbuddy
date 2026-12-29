@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { targetBranch } from "../../shared-node/publish.mjs";
+import { rewrittenBranch } from "../../shared-node/approval-carry.mjs";
 import { publishFacts } from "../../shared-node/gates.mjs";
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { baseLedger } from "./ledger-fixture.mjs";
@@ -70,7 +71,7 @@ describe("unit fix", () => {
     const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
     assert.equal(git(repo, "merge-base", "--is-ancestor", head, "HEAD"), "", "the PR's commit kept its sha");
     assert.equal(git(repo, "merge-base", "HEAD", "origin/main"), moved, "the branch holds the parent's new tip");
-    assert.deepEqual([unit.fixBase, unit.baseSha, unit.rebased], [moved, head, undefined], "nothing was rewritten, so there is nothing to force-push");
+    assert.deepEqual([unit.fixBase, unit.baseSha, rewrittenBranch(repo.dir, unit)], [moved, head, null], "nothing was rewritten, so there is nothing to force-push");
   });
 
   // A branch the human rebased by hand has no task commits, so the only thing to publish is the rewrite: pb pushes it to the
@@ -97,11 +98,11 @@ describe("unit fix", () => {
     assert.notEqual(rebasedHead, head);
   });
 
-  test("under auto, G:publish on a pure rebase asks the human, naming the parent it moved across and both heads", () => {
+  test("under auto, G:publish on a pure rebase asks the human, naming both heads", () => {
     const { repo, head, pbPr } = publishedBranch();
     assert.equal(pbPr({}, "unit", "fix").code, 0);
     git(repo, "switch", "-q", "main");
-    const moved = commit(repo, "parent.txt");
+    commit(repo, "parent.txt");
     git(repo, "push", "-q", "origin", "main");
     git(repo, "switch", "-q", "feat/x");
     git(repo, "rebase", "-q", "--onto", "origin/main", fixBaseOf(repo), "feat/x");
@@ -117,7 +118,7 @@ describe("unit fix", () => {
     const result = pbJson(asked.stdout);
     assert.equal(result.result, "needs-human-command");
     assert.equal(result.gate, "G:publish");
-    for (const sha of [head, rebasedHead, moved]) assert.ok(result.reason.includes(sha.slice(0, 7)), `names ${sha.slice(0, 7)}: ${result.reason}`);
+    for (const sha of [head, rebasedHead]) assert.ok(result.reason.includes(sha.slice(0, 7)), `names ${sha.slice(0, 7)}: ${result.reason}`);
     assert.match(result.humanCommand, /"Approve" in \/pb-questions/);
     const approvedNow = pbPr({}, "human", "approve", "G:publish");
     assert.equal(approvedNow.code, 0, approvedNow.stderr);

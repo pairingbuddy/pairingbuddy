@@ -10,6 +10,7 @@ import { spawnSync, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 
 import { declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
+import { remoteOf } from "./git-files.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 const short = (sha) => String(sha).slice(0, 7);
@@ -36,6 +37,16 @@ export function baseRefOf(root, { base, stackedOn } = {}, remote = "origin") {
   if (typeof base !== "string" || base === "") return null;
   const refs = stackedOn?.local === true ? [`refs/heads/${base}`] : [`refs/remotes/${remote}/${base}`, `refs/heads/${base}`];
   return refs.find((ref) => gitOr(root, ["rev-parse", "--verify", "--quiet", ref]) !== null) ?? null;
+}
+
+// Why a fix unit's publish needs a human: the PR head git holds is not in the history of the unit's branch, so publishing
+// force-pushes over it. Null when the push only adds commits, or git never saw the PR head. Read from git each time, never
+// from a record of an earlier rebase (progress rule 2).
+export function rewrittenBranch(root, unit) {
+  if (typeof unit?.fixOf !== "string") return null;
+  const prHead = gitOr(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remoteOf(root)}/${unit.branch}`]);
+  if (prHead === null || gitOr(root, ["merge-base", "--is-ancestor", prHead, `refs/heads/${unit.branch}`]) !== null) return null;
+  return `publishing ${unit.branch} force-pushes it over the PR head ${short(prHead)}, which its head no longer holds`;
 }
 
 // The unit's own change as one id a clean merge of the base leaves the same: the stable patch id of HEAD against where
