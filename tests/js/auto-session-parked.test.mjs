@@ -176,6 +176,12 @@ test("under an auto session a parked publish is pb's to send out as a draft, not
   assert.equal(parkedRoute(publishEntry(), publishLedger(), {}), null, "with no auto verdict it waits as before");
 });
 
+test("a parked publish whose human-ordered rework an older pb kept at the ceiling is work pb takes up", () => {
+  const ambiguity = "Should a retried order cancel heal itself?";
+  const unit = { ...GREEN, questions: [{ gate: "session", task: "Task A", ambiguity, answer: "Yes: make it resume where it stopped.", settled: "keep" }, { kind: "note", gate: "session", task: "Task A", note: `A rework was asked for, but the unit had reached the ceiling of 5 rework rounds, so it is a doubt for your review instead: ${ambiguity}` }] };
+  assert.equal(parkedRoute(publishEntry(), publishLedger(), { unit })?.route, "work");
+});
+
 test("a held unit, a withdrawn approval, a voided one and a publish pb already took up at this head still wait", () => {
   assert.equal(parkedRoute(publishEntry({ hold: { reason: "the human wants to read it first" } }), publishLedger(), { auto: true }), null);
   const withdrawn = { voidedGates: [{ gate: "G:publish", record: { source: "auto" }, reason: "withdrawn by human: rework", withdrawn: { by: "human", at: "2026-12-24T10:00:00.000Z", headSha: HEAD } }] };

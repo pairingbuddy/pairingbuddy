@@ -2,6 +2,7 @@
 // live in run/unit.json, so they outlive the task and the run that raised them, and G:publish lists them for the human's
 // end review before the unit's pull request goes out. Only the queue's questions are answered or settled here
 // (human-queue.mjs). Pure.
+import { BEHAVIOUR, changesOf } from "./auto-route.mjs";
 import { kindOf } from "./human-queue.mjs";
 import { dependencyAnswer } from "./stack.mjs";
 import { pbTypeLine } from "./stated-type.mjs";
@@ -90,6 +91,13 @@ export const SETTLED_ANSWER = "Settled: the task that raised it ended with its f
 
 // An answer the human gave: pb's own answers and the human's close of probably-settled questions decide nothing.
 export const isHumanAnswer = (q) => isAnswered(q) && q.answeredBy !== "pb" && q.answer !== SETTLED_ANSWER;
+// Work no cap of pb's bounds (Progress rules 0, 5): the human's order, or a behaviour change a review declared (a defect).
+export const isOrderedWork = (q) => isHumanAnswer(q) || changesOf(q) === BEHAVIOUR;
+// The rework rounds pb gives a unit of its own (rework-limits.mjs), and the note one of its reworks past them leaves.
+export const MAX_ROUNDS = 5;
+export const ceilingNote = (ambiguity) => `A rework was asked for, but the unit had reached the ceiling of ${MAX_ROUNDS} rework rounds, so it is a doubt for your review instead: ${flat(ambiguity)}`;
+// Ordered work an older pb kept at the ceiling reads as answered and not settled: the rework the session settled it as.
+const ceilingKept = (unit, q) => q.settled === "keep" && isOrderedWork(q) && listed(unit).some(({ note }) => note === ceilingNote(q.ambiguity));
 
 // The open questions marked probably settled, each with its number as /pb-questions shows it.
 export const likelySettledQuestions = (unit) => listed(unit).map((q, i) => ({ ...q, n: i + 1 })).filter((q) => !isAnswered(q) && q.likelySettled === true);
@@ -155,7 +163,7 @@ export const handledQuestions = (unit) => listed(unit)
 
 // The questions the human answered that the session has not settled yet, each with its number: at the next task boundary
 // the session settles each as rework (the answer changes work already done) or keep (it only guides what comes next).
-export const answeredQuestions = (unit) => listed(unit).map((question, i) => ({ ...question, n: i + 1 })).filter((question) => isAnswered(question) && question.settled === undefined);
+export const answeredQuestions = (unit) => listed(unit).map((question, i) => ({ ...question, n: i + 1 })).filter((question) => isAnswered(question) && (question.settled === undefined || ceilingKept(unit, question)));
 
 // The offered option a typed answer names, or null: an answer equal to an option's label, or to the label's words before
 // its first colon (trimmed, any case), is that option, with the kind it declares (keep, act). Free text that names no
@@ -177,10 +185,9 @@ export function answerAct({ answer, act, options } = {}) {
   return /^rework\b/.test(said) ? { does: "rework" } : null;
 }
 
-// Whether a settled question can be settled again as `how`: pb's decisions are reversible, the human's are final. A question
-// pb answered and kept (on its own, or as fixed by a later commit) is reopened by a rework; a rework already settled, or
-// anything the human answered, stays as it is.
-const reopens = (question, how) => question.settled === "keep" && how === "rework" && question.answeredBy === "pb";
+// Whether a settled question can be settled again as `how`: pb's decisions are reversible, the human's final. pb's kept
+// answer (on its own, or fixed by a later commit) and ordered work the ceiling kept reopen by a rework; nothing else does.
+const reopens = (unit, question, how) => question.settled === "keep" && how === "rework" && (question.answeredBy === "pb" || ceilingKept(unit, question));
 
 // The unit with answered question n settled: "keep", "run" (an older pb's answer to run final checks), or "rework" with the
 // title of the task the rework runs as.
@@ -188,7 +195,7 @@ export function settleQuestion(unit, n, how, reworkTitle) {
   const question = listed(unit)[n - 1];
   refuseOtherKind(question, n);
   if (question === undefined || !isAnswered(question)) throw new QuestionRefused(`question ${n} has no answer to settle`);
-  if (question.settled !== undefined && !reopens(question, how)) throw new QuestionRefused(`question ${n} is already settled as ${question.settled}${isHumanAnswer(question) ? ": the human's answer is final" : ""}`);
+  if (question.settled !== undefined && !reopens(unit, question, how)) throw new QuestionRefused(`question ${n} is already settled as ${question.settled}${isHumanAnswer(question) ? ": the human's answer is final" : ""}`);
   const settled = how === "rework" ? { settled: "rework", rework: reworkTitle } : { settled: how };
   return { ...unit, questions: listed(unit).map((q, i) => (i === n - 1 ? { ...q, ...settled } : q)) };
 }
@@ -197,7 +204,7 @@ const TITLE_MAX = 100;
 
 
 // Plan text as one line: no line breaks and no bold markers, so it cannot break the plan's markup.
-const flat = (text) => String(text).replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+export const flat = (text) => String(text).replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
 // What a task pb writes says of the full suite: pb runs it, lint and format at the task's end, so it is never a
 // criterion a test checks (shared-node/final-checks.mjs enforces it).
 export const FINAL_CHECK_CRITERION = "The full suite, lint and format pass: a final check pb runs itself at the task's end, not a test case to write.";
@@ -271,7 +278,7 @@ export function pendingRework(unit, { live = () => true } = {}) {
   return { description: titles[at], context: reworkTask("", 0, question, { part, other }).context };
 }
 
-// The settle verb an answer that asks pb to act names (rework, run or restack), or null when the session judges it.
-export const settleVerb = (question) => answerAct(question)?.does ?? null;
+// The settle verb an answer that asks pb to act names (rework, run or restack; ordered work the ceiling kept: rework), or null.
+export const settleVerb = (question) => (question.settled === "keep" ? "rework" : answerAct(question)?.does ?? null);
 
 export class QuestionRefused extends Error {}

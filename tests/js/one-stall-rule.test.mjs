@@ -12,7 +12,8 @@ import { STAGE_STOP_REASONS, STOP_CODES } from "../../shared-node/stop-codes.mjs
 import { STEP_STOPS } from "../../shared-node/step-recovery.mjs";
 import * as autoRoute from "../../shared-node/auto-route.mjs";
 import { rankLensReturns, wiredLensConfig } from "../../shared-node/lens-merge.mjs";
-import { MAX_ROUNDS, findingPrint, reworkDecision } from "../../shared-node/rework-limits.mjs";
+import { MAX_ROUNDS } from "../../shared-node/questions.mjs";
+import { findingPrint, reworkDecision } from "../../shared-node/rework-limits.mjs";
 import { earlySuiteDue } from "../../shared-node/full-suite.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
