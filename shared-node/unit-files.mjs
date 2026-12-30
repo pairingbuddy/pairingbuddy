@@ -273,7 +273,8 @@ export function settleQuestionInUnit(root, n, how, { unitPath: path = join(root,
   const question = unit.questions[n - 1];
   const planPath = typeof unit.plan === "string" && unit.plan !== "" ? planFileOf(root, unit.plan) : null;
   const planText = planPath === null ? null : readFileSync(planPath, "utf8");
-  const planTasks = planText === null ? [] : (parsePlan(planText).units.find(({ unit: name }) => name === unit.unit)?.tasks ?? []);
+  const planUnits = planText === null ? [] : parsePlan(planText).units;
+  const planTasks = planUnits.find(({ unit: name }) => name === unit.unit)?.tasks ?? [];
   // One answer, one rework task (task-once.mjs): the same answer settled again runs as the task it already has.
   const existing = existingTaskFor({ tasks: [...planTasks, ...(unit.tasks ?? [])], questions: unit.questions }, { question });
   if (existing !== null) {
@@ -284,9 +285,10 @@ export function settleQuestionInUnit(root, n, how, { unitPath: path = join(root,
     writeJson(path, withNotes(settleQuestion(unit, n, "keep"), [{ gate: question.gate, task: question.task, note: ceilingNote(question.ambiguity) }]));
     return { settled: "keep", ceiling: true };
   }
-  const planTitles = planTasks.map(({ title: each }) => each);
   // A rework of behaviour and structure runs as two tasks, each on the route that can do its items (questions.mjs
-  // reworkParts): the behaviour first, then the structure, numbered in turn.
+  // reworkParts): the behaviour first, then the structure, numbered in turn. The number is the next of the whole plan's,
+  // which the cut title keeps, so a title cut before what tells two units apart is still the plan's only one.
+  const planTitles = planUnits.flatMap(({ tasks }) => tasks.map(({ title: each }) => each));
   const name = unit.unit ?? unit.branch;
   const known = knownTaskTitles(root, unit, planTitles);
   const parts = reworkParts(question);

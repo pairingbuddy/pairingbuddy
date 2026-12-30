@@ -202,6 +202,21 @@ describe("settleQuestionInUnit: one answer, one rework task", () => {
     assert.deepEqual(settleQuestionInUnit(repo.dir, 1, "rework"), { settled: "rework", task: title, existing: true });
     assert.equal(repo.plan().match(/\*\*Rework \d+ in T9b/g).length, 1);
   });
+
+  // Live: a follow-up unit's name is its unit's and more, and the title is cut before the difference, so its Rework 1 read
+  // as the unit's own Rework 1 and pb refused the plan as malformed, writing nothing. The number is the plan's next.
+  test("a rework whose cut title would read as another unit's takes the plan's next number", () => {
+    const name = `T9: Show the widget orders ${"of every region ".repeat(5).trim()}`;
+    const other = reworkTask(name, 1, question("Rework: keep the orders sorted", { ambiguity: "How are the orders sorted?" }));
+    const repo = unitDir([question(WHAT)]);
+    writeFileSync(join(repo.dir, "docs", "plan.md"), `# Plan\n\n## Tasks\n\n### Tracer 1: T\n\n#### PR: ${name}\n\n${other.text}\n#### PR: ${name} follow-up\n\n- [ ] **Task 1: the orders**\n`);
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ ...repo.unit(), unit: `${name} follow-up` }));
+
+    const { task } = settleQuestionInUnit(repo.dir, 1, "rework");
+
+    assert.match(task, /^Rework 2 in /);
+    assert.ok(repo.plan().includes(`**${task}**`));
+  });
 });
 
 describe("removeTask: a retired task leaves the plan", () => {

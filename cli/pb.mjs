@@ -2378,7 +2378,7 @@ function repoFiles(root) {
 function filesOfCommits(root, commits) {
   const shas = (commits ?? []).filter((sha) => typeof sha === "string" && /^[0-9a-f]{7,64}$/.test(sha));
   if (shas.length === 0) return [];
-  const listed = tryGit(root, ["log", "--no-walk=unsorted", "--name-only", "--format=", "-z", ...shas]) ?? "";
+  const listed = tryGit(root, ["log", "--stdin", "--no-walk=unsorted", "--name-only", "--format=", "-z"], `${shas.join("\n")}\n`) ?? "";
   return [...new Set(listed.split(/[\0\n]/).filter(Boolean))];
 }
 
@@ -6610,9 +6610,10 @@ const unitCommits = (root, unit) => runGit(root, ["rev-list", "--reverse", ...ow
 
 
 // Null where git says no (or the remote is unreachable): the caller treats that as "nothing there".
-function tryGit(cwd, args) {
+// input: what git reads on stdin, where pb hands a list or a text that can grow (a message, shas): never on the command line.
+function tryGit(cwd, args, input) {
   try {
-    return execFileSync("git", args, { cwd: unitGitCwd(cwd), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: OUTPUT_MAX_BUFFER }).trim();
+    return execFileSync("git", args, { cwd: unitGitCwd(cwd), encoding: "utf8", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"], maxBuffer: OUTPUT_MAX_BUFFER }).trim();
   } catch {
     return null;
   }
@@ -6781,10 +6782,13 @@ function repoIsPrivate(root) {
 
 // Refuses, before anything leaves the machine, a secret or personal data in what would go out (shared-node/leak-check.mjs).
 // No attempt is used: the human allows a false alarm with pb human leak allow, or the session takes the hit out.
+// The diff judged is what this publish adds: from where the unit started and from each branch the remote holds that the
+// pull request lands on or replaces, so what a base merge brought from the remote is never a hit (leak-check.mjs).
 function refuseLeaks(root, unit, bound, gitConfig) {
   const head = bound?.current.headSha ?? "HEAD";
   const messages = unitCommits(root, unit).map((sha) => ({ sha, text: tryGit(root, ["log", "-1", "--format=%B", sha]) ?? "" }));
-  const diff = tryGit(root, ["diff", "--no-color", "--no-ext-diff", unit.baseSha, head]) ?? "";
+  const held = [targetBranch(gitConfig, unit), unit.branch].map((branch) => `refs/remotes/${gitConfig.remote}/${branch}`).filter((ref) => tryGit(root, ["rev-parse", "--verify", "--quiet", ref]) !== null);
+  const diff = [unit.baseSha, ...held].flatMap((from) => tryGit(root, ["diff", "--no-color", "--no-ext-diff", "--merge-base", from, head]) ?? []);
   refuseTextLeaks(root, { ...draftTexts(bound), messages, diff }, gitConfig, "not published");
 }
 
@@ -8071,7 +8075,7 @@ function settleStoppedMerge(root, unit, target, { before, failed }) {
   // and the Mend deletes it again (unit-end.mjs conflictsLeft).
   const deleted = unitDeletedIn((tryGit(root, ["status", "--porcelain", "--", ...files]) ?? "").split("\n")).filter((file) => files.includes(file));
   stageToCommit(root, conflicted, "the merge is left in progress");
-  runGit(root, ["commit", "--no-verify", "-q", "-m", `Merge ${target} into ${unit.branch}, conflicts left marked for the unit's next task\n\nMarked: ${files.join(", ")}`], { context: "the merge is left in progress" });
+  runGit(root, ["commit", "--no-verify", "-q", "-F", "-"], { input: `Merge ${target} into ${unit.branch}, conflicts left marked for the unit's next task\n\nMarked: ${files.join(", ")}`, context: "the merge is left in progress" });
   const sha = headOf(root);
   // The renames the merge brought whose old paths the tree still names: the Mend points each at its new path.
   const renamed = typeof before === "string" ? renameLeftovers(root, renamesBetween(root, before, sha)) : [];
@@ -8128,7 +8132,7 @@ function committedKeptMerge(root, unit, target, { kept, taken, generators, baseS
     ...(baseSide.length > 0 ? [`pb took the base's side of ${baseSide.join(", ")}: no commit of the unit's own changed them.`] : []),
     ...(outputs.length > 0 ? [`pb rebuilt the generated files ${outputs.join(", ")} with their generators from the merged sources.`] : []),
   ].join("\n\n");
-  if (rebuilt.failed.length === 0 && spawnSync("git", ["commit", "-q", "-m", message], { cwd: unitGitCwd(root), stdio: "ignore" }).status === 0) return true;
+  if (rebuilt.failed.length === 0 && spawnSync("git", ["commit", "-q", "-F", "-"], { cwd: unitGitCwd(root), input: message, stdio: ["pipe", "ignore", "ignore"] }).status === 0) return true;
   for (const { file, marked } of [...kept, ...taken]) if (marked !== null) writeFileSync(join(root, file), marked);
   return false;
 }
