@@ -32,11 +32,13 @@ const gitEnv = () => ({ ...process.env, ...ISOLATED_GIT, HOME: home, XDG_CONFIG_
 const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", env: gitEnv(), stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 // The test command: exits with the code .git/outcomes.json holds for its selector, or 5 (no tests) when it names nothing.
+// Given a bare file it runs every test of that file, as a real runner does.
 const FAKE_TESTS = `
 import { readFileSync } from "node:fs";
 const argv = process.argv.slice(2);
 const outcomes = JSON.parse(readFileSync(".git/outcomes.json", "utf8"));
-const codes = argv.map((one) => (Object.hasOwn(outcomes, one) ? outcomes[one] : 5));
+const inFile = (one) => Object.entries(outcomes).filter(([name]) => name.startsWith(one + "::")).map(([, code]) => code);
+const codes = argv.map((one) => (Object.hasOwn(outcomes, one) ? outcomes[one] : inFile(one).find((code) => code !== 0) ?? (inFile(one).length > 0 ? 0 : 5)));
 for (const one of argv) console.log((outcomes[one] === 0 ? "ok " : "FAILED ") + one);
 process.exit(argv.length === 0 ? 5 : codes.find((code) => code !== 0) ?? 0);
 `;

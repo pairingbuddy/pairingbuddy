@@ -125,7 +125,7 @@ import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKe
 import { derivedSetup, readyProblem, runSetup, runnerFor } from "../shared-node/ready.mjs";
 import { linearSince, readReady, readyMove, readyStamp, writeReady } from "../shared-node/ready-stamp.mjs";
 import { isResolutionError } from "../shared-node/resolution-error.mjs";
-import { PROPOSABLE, ProposalRefused, parsedValue, valueAt, withValue } from "../shared-node/config-propose.mjs";
+import { PROPOSABLE, ProposalRefused, parsedValue, valueAt } from "../shared-node/config-propose.mjs";
 import { stallAfter, stalled, stalledTries, withTry } from "../shared-node/limits.mjs";
 import { progressLine, refusalRoute } from "../shared-node/step-recovery.mjs";
 import { isLongVerb, recordJobExit, runAsJob, takeJobEnv } from "../shared-node/long-job.mjs";
@@ -1876,7 +1876,7 @@ function proposedFile(root, file, key, value) {
   const path = configFileOf(root, file);
   const own = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
   try {
-    const changed = withValue(own, key, value);
+    const changed = putBack(own, key, value); // null takes the key away, as a reverse does
     if (file === "git-config.json") validateGitConfig(changed);
     else fullSuitePlans(changed, root);
     return changed;
@@ -3742,9 +3742,13 @@ async function judgedAlone(config, row, plan, run, root, pass, env) {
 
 async function runClosedTests(context, config, rows, key) {
   const { root, path, ledger } = context;
-  const closedRows = rows.filter(({ test_id: id }) => isClosedCycle(perTestOf(ledger, id))).flatMap((row) => checkedRowsOf(ledger, row));
+  const closed = rows.filter(({ test_id: id }) => isClosedCycle(perTestOf(ledger, id)));
+  const closedRows = closed.flatMap((row) => checkedRowsOf(ledger, row));
   if (closedRows.length === 0) return { failing: [], text: "" };
-  const { plans, runs, checkedRows } = await closedRuns(config, closedRows, root);
+  // Rule 2: a test is green when its whole file passes at HEAD, so each file of closed tests with no open row (a placeholder
+  // fails by design) runs whole too; red while its rows pass by name, it broke a test no row names, and its rows go back.
+  const whole = closed.filter((row, i) => rows.every((one) => one.test_file !== row.test_file || closed.includes(one)) && closed.findIndex(({ test_file: file }) => file === row.test_file) === i);
+  const { plans, runs, checkedRows } = await closedRuns(config, closedRows, root, whole);
   const head = headOf(root);
   const ran = { ...runRecord(plans, runs, ledger.stage), head };
   // A runner pb cannot start says nothing of the step. A closed test that times out does: it runs alone, under what its
@@ -3760,7 +3764,8 @@ async function runClosedTests(context, config, rows, key) {
   const record = empty.some((why) => why !== null) ? { ...ran, passed: false } : ran;
   updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, [key]: record } }));
   const none = empty.map((why, i) => (why === null ? null : `test ${checkedRows[i].test_id} (${checkedRows[i].test_function} in ${checkedRows[i].test_file}) ran no test: ${why}`)).filter(Boolean);
-  const failed = checkedRows.filter((row, i) => row !== null && (ran.runs[i].exitCode !== 0 || ran.runs[i].timedOut || empty[i] !== null));
+  const named = checkedRows.filter((row, i) => row !== null && (failedRun(ran.runs[i]) || empty[i] !== null));
+  const failed = [...named, ...whole.flatMap((row, i) => (failedRun(runs[runs.length - whole.length + i]) && !named.some(({ test_file: file }) => file === row.test_file) ? closed.filter(({ test_file: file }) => file === row.test_file) : []))];
   const failing = [...new Set(failed.map(({ test_id: id }) => id.replace(/~existing\d+$/, "")))];
   return { failing, text: [failedRunsText(record.runs, checkedRows), ...none].filter(Boolean).join("\n\n") };
 }
@@ -3768,9 +3773,9 @@ async function runClosedTests(context, config, rows, key) {
 // The closed tests' runs, in one pass whose runs of a runner share its limit: each runner that takes a list runs them as
 // one batch (closedCheckGroups), and only a batch that does not speak for every test (batchSpeaksForAll) runs them again
 // one by one, from what the pass left, so its failure is named by the test. Returns plans, runs and checkedRows in step:
-// a batch that stood has no row (null), a test's own run its row.
+// a batch that stood has no row (null), a test's own run its row, and last each file of whole run whole (null).
 // A group with a test whose file needs the full tier runs test by test, each in its own tier (inTestTier).
-async function closedRuns(config, closedRows, root) {
+async function closedRuns(config, closedRows, root, whole) {
   const groups = closedCheckGroups(config, closedRows).map((group) => (group.rows.some((row) => fullTierEnv(config, row.runner_id, row.test_file) !== null) ? { ...group, batch: null } : group));
   const pass = passBudget(groups.flatMap(({ batch, plans }) => (batch === null ? plans : [batch])), root, tolerantRun);
   const checked = [];
@@ -3786,16 +3791,17 @@ async function closedRuns(config, closedRows, root) {
       checked.push({ plan, run: await judgedAlone(config, rows[i], plan, run, root, pass, where?.env), row: rows[i] });
     }
   }
+  for (const plan of whole.map((row) => withEnv(ownFilePlan(config, row, root), fullTierEnv(config, row.runner_id, row.test_file) ?? undefined))) checked.push({ plan, run: await tolerantRun(plan, root), row: null });
   return { plans: checked.map(({ plan }) => plan), runs: checked.map(({ run }) => run), checkedRows: checked.map(({ row }) => row) };
 }
 
 // A GREEN must not break a test an earlier cycle closed: its own test passing says nothing of theirs. They run as a
-// refactor's do, each by its own selector, and a failure names the test, so implement-code fixes it in its next try.
+// refactor's do, each by its own selector and each file whole, and a failure names the test, so implement-code fixes it.
 const TDD_STAGE = "code-tdd";
 
 // RED is checked the same way: a test file it rewrites (a shared fixture, say) can break a closed test just as code can.
 async function requireEarlierTestsPass(context, config, id, step) {
-  const rows = taskTestRows(config, artifactsDirOf(context.root), context.ledger).filter(({ test_id: rowId }) => rowId !== id);
+  const rows = taskTestRows(config, artifactsDirOf(context.root), context.ledger).filter(({ test_id: rowId }) => rowId !== id || step === "red");
   try {
     await requireClosedTestsPass(context, config, rows);
   } catch (e) {

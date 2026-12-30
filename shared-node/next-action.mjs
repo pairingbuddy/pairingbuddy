@@ -12,7 +12,7 @@ import { SPIKE_SETUP_FILE } from "./unit-files.mjs";
 import { fixesLine, forYou, plainName, stageRun } from "./plain-names.mjs";
 import { withHumanWait } from "./human-wait.mjs";
 import { humanWaitIn } from "./leak-check.mjs";
-import { firstPassing, refusedAction, refusedRouteAround } from "./preconditions.mjs";
+import { firstPassing, refusedAction, refusedRouteAround, stepNamed } from "./preconditions.mjs";
 import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
 import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
@@ -211,20 +211,18 @@ export function seenRun(ledger, taskDir) {
   return withCrash(ledger, crash);
 }
 
-// The step pb names now (ARCHITECTURE.md, progress rule 3): a line only the human types, else the parked units' step,
-// else the run's own, each taken only when the step it names passes its precondition (shared-node/preconditions.mjs).
-// { action, refused, parked }: action null with refused, the first refusal met, when none passes; parked, the parked
-// units' step when it is the one named.
+// The step pb names now (ARCHITECTURE.md, progress rule 3): the parked units' step, else the run's own, each taken only
+// when the step it names passes its precondition (shared-node/preconditions.mjs), and held by a line only the human types
+// only when that step, named or refused, is the verb that asked for the line (rule 0). { action, refused, parked, line }:
+// action null with refused, the first refusal met, when none passes; parked, the parked units' step when it is the one
+// named; line, the human's line holding it.
 export function stepFor(contract, ledger, root, pluginRoot) {
   if (ledger.crashed !== undefined) return { action: crashAction(ledger.stop, pbCommand(ledger.crashed)), refused: null, parked: null };
   let parked = null;
-  const step = firstPassing(root, [() => humanLineAction(ledger, root), () => (parked = parkedAction(root, ledger))?.action, () => nextAction(contract, ledger, root, pluginRoot)]);
-  return { action: step.action, refused: step.refused, parked: step.at === 1 ? parked : null };
-}
-
-export function actionFor(contract, ledger, root, pluginRoot) {
-  const step = stepFor(contract, ledger, root, pluginRoot);
-  return step.action ?? refusedAction(step.refused);
+  const step = firstPassing(root, [() => (parked = parkedAction(root, ledger))?.action, () => nextAction(contract, ledger, root, pluginRoot)]);
+  const line = humanLineWait(ledger, root, step.refused?.verb ?? stepNamed(step.action)?.verb);
+  if (line !== undefined) return { action: `The run waits on a line only the human types: ${line.why}. ${line.lines} You have shown it to them: go no further until they have, then go on.`, refused: null, parked: null, line };
+  return { action: step.action, refused: step.refused, parked: step.at === 0 ? parked : null };
 }
 
 // The parked units' step (shared-node/park-route.mjs): a unit waiting on the human is set aside while other work can go on,
@@ -281,9 +279,9 @@ function readRunAsIs(pluginRoot, root, { auto = false } = {}) {
     if (process.env.PAIRINGBUDDY_TEST_READRUN_THROW === "1") throw new Error("a bug in pb, as the test asked");
     const status = runStatus(contract, ledger, join(taskDir, "artifacts"));
     const step = stepFor(contract, ledger, root, pluginRoot);
-    const holds = step.parked !== null ? step.parked.holds : humanHolds(contract, ledger, root) || step.refused !== null;
+    const holds = step.parked !== null ? step.parked.holds : humanHolds(contract, ledger, root) || step.line !== undefined || step.refused !== null;
     const base = { root, taskDir, running: isRunning(ledger, root) || unitStatusRunning(root), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action: step.action ?? refusedAction(step.refused), humanHolds: holds, ...refusedField(step.refused) };
-    return auto && !base.running ? autoRun(base, contract, ledger, root) : { ...base, ...(auto ? { nothingCanGoOn: false } : {}) };
+    return auto && !base.running ? autoRun(base, contract, ledger, root, step) : { ...base, ...(auto ? { nothingCanGoOn: false } : {}) };
   } catch (e) {
     // Only a ledger that does not read (bad JSON, a broken seal, a record pb refuses) holds the run for the human. Any other
     // error is a bug in pb while reading it: under auto the session reads the run again, and the loop guard sets the unit
@@ -298,7 +296,7 @@ function readRunAsIs(pluginRoot, root, { auto = false } = {}) {
 
 // The hold a run is in when only the human would move it, in the words the queue shows, or null: the facts read here,
 // classified by the one failure pattern (shared-node/auto-route.mjs holdFrom).
-function holdOf(contract, ledger, root, refused) {
+function holdOf(contract, ledger, root, step) {
   const answered = answeredGate(gatesFor(contract, ledger.taskType), ledger);
   return holdFrom({
     crashed: ledger.crashed,
@@ -309,16 +307,16 @@ function holdOf(contract, ledger, root, refused) {
     held: ledger.stop === null ? null : { code: ledger.stop.code, text: ledger.stop.why ?? ledger.stop.reason, futile: futileOf(ledger, root).why },
     spent: spentOf(contract, ledger),
     needsHuman: !waitsOnHuman(ledger, root) ? null : { gate: plainGate(ledger.needsHuman.gate), reason: ledger.needsHuman.reason },
-    humanLine: humanLineWait(ledger, root)?.lines ?? false,
-    refusal: () => refused ?? undefined,
+    humanLine: step?.line?.lines ?? false,
+    refusal: () => step?.refused ?? undefined,
   });
 }
 
 // The hold a run under auto is in and what its route decides, or null when the normal next action stands.
-function autoVerdict(humanHeld, contract, ledger, root, refused) {
+function autoVerdict(humanHeld, contract, ledger, root, step) {
   const loop = loopHold(root);
   const weighed = isWeighed({ hasLedger: ledger !== null, humanHeld, stopped: ledger?.stop != null, crashed: ledger?.crashed !== undefined, silent: ledger !== null && stageDead(ledger, root), spent: ledger !== null && spentOf(contract, ledger) !== null });
-  const hold = loop ?? (weighed ? holdOf(contract, ledger, root, refused) : null);
+  const hold = loop ?? (weighed ? holdOf(contract, ledger, root, step) : null);
   if (hold === null) return null;
   const stage = ledger?.stage?.name || "-";
   const clears = ledger?.stopsCleared?.[stage] ?? 0;
@@ -335,7 +333,7 @@ export function autoParkInfo(pluginRoot, root) {
     const ledgerPath = join(taskDir, "ledger.json");
     const ledger = existsSync(ledgerPath) ? seenRun(readLedger(ledgerPath), taskDir) : null;
     const contract = ledger === null ? null : loadStages(pluginRoot);
-    const verdict = autoVerdict(true, contract, ledger, root, ledger === null ? null : stepFor(contract, ledger, root, pluginRoot).refused);
+    const verdict = autoVerdict(true, contract, ledger, root, ledger === null ? null : stepFor(contract, ledger, root, pluginRoot));
     if (verdict === null) return null;
     const forced = verdict.decided?.do === "park" ? forcedPark(verdict.hold) : null;
     // key: the failure's kind (its hold, the stage, its stop code), never its words, so the unit's offer again is once per
@@ -348,8 +346,8 @@ export function autoParkInfo(pluginRoot, root) {
 }
 
 // The run under auto: the hold's route in place of a wait on the human, or the one queue when nothing can go on.
-function autoRun(base, contract, ledger, root) {
-  const verdict = autoVerdict(base.humanHolds, contract, ledger, root, base.refused);
+function autoRun(base, contract, ledger, root, step) {
+  const verdict = autoVerdict(base.humanHolds, contract, ledger, root, step);
   if (verdict === null) return { ...base, nothingCanGoOn: base.humanHolds === true };
   const { hold, clears, parked, decided } = verdict;
   if (decided.futile === true) return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: the run stopped (${hold.code}). ${RECOMMEND_FIRST} ${futileStep(hold.futileWhy)}` };
@@ -387,7 +385,7 @@ function waitAction(root, why) {
 const waitsOnHuman = (ledger, root) => ledger.needsHuman !== null && !(isPublishRun(ledger) && ledger.needsHuman.gate === PUBLISH_GATE && (baseTakeInMoves(root) || mergeReviewRoute(root, ledger) !== null));
 
 const humanHolds = (contract, ledger, root) =>
-  ledger.stop !== null || waitsOnHuman(ledger, root) || answeredGate(gatesFor(contract, ledger.taskType), ledger) !== undefined || humanLineAction(ledger, root) !== undefined;
+  ledger.stop !== null || waitsOnHuman(ledger, root) || answeredGate(gatesFor(contract, ledger.taskType), ledger) !== undefined;
 
 function readJsonOr(path, fallback) {
   try {
@@ -397,17 +395,12 @@ function readJsonOr(path, fallback) {
   }
 }
 
-// What stands between the run and its next step while the human has a line to type (a refusal pb handed them): the session waits for it, so the Stop hook tells it once and lets it idle, never "task end"
-// again. Undefined while no such wait stands, or while a stop or a gate question already has the human.
-function humanLineAction(ledger, root) {
-  const wait = humanLineWait(ledger, root);
-  return wait === undefined ? undefined : `The run waits on a line only the human types: ${wait.why}. ${wait.lines} You have shown it to them: go no further until they have, then go on.`;
-}
-
-// That wait, { why, lines } (what the human picks or types, as sentences), or undefined.
-function humanLineWait(ledger, root) {
+// The line the human has to type (a refusal pb handed them) that holds the step of verb, { why, lines } (what the human
+// picks or types, as sentences): the session waits for it, so the Stop hook tells it once and lets it idle. Undefined
+// while no such wait stands for that verb, or while a stop or a gate question already has the human.
+function humanLineWait(ledger, root, verb) {
   const refusal = humanWaitIn(join(root, ".pairingbuddy", "run"));
-  if (Array.isArray(refusal?.lines) && refusal.lines.length === 0) return undefined;
+  if (refusal?.verb !== verb || (Array.isArray(refusal?.lines) && refusal.lines.length === 0)) return undefined;
   const wait = withHumanWait(ledger, { refusal })?.needsHuman;
   if (wait === ledger.needsHuman || wait?.gate === undefined) return undefined;
   return { why: wait.why, lines: wait.options.map((option) => (option.endsWith(".") ? option : `${option}.`)).join(" ") };
