@@ -17,14 +17,17 @@ export const ALLOWED_FILE = "leak-allowed.json";
 const fingerprintOf = ({ kind, excerpt, where }) => createHash("sha256").update(`${kind}\0${excerpt}\0${where}`).digest("hex");
 
 // Every hit in what goes out, as {kind, where, shown, fingerprint}. texts: {title, body, comment, messages: [{sha, text}], diff}.
+// diff: one diff, or one from each thing the remote already holds (the base, the pull request's head): what this publish
+// adds is what every one of them adds, so a hit the remote holds already is none, and a hit in added lines always is.
 export function outgoingFindings({ title = "", body = "", comment = "", messages = [], diff = "" }, options) {
   const inText = (text, where) => scanText(text, options).map((finding) => ({ ...finding, where }));
+  const [first = [], ...held] =[diff].flat().map((each) => scanDiff(each, options).map((finding) => ({ ...finding, where: finding.file ?? "the diff" })));
   const found = [
     ...inText(title, "the pull request title"),
     ...inText(body, "the pull request body"),
     ...inText(comment, "the coordination comment"),
     ...messages.flatMap(({ sha, text }) => inText(text, `the message of commit ${sha.slice(0, 7)}`)),
-    ...scanDiff(diff, options).map((finding) => ({ ...finding, where: finding.file ?? "the diff" })),
+    ...first.filter((finding) => held.every((other) => other.some((hit) => fingerprintOf(hit) === fingerprintOf(finding)))),
   ];
   return found.map((finding) => ({ kind: finding.kind, where: finding.where, shown: redacted(finding), fingerprint: fingerprintOf(finding) }));
 }
