@@ -180,11 +180,16 @@ export function finishedIn(relay, stage) {
 // A commit or a finish pb refused for a failing full suite.
 const END_TESTS_FAILED = /^pb: the tests failed, so (?:nothing was committed|the stage cannot finish)/m;
 
+// A finish pb refused because the suite it holds ran before HEAD moved: a suite counts only for the HEAD it ran at.
+const END_SUITE_MOVED = /^pb: the full suite ran at \S+, not at HEAD /m;
+
 // A stage's last call with no finish in it, after pb was asked to finish once more: pb holds the run's stop already
-// (run-held), the suite is red (suite-red: the stage sends the run back), or a stop of pb's refusal or silence.
+// (run-held), the suite is red (suite-red: the stage sends the run back) or ran before HEAD moved (suite-moved: the stage
+// runs it again at HEAD), or a stop of pb's refusal or silence.
 export function unfinishedRoute(relay) {
   if (refusedWith(relay, RUN_STOPPED)) return { route: 'run-held' };
   if (refusedWith(relay, END_TESTS_FAILED)) return { route: 'suite-red' };
+  if (refusedWith(relay, END_SUITE_MOVED)) return { route: 'suite-moved' };
   return { route: 'stop', reason: STEP_STOPS.stepFailed };
 }
 

@@ -194,12 +194,14 @@ function checkpointProblem(step, { ledger }) {
 
 const isAttemptRecord = (record, { name, attempt }) => record?.stage === name && record?.attempt === attempt;
 
-// A green run proves the content it ran on, so a commit that changes it undoes the proof (full-suite.mjs fullRunStanding).
+// A green run proves the content it ran on, so a commit that changes it undoes the proof (full-suite.mjs fullRunStanding):
+// a suite to run again at HEAD (MOVED_SUITE), never missing evidence.
+export const MOVED_SUITE = /^the \w+ suite ran at \S+, not at HEAD /;
 function testsProblem(name, { ledger: { tests, stage }, head, headTree }) {
   const record = Object.hasOwn(tests, name) ? tests[name] : undefined;
   if (!isAttemptRecord(record, stage)) return `tests:${name} has no run at attempt ${stage.attempt}`;
   if (fullRunStanding(record, record.head, null) !== "green") return `tests:${name} failed at attempt ${stage.attempt}${Array.isArray(record.shrink) ? `. ${shrinkText(record.shrink)}` : ""}`;
-  return fullRunStanding(record, head, headTree) === "green" ? null : `tests:${name} ran at ${record.head ?? "an unknown HEAD"}, and HEAD is now ${head}`;
+  return fullRunStanding(record, head, headTree) === "green" ? null : `the ${name} suite ran at ${String(record.head ?? "unknown").slice(0, 7)}, not at HEAD ${String(head).slice(0, 7)}`;
 }
 
 export const perTestOf = ({ tests: { perTest = {} } }, id) => (Object.hasOwn(perTest, id) ? perTest[id] : {});

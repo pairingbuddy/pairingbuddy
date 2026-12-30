@@ -669,8 +669,8 @@ export function unfixedRealFindings(dir, stage, ledger) {
   return survivorsWithOutcome(dir, stage, ledger, "left as is");
 }
 
-// A stage attempt's blocking survivors whose outcome is the one given ("left as is" or "fixed"). A survivor left as is
-// carries since: the commit it was last judged at (judgedAt), which the judge against HEAD reads.
+// A stage attempt's blocking survivors whose outcome is the one given ("left as is" or "fixed"), each with since: the
+// commit it was last judged at (judgedAt), which the judge against HEAD reads.
 function survivorsWithOutcome(dir, stage, ledger, wanted) {
   if (!returnsAt(dir, stage).some(({ role }) => role === "lens")) return [];
   let round;
@@ -680,8 +680,7 @@ function survivorsWithOutcome(dir, stage, ledger, wanted) {
     return [];
   }
   const ids = new Set(findingOutcomes(round, keptFixLenses(dir, stage, ledger, round)).filter(({ outcome }) => outcome === wanted).map(({ id }) => id));
-  const found = blockingSurvivors(round).filter(({ id }) => ids.has(id));
-  return wanted === "left as is" ? found.map((finding) => ({ ...finding, since: judgedAt(dir, stage, ledger, finding) })) : found;
+  return blockingSurvivors(round).filter(({ id }) => ids.has(id)).map((finding) => ({ ...finding, since: judgedAt(dir, stage, ledger, finding) }));
 }
 
 // Every finding a kept fix of the run's reviews answered (outcome "fixed"), blocking or not, whoever settled the review's
@@ -755,8 +754,9 @@ function answeredByFix(a, b) {
 // The run's unfixed findings split: queued (the human decides them) and accepted (each with its note). Each is judged
 // against HEAD first (laterFixed: (where, since) => fixed by a later commit, stale-findings.mjs): the review judged it
 // before the safety net's own fix and the commits after it landed, so one they fixed is accepted, never queued.
-// The blocking survivors of the task's reviews that a kept fix answered, by the lens rule (keptFixLenses).
-const fixedSurvivors = (root, ledger, contract) => reviewedStages(ledger, contract).flatMap((stage) => survivorsWithOutcome(artifactsDir(root), stage, ledger, "fixed"));
+// The blocking survivors of the task's reviews that a kept fix answered, by the lens rule (keptFixLenses): a claim the
+// task's end checks against the diff (preconditions.mjs unbackedDone).
+export const fixedSurvivors =(root, ledger, contract) => reviewedStages(ledger, contract).flatMap((stage) => survivorsWithOutcome(artifactsDir(root), stage, ledger, "fixed"));
 
 export function triageUnfixed(dir, ledger, contract, laterFixed = () => false) {
   const stages = reviewedStages(ledger, contract);

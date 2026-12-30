@@ -307,6 +307,23 @@ describe("safety-net's own order keeps its green run", IN_PARALLEL, () => {
     assert.equal(repo.ledger().stage.status, "done");
   });
 
+  // A suite result counts only for the HEAD it ran at: one at an older commit is a suite to run again, never a missing file.
+  test("a full suite from before HEAD moved: the finish refuses naming both, stops nothing, and the suite at HEAD finishes it", () => {
+    const repo = makeRepo({ stage: activeStage(NET, 1), ledger: { stages: [{ name: CONFIG, status: "done", attempt: 1 }] } });
+    const firstKey = key(NET, "update-documentation", 1);
+    writeReturn(repo, firstKey, { files_changed: [] });
+    ok(repo, "checkpoint", "--step", "docs", "--from", firstKey);
+    const { head: tested } = ok(repo, "test", "--full");
+    git(repo.dir, "commit", "-q", "--allow-empty", "-m", "fix: widgets");
+
+    assertRefused(pb(repo, "stage", "finish"), new RegExp(`the full suite ran at ${tested.slice(0, 7)}, not at HEAD ${git(repo.dir, "rev-parse", "--short=7", "HEAD")}`));
+    assert.equal(repo.ledger().stop, null, "no stop: the stage runs the suite again");
+
+    ok(repo, "test", "--full");
+    ok(repo, "stage", "finish");
+    assert.equal(repo.ledger().stage.status, "done");
+  });
+
   test("a stage fail after HEAD moved runs safety-net again from the new HEAD", () => {
     const plugin = makePlugin();
     const repo = makeRepo({ stage: activeStage(NET, 1), ledger: { stages: [{ name: CONFIG, status: "done", attempt: 1 }] } });
@@ -315,7 +332,7 @@ describe("safety-net's own order keeps its green run", IN_PARALLEL, () => {
     ok(repo, "checkpoint", "--step", "docs", "--from", firstKey);
     ok(repo, "test", "--full");
     git(repo.dir, "commit", "-q", "--allow-empty", "-m", "a commit from the main context");
-    assertRefused(pb(repo, "stage", "finish"), /tests:full/);
+    assertRefused(pb(repo, "stage", "finish"), /the full suite ran at/);
 
     ok(repo, "stage", "fail");
     startStage(repo, plugin, NET, 2);

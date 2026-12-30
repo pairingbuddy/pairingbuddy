@@ -1400,8 +1400,9 @@ const stopEnd = async (stage, reason, { round, spawn }) => ({ runner: await runC
 // What a stage's last runner call ended in, settled so pb has it: { runner, stopReason, sentBack? }. stopReason is null
 // for a finished stage or a send-back, 'run-stopped' when pb already holds the stop, else the stop this records. An answer
 // with no finish in it (pb ran the commands before the finish, and not the finish) asks pb to finish once more: a stage
-// that finished says so again, and one that did not finishes now.
-async function settleEnd(stage, runner, { round = 1, spawn = pbAgent } = {}) {
+// that finished says so again, and one that did not finishes now. A suite that ran before HEAD moved runs again at HEAD,
+// once, waiting for it as long as pb says it is still running.
+async function settleEnd(stage, runner, { round = 1, spawn = pbAgent, rerun = true } = {}) {
   if (finishedIn(runner.result, stage)) return { runner, stopReason: null };
   let last = runner;
   if (!pbRefused(last.result)) {
@@ -1409,6 +1410,7 @@ async function settleEnd(stage, runner, { round = 1, spawn = pbAgent } = {}) {
     if (finishedIn(last.result, stage)) return { runner: last, stopReason: null };
   }
   const routed = unfinishedRoute(last.result);
+  if (routed.route === 'suite-moved' && rerun) return settleEnd(stage, await runCommands(stage, ['test --full', 'stage finish'], { round, item: 'suite-at-head', spawn }), { round, spawn, rerun: false });
   if (routed.route === 'run-held') return { runner: last, stopReason: STEP_STOPS.runStopped };
   if (routed.route === 'suite-red') return (await suiteRedEnd(stage, { round, spawn })) ?? stopEnd(stage, STEP_STOPS.stepFailed, { round, spawn });
   // A finish pb refused is a step that failed; one pb never answered, twice, is a reply the stage could not read.
@@ -1606,11 +1608,16 @@ function finishedIn(relay, stage) {
 // A commit or a finish pb refused for a failing full suite.
 const END_TESTS_FAILED = /^pb: the tests failed, so (?:nothing was committed|the stage cannot finish)/m;
 
+// A finish pb refused because the suite it holds ran before HEAD moved: a suite counts only for the HEAD it ran at.
+const END_SUITE_MOVED = /^pb: the full suite ran at \S+, not at HEAD /m;
+
 // A stage's last call with no finish in it, after pb was asked to finish once more: pb holds the run's stop already
-// (run-held), the suite is red (suite-red: the stage sends the run back), or a stop of pb's refusal or silence.
+// (run-held), the suite is red (suite-red: the stage sends the run back) or ran before HEAD moved (suite-moved: the stage
+// runs it again at HEAD), or a stop of pb's refusal or silence.
 function unfinishedRoute(relay) {
   if (refusedWith(relay, RUN_STOPPED)) return { route: 'run-held' };
   if (refusedWith(relay, END_TESTS_FAILED)) return { route: 'suite-red' };
+  if (refusedWith(relay, END_SUITE_MOVED)) return { route: 'suite-moved' };
   return { route: 'stop', reason: STEP_STOPS.stepFailed };
 }
 

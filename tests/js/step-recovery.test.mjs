@@ -139,6 +139,7 @@ test("an end with no finish in it: the run stopped, a red suite, or a stop of pb
   assert.deepEqual(unfinishedRoute(refused("pb: the run stopped: x")), { route: "run-held" });
   assert.deepEqual(unfinishedRoute(refused("pb: the tests failed, so nothing was committed")), { route: "suite-red" });
   assert.deepEqual(unfinishedRoute(refused("pb: the tests failed, so the stage cannot finish")), { route: "suite-red" });
+  assert.deepEqual(unfinishedRoute(refused("pb: the full suite ran at aaaaaaa, not at HEAD bbbbbbb, so the stage cannot finish yet")), { route: "suite-moved" });
   assert.deepEqual(unfinishedRoute(refused("pb: something else")), { route: "stop", reason: STEP_STOPS.stepFailed });
   assert.deepEqual(unfinishedRoute(unanswered), { route: "stop", reason: STEP_STOPS.stepFailed });
   // The tests-failed words only count from pb, not from an answer pb did not refuse.

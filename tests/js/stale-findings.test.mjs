@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { placeChanged, placeOf } from "../../shared-node/stale-findings.mjs";
+import { taskEndProblem } from "../../shared-node/preconditions.mjs";
 import { FIXED_LATER_ANSWER, rejudgeQuestions } from "../../shared-node/questions.mjs";
 import { unitSummary } from "../../shared-node/unit-summary.mjs";
 import { sha256 } from "./tap-fixture.mjs";
@@ -213,6 +214,26 @@ describe("the review's findings are judged against HEAD before a rework or a que
     assert.deepEqual(question.places, [{ where: "cart.py:3", since: repo.reviewedHead }]);
     const schema = JSON.parse(readFileSync(new URL("../../contracts/schemas/unit.schema.json", import.meta.url), "utf8"));
     assert.deepEqual(violations(schema, repo.unit()), [], "the record validates against the unit schema");
+  });
+});
+
+// The other way round: a finding the review called fixed is a claim, and the task ends only when the change since the
+// review reached the place it points at. Live: two findings were reported fixed while the file they named was untouched.
+describe("a finding the review called fixed is checked against the diff before the task ends", () => {
+  const MISSED_OTHER = { finding_id: "tests-1", verdict: "wrong-direction", mistake: "missed-finding", what_went_wrong: "it missed the discount" };
+
+  test("one whose place nothing changed since the review refuses the end, naming it", () => {
+    const repo = makeRepo({ laterChange: null });
+    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK], tests: [OTHER] }, MISSED_OTHER);
+
+    assert.match(taskEndProblem(repo.dir, repo.ledger()) ?? "", /order_total ignores quantity \(cart\.py:3\)/);
+  });
+
+  test("one whose place the change reached lets the task end", () => {
+    const repo = makeRepo();
+    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK], tests: [OTHER] }, MISSED_OTHER);
+
+    assert.equal(taskEndProblem(repo.dir, repo.ledger()), null);
   });
 });
 

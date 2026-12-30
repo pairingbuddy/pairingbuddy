@@ -56,15 +56,15 @@ export function mergeSplit({ conflicted, resolved, isGenerated, unitFiles }) {
 }
 
 // The files a Mend's commit takes, from the tree's status entries ({ index, worktree, path }, git status --porcelain):
-// while the resolution is uncommitted (`resolving`), every tracked change since the merge and every generated output;
-// once it is committed, only the generated outputs (any other change is a stage's, not the Mend's). An untracked file
-// that is no output is never swept, and pb's state directory and the files pb keeps itself (`exclude`: the plan) are
+// while the resolution is uncommitted (`resolving`), every change since the merge, a file the resolution created included
+// (a commit without it holds a tree that imports what it lacks); once it is committed, only the generated outputs (any
+// other change is a stage's, not the Mend's). pb's state directory and the files pb keeps itself (`exclude`: the plan) are
 // neither swept nor named. `left` is every other changed file, for pb to name instead of leaving it silently.
 export function mendSweep({ entries, isGenerated, resolving, exclude = [] }) {
   const seen = entries.filter(({ path }) => !path.startsWith(STATE_DIRECTORY) && !exclude.includes(path));
   const tracked = seen.filter(({ index }) => index !== "?").map(({ path }) => path);
   const untracked = seen.filter(({ index }) => index === "?").map(({ path }) => path);
-  const commit = resolving ? [...tracked, ...untracked.filter(isGenerated)] : [...tracked, ...untracked].filter(isGenerated);
+  const commit = resolving ? [...tracked, ...untracked] : [...tracked, ...untracked].filter(isGenerated);
   return { commit, left: seen.map(({ path }) => path).filter((path) => !commit.includes(path)) };
 }
 
