@@ -101,3 +101,13 @@ test("a commit reads the status twice: the listed paths before staging, the whol
     git.restore();
   }
 });
+
+test("a commit message of any length reaches git by stdin, never on its command line", () => {
+  const root = repoWithOneCommit();
+  writeFileSync(join(root, "src.mjs"), "export const a = 3;\n");
+  const subject = `docs: ${"widget ".repeat(400_000)}`.trim();
+
+  const { sha } = commitPaths(root, { paths: ["src.mjs"], message: subject, branch: branchOf(root), head: headOf(root) });
+
+  assert.equal(execFileSync("git", ["log", "-1", "--format=%s", sha], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).trim(), subject);
+});

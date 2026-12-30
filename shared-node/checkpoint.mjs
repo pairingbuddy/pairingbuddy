@@ -350,24 +350,17 @@ function peelTypes(text) {
 }
 
 // keyFirst: the repo leads its subjects with the issue key, so a subject that names one keeps it before the type.
-// branchKey: the issue key of the branch the commit lands on, or null. The branch wins over a key the model wrote, and in
-// a repo that leads with keys a subject that names none gets the branch's.
+// branchKey: the issue key of the branch the commit lands on, or null. It is a fact of the branch, so every subject carries
+// it: it wins over a key the model wrote, and a subject that names none gets it (live: 15 of 17 commits lacked it).
 function commitMessage(step, subject, taskType, paths, keyFirst = false, branchKey = null) {
   if (typeof subject !== "string" || BREAKS_LINE.test(subject)) throw new CheckpointRefused(`commit_subject must be a single line: ${JSON.stringify(subject)}`);
-  const bare = withBranchKey(peelTypes(subject), branchKey, keyFirst);
+  const bare = peelTypes(subject);
+  if (branchKey !== null && bare !== "") return commitMessage(step, `${branchKey}: ${bare.replace(ISSUE_KEY, "")}`, taskType, paths, keyFirst);
   if (bare === "") throw new CheckpointRefused(`the commit subject (commit_subject) is empty: write one line that says what this change does, got ${JSON.stringify(subject)}`);
   const type = commitType(step, taskType, paths);
   const key = keyFirst ? bare.match(ISSUE_KEY) : null;
   const rest = key === null ? "" : peelTypes(bare.slice(key[0].length));
   return key === null || rest === "" ? `${type}: ${bare}` : `${key[1]}: ${type}: ${rest}`;
-}
-
-// The subject with its leading issue key swapped for the branch's, or the branch's put first where the repo leads with keys.
-function withBranchKey(bare, branchKey, keyFirst) {
-  if (branchKey === null || bare === "") return bare;
-  const key = bare.match(ISSUE_KEY);
-  if (key !== null) return `${branchKey}: ${bare.slice(key[0].length)}`;
-  return keyFirst ? `${branchKey}: ${bare}` : bare;
 }
 
 // ---------- the plan ----------
@@ -528,7 +521,7 @@ function stageExactly(root, paths) {
 
 // LANGUAGE alone, so the words of git's own error stay English and a hook keeps the human's locale.
 function tryCommit(root, message, timeout) {
-  const result = runGit(root, ["commit", "-q", "-m", message], { env: { ...process.env, LANGUAGE: "C" }, timeout });
+  const result = runGit(root, ["commit", "-q", "-F", "-"], { input: message, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, LANGUAGE: "C" }, timeout });
   if (result.status !== 0 && lastLine(result.stderr ?? "") === WRITE_FAILED) throw new CheckpointStopped(`the commit could not be signed: ${failureText(result)}`);
   return result;
 }

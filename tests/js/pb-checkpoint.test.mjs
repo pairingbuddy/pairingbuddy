@@ -250,7 +250,8 @@ describe("a commit comes from the step and the artifact", IN_PARALLEL, () => {
     ["ABC-12: set a", "chore: ABC-34: set a"],
     ["feat: ABC-12: set a", "chore: ABC-34: set a"],
     ["ABC-34: set a", "chore: ABC-34: set a"],
-    ["set a", "chore: set a"],
+    // The key is a fact of the branch, so a subject that names none gets it too, whatever the repo's history leads with.
+    ["set a", "chore: ABC-34: set a"],
   ]) {
     test(`on branch ABC-34-totals, "${subject}" becomes "${expected}"`, () => {
       const repo = changedRepo({ branch: "ABC-34-totals" });

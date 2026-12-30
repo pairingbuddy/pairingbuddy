@@ -243,24 +243,15 @@ const selectorWords = ({ template }, row) => template.map((word, i) => filledWor
 const planFor = (runner, paths) => ({ runner: runner.id, argv: [...runner.command, ...paths, ...runner.runArgs], failureCodes: runner.failureCodes, timeoutMs: runner.timeoutMs });
 
 // node --test, given a folder, runs every .mjs and .js file in it, helpers that wait on stdin included, so a full run can
-// hang until its timeout. Each runner whose command takes plain files and file names gets the files its file_pattern
-// matches; pytest and the rest pick their own tests from the folder.
+// hang until its timeout. A runner whose command takes plain files gets its file_pattern as one glob, which node expands
+// itself, leaving node_modules out; pytest and the rest pick their own tests from the folder. pb never puts a list that
+// grows with the repo on a command line (live, 2026-12-30: a file per word stopped the full suite with spawn E2BIG).
 const takesFiles = ({ command }) => basename(command[0]) === "node" && command.includes("--test");
 
-function filesUnder(root, directory) {
-  const at = join(root, directory);
-  if (!existsSync(at)) return [];
-  return readdirSync(at, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => relative(root, join(entry.parentPath ?? entry.path, entry.name)).split("\\").join("/"))
-    .sort();
-}
-
-// The words a full run names its tests by. A pattern that matches nothing keeps the folder, as before: no file list is no run.
-function suitePaths(runner, filePattern, root) {
-  if (!takesFiles(runner) || typeof filePattern !== "string" || filePattern === "" || root === undefined) return [runner.testDirectory];
-  const files = filesUnder(root, runner.testDirectory).filter((file) => matchesGlob(filePattern, file));
-  return files.length > 0 ? files : [runner.testDirectory];
+// The words a full run names its tests by: a pattern with no slash matches a file name anywhere under the folder.
+function suitePaths(runner, filePattern) {
+  if (!takesFiles(runner) || typeof filePattern !== "string" || filePattern === "") return [runner.testDirectory];
+  return [filePattern.includes("/") ? filePattern.replace(/^\//, "") : `${posix.join(runner.testDirectory, "**")}/${filePattern}`];
 }
 
 // The tiers of a whole-suite run. "full" is the suite a task ends and a unit publishes on (pb test --full, the baseline,
@@ -323,7 +314,7 @@ export function fullSuitePlans(config, root, tier = "full") {
   checkedRunner(config, config?.default_runner);
   const tests = Object.keys(config.runners).map((id) => {
     const runner = checkedRunner(config, id);
-    const plan = planFor(runner, suitePaths(runner, config.runners[id].file_pattern, root));
+    const plan = planFor(runner, suitePaths(runner, config.runners[id].file_pattern));
     const env = fullEnvOf(id, config.runners[id]);
     return tier === "full" && env !== undefined ? { ...plan, env } : plan;
   });
@@ -368,7 +359,7 @@ export function isTestFileOf(config) {
 // The plans that run the named files of a runner, in the form it takes (filesForm). go test takes packages, not files, so
 // a go runner runs its whole folder.
 function runnerFilePlans(runner, own, filePattern, root) {
-  const whole = () => [planFor(runner, suitePaths(runner, filePattern, root))];
+  const whole = () => [planFor(runner, suitePaths(runner, filePattern))];
   if (isGoRunner(runner)) return [planFor(runner, [runner.testDirectory])];
   if (runner.filesForm === "suite") return whole();
   if (runner.filesForm === "file") return own.map((file) => planFor(runner, [file]));
@@ -409,7 +400,7 @@ function narrowRunnerPlans(runner, files, filePattern, root, notes) {
   if (isGoRunner(runner)) return [planFor(runner, [...new Set(files.map((file) => `./${file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "."}`))])];
   if (runner.filesForm === "suite") {
     notes.push(`runner ${runner.id} takes no test files (files_form suite), so it ran whole, on its fast tier`);
-    return [planFor(runner, suitePaths(runner, filePattern, root))];
+    return [planFor(runner, suitePaths(runner, filePattern))];
   }
   if (runner.filesForm === "file" || runner.filesForm === "pair") return files.map((file) => planFor(runner, [file]));
   return [planFor(runner, files)];
@@ -470,7 +461,7 @@ export function ownFilePlan(config, { runner_id: id, test_file: file }, root) {
 // The whole run of a runner, in the form pb's full suite uses: the form pb trusts when a run of named files cannot be read.
 export function wholeRunnerPlan(config, id, root) {
   const runner = checkedRunner(config, id);
-  return planFor(runner, suitePaths(runner, config.runners[id].file_pattern, root));
+  return planFor(runner, suitePaths(runner, config.runners[id].file_pattern));
 }
 
 // The project's lint and format checks run with the full suite, so a clean suite means a clean build: a commit the

@@ -27,12 +27,32 @@ function repoWith(files) {
 const config = (runner) => ({ runners: { r: { test_directory: "tests/js", run_args: [], ...runner } }, default_runner: "r" });
 
 describe("the full-suite plan", () => {
-  test("node --test gets the files its file_pattern matches, not the bare folder", () => {
-    const root = repoWith(["tests/js/a.test.mjs", "tests/js/deep/b.test.mjs", "tests/js/helper-shim.mjs"]);
+  test("node --test gets its file_pattern under the folder as one glob, never a word per file, however many match", () => {
+    const root = repoWith([...Array.from({ length: 50 }, (_, i) => `tests/js/deep/t${i}.test.mjs`), "tests/js/helper-shim.mjs"]);
 
     const [plan] = fullSuitePlans(config({ command: "node --test", file_pattern: "*.test.mjs" }), root);
 
-    assert.deepEqual(plan.argv, ["node", "--test", "tests/js/a.test.mjs", "tests/js/deep/b.test.mjs"]);
+    assert.deepEqual(plan.argv, ["node", "--test", "tests/js/**/*.test.mjs"]);
+  });
+
+  test("node --test with a file_pattern that names a path gets it as it is", () => {
+    const [plan] = fullSuitePlans(config({ command: "node --test", file_pattern: "tests/js/**/*.test.mjs" }), repoWith([]));
+
+    assert.deepEqual(plan.argv, ["node", "--test", "tests/js/**/*.test.mjs"]);
+  });
+
+  test("the glob node --test gets runs the matching tests and skips helpers and node_modules", async () => {
+    const root = repoWith([]);
+    for (const [file, body] of [["tests/js/a.test.mjs", 'import t from "node:test"; t("a", () => {});'], ["tests/js/helper-shim.mjs", "process.stdin.resume();"], ["tests/js/node_modules/x/c.test.mjs", "throw new Error('not ours');"]]) {
+      mkdirSync(join(root, file, ".."), { recursive: true });
+      writeFileSync(join(root, file), body);
+    }
+    const [plan] = fullSuitePlans(config({ command: "node --test", file_pattern: "*.test.mjs" }), root);
+
+    const run = await runPlan({ ...plan, argv: [process.execPath, ...plan.argv.slice(1)], timeoutMs: 30_000 }, root);
+
+    assert.equal(run.exitCode, 0, run.excerpt);
+    assert.match(run.excerpt, /pass 1/);
   });
 
   test("node --test with no file_pattern keeps the folder, as node itself picks its test files", () => {
