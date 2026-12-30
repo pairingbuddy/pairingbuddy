@@ -401,11 +401,13 @@ export function entryFacts(root, entry, units, { auto: given } = {}) {
     if (found === null && settlesItself(entry, ledger, { refusal: parkedRefusal(root, entry.id), auto, build, unit: unitFile, waitsOn: stack.waitsOn, promotes: promotesToMain(units?.find(({ unit }) => unit === entry.unit)) })) return { ...facts, waiting: false, retryLater: false, rebuilt: false, green: entry.green === true, settles: true, cause: settleCause(entry, build), route: "settle" };
     const later = found?.route === "retry-later";
     const rebuilt = found !== null && !later;
+    // An answer to act on is work, as for a parked publish (publishStanding); the switch releases its stop for it.
+    const work = found === null && answeredQuestions(unitFile).length > 0 && publishStanding(entry, ledger, { answered: true }).cause;
     // It waits exactly when pb unit switch would bring it back still held (movable.mjs, the one predicate).
-    const waiting = !movableNow(parkedMoveState(root, entry, ledger, rebuilt));
-    const cause = found?.cause ?? null;
+    const waiting = !movableNow(parkedMoveState(root, entry, ledger, rebuilt || Boolean(work)));
+    const cause = found?.cause ?? (work || null);
     // The route pb takes it up on, named for pb status (parked-view.mjs ROUTES).
-    const route = waiting ? null : found?.route ?? (entry.goOn === true ? "go-on" : entry.staleCleared !== undefined ? "stale-stop" : "free");
+    const route = waiting ? null : found?.route ?? (entry.goOn === true ? "go-on" : work ? "work" : entry.staleCleared !== undefined ? "stale-stop" : "free");
     return { ...facts, waiting, retryLater: later, rebuilt, green: entry.green === true, ...(cause !== null && !waiting ? { cause } : {}), ...(route !== null ? { route } : {}), ...(waiting && stack.waitsOn !== undefined ? { waitsOn: stack.waitsOn } : {}) };
   }
   if (entry.kind === "human-task") {

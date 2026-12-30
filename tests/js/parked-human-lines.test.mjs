@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { entryFacts, unparkRun } from "../../shared-node/parked.mjs";
-import { parkedWait, replyWord } from "../../shared-node/parked-view.mjs";
+import { parkedRoute, parkedWait, replyWord } from "../../shared-node/parked-view.mjs";
 import { GATE_OPTIONS, goOnQuestion } from "../../shared-node/gates.mjs";
 import { baseLedger } from "./ledger-fixture.mjs";
 import { builtOnce, makeRepo, pb } from "./cli-repo-fixture.mjs";
@@ -92,6 +92,23 @@ test("a parked unit the human said go on to after their own stop at a gate is ta
   const ledger = readLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"));
   assert.equal(ledger.stop, null);
   assert.deepEqual([ledger.gates["G:type"].source, ledger.gates["G:type"].answer], ["human", "approve"]);
+});
+
+// A unit parked at a decision reads the answers already given, as a parked publish does: an answer to act on is work pb
+// takes up, and the switch releases the stop it was parked on, so the unit named "can go on" goes on.
+test("a unit parked on a stop whose unit holds an answer to act on is work pb takes up, and the switch releases its stop", () => {
+  const { repo } = fixture({ openUnit: false });
+  const unitPath = join(parkedRun(repo.dir, "004-t9b"), "unit.json");
+  const unit = { ...JSON.parse(readFileSync(unitPath, "utf8")), questions: [{ gate: "session", task: "T9b", ambiguity: "Should the orders export skip void rows?", answer: "Yes: skip them" }] };
+  writeFileSync(unitPath, JSON.stringify(unit));
+  const entry = entryOf(repo.dir, "004-t9b");
+
+  assert.equal(entryFacts(repo.dir, entry, null).route, "work");
+  assert.equal(parkedRoute(entry, parkedLedger(repo.dir, "004-t9b"), { unit })?.route, "work");
+  const said = pb(repo, "unit", "switch", "004-t9b");
+
+  assert.equal(said.code, 0, `${said.stderr}${said.stdout}`);
+  assert.equal(readLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json")).stop, null);
 });
 
 test("pb human approve <gate> for a gate a parked unit holds is refused with the line that answers it", () => {

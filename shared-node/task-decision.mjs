@@ -41,8 +41,10 @@ const keepOf = ({ keep, options, act }) => (typeof keep === "string" ? keep : ac
 
 // The behaviour a decision adds ({ answer, keep?, options?, act? }), or null: the answer past pb's own words, unless it is
 // declared to change nothing (ARCHITECTURE.md, Progress rules: meaning is declared, never told from wording). A typed
-// answer that names an offered option is that option (questions.mjs chosenOption). Any other answer is the build's to judge.
+// answer that names an offered option is that option (questions.mjs chosenOption). pb's own answer offering no option or act
+// is pb going on (a stacking or scope note), no work. Any other answer is the build's to judge.
 export function decisionBehaviour(question) {
+  if (question?.answeredBy === "pb" && !question.options?.length && answerAct(question) === null) return null;
   const chosen = chosenOption(question ?? {});
   let text = flat(chosen ?? question?.answer);
   for (const prefix of [...ANSWER_PREFIXES, ...ANSWER_PREFIXES]) text = text.replace(prefix, "");

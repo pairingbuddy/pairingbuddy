@@ -6,7 +6,7 @@
 import { STRUCTURE, workRoute } from "./auto-route.mjs";
 import { claimWords, placeOfFinding, sameClaim } from "./lens-merge.mjs";
 import { kindOf } from "./human-queue.mjs";
-import { FINAL_CHECK_CRITERION, MAX_ROUNDS, flat, isHumanAnswer, taskTitle } from "./questions.mjs";
+import { FINAL_CHECK_CRITERION, MAX_ROUNDS, flat, isHumanAnswer, isOrderedWork, reworkTitles, taskTitle } from "./questions.mjs";
 
 const STYLE_ROUNDS = 1;
 const MESSY_ROUNDS = 2;
@@ -227,6 +227,9 @@ export function pendingReworks(unit) {
   // Two answers settled as one task (task-once.mjs) are one round.
   return new Set(listed(unit?.questions).filter(({ settled, rework }) => settled === "rework" && !done.has(rework)).map(({ rework }) => rework)).size;
 }
+
+// Whether the ceiling stops the task opening now (planTitle "" with no plan): a round of pb's own, never ordered work.
+export const ceilingStops = (unit, entries, planTitle, title = planTitle) => openedFromReview(unit, { planTitle }) && !listed(unit.questions).some((q) => q.settled === "rework" && isOrderedWork(q) && reworkTitles(q).includes(title)) && ceilingReached(entries, 1);
 
 // What pb run open says when it refuses a rework past the ceiling; publish: the command that opens the publish run.
 export const ceilingRefusal = (publish) => `this task would be rework round ${MAX_ROUNDS + 1} of the unit, and ${MAX_ROUNDS} is the ceiling: what the reworks left is in the unit's notes for the human's review. Nothing was opened: open the publish run with ${publish}`;

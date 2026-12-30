@@ -378,6 +378,7 @@ export function parkedRoute(entry, ledger, context = {}) {
     const stale = staleRoute(entry, context.stale);
     if (stale !== null) return routed(stale);
     if (settlesItself(entry, ledger, context)) return routed("settle");
+    if (answeredQuestions(context.unit).length > 0 && publishStanding(entry, ledger, { answered: true }).cause !== null) return routed("work");
     if (waitsOnRoot !== null && (ledger?.stop || entry.stopRecord || setAside(entry, context.refusal))) return waitsOnRoot;
     if (ledger?.stop || entry.stopRecord || setAside(entry, context.refusal)) return null;
     return routed("free");

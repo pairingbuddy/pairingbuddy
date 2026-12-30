@@ -249,7 +249,9 @@ from wording.
      is the human's, under auto pb's default answer, carried into the draft. Declared as a lens finding's `changes`, a
      step's `new_behaviour` and `new_structure` items, and the session's `pb question add --new-behaviour`, kept as the
      question's `changes` and its item's `kind` (an older question's `defect: true` reads as behaviour). Undeclared, an
-     accepted answer is a repair the fixer does or declares; anything else is behaviour;
+     accepted answer is a repair the fixer does or declares; anything else is behaviour. Only declared behaviour becomes a
+     test case: a refused step's own approach is none, and pb's own answer to a doubt offering no option or act (a note
+     about stacking or scope) is no work at all;
    - a step's behaviours: one per `new_behaviour` item, each kept whole as one gap;
    - which symbols a finding is about: a lens finding's `symbols`, looked for at HEAD (`shared-node/finding-standing.mjs`).
      None declared is unclear, and the finding is still queued;
@@ -383,11 +385,16 @@ another worktree goes on from its unit's rounds after that unit's worktree is go
   draft, never a rework or a fix), and it never opens another follow-up: at its limit what is left goes to the human's
   end review as doubts in the draft.
 - **The human.** An explicit `--rework` still wins over pb's own answer, and counts as a round. The ceiling bounds pb's
-  own repeated attempts only: a rework of pb's own past it is settled as keep with a note saying the ceiling was hit, and
-  `pb run open` refuses such a round, but work the human ordered (their answer) or a behaviour change a review declared
-  (a defect) is built past it (`isOrderedWork` in `shared-node/questions.mjs`; Progress rules 0 and 5). Repetition on
-  unchanged inputs is the futility rule's. Such work an older pb kept at the ceiling reads as answered and not settled
-  (`answeredQuestions`), to settle as the rework it was, so a parked unit holding it is taken up for that work.
+  own repeated attempts only: a rework of pb's own past it is settled as keep with a note saying the ceiling was hit, but
+  work the human ordered (their answer) or a behaviour change a review declared (a defect) is built past it
+  (`isOrderedWork` in `shared-node/questions.mjs`; Progress rules 0 and 5). A cap always routes onward: a plan's rework of
+  pb's own that later rounds pushed past the ceiling is set aside the same way when `pb run open` reaches it, its box
+  skipped by pb, so the plan's next task opens and the publish run never waits on it (`ceilingStops` in
+  `shared-node/rework-limits.mjs`, `setReworkAside` in `shared-node/unit-files.mjs`; live: run open refused the rework,
+  the publish run refused its missing record, and nothing moved the unit). A correction to the draft asked in the publish
+  run is text, never a rework: the draft's body lists it (`draftCorrections`). Repetition on unchanged inputs is the
+  futility rule's. Such work an older pb kept at the ceiling reads as answered and not settled (`answeredQuestions`), to
+  settle as the rework it was, so a parked unit holding it, at a decision or to publish, is taken up for that work.
 - **The drafter's defects.** The pull request drafter reads the unit's whole diff after its last review, so it reports a
   likely code defect as data (`defects`: file, line, what, why), never as prose. Each is a high finding: the pr-draft stage
   sends it to a refuter, and one that stands holds G:publish (`openDraftDefects` in `shared-node/gates.mjs`). Under auto,

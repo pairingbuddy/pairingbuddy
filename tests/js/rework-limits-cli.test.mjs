@@ -264,6 +264,15 @@ describe("a rework settled past the ceiling", () => {
     assert.match(unit.questions.at(-1).note, /reached the ceiling of 5 rework rounds, so it is a doubt for your review instead: Rework 4 left a problem/);
   });
 
+  test("a correction to the draft asked in the publish run settles as text for the draft: no rework task, no round, no ceiling note", () => {
+    const correction = { gate: "session", task: "Publish the pull request for PR: T1a", step: "the session", ambiguity: "The body overclaims the orders export", answer: "Do as recommended: say the orders export is not wired yet", answeredBy: "pb", act: { answer: "Do as recommended", does: "rework" } };
+    const repo = makeRepo({ unit: { questions: [correction, fifthPending] }, ledger: null, rework: fourRounds });
+
+    assert.deepEqual(settleQuestionInUnit(repo.dir, 1, "rework"), { settled: "keep" });
+    assert.doesNotMatch(repo.plan(), /Rework \d+ in T1a/);
+    assert.equal(repo.unit().questions.some(({ kind }) => kind === "note"), false, "no ceiling note");
+  });
+
   // The ceiling bounds pb's own repeated attempts, never work the human ordered nor a behaviour change a review declared.
   for (const [who, over] of [["the human's own rework", { answeredBy: undefined, answer: "Rework it" }], ["a declared behaviour change pb answered", { changes: "behaviour" }]]) {
     test(`${who} past five rounds is built`, () => {
@@ -291,6 +300,23 @@ describe("pb run open", () => {
     assert.match(refused.stderr, /5 is the ceiling/);
     assert.match(refused.stderr, /pb\.mjs run open --kind publish/);
     assert.equal(existsSync(repo.taskDir), false, "no run was opened");
+  });
+
+  // Live: pb plan next named a rework of pb's own as round 6, pb run open refused it at the ceiling, and the publish run was
+  // refused because the rework and the tasks after it had no record: nothing moved the unit. A cap routes onward (rule 0).
+  test("sets a plan's rework of pb's own past the ceiling aside as a doubt for the draft, and opens the plan's next task", () => {
+    const rework = { T1a: { entries: [entry("build", [SERIOUS], { agents: 100 }), ...[1, 2, 3, 4, 5].map((k) => entry("rework", [SERIOUS], { task: `Rework ${k}` }))] } };
+    const plan = "# Plan\n\n## Tasks\n\n### Tracer 1: T\n\n#### PR: T1a\n\n- [x] **Task 1: the cleanup**\n\n- [ ] **Rework 6 in T1a: the widget label**\n\n- [ ] **Task 3: the orders total**\n";
+    const own = { gate: TASK_END, task: "Task 1: the cleanup", step: "the final review", ambiguity: "The widget label is long", answer: "Rework them in this unit", answeredBy: "pb", settled: "rework", rework: "Rework 6 in T1a: the widget label" };
+    const repo = makeRepo({ unit: { tasks: [done("Task 1: the cleanup")], questions: [own] }, ledger: null, rework, plan });
+
+    const opened = runPb(repo, ["run", "open", "--kind", "code", "--plan", "docs/plan.md"]);
+
+    assert.equal(opened.code, 0, `${opened.stdout} ${opened.stderr}`);
+    assert.equal(readLedger(repo.ledgerPath).plan.title, "Task 3: the orders total");
+    assert.match(repo.plan(), /\*\*Rework 6 in T1a: the widget label\*\*\n\s*Skipped by pb: A rework was asked for, but the unit had reached the ceiling of 5 rework rounds/);
+    assert.equal(repo.unit().questions[0].settled, "keep");
+    assert.match(repo.unit().questions.at(-1).note, /so it is a doubt for your review instead: The widget label is long/);
   });
 
   test("opens a rework round past the ceiling that does a behaviour change a review declared, marked as one", () => {
