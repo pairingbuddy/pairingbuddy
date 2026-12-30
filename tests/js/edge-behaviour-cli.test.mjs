@@ -65,7 +65,9 @@ function makeRepo({ stage, key, artifact, changes = {}, extraConfig = {}, task =
 
 const pb = (repo, ...args) => spawnSync(process.execPath, [CLI, ...args], { cwd: repo.dir, encoding: "utf8", timeout: 30_000, env: gitEnv() });
 
-test("a safety-net fix that writes new behaviour is refused before any test runs and kept as an edge gap for the build", () => {
+// Only declared behaviour becomes a test case: a refused fix that names no new_behaviour leaves the build nothing (live: a
+// refused fix's own words, "removed duplicate tests", came back as a gap the build wrote a test for).
+test("a safety-net fix that writes new behaviour it does not declare is refused before any test runs, and its words are no test case", () => {
   const key = "code-safety-net.fix.g1.r2.a1";
   const repo = makeRepo({ stage: "code-safety-net", key, changes: { "render.mjs": `export function render(out) {\n${sections(20)}\n  return out;\n}\n` } });
   const seed = repo.head();
@@ -75,8 +77,7 @@ test("a safety-net fix that writes new behaviour is refused before any test runs
   assert.equal(status, 1);
   assert.match(stderr, /^pb: the fix adds new behaviour with no failing test first: 20 new lines of code in render\.mjs/m);
   assert.equal(repo.head(), seed, "nothing was committed");
-  assert.deepEqual(repo.ledger().tests.edgeGaps.map(({ text, from }) => [text, from.step]), [["write the totals row", "fix"]]);
-  assert.deepEqual(repo.ledger().tests.edgeGaps[0].from.files, ["render.mjs"], "the files its behaviour lives in, for a test the human names later");
+  assert.deepEqual(repo.ledger().tests.edgeGaps ?? [], [], "nothing declared, nothing kept");
   assert.equal(repo.ledger().tests.checkpoint, undefined, "no test ran for it");
 });
 
@@ -91,6 +92,7 @@ test("a refused fix whose return names new_behaviour keeps each named behaviour 
 
   assert.equal(status, 1);
   assert.deepEqual(repo.ledger().tests.edgeGaps.map(({ text }) => text), ["the totals row", "the signature block"]);
+  assert.deepEqual(repo.ledger().tests.edgeGaps[0].from.files, ["render.mjs"], "the files its behaviour lives in, for a test the human names later");
 });
 
 test("a fix whose return names new_behaviour commits the rest, and pb hands each behaviour to the build", () => {

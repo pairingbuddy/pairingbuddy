@@ -12,6 +12,7 @@ import { join } from "node:path";
 
 import { parkingStep } from "../../shared-node/parking.mjs";
 import { autoGateCause, parkedRoute, settleDoubts, settlesItself } from "../../shared-node/parked-view.mjs";
+import { publishTask } from "../../shared-node/run-task.mjs";
 import { evalGate, readUnitRecord } from "./publish-fixture.mjs";
 import { changeUnit, publishableUnit } from "./publishable-unit-fixture.mjs";
 
@@ -111,5 +112,18 @@ describe("the draft names the doubt for review", () => {
     const body = readFileSync(join(unit.repo.dir, ".pairingbuddy", "run", "pr-body.md"), "utf8");
     assert.match(body, /^## Likely defects left for review$/m);
     assert.ok(body.includes(`- ${SETTLED}`), body);
+  });
+
+  // Live: a correction to the body (it claimed a run the final checks did not pass) was settled as a rework, kept at the
+  // rework ceiling, and the draft went out claiming it. A correction is text: the draft always carries it.
+  test("a correction asked in the publish run is a line of the draft's body, whatever the rework ceiling", () => {
+    const unit = publishableUnit({ mode: "auto", approval: "none", coordination: null, tasks: [{ lenses: { "safety-net": { lenses: ["bugs"], findings: 0 } } }] });
+    const record = readUnitRecord(unit.repo);
+    const correction = { gate: "session", task: publishTask(record, []).description, step: "the session", ambiguity: "The body claims the orders export runs end to end. Recommended: say the orders export is not wired yet", options: ["Do as recommended", "Leave it as it is"], act: { answer: "Do as recommended", does: "rework" }, keep: "Leave it as it is", answer: "Do as recommended: say the orders export is not wired yet", answeredBy: "pb", answeredAt: "2026-12-28T10:00:00.000Z", settled: "keep" };
+    changeUnit(unit.repo, { questions: [...(record.questions ?? []), correction] });
+
+    assert.equal(evalGate(unit.repo).result, "auto-pass");
+    const body = readFileSync(join(unit.repo.dir, ".pairingbuddy", "run", "pr-body.md"), "utf8");
+    assert.ok(body.includes("- In this description: say the orders export is not wired yet"), body);
   });
 });

@@ -117,6 +117,21 @@ test("a decision to go on as the task says adds no gap", () => {
   assert.deepEqual(gapsOf(repo), []);
 });
 
+// Live: pb's answer to a doubt about the unit under this one ("Go on: Widgets's work is under this unit") was kept as
+// decision-1 and handed to the build in every later task. pb's own answer to a doubt that offers no option and asks for
+// no act is pb going on, a note about stacking or scope: it declares nothing, so it is no work.
+test("pb's own answer to a doubt that offers no option and asks for no act adds no gap: a stacking note is no behaviour", () => {
+  const repo = makeRepo({ ledger: PAST_LIST });
+  writeFileSync(unitFile(repo), JSON.stringify({ unit: "TB2", plan: "docs/plan.md", tasks: [], commits: [], stackedOn: { unit: "Widgets", branch: "widgets", local: true } }));
+
+  decide(repo, { gate: "G:task-end", task: "Task 20", doubts: [{ step: "a reviewer", ambiguity: "Is the Widgets work this unit needs on this branch?" }] });
+
+  assert.match(JSON.parse(readFileSync(unitFile(repo), "utf8")).questions[0].answer, /^Go on: Widgets's work is under this unit/);
+  assert.deepEqual(gapsOf(repo), []);
+  assert.equal(decisionBehaviour({ answer: "Orders's work is not on this branch (not built yet): do only what stands without it", answeredBy: "pb" }), null, "a scope note");
+  assert.equal(decisionBehaviour({ answer: "Go on: Widgets's work is under this unit" }), "Go on: Widgets's work is under this unit", "the human's own words are work");
+});
+
 test("the same decision written twice is one gap", () => {
   const repo = makeRepo({ ledger: PAST_LIST });
   openUnit(repo);

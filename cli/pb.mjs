@@ -49,17 +49,17 @@ import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, hand
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, ownRange, refShas, renderBranch } from "../shared-node/unit.mjs";
-import { ceilingReached, ceilingRefusal, defectsLeft, findingPrint, leftNote, openedFromReview, publishDefectDecision, scopeFiles } from "../shared-node/rework-limits.mjs";
+import { ceilingRefusal, ceilingStops, defectsLeft, findingPrint, leftNote, openedFromReview, publishDefectDecision, scopeFiles } from "../shared-node/rework-limits.mjs";
 import { defectReworkAnswer, defectsAmbiguity, withDefectsForReview } from "../shared-node/draft-defects.mjs";
 import { chainOf, readReworkLedger, recordReworkRound, ledgerKeyOf } from "../shared-node/rework-ledger.mjs";
 import { pbConfigChanges, withNotes } from "../shared-node/human-queue.mjs";
 import { approvalSummary } from "../shared-node/approval-summary.mjs";
 import { ANSWERED, linkedToStop, questionCounts, stopLink, stopStanding } from "../shared-node/needs-you.mjs";
-import { QuestionRefused, addQuestions, taskTitle, answerAct, answeredQuestions, isOrderedWork, reworkTitles, rejudgeQuestions, settleQuestion, settleVerb, markLikelySettled } from "../shared-node/questions.mjs";
+import { QuestionRefused, addQuestions, taskTitle, answerAct, answeredQuestions, rejudgeQuestions, settleQuestion, settleVerb, markLikelySettled } from "../shared-node/questions.mjs";
 import { isKnownConfig, putBack, recordConfigChange } from "../shared-node/config-known.mjs";
 import { dropDrafts, holdDraft, readDrafts, recordDraft } from "../shared-node/drafts.mjs";
 import { unitCandidates, unitNamed } from "../shared-node/unit-names.mjs";
-import { SPIKE_SETUP_FILE, abandonRun, proposalsPathOf, readProposals, readQueue, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, settleVerbOf, closeUnit, decideInUnit, deferQuestionsInUnit, queueAtGate, queuePathOf, takePlanQuestions, endRun, keepRun, KEPT_RUNS, unitIsOpen } from "../shared-node/unit-files.mjs";
+import { SPIKE_SETUP_FILE, abandonRun, proposalsPathOf, readProposals, readQueue, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, setReworkAside, draftCorrections, settleVerbOf, closeUnit, decideInUnit, deferQuestionsInUnit, queueAtGate, queuePathOf, takePlanQuestions, endRun, keepRun, KEPT_RUNS, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, earlierRoundOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { MERGE_SETTLE, MergeInProgress, RollbackRefused, mergeInProgress, pathsOfCommit, removeCreated, rollbackCommitted, rollbackTo, rollbackUncommitted } from "../shared-node/rollback.mjs";
@@ -545,6 +545,8 @@ function runOpen(args) {
   // A Mend names the merge whose conflicts are open now before its text becomes the run's task.
   if (kind === "code") freshenMendTasks(root);
   const planned = hasPlan ? planTask(planPath) : null;
+  // A rework of pb's own the ceiling stops is a doubt for the draft, and the plan's next task opens (Progress rule 0).
+  if (planned !== null && setReworkAside(root, planned.plan.title)) return runOpen(args);
   const task = openTaskOf(root, kind, planned);
   const taskType = kind === "publish" ? "publish" : kind === "code" ? lightMendTypeOf(root, task, configHash) : null;
   const fromReview = kind === "code" ? reviewBorn(root, planned, task) : null;
@@ -665,13 +667,12 @@ function fetchedQuietly(root, remote) {
 }
 
 // Whether the code run opening on the open unit is a rework round (shared-node/rework-limits.mjs), or null with no unit
-// open. A round past the ceiling not doing ordered work (isOrderedWork) is refused before anything is claimed.
+// open. A plan's round the ceiling stops was set aside before (setReworkAside); one with no plan is refused here.
 function reviewBorn(root, planned, task) {
   const unit = readOpenUnit(root);
   if (unit === null) return null;
-  const fromReview = openedFromReview(unit, { planTitle: planned?.plan.title });
-  if (fromReview && !(unit.questions ?? []).some((q) => q.settled === "rework" && isOrderedWork(q) && reworkTitles(q).includes(planned?.plan.title ?? taskTitle(task?.description))) && ceilingReached(chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries, 1)) throw new Refusal(ceilingRefusal(pbCommand("run open --kind publish")));
-  return fromReview;
+  if (ceilingStops(unit, chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries, planned?.plan.title ?? "", planned?.plan.title ?? taskTitle(task?.description))) throw new Refusal(ceilingRefusal(pbCommand("run open --kind publish")));
+  return openedFromReview(unit, { planTitle: planned?.plan.title });
 }
 
 // The open unit keeps the mark until pb task end moves it onto the task's record. A unit the mark leaves as it was is not
@@ -1059,11 +1060,11 @@ function queueDefectRework(root, path, ledger, defects) {
 // The body's list for review (draft-defects.mjs withDefectsForReview), written by pb itself so no draft is written again
 // only to add it: every likely code defect left so far past the rework limits, and under auto every real problem the
 // draft's review left in the text after its one redraft (gates.mjs draftTextProblems), which then holds G:publish no more,
-// the doubt of a stuck unit pb settled (parked-view.mjs settleDoubts, progress rule 4) and files resolved by hand that no
-// review saw (publish.mjs handResolved). The lint runs again on the body that stands, never a lint of the body before it.
+// the publish run's corrections (draftCorrections), a stuck unit's settled doubt (settleDoubts, progress rule 4) and files
+// resolved by hand no review saw (handResolved). The lint runs again on the body that stands, never the body before it.
 function writeReviewList(root, ledger, unit = readUnitOrRefuse(root)) {
   const defects = defectsLeft(chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries);
-  const text = autoRun(ledger) ? [...draftTextProblems(root, ledger).map((finding) => ({ gist: draftTextLine(finding) })), ...settleDoubts(unit), ...[handResolved(unit)].filter(Boolean).map((gist) => ({ gist }))] : [];
+  const text = autoRun(ledger) ? [...[...draftTextProblems(root, ledger), ...draftCorrections(unit).map((title) => ({ title }))].map((finding) => ({ gist: draftTextLine(finding) })), ...settleDoubts(unit), ...[handResolved(unit)].filter(Boolean).map((gist) => ({ gist }))] : [];
   const body = readFileSync(prBodyPath(root), "utf8");
   const listed = withDefectsForReview(body, [...defects, ...text]);
   if (listed === body) return;
@@ -2775,12 +2776,8 @@ async function suiteCheckpoint(context) {
 // declined its item, and a declined item is never dropped: the step is left undone with the question as its blocker, so
 // the task's end takes it up as rework (G:task-end), whatever the answer to the question as a doubt.
 function refactorNoChange(context) {
-  let said = {};
-  try {
-    said = readReturnOf(context.root, context.key);
-  } catch {
-    return noChange(context);
-  }
+  const said = returnOrNull(context.root, context.key);
+  if (said === null) return noChange(context);
   const blocker = saidText(said.ambiguity);
   if (blocker === "" || saidText(said.no_change_reason) !== "") return noChange(context);
   const head = headOf(context.root);
@@ -2796,12 +2793,7 @@ const RENAMING_STEPS = new Set(["fix", "refactor-step"]);
 const UNDECLARED_RENAME = "If this step renamed a test, declare it in `renamed` in your return: the test_file, the name it had (from) and its new name (to), so pb selects it by its new name.";
 
 function declaredRenamesOf(root, key) {
-  let said;
-  try {
-    said = readReturnOf(root, key).renamed;
-  } catch {
-    return [];
-  }
+  const said = returnOrNull(root, key)?.renamed;
   return Array.isArray(said) ? said.filter((entry) => typeof entry?.test_file === "string" && typeof entry.from === "string" && typeof entry.to === "string") : [];
 }
 
@@ -3050,12 +3042,7 @@ async function placeholdersCheckpoint(context) {
 // The claim of an empty list ({ existing_tests, reason }, or {} with none), or null when the return lists tests or with
 // no finished test of this task to carry: a pass with finished tests keeps them (testRows puts them back).
 function emptyListOf({ root, key, ledger }) {
-  let artifact;
-  try {
-    artifact = readArtifact(root, key);
-  } catch {
-    return null;
-  }
+  const artifact = returnOrNull(root, key);
   if (!Array.isArray(artifact?.tests) || artifact.tests.length > 0) return null;
   if (Object.values(ledger.tests?.perTest ?? {}).some((entry) => isClosedCycle(entry))) return null;
   // A gap handed to the build gets a test case of its own: it is never settled by saying existing tests check it.
@@ -3381,7 +3368,7 @@ async function provedByMutation({ root, key, path = null }, { config, plan, run 
   const tracked = trackedStatus(root);
   let proof;
   try {
-    proof = await proveByMutation({ mutation: readReturnOf(root, key).mutation, io: treeIo(root), run, isProduction });
+    proof = await proveByMutation({ mutation: readArtifact(root, key).mutation, io: treeIo(root), run, isProduction });
   } catch (e) {
     if (e instanceof RestoreFailed && !putBackAfterProof(root, tracked)) proofBroke(path, e.message);
     proof = { proven: false, missing: e instanceof RestoreFailed ? `pb's proof could not put the file back itself, so pb restored it from git: ${e.message}` : `its run under the mutation failed to start: ${e.message}` };
@@ -3529,7 +3516,7 @@ async function cycleCheckpoint(context) {
   // A RED over its runner's max_test_seconds is no RED: it goes back to be a fast unit test.
   const heavy = step === "red" && met ? heavyTestProblem(run, maxTestSecondsOf(config, row), row) : null;
   const passed = met && heavy === null;
-  const said = step === "green" ? saidText(readReturnOf(root, key).ambiguity) : "";
+  const said = step === "green" ? saidText(readArtifact(root, key).ambiguity) : "";
   const record = { ...cycleRun(run, passed), head, ...(said === "" ? {} : { ambiguity: said }), ...(judged.fileRun === undefined ? {} : { fileRun: judged.fileRun }) };
   recordCycleRun(context, row, record);
   if (heavy !== null) throw new Refusal(heavy);
@@ -3861,8 +3848,14 @@ function stopCheckFailed(context, faults, lead, what = "pb's own check of the te
   throw new Refusal(`the run stopped: ${why}. ${detail}`);
 }
 
-// A step's own return, which planCommit has already read and checked.
-const readReturnOf = (root, key) => JSON.parse(readFileSync(join(artifactsDirOf(root), `${key}.json`), "utf8"));
+// A step's own return (readArtifact), or null when it cannot be read.
+function returnOrNull(root, key) {
+  try {
+    return readArtifact(root, key);
+  } catch {
+    return null;
+  }
+}
 
 // The spike setup of the open run; it is missing until pb spike setup has run (after G:type passes).
 function readSpikeSetup(root) {
@@ -3952,22 +3945,6 @@ const EDGE_STEPS = new Set(["fix", "mend", "docs", "config", "refactor-step"]);
 // The files a step's commit would carry, as they stand at HEAD and in the tree (null: not there).
 const changedFilesOf = (root, paths) => paths.map((path) => ({ path, before: fileAtCommit(root, "HEAD", path), after: textOrNull(join(root, path)) }));
 
-// What a refused step tried to add, in its own return's words: each behaviour it named in new_behaviour, else its approach
-// or subject. Live (2026-12-26): a refused fix named eight behaviours, pb kept its approach ("tighten types and wording,
-// ..., leaving new behaviour to the build"), and the build got three gaps that named no behaviour to test.
-function attemptedBehaviour(root, key, step) {
-  let artifact = null;
-  try {
-    artifact = readReturnOf(root, key);
-  } catch {
-    artifact = null;
-  }
-  const named = newBehaviourOf(artifact);
-  if (named.length > 0) return named;
-  const said = [artifact?.approach, artifact?.commit_subject].find((text) => typeof text === "string" && text.trim() !== "");
-  return [said === undefined ? `the behaviour ${step} ${key} tried to add` : said.trim()];
-}
-
 // Keeps behaviour for the build as edge gaps, each from this key's step. A refused step's own try is kept once per step and
 // item of the attempt, so its retries add no copy of it. files: the code files the step changed, where the behaviour
 // lives (a gap whose files are all docs is no behaviour: edgeGapStates).
@@ -3988,20 +3965,16 @@ function assertNoEdgeBehaviour(context, plan, { failingFirst = false } = {}) {
   if (!EDGE_STEPS.has(step)) return;
   const problem = edgeBehaviourProblem({ step, role: parseKey(key).role, files: changedFilesOf(root, plan.paths), failingFirst });
   if (problem === null) return;
-  if (problem.kind === "new-behaviour") recordEdgeGaps(path, context, attemptedBehaviour(root, key, step), { refused: true, files: codeFilesOf(plan.paths) });
+  // Only what it declared in new_behaviour (Progress rule 1): its approach or subject is no test case.
+  if (problem.kind === "new-behaviour") recordEdgeGaps(path, context, newBehaviourOf(returnOrNull(root, key)), { refused: true, files: codeFilesOf(plan.paths) });
   throw new Refusal(problem.text);
 }
 
 // The behaviour a step's return names in new_behaviour, kept as edge gaps for the build, and the structure it names in
 // new_structure, kept as gaps of kind structure for the refactor route. Returns how many behaviours it named.
 function handNewBehaviour(context) {
-  if (!EDGE_STEPS.has(context.step)) return 0;
-  let artifact = null;
-  try {
-    artifact = readReturnOf(context.root, context.key);
-  } catch {
-    return 0;
-  }
+  const artifact = EDGE_STEPS.has(context.step) ? returnOrNull(context.root, context.key) : null;
+  if (artifact === null) return 0;
   const [texts, structure] = [newBehaviourOf(artifact), newStructureOf(artifact)];
   const files = texts.length + structure.length > 0 ? codeFilesOf(pathsOfArtifact(context.root, context.key)) : [];
   if (texts.length > 0) recordEdgeGaps(context.path, context, texts, { files });
@@ -4215,13 +4188,7 @@ async function checkpoint(args) {
 }
 
 // The paths of pb's own state a return listed as changed: pb drops them (checkpoint.mjs isStatePath) and says so.
-function statePathsOfArtifact(root, key) {
-  try {
-    return statePathsListed(readArtifact(root, key)?.files_changed);
-  } catch {
-    return [];
-  }
-}
+const statePathsOfArtifact = (root, key) => statePathsListed(returnOrNull(root, key)?.files_changed);
 
 const withDropped = (done, dropped) => (dropped.length === 0 ? done : { ...done, dropped, note: [done.note, droppedNote(dropped)].filter(Boolean).join(". ") });
 
@@ -4275,13 +4242,7 @@ function leaveRefusedRefactor(context, refusal, blocker = "") {
 // A blocker a step names rides with its refusal, the doubt the human sees; named again, the step's tries end (repeatsLast).
 
 // What a step's return says blocks it, or "" when it says nothing or cannot be read.
-function returnAmbiguity(root, key) {
-  try {
-    return saidText(readReturnOf(root, key).ambiguity);
-  } catch {
-    return "";
-  }
-}
+const returnAmbiguity = (root, key) => saidText(returnOrNull(root, key)?.ambiguity);
 
 // How much of a refusal the stop keeps: enough to say what failed, bounded because the main context reads it.
 const REFUSAL_TEXT = 600;
@@ -8949,7 +8910,7 @@ async function unitSwitch(args) {
   const rebuilt = found !== null && found.route !== "retry-later";
   const retry = found?.route === "retry-later";
   // Judged on the entry as it was offered (its offer is recorded above), with a stale stop pb just cleared.
-  const released = releasedBySwitch(staleCleared === undefined ? entry : { ...entry, staleCleared }, { rebuilt: rebuilt || (lifted !== null && entry.kind === "decision") });
+  const released = releasedBySwitch(staleCleared === undefined ? entry : { ...entry, staleCleared }, { rebuilt: rebuilt || (lifted !== null && entry.kind === "decision") || String(cause).startsWith("work:") });
   // A git config pb cannot read is refused before the open unit is set aside, so nothing moves for it (a branch that is
   // gone was refused up front, unitSwitchProblem).
   const gitConfig = refusedUntouched(() => loadGitConfigOrRefuse(root));
@@ -9703,12 +9664,7 @@ const readArtifact = (root, key) => JSON.parse(readFileSync(join(artifactsDirOf(
 // The paths a fix's artifact lists, checked and de-duplicated.
 // A return pb refused for being missing or broken lists nothing, so its rollback has no paths of its own to undo.
 function pathsOfArtifact(root, key) {
-  let artifact;
-  try {
-    artifact = readArtifact(root, key);
-  } catch {
-    return [];
-  }
+  const artifact = returnOrNull(root, key);
   return Array.isArray(artifact?.files_changed) ? [...new Set(artifact.files_changed.filter((listed) => !isStatePath(listed)).map((listed) => checkedPath(root, listed)))] : [];
 }
 
@@ -9923,13 +9879,7 @@ function rollbackArtifact(root, key) {
 }
 
 // A fix's approach as its artifact states it; a fix with no readable return states none.
-function approachOf(root, key) {
-  try {
-    return String(readArtifact(root, key).approach ?? "");
-  } catch {
-    return "";
-  }
-}
+const approachOf = (root, key) => String(returnOrNull(root, key)?.approach ?? "");
 
 // A fix repeats when its approach, normalized, equals one an earlier rolled-back fix of the same stage and item tried.
 function repeatedApproach(root, ledger, key) {

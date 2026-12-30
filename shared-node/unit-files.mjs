@@ -1,18 +1,20 @@
 // Closing a unit on disk (D19): the I/O half of the unit rules in unit.mjs, which stays pure. Node built-ins, and the pure questions list.
 import { planFileOf } from "./plan-store.mjs";
 import { appendGuidance } from "./gates.mjs";
-import { addQuestions, taskTitle, answerQuestion, answerAct, ceilingNote, closeLikelySettled, isHumanAnswer, isOrderedWork, openQuestions, QuestionRefused, reworkParts, reworkTask, settleQuestion } from "./questions.mjs";
-import { writePlanText } from "./plan-boxes.mjs";
+import { addQuestions, taskTitle, answerQuestion, answerAct, ceilingNote, closeLikelySettled, isHumanAnswer, isOrderedWork, openQuestions, QuestionRefused, reworkParts, reworkTask, reworkTitles, settleQuestion } from "./questions.mjs";
+import { withSkipped, writePlanText } from "./plan-boxes.mjs";
 import { parsePlan } from "./plan.mjs";
 import { knownTaskTitles, nextTaskNumber } from "./task-numbers.mjs";
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { existingTaskFor } from "./task-once.mjs";
 import { firesFor, stampDetector } from "./detector-born.mjs";
-import { writeDecision } from "./task-decision.mjs";
+import { decisionBehaviour, writeDecision } from "./task-decision.mjs";
+import { publishTask } from "./run-task.mjs";
+import { changesOf } from "./auto-route.mjs";
 import { kindOf, withNotes, withProposals } from "./human-queue.mjs";
 import { chainOf, ledgerKeyOf, readReworkLedger } from "./rework-ledger.mjs";
 import { PROJECT_RUN_FILES, PROPOSALS_FILE, projectFileOf } from "./project-store.mjs";
-import { ceilingReached, pendingReworks } from "./rework-limits.mjs";
+import { ceilingReached, ceilingStops, pendingReworks } from "./rework-limits.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -262,7 +264,7 @@ export function settleVerbOf(question, how) {
 export function settleQuestionInUnit(root, n, how, { unitPath: path = join(root, ".pairingbuddy", "run", "unit.json") } = {}) {
   if (!existsSync(path)) throw new QuestionRefused("no unit is open, so there is no answer to settle");
   const unit = JSON.parse(readFileSync(path, "utf8"));
-  const does = settleVerbOf(unit.questions?.[n - 1], how);
+  const does = isDraftText(unit, unit.questions?.[n - 1]) ? "keep" : settleVerbOf(unit.questions?.[n - 1], how);
   if (does !== "rework") {
     writeJson(path, settleQuestion(unit, n, does));
     return { settled: does };
@@ -300,6 +302,23 @@ export function settleQuestionInUnit(root, n, how, { unitPath: path = join(root,
   const also = tasks.length === 2 ? { ...settled, questions: settled.questions.map((q, i) => (i === n - 1 ? { ...q, reworkAlso: tasks[1].title } : q)) } : settled;
   writeJson(path, also);
   return { settled: "rework", task: title, ...(tasks.length === 2 ? { also: tasks[1].title } : {}) };
+}
+
+// A question the publish run asked that declares no code change is the draft's text, listed in its body: never a rework.
+const isDraftText = (unit, q) => q?.task === publishTask({ ...unit, tasks: [] }, []).description && changesOf(q) === null;
+export const draftCorrections = (unit) => (unit.questions ?? []).filter((q) => isDraftText(unit, q)).map(decisionBehaviour).filter(Boolean);
+
+// A plan's rework `title` the ceiling stops (ceilingStops) is kept as the doubt a rework past it is and skipped by pb in the
+// plan, so nothing waits on it (Progress rule 0). Returns whether it was set aside.
+export function setReworkAside(root, title) {
+  const path = join(root, ".pairingbuddy", "run", "unit.json");
+  const unit = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
+  if (unit === null || !ceilingStops(unit, chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries, title)) return false;
+  const asked = unit.questions.filter((q) => q.settled === "rework" && reworkTitles(q).includes(title));
+  const planPath = planFileOf(root, unit.plan);
+  writePlanText(planPath, withSkipped(readFileSync(planPath, "utf8"), { path: unit.plan, title }, ceilingNote(asked[0]?.ambiguity ?? title), { by: "pb" }));
+  writeJson(path, withNotes({ ...unit, questions: unit.questions.map((q) => (asked.includes(q) ? { ...q, settled: "keep" } : q)) }, asked.map((q) => ({ gate: q.gate, task: q.task, note: ceilingNote(q.ambiguity) }))));
+  return true;
 }
 
 // The human agreed the open unit's probably-settled questions are settled (pb human answer settled): each is closed at
