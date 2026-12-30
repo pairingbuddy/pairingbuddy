@@ -476,8 +476,8 @@ describe("pb-publish-uses-and-closes-publish-run", () => {
     assert.match(status.stderr, NO_RUN);
   });
 
+  // A unit with no commits of its own never opens a publish run: it closes at pb run open (pb-task-end.test.mjs).
   const closing = {
-    skip: () => publishRun({ commits: 0, approve: false }),
     local: () => publishRun({ publishMode: "none" }),
   };
   for (const [expected, make] of Object.entries(closing)) {

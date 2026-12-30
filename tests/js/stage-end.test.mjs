@@ -161,3 +161,15 @@ test("every stage source settles each stage finish it runs through endStage or s
     });
   }
 });
+
+// A suite result counts only for the HEAD it ran at. Live safety net: the full suite ran, a fix commit moved HEAD, and the
+// finish found the suite at the old commit and stopped as a missing file. pb's finish refuses that with no stop, and the
+// stage runs the suite again at HEAD, then finishes.
+test("code-safety-net: a finish refused for a suite at another HEAD runs the suite again at HEAD, then finishes", async () => {
+  const finish = (n, stage, commands) => (n > 1 && commands.includes("test --full") ? finishedDoc(stage) : refusal("the full suite ran at aaaaaaa, not at HEAD bbbbbbb, so the stage cannot finish yet: pb runs it again at HEAD"));
+  const { agent, ended } = standInPb(finish);
+  const { result } = await runScript(fileURLToPath(new URL("code-safety-net.js", `file://${WORKFLOWS}`)), { args: ARGS, agent, pbFinish: false });
+
+  assert.equal(ended.finished, true, JSON.stringify({ ended, stopReason: result.stopReason }));
+  assert.equal(result.stopReason ?? null, null);
+});

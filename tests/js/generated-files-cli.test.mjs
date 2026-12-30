@@ -113,7 +113,7 @@ test("a source conflict beside a generated one: only the source is the Mend's, a
   assert.equal(git(repo, "status", "--porcelain"), "");
 });
 
-test("the Mend's commit takes every tracked change since the merge and names an untracked file it leaves", () => {
+test("the Mend's commit takes every change since the merge, a file the resolution created included", () => {
   const repo = unitBehind({ ours: { "src/a.txt": "a-ours\n" }, theirs: { "src/a.txt": "a-theirs\n" } });
   ok(pb(repo, "unit", "status"));
   ok(pb(repo, "run", "open", "--kind", "code"));
@@ -123,9 +123,9 @@ test("the Mend's commit takes every tracked change since the merge and names an 
 
   const status = ok(pb(repo, "unit", "status"));
 
-  assert.deepEqual(git(repo, "show", "--name-only", "--format=", "HEAD").split("\n").sort(), ["README.md", "out/all.txt", "src/a.txt"]);
-  assert.deepEqual(status.mendLeft?.files, ["scratch.txt"], JSON.stringify(status));
-  assert.equal(git(repo, "status", "--porcelain"), "?? scratch.txt");
+  assert.deepEqual(git(repo, "show", "--name-only", "--format=", "HEAD").split("\n").sort(), ["README.md", "out/all.txt", "scratch.txt", "src/a.txt"]);
+  assert.equal(status.mendLeft, undefined, JSON.stringify(status));
+  assert.equal(git(repo, "status", "--porcelain"), "");
 });
 
 test("an output left uncommitted after the Mend's commit is named as the next step and committed by pb unit status", () => {

@@ -119,8 +119,9 @@ const stopEnd = async (stage, reason, { round, spawn }) => ({ runner: await runC
 // What a stage's last runner call ended in, settled so pb has it: { runner, stopReason, sentBack? }. stopReason is null
 // for a finished stage or a send-back, 'run-stopped' when pb already holds the stop, else the stop this records. An answer
 // with no finish in it (pb ran the commands before the finish, and not the finish) asks pb to finish once more: a stage
-// that finished says so again, and one that did not finishes now.
-async function settleEnd(stage, runner, { round = 1, spawn = pbAgent } = {}) {
+// that finished says so again, and one that did not finishes now. A suite that ran before HEAD moved runs again at HEAD,
+// once, waiting for it as long as pb says it is still running.
+async function settleEnd(stage, runner, { round = 1, spawn = pbAgent, rerun = true } = {}) {
   if (finishedIn(runner.result, stage)) return { runner, stopReason: null };
   let last = runner;
   if (!pbRefused(last.result)) {
@@ -128,6 +129,7 @@ async function settleEnd(stage, runner, { round = 1, spawn = pbAgent } = {}) {
     if (finishedIn(last.result, stage)) return { runner: last, stopReason: null };
   }
   const routed = unfinishedRoute(last.result);
+  if (routed.route === 'suite-moved' && rerun) return settleEnd(stage, await runCommands(stage, ['test --full', 'stage finish'], { round, item: 'suite-at-head', spawn }), { round, spawn, rerun: false });
   if (routed.route === 'run-held') return { runner: last, stopReason: STEP_STOPS.runStopped };
   if (routed.route === 'suite-red') return (await suiteRedEnd(stage, { round, spawn })) ?? stopEnd(stage, STEP_STOPS.stepFailed, { round, spawn });
   // A finish pb refused is a step that failed; one pb never answered, twice, is a reply the stage could not read.

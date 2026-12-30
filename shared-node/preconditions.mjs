@@ -11,25 +11,31 @@ import { join } from "node:path";
 
 import { isAutoMode } from "./auto-mode.mjs";
 import { branchOf, isOnHead, remainingFiles } from "./checkpoint.mjs";
-import { publishApproval } from "./gates.mjs";
+import { findingGist, fixedSurvivors, publishApproval } from "./gates.mjs";
 import { isPublishRun, isRefreshRun } from "./ledger.mjs";
 import { unitPlanFacts } from "./next-unit.mjs";
 import { readEntry } from "./parked.mjs";
+import { placeholderReason } from "./placeholder-test.mjs";
 import { isHumanTitle } from "./plan.mjs";
 import { configFileOf } from "./plan-store.mjs";
 import { localPublishRefusals, recordedTasks, untickedTasks } from "./publish.mjs";
 import { autoNow } from "./session-mode.mjs";
+import { changedSince, placeOf } from "./stale-findings.mjs";
+import { isDefinedIn } from "./test-names.mjs";
+import { TestRunRefused, readTestConfig, taskTestRows } from "./test-run.mjs";
 import { ownRange } from "./unit.mjs";
 import { conflictHold, conflictMendAction, droppedHoldAt, droppedRemedy, isRestoreRun, restoreRan, restoreStepOf } from "./unit-end.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 import { pbCommand, taskDoneCommand } from "./verbs.mjs";
 
+const TDD_STAGE = "code-tdd";
 const runDirOf = (root) => join(root, ".pairingbuddy", "run");
 const taskDirOf = (root) => join(runDirOf(root), "task");
 
-const jsonAt = (path) => {
+// A file read (and parsed: JSON unless told otherwise), or null when it cannot be.
+const jsonAt = (path, parse = JSON.parse) => {
   try {
-    return JSON.parse(readFileSync(path, "utf8"));
+    return parse(readFileSync(path, "utf8"));
   } catch {
     return null;
   }
@@ -61,8 +67,45 @@ function droppedProblem(root, unit, lead) {
   return hold === null ? null : `${lead}: ${hold.reason}. ${droppedRemedy(unit, hold)}`;
 }
 
+// The build's latest test rows, which say which test was written for which case: none on a route with no build, or before
+// its first test list.
+export function edgeGapRows(root, ledger) {
+  const attempts = (ledger.stages ?? []).filter(({ name }) => name === TDD_STAGE).map(({ attempt }) => attempt ?? 0);
+  const attempt = Math.max(0, ...attempts, ledger.stage?.name === TDD_STAGE ? ledger.stage.attempt : 0);
+  if (attempt === 0) return [];
+  try {
+    return taskTestRows(readTestConfig(root, ledger.configHash), join(taskDirOf(root), "artifacts"), ledger, { name: TDD_STAGE, attempt });
+  } catch (e) {
+    if (e instanceof TestRunRefused || e?.code === "ENOENT") return [];
+    throw e;
+  }
+}
+
+// A file's text in the tree, or null when it cannot be read.
+export const textAt = (root, file) => jsonAt(join(root, file), String);
+
+// A "done" pb recorded is a claim (Progress rule 2): an agent's own report never moves the run past it, the tree at HEAD
+// does. A test the build listed is done when HEAD holds it and it is no placeholder (placeholder-test.mjs); a finding the
+// review called fixed is fixed when the change since it was judged reached the place it names (stale-findings.mjs). Each
+// claim HEAD does not back, or null. A test the human cut, or one an existing test stands for, claims nothing.
+export function unbackedDone(root, ledger) {
+  const cut = new Set((Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id }) => id));
+  const tests = edgeGapRows(root, ledger).filter((row) => !cut.has(row.test_id) && row.existing !== true).flatMap((row) => {
+    const text = textAt(root, row.test_file);
+    const why = text === null || !isDefinedIn(text, row.test_function) ? "it is not in the tree at HEAD" : placeholderReason(text, row.test_function);
+    return why === null ? [] : [`${row.test_id} (${row.test_function} in ${row.test_file}): ${why}`];
+  });
+  const reached = changedSince(root);
+  const fixes = fixedSurvivors(root, ledger)
+    .filter(({ where, since }) => placeOf(where) !== null && typeof since === "string" && isOnHead(root, since) && !reached(where, since))
+    .map((finding) => `"${findingGist(finding)}": the review called it fixed, and nothing since ${finding.since.slice(0, 7)} changed that place`);
+  const named = [...(tests.length === 0 ? [] : [`pb never ends a task on a test that is gone or still a placeholder: ${tests.join("; ")}`]), ...fixes];
+  return named.length === 0 ? null : `the task cannot end on what the tree at HEAD does not hold. ${named.join(". ")}. Nothing was touched: write each real test or have the human cut it with a reason, and fix each finding or answer it as a question, then end the task`;
+}
+
 // pb task end. ledger: the open run's. The restore run of the merge that holds the unit is never refused over that merge:
 // it ends with its verdict (unit-end.mjs restoreVerdict), so the step that repairs the merge never refuses naming itself.
+// Every done it would record must be backed by the tree at HEAD (unbackedDone).
 export function taskEndProblem(root, ledger) {
   if (isPublishRun(ledger)) return `this is a publish run, which has no task to end. Nothing was touched: run ${pbCommand("publish")} once G:publish is approved`;
   if (isRefreshRun(ledger)) return `a refresh run has no task to end. Nothing was touched: run ${pbCommand("pr refresh")} once G:publish is approved`;
@@ -71,7 +114,7 @@ export function taskEndProblem(root, ledger) {
   const hold = unit === undefined ? null : droppedHoldAt(root, unit);
   if (hold !== null && !isRestoreRun(ledger, hold)) return `the task cannot end, and nothing was ticked: ${hold.reason}. ${droppedRemedy(unit, hold)}`;
   const missing = (ledger.commits ?? []).filter((sha) => !isOnHead(root, sha));
-  return missing.length === 0 ? null : `these commits of this run are no longer on HEAD, so the task cannot end. Restore them, nothing was touched: ${missing.join(", ")}`;
+  return missing.length === 0 ? unbackedDone(root, ledger) : `these commits of this run are no longer on HEAD, so the task cannot end. Restore them, nothing was touched: ${missing.join(", ")}`;
 }
 
 // pb publish's refusals on the run's state, which it gives before it reads anything else: a publish run, nothing a base

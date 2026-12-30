@@ -270,7 +270,10 @@ from wording.
    longer fires), a finding still standing (`shared-node/finding-standing.mjs`, `shared-node/stale-findings.mjs`), a red
    suite (the checkpoint's own run), whether publishing force-pushes a fix unit's PR branch (its PR head is not in the
    branch's history: `rewrittenBranch` in `shared-node/approval-carry.mjs`), and whether a step would be refused (its precondition, rule 3, read again each time
-   pb names it).
+   pb names it). A "done" pb recorded is such a claim, never an agent's report: a listed test is done when HEAD holds it
+   and it is no placeholder, a finding the review called fixed is fixed when the change since it was judged reached its
+   place (`unbackedDone` in `shared-node/preconditions.mjs`, `pb task end`'s precondition), a suite counts only for the
+   HEAD it ran at (a stage runs it again there), and a unit with no commits of its own has nothing to publish.
 3. **pb never names a step the next command would refuse.** Each verb a route can name with a refusal on the run's
    state exposes that refusal as its precondition (`shared-node/preconditions.mjs`: `pb task end`, `pb publish`,
    `pb run open`, `pb unit status`, `pb unit switch`), a function that reads and never writes. The verb refuses with it,

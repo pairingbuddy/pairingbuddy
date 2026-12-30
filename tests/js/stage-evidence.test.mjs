@@ -105,11 +105,11 @@ describe("the safety net's evidence (the rule, with no repo)", () => {
   });
 
   test("a full suite that ran before HEAD moved, naming both", () => {
-    assert.match(problems(net({ tests: { full: fullRun({ head: OTHER_HEAD }) } }), aReturn(DOCS_KEY)), new RegExp(`tests:full ran at ${OTHER_HEAD}, and HEAD is now ${HEAD}`));
+    assert.match(problems(net({ tests: { full: fullRun({ head: OTHER_HEAD }) } }), aReturn(DOCS_KEY)), new RegExp(`the full suite ran at ${OTHER_HEAD.slice(0, 7)}, not at HEAD ${HEAD.slice(0, 7)}`));
   });
 
   test("a full suite with no recorded HEAD", () => {
-    assert.match(problems(net({ tests: { full: fullRun({ head: null }) } }), aReturn(DOCS_KEY)), /tests:full ran at an unknown HEAD/);
+    assert.match(problems(net({ tests: { full: fullRun({ head: null }) } }), aReturn(DOCS_KEY)), /the full suite ran at unknown, not at HEAD/);
   });
 
   test("a missing docs return, with the rest of the evidence in place", () => {

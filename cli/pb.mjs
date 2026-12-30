@@ -79,7 +79,7 @@ import { gitLooker, standingSplit } from "../shared-node/finding-standing.mjs";
 import { findRunRoot } from "../shared-node/run-root.mjs";
 import { healHumanQueue, recoverCountedQuestions } from "../shared-node/question-recovery.mjs";
 import { HUMAN_WAIT_FILE, humanLinesIn } from "../shared-node/human-wait.mjs";
-import { droppedMergeProblem, publishStateProblem, refusedAction, runOpenProblem, runOpenRefusal, taskEndProblem, unitSwitchProblem } from "../shared-node/preconditions.mjs";
+import { droppedMergeProblem, edgeGapRows, publishStateProblem, refusedAction, runOpenProblem, runOpenRefusal, taskEndProblem, textAt, unitSwitchProblem } from "../shared-node/preconditions.mjs";
 import { planStepFor, unitPlanFacts, unitReadyToPublish } from "../shared-node/next-unit.mjs";
 import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, fixAttemptRound, parseKey } from "../shared-node/keys.mjs";
@@ -96,7 +96,7 @@ import { parseProblem, parseRefusalText } from "../shared-node/parse-check.mjs";
 import { autoParkInfo, futileOf, runStatus, stageStopOf, statusText, readRun, seenRun, noRunStep, stepFor } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection, returnFileKey } from "../shared-node/stage-graph.mjs";
-import { LENS_MAP, lensRoundAt, buildReport, rolledBackCount, closeStage, finishProblems, handoffProblem, unkeepableFixProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, resumeOf, returnsAt, scenariosKey, standingScope, suiteRedProblem, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
+import { LENS_MAP, MOVED_SUITE, lensRoundAt, buildReport, rolledBackCount, closeStage, finishProblems, handoffProblem, unkeepableFixProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, resumeOf, returnsAt, scenariosKey, standingScope, suiteRedProblem, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
 import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-node/cycle-rules.mjs";
 import { droppedCaseRowIds, familyRows, finalCheckRows, fixesToSetAside, scenariosVersions } from "../shared-node/standing-scenarios.mjs";
 import { failingBlock, failingIdsInTask, failingTestIds, outsideFailures, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
@@ -537,6 +537,12 @@ function runOpen(args) {
   const root = toplevel();
   assertNotStopped(root);
   refuseOn(runOpenProblem(root, kind));
+  // A unit with no commits of its own (save a fix unit only rebased) closes with nothing to publish, and no draft is made.
+  const unit = kind === "publish" ? readUnitOrRefuse(root) : null;
+  if (unit !== null && unitCommits(root, unit).length === 0 && rewrittenBranch(root, unit) === null) {
+    closeUnit(join(root, ".pairingbuddy", "run"));
+    return { ok: true, kind, closed: "skip", reason: NO_COMMITS_REASON, ...(typeof unit.plan === "string" && unit.plan !== "" ? { continue: true } : {}) };
+  }
   const branch = currentBranch(root);
   const gitConfig = loadGitConfigOrRefuse(root); // bootstraps git-config.json when missing; hashed below
   assertBranchNotProtected(gitConfig, root, branch, "open a run", "; start the work on a unit branch with pb unit open");
@@ -3400,14 +3406,6 @@ async function fileRunOfTest(config, row, root, env) {
   return { exitCode: failing ? 1 : 0, timedOut: again.timedOut === true, excerpt: String(again.excerpt ?? again.cannotRun ?? "") };
 }
 
-// A file's text at the tree, or null when it cannot be read.
-function fileTextOrNull(root, file) {
-  try {
-    return readFileSync(join(root, file), "utf8");
-  } catch {
-    return null;
-  }
-}
 
 // A runner's full_setup_commands start what its full tier needs (a service, a database): pb runs them before it runs a
 // skipped test again under the runner's full_env, and before every full suite, so each must be safe to run again
@@ -3472,7 +3470,7 @@ async function inFullTier(root, config, row, pass, where) {
 // reran: it was run again in its runner's full tier, and still skipped.
 function envBlockerOf(root, config, row, setupError, reran = false) {
   const runner = config.runners?.[row.runner_id] ?? {};
-  return envBlocker({ vars: skipGuardVars(fileTextOrNull(root, row.test_file)), fullEnv: runner.full_env, runner: row.runner_id, setupError, reran });
+  return envBlocker({ vars: skipGuardVars(textAt(root, row.test_file)), fullEnv: runner.full_env, runner: row.runner_id, setupError, reran });
 }
 
 // The RED principle: a test for this behaviour exists and fails for the right reason (on the missing behaviour, not a
@@ -3494,7 +3492,7 @@ async function cycleCheckpoint(context) {
   const test = testPlan(config, row);
   const plan = cyclePlan(context, config, row);
   if (step === "red" && stillPlaceholder(root, ledger, row)) throw new Refusal(`test ${id} fails for the wrong reason: it is still the placeholder in ${row.test_file}, which checks no behaviour. Write the real test and list the file. Nothing ran and nothing was committed`);
-  const placeholder = step === "red" && !isExistingRow(row) ? placeholderReason(fileTextOrNull(root, row.test_file), row.test_function) : null;
+  const placeholder = step === "red" && !isExistingRow(row) ? placeholderReason(textAt(root, row.test_file), row.test_function) : null;
   if (placeholder !== null) throw new Refusal(`test ${id} fails for the wrong reason: it is still a placeholder in ${row.test_file}: ${placeholder}. Write the real test and list the file. Nothing ran and nothing was committed`);
   if (step === "red" && plan !== null) assertNoSuiteRun(root, config, row);
   const head = headOf(root);
@@ -4036,20 +4034,6 @@ async function edgeGapsToBuild(root, path) {
   return { report, ids };
 }
 
-// The build's latest test rows, which say which test was written for which gap: none on a route with no build, or before
-// its first test list.
-function edgeGapRows(root, ledger) {
-  const attempts = (ledger.stages ?? []).filter(({ name }) => name === TDD_STAGE).map(({ attempt }) => attempt ?? 0);
-  const attempt = Math.max(0, ...attempts, ledger.stage?.name === TDD_STAGE ? ledger.stage.attempt : 0);
-  if (attempt === 0) return [];
-  try {
-    return taskTestRows(readTestConfig(root, ledger.configHash), artifactsDirOf(root), ledger, { name: TDD_STAGE, attempt });
-  } catch (e) {
-    if (e instanceof TestRunRefused || e?.code === "ENOENT") return [];
-    throw e;
-  }
-}
-
 // What the one rule for a built gap reads (edgeGapStates): the ledger's tests, the build's test rows, and whether a row's
 // test only reads source text, from its body in its file now, and the review findings a kept fix answered (a gap making
 // one's claim is built by that fix). The build's hand-off, pb status and the task's end all read it, so none of them
@@ -4364,6 +4348,11 @@ async function stageFinish(args) {
     const suiteOnly = problems.length > 0 && problems.every((problem) => problem.startsWith("tests:full failed"));
     if (suiteOnly && !backOf(root, contract, artifactsDir, ledger).goesOn) {
       suiteRed = `the tests failed, so the stage cannot finish: ${problems.join("; ")}`;
+      return ledger;
+    }
+    // A suite counts only for the HEAD it ran at: one from before HEAD moved is run again there, by the stage (no stop).
+    if (problems.length > 0 && problems.every((problem) => MOVED_SUITE.test(problem))) {
+      suiteRed = `${problems.join("; ")}, so the stage cannot finish yet: run ${pbCommand("test --full")} at HEAD, then ${pbCommand("stage finish")}`;
       return ledger;
     }
     if (problems.length > 0 && !suiteOnly) {
@@ -4955,7 +4944,7 @@ async function tddRecheck(args) {
 // Whether a closed test's row is back at its placeholder: its file last changed by a placeholders step.
 function isStubAgain(root, ledger, rows, id) {
   const row = rows.find(({ test_id: rowId }) => rowId === id);
-  return row !== undefined && !isExistingRow(row) && (stillPlaceholder(root, ledger, row) || placeholderReason(fileTextOrNull(root, row.test_file), row.test_function) !== null);
+  return row !== undefined && !isExistingRow(row) && (stillPlaceholder(root, ledger, row) || placeholderReason(textAt(root, row.test_file), row.test_function) !== null);
 }
 
 // Drops the cycle records of tests that are placeholders again, so each goes back to its RED, and names them as
@@ -6493,25 +6482,11 @@ function assertNoSkipMarkersAdded(root, ledger, opened) {
   throw new Refusal(`the task added a marker that skips or narrows tests, and pb never ends a task with a test disabled: ${shown}. Nothing was touched. A test may be disabled only for a while inside the task: take the marker out (make the test pass, or have the human cut it with a reason), commit, then end the task`);
 }
 
-// H3: no task ends with a placeholder among its tests (shared-node/placeholder-test.mjs). A placeholder under a skip guard
-// leaves the suite green, so only its own lines tell: each test of the build's latest list that is not cut is read, and a
-// placeholder body, a todo or skip, an empty body or an always-true assertion refuses the end, naming each.
-function assertNoPlaceholderTests(root, ledger) {
-  const cut = new Set(cutIdsOf(ledger));
-  const found = edgeGapRows(root, ledger)
-    .filter((row) => !cut.has(row.test_id) && !isExistingRow(row))
-    .map((row) => ({ row, why: placeholderReason(fileTextOrNull(root, row.test_file), row.test_function) }))
-    .filter(({ why }) => why !== null);
-  if (found.length === 0) return;
-  const shown = found.map(({ row, why }) => `${row.test_id} (${row.test_function} in ${row.test_file}): ${why}`).join("; ");
-  throw new Refusal(`the task's tests still hold a placeholder, and pb never ends a task on one: ${shown}. Nothing was touched: write each real test, or have the human cut it with a reason, then end the task`);
-}
-
 // The coverage gaps, each that names no full-env test given the one its words name (edge-behaviour.mjs namedFullEnvTest).
 function withNamedFullEnvTests(root, ledger, gaps) {
   const finalChecks = finalCheckResults(ledger);
   const definedIn = (file, name) => {
-    const text = fileTextOrNull(root, file);
+    const text = textAt(root, file);
     return text !== null && isDefinedIn(text, name);
   };
   return gaps.map((gap) => {
@@ -6548,7 +6523,6 @@ function taskEnd(args) {
   if (opened !== null && repairVerdict !== null) opened.record.repairVerdict = repairVerdict;
   assertConfigChangeInGlobs(root, path, ledger, opened);
   assertNoSkipMarkersAdded(root, ledger, opened);
-  assertNoPlaceholderTests(root, ledger);
   // Behaviour with no test is one list (edge-behaviour.mjs): the scenarios the coverage check and the review left join it.
   // A case whose test pb cut for a missing environment is the human's already, never one more send-back. A case a full-env
   // test covers (full_env_test) is built by it once the final check that ran it passed, else the human's: no build can run
@@ -7391,10 +7365,10 @@ function recordMendCommits(root, unit) {
 // A base merge's resolution, committed by pb inside a code run with no stage running (auto-route.mjs mendStep "commit"): the
 // run's agents cannot commit, so no route asks anyone else to. While the merge's marked files are resolved and not
 // committed, the repo's generators (git-config.json "generated") rebuild their outputs first, and every change since the
-// merge goes in: the tracked files the resolution touched besides the marked ones, and the outputs (live, 2026-12-16: a
-// regenerate after the merge refreshed three bundles no marker was in, and the commit left them in the tree). Once it is
-// committed, only outputs still changed go in. Never an untracked file no generator writes, pb's state or the unit's plan:
-// those are named in mendLeft instead of being left silently. The repo's hooks and signing run as on any commit.
+// merge goes in: the files the resolution touched or created besides the marked ones, and the outputs (live, 2026-12-16:
+// a regenerate after the merge refreshed three bundles no marker was in, and the commit left them in the tree). Once it
+// is committed, only outputs still changed go in, and any other change is named in mendLeft instead of being left
+// silently. Never pb's state or the unit's plan. The repo's hooks and signing run as on any commit.
 // { sha, notes }: sha when it committed; notes carry mendLeft and the generator failures (mendGenerator), if any.
 function commitMend(root, unit) {
   if (!inCodeRun(root) || isStageActive(readLedger(ledgerPathOf(root))) || conflictFilesLeft(root, unit).length > 0) return {};
@@ -7406,7 +7380,7 @@ function commitMend(root, unit) {
   const exclude = typeof unit.plan === "string" && unit.plan !== "" ? [unit.plan] : [];
   const { commit, left } = mendSweep({ entries: statusEntries(root), isGenerated: isGeneratedOf(generators), resolving, exclude });
   const notes = {
-    ...(left.length > 0 && { mendLeft: { files: left, note: `pb's commit of the base merge's resolution leaves these out: untracked files no generator writes, or changes made after the resolution was committed. Commit or remove them; if a generator writes them, declare it in .pairingbuddy/git-config.json "generated" (${pbCommand("config propose")} while a run has it pinned)` } }),
+    ...(left.length > 0 && { mendLeft: { files: left, note: `pb's commit of the base merge's resolution leaves these out: changes made after the resolution was committed. Commit or remove them; if a generator writes them, declare it in .pairingbuddy/git-config.json "generated" (${pbCommand("config propose")} while a run has it pinned)` } }),
     ...(failed.length > 0 && { mendGenerator: { failed: failed.map(failedLine), note: "a generator failed on the resolved sources, so its outputs may be stale: the full suite at the task's end judges the code" } }),
   };
   if (commit.length === 0) return { notes };

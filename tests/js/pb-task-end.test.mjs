@@ -124,6 +124,44 @@ const withUnit = (repo) => {
   return () => JSON.parse(readFileSync(path, "utf8"));
 };
 
+// Live: a follow-up unit whose only task found every finding fixed already ended with HEAD at its base, and pb still ran a
+// publish run whose body listed the base's commit subjects as its changes. A unit with no commits of its own closes with
+// nothing to publish: its publish run never opens, so no draft is written for it.
+describe("a unit with no commits of its own", IN_PARALLEL, () => {
+  const publishOpen = (repo) => pb(repo, "run", "open", "--kind", "publish");
+
+  test("closes with nothing to publish where its publish run would open", () => {
+    const repo = makeRepo();
+    withUnit(repo);
+    ok(repo);
+
+    const opened = publishOpen(repo);
+
+    assert.equal(opened.status, 0, opened.stderr);
+    const printed = JSON.parse(opened.stdout);
+    assert.equal(printed.closed, "skip");
+    assert.match(printed.reason, /no commits past its base, so there is nothing to publish/);
+    assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "unit.json")), false, "the unit is closed");
+    assert.equal(existsSync(repo.taskDir), false, "no publish run was opened");
+  });
+
+  test("with a commit of its own, opens its publish run", () => {
+    const repo = makeRepo();
+    withUnit(repo);
+    writeFileSync(join(repo.dir, "a.txt"), "widgets\n");
+    git(repo.dir, "commit", "-q", "-am", "feat: widgets");
+    writeLedger(repo.ledgerPath, { ...repo.ledger(), commits: [git(repo.dir, "rev-parse", "HEAD")] });
+    greenAtHead(repo);
+    ok(repo);
+
+    const opened = publishOpen(repo);
+
+    assert.equal(opened.status, 0, opened.stderr);
+    assert.equal(JSON.parse(opened.stdout).closed, undefined);
+    assert.ok(existsSync(repo.taskDir), "the publish run is open");
+  });
+});
+
 describe("a finished task ends", IN_PARALLEL, () => {
   test("run/task goes, and everything around it stays", () => {
     const repo = makeRepo();
@@ -291,8 +329,45 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
     const key = "code-tdd.create-test-placeholders.-.r1.a1";
     writeFileSync(join(repo.taskDir, "artifacts", `${key}.json`), JSON.stringify({ pb_key: key, ambiguity: "", files_changed: [], tests: [{ test_id: "t1", test_case_id: "c", scenario_id: "s", runner_id: "fake", test_file: "tests/a.test.mjs", test_function: "t1" }] }));
 
-    assertRefused(taskEnd(repo), /still hold a placeholder, and pb never ends a task on one: t1 \(t1 in tests\/a\.test\.mjs\): its body is still the placeholder/);
+    assertRefused(taskEnd(repo), /pb never ends a task on a test that is gone or still a placeholder: t1 \(t1 in tests\/a\.test\.mjs\): its body is still the placeholder/);
     assertRunKept(repo);
+  });
+
+  // A "done" pb recorded is a claim the tree at HEAD must back. Live: the build listed a case as done, then deleted its file
+  // as a duplicate, and every later run ended red on it.
+  const listedTest = (repo, file, name) => {
+    const key = "code-tdd.create-test-placeholders.-.r1.a1";
+    writeFileSync(join(repo.taskDir, "artifacts", `${key}.json`), JSON.stringify({ pb_key: key, ambiguity: "", files_changed: [], tests: [{ test_id: "t1", test_case_id: "c", scenario_id: "s", runner_id: "fake", test_file: file, test_function: name }] }));
+  };
+  const withBuild = { ledger: { ...FINISHED, stages: [...DONE_STAGES, { name: "code-tdd", status: "done", attempt: 1 }] } };
+
+  test("a listed test whose file a later commit deleted refuses the end, naming it", () => {
+    const repo = makeRepo(withBuild);
+    mkdirSync(join(repo.dir, "tests"), { recursive: true });
+    writeFileSync(join(repo.dir, "tests", "orders.test.mjs"), 'it("totals orders", () => {\n  expect(total([2, 3])).toBe(5);\n});\n');
+    git(repo.dir, "add", "tests/orders.test.mjs");
+    git(repo.dir, "commit", "-q", "-m", "test: totals");
+    git(repo.dir, "rm", "-q", "tests/orders.test.mjs");
+    git(repo.dir, "commit", "-q", "-m", "test: drop a duplicate");
+    withLedger(repo, { commits: [headOf(repo)] });
+    greenAtHead(repo);
+    listedTest(repo, "tests/orders.test.mjs", "totals orders");
+
+    assertRefused(taskEnd(repo), /t1 \(totals orders in tests\/orders\.test\.mjs\): it is not in the tree at HEAD/);
+    assertRunKept(repo);
+  });
+
+  test("a listed test its file no longer declares refuses the end too", () => {
+    const repo = makeRepo(withBuild);
+    mkdirSync(join(repo.dir, "tests"), { recursive: true });
+    writeFileSync(join(repo.dir, "tests", "orders.test.mjs"), 'it("counts widgets", () => {\n  expect(count([1])).toBe(1);\n});\n');
+    git(repo.dir, "add", "tests/orders.test.mjs");
+    git(repo.dir, "commit", "-q", "-m", "test: widgets");
+    withLedger(repo, { commits: [headOf(repo)] });
+    greenAtHead(repo);
+    listedTest(repo, "tests/orders.test.mjs", "totals orders");
+
+    assertRefused(taskEnd(repo), /t1 \(totals orders in tests\/orders\.test\.mjs\): it is not in the tree at HEAD/);
   });
 
   // Live: a mend task merged its base, which brought in a marker; what the task added is its own change against the base.
@@ -1047,6 +1122,11 @@ describe("behaviour handed back to the build and never built", IN_PARALLEL, () =
     const proof = { files: ["src/totals.mjs"], ref: "b".repeat(40), what: "before the task", mutation: "before", exitCode: 1, excerpt: "1 failed" };
     const repo = makeRepo({ ledger: { ...BUILT_ROUTE, tests: { edgeGaps: [GAP], perTest: { t1: { covered: { stage: BUILD, attempt: 1, done: true, after: { test_id: "t0" }, proof } } } } } });
     writeFileSync(join(repo.taskDir, "artifacts", `${BUILD}.create-test-placeholders.-.r1.a1.json`), JSON.stringify({ pb_key: `${BUILD}.create-test-placeholders.-.r1.a1`, tests: [row] }));
+    mkdirSync(join(repo.dir, "tests"), { recursive: true });
+    writeFileSync(join(repo.dir, "tests", "totals.test.mjs"), 'it("totals row sums the lines", () => {\n  expect(totals([1, 2])).toBe(3);\n});\n');
+    git(repo.dir, "add", "tests/totals.test.mjs");
+    git(repo.dir, "commit", "-q", "-m", "test: totals");
+    greenAtHead(repo);
 
     const status = pb(repo, "status", "--json");
     assert.equal(status.status, 0, status.stderr);

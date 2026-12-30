@@ -85,9 +85,11 @@ describe("mendSweep", () => {
     assert.deepEqual(mendSweep({ entries, isGenerated, resolving: true }), { commit: ["contracts/stages.json", "workflows/a.js", "shared-node/x.mjs", "workflows/new.js"], left: [] });
   });
 
-  test("an untracked file that is no generated output is never swept: it is named as left", () => {
-    const entries = [entry("contracts/stages.json"), entry("scratch.txt", "?", "?")];
-    assert.deepEqual(mendSweep({ entries, isGenerated, resolving: true }), { commit: ["contracts/stages.json"], left: ["scratch.txt"] });
+  // Live: a resolution renamed a migration into a new file, the commit left it out, and the committed tree imported a
+  // module it did not have. A file the resolution created is part of it.
+  test("an untracked file the resolution created goes in with it", () => {
+    const entries = [entry("contracts/stages.json"), entry("orders/002-add-widgets.mjs", "?", "?")];
+    assert.deepEqual(mendSweep({ entries, isGenerated, resolving: true }), { commit: ["contracts/stages.json", "orders/002-add-widgets.mjs"], left: [] });
   });
 
   test("pb's state directory and the files pb keeps itself (the plan) are never swept nor named", () => {
