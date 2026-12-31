@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { finishProblems } from "../../shared-node/stage-run.mjs";
+import { MOVED_SUITE, finishProblems } from "../../shared-node/stage-run.mjs";
 import { loadStages } from "../../shared-node/stages.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
@@ -106,6 +106,18 @@ describe("the safety net's evidence (the rule, with no repo)", () => {
 
   test("a full suite that ran before HEAD moved, naming both", () => {
     assert.match(problems(net({ tests: { full: fullRun({ head: OTHER_HEAD }) } }), aReturn(DOCS_KEY)), new RegExp(`the full suite ran at ${OTHER_HEAD.slice(0, 7)}, not at HEAD ${HEAD.slice(0, 7)}`));
+  });
+
+  test("a full suite that failed under other inputs than now runs again rather than send the run back", () => {
+    const found = finishProblems(CONTRACT, net({ tests: { full: fullRun({ passed: false, inputs: "then" }) } }), artifactsDir(aReturn(DOCS_KEY)), HEAD, null, "now");
+
+    assert.deepEqual(found.map((problem) => MOVED_SUITE.test(problem)), [true]);
+  });
+
+  test("a full suite that failed under the inputs of now still fails", () => {
+    const found = finishProblems(CONTRACT, net({ tests: { full: fullRun({ passed: false, inputs: "now" }) } }), artifactsDir(aReturn(DOCS_KEY)), HEAD, null, "now");
+
+    assert.match(found.join("\n"), /tests:full failed at attempt 2/);
   });
 
   test("a full suite with no recorded HEAD", () => {

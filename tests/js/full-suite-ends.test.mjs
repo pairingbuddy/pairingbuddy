@@ -64,6 +64,16 @@ describe("fullRunStanding", () => {
   test("a record with no tree at another HEAD has moved", () => assert.equal(fullRunStanding({ passed: true, head: OLD }, HEAD, TREE), "moved"));
 });
 
+// A red record is a fact only for the inputs it ran under (auto-loop.mjs parkInputs: the guidance, the config, pb's build):
+// once they moved it says nothing of now, so it runs again rather than stop the run on it for ever.
+describe("fullRunStanding, given the inputs of now", () => {
+  const NOW = "inputs-now";
+  test("a failed record under other inputs has moved", () => assert.equal(fullRunStanding({ ...RECORDS.failed, inputs: "inputs-then" }, HEAD, TREE, NOW), "moved"));
+  test("a failed record with no inputs recorded has moved", () => assert.equal(fullRunStanding(RECORDS.failed, HEAD, TREE, NOW), "moved"));
+  test("a failed record under the inputs of now is failed", () => assert.equal(fullRunStanding({ ...RECORDS.failed, inputs: NOW }, HEAD, TREE, NOW), "failed"));
+  test("a green record under other inputs stays green", () => assert.equal(fullRunStanding({ ...RECORDS.green, inputs: "inputs-then" }, HEAD, TREE, NOW), "green"));
+});
+
 describe("fullSuiteStage", () => {
   test("names the node whose evidence holds the full suite", () => {
     const graph = { nodes: [{ name: "intake", evidence: [] }, { name: "code-safety-net", evidence: ["checkpoint:docs", "tests:full"] }] };

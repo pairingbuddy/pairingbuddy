@@ -324,6 +324,24 @@ describe("safety-net's own order keeps its green run", IN_PARALLEL, () => {
     assert.equal(repo.ledger().stage.status, "done");
   });
 
+  // A red suite counts only for the inputs it ran under (auto-loop.mjs parkInputs): one under an older config or pb build is
+  // a suite to run again, never a send-back built on it.
+  test("a full suite that failed under other inputs: the finish refuses with no stop, and the suite run now finishes it", () => {
+    const repo = makeRepo({ stage: activeStage(NET, 1), ledger: { stages: [{ name: CONFIG, status: "done", attempt: 1 }] } });
+    const firstKey = key(NET, "update-documentation", 1);
+    writeReturn(repo, firstKey, { files_changed: [] });
+    ok(repo, "checkpoint", "--step", "docs", "--from", firstKey);
+    ok(repo, "test", "--full");
+    writeLedgerField(repo, { tests: { ...repo.ledger().tests, full: { ...repo.ledger().tests.full, passed: false, inputs: "an older pb build" } } });
+
+    assertRefused(pb(repo, "stage", "finish"), /under the guidance, config and pb build of now/);
+    assert.equal(repo.ledger().stop, null, "no stop: the stage runs the suite again");
+
+    ok(repo, "test", "--full");
+    ok(repo, "stage", "finish");
+    assert.equal(repo.ledger().stage.status, "done");
+  });
+
   test("a stage fail after HEAD moved runs safety-net again from the new HEAD", () => {
     const plugin = makePlugin();
     const repo = makeRepo({ stage: activeStage(NET, 1), ledger: { stages: [{ name: CONFIG, status: "done", attempt: 1 }] } });

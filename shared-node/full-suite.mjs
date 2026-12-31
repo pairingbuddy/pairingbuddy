@@ -11,12 +11,13 @@ export function fullSuiteStage(graph) {
 
 // How a recorded full suite stands for HEAD: "missing", "moved" (it ran on other content), "failed", or "green". A run at
 // another commit with HEAD's tree stands: committing exactly what the suite ran on keeps it. The one reader of whether
-// the suite is green on HEAD: task end, a stage's finish, the gates, publish and the unit's end all read it here.
-export function fullRunStanding(full, head, headTree) {
+// the suite is green on HEAD: task end, a stage's finish, the gates, publish and the unit's end all read it here. Given
+// inputs (auto-loop.mjs parkInputs now), a red taken under others, or with none recorded, has moved too: run it again.
+export function fullRunStanding(full, head, headTree, inputs) {
   if (full === undefined || full === null) return "missing";
   const onHead = full.head === head || (typeof full.tree === "string" && typeof headTree === "string" && full.tree === headTree);
   if (!onHead) return "moved";
-  return suiteGreen(full) ? "green" : "failed";
+  return suiteGreen(full) ? "green" : inputs === undefined || full.inputs === inputs ? "failed" : "moved";
 }
 
 // The newest of these recorded suites that ran on HEAD's content (fullRunStanding), or null when none did.
@@ -30,11 +31,10 @@ export const unitSuites = (unit, runSuite = null) => [...(unit?.tasks ?? []).map
 // A recorded suite as a unit or a publish keeps it: whether it is green (suiteGreen), and the head and tree it ran on.
 export const suiteSummary = (record) => (record === undefined || record === null ? null : { passed: suiteGreen(record), head: record.head, ...(typeof record.tree === "string" ? { tree: record.tree } : {}) });
 
-// A full suite pb already ran on this very tree under this config, which pb test --full keeps rather than run again: a
-// passing full run, or the baseline (the caller judges it against itself). A failing full run runs again, as a human who
-// asks for it again expects. Returns { from, record } or null.
-export function reusableFull({ full, baseline } = {}, { tree, configHash }) {
-  const sameTree = (record) => typeof tree === "string" && tree !== "" && record?.tree === tree && typeof configHash === "string" && record.configHash === configHash;
+// A full suite pb already ran on this tree under these inputs (parkInputs), which pb test --full keeps rather than run
+// again: a passing full run, or the baseline (the caller judges it against itself). Returns { from, record } or null.
+export function reusableFull({ full, baseline } = {}, { tree, inputs }) {
+  const sameTree = (record) => typeof tree === "string" && tree !== "" && record?.tree === tree && typeof inputs === "string" && record.inputs === inputs;
   if (sameTree(full) && suiteGreen(full)) return { from: "full", record: full };
   if (sameTree(baseline)) return { from: "baseline", record: baseline };
   return null;

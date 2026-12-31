@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { execFileSync } from "./pb-in-process.mjs";
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
-import { env, makeRepo, pb } from "./cli-repo-fixture.mjs";
+import { env, makeRepo, pb, pbWithEnv } from "./cli-repo-fixture.mjs";
 
 const NET = "code-safety-net";
 const TDD = "code-tdd";
@@ -73,6 +73,22 @@ test("a lint the fix command leaves red fails the full suite, though it was red 
   assert.equal(full.passed, false, "a red lint is never excused by the baseline");
   assert.equal(back.to, TDD, JSON.stringify(back));
   assert.equal(readLedger(ledgerPath(repo)).stop, null, "nothing waits on the human");
+});
+
+// A red is a fact only for the inputs it ran under (auto-loop.mjs parkInputs). Live: a build stopped tests-red under an old
+// config and pb build, and once they changed it stopped again on the same stored red, never run again.
+test("a run stopped on a red check clears on the next status once pb's build changed since the checks ran red", () => {
+  const OLD_BUILD = { PB_BUILD: "an older pb build" };
+  const repo = redLintRepo({ style: "BAD\n", fix: false, ledger: AT_NET });
+  ok(pbWithEnv(repo, OLD_BUILD, "test", "--full"));
+  editLedger(repo, (current) => ({ ...current, stop: { reason: "tests-red: the full suite fails", seq: 1, code: "tests-red", why: "safety net: the tests were not green" } }));
+  ok(pbWithEnv(repo, OLD_BUILD, "status", "--action"));
+  assert.equal(readLedger(ledgerPath(repo)).stop?.code, "tests-red", "under the same build: the stop stands");
+
+  const status = ok(pb(repo, "status", "--action"));
+
+  assert.equal(readLedger(ledgerPath(repo)).stop, null, JSON.stringify(status));
+  assert.match(status.action, /judges every check/);
 });
 
 test("a run stopped on a red check clears on the next status once a commit changed the code, and the stage judges it again", () => {
