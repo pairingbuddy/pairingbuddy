@@ -3,6 +3,7 @@
 import { missingChecks } from "./check-detect.mjs";
 import { spawn } from "node:child_process";
 import { projectEnv } from "./child-env.mjs";
+import { setupEnv } from "./compose-project.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, globSync, readFileSync, readdirSync } from "node:fs";
 import { constants } from "node:os";
@@ -820,12 +821,12 @@ function forwardSignals(pid, token) {
 export function runPlan({ runner, argv, timeoutMs: limit, env: planEnv, sharedLimitMs, sharedRuns }, cwd) {
   return new Promise((resolve, reject) => {
     const started = Date.now();
-    // The suite runs as it would at a prompt: none of pb's own settings reach it (shared-node/child-env.mjs). A full run
-    // adds the runner's full_env, which can never set one of pb's own either.
+    // The suite runs as it would at a prompt, under pb's compose project (setupEnv): none of pb's own settings reach it
+    // (shared-node/child-env.mjs). A full run adds the runner's full_env, which can never set one of pb's own either.
     // Every process the run starts carries its token (shared-node/process-tree.mjs), so a stop finds one whose parent
     // exited and whose group is its own.
     const token = randomUUID();
-    const env = { ...projectEnv({ ...process.env, ...(planEnv ?? {}) }), [RUN_TOKEN_ENV]: runTokenEnv(process.env, token) };
+    const env = { ...projectEnv(setupEnv(cwd, { setup_env: planEnv }, process.env)), [RUN_TOKEN_ENV]: runTokenEnv(process.env, token) };
     const child = spawn(argv[0], argv.slice(1), { cwd, env, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe"] });
     const tail = outputTail();
     const scanner = failureScanner();

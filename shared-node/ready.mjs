@@ -11,7 +11,7 @@ import { accessSync, constants, existsSync, readFileSync, readdirSync } from "no
 import { basename, delimiter, extname, join, posix, resolve } from "node:path";
 
 import { projectEnv } from "./child-env.mjs";
-import { portClashWords, setupEnv } from "./compose-project.mjs";
+import { composeProjectName, portClashWords, setupEnv } from "./compose-project.mjs";
 import { DEFAULT_TIMEOUT_SECONDS, setupWords, tokenize } from "./test-run.mjs";
 
 // The install a checkout with no setup_commands needs, by its lock file, and the folder that install fills.
@@ -111,6 +111,10 @@ export function runSetup(root, config, env = projectEnv(process.env)) {
   }
   return null;
 }
+
+// What pb starts, pb stops: the compose project pb named for a worktree goes down by name, no compose file needed, so what
+// runs next finds the host ports as pb found them. Null when it went down or pb named none, else { error }.
+export const stopOwnStack = (root, env = projectEnv(process.env)) => (composeProjectName(root) === null ? null : runSetup(root, { setup_commands: [`docker compose -p ${composeProjectName(root)} down`] }, env));
 
 // Null when the checkout is ready, else { error } with the exact error, and { setup } when pb can propose the setup.
 export function readyProblem(root, config, env = projectEnv(process.env)) {

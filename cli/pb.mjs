@@ -122,7 +122,8 @@ import { firesFor, retireStale, staleRestoreTasks } from "../shared-node/detecto
 import { parkedPaths } from "../shared-node/parked-paths.mjs";
 import { isOrphaned, parkingAction, parkingFacts } from "../shared-node/park-route.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
-import { derivedSetup, readyProblem, runSetup, runnerFor } from "../shared-node/ready.mjs";
+import { derivedSetup, readyProblem, runSetup, runnerFor, stopOwnStack } from "../shared-node/ready.mjs";
+import { setupEnv } from "../shared-node/compose-project.mjs";
 import { linearSince, readReady, readyMove, readyStamp, writeReady } from "../shared-node/ready-stamp.mjs";
 import { isResolutionError } from "../shared-node/resolution-error.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, valueAt } from "../shared-node/config-propose.mjs";
@@ -2134,8 +2135,8 @@ function finalCheck(args) {
 const FINAL_CHECK_LIMIT_MS = 30 * 60 * 1000;
 
 // pb final-check run: the final checks the unit's tasks named, before the draft, with no question. Each with a command runs
-// once in the repo; one that needs a person, or whose command pb could not run, is not run and goes to the draft's How to
-// test locally and a line at G:publish, holding nothing. All are recorded on the publish run's ledger; a failed one is a
+// once in the repo, under the setup's env (setupEnv); one that needs a person, or whose command pb could not run, is not
+// run and goes to the draft's How to test locally and a line at G:publish, holding nothing. All are recorded on the publish run's ledger; a failed one is a
 // G:publish question. A check a later task's check replaced is retired (final-check-results.mjs unitFinalChecks): it stays
 // in the unit's record and is never run, and the run names it with the check that replaced it.
 function finalChecksRun() {
@@ -2148,7 +2149,7 @@ function finalChecksRun() {
   const ran = pendingFinalChecks(realFinalChecks(liveFinalChecks(named)), readLedger(path)).map(({ replaces: _replaces, ...check }) => {
     // A live smoke run calls the model and costs money: pb never starts one unattended, whatever command it was given.
     const live = isLiveCheck(check);
-    const run = check.person === true || live || !check.command ? null : spawnSync("sh", ["-c", check.command], { cwd: root, encoding: "utf8", timeout: FINAL_CHECK_LIMIT_MS });
+    const run = check.person === true || live || !check.command ? null : spawnSync("sh", ["-c", check.command], { cwd: root, env: setupEnv(root, { setup_env: setupOf(root)?.env }, process.env), encoding: "utf8", timeout: FINAL_CHECK_LIMIT_MS });
     const said = run === null ? `${live && check.person !== true ? "a live run pb does not start unattended" : "needs a person"}${check.why ? `: ${check.why}` : ""}` : run.error?.code === "ETIMEDOUT" ? `it did not finish in ${FINAL_CHECK_LIMIT_MS / 60000} minutes` : `${`${run.stdout ?? ""}${run.stderr ?? ""}`.trim().split("\n").slice(-3).join(" ")} (exit ${run.status})`;
     const result = run === null || run.status === 127 || (run.error && run.error.code !== "ETIMEDOUT") ? "not run" : run.status === 0 ? "pass" : "fail";
     return { ...check, result, note: said.slice(0, 200), at: new Date().toISOString() };
@@ -2256,6 +2257,16 @@ function fixChecks(root, config) {
   if (spawnSync("git", ["commit", "-q", "-m", FIX_SUBJECT], { cwd: unitGitCwd(root), stdio: "ignore" }).status === 0) return { sha: headOf(root) };
   putOutputsBack(root, changed);
   return {};
+}
+
+// The full suite (fullSuiteFresh started what it needs), then what pb starts, pb stops: its compose project goes down
+// (stopOwnStack) and the full setups are forgotten, so a later test starts them again. A failed down is said, never fatal.
+const fullSuiteRecord = (plans, root, stage, counts) => settledSuiteRecord(plans, root, stage, counts).finally(() => stopFullServices(root));
+function stopFullServices(root) {
+  const failed = stopOwnStack(root);
+  if (failed !== null) process.stderr.write(`pb left its compose project up: ${failed.error}\n`);
+  const { fullSetup, ...ready } = readReady(root) ?? {};
+  if (fullSetup !== undefined) writeReady(root, ready);
 }
 
 async function suiteRecord(plans, root, stage) {
@@ -2466,8 +2477,9 @@ async function runTests(args) {
   const tree = kind === null ? null : workingTreeOf(root);
   const ranOn = tree === null ? {} : { tree, inputs: parkInputs(root) };
   const reuse = kind === "full" ? reusableFull(tests, ranOn) : null;
+  if (reuse !== null) stopFullServices(root);
   if (reuse !== null) return reusedFull(path, reuse, { root, config, stage, ledger, baseline: tests?.baseline, head, ranOn });
-  const run = { ...(await (kind === null ? suiteRecord(plans, root, stage) : settledSuiteRecord(plans, root, stage, kind === "full" ? notInBaseline(root, tests?.baseline) : undefined))), ...selection, head, ...ranOn };
+  const run = { ...(await (kind === null ? suiteRecord(plans, root, stage) : fullSuiteRecord(plans, root, stage, kind === "full" ? notInBaseline(root, tests?.baseline) : undefined))), ...selection, head, ...ranOn };
   const record = kind === "full" ? judgedFull(run, tests?.baseline, { root, config, ledger }) : kind === "baseline" ? withReach(run, root, config) : run;
   updateLedger(path, (ledger) => withGreenAt({ ...ledger, tests: { ...ledger.tests, [key]: record } }, kind === null ? [] : record.runs, head, true));
   // The first use of the config: whether each runner names its failing tests, kept, with a reporter proposed for one that
@@ -2556,11 +2568,7 @@ function keepChecks(root, path, record, sha) {
 // tier was rolled back every time, its tests skipped and "ran no test" read as no pass. A file whose full setup fails is
 // left to the full suite at the task's end, and narrow.notes says so with the setup's error. Mutates narrow.notes.
 async function narrowRecordInTiers(root, config, plans, narrow, stage, counts) {
-  const setups = new Map();
-  const setupOf = (id) => {
-    if (!setups.has(id)) setups.set(id, startFullServices(root, config, id, { once: true }).error);
-    return setups.get(id);
-  };
+  const setupOf = (id) => startFullServices(root, config, id, { once: true }).error;
   const leftToEnd = (plan, error) => narrow.notes.push(`pb left ${narrow.files.filter((file) => plan.argv.includes(file)).join(", ") || plan.argv.join(" ")} to the full suite at the task's end: runner ${plan.runner}'s full setup failed: ${error}`);
   const runnable = plans.filter((plan) => {
     if (plan.fullTier === undefined) return true;
@@ -3415,32 +3423,19 @@ async function fileRunOfTest(config, row, root, env) {
 // A runner's full_setup_commands start what its full tier needs (a service, a database): pb runs them before it runs a
 // skipped test again under the runner's full_env, and before every full suite, so each must be safe to run again
 // (docker compose up -d --wait, say). Null when they ran or there are none; else the setup's error, naming the command.
-// Each run is kept in run/ready.json (fullSetup, per runner: the run, the dependency stamp, any error), so a single test
-// (once) starts them once in a run: a later test reuses what the first started, and a setup that failed fails again at
-// once, never run in a loop. reused: true when they did not run because this run already ran them.
+// Each run is kept in run/ready.json (fullSetup, per runner: the dependency stamp, any error) until a full suite stops
+// what they started (stopFullServices), so a single test (once) reuses what an earlier one started, and a setup that
+// failed fails again at once, never in a loop. reused: true when they did not run because pb already ran them.
 function startFullServices(root, config, runnerId, { once = false } = {}) {
   const commands = config.runners?.[runnerId]?.full_setup_commands;
   if (!Array.isArray(commands) || commands.length === 0) return { error: null, reused: false };
-  const runId = runKeyOf(root);
   const deps = readyStamp(unitGitCwd(root))?.deps ?? null;
   const done = readReady(root)?.fullSetup?.[runnerId];
-  if (once && runId !== null && done?.runId === runId && done.deps === deps) return { error: done.error ?? null, reused: true };
+  if (once && done !== undefined && done.deps === deps) return { error: done.error ?? null, reused: true };
   const error = runSetup(root, { setup_env: config.setup_env, setup_commands: commands })?.error ?? null;
-  if (runId !== null) {
-    const ready = readReady(root) ?? {};
-    writeReady(root, { ...ready, fullSetup: { ...(ready.fullSetup ?? {}), [runnerId]: { runId, deps, at: new Date().toISOString(), ...(error === null ? {} : { error }) } } });
-  }
+  const ready = readReady(root) ?? {};
+  writeReady(root, { ...ready, fullSetup: { ...(ready.fullSetup ?? {}), [runnerId]: { deps, at: new Date().toISOString(), ...(error === null ? {} : { error }) } } });
   return { error, reused: false };
-}
-
-// The run a full setup is kept for: the run's id, else its stage's; null with no run.
-function runKeyOf(root) {
-  try {
-    const ledger = readLedger(ledgerPathOf(root));
-    return ledger.runId ?? ledger.stage?.runId ?? null;
-  } catch {
-    return null;
-  }
 }
 
 // The one environment choice for every run of a single test pb makes (RED, GREEN, a recheck of a closed test, an existing
@@ -5177,7 +5172,7 @@ async function fullSuiteNow(root, path, ledger, treeGiven, keyOf = () => "full")
   const config = readTestConfig(root, ledger.configHash);
   const plans = fullSuiteFresh(config, root);
   const tree = treeGiven ?? workingTreeOf(root);
-  const run = { ...(await settledSuiteRecord(plans, root, ledger.stage, notInBaseline(root, ledger.tests?.baseline))), ...lintNote(config, root), head: headOf(root), tree, ...(tree === null ? {} : { inputs: parkInputs(root) }) };
+  const run = { ...(await fullSuiteRecord(plans, root, ledger.stage, notInBaseline(root, ledger.tests?.baseline))), ...lintNote(config, root), head: headOf(root), tree, ...(tree === null ? {} : { inputs: parkInputs(root) }) };
   const record = judgedFull(run, ledger.tests?.baseline, { root, config, ledger });
   updateLedger(path, (current) => withGreenAt({ ...current, tests: { ...current.tests, [keyOf(record)]: record } }, record.runs, record.head, true));
   return record;
@@ -7647,7 +7642,7 @@ async function baselineAgain(root) {
   const { configHash, stage, tests } = readLedger(path);
   if (tests?.baseline === undefined) return null;
   const config = readTestConfig(root, configHash);
-  const run = withReach({ ...(await settledSuiteRecord(fullSuiteFresh(config, root), root, stage)), ...lintNote(config, root), head: headOf(root) }, root, config);
+  const run = withReach({ ...(await fullSuiteRecord(fullSuiteFresh(config, root), root, stage)), ...lintNote(config, root), head: headOf(root) }, root, config);
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, baseline: run } }));
   return run;
 }
@@ -8275,7 +8270,7 @@ function isPbUnion(root, sha, file) {
 // (failingRuns), so what broke, and a runner stopped at its limit, can be read after the call is gone.
 async function rebaseSuiteOf(root, unit) {
   const plans = fullSuiteFresh(readTestConfig(root, unit.configHash), root);
-  const record = judgedRecord(await settledSuiteRecord(plans, root, { name: "rebase", attempt: 1 }), null);
+  const record = judgedRecord(await fullSuiteRecord(plans, root, { name: "rebase", attempt: 1 }), null);
   const green = suiteGreen(record);
   return { rebaseSuite: { passed: green, head: headOf(root), ...(green ? {} : { failing: failingRuns(record.runs) }) }, text: failedRunsText(record.runs) };
 }
