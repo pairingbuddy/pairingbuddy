@@ -344,7 +344,11 @@ from wording.
    too: whether a stage may run again is one function (`stageRuns` in `shared-node/auto-route.mjs`, read by the cap
    `triesSpentAt` and the hold's route `autoDecide`), so the gate, `pb status`, the preconditions' route, the park and
    `pb question add` never disagree. Every recommended rework pb takes while the run is held becomes such an item; no
-   counter is reset for it. Each item buys the run that hands it, once: a repeat is no new item, so it buys none.
+   counter is reset for it. pb takes it wherever status offers that way out, on the one verdict status reads (a hold only
+   pb moves, in a code run: a stop, spent tries, a refused verb such as `pb task end`, a loop), and sends the run back to
+   the stage that does it when that stage already ran (`backToItsStage` in `cli/pb.mjs`, by `workRoute`), so a refused
+   task end gives way to the fix and is judged again after it. Each item buys the run that hands it, once: a repeat is
+   no new item, so it buys none.
 6. **A change is kept when it makes things strictly better.** Every step that keeps or rolls back an agent's change (a
    safety-net fix, a mend, a refactoring step, a config step, the docs step) asks one helper (`keptChange` in
    `cli/pb.mjs`, over `strictlyBetter` in `shared-node/strict-progress.mjs`): the change is kept when the checks pass, or

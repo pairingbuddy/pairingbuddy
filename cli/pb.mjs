@@ -88,7 +88,7 @@ import { LOOP_FILE, noteTold, parkInputs, stateFingerprint } from "../shared-nod
 import { SKIP_HOLD, planShaOf, readSkips, skipsPathOf } from "../shared-node/route-skip.mjs";
 import { autoRunOf, isAutoMode } from "../shared-node/auto-mode.mjs";
 import { SESSION_RECORD_SOURCE, autoNow } from "../shared-node/session-mode.mjs";
-import { BEHAVIOUR, STRUCTURE, changesOf, HARD, STALL_AFTER, workRoute, routeOf as holdRouteOf, conflictRunStep, pausedOver, retryCause, sendBackMayGo, dirtyHold, takeBaseHold, takeInStep, takeInWay, triesSpentAt, withStageTry } from "../shared-node/auto-route.mjs";
+import { BEHAVIOUR, STRUCTURE, changesOf, STALL_AFTER, workRoute, conflictRunStep, pausedOver, retryCause, sendBackMayGo, dirtyHold, takeBaseHold, takeInStep, takeInWay, triesSpentAt, withStageTry } from "../shared-node/auto-route.mjs";
 import { clearPause, limitHold, readPause, writePause } from "../shared-node/pause.mjs";
 import { noteBuildDrift, readDriftMarker } from "../shared-node/session-build.mjs";
 import { driftOver } from "../shared-node/build-drift.mjs";
@@ -1801,9 +1801,9 @@ function questionAdd(args) {
   // The rework pb answers with: the session's recommendation, else the behaviour it declared. Neither: go on.
   const [option, work] = recommend !== null ? [TAKE_RECOMMENDED, recommend] : newBehaviour ? [CHANGE_BEHAVIOUR, said] : [null, null];
   const doubt = { step: "the session", ambiguity: text, ...(option === null ? {} : { ...acting(option, "Leave it as it is", { does: "rework" }), autoAnswer: `${option}: ${work}` }) };
+  const takes = option !== null && ledger !== null && takesRecommended(root, ledger);
   const linked = withStopLink(decideInUnit(root, record, { ...where, doubts: [doubt] }), ledger?.stop ?? null, text);
   const n = linked.questions.length;
-  const takes = option !== null && ledger !== null && takesRecommended(ledger);
   // A rework taken while the run is held is work of the held task, so it is settled as that.
   const marks = { ...(recommend === null ? {} : { recommended: recommend }), ...(newBehaviour ? { changes: BEHAVIOUR } : {}), ...(takes ? { settled: "rework", rework: taskTitle(where.task) } : {}) };
   const added = { ...linked, questions: linked.questions.map((q, i) => (i === n - 1 ? { ...q, ...marks } : q)) };
@@ -1814,23 +1814,24 @@ function questionAdd(args) {
     takeRecommended(root, path);
     item = handDecisionToBuild(root, added.questions[n - 1]);
   }
-  const built = item !== null && workRoute(item) === "build" && backToBuild(path);
+  const went = item === null ? null : backToItsStage(path, item);
   const { answer } = added.questions[n - 1];
-  const taken = built ? "The stop is cleared, and the run goes back to the build, which writes it test first; the safety net runs again after it. " : takes ? "The stop is cleared, and the stage runs again and does it first. " : "";
+  const taken = went === TDD_STAGE ? "The run goes back to the build, which writes it test first. " : takes ? "The stage that does it is next: the stage runs again and does it first. " : "";
   return { ok: true, added: true, n, answer, action: `pb decided it: ${answer}. ${taken}It is written into the task, and the end review lists it. Run ${pbCommand("status --action")} and go on.` };
 }
 
-const QUESTION_SENDER = "question add: new behaviour";
+const QUESTION_SENDER = "question add: accepted work";
 
-// An accepted item declared new behaviour sends the run back to the build that already ran, as the safety net's own
-// send-back does (sentBackTo): it buys that send-back once, as each item buys the run that hands it. Returns whether it went.
-function backToBuild(path) {
-  const contract = loadStages(PLUGIN_ROOT);
-  let went = false;
+// An accepted item sends the run back to the stage that does it (workRoute: behaviour the build, a repair the safety net's
+// fixer) when that stage already ran, as the safety net's own send-back does (sentBackTo): a held stage, or a refused task
+// end, then gives way to it. It buys that send-back once, as each item buys the run that hands it. Returns the stage, or null.
+function backToItsStage(path, item) {
+  const [contract, upstream] = [loadStages(PLUGIN_ROOT), workRoute(item) === "build" ? TDD_STAGE : SAFETY_NET_STAGE];
+  let went = null;
   updateLedger(path, (ledger) => {
-    if (!(ledger.stages ?? []).some(({ name, status }) => name === TDD_STAGE && status === "done")) return ledger;
-    went = true;
-    return sentBackTo(ledger, contract, { from: QUESTION_SENDER, upstream: TDD_STAGE, open: 1 });
+    if (!(ledger.stages ?? []).some(({ name, status }) => name === upstream && status === "done")) return ledger;
+    went = upstream;
+    return sentBackTo(ledger, contract, { from: QUESTION_SENDER, upstream, open: 1 });
   });
   return went;
 }
@@ -1852,13 +1853,10 @@ const TAKE_RECOMMENDED = "Do as recommended";
 // The option a doubt declared behaviour (--new-behaviour) offers with no recommendation: picking it asks for that rework.
 const CHANGE_BEHAVIOUR = "Build it test first";
 
-// Whether pb's decision is work the held stage runs: under auto, while the run is held on its way to being set aside (a
-// stop only the human cannot lift, or a stage whose tries are spent). It is kept as an item, which is the stage's reason to
-// run (auto-route.mjs stageRuns): no counter is reset for it, and a repeat of it is no new item.
-function takesRecommended(ledger) {
-  if (!autoRun(ledger)) return false;
-  return ledger.stop !== null ? holdRouteOf({ kind: "stop", code: ledger.stop.code }) !== HARD : triesSpentAt(ledger, ledger.stage?.name);
-}
+// Whether pb's decision is work of the held task: under auto, in a run that does work, while status reads a hold only pb
+// moves (the one verdict status offers the rework on: a stop, spent tries, a refused verb, a loop). It is kept as an item,
+// sent to the stage that does it (backToItsStage): no counter is reset for it, and a repeat of it is no new item.
+const takesRecommended = (root, ledger) => autoRun(ledger) && ledger.kind === "code" && autoParkInfo(PLUGIN_ROOT, root)?.hard === false;
 
 // pb's decision is new input, as the human's is: the stop clears as an answered one does.
 function takeRecommended(root, path) {
