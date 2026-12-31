@@ -305,8 +305,13 @@ from wording.
    guards stay, for what no precondition sees: a restore run's own step (`restoreRunOpen` in `shared-node/unit-end.mjs`),
    where `pb unit status` would not refuse but hold the base and name the run already open; a stage's rerun, judged on
    the stage's own inputs (`shared-node/futile-rerun.mjs`, `shared-node/stage-inputs.mjs`), as no verb refuses it; and
-   a parked unit pb takes up on its own judgement, taken up once per its head, base and pb build (`takeUpInputs` in
-   `shared-node/auto-route.mjs`): it is not checked out, so the open run's fingerprint cannot see it.
+   a parked unit's take-up, which is not checked out, so the open run's fingerprint cannot see it. Every take-up is a
+   step on a route, and `pb unit switch` records it with the inputs it runs on (`stepKey`: the route, the unit's head,
+   base and pb build, `takeUpInputs` in `shared-node/auto-route.mjs`). One rule reads it, for the picker and the views
+   alike (`parkedRoute` in `shared-node/parked-view.mjs`, `entryFacts` in `shared-node/parked.mjs`): a step whose last
+   attempt ended on the inputs it would run on now is never named again. The unit settles with its doubt in its place
+   when pb can (rule 4), else it waits, and the next work is named; only a moved input names the step again. `pb status`
+   reads and never writes: a parked unit's stale stop is cleared by the switch that takes it up.
 4. **In auto, a stuck unit opens as a draft carrying its doubt.** A unit that
    cannot go on (rule 3 finds no passing step, a stop past its retries, a cap, a loop, or a gate asking for something a
    draft can carry, once pb's own answer to it came back the same) is set aside and settled before anything else moves

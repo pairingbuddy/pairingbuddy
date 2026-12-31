@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { parkingAction, parkingFacts } from "../../shared-node/park-route.mjs";
 import { pbBuild } from "../../shared-node/pb-build.mjs";
-import { settleCause } from "../../shared-node/parked-view.mjs";
+import { stepKey } from "../../shared-node/parked-view.mjs";
 import { baseLedger, withIntake } from "./ledger-fixture.mjs";
 import { env, makeRepo, pb, writePlan } from "./cli-repo-fixture.mjs";
 
@@ -109,7 +109,7 @@ test("once the unit it stacks on is published, the unit refused for it is taken 
   // U3, stuck on its own refusal and now on a published base, is pb's to settle first (progress rule 4).
   assert.match(parkingAction(repo.dir, null, null, { auto: true }).action, /unit switch 002-u3/);
   const settled = JSON.parse(readFileSync(entryPath("002-u3"), "utf8"));
-  writeFileSync(entryPath("002-u3"), JSON.stringify({ ...settled, offered: [...settled.offered, settleCause(settled, pbBuild())] }));
+  writeFileSync(entryPath("002-u3"), JSON.stringify({ ...settled, offered: [...settled.offered, stepKey("settle", settled, pbBuild())] }));
   published("003-u4", "U3");
   assert.match(parkingAction(repo.dir, null, null, { auto: true }).action, /unit switch 003-u4/, "a hold of the session's lifts once too");
 });

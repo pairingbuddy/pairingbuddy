@@ -7,7 +7,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { takeUpInputs } from "../../shared-node/auto-route.mjs";
-import { autoGateCause, autoPublishCause, mergeReviewCause, parkedRoute, settleCause } from "../../shared-node/parked-view.mjs";
+import { parkedRoute, stepKey } from "../../shared-node/parked-view.mjs";
 
 const HEAD = "abc1234";
 const BASE = "base111";
@@ -35,10 +35,10 @@ describe("the inputs a take-up ran on", () => {
 
   test("each route pb takes up on its own judgement is keyed by them", () => {
     const keyed = [
-      [autoPublishCause(publishEntry(), BUILD), publishEntry()],
-      [autoGateCause(typeEntry(), "G:type", BUILD), typeEntry()],
-      [settleCause(settleEntry(), BUILD), settleEntry()],
-      [mergeReviewCause(publishEntry(), BUILD), publishEntry()],
+      [stepKey("auto-publish", publishEntry(), BUILD), publishEntry()],
+      [stepKey("auto-gate", typeEntry(), BUILD), typeEntry()],
+      [stepKey("settle", settleEntry(), BUILD), settleEntry()],
+      [stepKey("merge-review", publishEntry(), BUILD), publishEntry()],
     ];
     for (const [cause, entry] of keyed) assert.ok(cause.endsWith(takeUpInputs(entry, BUILD)), cause);
   });
@@ -46,9 +46,9 @@ describe("the inputs a take-up ran on", () => {
 
 describe("a parked unit pb took up and that came back on the same inputs", () => {
   const routes = {
-    "a publish sent out as a draft": { entry: publishEntry, ledger: publishLedger, cause: (entry) => autoPublishCause(entry, BUILD), route: "auto-publish" },
-    "a gate question pb answers under auto": { entry: typeEntry, ledger: typeLedger, cause: (entry) => autoGateCause(entry, "G:type", BUILD), route: "auto-gate", then: { cause: (entry) => settleCause(entry, BUILD), route: "settle" } },
-    "a hold of pb's own it settles": { entry: settleEntry, ledger: settleLedger, cause: (entry) => settleCause(entry, BUILD), route: "settle" },
+    "a publish sent out as a draft": { entry: publishEntry, ledger: publishLedger, cause: (entry) => stepKey("auto-publish", entry, BUILD), route: "auto-publish" },
+    "a gate question pb answers under auto": { entry: typeEntry, ledger: typeLedger, cause: (entry) => stepKey("auto-gate", entry, BUILD), route: "auto-gate", then: { cause: (entry) => stepKey("settle", entry, BUILD), route: "settle" } },
+    "a hold of pb's own it settles": { entry: settleEntry, ledger: settleLedger, cause: (entry) => stepKey("settle", entry, BUILD), route: "settle" },
   };
   for (const [what, { entry, ledger, cause, route, then }] of Object.entries(routes)) {
     test(`${what} waits: the same route would land the same way`, () => {

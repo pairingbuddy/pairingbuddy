@@ -51,10 +51,6 @@ export function staleStop({ held, stopHead = null, head, headTree = null, suites
   return green ? { stale: true, code, at: head, proof: `a green full run recorded at ${short(record.head ?? head)}` } : { stale: false, code, at: head };
 }
 
-// The causes a parked unit is taken up for (auto-route.mjs offeredFor): each once per HEAD.
-export const staleCause = (judged) => `stale:${judged.code}:${judged.at}`;
-export const recheckCause = (judged) => `recheck:${judged.code}:${judged.at}`;
-
 // What pb records when it clears a stale stop: what, at which sha, which run proved it, when, and that pb did it.
 export const staleClearing = (judged, clearedAt) => ({ code: judged.code, at: judged.at, proof: judged.proof, clearedAt, by: "pb" });
 

@@ -22,10 +22,10 @@ import { humanWaitIn } from "./leak-check.mjs";
 import { pbBuild } from "./pb-build.mjs";
 import { rewrittenBranch } from "./approval-carry.mjs";
 import { skippedPlanUnits } from "./route-skip.mjs";
-import { autoAnswersGate, autoGateCause, autoPublishCause, autoPublishes, firstPendingTask, humanTaskStanding, isHeld, mergeReviewCause, parkedAnswers, parkedRoute, parkedWait, publishStanding, replyWord, reviewsMerge, settleCause, settlesItself, staleRoute, unpublishedRootOf } from "./parked-view.mjs";
+import { autoAnswersGate, autoPublishes, firstPendingTask, humanTaskStanding, isHeld, parkedAnswers, parkedRoute, parkedWait, publishStanding, replyWord, reviewsMerge, settlesItself, staleRoute, stepKey, unpublishedRootOf } from "./parked-view.mjs";
 import { autoNow } from "./session-mode.mjs";
 import { unitSuites } from "./full-suite.mjs";
-import { recheckCause, staleCause, staleStop } from "./stale-stop.mjs";
+import { staleStop } from "./stale-stop.mjs";
 import { readReady } from "./ready-stamp.mjs";
 import { humanCommand, taskDoneCommand } from "./verbs.mjs";
 import { promotesToMain } from "./human-step.mjs";
@@ -194,9 +194,9 @@ export function parkRun(root, record) {
 
 // The cause a parked unit is taken up for (auto-route.mjs failureCause, buildCause, baseCause, or a mend or approval at its
 // head), recorded on its entry: unparked and parked again, it keeps the record, and no route offers it again for that cause.
-export function recordOffer(root, id, cause) {
-  if (typeof cause !== "string" || cause === "") return;
-  writeEntry(root, id, (entry) => (offeredFor(entry, cause) ? {} : { offered: [...(Array.isArray(entry.offered) ? entry.offered : []), cause] }));
+export function recordOffer(root, id, causes) {
+  const fresh = (entry) => [causes].flat().filter((cause) => typeof cause === "string" && cause !== "" && !offeredFor(entry, cause));
+  writeEntry(root, id, (entry) => (fresh(entry).length === 0 ? {} : { offered: [...(Array.isArray(entry.offered) ? entry.offered : []), ...fresh(entry)] }));
 }
 
 // A unit not open yet whose first task is a [HUMAN] task, queued for the human while later units that do not depend on it
@@ -310,8 +310,8 @@ export function heldBaseLift(root, entry) {
   return gitOr(root, ["merge-base", "--is-ancestor", tip, entry.branch]) === null ? { tip, cause: heldBaseCause(entry) } : null;
 }
 
-// The cause the parking rule would take this parked unit up for now (entryFacts' cause), or null: what pb unit switch
-// records on it (recordOffer).
+// What pb unit switch records on a parked unit it takes up (recordOffer): the cause the parking rule takes it up for now
+// (entryFacts' cause), and the step, its route on the inputs it runs on (parked-view.mjs stepKey); with its route.
 export function offerCause(root, entry) {
   let units = null;
   try {
@@ -320,7 +320,8 @@ export function offerCause(root, entry) {
   } catch {
     units = null;
   }
-  return entryFacts(root, entry, units).cause ?? null;
+  const { cause, route } = entryFacts(root, entry, units);
+  return { causes: [cause, route && stepKey(route, entry, pbBuild())], route };
 }
 
 // How many plan units with work left depend on this one, directly or down a chain of Depends on lines (a unit depends only
@@ -341,7 +342,16 @@ function dependentsOf(units, name) {
 // local parent, how many later units depend on it (dependents), and queued for a unit never opened, only queued for its
 // first [HUMAN] task, which is no unfinished work. units: the plan's parsed units, or null when the plan does not read.
 // auto: pb's verdict for the session now (parkedContext's), read when not given.
-export function entryFacts(root, entry, units, { auto: given } = {}) {
+// A route whose step ended on these inputs is never named (parked-view.mjs parkedRoute, the one rule): settle, or wait.
+export function entryFacts(root, entry, units, options = {}) {
+  const facts = factsAsIs(root, entry, units, options);
+  if (facts.route === undefined || !offeredFor(entry, stepKey(facts.route, entry, pbBuild()))) return facts;
+  const { cause: _cause, route: _route, ...rest } = facts;
+  const settles = parkedRoute(entry, jsonOr(parkedLedgerPath(root, entry.id), null), parkedContext(root, entry, options))?.route === "settle";
+  return { ...rest, waiting: !settles, approved: false, needsWork: false, retryLater: false, settles, ...(settles ? { route: "settle" } : {}) };
+}
+
+function factsAsIs(root, entry, units, { auto: given } = {}) {
   const ledger = jsonOr(parkedLedgerPath(root, entry.id), null);
   const auto = isHeld(entry) ? false : (given ?? autoNow(root, null));
   const unitFile = jsonOr(parkedUnitPath(root, entry.id), null);
@@ -363,8 +373,7 @@ export function entryFacts(root, entry, units, { auto: given } = {}) {
   }
   if (entry.kind === "publish") {
     // The one rule the human's view reads too (parked-view.mjs publishStanding): a unit pb does not take up for its
-    // approval or for work waits on the human, whether or not its ledger still holds the G:publish question. Taken up for
-    // this work, or to go out, at this very head already, and back unchanged, it waits on the human too (offeredFor).
+    // approval or for work waits on the human, whether or not its ledger still holds the G:publish question.
     const standing = publishStanding(entry, ledger, { answered: answeredQuestions(unitFile).length > 0, first, parentMoved: parentMoved(root, entry) });
     const route = standing.needsWork ? "work" : standing.approved ? "approved" : null;
     const context = { auto, unit: unitFile, build, rewritten: rewrittenBranch(root, unitFile) };
@@ -372,15 +381,15 @@ export function entryFacts(root, entry, units, { auto: given } = {}) {
     if (route === null && stack.waitsOn !== undefined && autoPublishes(entry, ledger, context)) return { ...facts, waiting: true, waitsOn: stack.waitsOn };
     // Held only by files resolved by hand that pb never reviewed: under auto, or at the human's pick, pb takes it up to
     // review them (parked-view.mjs reviewsMerge), work of the kind a Mend is, once per head.
-    if (route === null && reviewsMerge(entry, ledger, context)) return { ...facts, waiting: false, approved: false, needsWork: true, work: "mend", cause: mergeReviewCause(entry, build), route: "merge-review" };
+    if (route === null && reviewsMerge(entry, ledger, context)) return { ...facts, waiting: false, approved: false, needsWork: true, work: "mend", route: "merge-review" };
     // In auto mode a unit that waits only on its approval, or on a doubt its draft carries, goes out as a draft
     // (parked-view.mjs autoPublishes): pb takes it up as it takes an approved one, once per head.
-    if (route === null && autoPublishes(entry, ledger, context)) return { ...facts, waiting: false, approved: true, needsWork: false, cause: autoPublishCause(entry, build), route: "auto-publish" };
-    return { ...facts, waiting: standing.waiting, approved: standing.approved, needsWork: standing.needsWork, ...(standing.work !== null ? { work: standing.work } : {}), ...(standing.cause !== null ? { cause: standing.cause } : {}), ...(route !== null ? { route } : {}) };
+    if (route === null && autoPublishes(entry, ledger, context)) return { ...facts, waiting: false, approved: true, needsWork: false, route: "auto-publish" };
+    return { ...facts, waiting: standing.waiting, approved: standing.approved, needsWork: standing.needsWork, ...(standing.work !== null ? { work: standing.work } : {}), ...(route !== null ? { route } : {}) };
   }
   if (entry.kind === "decision") {
     // In auto mode a gate question pb answers itself under auto is pb's (parked-view.mjs autoAnswersGate), once per head.
-    if (autoAnswersGate(entry, ledger, { auto, build, refusal: parkedRefusal(root, entry.id) })) return { ...facts, waiting: false, retryLater: false, rebuilt: false, green: entry.green === true, cause: autoGateCause(entry, ledger.needsHuman.gate, build), route: "auto-gate" };
+    if (autoAnswersGate(entry, ledger, { auto, build, refusal: parkedRefusal(root, entry.id) })) return { ...facts, waiting: false, retryLater: false, rebuilt: false, green: entry.green === true, route: "auto-gate" };
     // pb's own failure, a new pb build or a base moved over the unit's own files takes it up again on its own, once per
     // cause, before it counts as the human's decision (auto-route.mjs retryCause, the futility rule); only then does it
     // wait on them.
@@ -390,20 +399,17 @@ export function entryFacts(root, entry, units, { auto: given } = {}) {
     const judgesStale = found === null && entry.goOn !== true && entry.staleCleared === undefined;
     const staleJudged = judgesStale ? staleStopOf(root, entry, ledger, unitFile) : null;
     const stale = judgesStale ? staleRoute(entry, staleJudged) : null;
-    if (stale !== null) {
-      const staleOffer = staleJudged === null ? {} : { cause: stale === "recheck" ? recheckCause(staleJudged) : staleCause(staleJudged) };
-      return { ...facts, waiting: false, retryLater: false, rebuilt: false, green: entry.green === true, ...staleOffer, route: stale };
-    }
+    if (stale !== null) return { ...facts, waiting: false, retryLater: false, rebuilt: false, green: entry.green === true, route: stale };
     // In auto mode a stuck unit with no retry cause left is pb's to settle (parked-view.mjs settlesItself, progress rule 4);
     // a unit stacked on an unpublished root waits for it, and one that reaches main or releases waits for the human.
-    if (found === null && settlesItself(entry, ledger, { refusal: parkedRefusal(root, entry.id), auto, build, unit: unitFile, waitsOn: stack.waitsOn, promotes: promotesToMain(units?.find(({ unit }) => unit === entry.unit)) })) return { ...facts, waiting: false, retryLater: false, rebuilt: false, green: entry.green === true, settles: true, cause: settleCause(entry, build), route: "settle" };
+    if (found === null && settlesItself(entry, ledger, { refusal: parkedRefusal(root, entry.id), auto, build, unit: unitFile, waitsOn: stack.waitsOn, promotes: promotesToMain(units?.find(({ unit }) => unit === entry.unit)) })) return { ...facts, waiting: false, retryLater: false, rebuilt: false, green: entry.green === true, settles: true, route: "settle" };
     const later = found?.route === "retry-later";
     const rebuilt = found !== null && !later;
     // An answer to act on is work, as for a parked publish (publishStanding); the switch releases its stop for it.
-    const work = found === null && answeredQuestions(unitFile).length > 0 && publishStanding(entry, ledger, { answered: true }).cause;
+    const work = found === null && answeredQuestions(unitFile).length > 0;
     // It waits exactly when pb unit switch would bring it back still held (movable.mjs, the one predicate).
     const waiting = !movableNow(parkedMoveState(root, entry, ledger, rebuilt || Boolean(work)));
-    const cause = found?.cause ?? (work || null);
+    const cause = found?.cause ?? null;
     // The route pb takes it up on, named for pb status (parked-view.mjs ROUTES).
     const route = waiting ? null : found?.route ?? (entry.goOn === true ? "go-on" : work ? "work" : entry.staleCleared !== undefined ? "stale-stop" : "free");
     return { ...facts, waiting, retryLater: later, rebuilt, green: entry.green === true, ...(cause !== null && !waiting ? { cause } : {}), ...(route !== null ? { route } : {}), ...(waiting && stack.waitsOn !== undefined ? { waitsOn: stack.waitsOn } : {}) };

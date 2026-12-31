@@ -13,8 +13,8 @@ import { join } from "node:path";
 import { headOf } from "../../shared-node/checkpoint.mjs";
 import { readLedger, updateLedger } from "../../shared-node/ledger.mjs";
 import { parkedEntries, parkedLedgerPath } from "../../shared-node/parked.mjs";
-import { ROUTES, parkedRoute, parkedWait } from "../../shared-node/parked-view.mjs";
-import { RECHECKS, recheckCause, staleCause, staleStop } from "../../shared-node/stale-stop.mjs";
+import { ROUTES, parkedRoute, parkedWait, stepKey } from "../../shared-node/parked-view.mjs";
+import { RECHECKS, staleStop } from "../../shared-node/stale-stop.mjs";
 import { pb } from "./cli-repo-fixture.mjs";
 import { evalGate, git, readUnitRecord } from "./publish-fixture.mjs";
 import { changeUnit, ledgerFile, publishRun, statusAction, taskRecord, withPlan } from "./publishable-unit-fixture.mjs";
@@ -121,8 +121,8 @@ test("a parked unit whose stop needs a run at HEAD is taken up to run the suites
 test("each is offered once per HEAD: taken up for it and back the same, the unit waits on the human", () => {
   const recheck = { stale: false, code: "tests-red", at: HEAD, recheck: "suite" };
   const tried = stopped().offered;
-  assert.equal(parkedRoute(stopped({ offered: [...tried, staleCause(staleJudged)] }), stoppedLedger(AUTO), { stale: staleJudged }), null);
-  assert.equal(parkedRoute(stopped({ offered: [...tried, recheckCause(recheck)] }), stoppedLedger(AUTO), { stale: recheck }), null);
+  assert.equal(parkedRoute(stopped({ offered: [...tried, stepKey("stale-stop", stopped(), undefined)] }), stoppedLedger(AUTO), { stale: staleJudged }), null);
+  assert.equal(parkedRoute(stopped({ offered: [...tried, stepKey("recheck", stopped(), undefined)] }), stoppedLedger(AUTO), { stale: recheck }), null);
 });
 
 test("a stop that still holds at HEAD is pb's to settle under auto, and waits on the human with one present", () => {
@@ -168,14 +168,16 @@ function parkedOnOldStop({ policy = AUTO, proof = "green" } = {}) {
 
 const clearedOf = (ledger) => ledger.stages.findLast((stage) => stage.clearedStale !== undefined)?.clearedStale;
 
-test("under auto pb clears a parked unit's stale stop itself, records the clearing and takes the unit up", () => {
+test("under auto pb takes a parked unit with a stale stop up, and the switch clears it and records the clearing", () => {
   const { repo, id, head } = parkedOnOldStop();
 
   const action = statusAction(repo);
 
   assert.match(action, new RegExp(`unit switch ${id}\\b`), action);
   assert.doesNotMatch(action, /pb-questions/);
-  const ledger = readLedger(parkedLedgerPath(repo.dir, id));
+  assert.notEqual(readLedger(parkedLedgerPath(repo.dir, id)).stop, null, "status reads and never writes: nothing is cleared before the switch");
+  json(pb(repo, "unit", "switch", id));
+  const ledger = readLedger(ledgerFile(repo));
   assert.equal(ledger.stop, null, "the stale stop is cleared");
   const record = clearedOf(ledger);
   assert.equal(record?.code, "tests-red");

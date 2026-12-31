@@ -6,7 +6,7 @@ import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { parkedAnswers, parkedRoute, parkedWait, publishStanding, settledTypeAsk } from "../../shared-node/parked-view.mjs";
+import { parkedAnswers, parkedRoute, parkedWait, settledTypeAsk, stepKey } from "../../shared-node/parked-view.mjs";
 
 const PUBLISH_QUESTION = { question: "Pull request: feat: deny the Agent tool\nThe gate denies every Agent call." };
 const publishEntry = (over = {}) => ({ id: "010-t12c2", unit: "T12c2 Agent deny", kind: "publish", head: "abc1234", binding: { headSha: "abc1234" }, question: PUBLISH_QUESTION, ...over });
@@ -34,9 +34,9 @@ test("a publish park the human approved, kept local, or asked to rework is pb's 
 });
 
 test("an approval pb already took the unit up for at this head, and that came back, waits on the human again", () => {
-  const spent = publishEntry({ offered: ["approved:abc1234"] });
+  const spent = publishEntry({ offered: [stepKey("approved", publishEntry(), undefined)] });
 
-  assert.equal(publishStanding(spent, approvedBy("approve")).waiting, true);
+  assert.equal(parkedRoute(spent, approvedBy("approve")), null);
   assert.notEqual(parkedWait(spent, approvedBy("approve")), null);
 });
 
@@ -99,7 +99,7 @@ const LINE_REFUSAL = { verb: "unit status", message: "the config changed", lines
 const SHAPES = {
   publish: [
     { entry: publishEntry(), ledgers: [null, ledgerWith(), ledgerWith({ needsHuman: { gate: "G:publish", question: PUBLISH_QUESTION } }), approvedBy("approve"), approvedBy("keep-local"), approvedBy("approve", "auto")] },
-    { entry: publishEntry({ offered: ["approved:abc1234"] }), ledgers: [approvedBy("approve")] },
+    { entry: publishEntry({ offered: [stepKey("approved", publishEntry(), undefined)] }), ledgers: [approvedBy("approve")] },
   ],
   decision: [
     ...[{}, { held: true }, { selfFault: true, autoRetries: 0 }, { selfFault: true, autoRetries: 2 }, { held: true, goOn: true }, { goOn: true }, { held: false, why: "pb handed the human a line only they type" }, { stopRecord: { why: "build: tests not built" } }, { pbBuild: "b1" }, { pbBuild: "b1", held: true }].map((flags) => ({

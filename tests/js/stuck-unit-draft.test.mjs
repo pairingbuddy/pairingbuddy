@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { parkingStep } from "../../shared-node/parking.mjs";
-import { autoGateCause, parkedRoute, settleDoubts, settlesItself } from "../../shared-node/parked-view.mjs";
+import { parkedRoute, settleDoubts, settlesItself, stepKey } from "../../shared-node/parked-view.mjs";
 import { publishTask } from "../../shared-node/run-task.mjs";
 import { evalGate, readUnitRecord } from "./publish-fixture.mjs";
 import { changeUnit, publishableUnit } from "./publishable-unit-fixture.mjs";
@@ -39,7 +39,7 @@ describe("under auto every stuck unit is pb's to settle", () => {
   test("a gate asking for something a draft can carry, once pb's own answer to it came back the same", () => {
     const asked = { policy: AUTO, stop: null, needsHuman: { gate: "G:task-end", reason: "asked" } };
     assert.equal(parkedRoute(stuck, asked, at())?.route, "auto-gate", "pb answers the gate itself first");
-    const back = { ...stuck, offered: [...stuck.offered, autoGateCause(stuck, "G:task-end", "b2")] };
+    const back = { ...stuck, offered: [...stuck.offered, stepKey("auto-gate", stuck, "b2")] };
     assert.equal(settlesItself(back, asked, at()), true);
     assert.equal(parkedRoute(back, asked, at())?.route, "settle");
   });
