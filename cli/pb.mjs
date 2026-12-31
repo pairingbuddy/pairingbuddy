@@ -115,7 +115,7 @@ import { failingCount, refusalSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
 import { baseMoveOf, heldBaseLift, heldBaseRef, parentPublishedCause, parentPublishedOf, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedDirOf, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, retireEntry, retiredRootOf, settledEntries, staleStopOf, unparkRun, writeEntry } from "../shared-node/parked.mjs";
 import { staleClearing, staleStop, staleWords } from "../shared-node/stale-stop.mjs";
-import { SETTLE_STEP, settleDoubts, answerWord, autoGateCause, firstPendingTask, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk, settlesItself, staleRoute } from "../shared-node/parked-view.mjs";
+import { SETTLE_STEP, settleDoubts, answerWord, firstPendingTask, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk } from "../shared-node/parked-view.mjs";
 import { lineChoices } from "../shared-node/ask-evidence.mjs";
 import { pbBuild } from "../shared-node/pb-build.mjs";
 import { firesFor, retireStale, staleRestoreTasks } from "../shared-node/detector-born.mjs";
@@ -5650,8 +5650,6 @@ function status(args) {
   // A run pinned before a config change made through pb, open or parked, re-pins, and its asks on that change clear.
   // A parked G:type question the current rules answer on their own is answered by pb, not left for the human.
   if (withAction && unitRoot !== null) settleParkedTypeAsks(unitRoot);
-  // A parked unit's stop whose cause is gone at its HEAD is pb's, never the human's: under auto pb clears it here.
-  if (withAction && unitRoot !== null) clearStaleParkedStops(unitRoot);
   // A stop whose every question the human answered: its answers are in the task, each one that adds work an item, and it clears, as pb stage fail does.
   // A stop whose cause is gone at HEAD clears too (under auto; with a human the action names the command).
   const staleStanding = withAction && unitRoot !== null ? clearStaleOpenStop(unitRoot) : null;
@@ -6223,22 +6221,6 @@ function clearStaleParkedStop(root, entry, judged) {
   if (existsSync(path)) updateLedger(path, (ledger) => withStaleCleared(parkedRootOf(root, entry.id), ledger, record));
   writeEntry(root, entry.id, () => ({ stopRecord: undefined, staleCleared: record }));
   return record;
-}
-
-// Under auto, status --action clears every parked unit's stale stop itself, before the parking rule reads them.
-function clearStaleParkedStops(root) {
-  for (const entry of parkedEntries(root)) {
-    if (entry.kind !== "decision" || isHeld(entry) || entry.staleCleared !== undefined) continue;
-    try {
-      const path = parkedLedgerPath(root, entry.id);
-      const ledger = existsSync(path) ? readLedger(path) : null;
-      if (!autoNow(root, ledger)) continue;
-      const context = parkedContext(root, entry);
-      if (parkedRoute(entry, ledger, context)?.route === "stale-stop" && context.stale?.stale === true) clearStaleParkedStop(root, entry, context.stale);
-    } catch {
-      // Left as it stands: the parking rule still routes it.
-    }
-  }
 }
 
 // The open run's stop judged at HEAD, or null with none to judge.
@@ -8867,7 +8849,10 @@ async function unitSwitch(args) {
     unparkRun(root, id);
     return { ok: true, switched: id, unit: entry.unit, next: `Run ${pbCommand(`plan next ${entry.plan}`)} and go on` };
   }
-  // In auto mode a hold of pb's own with no retry cause left is pb's to settle (parked-view.mjs settlesItself), read before
+  // A git config pb cannot read is refused before anything is recorded or set aside, so nothing moves for it (a branch that
+  // is gone was refused up front, unitSwitchProblem).
+  const gitConfig = refusedUntouched(() => loadGitConfigOrRefuse(root));
+  // In auto mode a hold of pb's own with no retry cause left is pb's to settle (parked-view.mjs parkedRoute), read before
   // its cause is recorded below.
   const settling = settlingNow(root, entry);
   // A stop whose cause is gone at its HEAD is cleared here, recorded, and releases the unit; one that needs a run at HEAD
@@ -8880,8 +8865,8 @@ async function unitSwitch(args) {
   // So is one whose parent, the unit it stacked on locally, is published since (parked.mjs parentPublishedOf).
   const parentOut = parentPublishedOf(entry);
   const lifted = heldBaseLift(root, entry) ?? (parentOut === null ? null : { tip: null, cause: parentPublishedCause(entry), why: `"${parentOut}", the unit it stacks on, is published now` });
-  const cause = offerCause(root, entry);
-  recordOffer(root, id, cause);
+  const { causes, route } = offerCause(root, entry);
+  recordOffer(root, id, causes);
   // pb's verdict for the session, read before anything moves (session-mode.mjs autoNow): the open run's, or with no run
   // open the session's record. The unit's run takes it on, so its gates are judged as this session's are.
   const sessionAuto = autoNow(root, null);
@@ -8893,10 +8878,7 @@ async function unitSwitch(args) {
   const rebuilt = found !== null && found.route !== "retry-later";
   const retry = found?.route === "retry-later";
   // Judged on the entry as it was offered (its offer is recorded above), with a stale stop pb just cleared.
-  const released = releasedBySwitch(staleCleared === undefined ? entry : { ...entry, staleCleared }, { rebuilt: rebuilt || (lifted !== null && entry.kind === "decision") || String(cause).startsWith("work:") });
-  // A git config pb cannot read is refused before the open unit is set aside, so nothing moves for it (a branch that is
-  // gone was refused up front, unitSwitchProblem).
-  const gitConfig = refusedUntouched(() => loadGitConfigOrRefuse(root));
+  const released = releasedBySwitch(staleCleared === undefined ? entry : { ...entry, staleCleared }, { rebuilt: rebuilt || (lifted !== null && entry.kind === "decision") || route === "work" });
   const setAside = existsSync(unitPathOf(root)) ? parkOpenUnit(root).parked : null;
   const back = unparkRun(root, id);
   runGit(root, ["switch", "-q", back.branch], { context: `the unit's run is back in place but its branch ${back.branch} is not checked out; check it out, then run ${pbCommand("status --action")}` });
@@ -8910,7 +8892,7 @@ async function unitSwitch(args) {
     // the session it was parked in said; the gate hook records the session's own verdict at its next call.
     if (sessionAuto) updateLedger(ledgerPathOf(root), (ledger) => (autoRunOf(ledger) ? ledger : { ...ledger, policy: { mode: "auto", source: SESSION_RECORD_SOURCE } }));
     // A gate question taken up for pb to answer (parked-view.mjs autoAnswersGate) goes, so gate eval judges it under auto.
-    updateLedger(ledgerPathOf(root), (ledger) => (typeof ledger.needsHuman?.gate === "string" && cause === autoGateCause(entry, ledger.needsHuman.gate, pbBuild()) ? { ...ledger, needsHuman: null } : ledger));
+    updateLedger(ledgerPathOf(root), (ledger) => (typeof ledger.needsHuman?.gate === "string" && route === "auto-gate" ? { ...ledger, needsHuman: null } : ledger));
     // A G:type question on a Mend whose type pb pins is pb's: the run goes on along the Mend's route (movable.mjs typePinned).
     pinMendRoute(root);
     // The human said go on from /pb-questions: the stop (or crash) is cleared as pb stage fail clears it, and the stage gets
@@ -8966,7 +8948,7 @@ function settlingNow(root, entry) {
   try {
     const ledger = existsSync(parkedLedgerPath(root, entry.id)) ? readLedger(parkedLedgerPath(root, entry.id)) : null;
     const context = parkedContext(root, entry);
-    return settlesItself(entry, ledger, context) ? { unit: context.unit, refusal: context.refusal, plan: context.plan ?? entry.plan ?? null } : null;
+    return parkedRoute(entry, ledger, context)?.route === "settle" ? { unit: context.unit, refusal: context.refusal, plan: context.plan ?? entry.plan ?? null } : null;
   } catch {
     return null;
   }

@@ -441,8 +441,9 @@ test("a unit taken up again for its own failure and parked again for the same ki
   const again = pb(repo, "unit", "park");
   assert.equal(again.code, 0, again.stderr);
   const entry = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "parked", again.json().parked, "parked.json"), "utf8"));
-  assert.equal(entry.offered.length, 1, JSON.stringify(entry));
+  assert.equal(entry.offered.filter((cause) => cause.startsWith("failure:")).length, 1, JSON.stringify(entry));
   assert.match(entry.offered[0], /^failure:.*step-failed/);
+  assert.match(entry.offered[1], /^retry-later@/, "the step it was taken up on, with the inputs it ran on");
 
   assert.doesNotMatch(status(repo).action, /unit switch/, "no offer again for the same cause");
 });

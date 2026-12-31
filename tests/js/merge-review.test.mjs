@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 
 import { handResolved } from "../../shared-node/publish.mjs";
 import { isMergeReviewTitle, mergeNeedingReview, mergesNeedingReview, mergeReviewTask, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed } from "../../shared-node/unit-end.mjs";
-import { REVIEW_CHOICE, mergeReviewCause, parkedAnswers, parkedRoute, parkedWait } from "../../shared-node/parked-view.mjs";
+import { REVIEW_CHOICE, parkedAnswers, parkedRoute, parkedWait, stepKey } from "../../shared-node/parked-view.mjs";
 import { PUBLISH_GATE, REVIEW_FIRST_LABEL, gateQuestion, recordAnswer } from "../../shared-node/gates.mjs";
 
 const SHA = "a".repeat(40);
@@ -204,7 +204,7 @@ describe("a parked publish blocked only by files resolved by hand", () => {
 
   // Progress rule 4: what no review settles is a doubt the draft carries, never a wait on the human under auto.
   test("once per head: taken up for it at this head already, it goes out as a draft that carries the doubt", () => {
-    const offered = { ...entry, offered: [mergeReviewCause(entry, undefined)] };
+    const offered = { ...entry, offered: [stepKey("merge-review", entry, undefined)] };
 
     assert.equal(parkedRoute(offered, ledger, { auto: true, unit })?.route, "auto-publish");
   });

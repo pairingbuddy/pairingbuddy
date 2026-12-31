@@ -249,6 +249,7 @@ JS_TEST_FILES = [
     "tests/js/merge-review.test.mjs",
     "tests/js/orphaned-parked.test.mjs",
     "tests/js/stale-stops-clear.test.mjs",
+    "tests/js/keep-going-one-guard.test.mjs",
     "tests/js/one-stall-rule.test.mjs",
     "tests/js/auto-decides.test.mjs",
     "tests/js/pb-unit-fix.test.mjs",
