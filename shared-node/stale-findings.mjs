@@ -40,8 +40,7 @@ function oldSide(diffText) {
 export function placeChanged(place, diffText) {
   const { deleted, ranges } = oldSide(diffText);
   if (deleted) return true;
-  if (ranges.length === 0) return false;
-  if (place.from === null) return true;
+  if (place.from === null) return ranges.length > 0;
   return ranges.some(([a, b]) => a <= place.to + PLACE_MARGIN && b >= place.from - PLACE_MARGIN);
 }
 
@@ -67,8 +66,4 @@ export function changedSince(root) {
 
 // The one judge pb reads: (where, since) => fixed by a later commit. suiteGreen says whether the full suite is green on
 // HEAD; with none, nothing counts as fixed.
-export function laterFixJudge(root, suiteGreen) {
-  if (!suiteGreen) return () => false;
-  const changed = changedSince(root);
-  return (where, since) => changed(where, since);
-}
+export const laterFixJudge = (root, suiteGreen) => (suiteGreen ? changedSince(root) : () => false);

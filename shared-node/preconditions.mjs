@@ -20,9 +20,9 @@ import { isHumanTitle } from "./plan.mjs";
 import { configFileOf } from "./plan-store.mjs";
 import { localPublishRefusals, recordedTasks, untickedTasks } from "./publish.mjs";
 import { autoNow } from "./session-mode.mjs";
-import { changedSince, placeOf } from "./stale-findings.mjs";
+import { placeOf } from "./stale-findings.mjs";
 import { isDefinedIn } from "./test-names.mjs";
-import { TestRunRefused, readTestConfig, taskTestRows } from "./test-run.mjs";
+import { TestRunRefused, readTestConfig, taskTestRows, testFilesOf } from "./test-run.mjs";
 import { ownRange } from "./unit.mjs";
 import { conflictHold, conflictMendAction, droppedHoldAt, droppedRemedy, isRestoreRun, restoreRan, restoreStepOf } from "./unit-end.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
@@ -32,14 +32,17 @@ const TDD_STAGE = "code-tdd";
 const runDirOf = (root) => join(root, ".pairingbuddy", "run");
 const taskDirOf = (root) => join(runDirOf(root), "task");
 
-// A file read (and parsed: JSON unless told otherwise), or null when it cannot be.
-const jsonAt = (path, parse = JSON.parse) => {
+// What read gives, or none where it throws.
+const orNone = (read, none = null) => {
   try {
-    return parse(readFileSync(path, "utf8"));
+    return read();
   } catch {
-    return null;
+    return none;
   }
 };
+
+// A file read (and parsed: JSON unless told otherwise), or null when it cannot be.
+const jsonAt = (path, parse = JSON.parse) => orNone(() => parse(readFileSync(path, "utf8")));
 
 // git's output in the unit's checkout, or null where git says no.
 const gitOut = (root, args) => {
@@ -86,8 +89,8 @@ export const textAt = (root, file) => jsonAt(join(root, file), String);
 
 // A "done" pb recorded is a claim (Progress rule 2): an agent's own report never moves the run past it, the tree at HEAD
 // does. A test the build listed is done when HEAD holds it and it is no placeholder (placeholder-test.mjs); a finding the
-// review called fixed is fixed when the change since it was judged reached the place it names (stale-findings.mjs). Each
-// claim HEAD does not back, or null. A test the human cut, or one an existing test stands for, claims nothing.
+// review called fixed is fixed when the change since it was judged reached its file or that file's test (related-tests.mjs),
+// at any lines. Each claim HEAD does not back, or null. A test the human cut, or one an existing test stands for, claims nothing.
 export function unbackedDone(root, ledger) {
   const cut = new Set((Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id }) => id));
   const tests = edgeGapRows(root, ledger).filter((row) => !cut.has(row.test_id) && row.existing !== true).flatMap((row) => {
@@ -95,10 +98,11 @@ export function unbackedDone(root, ledger) {
     const why = text === null || !isDefinedIn(text, row.test_function) ? "it is not in the tree at HEAD" : placeholderReason(text, row.test_function);
     return why === null ? [] : [`${row.test_id} (${row.test_function} in ${row.test_file}): ${why}`];
   });
-  const reached = changedSince(root);
+  const changedSince = (since) => (gitOut(root, ["diff", "--name-only", "--no-renames", since, "HEAD"]) ?? "").split("\n");
+  const reached = (file, changed) => changed.includes(file) || orNone(() => testFilesOf(readTestConfig(root, ledger.configHash), file, changed), []).length > 0;
   const fixes = fixedSurvivors(root, ledger)
-    .filter(({ where, since }) => placeOf(where) !== null && typeof since === "string" && isOnHead(root, since) && !reached(where, since))
-    .map((finding) => `"${findingGist(finding)}": the review called it fixed, and nothing since ${finding.since.slice(0, 7)} changed that place`);
+    .filter(({ where, since }) => placeOf(where) !== null && typeof since === "string" && isOnHead(root, since) && !reached(placeOf(where).file, changedSince(since)))
+    .map((finding) => `"${findingGist(finding)}": the review called it fixed, and nothing since ${finding.since.slice(0, 7)} changed its file or its test`);
   const named = [...(tests.length === 0 ? [] : [`pb never ends a task on a test that is gone or still a placeholder: ${tests.join("; ")}`]), ...fixes];
   return named.length === 0 ? null : `the task cannot end on what the tree at HEAD does not hold. ${named.join(". ")}. Nothing was touched: write each real test or have the human cut it with a reason, and fix each finding or answer it as a question, then end the task`;
 }
@@ -240,12 +244,7 @@ function refusalOf(root, action, checks) {
   const step = stepNamed(action);
   const check = step === null ? undefined : checks[step.verb];
   if (check === undefined) return null;
-  let message = null;
-  try {
-    message = check(root, step.args);
-  } catch {
-    message = null;
-  }
+  const message = orNone(() => check(root, step.args));
   return message === null ? null : { verb: step.verb, command: [step.verb, ...(step.verb === "run open" || step.verb === "unit switch" ? step.args : [])].join(" "), message };
 }
 

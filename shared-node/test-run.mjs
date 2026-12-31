@@ -371,6 +371,9 @@ export function isTestFileOf(config) {
   return (path) => owner(path) !== null;
 }
 
+// The test files among files that a change to file reaches: by the one ownership rule and related_tests (related-tests.mjs).
+export const testFilesOf = (config, file, files) => relatedTestFiles({ changed: [file], touched: [], repoFiles: files, isTest: isTestFileOf(config), related: relatedOf(config) }).files;
+
 // ---------- what a step inside the build runs ----------
 
 // The project's related_tests: [{ source: glob, tests: [glob] }], each test glob able to name {stem} and {dir}.
