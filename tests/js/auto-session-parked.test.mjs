@@ -165,8 +165,8 @@ test("autoNow: an open run's ledger rules while it is open; with none open, the 
 // ---------- the routes, pure ----------
 
 const HEAD = "abc1234";
-// A parked unit.json with an ended task: green work to publish.
-const GREEN = { tasks: [{ title: "Task A", headSha: HEAD }] };
+// A parked unit.json with a task whose full suite passed at its head: green work to publish.
+const GREEN = { tasks: [{ title: "Task A", headSha: HEAD, fullSuite: { passed: true, head: HEAD } }] };
 const publishEntry = (over = {}) => ({ id: "001-export", unit: "Export", kind: "publish", head: HEAD, ...over });
 const publishLedger = (over = {}) => ({ policy: DEFAULT, gates: {}, stop: null, needsHuman: { gate: "G:publish", reason: "the pull request waits for the human's approval", seq: 4 }, ...over });
 

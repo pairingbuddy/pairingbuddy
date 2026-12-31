@@ -21,8 +21,8 @@ const AUTO = { mode: "auto", source: "permission_mode" };
 const DEFAULT = { mode: "default", source: "constant" };
 const stuck = { id: "001-u2", unit: "U2", kind: "decision", why: "its run stopped", head: HEAD, pbBuild: "b1", offered: ["build:b2"] };
 const stopped = { policy: AUTO, stop: { code: "step-failed", reason: "step-failed: a step came back with nothing usable", seq: 9 }, needsHuman: null };
-// Its parked unit.json: an ended task is green work to publish.
-const unit = { tasks: [{ title: "Task A", headSha: HEAD }] };
+// Its parked unit.json: a task whose full suite passed at its head is green work to publish.
+const unit = { tasks: [{ title: "Task A", headSha: HEAD, fullSuite: { passed: true, head: HEAD } }] };
 const at = (over = {}) => ({ auto: true, build: "b2", unit, ...over });
 
 describe("under auto every stuck unit is pb's to settle", () => {
@@ -44,6 +44,12 @@ describe("under auto every stuck unit is pb's to settle", () => {
     assert.equal(parkedRoute(back, asked, at())?.route, "settle");
   });
 
+  // Live: pb task end refused the rework's fixes as unbacked, so no task ended at its commits, yet its own full suite passed.
+  test("green work is the run's own green suite too, when no task of the unit ended", () => {
+    const refused = { ...stopped, tests: { full: { passed: true, head: HEAD } } };
+    assert.equal(settlesItself(stuck, refused, at({ unit: { tasks: [] } })), true);
+  });
+
   test("a new pb build is tried before pb settles it", () => {
     assert.equal(settlesItself(stuck, stopped, at({ build: "b3" })), false);
   });
@@ -52,6 +58,7 @@ describe("under auto every stuck unit is pb's to settle", () => {
 describe("what still waits for the human", () => {
   test("a unit with no green commit stays parked with its doubt", () => {
     assert.equal(settlesItself(stuck, stopped, at({ unit: { tasks: [] } })), false);
+    assert.equal(settlesItself(stuck, stopped, at({ unit: { tasks: [{ title: "Task A", headSha: HEAD }] } })), false, "an ended task with no green suite recorded is no green work");
     assert.equal(parkedRoute(stuck, stopped, at({ unit: { tasks: [] } })), null);
   });
 

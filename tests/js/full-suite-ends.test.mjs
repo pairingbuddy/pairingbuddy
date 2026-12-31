@@ -4,7 +4,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { fullRunStanding, fullSuiteStage, lastGreenSha, lastTaskGreen } from "../../shared-node/full-suite.mjs";
+import { fullRunStanding, fullSuiteStage, greenWorkAt, lastGreenSha, lastTaskGreen } from "../../shared-node/full-suite.mjs";
 import { publishSteps } from "../../shared-node/publish.mjs";
 
 const HEAD = "a".repeat(40);
@@ -95,4 +95,23 @@ describe("lastTaskGreen", () => {
 describe("lastGreenSha", () => {
   test("a later red task is passed over for the green one before it", () => assert.equal(lastGreenSha({ baseSha: OLD, tasks: [task(RECORDS.green), { ...task(RECORDS.failed), headSha: "e".repeat(40) }] }), HEAD));
   test("a unit with no green task is stacked on at its base", () => assert.equal(lastGreenSha({ baseSha: OLD, tasks: [] }), OLD));
+});
+
+// Progress rule 2: what is green is a fact of the tree, the newest commit of the branch where a recorded full suite stands
+// green, never the last task pb ended: settling keeps it, and only commits past it are set aside.
+describe("greenWorkAt", () => {
+  const ORDERS_TASK = "1".repeat(40);
+  const REWORK = "2".repeat(40);
+  const RED = "3".repeat(40);
+  const tree = (sha) => sha.replace(/./g, "f").slice(0, 39) + sha[0];
+  const commits = (...shas) => shas.map((sha) => ({ sha, tree: tree(sha) }));
+  const suite = (sha, passed) => ({ passed, head: sha, tree: tree(sha) });
+  const orders = { baseSha: OLD, tasks: [{ title: "Add order totals", headSha: ORDERS_TASK, fullSuite: suite(ORDERS_TASK, true) }] };
+
+  test("a rework whose task end was refused, its last commits green, keeps HEAD", () => assert.equal(greenWorkAt(orders, suite(REWORK, true), commits(REWORK, ORDERS_TASK)), REWORK));
+  test("a red HEAD after a green commit goes back to the green one", () => assert.equal(greenWorkAt(orders, suite(RED, false), commits(RED, ORDERS_TASK)), ORDERS_TASK));
+  test("a commit of exactly the tree a green suite ran on is green work", () => assert.equal(greenWorkAt(orders, { passed: true, head: RED, tree: tree(REWORK) }, commits(REWORK, ORDERS_TASK)), REWORK));
+  test("a green suite on no commit of the branch is no green work", () => assert.equal(greenWorkAt({ tasks: [] }, suite(REWORK, true), commits(RED)), null));
+  test("a task that ended with no green suite recorded is no green work", () => assert.equal(greenWorkAt({ tasks: [{ title: "Add order totals", headSha: ORDERS_TASK }] }), null));
+  test("with no commits given, the heads the suites ran at", () => assert.equal(greenWorkAt(orders, suite(RED, false)), ORDERS_TASK));
 });

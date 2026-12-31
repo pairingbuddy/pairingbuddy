@@ -3,6 +3,7 @@
 import { composeAsk, goOnHelps, lineChoices, stopEvidence, withoutRecommended } from "./ask-evidence.mjs";
 import { STALL_AFTER, offeredFor, retryCause, takeUpInputs } from "./auto-route.mjs";
 import { HUMAN_STOPPED } from "./stop-codes.mjs";
+import { greenWorkAt } from "./full-suite.mjs";
 import { autoRunOf } from "./auto-mode.mjs";
 import { currentCommentWording } from "./pr-comment.mjs";
 import { parkedPaths } from "./parked-paths.mjs";
@@ -295,7 +296,7 @@ export function settlesItself(entry, ledger, context = {}) {
   if (ledger === null || typeof ledger !== "object") return false;
   if (isHeld(entry) || entry?.kind !== "decision" || entry.goOn === true || entry.staleCleared !== undefined || !autoFor(ledger, context) || offeredFor(entry, settleCause(entry, context.build))) return false;
   // A unit with no green commit has nothing to publish: it stays parked with its doubt (context.unit: its parked unit.json).
-  if (greenWorkAt(context.unit) === null || typeof context.waitsOn === "string" || !stuckOn(entry, ledger, context.refusal) || humansOnly(entry, ledger, context)) return false;
+  if (greenWorkAt(context.unit, ledger.tests?.full) === null || typeof context.waitsOn === "string" || !stuckOn(entry, ledger, context.refusal) || humansOnly(entry, ledger, context)) return false;
   // pb's other routes go first: a gate it answers itself, a retry that brings something new, a stop gone at HEAD.
   return !autoAnswersGate(entry, ledger, context) && retryCause(entry, ledger, context) === null && staleRoute(entry, context.stale) === null;
 }
@@ -324,13 +325,6 @@ export function unpublishedRootOf(entry, entries) {
 
 // Why a unit is taken up once the unit it stacked on locally is published.
 export const parentPublishedWhy = (parentUnit) => `"${parentUnit}", the unit it stacks on, is published now, so pb takes it up once to take that base in and go on, a hold of the session's included`;
-
-// The commit a unit's green work ends at, what settling keeps: its newest ended task's head (a task ends only once pb task
-// end took its checks), or null when no task ended, so there is no green work to publish.
-export function greenWorkAt(unit) {
-  const ended = [...(Array.isArray(unit?.tasks) ? unit.tasks : [])].reverse().find((task) => typeof task?.headSha === "string" && task.headSha !== "");
-  return ended?.headSha ?? null;
-}
 
 // The open part a settled unit leaves, in one line: the refusal it was set aside on, else pb's own words for its hold.
 export function openPartOf(entry, refusal) {

@@ -126,7 +126,7 @@ test("each is offered once per HEAD: taken up for it and back the same, the unit
 });
 
 test("a stop that still holds at HEAD is pb's to settle under auto, and waits on the human with one present", () => {
-  assert.equal(parkedRoute(stopped(), stoppedLedger(AUTO), { stale: { stale: false, code: "tests-red", at: HEAD }, unit: { tasks: [{ title: "Task A", headSha: HEAD }] } })?.route, "settle");
+  assert.equal(parkedRoute(stopped(), stoppedLedger(AUTO), { stale: { stale: false, code: "tests-red", at: HEAD }, unit: { tasks: [{ title: "Task A", headSha: HEAD, fullSuite: { passed: true, head: HEAD } }] } })?.route, "settle");
   assert.equal(parkedRoute(stopped(), stoppedLedger(DEFAULT), { stale: { stale: false, code: "tests-red", at: HEAD } }), null);
   assert.notEqual(parkedWait(stopped(), stoppedLedger(DEFAULT), { stale: { stale: false, code: "tests-red", at: HEAD } }), null);
 });
