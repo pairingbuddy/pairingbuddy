@@ -153,3 +153,18 @@ describe("every test id runs under the runner that takes its file", { concurrenc
     });
   }
 });
+
+// A config change stands: a runner pb would add under a key a config change already decided (removed by the human's
+// accepted proposal, or added once and taken away since) is never applied again; the step stops on the file it cannot run.
+test("a runner a config change removed is never added back for a file no runner takes", () => {
+  const repo = makeRepo({});
+  const removed = { name: "tests-js", command: "node --test", test_directory: "tests/js", file_pattern: "*.mjs", run_args: [], selector_template: ["{test_file}"] };
+  repo.write(".pairingbuddy/run/proposals.json", JSON.stringify({ proposals: [{ kind: "proposal", n: 1, file: "test-config.json", key: "runners.tests-js", old: removed, new: null, reason: "orders tests run under their own runner", status: "kept", by: "pb", at: "2026-12-31T10:00:00.000Z" }] }));
+  repo.write(JS_FILE, "// t1 placeholder\n");
+  repo.artifact(TESTS_KEY, { commit_subject: "add placeholders", files_changed: [JS_FILE], tests: [row()] });
+
+  const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, "checkpoint", "--step", "placeholders", "--from", TESTS_KEY], { cwd: repo.dir, encoding: "utf8", timeout: 30_000, env: env() });
+
+  assert.equal(repo.config().runners["tests-js"], undefined, `the removal stands: ${JSON.stringify(repo.config().runners)}`);
+  assert.match(`${stdout}${stderr}`, /no runner in test-config\.json takes the test file tests\/js\/b\.test\.mjs/, `status ${status}`);
+});

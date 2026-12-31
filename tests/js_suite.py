@@ -96,6 +96,7 @@ JS_TEST_FILES = [
     "tests/js/ready-stamp.test.mjs",
     "tests/js/no-runner-no-build.test.mjs",
     "tests/js/every-test-id-has-a-runner.test.mjs",
+    "tests/js/runner-for.test.mjs",
     "tests/js/retry-caps.test.mjs",
     "tests/js/real-decisions.test.mjs",
     "tests/js/stage-tries-cli.test.mjs",
