@@ -3,7 +3,7 @@
 import { postableComment, postedLine } from "../shared-node/pr-comment.mjs";
 import { changeMoveReason, rewrittenBranch } from "../shared-node/approval-carry.mjs";
 import { strictlyBetter } from "../shared-node/strict-progress.mjs";
-import { earlySuiteDue, fullRunStanding, fullSuiteStage, lastGreenSha, lastTaskGreen, reusableFull, suiteAtHead, suiteSummary, unitSuites } from "../shared-node/full-suite.mjs";
+import { earlySuiteDue, fullRunStanding, fullSuiteStage, greenWorkAt, lastGreenSha, lastTaskGreen, reusableFull, suiteAtHead, suiteSummary, unitSuites } from "../shared-node/full-suite.mjs";
 import { laterFixJudge } from "../shared-node/stale-findings.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -115,7 +115,7 @@ import { failingCount, refusalSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
 import { baseMoveOf, heldBaseLift, heldBaseRef, parentPublishedCause, parentPublishedOf, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedDirOf, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, retireEntry, retiredRootOf, settledEntries, staleStopOf, unparkRun, writeEntry } from "../shared-node/parked.mjs";
 import { staleClearing, staleStop, staleWords } from "../shared-node/stale-stop.mjs";
-import { SETTLE_STEP, settleDoubts, answerWord, autoGateCause, firstPendingTask, greenWorkAt, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk, settlesItself, staleRoute } from "../shared-node/parked-view.mjs";
+import { SETTLE_STEP, settleDoubts, answerWord, autoGateCause, firstPendingTask, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk, settlesItself, staleRoute } from "../shared-node/parked-view.mjs";
 import { lineChoices } from "../shared-node/ask-evidence.mjs";
 import { pbBuild } from "../shared-node/pb-build.mjs";
 import { firesFor, retireStale, staleRestoreTasks } from "../shared-node/detector-born.mjs";
@@ -8983,23 +8983,24 @@ function skipOpenTasks(root, plan, unitName, why, refs) {
   return titles;
 }
 
-// A unit with green work: its stuck run ends, the branch goes back to its green work (what the run built past it kept under
-// a rollback ref), its open tasks are parked, and it goes on to publish its green part as a draft whose body names them.
+// A unit with green work: its stuck run ends, the branch goes back to its newest green commit (greenWorkAt; what was built
+// past it kept under a rollback ref, never a green commit), its open tasks are parked, and it goes on to publish its green part as a draft whose body names them.
 function settleOpenUnit(root, entry, { refusal, plan }) {
   const why = openPartOf(entry, refusal);
   const ledger = existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null;
   const stuck = ledger === null ? null : taskTitle(ledger.plan?.title ?? ledger.task);
   if (ledger !== null) endOpenRun(root, ledger, "pb settled the unit in auto mode");
   const unit = readOpenUnit(root);
-  const at = greenWorkAt(unit);
   const head = headOf(root);
-  const kept = at !== head && isAncestor(root, at, head) ? rollbackTo(root, { prefix: rollbackPrefix(unit.branch ?? currentBranch(root), "settle"), to: at }) : null;
+  const commits = runGit(root, ["log", "--format=%H %T", ...(typeof unit.baseSha === "string" ? ownRange(unit.baseSha, unit.fixBase, unit.refMerges) : ["-1", "HEAD"])]).split("\n").filter(Boolean).map((line) => line.split(" ")).map(([sha, tree]) => ({ sha, tree }));
+  const at = greenWorkAt(unit, ledger?.tests?.full, commits) ?? head;
+  const kept = at !== head ? rollbackTo(root, { prefix: rollbackPrefix(unit.branch ?? currentBranch(root), "settle"), to: at }) : null;
   if (kept !== null) writeJsonAtomic(unitPathOf(root), { ...unit, commits: (unit.commits ?? []).filter((sha) => isOnHead(root, sha)) });
   for (const name of [HUMAN_WAIT_FILE, LOOP_FILE]) rmSync(join(root, ".pairingbuddy", "run", name), { force: true });
   const skipped = skipOpenTasks(root, plan ?? unit.plan, unit.unit, `it settled the unit in auto mode: ${why}`, [unit.base].filter(Boolean));
   const name = unit.unit ?? unit.branch;
   const open = [...new Set([stuck, ...skipped].filter(Boolean))];
-  const ambiguity = `In auto mode pb settled "${name}" itself: ${why}, and no retry brought anything new. It publishes the unit's green work (its ended tasks, up to ${at.slice(0, 12)}) as a draft and sets the open part aside: ${open.join(", ") || "what the stuck run was building"}${kept === null ? "" : `, with what that run built kept under ${kept.ref}`}. pb takes it up again on the draft's branch once its build, the config, the guidance or the unit's base moves`;
+  const ambiguity = `In auto mode pb settled "${name}" itself: ${why}, and no retry brought anything new. It publishes the unit's green work (up to ${at.slice(0, 12)}, its newest commit with a green full suite) as a draft and sets the open part aside: ${open.join(", ") || "what the stuck run was building"}${kept === null ? "" : `, with what that run built kept under ${kept.ref}`}. pb takes it up again on the draft's branch once its build, the config, the guidance or the unit's base moves`;
   const doubt = { step: SETTLE_STEP, ambiguity, autoAnswer: "Publish the green work as a draft; the open part is set aside until what stopped it moves" };
   writeJsonAtomic(unitPathOf(root), decideInUnit(root, readOpenUnit(root), { gate: PUBLISH_GATE, task: stuck ?? open[0] ?? name, doubts: [doubt] }));
   return { as: "publish", at, ...(kept === null ? {} : { keptAt: kept.ref }), skipped };

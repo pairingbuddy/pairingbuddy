@@ -1,6 +1,6 @@
 // In auto mode pb never waits on the human mid-plan (ARCHITECTURE.md, Guardrail principles 2 and 4). A unit set aside on a
 // refusal or a loop whose retries brought nothing new is settled by pb itself once nothing else can move: it keeps the
-// unit's green work (its ended tasks), names the open part as a doubt pb decided, so the draft pull request lists it, and
+// unit's green work (up to its newest commit with a green full suite), names the open part as a doubt pb decided, so the draft pull request lists it, and
 // lets the draft publish. A unit with no green work cannot publish: pb records it as a doubt pb status shows and goes on.
 // Outside auto nothing changes: the unit waits for the human.
 import "./isolated-tmpdir.mjs";
@@ -30,8 +30,8 @@ const DEFAULT = { mode: "default", source: "constant" };
 const refused = (over = {}) => ({ id: "001-export", unit: "Export", kind: "decision", held: true, selfFault: true, failure: "pb task end refused", failureKey: "refused", offered: ["failure:refused"], head: "abc1234", ...over });
 const REFUSAL = { verb: "task end", message: "a test went missing", lines: ["pb human accept"], at: "2026-12-23T10:00:00.000Z" };
 const ledgerOf = (policy) => ({ policy, stop: null, needsHuman: null });
-// Its parked unit.json, with its ended task: green work to publish.
-const GREEN = { tasks: [{ title: "Task A", headSha: "abc1234" }] };
+// Its parked unit.json, with a task whose full suite passed at its head: green work to publish.
+const GREEN = { tasks: [{ title: "Task A", headSha: "abc1234", fullSuite: { passed: true, head: "abc1234" } }] };
 
 test("under auto, a unit set aside on a refusal whose retry brought nothing new is pb's to settle, not the human's", () => {
   assert.equal(parkedRoute(refused(), ledgerOf(AUTO), { refusal: REFUSAL, unit: GREEN })?.route, "settle");
@@ -157,6 +157,20 @@ test("settling keeps the unit's green work, names the open part as a doubt pb de
   assert.match(planText(repo), /- \[ \] \*\*Task A3\*\*\n\s+Skipped by pb:/);
   assert.equal(parkedEntries(repo.dir).length, 0);
   assert.match(statusAction(repo), /run open --kind publish/);
+});
+
+// Live: pb task end refused the rework's fixes as unbacked (no change behind them), so no task ended at its commits, yet the
+// round's full suite passed at its HEAD. Settling keeps that green work; only what came past a green commit is set aside.
+test("settling keeps the commits a green full suite ran on, though no task ended at them", () => {
+  const { repo, id, wip } = setAside();
+  updateLedger(parkedLedgerPath(repo.dir, id), (ledger) => ({ ...ledger, tests: { ...ledger.tests, full: { passed: true, head: wip, tree: git(repo, "rev-parse", `${wip}^{tree}`) } } }));
+
+  const said = json(pb(repo, "unit", "switch", id));
+
+  assert.equal(said.settled?.as, "publish", JSON.stringify(said));
+  assert.equal(said.settled.at, wip);
+  assert.equal(git(repo, "rev-parse", "HEAD"), wip, "the green rework stays on the branch");
+  assert.equal(said.settled.keptAt, undefined, "nothing green is set aside");
 });
 
 test("a task pb set aside settling its unit comes back at pb plan next once pb's build changed, and not before", () => {

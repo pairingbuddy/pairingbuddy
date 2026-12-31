@@ -30,7 +30,8 @@ has an automatic route:
 - **Settle what nothing new can move.** In auto mode a unit set aside on a refusal, a line only the human types or a loop,
   whose retries brought nothing new (`retryCause` finds no cause), is settled by pb once no other work is left
   (`settlesItself` in `shared-node/parked-view.mjs`): `pb unit switch` ends its stuck run, moves its branch back to its
-  green work (its ended tasks; what the run built past them is kept under a rollback ref), records its open tasks as
+  newest commit where a recorded full suite stands green (`greenWorkAt`, `shared-node/full-suite.mjs`; only what was built
+  past it is kept under a rollback ref, so a refusal that is not about red tests never sets a green commit aside), records its open tasks as
   skipped by pb, and names the open part as a decision pb made, so the unit publishes its green part as a draft whose body
   lists it. A unit with no green work cannot publish: pb records the open part as a doubt `pb status` lists (`settled`)
   and goes on past it. The human's one approval at the end reverses either. Outside auto the unit waits for the human.

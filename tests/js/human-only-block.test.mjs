@@ -18,7 +18,7 @@ import { publishableUnit, publishUnit, statusAction } from "./publishable-unit-f
 
 const AUTO = { mode: "auto", source: "permission_mode" };
 const HEAD = "a".repeat(40);
-const GREEN = { tasks: [{ title: "Task A", headSha: HEAD }] };
+const GREEN = { tasks: [{ title: "Task A", headSha: HEAD, fullSuite: { passed: true, head: HEAD } }] };
 // A widget's draft whose body carries a phone number the leak check stops.
 const LEAKY_BODY = `${CLEAN_BODY}\nCall +46 70 000 00 01 about the widget orders.\n`;
 

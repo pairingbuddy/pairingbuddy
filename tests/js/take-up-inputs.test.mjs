@@ -20,8 +20,8 @@ const typeEntry = (over = {}) => ({ id: "002-t8", unit: "T8", kind: "decision", 
 const typeLedger = () => ({ policy: DEFAULT, gates: {}, stop: null, needsHuman: { gate: "G:type", reason: "the classifier does not report certain", seq: 3 } });
 const settleEntry = (over = {}) => ({ id: "003-x", unit: "X", kind: "decision", held: true, selfFault: true, failure: "pb task end refused", failureKey: "refused", offered: ["failure:refused"], head: HEAD, baseSha: BASE, ...over });
 const settleLedger = () => ({ policy: DEFAULT, stop: null, needsHuman: null });
-// A parked unit.json with an ended task: green work to publish.
-const GREEN = { tasks: [{ title: "Task A", headSha: HEAD }] };
+// A parked unit.json with a task whose full suite passed at its head: green work to publish.
+const GREEN = { tasks: [{ title: "Task A", headSha: HEAD, fullSuite: { passed: true, head: HEAD } }] };
 
 describe("the inputs a take-up ran on", () => {
   test("name the head, the base and pb's build, so a change in any one is a new key", () => {

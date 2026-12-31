@@ -33,7 +33,7 @@ function parkEntry(repo, id, entry, ledger = null, policy = AUTO) {
   const dir = join(repo.dir, ".pairingbuddy", "parked", id);
   mkdirSync(join(dir, ".pairingbuddy", "run", "task"), { recursive: true });
   writeFileSync(join(dir, "parked.json"), JSON.stringify({ plan: PLAN, ...entry, id }));
-  writeFileSync(join(dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: entry.unit, plan: PLAN, branch: entry.branch, base: entry.base, tasks: [{ title: "Task A", headSha: entry.head }], commits: [] }));
+  writeFileSync(join(dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: entry.unit, plan: PLAN, branch: entry.branch, base: entry.base, tasks: [{ title: "Task A", headSha: entry.head, fullSuite: { passed: true, head: entry.head } }], commits: [] }));
   if (ledger !== null) writeLedger(join(dir, ".pairingbuddy", "run", "task", "ledger.json"), withIntake({ ...baseLedger({ task: "Task B" }), policy, ...ledger }));
 }
 

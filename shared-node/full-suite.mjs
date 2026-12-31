@@ -48,12 +48,14 @@ export function lastTaskGreen(unit, head, runCommits) {
   return fullRunStanding(last.fullSuite, last.headSha, null) === "green";
 }
 
-// The newest commit a unit's code was green at (principle 4: a unit that is not green is stacked on here, never at its red
-// tip): its newest task whose own full suite passed at its head, else the commit the unit opened on; null with neither.
-export function lastGreenSha(unit) {
-  const green = [...(unit?.tasks ?? [])].reverse().find((task) => typeof task?.headSha === "string" && fullRunStanding(task.fullSuite, task.headSha, null) === "green");
-  return green?.headSha ?? unit?.baseSha ?? null;
+// The newest commit a unit's code is green at, a fact of the tree (progress rule 2), what settling keeps: the first of commits
+// ({ sha, tree }, newest first; by default the heads its suites ran at) where a recorded full suite of the unit or its run
+// (runSuite) stands green (fullRunStanding), or null. A unit not green is stacked on there (principle 4), else at its base.
+export function greenWorkAt(unit, runSuite = null, commits = undefined) {
+  const suites = unitSuites(unit, runSuite);
+  return (commits ?? suites.map(({ head, tree }) => ({ sha: head, tree })).reverse()).find(({ sha, tree }) => suites.some((suite) => fullRunStanding(suite, sha, tree) === "green"))?.sha ?? null;
 }
+export const lastGreenSha = (unit) => greenWorkAt(unit) ?? unit?.baseSha ?? null;
 
 // Whether the early full suite runs after this GREEN (tests.early: { counts, outside }, undefined before its first run). It
 // runs after the task's first GREEN, and again after each GREEN while failures outside the task are left and its runs make
