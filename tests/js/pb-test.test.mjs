@@ -612,10 +612,10 @@ describe("plain pb test takes its selectors from the tests artifact", IN_PARALLE
     assert.deepEqual(repo.ledger().tests.full, undefined);
   });
 
-  test("each test runs under the runner it names", () => {
-    const config = { source_directory: ".", runners: { one: runner(), two: runner({ run_args: ["-x"] }) }, default_runner: "one" };
+  test("each test runs under the one runner that owns its file, the first that takes it, whatever runner its row names", () => {
+    const config = { source_directory: ".", runners: { one: runner({ file_pattern: "{a,c}.mjs" }), two: runner({ run_args: ["-x"] }) }, default_runner: "one" };
     const repo = makeRepo({ config });
-    writeTests(repo, [row("tests/a.mjs", { runner_id: "one" }), row("tests/b.mjs", { runner_id: "two" }), row("tests/c.mjs", { runner_id: "one" })]);
+    writeTests(repo, [row("tests/a.mjs", { runner_id: "two" }), row("tests/b.mjs", { runner_id: "two" }), row("tests/c.mjs", { runner_id: "one" })]);
 
     const { runs } = recorded(repo);
 
