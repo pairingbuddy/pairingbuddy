@@ -358,3 +358,59 @@ describe("a question about a finding a later commit fixed is closed before it is
     assert.equal(closedOne.settled, "keep");
   });
 });
+
+// ---------- a decided rework at a task end refused for an unbacked fix ----------
+
+// Live: pb task end refused on a finding the review called fixed that HEAD does not back. Status offered its way out (name
+// one rework with pb question add --recommend); pb decided it "Do as recommended" under auto, and nothing moved: no step
+// was handed the rework, and the same offer and the same refusal came back. An accepted answer is work wherever status
+// offers that way out: it goes to the stage what it changes names (workRoute), and the task end is judged after it.
+describe("a rework decided at a task end refused for an unbacked fix is the next step", () => {
+  const MISSED_OTHER = { finding_id: "tests-1", verdict: "wrong-direction", mistake: "missed-finding", what_went_wrong: "it missed the discount" };
+  const pbIn = (repo, ...args) => {
+    const { PAIRINGBUDDY_GATE_POLICY: _inherited, ...env } = process.env;
+    return spawnSync(process.execPath, [CLI, ...args], { cwd: repo.dir, env: { ...env, CLAUDE_PLUGIN_ROOT: ROOT, PAIRINGBUDDY_SOLO: "", CLAUDE_CODE_ENTRYPOINT: "" }, encoding: "utf8" });
+  };
+  const actionOf = (repo) => pbJson(pbIn(repo, "status", "--action", "--json").stdout).action;
+  const refusedOrders = () => {
+    const repo = makeRepo({ laterChange: null, ledger: { stages: [{ name: "intake", status: "done", attempt: 1 }, ...makeLedger().stages], gates: { "G:type": { source: "auto" }, "G:scenarios": { source: "auto" }, "G:task-end": { source: "auto" } } } });
+    // An earlier task of the unit ended green, so the unit has work to settle with and status offers the park.
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "orders", tasks: [{ title: "Task 6: Orders list", headSha: repo.reviewedHead }], commits: [] }));
+    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK], tests: [OTHER] }, MISSED_OTHER);
+    assert.match(taskEndProblem(repo.dir, repo.ledger()) ?? "", /order_total ignores quantity/, "the task end is refused");
+    assert.match(actionOf(repo), /question add --recommend/, "status offers the way out");
+    return repo;
+  };
+  const decide = (repo, ...flags) => {
+    const added = pbIn(repo, "question", "add", ...flags, "--recommend", "multiply each order line by its quantity", "--text", "order_total", "ignores", "quantity.");
+    assert.equal(added.status, 0, added.stderr);
+  };
+
+  test("a repair goes to the safety net's fixer, and the task end is judged again after it", () => {
+    const repo = refusedOrders();
+
+    decide(repo);
+
+    const action = actionOf(repo);
+    assert.match(action, new RegExp(SAFETY_NET), action);
+    assert.doesNotMatch(action, /question add --recommend|--skip|unit park/, action);
+    assert.ok(repo.ledger().tests.edgeGaps.some(({ text }) => text === "multiply each order line by its quantity"), "the rework is an item");
+    writeFileSync(join(repo.dir, "cart.py"), cartWith({ 3: "total = sum(line.price * line.quantity)" }));
+    git(repo.dir, "commit", "-q", "-am", "fix order_total");
+    const sent = repo.ledger();
+    assert.equal(sent.gates["G:task-end"], undefined, "the task end's gate is judged again");
+    writeLedger(repo.ledgerPath, { ...sent, gates: { ...sent.gates, "G:task-end": { source: "auto" } }, stage: { ...sent.stage, status: "done" }, stages: sent.stages.map((s) => ({ ...s, status: "done" })) });
+    assert.equal(taskEndProblem(repo.dir, repo.ledger()), null);
+    assert.match(actionOf(repo), /Run .* task end\./, "the task end is named again once the fix is in");
+  });
+
+  test("a behaviour change goes to the build", () => {
+    const repo = refusedOrders();
+
+    decide(repo, "--new-behaviour");
+
+    const action = actionOf(repo);
+    assert.match(action, /code-tdd/, action);
+    assert.doesNotMatch(action, /question add --recommend|--skip|unit park/, action);
+  });
+});

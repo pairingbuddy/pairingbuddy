@@ -326,7 +326,7 @@ function autoVerdict(humanHeld, contract, ledger, root, step) {
 
 // What pb unit park sets the open unit aside as under auto: forced is { kind: "decision", why } when the route is to park it
 // on a hold the parking rule would not see on its own (a crash, a refusal, a loop), else null; selfFault says the hold is
-// pb's own failure. Null when the run is in no hold.
+// pb's own failure; hard that only the human moves it. Null when the run is in no hold.
 export function autoParkInfo(pluginRoot, root) {
   try {
     const taskDir = join(root, ".pairingbuddy", "run", "task");
@@ -339,7 +339,7 @@ export function autoParkInfo(pluginRoot, root) {
     // key: the failure's kind (its hold, the stage, its stop code), never its words, so the unit's offer again is once per
     // kind (auto-route.mjs failureCause).
     const key = [verdict.hold.kind, ledger?.stage?.name, verdict.hold.code].filter((part) => typeof part === "string" && part !== "").join(":");
-    return { forced, selfFault: isSelfFault(verdict.hold), why: verdict.hold.why, key };
+    return { forced, selfFault: isSelfFault(verdict.hold), why: verdict.hold.why, key, hard: routeOf(verdict.hold) === HARD };
   } catch {
     return null;
   }
@@ -364,8 +364,8 @@ function autoRun(base, contract, ledger, root, step) {
   return { ...base, humanHolds: true, nothingCanGoOn: true, action: waitAction(root, decided.why) };
 }
 
-// Under auto a park comes second to a rework the session can name: a stop question that names it as recommended is taken
-// once in place of the park (pb question add --recommend), and G:publish asks the human whether to keep it.
+// Under auto a park comes second to a rework the session can name: a question that names it as recommended is taken once
+// in place of the park, sent to the stage that does it (pb question add --recommend), and G:publish asks whether to keep it.
 const RECOMMEND_FIRST = `If you can name one rework inside this unit that gets past this (no publish, push or plan change outside it), run ${pbCommand("question add --recommend '<that rework>' --text '<why>'")} first, or ${pbCommand("question add --new-behaviour --recommend '<that rework>' --text '<why>'")} when it changes behaviour (the build writes it test first), with no single quote inside either, and do what it says: pb takes it once in place of the park. Otherwise:`;
 
 // What the session says when nothing can go on: the open unit's reason and every parked unit waiting, in one queue.
