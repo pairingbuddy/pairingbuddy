@@ -326,7 +326,7 @@ function autoVerdict(humanHeld, contract, ledger, root, step) {
 
 // What pb unit park sets the open unit aside as under auto: forced is { kind: "decision", why } when the route is to park it
 // on a hold the parking rule would not see on its own (a crash, a refusal, a loop), else null; selfFault says the hold is
-// pb's own failure; hard that only the human moves it. Null when the run is in no hold.
+// pb's own failure; takes that pb takes a rework the session names there (takesRework). Null when the run is in no hold.
 export function autoParkInfo(pluginRoot, root) {
   try {
     const taskDir = join(root, ".pairingbuddy", "run", "task");
@@ -339,7 +339,7 @@ export function autoParkInfo(pluginRoot, root) {
     // key: the failure's kind (its hold, the stage, its stop code), never its words, so the unit's offer again is once per
     // kind (auto-route.mjs failureCause).
     const key = [verdict.hold.kind, ledger?.stage?.name, verdict.hold.code].filter((part) => typeof part === "string" && part !== "").join(":");
-    return { forced, selfFault: isSelfFault(verdict.hold), why: verdict.hold.why, key, hard: routeOf(verdict.hold) === HARD };
+    return { forced, selfFault: isSelfFault(verdict.hold), why: verdict.hold.why, key, takes: takesRework(ledger, verdict.hold) };
   } catch {
     return null;
   }
@@ -350,23 +350,23 @@ function autoRun(base, contract, ledger, root, step) {
   const verdict = autoVerdict(base.humanHolds, contract, ledger, root, step);
   if (verdict === null) return { ...base, nothingCanGoOn: base.humanHolds === true };
   const { hold, clears, parked, decided } = verdict;
-  if (decided.futile === true) return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: the run stopped (${hold.code}). ${RECOMMEND_FIRST} ${futileStep(hold.futileWhy)}` };
+  const offer = takesRework(ledger, hold) ? `${RECOMMEND_FIRST} ` : "";
+  if (decided.futile === true) return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: the run stopped (${hold.code}). ${offer}${futileStep(hold.futileWhy)}` };
   const what = hold.kind === "crash" ? `pb ${ledger.crashed} crashed with a bug in pb` : hold.kind === "dead-stage" ? hold.why : `the run stopped (${hold.code})`;
   if (decided.spent === true) {
     const stage = ledger?.stage?.name || "-";
-    return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${hold.kind === "tries-spent" ? "no try is left" : what}. ${RECOMMEND_FIRST} ${spentStep(stage)}` };
+    return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${hold.kind === "tries-spent" ? "no try is left" : what}. ${offer}${spentStep(stage)}` };
   }
-  if (decided.do === "retry") {
-    return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${what}. Run ${pbCommand("stage fail")} to clear it, and the stage runs again (${clears + 1} of its ${STALL_AFTER} runs with no progress spent), then run ${pbCommand("status --action")} and do what it says.` };
-  }
-  if (decided.do === "decide") return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${hold.why}. Run ${pbCommand("gate eval")}: pb takes the human's words there as their guidance, passes the gate and records the decision for the end review. Then run ${pbCommand("status --action")} and do what it says.` };
-  if (decided.do === "park") return { ...base, humanHolds: false, nothingCanGoOn: false, action: `${RECOMMEND_FIRST} ${parked.action}` };
-  return { ...base, humanHolds: true, nothingCanGoOn: true, action: waitAction(root, decided.why) };
+  if (decided.do === "retry") return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${what}. ${offer}Run ${pbCommand("stage fail")} to clear it, and the stage runs again (${clears + 1} of its ${STALL_AFTER} runs with no progress spent), then run ${pbCommand("status --action")} and do what it says.` };
+  if (decided.do === "decide") return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${hold.why}. ${offer}Run ${pbCommand("gate eval")}: pb takes the human's words there as their guidance, passes the gate and records the decision for the end review. Then run ${pbCommand("status --action")} and do what it says.` };
+  if (decided.do === "park") return { ...base, humanHolds: false, nothingCanGoOn: false, action: `${offer}${parked.action}` };
+  return { ...base, humanHolds: true, nothingCanGoOn: true, action: `${offer}${waitAction(root, decided.why)}` };
 }
 
-// Under auto a park comes second to a rework the session can name: a question that names it as recommended is taken once
-// in place of the park, sent to the stage that does it (pb question add --recommend), and G:publish asks whether to keep it.
-const RECOMMEND_FIRST = `If you can name one rework inside this unit that gets past this (no publish, push or plan change outside it), run ${pbCommand("question add --recommend '<that rework>' --text '<why>'")} first, or ${pbCommand("question add --new-behaviour --recommend '<that rework>' --text '<why>'")} when it changes behaviour (the build writes it test first), with no single quote inside either, and do what it says: pb takes it once in place of the park. Otherwise:`;
+// One rule offers and takes it: under auto, in a code run, any hold pb moves (route not HARD) comes second to a rework the
+// session names (pb question add --recommend, taken once and sent to the stage that does it); a human-only hold offers none.
+const takesRework = (ledger, hold) => ledger?.kind === "code" && routeOf(hold) !== HARD;
+const RECOMMEND_FIRST = `If you can name one rework inside this unit that gets past this (no publish, push or plan change outside it), run ${pbCommand("question add --recommend '<that rework>' --text '<why>'")} first, or ${pbCommand("question add --new-behaviour --recommend '<that rework>' --text '<why>'")} when it changes behaviour (the build writes it test first), with no single quote inside either, and do what it says: pb takes it once in place of what follows. Otherwise:`;
 
 // What the session says when nothing can go on: the open unit's reason and every parked unit waiting, in one queue.
 function waitAction(root, why) {

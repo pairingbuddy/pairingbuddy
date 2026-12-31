@@ -1853,10 +1853,9 @@ const TAKE_RECOMMENDED = "Do as recommended";
 // The option a doubt declared behaviour (--new-behaviour) offers with no recommendation: picking it asks for that rework.
 const CHANGE_BEHAVIOUR = "Build it test first";
 
-// Whether pb's decision is work of the held task: under auto, in a run that does work, while status reads a hold only pb
-// moves (the one verdict status offers the rework on: a stop, spent tries, a refused verb, a loop). It is kept as an item,
-// sent to the stage that does it (backToItsStage): no counter is reset for it, and a repeat of it is no new item.
-const takesRecommended = (root, ledger) => autoRun(ledger) && ledger.kind === "code" && autoParkInfo(PLUGIN_ROOT, root)?.hard === false;
+// Whether pb's decision is work of the held task: under auto, where status offers the rework (takesRework, one rule). It is
+// kept as an item, sent to the stage that does it (backToItsStage): no counter is reset for it, and a repeat of it is no new item.
+const takesRecommended = (root, ledger) => autoRun(ledger) && autoParkInfo(PLUGIN_ROOT, root)?.takes === true;
 
 // pb's decision is new input, as the human's is: the stop clears as an answered one does.
 function takeRecommended(root, path) {

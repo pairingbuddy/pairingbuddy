@@ -372,10 +372,10 @@ describe("a rework decided at a task end refused for an unbacked fix is the next
     return spawnSync(process.execPath, [CLI, ...args], { cwd: repo.dir, env: { ...env, CLAUDE_PLUGIN_ROOT: ROOT, PAIRINGBUDDY_SOLO: "", CLAUDE_CODE_ENTRYPOINT: "" }, encoding: "utf8" });
   };
   const actionOf = (repo) => pbJson(pbIn(repo, "status", "--action", "--json").stdout).action;
-  const refusedOrders = () => {
+  const refusedOrders = ({ tasks = [{ title: "Task 6: Orders list" }] } = {}) => {
     const repo = makeRepo({ laterChange: null, ledger: { stages: [{ name: "intake", status: "done", attempt: 1 }, ...makeLedger().stages], gates: { "G:type": { source: "auto" }, "G:scenarios": { source: "auto" }, "G:task-end": { source: "auto" } } } });
-    // An earlier task of the unit ended green, so the unit has work to settle with and status offers the park.
-    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "orders", tasks: [{ title: "Task 6: Orders list", headSha: repo.reviewedHead }], commits: [] }));
+    // An earlier task of the unit ended green, so the unit has work to settle with and can be parked; with none it cannot.
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "orders", tasks: tasks.map((task) => ({ ...task, headSha: repo.reviewedHead })), commits: [] }));
     reviewed(join(repo.taskDir, "artifacts"), { code: [RISK], tests: [OTHER] }, MISSED_OTHER);
     assert.match(taskEndProblem(repo.dir, repo.ledger()) ?? "", /order_total ignores quantity/, "the task end is refused");
     assert.match(actionOf(repo), /question add --recommend/, "status offers the way out");
@@ -402,6 +402,29 @@ describe("a rework decided at a task end refused for an unbacked fix is the next
     writeLedger(repo.ledgerPath, { ...sent, gates: { ...sent.gates, "G:task-end": { source: "auto" } }, stage: { ...sent.stage, status: "done" }, stages: sent.stages.map((s) => ({ ...s, status: "done" })) });
     assert.equal(taskEndProblem(repo.dir, repo.ledger()), null);
     assert.match(actionOf(repo), /Run .* task end\./, "the task end is named again once the fix is in");
+  });
+
+  // With no earlier task the unit cannot be parked: the offer and the taking are one rule, so status still offers the
+  // rework pb would take, and the run never waits on the human for it.
+  test("with no park possible, status offers the rework and a decided one names its stage", () => {
+    const repo = refusedOrders({ tasks: [] });
+
+    decide(repo);
+
+    const action = actionOf(repo);
+    assert.match(action, new RegExp(SAFETY_NET), action);
+    assert.doesNotMatch(action, /Nothing can go on without the human|question add --recommend/, action);
+  });
+
+  test("a hold only the human moves offers no rework, and pb takes none there", () => {
+    const repo = refusedOrders({ tasks: [] });
+    writeLedger(repo.ledgerPath, { ...repo.ledger(), stop: { code: "human-stopped", reason: "human-stopped: the human stopped the run", seq: 9 } });
+    assert.doesNotMatch(actionOf(repo), /question add --recommend/);
+
+    decide(repo);
+
+    assert.equal(repo.ledger().stop.code, "human-stopped", "the human's stop stands");
+    assert.ok(!(repo.ledger().tests?.edgeGaps ?? []).some(({ text }) => text === "multiply each order line by its quantity"), "no item was taken");
   });
 
   test("a behaviour change goes to the build", () => {
