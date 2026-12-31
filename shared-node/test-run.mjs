@@ -4,7 +4,7 @@ import { missingChecks } from "./check-detect.mjs";
 import { spawn } from "node:child_process";
 import { projectEnv } from "./child-env.mjs";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, globSync, readFileSync, readdirSync } from "node:fs";
 import { constants } from "node:os";
 import { basename, isAbsolute, join, posix, relative } from "node:path";
 
@@ -249,9 +249,19 @@ const planFor = (runner, paths) => ({ runner: runner.id, argv: [...runner.comman
 const takesFiles = ({ command }) => basename(command[0]) === "node" && command.includes("--test");
 
 // The words a full run names its tests by: a pattern with no slash matches a file name anywhere under the folder.
+const takesGlob = (runner, filePattern) => takesFiles(runner) && typeof filePattern === "string" && filePattern !== "";
 function suitePaths(runner, filePattern) {
-  if (!takesFiles(runner) || typeof filePattern !== "string" || filePattern === "") return [runner.testDirectory];
+  if (!takesGlob(runner, filePattern)) return [runner.testDirectory];
   return [filePattern.includes("/") ? filePattern.replace(/^\//, "") : `${posix.join(runner.testDirectory, "**")}/${filePattern}`];
+}
+
+// A runner's part of the full suite, its own files only (ownerOf): its glob when it owns every file node expands it to,
+// else each file it owns on its own, so no list that grows with the repo reaches a command line.
+function suitePlans(runner, filePattern, owner, root) {
+  const [glob] = suitePaths(runner, filePattern);
+  const reached = takesGlob(runner, filePattern) ? globSync(glob, { cwd: root, exclude: (path) => basename(path) === "node_modules" }) : [];
+  const owned = reached.filter((file) => owner(file) === runner.id);
+  return owned.length === reached.length ? [planFor(runner, [glob])] : owned.map((file) => planFor(runner, [file]));
 }
 
 // The tiers of a whole-suite run. "full" is the suite a task ends and a unit publishes on (pb test --full, the baseline,
@@ -312,11 +322,9 @@ export function narrowRerun(config, plan, run) {
 export function fullSuitePlans(config, root, tier = "full") {
   if (!SUITE_TIERS.includes(tier)) throw new TestRunRefused(`a whole-suite run needs a tier of ${SUITE_TIERS.join(" or ")}, got ${JSON.stringify(tier)}`);
   checkedRunner(config, config?.default_runner);
-  const tests = Object.keys(config.runners).map((id) => {
-    const runner = checkedRunner(config, id);
-    const plan = planFor(runner, suitePaths(runner, config.runners[id].file_pattern));
+  const tests = Object.keys(config.runners).flatMap((id) => {
     const env = fullEnvOf(id, config.runners[id]);
-    return tier === "full" && env !== undefined ? { ...plan, env } : plan;
+    return suitePlans(checkedRunner(config, id), config.runners[id].file_pattern, ownerOf(config), root).map((plan) => (tier === "full" && env !== undefined ? { ...plan, env } : plan));
   });
   setupWords(config);
   fixWords(config);
@@ -351,20 +359,16 @@ export function coveringTestFile(config, path) {
   return null;
 }
 
-export function isTestFileOf(config) {
+// The id of the one owner of a test file: the first runner whose folder and file_pattern take it, or null. Every run asks
+// it (a narrow run, RED and GREEN, the full suite), so a runner whose pattern overlaps another's never runs its files.
+function ownerOf(config) {
   const runners = Object.keys(config.runners).map((id) => [checkedRunner(config, id), config.runners[id].file_pattern]);
-  return (path) => runners.some(([runner, pattern]) => runnerTakes(runner, pattern, path));
+  return (path) => runners.find(([runner, pattern]) => runnerTakes(runner, pattern, path))?.[0].id ?? null;
 }
 
-// The plans that run the named files of a runner, in the form it takes (filesForm). go test takes packages, not files, so
-// a go runner runs its whole folder.
-function runnerFilePlans(runner, own, filePattern, root) {
-  const whole = () => [planFor(runner, suitePaths(runner, filePattern))];
-  if (isGoRunner(runner)) return [planFor(runner, [runner.testDirectory])];
-  if (runner.filesForm === "suite") return whole();
-  if (runner.filesForm === "file") return own.map((file) => planFor(runner, [file]));
-  if (runner.filesForm === "pair") return own.length === 1 ? [planFor(runner, own)] : whole();
-  return [planFor(runner, own)];
+export function isTestFileOf(config) {
+  const owner = ownerOf(config);
+  return (path) => owner(path) !== null;
 }
 
 // ---------- what a step inside the build runs ----------
@@ -384,14 +388,9 @@ function lintChangedOf({ lint_changed_commands: commands }) {
   return words;
 }
 
-// The id of the runner whose test file path is, the first that takes it, or null when none does.
+// The id of the runner that owns test file path (ownerOf), or null when none does.
 export function runnerIdOfTestFile(config, path) {
-  return Object.keys(config.runners).find((id) => runnerTakes(checkedRunner(config, id), config.runners[id].file_pattern, path)) ?? null;
-}
-
-// The runner whose tests a file is: the first that takes it.
-function runnerOfFile(runners, path) {
-  return runners.find(({ runner, filePattern }) => runnerTakes(runner, filePattern, path))?.runner ?? null;
+  return ownerOf(config)(path);
 }
 
 // The plans that run a runner's reached files. go takes packages; a runner that takes no files (files_form suite) runs
@@ -419,8 +418,8 @@ export function narrowPlans(config, { changed, touched, repoFiles, root }) {
   const runners = Object.keys(config.runners).map((id) => ({ runner: checkedRunner(config, id), filePattern: config.runners[id].file_pattern }));
   const related = relatedOf(config);
   const lintChanged = lintChangedOf(config);
-  const isTest = (path) => runnerOfFile(runners, path) !== null;
-  const { files, unmapped } = relatedTestFiles({ changed, touched, repoFiles, isTest, related });
+  const owner = ownerOf(config);
+  const { files, unmapped } = relatedTestFiles({ changed, touched, repoFiles, isTest: (path) => owner(path) !== null, related });
   const notes = [];
   const present = new Set(repoFiles);
   const lintFiles = [...new Set(changed)].filter((path) => present.has(path));
@@ -437,7 +436,7 @@ export function narrowPlans(config, { changed, touched, repoFiles, root }) {
   // A file the runner's full_test_files names runs in its full tier (fullTierEnv), as at RED and GREEN, marked fullTier
   // for the full setup pb runs first. A runner that runs whole or by package cannot set one file apart.
   const plans = runners.flatMap(({ runner, filePattern }) => {
-    const own = files.filter((file) => runnerOfFile(runners, file) === runner);
+    const own = files.filter((file) => owner(file) === runner.id);
     if (own.length === 0) return [];
     const byFile = !isGoRunner(runner) && runner.filesForm !== "suite";
     const full = byFile ? own.filter((file) => fullTierEnv(config, runner.id, file) !== null) : [];
@@ -452,10 +451,12 @@ export function narrowPlans(config, { changed, touched, repoFiles, root }) {
 }
 
 // The run of one test's own file, by the test's runner in a form it takes: what pb asks when a run of the test alone
-// cannot be read (it failed naming no test). Its runner's whole run when the runner takes no file.
+// cannot be read (it failed naming no test). Its runner's whole run when the runner takes no file; go takes packages, so
+// a go runner runs its whole folder.
 export function ownFilePlan(config, { runner_id: id, test_file: file }, root) {
   const runner = checkedRunner(config, id);
-  return runnerFilePlans(runner, [file], config.runners[id].file_pattern, root)[0];
+  if (isGoRunner(runner)) return planFor(runner, [runner.testDirectory]);
+  return runner.filesForm === "suite" ? wholeRunnerPlan(config, id, root) : planFor(runner, [file]);
 }
 
 // The whole run of a runner, in the form pb's full suite uses: the form pb trusts when a run of named files cannot be read.
@@ -575,13 +576,12 @@ function testRows(config, artifactsDir, stage, tests = {}) {
 }
 
 // Every test id pb works with (a list row, a handed failing test, an existing test a RED names) runs under the runner
-// that takes its file, test-config.json's fact (runnerIdOfTestFile), whatever runner the row names. A file in the repo
+// that owns its file, test-config.json's fact (runnerIdOfTestFile), whatever runner the row names. A file in the repo
 // no runner takes is NoRunnerTakes, for pb to add one (cli/pb.mjs withRunners). An unknown runner is refused as before.
 export function withFileRunner(config, row) {
   if (noRunnerTakes(config, row.test_file)) throw new NoRunnerTakes(row.test_file, coveringTestFile(config, posix.normalize(row.test_file)));
-  if (!Object.hasOwn(config.runners, row.runner_id) || runnerTakes(checkedRunner(config, row.runner_id), config.runners[row.runner_id].file_pattern, row.test_file)) return row;
   const own = runnerIdOfTestFile(config, row.test_file);
-  return own === null ? row : { ...row, runner_id: own };
+  return own === null || !Object.hasOwn(config.runners, row.runner_id) ? row : { ...row, runner_id: own };
 }
 
 // The task's test rows, the one read of them: the stage's newest list (this attempt's, or, before this attempt's

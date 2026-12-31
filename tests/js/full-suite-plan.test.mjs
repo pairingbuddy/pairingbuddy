@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { TestRunRefused, failedRunsText, fullSuitePlans, isTestFileOf, runPlan } from "../../shared-node/test-run.mjs";
+import { TestRunRefused, failedRunsText, fullSuitePlans, isTestFileOf, runPlan, withFileRunner } from "../../shared-node/test-run.mjs";
 
 const tempDirs = [];
 after(() => {
@@ -53,6 +53,34 @@ describe("the full-suite plan", () => {
 
     assert.equal(run.exitCode, 0, run.excerpt);
     assert.match(run.excerpt, /pass 1/);
+  });
+
+  // Live, 2026-12-31: a node --test runner added for one file had a pattern that took every test file; the full suite ran
+  // the other runner's files under node --test and went red on files no unit changed. A file has one owner, the first
+  // runner that takes it, in every run.
+  describe("runners whose patterns overlap", () => {
+    const files = ["orders/web/cart.test.mjs", "orders/web/pay.test.mjs", "orders/api/widget.test.mjs"];
+    const runners = (first, second) => ({ runners: Object.fromEntries([first, second]), default_runner: first[0] });
+    const broad = ["broad", { command: "node --test", test_directory: ".", file_pattern: "*.test.mjs", run_args: [] }];
+    const narrow = (command) => ["narrow", { command, test_directory: "orders/web", file_pattern: "*.test.mjs", run_args: [] }];
+
+    test("a broad runner after a narrow one runs only the files the narrow one does not own, each named", () => {
+      const plans = fullSuitePlans(runners(narrow("npx vitest run"), broad), repoWith(files));
+
+      assert.deepEqual(plans.map(({ argv }) => argv), [["npx", "vitest", "run", "orders/web"], ["node", "--test", "orders/api/widget.test.mjs"]]);
+    });
+
+    test("a narrow runner after a broad one owns no file, so the full suite runs it on none", () => {
+      const plans = fullSuitePlans(runners(broad, narrow("node --test")), repoWith(files));
+
+      assert.deepEqual(plans.map(({ runner, argv }) => [runner, argv]), [["broad", ["node", "--test", "**/*.test.mjs"]]]);
+    });
+
+    test("a test row naming the later runner that also takes its file runs under the file's owner, as the full suite runs it", () => {
+      const row = withFileRunner(runners(narrow("npx vitest run"), broad), { test_id: "t1", runner_id: "broad", test_file: "orders/web/cart.test.mjs", test_function: "adds a widget" });
+
+      assert.equal(row.runner_id, "narrow");
+    });
   });
 
   test("node --test with no file_pattern keeps the folder, as node itself picks its test files", () => {
