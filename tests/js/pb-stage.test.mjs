@@ -342,6 +342,44 @@ describe("safety-net's own order keeps its green run", IN_PARALLEL, () => {
     assert.equal(repo.ledger().stage.status, "done");
   });
 
+  // A finding the stage's own fix loop called fixed is a claim the tree at HEAD must back where the claim is made, by the
+  // one check task end uses (preconditions.mjs unbackedDone). Live: the safety net finished on six findings called fixed
+  // with no commit since, and only task end caught it, after the stage had ended.
+  const FINDING = { rule: "R", severity: "medium", kind: "risk", title: "orders total ignores quantity", claim: "The orders total sums prices only.", where: "orders.txt:1" };
+  function fixedOrdersFinding() {
+    const repo = makeRepo({ stage: activeStage(NET) });
+    writeLedgerField(repo, { subjects: [{ stage: NET, attempt: ATTEMPT, pieces: [], head: git(repo.dir, "rev-parse", "HEAD") }] });
+    writeReturn(repo, `${NET}.lens.config-fit.r1.a${ATTEMPT}`, { findings: [FINDING] });
+    for (const lens of ["corpus-misalignment", "done-conditions"]) writeReturn(repo, `${NET}.lens.${lens}.r1.a${ATTEMPT}`, { findings: [] });
+    writeReturn(repo, `${NET}.fix.g1.r2.a${ATTEMPT}`, { files_changed: ["orders.txt"] });
+    writeReturn(repo, `${NET}.course-checker.g1.r2.a${ATTEMPT}`, { finding_id: "config-fit-1", verdict: "better", mistake: "none", what_went_wrong: "" });
+    writeReturn(repo, DOCS_KEY);
+    return repo;
+  }
+
+  test("a finding called fixed with no change to its file since: the finish refuses naming it", () => {
+    const repo = fixedOrdersFinding();
+    writeFileSync(join(repo.dir, "a.txt"), "documented\n");
+    ok(repo, "checkpoint", "--step", "docs", "--from", DOCS_KEY);
+    ok(repo, "test", "--full");
+
+    assertRefused(pb(repo, "stage", "finish"), /"orders total ignores quantity \(orders\.txt:1\)": the review called it fixed, and nothing since [0-9a-f]{7} changed its file or its test/);
+    assert.notEqual(repo.ledger().stage.status, "done");
+  });
+
+  test("a finding called fixed whose file changed since: the stage finishes", () => {
+    const repo = fixedOrdersFinding();
+    writeFileSync(join(repo.dir, "orders.txt"), "total = price * quantity\n");
+    git(repo.dir, "add", "orders.txt");
+    git(repo.dir, "commit", "-q", "-m", "fix: orders total counts quantity");
+    writeFileSync(join(repo.dir, "a.txt"), "documented\n");
+    ok(repo, "checkpoint", "--step", "docs", "--from", DOCS_KEY);
+    ok(repo, "test", "--full");
+
+    ok(repo, "stage", "finish");
+    assert.equal(repo.ledger().stage.status, "done");
+  });
+
   test("a stage fail after HEAD moved runs safety-net again from the new HEAD", () => {
     const plugin = makePlugin();
     const repo = makeRepo({ stage: activeStage(NET, 1), ledger: { stages: [{ name: CONFIG, status: "done", attempt: 1 }] } });

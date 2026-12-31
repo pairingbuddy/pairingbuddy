@@ -103,13 +103,13 @@ export function unbackedDone(root, ledger) {
   const fixes = fixedSurvivors(root, ledger)
     .filter(({ where, since }) => placeOf(where) !== null && typeof since === "string" && isOnHead(root, since) && !reached(placeOf(where).file, changedSince(since)))
     .map((finding) => `"${findingGist(finding)}": the review called it fixed, and nothing since ${finding.since.slice(0, 7)} changed its file or its test`);
-  const named = [...(tests.length === 0 ? [] : [`pb never ends a task on a test that is gone or still a placeholder: ${tests.join("; ")}`]), ...fixes];
-  return named.length === 0 ? null : `the task cannot end on what the tree at HEAD does not hold. ${named.join(". ")}. Nothing was touched: write each real test or have the human cut it with a reason, and fix each finding or answer it as a question, then end the task`;
+  const named = [...(tests.length === 0 ? [] : [`pb never takes a test that is gone or still a placeholder as done: ${tests.join("; ")}`]), ...fixes];
+  return named.length === 0 ? null : `pb takes no done the tree at HEAD does not hold. ${named.join(". ")}. Nothing was touched: write each real test or have the human cut it with a reason, and fix each finding or answer it as a question, then run the same command again`;
 }
 
 // pb task end. ledger: the open run's. The restore run of the merge that holds the unit is never refused over that merge:
 // it ends with its verdict (unit-end.mjs restoreVerdict), so the step that repairs the merge never refuses naming itself.
-// Every done it would record must be backed by the tree at HEAD (unbackedDone).
+// Every done it would record must be backed by the tree at HEAD (unbackedDone, which every stage finish checks too).
 export function taskEndProblem(root, ledger) {
   if (isPublishRun(ledger)) return `this is a publish run, which has no task to end. Nothing was touched: run ${pbCommand("publish")} once G:publish is approved`;
   if (isRefreshRun(ledger)) return `a refresh run has no task to end. Nothing was touched: run ${pbCommand("pr refresh")} once G:publish is approved`;

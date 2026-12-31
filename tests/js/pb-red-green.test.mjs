@@ -182,8 +182,10 @@ function assertRefused(repo, seed, result, pattern, code = 1) {
 }
 
 // A failing test written and a failing run, ready for GREEN.
+// Its file defines every test a fixture lists, so a stage finish finds each one HEAD holds (preconditions.mjs unbackedDone).
+const REAL_TESTS = 'test("t1", () => {\n  expect(total([order])).toBe(1);\n});\n\ntest("t2", () => {\n  expect(total([order, order])).toBe(2);\n});\n';
 function redDone(repo, key = redKey()) {
-  repo.write("tests/a.mjs", "real test\n");
+  repo.write("tests/a.mjs", REAL_TESTS);
   writeArtifact(repo, key, fileReturn(key, { commit_subject: "cover the crash", files_changed: ["tests/a.mjs"] }));
   return assertPasses(step(repo, "red", key));
 }
@@ -519,7 +521,7 @@ describe("GREEN", IN_PARALLEL, () => {
 
     assert.equal(result.code, 1);
     assert.equal(git(repo.dir, "status", "--porcelain", "--", ".", ":!.pairingbuddy"), "M src.mjs", "GREEN's code stays, its test file edit does not");
-    assert.equal(readFileSync(join(repo.dir, "tests", "a.mjs"), "utf8"), "real test\n");
+    assert.equal(readFileSync(join(repo.dir, "tests", "a.mjs"), "utf8"), REAL_TESTS);
     assert.match(result.stderr, /kept at refs\/pairingbuddy\/feature\/rollback\/code-tdd\/1/);
   });
 
@@ -968,7 +970,7 @@ describe("a test an earlier GREEN covered", IN_PARALLEL, () => {
     onBranch(repo);
     greenReady(repo, { outcomes });
     assertPasses(step(repo, "green", greenKey()));
-    repo.write("tests/a.mjs", "real test\nsecond test\n");
+    repo.write("tests/a.mjs", `${REAL_TESTS}// t2 pins zero percent\n`);
     writeArtifact(repo, redKey("t2"), fileReturn(redKey("t2"), { commit_subject: "pin zero percent", files_changed: ["tests/a.mjs"], mutation: breaking("fixed") }));
   }
 

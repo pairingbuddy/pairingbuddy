@@ -274,7 +274,7 @@ from wording.
    branch's history: `rewrittenBranch` in `shared-node/approval-carry.mjs`), and whether a step would be refused (its precondition, rule 3, read again each time
    pb names it). A "done" pb recorded is such a claim, never an agent's report: a listed test is done when HEAD holds it
    and it is no placeholder, a finding the review called fixed is fixed when the change since it was judged reached its
-   file, or the test file the ownership rule and `related_tests` tie to it, at any lines (`unbackedDone` in `shared-node/preconditions.mjs`, `pb task end`'s precondition), a suite counts only for the
+   file, or the test file the ownership rule and `related_tests` tie to it, at any lines (`unbackedDone` in `shared-node/preconditions.mjs`, checked where the claim is made: every `pb stage finish` refuses on it, so the stage's own fix loop goes on, and `pb task end`'s precondition is the same call), a suite counts only for the
    HEAD it ran at, and a red one only for the inputs it ran under (`parkInputs`, kept with the record; none kept is
    stale: `fullRunStanding` in `shared-node/full-suite.mjs`), so the stage, the build's mends and a tests-red stop's
    clearing run it again rather than act on the stored red, and a unit with no commits of its own has nothing to publish.
