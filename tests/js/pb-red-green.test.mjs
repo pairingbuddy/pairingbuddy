@@ -1780,6 +1780,24 @@ describe("RED with nothing to write: the case is already covered by existing tes
     assert.equal(readFileSync(join(repo.dir, "src.mjs"), "utf8"), "fixed\n", "the code is back, byte for byte");
   });
 
+  // Live (2026-12-31): the covered row kept naming its removed placeholder, so the coverage check reported it missing, the
+  // placeholders step planted it again, that unseated the covered record, and RED dropped it again, on every pass. A test
+  // covered by an existing test is that test from then on: its row names it, wherever the build reads the list.
+  test("a covered test's row names the existing test that checks it, so a placeholder planted again under the old name unseats nothing", () => {
+    const repo = coveredRepo();
+    repo.write("tests/a.mjs", "def existing_case():\n    pass\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "drop the placeholder, already covered", files_changed: ["tests/a.mjs"], already_covered: alreadyCovered, mutation: breaking("fixed") }));
+    assertPasses(step(repo, "red", redKey()));
+
+    const shown = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "tests-now.json"), "utf8")).tests.find(({ test_id: id }) => id === "t1");
+    assert.deepEqual([shown.test_file, shown.test_function], ["tests/a.mjs", "existing_case"]);
+    repo.write("tests/a.mjs", "def existing_case():\n    pass\n\ndef t1():\n    raise NotImplementedError\n");
+    git(repo.dir, "commit", "-q", "-am", "the placeholder again");
+    updateLedger(repo.ledgerPath, (ledger) => ({ ...ledger, stages: [{ name: "code-scenarios", status: "done", attempt: 1 }, ...ledger.stages] }));
+    writeArtifact(repo, "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1", { pb_key: "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1", ambiguity: "", scenarios: [] });
+    assert.deepEqual(assertPasses(pb(repo, "tdd", "state")).covered, ["t1"]);
+  });
+
   // Live (an older pb): existing tests that skip when a database is missing were taken as covering the planned tests, so
   // the build never wrote them. A skipped test covers nothing.
   const skippingRepo = (runnerConfig) => {
