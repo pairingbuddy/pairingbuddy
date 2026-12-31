@@ -1,7 +1,7 @@
 // Edge gaps the safety net finds on a later attempt reach the build too (live, build unit T8c, Task 121): the build had
 // already been sent back once for edge-1..5, the safety net's second attempt filed edge-6..8, and pb stopped the task as
 // tests-not-built without handing them over. Their second pass had written "edge tests" that only grep the source text,
-// which a RED must refuse as cover for a gap. A review converges: what the build cannot take is a doubt at publish.
+// which a RED must refuse as cover for a gap. A gap is built while the build has a send-back left; past it, a doubt at publish.
 // Pure functions on synthetic inputs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -22,26 +22,25 @@ const publishFacts = (edgeGaps) => ({
   safetyNets: ["code-safety-net"], planBoxes: null, planUnticked: null, planProblem: null, head: HEAD, dirty: [],
 });
 
-// Live, build unit T8c (Task 121): the build wrote line-text keys (edge-17, edge-18), and the safety net's next round asked
-// to undo them (edge-19), then for more on the same code (edge-20, edge-21). It never converged, and stopped at try 25.
-test("a later round's finding on code the build already wrote for an earlier one is a doubt at publish, never a fix, and the task ends", () => {
+// A second bug in a file the build already touched is no rework of the first: file overlap is a guess at meaning, not a
+// declared fact (live: a destructive push and a stale-snapshot overwrite, each in a file an earlier gap named, were left
+// unbuilt and the task ended). A gap is built while the build has a send-back left; past it, the gap is a doubt at publish.
+test("a later round's gap on code the build already wrote goes to the build, and past the send-backs is a doubt at publish", () => {
   const stage = { name: "code-tdd", attempt: 7 };
-  let tests = withEdgeGaps({}, ["line-text keys for unnumbered tasks", "an ordinal fallback"], fix(23, REPLAN));
-  assert.deepEqual(tests.edgeGaps.map(({ doubt }) => doubt), [undefined, undefined], "a round's own gaps all go to the build");
+  let tests = withEdgeGaps({}, ["orders keep their line keys", "an ordinal fallback"], fix(23, REPLAN));
   tests = { ...withGapsHanded(tests, ["edge-1", "edge-2"], stage), perTest: { t1: closed, t2: closed } };
   const rows = [row("t1", "edge-1"), row("t2", "edge-2")];
 
-  tests = withEdgeGaps(tests, ["Undo the line-text matching and drop its tests"], fix(25, REPLAN));
+  tests = withEdgeGaps(tests, ["a widget push never overwrites newer state"], fix(25, REPLAN));
   tests = withEdgeGaps(tests, ["a new export format"], fix(25, ["src/export.mjs"]));
 
-  const undo = tests.edgeGaps.find(({ id }) => id === "edge-3");
-  assert.match(undo.doubt, /already wrote/);
-  assert.deepEqual(unbuiltEdgeGaps({ tests, rows }).map(({ id }) => id), ["edge-4"], "only the new subject goes to the build");
-  assert.deepEqual(edgeGapsToHand({ tests, rows, stage: { name: "code-tdd", attempt: 8 } }).map(({ id }) => id), ["edge-4"]);
-  assert.match(gapDoubtText(undo), /edge-3: Undo the line-text matching[\s\S]*Keep the work[\s\S]*new task/);
+  assert.deepEqual(tests.edgeGaps.map(({ doubt }) => doubt), [undefined, undefined, undefined, undefined], "no gap is left by the files it names");
+  assert.deepEqual(unbuiltEdgeGaps({ tests, rows }).map(({ id }) => id), ["edge-3", "edge-4"], "both go to the build");
+  assert.deepEqual(edgeGapsToHand({ tests, rows, stage: { name: "code-tdd", attempt: 8 } }).map(({ id }) => id), ["edge-3", "edge-4"]);
 
-  // Past the build's send-backs, what is left is the human's too: nothing holds the task's end.
-  const left = withGapsLeft(tests, ["edge-4"], GAPS_SPENT);
+  // Past the build's send-backs, what is left is the human's: nothing holds the task's end.
+  const left = withGapsLeft(tests, ["edge-3", "edge-4"], GAPS_SPENT);
+  assert.match(gapDoubtText(left.edgeGaps[2]), /edge-3: a widget push[\s\S]*send-backs[\s\S]*Keep the work[\s\S]*new task/);
   assert.deepEqual(unbuiltEdgeGaps({ tests: left, rows }), []);
   assert.equal(handoffProblem("code-tdd", "/nowhere", { stage, tests: left }, { tests: left, rows }), null, "no send-back to the build");
   const record = edgeGapStates({ tests: left, rows }).map(({ id, text, built, doubt }) => ({ id, text, built, doubt }));
