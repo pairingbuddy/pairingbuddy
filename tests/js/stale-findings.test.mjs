@@ -26,6 +26,7 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "")
 const CLI = join(ROOT, "cli", "pb.mjs");
 const SAFETY_NET = "code-safety-net";
 const CONFIG_TEXT = '{"runners":{}}\n';
+const PY_CONFIG = `${JSON.stringify({ runners: { py: { command: "pytest -q", test_directory: ".", run_args: [] } }, default_runner: "py" })}\n`;
 const TASK = "Task 7: Totals count quantity";
 
 const tempDirs = [];
@@ -102,7 +103,8 @@ const LINES = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`);
 const cartWith = (changes) => `${LINES.map((line, i) => changes[i + 1] ?? line).join("\n")}\n`;
 
 // A repo with the reviewed code at one commit (the review's head) and a later commit that changed the lines given.
-function makeRepo({ ledger = {}, unit = { unit: "T1a", tasks: [], commits: [] }, laterChange = { 3: "fixed line 3" }, green = true } = {}) {
+// laterFiles: other files the later commit writes; config: the test config the run opened with.
+function makeRepo({ ledger = {}, unit = { unit: "T1a", tasks: [], commits: [] }, laterChange = { 3: "fixed line 3" }, laterFiles = {}, config = CONFIG_TEXT, green = true } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "stale-findings-")));
   tempDirs.push(dir);
   execFileSync("git", ["init", "-q"], { cwd: dir });
@@ -111,15 +113,17 @@ function makeRepo({ ledger = {}, unit = { unit: "T1a", tasks: [], commits: [] },
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "reviewed");
   const reviewedHead = git(dir, "rev-parse", "HEAD");
-  if (laterChange !== null) {
-    writeFileSync(join(dir, "cart.py"), cartWith(laterChange));
-    git(dir, "commit", "-q", "-am", "later fix");
+  if (laterChange !== null || Object.keys(laterFiles).length > 0) {
+    if (laterChange !== null) writeFileSync(join(dir, "cart.py"), cartWith(laterChange));
+    for (const [file, text] of Object.entries(laterFiles)) writeFileSync(join(dir, file), text);
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "later fix");
   }
   const taskDir = join(dir, ".pairingbuddy", "run", "task");
   mkdirSync(join(taskDir, "artifacts"), { recursive: true });
-  writeFileSync(join(dir, ".pairingbuddy", "test-config.json"), CONFIG_TEXT);
+  writeFileSync(join(dir, ".pairingbuddy", "test-config.json"), config);
   const ledgerPath = join(taskDir, "ledger.json");
-  writeLedger(ledgerPath, makeLedger({ subjects: [{ stage: SAFETY_NET, attempt: 1, pieces: [], head: reviewedHead }], ...ledger }));
+  writeLedger(ledgerPath, makeLedger({ configHash: sha256(config), subjects: [{ stage: SAFETY_NET, attempt: 1, pieces: [], head: reviewedHead }], ...ledger }));
   if (green) recordGreenFullSuite(dir, ledgerPath);
   const unitPath = join(dir, ".pairingbuddy", "run", "unit.json");
   if (unit !== null) writeFileSync(unitPath, JSON.stringify(unit));
@@ -234,6 +238,28 @@ describe("a finding the review called fixed is checked against the diff before t
     reviewed(join(repo.taskDir, "artifacts"), { code: [RISK], tests: [OTHER] }, MISSED_OTHER);
 
     assert.equal(taskEndProblem(repo.dir, repo.ledger()), null);
+  });
+
+  // Live: a fix changed orders-queue.ts at other lines than the finding's, and its test file, and the end refused it.
+  test("one whose file the change reached at other lines lets the task end", () => {
+    const repo = makeRepo({ laterChange: { 28: "fixed elsewhere" } });
+    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK], tests: [OTHER] }, MISSED_OTHER);
+
+    assert.equal(taskEndProblem(repo.dir, repo.ledger()), null);
+  });
+
+  test("one whose file's own test file the change reached lets the task end", () => {
+    const repo = makeRepo({ laterChange: null, laterFiles: { "test_cart.py": "def test_quantity(): pass\n" }, config: PY_CONFIG });
+    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK], tests: [OTHER] }, MISSED_OTHER);
+
+    assert.equal(taskEndProblem(repo.dir, repo.ledger()), null);
+  });
+
+  test("a change to other files only, or to another file's test, leaves the claim unbacked", () => {
+    const repo = makeRepo({ laterChange: null, laterFiles: { "orders.py": "x = 1\n", "test_orders.py": "def test_orders(): pass\n" }, config: PY_CONFIG });
+    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK], tests: [OTHER] }, MISSED_OTHER);
+
+    assert.match(taskEndProblem(repo.dir, repo.ledger()) ?? "", /order_total ignores quantity \(cart\.py:3\)/);
   });
 });
 
