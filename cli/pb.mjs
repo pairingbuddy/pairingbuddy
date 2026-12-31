@@ -3238,8 +3238,8 @@ function placeholderStillIn(root, row) {
   }
 }
 
-// The claim stands only on pb's own run: every existing test it names runs and passes, and the placeholder is out of its
-// file. Then the test is covered by them (guard "existing"), its GREEN is skipped, and the placeholder's removal commits.
+// The claim stands only on pb's own run: every existing test it names runs and passes, and its placeholder is out. Then it
+// is covered by them (guard "existing"), its GREEN skipped, its row renamed to the first, and the removal commits.
 async function existingCoveredCheckpoint(context, row, claim) {
   const { root, ledger } = context;
   const id = row.test_id;
@@ -3281,7 +3281,7 @@ async function existingCoveredCheckpoint(context, row, claim) {
   const evidence = (sha) => (current) => {
     const withIt = withCovered(id, record, null, "existing")(sha)(current);
     const entry = perTestOf(withIt, id);
-    return withPerTest(withIt, id, { ...entry, covered: { ...entry.covered, existing, reason: claim.reason, proofs } });
+    return withTestRenames({ [id]: [selectorOf(rows[0])] })(withPerTest(withIt, id, { ...entry, covered: { ...entry.covered, existing, reason: claim.reason, proofs } }));
   };
   const done = plan === null ? noChange(context, evidence(head)) : commitPlan(context, plan, head, evidence);
   return { ...done, outcome: "covered", after: null };
