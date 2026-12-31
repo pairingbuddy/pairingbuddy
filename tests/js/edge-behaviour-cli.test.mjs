@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
+import { workRoute } from "../../shared-node/auto-route.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const CLI = join(ROOT, "cli", "pb.mjs");
@@ -93,6 +94,31 @@ test("a refused fix whose return names new_behaviour keeps each named behaviour 
   assert.equal(status, 1);
   assert.deepEqual(repo.ledger().tests.edgeGaps.map(({ text }) => text), ["the totals row", "the signature block"]);
   assert.deepEqual(repo.ledger().tests.edgeGaps[0].from.files, ["render.mjs"], "the files its behaviour lives in, for a test the human names later");
+});
+
+// Live (a safety-net run): a fix refused as new behaviour was rolled back, and only what it named in new_behaviour went
+// to the build; the review's other findings it was handed (a status loop that never ends, a missing test) were dropped.
+// A finding is never dropped by the step that cannot do it: each goes where what it changes sends it (workRoute).
+test("a refused fix hands every review finding it was given on by what the finding changes, beside what it named", () => {
+  const key = "code-safety-net.fix.g1.r2.a1";
+  const repo = makeRepo({ stage: "code-safety-net", key, changes: { "render.mjs": `export function render(out) {\n${sections(20)}\n  return out;\n}\n` }, artifact: { new_behaviour: ["the totals row"] } });
+  const findings = [
+    { rule: "a watch ends", severity: "medium", kind: "fix-here", title: "the orders status loop never ends its watch", claim: "It polls forever.", where: "render.mjs:2", changes: "behaviour" },
+    { rule: "behaviour is tested", severity: "medium", kind: "fix-here", title: "no test covers an empty widget list", claim: "Nothing checks it.", where: "tests/a.mjs:1" },
+    { rule: "one name per thing", severity: "low", kind: "drift", title: "the widget helper repeats the orders helper", claim: "Two copies.", where: "render.mjs:1", changes: "structure" },
+  ];
+  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "artifacts", "code-safety-net.lens.code.r1.a1.json"), JSON.stringify({ pb_key: "code-safety-net.lens.code.r1.a1", ambiguity: null, not_checked: null, findings }));
+
+  const { status } = pb(repo, "checkpoint", "--step", "fix", "--from", key);
+
+  assert.equal(status, 1);
+  const routed = repo.ledger().tests.edgeGaps.map((gap) => [gap.text, workRoute(gap)]);
+  assert.deepEqual(routed, [
+    ["the totals row", "build"],
+    ["the orders status loop never ends its watch (render.mjs:2)", "build"],
+    ["no test covers an empty widget list (tests/a.mjs:1)", "build"],
+    ["the widget helper repeats the orders helper (render.mjs:1)", "refactor"],
+  ]);
 });
 
 test("a fix whose return names new_behaviour commits the rest, and pb hands each behaviour to the build", () => {

@@ -234,8 +234,9 @@ function fixAgentType(fix, lenses) {
 //   'kept': the checker found it better, or the lint passed a redraft of lint findings alone; a fix that committed nothing
 //     is kept unchecked (checked false): it changed nothing, so it answered nothing.
 //   'partial': the checker named one finding the fix missed: its commit stands, and that finding's lens is left as is.
-//   'rejected', 'red', 'hook-refused', 'return-refused', 'lint-failed', 'finish-refused', 'unjudged', 'relay-lost',
-//     'handed-to-build': the fix is rolled back, and every finding is left as is.
+//   'rejected', 'red', 'hook-refused', 'return-refused', 'lint-failed', 'finish-refused', 'unjudged', 'relay-lost': the fix
+//     is rolled back, and every finding is left as is.
+//   'handed-to-build': refused as new behaviour, so nothing was committed; pb handed each finding on by what it changes.
 async function fixOnce(config, group, fixAttempt, spent) {
   const fix = config.fix;
   const artifactMode = fix.mode === 'artifact';
@@ -333,7 +334,7 @@ async function fixLoop(config, survivors) {
   // A fix its check did not find better was rolled back as the check returned (its pb_call).
   const rollback = await rollbackFix(config, { group, fixAttempt: attempts, artifactMode }, key, spent, { unjudged: UNJUDGED.has(outcome), ranByHook: outcome === 'rejected' ? verdict?.pb_call : null });
   const lessons = [
-    rollback.ok ? `the fix was set aside (${outcome}${why === undefined ? '' : `: ${why}`}), so its findings are left as is` : `pb refused to set the fix aside (${rollback.why}), so its findings are left as is`,
+    rollback.ok ? `the fix was set aside (${outcome}${why === undefined ? '' : `: ${why}`}), so its findings are ${outcome === 'handed-to-build' ? 'handed on by what each changes' : 'left as is'}` : `pb refused to set the fix aside (${rollback.why}), so its findings are left as is`,
     ...(typeof verdict?.what_went_wrong === 'string' && verdict.what_went_wrong !== '' ? [verdict.what_went_wrong] : []),
     ...(rollback.printed?.note === undefined ? [] : [rollback.printed.note]),
   ];

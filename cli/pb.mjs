@@ -70,7 +70,7 @@ import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
 import { StackRefused, closedParentReason, dependencyChainOf, inferredDependency, inferredStackDoubt, partParentDoubt, restackAct, stackFor } from "../shared-node/stack.mjs";
 import { renumberPbRepeats, withRenamedTasks } from "../shared-node/task-numbers.mjs";
 import { humanRecorded, unitTakesProblem, humanTaskProblems, letterChainNotices, parsePlan, pendingTasks, planStep, stepPastHumans, taskDone, unitStates } from "../shared-node/plan.mjs";
-import { readsPieces } from "../shared-node/lens-merge.mjs";
+import { inFollowUpScope, readsPieces } from "../shared-node/lens-merge.mjs";
 import { unitSummary as unitSummaryForLenses } from "../shared-node/unit-summary.mjs";
 import { clearRunInputs, publishTask, retaskProblem, retaskedLedger, runEndProblem, runTask, stampedTask, taskText, withoutStaleQuestions } from "../shared-node/run-task.mjs";
 import { checkCoverage, missingChecks } from "../shared-node/check-detect.mjs";
@@ -88,7 +88,7 @@ import { LOOP_FILE, noteTold, parkInputs, stateFingerprint } from "../shared-nod
 import { SKIP_HOLD, planShaOf, readSkips, skipsPathOf } from "../shared-node/route-skip.mjs";
 import { autoRunOf, isAutoMode } from "../shared-node/auto-mode.mjs";
 import { SESSION_RECORD_SOURCE, autoNow } from "../shared-node/session-mode.mjs";
-import { BEHAVIOUR, HARD, STALL_AFTER, workRoute, routeOf as holdRouteOf, conflictRunStep, pausedOver, retryCause, sendBackMayGo, dirtyHold, takeBaseHold, takeInStep, takeInWay, triesSpentAt, withStageTry } from "../shared-node/auto-route.mjs";
+import { BEHAVIOUR, STRUCTURE, changesOf, HARD, STALL_AFTER, workRoute, routeOf as holdRouteOf, conflictRunStep, pausedOver, retryCause, sendBackMayGo, dirtyHold, takeBaseHold, takeInStep, takeInWay, triesSpentAt, withStageTry } from "../shared-node/auto-route.mjs";
 import { clearPause, limitHold, readPause, writePause } from "../shared-node/pause.mjs";
 import { noteBuildDrift, readDriftMarker } from "../shared-node/session-build.mjs";
 import { driftOver } from "../shared-node/build-drift.mjs";
@@ -3953,41 +3953,41 @@ const EDGE_STEPS = new Set(["fix", "mend", "docs", "config", "refactor-step"]);
 // The files a step's commit would carry, as they stand at HEAD and in the tree (null: not there).
 const changedFilesOf = (root, paths) => paths.map((path) => ({ path, before: fileAtCommit(root, "HEAD", path), after: textOrNull(join(root, path)) }));
 
-// Keeps behaviour for the build as edge gaps, each from this key's step. A refused step's own try is kept once per step and
-// item of the attempt, so its retries add no copy of it. files: the code files the step changed, where the behaviour
-// lives (a gap whose files are all docs is no behaviour: edgeGapStates).
-function recordEdgeGaps(path, { step, key }, texts, { refused = false, files = [], kind = null } = {}) {
+// Keeps the work a step leaves as edge gaps, each whole, for whoever what it changes names (workRoute). A refused step's
+// work is kept once per step and item of the attempt. files: the code files it changed (all docs is no behaviour).
+function recordEdgeGaps({ step, key, path }, items, { refused = false, files = [] } = {}) {
   const { stage, attempt, role, item } = parseKey(key);
   const source = `${stage}.${role}.${item ?? "-"}.a${attempt}`;
+  const from = { stage, attempt, key, step, source, ...(refused ? { refused: true } : {}), ...(files.length > 0 ? { files } : {}) };
   updateLedger(path, (ledger) => {
-    if (refused && (ledger.tests?.edgeGaps ?? []).some(({ from }) => from?.source === source && from.refused === true)) return ledger;
-    return { ...ledger, tests: withEdgeGaps(ledger.tests, texts, { stage, attempt, key, step, source, ...(refused ? { refused: true } : {}), ...(files.length > 0 ? { files } : {}) }, "edge", { kind }) };
+    if (refused && (ledger.tests?.edgeGaps ?? []).some((gap) => gap.from?.source === source && gap.from.refused === true)) return ledger;
+    return { ...ledger, tests: items.reduce((tests, { text, kind }) => withEdgeGaps(tests, [text], from, "edge", { kind }), ledger.tests) };
   });
 }
 
+// What a step's return declares it leaves (Progress rule 1): each new_behaviour and new_structure item.
+const declaredWork = (artifact) => [...newBehaviourOf(artifact).map((text) => ({ text, kind: null })), ...newStructureOf(artifact).map((text) => ({ text, kind: STRUCTURE }))];
+
 // A change outside RED and GREEN that writes new behaviour (or a docs step that changes code, or a code refactor that
-// changes what its tests check) is refused before any test runs. New behaviour is kept as an edge gap: the build writes it
-// as a new test case, RED first. failingFirst: tests that failed before the change are its RED (a mend of a red suite).
+// changes what its tests check) is refused before any test runs (failingFirst: a mend's RED). Refused as new behaviour, it
+// drops none of its work (Progress rule 5): what it declared, and each review finding its fix was handed (the attempt's
+// lens survivors in a follow-up's scope), go on by what each declares it changes. Its approach is no work.
 function assertNoEdgeBehaviour(context, plan, { failingFirst = false } = {}) {
-  const { step, key, root, path } = context;
+  const { step, key, root, ledger } = context;
   if (!EDGE_STEPS.has(step)) return;
   const problem = edgeBehaviourProblem({ step, role: parseKey(key).role, files: changedFilesOf(root, plan.paths), failingFirst });
   if (problem === null) return;
-  // Only what it declared in new_behaviour (Progress rule 1): its approach or subject is no test case.
-  if (problem.kind === "new-behaviour") recordEdgeGaps(path, context, newBehaviourOf(returnOrNull(root, key)), { refused: true, files: codeFilesOf(plan.paths) });
+  const scope = followUpScopeOf(root).followUpScope;
+  const findings = (lensRoundAt(artifactsDirOf(root), ledger.stage, ledger.taskType, undefined, ledger).survivors ?? []).filter((finding) => scope === undefined || inFollowUpScope(finding, scope));
+  if (problem.kind === "new-behaviour") recordEdgeGaps(context, [...declaredWork(returnOrNull(root, key)), ...findings.map((finding) => ({ text: findingGist(finding), kind: changesOf(finding) }))], { refused: true, files: codeFilesOf(plan.paths) });
   throw new Refusal(problem.text);
 }
 
-// The behaviour a step's return names in new_behaviour, kept as edge gaps for the build, and the structure it names in
-// new_structure, kept as gaps of kind structure for the refactor route. Returns how many behaviours it named.
+// The work a committed step's return declares, kept as edge gaps. Returns how many behaviours it named.
 function handNewBehaviour(context) {
-  const artifact = EDGE_STEPS.has(context.step) ? returnOrNull(context.root, context.key) : null;
-  if (artifact === null) return 0;
-  const [texts, structure] = [newBehaviourOf(artifact), newStructureOf(artifact)];
-  const files = texts.length + structure.length > 0 ? codeFilesOf(pathsOfArtifact(context.root, context.key)) : [];
-  if (texts.length > 0) recordEdgeGaps(context.path, context, texts, { files });
-  if (structure.length > 0) recordEdgeGaps(context.path, context, structure, { files, kind: "structure" });
-  return texts.length;
+  const items = EDGE_STEPS.has(context.step) ? declaredWork(returnOrNull(context.root, context.key)) : [];
+  if (items.length > 0) recordEdgeGaps(context, items, { files: codeFilesOf(pathsOfArtifact(context.root, context.key)) });
+  return items.filter(({ kind }) => kind === null).length;
 }
 
 // What an acceptance run's record keeps of its output.
