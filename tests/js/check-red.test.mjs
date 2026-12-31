@@ -23,13 +23,14 @@ test("the red checks of a run are its failing runs, each with its command and it
   assert.match(checks[0].excerpt, /TS2322/);
 });
 
-test("the excerpt is short: capped, with an ellipsis, on one line", () => {
-  const long = `${TSC_ERROR}\n${"x".repeat(2000)}`;
+test("the excerpt is short: the output's end, after an ellipsis, on one line", () => {
+  const long = `${"x".repeat(2000)}\n${TSC_ERROR}`;
 
   const excerpt = checkExcerpt(long);
 
   assert.ok(excerpt.length <= CHECK_EXCERPT_MAX, `${excerpt.length} chars`);
-  assert.ok(excerpt.endsWith("…"));
+  assert.ok(excerpt.startsWith("…"));
+  assert.ok(excerpt.endsWith(TSC_ERROR));
   assert.ok(!excerpt.includes("\n"));
   assert.equal(checkExcerpt("  short error \n"), "short error");
 });
