@@ -88,18 +88,19 @@ test("a wrong step skipped with nothing else left: the open unit is parked with 
   assert.match(skips[0].key, /^open-unit:T1a:[0-9a-f]{64}$/);
 });
 
-test("a safety refusal is never skipped into acting: the refusal stands, nothing is set aside, and pb says the dead end", () => {
+// Rule 0: a publish refusal only the human lifts holds the publish, not a code run's step, so that step can be skipped;
+// the refusal goes with the unit set aside, and still holds its publish there.
+test("a publish safety refusal holds only the publish: a code run's step skipped sets the unit aside with the refusal", () => {
   const { repo } = openUnit();
   writeFileSync(join(repo.dir, ".pairingbuddy", "run", "human-wait.json"), JSON.stringify({ verb: "publish", message: "the diff holds what looks like a secret", lines: ["!x/pb human leak"], actions: [{ label: "Review it", argv: ["leak"] }], at: new Date().toISOString() }));
   const head = git(repo.dir, "rev-parse", "HEAD");
 
-  const said = skip(repo, "pb is wrong about the secret");
+  const said = skip(repo, "pb is wrong about the order");
 
-  assert.equal(said.skipped ?? null, null, JSON.stringify(said));
+  const [id] = parkedIds(repo.dir);
+  assert.equal(said.skipped?.set?.kind, "open-unit", JSON.stringify(said));
   assert.doesNotMatch(said.action, /Run \S+ publish\b/);
-  assert.match(said.action, /end the turn/);
-  assert.equal(parkedIds(repo.dir).length, 0);
-  assert.ok(existsSync(join(repo.dir, ".pairingbuddy", "run", "human-wait.json")), "the refusal stands");
+  assert.ok(existsSync(join(repo.dir, ".pairingbuddy", "parked", id, ".pairingbuddy", "run", "human-wait.json")), "the refusal goes with the unit");
   assert.equal(git(repo.dir, "rev-parse", "HEAD"), head);
 });
 

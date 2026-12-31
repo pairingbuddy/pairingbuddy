@@ -89,6 +89,21 @@ test("a reversed change to a key the file did not have removes the key", () => {
   assert.equal(JSON.parse(readFileSync(path, "utf8")).runners.fake.timeout_seconds, undefined);
 });
 
+test("a null value removes the key: a runner proposed away is gone, and its reverse puts it back", () => {
+  const repo = makeRepo();
+  const path = join(repo.dir, ".pairingbuddy", "test-config.json");
+  const config = JSON.parse(readFileSync(path, "utf8"));
+  const orders = { name: "orders", command: "node orders.mjs", test_directory: "orders", file_pattern: "*.mjs", run_args: [] };
+  writeFileSync(path, JSON.stringify({ ...config, runners: { ...config.runners, orders } }));
+
+  const { code, stderr } = pb(repo, "config", "propose", "test-config.json", "runners.orders", "null", "--reason", "no orders tests");
+
+  assert.equal(code, 0, stderr);
+  assert.equal(Object.hasOwn(JSON.parse(readFileSync(path, "utf8")).runners, "orders"), false);
+  assert.equal(pb(repo, "human", "config", "reverse", "1").code, 0);
+  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")).runners.orders, orders);
+});
+
 test("a test-config change pb applied is accepted by the run, as the human's own edit would be", () => {
   const repo = makeRepo();
 

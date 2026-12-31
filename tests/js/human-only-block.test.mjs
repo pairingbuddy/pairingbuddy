@@ -95,6 +95,17 @@ test("pending hits offer the leak decision in /pb-questions with no kept refusal
   assert.deepEqual(doorItems({ refusal: humanWaitOf({ findings: [HIT], allowed: [{ ...HIT, at: "2026-12-28T10:00:00.000Z" }] }) }), []);
 });
 
+// Rule 0: a leak decision gates publishing only. A code run open on the unit's accepted rework goes on while the hits
+// wait, and the publish asks again when it comes round.
+test("leak hits not allowed hold only the publish: a code run open on the unit goes on", () => {
+  const repo = makeRepo();
+  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "leak-findings.json"), JSON.stringify([HIT]));
+
+  const action = statusAction(repo);
+
+  assert.doesNotMatch(action, /a line only the human types|leak allow/, action);
+});
+
 test("a parked unit with leak hits not allowed is not settled, even with no kept refusal in its run", () => {
   const entry = { id: "001-widget", unit: "Widget", kind: "decision", held: true, head: HEAD, offered: [] };
   const ledger = { policy: AUTO, stop: null, needsHuman: null };

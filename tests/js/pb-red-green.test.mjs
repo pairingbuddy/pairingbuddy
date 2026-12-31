@@ -558,6 +558,18 @@ describe("GREEN", IN_PARALLEL, () => {
     assert.ok(repo.runs().some((argv) => argv[0] === "tests/a.mjs::t0"), `the earlier test ran: ${JSON.stringify(repo.runs())}`);
   });
 
+  // Rule 2: a test is green when its whole file passes at HEAD. A test the file held before the task (no row names it)
+  // that this GREEN broke fails the check, once no open row of the task is left in the file.
+  test("a GREEN that breaks a test no row names, in a file of the task with no open row, is refused naming the file", () => {
+    const closed = { selector: { runner_id: "fake", test_file: "tests/a.mjs", test_function: "t0" }, red: { done: true }, green: { done: true } };
+    const repo = makeRepo({ rows: [row("t0"), row("t1")], outcomes: { "tests/a.mjs::t0": 0, "tests/a.mjs::t1": 1, "tests/a.mjs::orders": 0 }, ledger: { tests: { perTest: { t0: closed } } } });
+    greenReady(repo, { outcomes: { "tests/a.mjs::t0": 0, "tests/a.mjs::t1": 0, "tests/a.mjs::orders": 1 } });
+    const seed = repo.head();
+
+    assertRefused(repo, seed, step(repo, "green", greenKey()), /broke an earlier test of this task[\s\S]*tests\/a\.mjs/);
+    assert.ok(repo.runs().some((argv) => argv.length === 1 && argv[0] === "tests/a.mjs"), `the file ran whole: ${JSON.stringify(repo.runs())}`);
+  });
+
   test("only the selected test decides: another failing test in the file does not hold it back", () => {
     const repo = makeRepo({ rows: [row("t1"), row("t2")], outcomes: { "tests/a.mjs::t1": 1, "tests/a.mjs::t2": 1 } });
     greenReady(repo, { outcomes: { "tests/a.mjs::t1": 0, "tests/a.mjs::t2": 1 } });

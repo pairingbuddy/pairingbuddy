@@ -268,7 +268,7 @@ from wording.
 2. **Facts come from the tree at HEAD, not stored records.** A claim pb acts on is recomputed at HEAD before pb acts on
    it: conflict markers and dropped base work (`shared-node/detector-born.mjs` retires a detector's question once it no
    longer fires), a finding still standing (`shared-node/finding-standing.mjs`, `shared-node/stale-findings.mjs`), a red
-   suite (the checkpoint's own run), whether publishing force-pushes a fix unit's PR branch (its PR head is not in the
+   suite (the checkpoint's own run), a closed test green (the whole of its file passes at HEAD through the runner that owns it, once no open row of the task is left there: `runClosedTests` in `cli/pb.mjs`), whether publishing force-pushes a fix unit's PR branch (its PR head is not in the
    branch's history: `rewrittenBranch` in `shared-node/approval-carry.mjs`), and whether a step would be refused (its precondition, rule 3, read again each time
    pb names it). A "done" pb recorded is such a claim, never an agent's report: a listed test is done when HEAD holds it
    and it is no placeholder, a finding the review called fixed is fixed when the change since it was judged reached its
@@ -278,9 +278,10 @@ from wording.
    state exposes that refusal as its precondition (`shared-node/preconditions.mjs`: `pb task end`, `pb publish`,
    `pb run open`, `pb unit status`, `pb unit switch`), a function that reads and never writes. The verb refuses with it,
    and where `pb status --action` chooses the step (`stepFor` in `shared-node/next-action.mjs`, and so the Stop hook, the
-   band and the pane) each candidate is taken only when the step it names passes (`firstPassing`): a line only the human
-   types, the parked units' step, then the run's own. A line only the human types is asked exactly when such a block
-   stands, read from the run as it is, never from a record that it was handed out: leak hits the human has not allowed
+   band and the pane) each candidate is taken only when the step it names passes (`firstPassing`): the parked units' step,
+   then the run's own. A line only the human types holds only the step of the verb that asked for it, named or refused
+   (rule 0): a leak decision holds the publish, and a code run open on the unit's accepted work goes on meanwhile. It is
+   asked exactly when such a block stands, read from the run as it is, never from a record that it was handed out: leak hits the human has not allowed
    are that block whether or not the refusal naming them was kept (`humanWaitOf` in `shared-node/human-wait.mjs`, read
    by the step, the fingerprint, the settle rule and `/pb-questions`), and a unit whose block is the unpublished unit it
    stacks on waits on that unit, held or not, so it is no question for the human (`waits-on-root` in `parkedRoute`,
