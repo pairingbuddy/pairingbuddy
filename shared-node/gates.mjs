@@ -755,7 +755,7 @@ function answeredByFix(a, b) {
 // against HEAD first (laterFixed: (where, since) => fixed by a later commit, stale-findings.mjs): the review judged it
 // before the safety net's own fix and the commits after it landed, so one they fixed is accepted, never queued.
 // The blocking survivors of the task's reviews that a kept fix answered, by the lens rule (keptFixLenses): a claim the
-// task's end checks against the diff (preconditions.mjs unbackedDone).
+// stage's finish and the task's end check against the diff (preconditions.mjs unbackedDone).
 export const fixedSurvivors =(root, ledger, contract) => reviewedStages(ledger, contract).flatMap((stage) => survivorsWithOutcome(artifactsDir(root), stage, ledger, "fixed"));
 
 export function triageUnfixed(dir, ledger, contract, laterFixed = () => false) {

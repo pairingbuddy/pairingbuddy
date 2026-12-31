@@ -79,7 +79,7 @@ import { gitLooker, standingSplit } from "../shared-node/finding-standing.mjs";
 import { findRunRoot } from "../shared-node/run-root.mjs";
 import { healHumanQueue, recoverCountedQuestions } from "../shared-node/question-recovery.mjs";
 import { HUMAN_WAIT_FILE, humanLinesIn } from "../shared-node/human-wait.mjs";
-import { droppedMergeProblem, edgeGapRows, publishStateProblem, refusedAction, runOpenProblem, runOpenRefusal, taskEndProblem, textAt, unitSwitchProblem } from "../shared-node/preconditions.mjs";
+import { droppedMergeProblem, edgeGapRows, publishStateProblem, refusedAction, runOpenProblem, runOpenRefusal, taskEndProblem, textAt, unbackedDone, unitSwitchProblem } from "../shared-node/preconditions.mjs";
 import { planStepFor, unitPlanFacts, unitReadyToPublish } from "../shared-node/next-unit.mjs";
 import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, fixAttemptRound, parseKey } from "../shared-node/keys.mjs";
@@ -4345,7 +4345,7 @@ async function stageFinish(args) {
     assertStageActive(ledger, "finish");
     if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
     const { name, attempt } = ledger.stage;
-    const problems = finishProblems(contract, ledger, artifactsDir, head, headTree, parkInputs(root));
+    const problems = [...finishProblems(contract, ledger, artifactsDir, head, headTree, parkInputs(root)), unbackedDone(root, ledger)].filter((problem) => problem !== null);
     // A full suite that failed is no missing evidence: the stage's workflow sends the run back (pb stage back), or goes on
     // with it, the stage finishing on it (goesOn). No stop is set here, or the send-back would be refused.
     const suiteOnly = problems.length > 0 && problems.every((problem) => problem.startsWith("tests:full failed"));

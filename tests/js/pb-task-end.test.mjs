@@ -329,7 +329,7 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
     const key = "code-tdd.create-test-placeholders.-.r1.a1";
     writeFileSync(join(repo.taskDir, "artifacts", `${key}.json`), JSON.stringify({ pb_key: key, ambiguity: "", files_changed: [], tests: [{ test_id: "t1", test_case_id: "c", scenario_id: "s", runner_id: "fake", test_file: "tests/a.test.mjs", test_function: "t1" }] }));
 
-    assertRefused(taskEnd(repo), /pb never ends a task on a test that is gone or still a placeholder: t1 \(t1 in tests\/a\.test\.mjs\): its body is still the placeholder/);
+    assertRefused(taskEnd(repo), /pb never takes a test that is gone or still a placeholder as done: t1 \(t1 in tests\/a\.test\.mjs\): its body is still the placeholder/);
     assertRunKept(repo);
   });
 
