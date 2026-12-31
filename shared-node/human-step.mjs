@@ -11,8 +11,8 @@
 //   - else, in a plan with Depends on lines: the unit's own Depends on chain;
 //   - else: every earlier unit in the plan order.
 import { dependencyChainOf } from "./stack.mjs";
+import { pendingTasks } from "./plan.mjs";
 
-const pendingTasks = (planUnit) => (planUnit?.tasks ?? []).filter(({ checked, skipped }) => !checked && !skipped);
 const unfinished = (planUnit, parked) => pendingTasks(planUnit).length > 0 || parked.includes(planUnit.unit);
 
 // Whether the unit's step reaches main or releases: what the plan declares (plan.mjs, its Promotes: line), never what

@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { stateFingerprint } from "../../shared-node/auto-loop.mjs";
+import { parkInputs, stateFingerprint } from "../../shared-node/auto-loop.mjs";
 
 const dirs = [];
 after(() => {
@@ -73,4 +73,20 @@ test("the base's tip is an input: a base that moved lets the same step be tried 
   commitOnBase();
 
   assert.notEqual(stateFingerprint(dir), before);
+});
+
+// pb's own skip is a park (Progress rules 3 and 4): it keeps the inputs that could have stopped the unit's work, pb's build,
+// the config, the guidance and the tips of the unit's refs, and the task is owed again once any of them moves.
+test("a park's inputs stay while nothing moves, and move with the build, the guidance or a ref's tip", () => {
+  const { dir, commitOnBase } = repo();
+  const now = () => withBuild("build-a", () => parkInputs(dir, ["main", "base-branch"]));
+  const before = now();
+
+  assert.equal(now(), before, "nothing moved, so the task stays set aside: no loop");
+  assert.notEqual(withBuild("build-b", () => parkInputs(dir, ["main", "base-branch"])), before);
+  commitOnBase();
+  assert.notEqual(now(), before, "the base moved");
+  const moved = now();
+  writeFileSync(join(dir, ".pairingbuddy", "test-config.json"), JSON.stringify({ runners: {} }));
+  assert.notEqual(now(), moved, "the config moved");
 });

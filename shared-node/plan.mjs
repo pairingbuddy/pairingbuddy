@@ -32,8 +32,7 @@ import { isHumanTitle } from "./plan-text.mjs";
 
 // The line pb human task done writes under a task's box (plan-boxes.mjs HAND_DONE_LINE), alone on its body line.
 const HAND_DONE = /^Done by hand: accepted$/m;
-// The line pb human task skip writes there (plan-boxes.mjs SKIPPED_LINE), with the reason, or pb's own when it settled the
-// unit in auto mode (SKIPPED_BY_PB_LINE).
+// The line a skip writes there (plan-boxes.mjs withSkipped): the human's, or pb's own park (liftedParks lifts it).
 const SKIPPED = /^Skipped by (the human|pb):/m;
 // The line pb unit merge writes under a merge task's box once the merge is recorded and the suite green (plan-boxes.mjs
 // MERGED_BY_PB_LINE): the task is pb's own, so it needs no task record.
@@ -130,6 +129,7 @@ export const humanRecorded = (task) => task.handDone === true || (task.mergedByP
 
 // A task still to do: unticked, and not one the human held or dropped.
 const isPending = (task) => !taskDone(task);
+export const pendingTasks = (unit) => (unit?.tasks ?? []).filter(isPending);
 const firstUncheckedTask = (unit) => unit.tasks.find(isPending);
 
 // The first unchecked task in document order with its unit and tracer, or null when every task is checked.
@@ -349,15 +349,15 @@ function handTickedStop(unit, recorded) {
 }
 
 // The per-unit state:
-//   published   - the unit has a PR: line.
+//   published   - the unit has a PR: line, and no fix unit open on that pull request has a task of it left to do (open).
 //   open        - it has unchecked, unskipped tasks and every checked non-human one has a record.
 //   hand-ticked - it has a checked non-human task with no record, next to unchecked ones.
 //   accepted    - it is fully checked and marked Legacy: accepted, or the human skipped every agent task in it.
 //   unpublished - it is fully checked, has an agent task, and every agent task is recorded (human tasks need no record).
 //   legacy      - it is fully checked and an agent task has no record, or it has no agent task.
 //   parked      - (unitStates only) pb set it aside, with its records, while it waits on the human.
-function unitState(unit, recorded) {
-  if (unit.pr) return "published";
+function unitState(unit, recorded, openUnit) {
+  if (unit.pr) return openUnit?.fixOf === unit.pr && unit.tasks.some(isPending) ? "open" : "published";
   if (unit.tasks.some(isPending)) return handTicked(unit, recorded).length > 0 ? "hand-ticked" : "open";
   if (unit.legacy) return "accepted";
   const kept = unit.tasks.filter((task) => !task.skipped);
@@ -371,7 +371,7 @@ function unitState(unit, recorded) {
 // set aside while they wait on the human, with their records) is "parked": the plan steps past it. A parked unit blocks
 // none that depend on it (principle 4): they go on, stacked on its last green commit.
 export function unitStates(units, { plan, openUnit, parked = [] }) {
-  return units.map((unit) => (parked.includes(unit.unit) && openUnit?.unit !== unit.unit ? "parked" : unitState(unit, recordedTitles(unit, plan, openUnit))));
+  return units.map((unit) => (parked.includes(unit.unit) && openUnit?.unit !== unit.unit ? "parked" : unitState(unit, recordedTitles(unit, plan, openUnit), openUnit)));
 }
 
 // When the plan stops at a [HUMAN] task in a unit nobody opened yet, the plan's next task past it, in a later unit: what pb

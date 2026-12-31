@@ -11,6 +11,7 @@ import { firesFor, stampDetector } from "./detector-born.mjs";
 import { decisionBehaviour, writeDecision } from "./task-decision.mjs";
 import { publishTask } from "./run-task.mjs";
 import { changesOf } from "./auto-route.mjs";
+import { parkInputs } from "./auto-loop.mjs";
 import { kindOf, withNotes, withProposals } from "./human-queue.mjs";
 import { chainOf, ledgerKeyOf, readReworkLedger } from "./rework-ledger.mjs";
 import { PROJECT_RUN_FILES, PROPOSALS_FILE, projectFileOf } from "./project-store.mjs";
@@ -316,7 +317,7 @@ export function setReworkAside(root, title) {
   if (unit === null || !ceilingStops(unit, chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries, title)) return false;
   const asked = unit.questions.filter((q) => q.settled === "rework" && reworkTitles(q).includes(title));
   const planPath = planFileOf(root, unit.plan);
-  writePlanText(planPath, withSkipped(readFileSync(planPath, "utf8"), { path: unit.plan, title }, ceilingNote(asked[0]?.ambiguity ?? title), { by: "pb" }));
+  writePlanText(planPath, withSkipped(readFileSync(planPath, "utf8"), { path: unit.plan, title }, ceilingNote(asked[0]?.ambiguity ?? title), { park: { inputs: parkInputs(root, [unit.base].filter(Boolean)), refs: [unit.base].filter(Boolean) } }));
   writeJson(path, withNotes({ ...unit, questions: unit.questions.map((q) => (asked.includes(q) ? { ...q, settled: "keep" } : q)) }, asked.map((q) => ({ gate: q.gate, task: q.task, note: ceilingNote(q.ambiguity) }))));
   return true;
 }

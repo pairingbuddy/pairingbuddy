@@ -53,6 +53,22 @@ describe("unit fix", () => {
     assert.equal(targetBranch({ pr: { base_branch: "develop" } }, unit), "main", "the PR keeps its own base");
   });
 
+  // A task pb set aside in a drafted unit, owed again, is built as a fix on the draft's branch: the fix unit takes the plan's
+  // task and stays a fix, so publish asks a record only for what it built and pushes to the same pull request.
+  test("a fix unit on a drafted unit's PR opens the run for its task owed again, and stays a fix", () => {
+    const { repo, pbPr } = publishedBranch();
+    const { plan } = pbJson(pbPr({}, "plan", "new", "Widgets").stdout);
+    writeFileSync(join(repo.dir, plan), ["## Tasks", "", "### Tracer 1: Widgets", "", "#### PR: Widget", "", `PR: ${FAKE_PR_URL}`, "", "- [x] **Task W1**", "", "- [ ] **Task W2**", ""].join("\n"));
+    assert.equal(pbPr({}, "unit", "fix").code, 0);
+
+    const opened = pbPr({}, "run", "open", "--kind", "code", "--plan", plan);
+
+    assert.equal(opened.code, 0, opened.stderr);
+    const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
+    assert.deepEqual([unit.unit ?? null, unit.plan ?? null, unit.fixOf], [null, null, FAKE_PR_URL]);
+    assert.deepEqual(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8")).plan, { path: plan, title: "Task W2" });
+  });
+
   // A stacked PR whose parent branch moved (the PR below it changed): the branch is pushed, so pb takes the parent's new tip
   // in by a merge, never a rebase (auto-route.mjs takeInWay): the PR's own commits keep their shas and nothing is force-pushed.
   test("a fix unit whose PR base moved takes it in by a merge, keeping the PR head where it was", () => {

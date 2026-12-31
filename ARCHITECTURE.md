@@ -306,7 +306,13 @@ from wording.
    (`settlesItself` in `shared-node/parked-view.mjs`, first after an approved unit in `shared-node/parking.mjs`, and set
    aside to settle even when nothing else is left, `settles` in `shared-node/park-route.mjs`). pb keeps its green work,
    names the doubt on the unit (`SETTLE_STEP`), publishes it as a draft whose body lists that doubt under "Likely defects
-   left for review" (`settleDoubts`, written by `pb gate eval` with the body's other review lines), and goes on. Units
+   left for review" (`settleDoubts`, written by `pb gate eval` with the body's other review lines), and goes on. pb's own
+   skip of the open tasks is a park, not a decision about the work: its line keeps the inputs that could have stopped it
+   (`parkInputs` in `shared-node/auto-loop.mjs`: the guidance, the config, pb's build, the base's tip), and wherever pb names
+   a plan's next task a park whose inputs moved is lifted, so the task is owed again (`liftedParks`); while none moved it
+   stays, so no loop. A task owed again in a unit already out as a draft is built as a fix on the draft's branch, as the
+   human's draft rework is (`draftOwing` in `cli/pb.mjs`; a fix unit on that pull request takes it, `unitState` in
+   `shared-node/plan.mjs`). The human's skip stays final. Units
    stacked on it then publish on top of it (`retargetChildren` records their parent published), so no routing back to an
    unpublished root is needed beyond the units that wait on it by name. What still waits: the human's own stop or
    question, a later instruction of theirs at the gate, a unit that reaches main or releases (`Promotes:`), a `[HUMAN]`

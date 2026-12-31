@@ -297,9 +297,6 @@ export function reviewedMergesOf(unit, title) {
   return found[1].split(", ").map((prefix) => (unit?.baseMerges ?? []).find(({ sha }) => String(sha).startsWith(prefix))).filter((merge) => merge !== undefined);
 }
 
-// The first base merge a review task names, or null.
-export const reviewedMergeOf = (unit, title) => reviewedMergesOf(unit, title)[0] ?? null;
-
 // Every base merge with files resolved by hand that no review covers and no task in `titles` (the unit's plan tasks, done
 // or not, and its done tasks) names yet, in order. Once per merge: a review that ended in doubt is not run again.
 export function mergesNeedingReview(unit, titles) {

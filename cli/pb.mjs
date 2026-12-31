@@ -40,7 +40,7 @@ import { remoteOf } from "../shared-node/git-files.mjs";
 import { isChangelogPath, isKeptBothChangelog, keepBothChangelog } from "../shared-node/changelog-merge.mjs";
 import { GENERATOR_TIMEOUT_MS, GeneratedRefused, REBUILD_SUBJECT, declaredGenerators, generatorFailedSuite, generatorsOf, isGeneratedOf, mendSweep, mergeSplit, rebuildDue } from "../shared-node/generated-files.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
-import { PlanRefused, checkboxes, planFile, planLocation, replaceFile, tickPlanBox, withHandDone, withMergedByPb, withSkipped, withTicked, writePlanText, writePrLine } from "../shared-node/plan-boxes.mjs";
+import { PlanRefused, checkboxes, planFile, planLocation, replaceFile, tickPlanBox, withHandDone, withMergedByPb, withSkipped, withTicked, liftedParks, writePlanText, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { insertTaskInUnit, removeTask, replaceTask } from "../shared-node/plan-text.mjs";
 import { choosePlan, configFileOf, createPlan, listPlans, planDirOf, planFileOf } from "../shared-node/plan-store.mjs";
 import { sliceProblems } from "../shared-node/slice-check.mjs";
@@ -69,7 +69,7 @@ import { configDiff } from "../shared-node/config-seen.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
 import { StackRefused, closedParentReason, dependencyChainOf, inferredDependency, inferredStackDoubt, partParentDoubt, restackAct, stackFor } from "../shared-node/stack.mjs";
 import { renumberPbRepeats, withRenamedTasks } from "../shared-node/task-numbers.mjs";
-import { humanRecorded, unitTakesProblem, humanTaskProblems, letterChainNotices, parsePlan, planStep, stepPastHumans, taskDone, unitStates } from "../shared-node/plan.mjs";
+import { humanRecorded, unitTakesProblem, humanTaskProblems, letterChainNotices, parsePlan, pendingTasks, planStep, stepPastHumans, taskDone, unitStates } from "../shared-node/plan.mjs";
 import { readsPieces } from "../shared-node/lens-merge.mjs";
 import { unitSummary as unitSummaryForLenses } from "../shared-node/unit-summary.mjs";
 import { clearRunInputs, publishTask, retaskProblem, retaskedLedger, runEndProblem, runTask, stampedTask, taskText, withoutStaleQuestions } from "../shared-node/run-task.mjs";
@@ -84,7 +84,7 @@ import { planStepFor, unitPlanFacts, unitReadyToPublish } from "../shared-node/n
 import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, fixAttemptRound, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
-import { LOOP_FILE, noteTold, stateFingerprint } from "../shared-node/auto-loop.mjs";
+import { LOOP_FILE, noteTold, parkInputs, stateFingerprint } from "../shared-node/auto-loop.mjs";
 import { SKIP_HOLD, planShaOf, readSkips, skipsPathOf } from "../shared-node/route-skip.mjs";
 import { autoRunOf, isAutoMode } from "../shared-node/auto-mode.mjs";
 import { SESSION_RECORD_SOURCE, autoNow } from "../shared-node/session-mode.mjs";
@@ -475,8 +475,8 @@ function planTask(plan) {
   return {
     task: { description: next.title, ...(next.body ? { context: next.body } : {}) },
     plan: { path: context.plan, title: next.title },
-    // The unit.json to write when the open unit is still unnamed; null when it already carries the planned unit.
-    namedUnit: context.openUnit.unit == null ? { ...context.openUnit, unit: next.unit, plan: context.plan, ...planIdField(context), tracer: next.tracer } : null,
+    // The unit.json to write when the open unit is still unnamed and fixes no pull request (its work is past the PR's head).
+    namedUnit: context.openUnit.unit == null && !context.openUnit.fixOf ? { ...context.openUnit, unit: next.unit, plan: context.plan, ...planIdField(context), tracer: next.tracer } : null,
     // The unit is named here, so this is where it starts in the plan: say when it follows an unlinked parked letter.
     notices: context.openUnit.unit == null ? openingNotices({ next, context, units }) : [],
   };
@@ -515,6 +515,7 @@ function renumberPlanRepeats(plan) {
 // Reads the plan and steps it, refusing on format problems; the stop is returned for the caller to act on.
 function planStepOf(plan) {
   renumberPlanRepeats(plan);
+  liftParks(plan);
   const { root, units, problems, context } = readPlanContext(plan);
   refusePlanProblems(problems);
   const { next, stop } = planStep(units, context);
@@ -2095,7 +2096,7 @@ function humanTask(args) {
   if (action === "skip") {
     if (task.checked) throw new Refusal(`"${task.title}" is already ticked, so there is nothing to skip. Nothing was written`);
     if (task.skipped) return { ...said, skipped: "already recorded" };
-    skipInPlan(realPlan, text, plan, [task.title], reason);
+    writePlanText(realPlan, withSkipped(text, { path: plan, title: task.title }, reason));
     return { ...said, skipped: "recorded", reason, next: "Tell the session to go on: pb plan next passes over this task. To take it back, delete the line under its box" };
   }
   // A [HUMAN] task is the human's by its title: their command ticks its box, with no record line under it.
@@ -2104,10 +2105,13 @@ function humanTask(args) {
   return { ...said, done: "recorded", next: "Tell the session to go on: pb plan next counts this task as done" };
 }
 
-// The plan's tasks recorded skipped with the reason under each box, in one write: pb human task skip's record, and pb's own
-// when it settles a unit in auto mode (settleOpenUnit), so pb plan next passes over them.
-function skipInPlan(realPlan, text, plan, titles, reason, by = "the human") {
-  writePlanText(realPlan, titles.reduce((current, title) => withSkipped(current, { path: plan, title }, reason, { by }), text));
+// pb's own skips whose inputs moved since come back (plan-boxes.mjs liftedParks) wherever pb names a plan's next task; the
+// plan's units as they read after.
+function liftParks(plan) {
+  const { root, realPlan, text } = readPlan(plan);
+  const lifted = liftedParks(text, (refs) => parkInputs(root, refs));
+  if (lifted !== text) writePlanText(realPlan, lifted);
+  return parsePlan(lifted).units;
 }
 
 // pb final-check <id> --pass|--fail --note <words>: the result of a final check the session ran itself (a live, paid or manual
@@ -5500,12 +5504,21 @@ function noRunAnswerAsIs() {
   const told = noRunStep(root, [() => parked?.action, () => unitConflictAction(root)], auto);
   if (told.at === 0) return { ok: true, run: null, action: parked.action, ...(parked.holds ? { humanHolds: true, ...(auto ? { nothingCanGoOn: true } : {}) } : {}) };
   if (told.action !== null) return { ok: true, run: null, action: told.action, ...(told.humanHolds ? { humanHolds: true } : {}) };
-  // A draft rework on a unit no plan holds any more does not hold the plan's next unit up (draftPlanLost).
-  const rework = existsSync(unitPathOf(root)) ? undefined : readDrafts(root).find((draft) => typeof draft.rework === "string" && !draftPlanLost(root, draft));
-  if (rework !== undefined) return { ok: true, run: null, action: `The human asked to rework the draft ${rework.url} of ${rework.unit} before it is marked ready: ${rework.rework}. Run git switch ${rework.branch}, then ${pbCommand("unit fix")}, then run that rework as a task (${pbCommand("run open --kind task")}), end it and publish: the fix goes to the same draft` };
+  // The human's draft rework (none on a unit no plan holds any more, draftPlanLost), else a draft's task owed again (draftOwing).
+  const rework = existsSync(unitPathOf(root)) ? undefined : (readDrafts(root).find((draft) => typeof draft.rework === "string" && !draftPlanLost(root, draft)) ?? draftOwing(root));
+  const how = rework?.plan === undefined ? `run that rework as a task (${pbCommand("run open --kind task")})` : `run ${pbCommand(`plan next ${rework.plan}`)} and open the run for its task as it says (${pbCommand(`run open --kind code --plan ${rework.plan}`)})`;
+  if (rework !== undefined) return { ok: true, run: null, action: `${rework.plan === undefined ? `The human asked to rework the draft ${rework.url} of ${rework.unit} before it is marked ready: ${rework.rework}` : `A task of the draft ${rework.url} of ${rework.unit} that pb set aside is owed again: what could have stopped it moved since`}. Run git switch ${rework.branch}, then ${pbCommand("unit fix")}, then ${how}, end it and publish: the fix goes to the same draft` };
   if (unitHasFinishedTask(root)) return { ok: true, run: null, action: `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` };
   // A dirty file with no run open is the human's: pb never touches it, and it holds nothing up.
   return { ok: true, run: null, action: NO_RUN_ACTION };
+}
+
+// The first draft pb opened whose plan unit has a task to do again (liftParks), with that plan; undefined with none. A draft
+// whose branch has a unit parked waits on that unit's doubt, so a fix that stops is never opened again on the same inputs.
+function draftOwing(root) {
+  const owes = (draft) => ({ plan }) => existsSync(planFileOf(root, plan)) && liftParks(plan).some(({ pr, ...unit }) => pr === draft.url && pendingTasks(unit).length > 0);
+  const parked = parkedEntries(root).map(({ branch }) => branch);
+  return readDrafts(root).filter(({ branch }) => !parked.includes(branch)).map((draft) => ({ ...draft, plan: listPlans(root).find(owes(draft))?.plan })).find(({ plan }) => plan !== undefined);
 }
 
 // The open unit's questions for the human, as { questions: { open, likelySettled } } while any is open, else nothing.
@@ -8431,9 +8444,7 @@ function followUpStanding(root, planned, sha, where) {
   const goneWords = gone.map(({ print, why }) => `${print.gist} (${why})`).join("; ");
   if (standing.length === 0) {
     const reason = `every finding this follow-up carries no longer stands at ${at}: ${goneWords}`;
-    const { realPlan, text } = readPlan(planned.context.plan);
-    const titles = (planned.units.find(({ unit }) => unit === name)?.tasks ?? []).filter((task) => !taskDone(task)).map(({ title }) => title);
-    skipInPlan(realPlan, text, planned.context.plan, titles, reason, "pb");
+    skipOpenTasks(root, planned.context.plan, name, reason, [where]);
     throw new Refusal(`unit "${name}" was not opened: ${reason}. pb skipped its tasks in the plan, so run ${pbCommand(`plan next ${shellWord(planned.context.plan)}`)} and go on`);
   }
   const doubts = [
@@ -8954,10 +8965,9 @@ function staleSwitch(root, entry) {
 
 // ---------- pb settles a unit in auto mode ----------
 //
-// Principle 4 (ARCHITECTURE.md, Guardrail principles): genuinely stuck never stops the night. A unit set aside on a refusal
-// or a loop with no retry that brings anything new is settled by pb, once nothing else can move: it takes the decision that
-// keeps the most green work, records it as a decision of its own (unit-files.mjs decideInUnit, which the draft pull
-// request lists), and goes on. The human's one approval at the end (pb human ready rework) reverses it.
+// Progress rule 4 (ARCHITECTURE.md): a unit set aside on a refusal or a loop no retry moves is settled by pb, once nothing else
+// can move: it drafts the green work with the open part as its doubt (unit-files.mjs decideInUnit), parks its open tasks
+// (owed again once what could have stopped them moves, liftParks), and goes on.
 
 // What settling reads of a parked unit, { unit, refusal, plan }, or null when it is not pb's to settle.
 function settlingNow(root, entry) {
@@ -8970,21 +8980,19 @@ function settlingNow(root, entry) {
   }
 }
 
-// The unit's tasks still to do in its plan, recorded skipped with why: the open part pb leaves for the human. Their titles.
-function skipOpenTasks(plan, unitName, why) {
+// The unit's tasks still to do in its plan, set aside by pb with why in one write, so pb plan next passes over them: a park
+// on the inputs of refs, each owed again once they move (liftParks; Progress rule 4). Their titles.
+function skipOpenTasks(root, plan, unitName, why, refs) {
   if (typeof plan !== "string" || plan === "" || typeof unitName !== "string") return [];
   const { realPlan, text } = readPlan(plan);
-  const titles = (parsePlan(text).units.find(({ unit }) => unit === unitName)?.tasks ?? []).filter(({ checked, skipped }) => !checked && !skipped).map(({ title }) => title);
-  if (titles.length > 0) skipInPlan(realPlan, text, plan, titles, `it settled the unit in auto mode: ${why}`, "pb");
+  const titles = pendingTasks(parsePlan(text).units.find(({ unit }) => unit === unitName)).map(({ title }) => title);
+  const park = { inputs: parkInputs(root, refs), refs };
+  if (titles.length > 0) writePlanText(realPlan, titles.reduce((current, title) => withSkipped(current, { path: plan, title }, why, { park }), text));
   return titles;
 }
 
-// The human reverses it at the end, at "Mark all ready" in /pb-questions, with the line it runs.
-const reverseLine = (unit) => `To reverse it at the end, type "${unit}: <what to change>" at "Mark all ready" in /pb-questions (pb human ready rework '${unit}: <what to change>')`;
-
 // A unit with green work: its stuck run ends, the branch goes back to its green work (what the run built past it kept under
-// a rollback ref), its open tasks are recorded skipped, and the open part is a decision pb made, so the unit goes on to
-// publish its green part as a draft whose body names the open part.
+// a rollback ref), its open tasks are parked, and it goes on to publish its green part as a draft whose body names them.
 function settleOpenUnit(root, entry, { refusal, plan }) {
   const why = openPartOf(entry, refusal);
   const ledger = existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null;
@@ -8996,11 +9004,11 @@ function settleOpenUnit(root, entry, { refusal, plan }) {
   const kept = at !== head && isAncestor(root, at, head) ? rollbackTo(root, { prefix: rollbackPrefix(unit.branch ?? currentBranch(root), "settle"), to: at }) : null;
   if (kept !== null) writeJsonAtomic(unitPathOf(root), { ...unit, commits: (unit.commits ?? []).filter((sha) => isOnHead(root, sha)) });
   for (const name of [HUMAN_WAIT_FILE, LOOP_FILE]) rmSync(join(root, ".pairingbuddy", "run", name), { force: true });
-  const skipped = skipOpenTasks(plan ?? unit.plan, unit.unit, why);
+  const skipped = skipOpenTasks(root, plan ?? unit.plan, unit.unit, `it settled the unit in auto mode: ${why}`, [unit.base].filter(Boolean));
   const name = unit.unit ?? unit.branch;
   const open = [...new Set([stuck, ...skipped].filter(Boolean))];
-  const ambiguity = `In auto mode pb settled "${name}" itself: ${why}, and no retry brought anything new. It publishes the unit's green work (its ended tasks, up to ${at.slice(0, 12)}) as a draft and leaves the open part: ${open.join(", ") || "what the stuck run was building"}${kept === null ? "" : `, with what that run built kept under ${kept.ref}`}. ${reverseLine(name)}`;
-  const doubt = { step: SETTLE_STEP, ambiguity, autoAnswer: "Publish the green work as a draft; the open part is left for the human" };
+  const ambiguity = `In auto mode pb settled "${name}" itself: ${why}, and no retry brought anything new. It publishes the unit's green work (its ended tasks, up to ${at.slice(0, 12)}) as a draft and sets the open part aside: ${open.join(", ") || "what the stuck run was building"}${kept === null ? "" : `, with what that run built kept under ${kept.ref}`}. pb takes it up again on the draft's branch once its build, the config, the guidance or the unit's base moves`;
+  const doubt = { step: SETTLE_STEP, ambiguity, autoAnswer: "Publish the green work as a draft; the open part is set aside until what stopped it moves" };
   writeJsonAtomic(unitPathOf(root), decideInUnit(root, readOpenUnit(root), { gate: PUBLISH_GATE, task: stuck ?? open[0] ?? name, doubts: [doubt] }));
   return { as: "publish", at, ...(kept === null ? {} : { keptAt: kept.ref }), skipped };
 }

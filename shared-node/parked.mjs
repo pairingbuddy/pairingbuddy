@@ -16,7 +16,7 @@ import { statedType } from "./stated-type.mjs";
 import STAGES from "./stages-contract.mjs";
 import { answeredQuestions } from "./questions.mjs";
 import { offeredFor, retryCause } from "./auto-route.mjs";
-import { parsePlan } from "./plan.mjs";
+import { parsePlan, pendingTasks } from "./plan.mjs";
 import { HUMAN_WAIT_FILE } from "./human-wait.mjs";
 import { humanWaitIn } from "./leak-check.mjs";
 import { pbBuild } from "./pb-build.mjs";
@@ -322,8 +322,6 @@ export function offerCause(root, entry) {
   }
   return entryFacts(root, entry, units).cause ?? null;
 }
-
-const pendingTasks = (planUnit) => (planUnit?.tasks ?? []).filter(({ checked, skipped }) => !checked && !skipped);
 
 // How many plan units with work left depend on this one, directly or down a chain of Depends on lines (a unit depends only
 // on an earlier one, so one pass finds the chain): what waits for it to finish.
