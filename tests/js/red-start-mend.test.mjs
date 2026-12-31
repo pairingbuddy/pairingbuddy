@@ -17,6 +17,7 @@ import { loadStages } from "../../shared-node/stages.mjs";
 import { graphFor, nextStage } from "../../shared-node/stage-graph.mjs";
 import { resumeOf } from "../../shared-node/stage-run.mjs";
 import { writeLedger } from "../../shared-node/ledger.mjs";
+import { parkInputs } from "../../shared-node/auto-loop.mjs";
 import { ROOT, makeRepo, pb } from "./cli-repo-fixture.mjs";
 
 const ledgerPathOf = (repo) => join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json");
@@ -31,11 +32,14 @@ const ok = (result) => {
   return JSON.parse(result.stdout);
 };
 
-// A run of `taskType` at `stage`, whose full suite at this attempt is red, with the stages before it done.
+// A run of `taskType` at `stage`, whose full suite at this attempt is red under the inputs of now, with the stages before
+// it done.
 function redAt(taskType, stage, ledger = {}) {
   const { stages } = graphFor(loadStages(ROOT), taskType);
   const before = stages.slice(0, stages.indexOf(stage)).map((name) => ({ name, status: "done", attempt: 1 }));
-  return makeRepo({ ledger: { taskType, task: TASK, stage: active(stage), stages: before, tests: { full: redFull(stage, 1) }, ...ledger } });
+  const repo = makeRepo({ ledger: { taskType, task: TASK, stage: active(stage), stages: before, ...ledger } });
+  writeLedger(ledgerPathOf(repo), { ...repo.ledger(), tests: { full: { ...redFull(stage, 1), inputs: parkInputs(repo.dir) } } });
+  return repo;
 }
 
 test("a red suite at a refactoring's scope start is mended first: back to intake as a bug fix, with no stop", () => {

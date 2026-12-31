@@ -201,11 +201,12 @@ describe("relatedTestFiles, the rule alone", () => {
 });
 
 // The family: a full suite pb already ran on this very tree, under this config, is not run again (the safety net's end
-// after fixes and docs that changed nothing, the refactoring scope's suite right after the baseline).
+// after fixes and docs that changed nothing, the refactoring scope's suite right after the baseline). Under this config is
+// under the inputs a stored suite is a fact for (auto-loop.mjs parkInputs: the guidance, the config, pb's build).
 describe("a full suite on a tree it already ran on", () => {
-  const AT = { tree: "t1", configHash: "c1" };
-  const full = (over = {}) => ({ key: "full", passed: true, tree: "t1", configHash: "c1", stage: "code-safety-net", attempt: 1, runs: [], ...over });
-  const baseline = (over = {}) => ({ passed: false, tree: "t1", configHash: "c1", stage: "intake", attempt: 1, runs: [{ runner: "py", exitCode: 1, failures: ["FAILED t::old"] }], ...over });
+  const AT = { tree: "t1", inputs: "i1" };
+  const full = (over = {}) => ({ key: "full", passed: true, tree: "t1", inputs: "i1", stage: "code-safety-net", attempt: 1, runs: [], ...over });
+  const baseline = (over = {}) => ({ passed: false, tree: "t1", inputs: "i1", stage: "intake", attempt: 1, runs: [{ runner: "py", exitCode: 1, failures: ["FAILED t::old"] }], ...over });
 
   test("a passing full run of this tree and config stands", () => {
     assert.deepEqual(reusableFull({ full: full() }, AT), { from: "full", record: full() });
@@ -215,8 +216,8 @@ describe("a full suite on a tree it already ran on", () => {
     assert.equal(reusableFull({ full: full({ passed: false }) }, AT), null);
   });
 
-  test("one of another tree, or another config, or with no tree, runs again", () => {
-    for (const other of [{ tree: "t2" }, { configHash: "c2" }, { tree: undefined }, { configHash: undefined }]) {
+  test("one of another tree, or other inputs, or with no tree, runs again", () => {
+    for (const other of [{ tree: "t2" }, { inputs: "i2" }, { tree: undefined }, { inputs: undefined }]) {
       assert.equal(reusableFull({ full: full(other) }, AT), null, JSON.stringify(other));
     }
   });
@@ -226,6 +227,6 @@ describe("a full suite on a tree it already ran on", () => {
   });
 
   test("a tree pb cannot read never stands", () => {
-    assert.equal(reusableFull({ full: full({ tree: null }) }, { tree: null, configHash: "c1" }), null);
+    assert.equal(reusableFull({ full: full({ tree: null }) }, { tree: null, inputs: "i1" }), null);
   });
 });

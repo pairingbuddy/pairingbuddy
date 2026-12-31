@@ -53,8 +53,8 @@ function crashState(path) {
   }
 }
 
-// A pb park's inputs (plan-boxes.mjs liftedParks), in the fingerprint too: the guidance, the config, pb's build, refs' tips.
-export const parkInputs = (root, refs) => createHash("sha256").update([...INPUT_FILES.map((name) => text(configFileOf(root, name))), pbBuild(), ...refs.map((ref) => gitOut(root, ["rev-parse", "--verify", "-q", `${ref}^{commit}`]))].join("\0")).digest("hex").slice(0, 16);
+// A pb park's inputs (liftedParks) and a full suite's (no refs), in the fingerprint too: guidance, config, pb build, refs' tips.
+export const parkInputs = (root, refs = []) => createHash("sha256").update([...INPUT_FILES.map((name) => text(configFileOf(root, name))), pbBuild(), ...refs.map((ref) => gitOut(root, ["rev-parse", "--verify", "-q", `${ref}^{commit}`]))].join("\0")).digest("hex").slice(0, 16);
 
 // The unit's base (unit.json base) as a ref list, [] when there is none to read.
 function baseRefs(unitText) {

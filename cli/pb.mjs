@@ -2460,10 +2460,11 @@ async function runTests(args) {
   const config = readTestConfig(root, configHash);
   const { key, plans, selection } = testPlans(kind, config, root, ledger);
   const head = headOf(root);
-  // A whole-suite run also records the tree it ran on and the config it ran under, so a later commit of exactly that tree
-  // keeps the run (assertGreenRunStands), and a full suite asked again on that tree is not run again (reusableFull).
+  // A whole-suite run also records the tree it ran on and the inputs it ran under (parkInputs), so a later commit of exactly
+  // that tree keeps the run (assertGreenRunStands), a full suite asked again on it is not run again (reusableFull), and a
+  // red one under other inputs runs again (fullRunStanding).
   const tree = kind === null ? null : workingTreeOf(root);
-  const ranOn = tree === null ? {} : { tree, configHash: fileHash(configFileOf(root, "test-config.json")) };
+  const ranOn = tree === null ? {} : { tree, inputs: parkInputs(root) };
   const reuse = kind === "full" ? reusableFull(tests, ranOn) : null;
   if (reuse !== null) return reusedFull(path, reuse, { root, config, stage, ledger, baseline: tests?.baseline, head, ranOn });
   const run = { ...(await (kind === null ? suiteRecord(plans, root, stage) : settledSuiteRecord(plans, root, stage, kind === "full" ? notInBaseline(root, tests?.baseline) : undefined))), ...selection, head, ...ranOn };
@@ -4352,7 +4353,7 @@ async function stageFinish(args) {
     assertStageActive(ledger, "finish");
     if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
     const { name, attempt } = ledger.stage;
-    const problems = finishProblems(contract, ledger, artifactsDir, head, headTree);
+    const problems = finishProblems(contract, ledger, artifactsDir, head, headTree, parkInputs(root));
     // A full suite that failed is no missing evidence: the stage's workflow sends the run back (pb stage back), or goes on
     // with it, the stage finishing on it (goesOn). No stop is set here, or the send-back would be refused.
     const suiteOnly = problems.length > 0 && problems.every((problem) => problem.startsWith("tests:full failed"));
@@ -5091,7 +5092,7 @@ function settleBlocked(root, path, ledger, rows, allRows) {
 
 // A build sent back for a red suite ends only on a green full suite: the failing tests may lie outside the task (a shared
 // fixture its RED rewrote), where pb tdd recheck, which runs the task's own tests, cannot see them. pb runs the full suite
-// here, or keeps the red one already run on this very tree. A red suite hands the build its failing tests to mend (stage
+// here, or keeps the red one already run on this very tree under the inputs of now (fullRunStanding). A red suite hands the build its failing tests to mend (stage
 // finish says finished: false and mend); a green one recorded on this tree lets the build finish. The mends are one series
 // per task (limits.mjs): once they stall the run stops, as mending did not move them, and the human decides.
 
@@ -5102,9 +5103,8 @@ async function redSuiteToMend(root, path) {
   // the last commit.
   const asked = ledger.tests?.mends?.tries ?? [];
   if (asked.length > 0) putAwayTries({ root, key: `${ledger.stage.name} attempt ${ledger.stage.attempt} mend ${asked.length}`, ledger, branch: currentBranch(root) });
-  const tree = workingTreeOf(root);
   const known = ledger.tests?.full;
-  const thisTree = known?.tree === tree && (known.stage === TDD_STAGE ? known.attempt === ledger.stage.attempt : suiteRed(known));
+  const thisTree = ["green", "failed"].includes(fullRunStanding(known, null, workingTreeOf(root), parkInputs(root))) && (known.stage === TDD_STAGE ? known.attempt === ledger.stage.attempt : suiteRed(known));
   if (thisTree && suiteGreen(known)) return null;
   const record = thisTree ? known : await fullSuiteNow(root, path, ledger);
   if (suiteGreen(record)) return null;
@@ -5171,13 +5171,13 @@ function doneConditionsToMend(root, path) {
 // The ways a red suite is mended, in turn: the code, then the test side.
 const MEND_ROLES = ["implement-code", "implement-tests"];
 
-// The full suite now, judged against the task's baseline and recorded as the stage's full run, with the tree and config it
+// The full suite now, judged against the task's baseline and recorded as the stage's full run, with the tree and inputs it
 // ran on. keyOf: where the record lands, by how it went (docs keeps a red one out of tests.full: requireFullSuite).
 async function fullSuiteNow(root, path, ledger, treeGiven, keyOf = () => "full") {
   const config = readTestConfig(root, ledger.configHash);
   const plans = fullSuiteFresh(config, root);
   const tree = treeGiven ?? workingTreeOf(root);
-  const run = { ...(await settledSuiteRecord(plans, root, ledger.stage, notInBaseline(root, ledger.tests?.baseline))), ...lintNote(config, root), head: headOf(root), tree, ...(tree === null ? {} : { configHash: ledger.configHash }) };
+  const run = { ...(await settledSuiteRecord(plans, root, ledger.stage, notInBaseline(root, ledger.tests?.baseline))), ...lintNote(config, root), head: headOf(root), tree, ...(tree === null ? {} : { inputs: parkInputs(root) }) };
   const record = judgedFull(run, ledger.tests?.baseline, { root, config, ledger });
   updateLedger(path, (current) => withGreenAt({ ...current, tests: { ...current.tests, [keyOf(record)]: record } }, record.runs, record.head, true));
   return record;
@@ -5604,15 +5604,15 @@ function clearAnsweredStop(root) {
   return { cleared: name, answers: linked.length };
 }
 
-// A stop on a red check is no one's once the code changed since the checks ran red, the session's own commit included: pb
-// clears it, and the stage runs again and judges every check on the new code. No human is needed, and nothing reruns
-// unchanged code (futile-rerun.mjs).
+// A stop on a red check is no one's once the code changed since the checks ran red, the session's own commit included, or
+// the inputs they ran under (fullRunStanding): pb clears it, and the stage runs again and judges every check anew. No
+// human is needed, and nothing reruns unchanged code under unchanged inputs (futile-rerun.mjs).
 const RED_CHECK_STOPS = ["tests-red"];
 function clearChangedRedStop(root) {
   const path = ledgerPathOf(root);
   const ledger = existsSync(path) ? readLedger(path) : null;
   const red = [ledger?.tests?.full, ledger?.tests?.checkpoint].find(suiteRed);
-  if (!RED_CHECK_STOPS.includes(ledger?.stop?.code) || typeof red?.tree !== "string" || red.tree === workingTreeOf(root)) return null;
+  if (!RED_CHECK_STOPS.includes(ledger?.stop?.code) || typeof red?.tree !== "string" || fullRunStanding(red, null, workingTreeOf(root), parkInputs(root)) === "failed") return null;
   const { seq, code } = ledger.stop;
   updateLedger(path, (current) => (current.stop?.seq === seq ? withClearCounted(answeredCleared(root, current), current.stage.name) : current));
   return { cleared: plainName(code) ?? code };

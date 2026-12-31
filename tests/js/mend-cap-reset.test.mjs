@@ -42,18 +42,49 @@ function buildAt(repo, attempt) {
   }));
 }
 
-// A build whose mends of the red suite have stalled once already: two tries that left one test failing.
-function stalledBuild() {
+// A build sent back for a red suite (mends: its tries so far), its test outside the task failing the full suite.
+function sentBackBuild(mends) {
   const repo = makeRepo({ ids: ["t0"] });
   repo.write("tests/a.mjs", "real t0\n");
   repo.write("tests/b.mjs", 'test("batch_fills", () => {\n  real\n});\n');
   git(repo.dir, "add", ".");
   git(repo.dir, "commit", "-q", "-m", "the task's test and an older one");
   repo.outcomes({ "tests/a.mjs::t0": 0, [OUTSIDE]: 1 });
-  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, sentBack: [{ from: "code-safety-net", to: "code-tdd", seq: 1 }], tests: { perTest: { t0: DONE }, mends: { tries: [1, 1], role: "implement-code" } } }));
+  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, sentBack: [{ from: "code-safety-net", to: "code-tdd", seq: 1 }], tests: { perTest: { t0: DONE }, ...(mends === undefined ? {} : { mends }) } }));
   buildAt(repo, 1);
   return repo;
 }
+
+// A build whose mends of the red suite have stalled once already: two tries that left one test failing.
+const stalledBuild = () => sentBackBuild({ tries: [1, 1], role: "implement-code" });
+
+// A red suite is a fact only for the inputs it ran under (auto-loop.mjs parkInputs). Live: a build stopped tests-red on a
+// full suite run under an old config and pb build; once they changed, its mends worked from the same stored red, never
+// ran the suite again, and stopped on it for ever. The red of this very tree, now passing, under `inputs`.
+function redOfThisTree(inputs) {
+  const repo = sentBackBuild();
+  pbCall(repo, "test", "--full");
+  repo.outcomes({ "tests/a.mjs::t0": 0, [OUTSIDE]: 0 });
+  if (inputs !== undefined) updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, tests: { ...ledger.tests, full: { ...ledger.tests.full, inputs } } }));
+  return repo;
+}
+
+test("a build sent back on a red suite run under other inputs runs the suite again, and goes on once it passes", () => {
+  const repo = redOfThisTree("an older pb build");
+
+  const finish = pbCall(repo, "stage", "finish");
+
+  assert.doesNotMatch(JSON.stringify(finish.out), /batch_fills/, "no mend of the stored red");
+  assert.equal(repo.ledger().tests.full.passed, true, "the suite ran again");
+});
+
+test("a build sent back on a red suite of this tree under the inputs of now mends it, with no second run", () => {
+  const repo = redOfThisTree(undefined);
+
+  const finish = pbCall(repo, "stage", "finish");
+
+  assert.match(JSON.stringify(finish.out.mend), /batch_fills/);
+});
 
 test("the rule: a change in any input part is a change; inputs not read are none", () => {
   const was = { task: "t", head: "h", tree: "x", env: "e", build: "b", config: "c", guidance: "g" };
