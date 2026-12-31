@@ -53,15 +53,16 @@ function crashState(path) {
   }
 }
 
-// The tip of the unit's base (unit.json base), or "" when there is none to read.
-function baseTip(root, unitText) {
-  let base = null;
+// A pb park's inputs (plan-boxes.mjs liftedParks), in the fingerprint too: the guidance, the config, pb's build, refs' tips.
+export const parkInputs = (root, refs) => createHash("sha256").update([...INPUT_FILES.map((name) => text(configFileOf(root, name))), pbBuild(), ...refs.map((ref) => gitOut(root, ["rev-parse", "--verify", "-q", `${ref}^{commit}`]))].join("\0")).digest("hex").slice(0, 16);
+
+// The unit's base (unit.json base) as a ref list, [] when there is none to read.
+function baseRefs(unitText) {
   try {
-    base = JSON.parse(unitText).base;
+    return [JSON.parse(unitText).base].filter((base) => typeof base === "string" && base !== "");
   } catch {
-    return "";
+    return [];
   }
-  return typeof base === "string" && base !== "" ? gitOut(root, ["rev-parse", "--verify", "-q", `${base}^{commit}`]) : "";
 }
 
 // The one fingerprint of what pb's next step is made from (ARCHITECTURE.md, Progress rules: progress is guaranteed in one
@@ -79,7 +80,6 @@ export function stateFingerprint(root) {
     gitOut(root, ["rev-parse", "HEAD"]),
     gitOut(root, ["symbolic-ref", "-q", "HEAD"]),
     gitOut(root, ["status", "--porcelain", "--untracked-files=all", "--", ".", ":(exclude).pairingbuddy"]),
-    baseTip(root, unitText),
     unitText,
     ledgerState(join(run, "task", "ledger.json")),
     // The crash as a step changes it: its verb and message, never the time it was kept, which is new on every crash.
@@ -87,8 +87,7 @@ export function stateFingerprint(root) {
     // The wait on the human's line: leak hits not allowed, else the kept refusal (human-wait.mjs humanWaitOf).
     JSON.stringify(humanWaitIn(run) ?? null),
     parked,
-    ...INPUT_FILES.map((name) => text(configFileOf(root, name))),
-    pbBuild(),
+    parkInputs(root, baseRefs(unitText)),
   ];
   return createHash("sha256").update(parts.join("\0")).digest("hex");
 }

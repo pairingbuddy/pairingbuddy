@@ -403,4 +403,16 @@ describe("the open unit comes first", () => {
 
     assert.equal(planStep(units, { plan: "docs/plans/p.md", openUnit, parked: ["U5"] }).next?.title, "Task F");
   });
+
+  // A task pb set aside in a unit already out as a draft comes back on that draft's branch (Progress rule 4): a fix unit
+  // open on its pull request takes it, as a rework of a drafted unit is built, and nothing else opens a unit for it.
+  test("a published unit's task left to do is the work of a fix unit on its pull request, and of no other unit", () => {
+    const plan = ["## Tasks", "", "### Tracer 1: Widgets", "", "#### PR: Widget", "", "PR: https://example.test/pull/7", "", "- [x] **Task A**", "", "- [ ] **Task B**", "", "#### PR: Orders", "", "- [ ] **Task C**", ""].join("\n");
+    const { units } = parsePlan(plan);
+    const fixing = (url) => ({ branch: "widget", fixOf: url, tasks: [], questions: [] });
+
+    assert.equal(planStep(units, { plan: "p.md", openUnit: fixing("https://example.test/pull/7") }).next?.title, "Task B");
+    assert.deepEqual(unitStates(units, { plan: "p.md", openUnit: fixing("https://example.test/pull/7") }), ["open", "open"]);
+    assert.equal(planStep(units, { plan: "p.md", openUnit: null }).next?.title, "Task C", "no unit open: a new unit never opens for a published one");
+  });
 });

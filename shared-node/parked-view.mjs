@@ -8,7 +8,7 @@ import { currentCommentWording } from "./pr-comment.mjs";
 import { parkedPaths } from "./parked-paths.mjs";
 import { recheckCause, staleCause } from "./stale-stop.mjs";
 import { unitOfBranch } from "./plan-text.mjs";
-import { parsePlan } from "./plan.mjs";
+import { parsePlan, pendingTasks } from "./plan.mjs";
 import { handResolved } from "./publish.mjs";
 import { answeredQuestions } from "./questions.mjs";
 import { dependencyChainOf } from "./stack.mjs";
@@ -176,7 +176,6 @@ const routed = (route, why = ROUTES[route]) => ({ route, why });
 
 const HUMAN_SOURCES = ["human", "human-cli"];
 const APPROVALS = ["approve", "keep-local"];
-const pendingTasks = (planUnit) => (planUnit?.tasks ?? []).filter(({ checked, skipped }) => !checked && !skipped);
 const unitsOf = (planText) => {
   try {
     return planText ? parsePlan(planText).units : null;

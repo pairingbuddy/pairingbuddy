@@ -12,7 +12,7 @@ import { parkingStep } from "./parking.mjs";
 import { entryFacts, parkedEntries } from "./parked.mjs";
 import { parkedPaths } from "./parked-paths.mjs";
 import { autoNow } from "./session-mode.mjs";
-import { ROUTES, settlesItself } from "./parked-view.mjs";
+import { ROUTES, firstPendingTask, settlesItself } from "./parked-view.mjs";
 import { promotesToMain } from "./human-step.mjs";
 import { humanWaitIn } from "./leak-check.mjs";
 import { skipHeld, skippedPlanOf, skippedPlanUnits } from "./route-skip.mjs";
@@ -65,15 +65,12 @@ export function isOrphaned(root, entry) {
   return unitOfBranch(text, entry.branch) === null;
 }
 
-// The open unit's first task still to do in the plan, or undefined.
-const firstPending = (units, unitFile) => units?.find(({ unit }) => unit === unitFile?.unit)?.tasks.find(({ checked, skipped }) => !checked && !skipped);
-
 // Why the open unit waits on the human, in plain words, and what it would be parked as; { busy } while a task runs in it,
 // and { kind: "aside" } at a task boundary, where it waits on nobody.
 function waitOf(ledger, unitFile, units, forced = null) {
   // Under auto, a hold the parking rule does not see on its own (a refusal, a crash past its reruns, a loop) is a wait too.
   if (forced !== null) return forced;
-  const next = firstPending(units, unitFile);
+  const next = firstPendingTask(units, unitFile?.unit);
   const humanTask = next?.human === true ? { kind: "human-task", why: `its next task, "${next.title}", is a human task` } : null;
   if (ledger === null) return humanTask ?? { kind: "aside" };
   if (isStageActive(ledger) && ledger.stop === null && ledger.needsHuman === null) return { busy: true };

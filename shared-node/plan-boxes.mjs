@@ -111,9 +111,6 @@ export function writePlanText(file, text) {
 }
 
 export const HAND_DONE_LINE = "Done by hand: accepted";
-export const SKIPPED_LINE = "Skipped by the human:";
-// The same line when pb set the task aside itself, settling its unit in auto mode (cli/pb.mjs settleOpenUnit).
-export const SKIPPED_BY_PB_LINE = "Skipped by pb:";
 // pb's record that it ran a merge task itself (pb unit merge): the box ticked, with what came in under it.
 export const MERGED_BY_PB_LINE = "Merged by pb:";
 
@@ -135,8 +132,12 @@ export const withHandDone = (text, plan) => withBoxLine(text, plan, HAND_DONE_LI
 // pb's record that it brought a ref into the branch for the task (pb unit merge): its box ticked and the line under it.
 export const withMergedByPb = (text, plan, detail) => withBoxLine(text, plan, `${MERGED_BY_PB_LINE} ${detail}`, { tick: true });
 
-// The human's record that the task is held or dropped: the box stays unticked, with the reason under it.
-export const withSkipped = (text, plan, reason, { by = "the human" } = {}) => withBoxLine(text, plan, `${by === "pb" ? SKIPPED_BY_PB_LINE : SKIPPED_LINE} ${reason}`, { tick: false });
+// The record that the task is held or dropped, the box unticked with the reason under it: the human's is final, pb's a park.
+export const withSkipped = (text, plan, reason, { park } = {}) => withBoxLine(text, plan, park ? `Skipped by pb: ${reason} [inputs ${park.inputs} of ${park.refs.join(" ")}]` : `Skipped by the human: ${reason}`, { tick: false });
+
+// The text with every park whose inputs (auto-loop.mjs parkInputs) moved since lifted, inputsOf(refs) giving them now, so its
+// task is owed again (Progress rules 3 and 4); an older pb's park records none, so it has moved. While none moved, none lifts.
+export const liftedParks = (text, inputsOf) => text.replace(/^[ \t]*Skipped by pb:.*?(?: \[inputs (\w+) of ([^\]]*)\])?$\n?/gm, (line, inputs, refs = "") => (inputs !== undefined && inputs === inputsOf(refs.split(" ").filter(Boolean)) ? line : ""));
 
 // The text with the task's box ticked, and nothing else changed. Pure; refuses (PlanRefused) as withBoxLine does.
 export function withTicked(text, plan) {

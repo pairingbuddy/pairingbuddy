@@ -6,7 +6,7 @@
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { headOf } from "../../shared-node/checkpoint.mjs";
@@ -15,8 +15,9 @@ import { parkingStep } from "../../shared-node/parking.mjs";
 import { entryFacts, parkedEntries, parkedLedgerPath, parkedRefusalPath, settledEntries } from "../../shared-node/parked.mjs";
 import { parkedRoute, parkedWait } from "../../shared-node/parked-view.mjs";
 import { parsePlan } from "../../shared-node/plan.mjs";
-import { withSkipped } from "../../shared-node/plan-boxes.mjs";
-import { pb } from "./cli-repo-fixture.mjs";
+import { liftedParks, withSkipped } from "../../shared-node/plan-boxes.mjs";
+import { makeRepo, pb, pbWithEnv } from "./cli-repo-fixture.mjs";
+import { recordDraft } from "../../shared-node/drafts.mjs";
 import { evalGate, git, readUnitRecord } from "./publish-fixture.mjs";
 import { changeUnit, ledgerFile, planFile, publishRun, statusAction, withPlan } from "./publishable-unit-fixture.mjs";
 
@@ -66,12 +67,30 @@ test("a unit to settle goes first: before the plan's next unit and a unit's own 
   assert.deepEqual(parkingStep({ active: null, entries: [settling()], planNext: null }), { do: "switch", id: "001-export" });
 });
 
-test("a task pb set aside when it settled its unit reads as skipped, said as pb's, never as the human's", () => {
+test("a task pb set aside when it settled its unit reads as skipped, said as pb's with the inputs it parked on", () => {
   const plan = "## Tasks\n\n### Tracer 1\n\n#### PR: Export\n\n- [ ] **Task A2**\n";
-  const text = withSkipped(plan, { path: "p.md", title: "Task A2" }, "a test went missing", { by: "pb" });
+  const text = withSkipped(plan, { path: "p.md", title: "Task A2" }, "a test went missing", { park: { inputs: "abc123", refs: ["widget", "main"] } });
 
-  assert.match(text, /Skipped by pb: a test went missing/);
+  assert.match(text, /Skipped by pb: a test went missing \[inputs abc123 of widget main\]/);
   assert.equal(parsePlan(text).units[0].tasks[0].skipped, true);
+});
+
+// pb's own skip is a park, not a decision about the work: the task is owed again once anything that could have stopped it
+// moved (Progress rule 3's inputs), and stays set aside while nothing did. The human's skip is final.
+test("a task pb parked comes back once its inputs moved, stays while they did not, and the human's skip stays", () => {
+  const plan = "## Tasks\n\n### Tracer 1\n\n#### PR: Orders\n\n- [ ] **Task B1**\n\n- [ ] **Task B2**\n\n- [ ] **Task B3**\n\n- [ ] **Task B4**\n";
+  const at = (title) => ({ path: "p.md", title });
+  const parked = withSkipped(withSkipped(plan, at("Task B1"), "red", { park: { inputs: "old", refs: ["orders"] } }), at("Task B2"), "red", { park: { inputs: "same", refs: ["orders", "main"] } });
+  const older = parked.replace("- [ ] **Task B3**", "- [ ] **Task B3**\n  Skipped by pb: it settled the unit in auto mode: red");
+  const text = withSkipped(older, at("Task B4"), "not wanted");
+  const asked = [];
+
+  const lifted = liftedParks(text, (refs) => (asked.push(refs), "same"));
+
+  const skipped = Object.fromEntries(parsePlan(lifted).units[0].tasks.map(({ title, skipped }) => [title, skipped === true]));
+  assert.deepEqual(skipped, { "Task B1": false, "Task B2": true, "Task B3": false, "Task B4": true });
+  assert.deepEqual(asked, [["orders"], ["orders", "main"]], "each park is judged on its own refs");
+  assert.equal(liftedParks(lifted, () => "same"), lifted, "nothing moved since: nothing comes back again");
 });
 
 // ---------- the CLI ----------
@@ -133,11 +152,40 @@ test("settling keeps the unit's green work, names the open part as a doubt pb de
   assert.equal(doubt.answeredBy, "pb");
   assert.match(doubt.ambiguity, /Task A2/);
   assert.match(doubt.ambiguity, /a test went missing|refused/);
-  assert.match(doubt.ambiguity, /pb human ready rework 'Export: /);
+  assert.match(doubt.ambiguity, /takes it up again on the draft's branch once its build, the config, the guidance or the unit's base moves/);
   assert.match(planText(repo), /- \[ \] \*\*Task A2\*\*\n\s+Skipped by pb:/);
   assert.match(planText(repo), /- \[ \] \*\*Task A3\*\*\n\s+Skipped by pb:/);
   assert.equal(parkedEntries(repo.dir).length, 0);
   assert.match(statusAction(repo), /run open --kind publish/);
+});
+
+test("a task pb set aside settling its unit comes back at pb plan next once pb's build changed, and not before", () => {
+  const { repo, id } = setAside();
+  assert.equal(json(pb(repo, "unit", "switch", id)).settled?.as, "publish");
+
+  assert.match(pb(repo, "plan", "next", PLAN_PATH).stderr, /done but not published/, "nothing moved: the tasks stay set aside");
+  const said = json(pbWithEnv(repo, { PB_BUILD: "another-build" }, "plan", "next", PLAN_PATH));
+
+  assert.equal(said.next?.title, "Task A2", JSON.stringify(said));
+  assert.doesNotMatch(planText(repo), /Skipped by pb:/);
+});
+
+// A task owed again in a unit already out as a draft is built on the draft's branch, as a rework of a draft is: a fix unit
+// on its pull request, never a new unit for it.
+test("a task owed again in a drafted unit is built as a fix on the draft's branch, and waits while a unit of it is parked", () => {
+  const repo = makeRepo({ openTask: false });
+  const { plan } = json(pb(repo, "plan", "new", "Widgets"));
+  const url = "https://example.test/pull/7";
+  writeFileSync(join(repo.dir, plan), ["## Tasks", "", "### Tracer 1: Widgets", "", "#### PR: Widget", "", `PR: ${url}`, "", "- [x] **Task W1**", "", "- [ ] **Task W2**", "  Skipped by pb: it settled the unit in auto mode: the suite was red", ""].join("\n"));
+  recordDraft(repo.dir, { unit: "Widget", url, branch: "feat/widget" });
+
+  const action = statusAction(repo);
+
+  assert.match(action, /git switch feat\/widget, then .*unit fix, then .*plan next .*plans\/widgets\/plan\.md/, action);
+  assert.match(readFileSync(join(repo.dir, plan), "utf8"), /- \[ \] \*\*Task W2\*\*\n$/, "an older pb's park has moved: the task is owed again");
+  mkdirSync(join(repo.dir, ".pairingbuddy", "parked", "001-widget"), { recursive: true });
+  writeFileSync(join(repo.dir, ".pairingbuddy", "parked", "001-widget", "parked.json"), JSON.stringify({ id: "001-widget", unit: null, branch: "feat/widget", kind: "decision" }));
+  assert.doesNotMatch(statusAction(repo), /git switch feat\/widget/, "a fix that stopped waits on its doubt, never opened again");
 });
 
 test("a loop is settled the same way", () => {
