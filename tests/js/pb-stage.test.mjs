@@ -129,6 +129,13 @@ function ok(repo, ...args) {
   return JSON.parse(result.stdout);
 }
 
+// A commit that moves HEAD to another tree: a commit of exactly the tree a suite ran on keeps that suite.
+function commitWidgets(repo, subject) {
+  writeFileSync(join(repo.dir, "widgets.txt"), `${subject}\n`);
+  git(repo.dir, "add", "widgets.txt");
+  git(repo.dir, "commit", "-q", "-m", subject);
+}
+
 function assertRefused(result, pattern, code = 1) {
   assert.equal(result.code, code, `exits ${code}: stdout ${result.stdout}, stderr ${result.stderr}`);
   assert.equal(result.stdout, "", "prints no result");
@@ -314,7 +321,7 @@ describe("safety-net's own order keeps its green run", IN_PARALLEL, () => {
     writeReturn(repo, firstKey, { files_changed: [] });
     ok(repo, "checkpoint", "--step", "docs", "--from", firstKey);
     const { head: tested } = ok(repo, "test", "--full");
-    git(repo.dir, "commit", "-q", "--allow-empty", "-m", "fix: widgets");
+    commitWidgets(repo, "fix: widgets");
 
     assertRefused(pb(repo, "stage", "finish"), new RegExp(`the full suite ran at ${tested.slice(0, 7)}, not at HEAD ${git(repo.dir, "rev-parse", "--short=7", "HEAD")}`));
     assert.equal(repo.ledger().stop, null, "no stop: the stage runs the suite again");
@@ -387,7 +394,7 @@ describe("safety-net's own order keeps its green run", IN_PARALLEL, () => {
     writeReturn(repo, firstKey, { files_changed: [] });
     ok(repo, "checkpoint", "--step", "docs", "--from", firstKey);
     ok(repo, "test", "--full");
-    git(repo.dir, "commit", "-q", "--allow-empty", "-m", "a commit from the main context");
+    commitWidgets(repo, "a commit from the main context");
     assertRefused(pb(repo, "stage", "finish"), /the full suite ran at/);
 
     ok(repo, "stage", "fail");

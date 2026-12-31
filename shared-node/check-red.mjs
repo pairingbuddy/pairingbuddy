@@ -17,10 +17,10 @@ const COMMITS_SHOWN = 5;
 const failed = ({ exitCode, timedOut }) => exitCode !== 0 || timedOut === true;
 const commandOf = (run) => (Array.isArray(run.argv) && run.argv.length > 0 ? run.argv.join(" ") : String(run.runner ?? "a check"));
 
-// A check's error, short: its lines joined on one line, capped with an ellipsis.
+// A check's error, short: its lines joined on one line, cut after an ellipsis to their end, where a check says why it failed.
 export function checkExcerpt(text, max = CHECK_EXCERPT_MAX) {
   const line = String(text ?? "").split("\n").map((part) => part.trim()).filter(Boolean).join(" / ");
-  return line.length <= max ? line : `${line.slice(0, max - 1).trimEnd()}…`;
+  return line.length <= max ? line : `…${line.slice(1 - max).trimStart()}`;
 }
 
 // The failing runs of a full run (the ones that count: the caller leaves out what the task's baseline excused), as

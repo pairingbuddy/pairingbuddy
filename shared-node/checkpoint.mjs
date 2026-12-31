@@ -149,10 +149,10 @@ const dirtyInWorktree = (root) => dirtyIn(statusEntries(root));
 
 // Every path a commit has not taken, staged, changed, deleted or new. Ignored files are no one's leftovers, and the
 // state directory is pb's own: a repo need not ignore it, and no checkpoint may stage it.
-export const remainingFiles = (root) => statusEntries(root).map(({ path }) => path).filter((path) => !path.startsWith(`${STATE_DIRECTORY}/`));
+export const remainingFiles = (root) => statusEntries(root).map(({ path }) => path).filter((path) => !isStatePath(path));
 
 // The untracked files, repo-relative, leaving out ignored files and pb's own state directory.
-export const untrackedFiles = (root) => statusEntries(root).filter(({ index }) => index === "?").map(({ path }) => path).filter((path) => !path.startsWith(`${STATE_DIRECTORY}/`));
+export const untrackedFiles = (root) => statusEntries(root).filter(({ index }) => index === "?").map(({ path }) => path).filter((path) => !isStatePath(path));
 
 // The status is one git process: a caller that needs it twice with nothing written in between reads it once and passes it.
 const stagedIn = (entries) => entries.filter(({ index }) => index !== " " && index !== "?").map(({ path }) => path);
@@ -175,13 +175,13 @@ export function headOf(root) {
   return status === 0 ? stdout.trim() : null;
 }
 
-// The tree the working copy holds now, untracked files included and ignored ones left out, as git would commit it with
-// `git add -A`. It is built in a throwaway index, so the real index stays untouched. Null when git cannot say.
+// The tree the working copy holds now, untracked files included and ignored ones and pb's state directory left out, as a
+// checkpoint would commit it. It is built in a throwaway index, so the real index stays untouched. Null when git cannot say.
 export function workingTreeOf(root) {
   const scratch = mkdtempSync(join(tmpdir(), "pb-tree-"));
   try {
     const env = { env: { ...process.env, GIT_INDEX_FILE: join(scratch, "index") } };
-    const steps = [["read-tree", "HEAD"], ["add", "-A"], ["write-tree"]];
+    const steps = [["read-tree", "HEAD"], ["add", "-A"], ["reset", "-q", "HEAD", "--", `:/${STATE_DIRECTORY}`], ["write-tree"]];
     let out = null;
     for (const args of steps) {
       const { status, stdout } = runGit(root, args, env);

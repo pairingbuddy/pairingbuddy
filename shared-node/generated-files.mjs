@@ -7,6 +7,7 @@
 // function that touches the disk.
 import { readFileSync } from "node:fs";
 
+import { isStatePath } from "./checkpoint.mjs";
 import { matchesGlob } from "./glob-match.mjs";
 import { tokenize } from "./test-run.mjs";
 import { configFileOf } from "./plan-store.mjs";
@@ -20,7 +21,6 @@ export const REBUILD_SUBJECT = "chore: Rebuild the generated files from their so
 // How long one generator or check may run.
 export const GENERATOR_TIMEOUT_MS = 600_000;
 
-const STATE_DIRECTORY = ".pairingbuddy/";
 const nonEmpty = (text) => typeof text === "string" && text.trim() !== "";
 
 // The repo's generators, each with its command and check split into words; [] when none is declared. A declaration pb
@@ -61,7 +61,7 @@ export function mergeSplit({ conflicted, resolved, isGenerated, unitFiles }) {
 // other change is a stage's, not the Mend's). pb's state directory and the files pb keeps itself (`exclude`: the plan) are
 // neither swept nor named. `left` is every other changed file, for pb to name instead of leaving it silently.
 export function mendSweep({ entries, isGenerated, resolving, exclude = [] }) {
-  const seen = entries.filter(({ path }) => !path.startsWith(STATE_DIRECTORY) && !exclude.includes(path));
+  const seen = entries.filter(({ path }) => !isStatePath(path) && !exclude.includes(path));
   const tracked = seen.filter(({ index }) => index !== "?").map(({ path }) => path);
   const untracked = seen.filter(({ index }) => index === "?").map(({ path }) => path);
   const commit = resolving ? [...tracked, ...untracked] : [...tracked, ...untracked].filter(isGenerated);

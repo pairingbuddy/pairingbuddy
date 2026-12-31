@@ -14,7 +14,8 @@ JS_POOL_TEST = "tests/test_js_suite.py::test_listed_js_files_pass"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-# Caches any Python or Node run writes; every other new file in the checkout is a leak.
+# Caches any Python or Node run writes; every other new file in the checkout, pb's own state
+# left out, is a leak.
 CACHES = ["__pycache__", ".pytest_cache", ".ruff_cache", "node_modules", ".venv"]
 
 
@@ -84,8 +85,31 @@ def pytest_xdist_auto_num_workers(config):
     return workers_for(config)
 
 
+# pb's one definition of its own files (isStatePath), which every tree check of pb's uses too.
+OUTSIDE_PB_STATE = (
+    'import { isStatePath } from "./shared-node/checkpoint.mjs"; let s = "";'
+    ' process.stdin.on("data", (d) => (s += d)).on("end", () =>'
+    ' process.stdout.write(s.split("\\0").filter((p) => p && !isStatePath(p)).join("\\0")));'
+)
+
+
+def outside_pb_state(paths):
+    """The paths that are not pb's own state: pb writes its run records there while it runs
+    the suite, so they are never the project's files, whether or not git ignores them."""
+    out = subprocess.run(
+        ["node", "--input-type=module", "-e", OUTSIDE_PB_STATE],
+        input="\0".join(paths),
+        capture_output=True,
+        text=True,
+        cwd=REPO_ROOT,
+        check=True,
+    ).stdout
+    return {path for path in out.split("\0") if path}
+
+
 def untracked_files(root):
-    """Every file under root that git does not track, ignored ones too, caches left out."""
+    """Every file under root that git does not track, ignored ones too, caches and pb's own
+    state left out."""
     excludes = [f":(exclude,glob)**/{cache}/**" for cache in CACHES]
     out = subprocess.run(
         ["git", "ls-files", "--others", "-z", "--", ".", *excludes],
@@ -94,7 +118,7 @@ def untracked_files(root):
         cwd=root,
         check=True,
     ).stdout
-    return {path for path in out.split("\0") if path}
+    return outside_pb_state([path for path in out.split("\0") if path])
 
 
 def leaked_files(before, after):
