@@ -139,7 +139,10 @@ from the plan's graph and the branches instead, `dependencyAnswer` in
 (`restackAct`, carried out between tasks by `pb unit rebase --onto`; outside auto mode the human is asked first); work not
 built yet, never do the part that needs it), written into
 the task (`writeDecision`, `shared-node/task-decision.mjs`); a config change pb derives (a runner for a test file no runner
-takes, setup or fix commands, generated entries, any `pb config propose`) is applied at once and known to every pin. Its
+takes, setup or fix commands, generated entries, any `pb config propose`) is applied at once and known to every pin. A
+runner pb adds owns only what it was added for: the nearest folder above the file with a package manifest, else the file's
+own folder, its id that folder's path (`runnerFor` in `shared-node/ready.mjs`); and a change stands, so pb never applies
+a runner under a key a config change already decided, a removal included (`withRunners` in `cli/pb.mjs`). Its
 caps bound the work and never stop a plan: `pr.stack_depth` defaults to 100, and at a cap pb waits for
 earlier work to finish, never asks. One publish rule for every unit under auto: once G:publish passes, the unit's pull
 request opens as a draft at once (`gh pr create --draft`, stacked as always), its body listing what pb decided and the checks

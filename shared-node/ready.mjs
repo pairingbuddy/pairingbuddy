@@ -148,15 +148,15 @@ function commandFor(root, folder, file) {
 }
 
 // The runner pb proposes for a test file no runner takes, as { id, runner }, or null for a kind of file pb knows no runner
-// of: its folder the nearest above the file with a package manifest (else the file's top folder), its pattern the file's
-// own name form (*.test.ts, test_*.py).
+// of: its folder the nearest above the file with a package manifest, else the file's own folder, so it owns only what it
+// was added for; its pattern the file's own name form (*.test.ts, test_*.py).
 export function runnerFor(root, config, file) {
   const parents = [];
   for (let at = posix.dirname(file); at !== "." && at !== "/"; at = posix.dirname(at)) parents.push(at);
-  const folder = parents.find((at) => MANIFESTS.some((name) => existsSync(join(root, at, name)))) ?? parents.at(-1) ?? ".";
+  const folder = parents.find((at) => MANIFESTS.some((name) => existsSync(join(root, at, name)))) ?? parents[0] ?? ".";
   const run = commandFor(root, folder, file);
   if (run === null) return null;
-  const name = basename(file);
-  const id = folder === "." || Object.hasOwn(config.runners ?? {}, basename(folder)) ? `${folder === "." ? "root" : basename(folder)}-tests` : basename(folder);
-  return { id, runner: { name: id, command: run[0], test_directory: folder, file_pattern: name.startsWith("test_") ? `test_*${extname(name)}` : name.replace(/^[^._]+/, "*"), run_args: [], selector_template: run[1] } };
+  const own = folder === "." ? "root" : folder.replaceAll("/", "-"); // its folder's whole path, so two src/ folders differ
+  const id = Object.hasOwn(config.runners ?? {}, own) || folder === "." ? `${own}-tests` : own;
+  return { id, runner: { name: id, command: run[0], test_directory: folder, file_pattern: basename(file).startsWith("test_") ? `test_*${extname(file)}` : basename(file).replace(/^[^._]+/, "*"), run_args: [], selector_template: run[1] } };
 }

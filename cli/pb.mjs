@@ -2858,9 +2858,9 @@ function withTestRenames(renamed) {
 const selectorOf = (row) => Object.fromEntries(SELECTOR_FIELDS.map((field) => [field, row[field]]));
 
 // Test rows read by read(config), each under the runner that takes its file (withFileRunner). For a file no runner takes,
-// pb works out the runner (ready.mjs runnerFor), applies it at once and reads again; the end review lists the change. A
-// runner pb cannot work out throws Cannot. added: the runners applied for this read, so none is applied twice.
-function withRunners(root, ledger, read, Cannot = CheckpointStopped, added = []) {
+// pb works out the runner (ready.mjs runnerFor), applies it once and reads again; the end review lists it. One pb cannot
+// work out, or whose key a config change decided already, throws Cannot: a change stands, removals included.
+function withRunners(root, ledger, read, Cannot = CheckpointStopped) {
   const config = readTestConfig(root, ledger.configHash);
   try {
     return { config, rows: read(config) };
@@ -2869,9 +2869,9 @@ function withRunners(root, ledger, read, Cannot = CheckpointStopped, added = [])
     // A file in a runner's folder that it does not take is a helper, not a place for tests: pb names the file it takes.
     if (e.instead !== null) throw new Refusal(`${e.file} is not a test file: the runner whose folder holds it does not take it. Put its tests in ${e.instead}, and leave ${e.file} as it was`);
     const proposed = runnerFor(root, config, e.file);
-    if (proposed === null || added.includes(proposed.id)) throw new Cannot(`${e.message}, and pb could not work out a runner for it from the file and its package manifest`);
+    if (proposed === null || readProposals(root).some(({ file, key }) => file === "test-config.json" && key === `runners.${proposed.id}`)) throw new Cannot(`${e.message}, and pb has no runner to add for it: none from the file and its package manifest, or one a config change already decided`);
     applyConfigChange(root, "test-config.json", `runners.${proposed.id}`, proposed.runner, `no runner took the test file ${e.file}, so its tests could never run`);
-    return withRunners(root, ledger, read, Cannot, [...added, proposed.id]);
+    return withRunners(root, ledger, read, Cannot);
   }
 }
 
