@@ -113,7 +113,9 @@ tests, stage by stage, and fails when the count grows.
 
 **One fixer per review, checked once.** Every finding of a review that stands goes to one fixer, whose fix one course
 check judges: kept, kept but for a missed finding (its lens is left as is), or rolled back. Nothing is retried, and what
-the fix does not answer is left as is for the human at the gate (`fixLoop` in `workflows-src/shared/fix-loop.mjs`). Only
+the fix does not answer is left as is for the human at the gate (`fixLoop` in `workflows-src/shared/fix-loop.mjs`). A fix
+pb refuses as new behaviour drops none of its findings: each, with what the fix declared, goes on by what it changes
+(`workRoute`), to the build or the refactor route (`assertNoEdgeBehaviour` in `cli/pb.mjs`; Progress rule 5). Only
 a high finding gets a refuter (`rankLensReturns` in `shared-node/lens-merge.mjs`): every other finding stands as
 said.
 
