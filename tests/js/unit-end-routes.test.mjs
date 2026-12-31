@@ -154,6 +154,19 @@ test("final checks before pr-draft: pb runs each with a command and asks nothing
   assert.match(question, /S1 passes against the paid model/, "G:publish notes the check a person runs");
 });
 
+// A final check that brings the stack up runs as pb's setup does (setupEnv): under the compose project pb named for the
+// worktree and the config's setup_env, so it shares pb's stack and the ports setup_env gave it.
+test("final checks run under the config's setup_env, as the setup does", () => {
+  const { repo } = idlePublishRun();
+  const configPath = join(repo.dir, ".pairingbuddy", "test-config.json");
+  writeFileSync(configPath, JSON.stringify({ ...JSON.parse(readFileSync(configPath, "utf8")), setup_env: { WIDGET_PORT: "15432" } }));
+  changeUnit(repo, { tasks: readUnitRecord(repo).tasks.map((record) => ({ ...record, finalChecks: [{ id: "orders-up", description: "The orders stack starts on its port", command: 'test "$WIDGET_PORT" = 15432' }] })) });
+
+  const ran = json(pb(repo, "final-check", "run"));
+
+  assert.deepEqual(ran.ran.map(({ result }) => result), ["pass"]);
+});
+
 // A rework that replaced a task's final check with its own: the old check fails (a port clash in the live run), and running
 // it failed the publish and queued the same rework again. It is retired: kept in the record, never run, and no question.
 test("final checks before pr-draft: a check a later task replaced is retired, never run, and asks nothing", () => {

@@ -3,14 +3,18 @@
 // developer's containers. pb runs setup_commands and full_setup_commands in a worktree under a compose project name of
 // that worktree's own (stable, valid for compose), unless test-config.json's setup_env sets one, so pb's stacks never
 // touch the developer's. setup_env is also how a config shifts host ports; a port another stack holds is named plainly.
+// What pb starts, pb stops: live, the full suite's stack stayed up under pb's project and held the host ports, so every final
+// check that brings the stack up failed. pb takes its own project down by name once the step that needed it is done, and
+// every command pb runs in the worktree (tests, lint, final checks) runs under that same project name.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { composeProjectName } from "../../shared-node/compose-project.mjs";
-import { runSetup } from "../../shared-node/ready.mjs";
+import { runSetup, stopOwnStack } from "../../shared-node/ready.mjs";
+import { runPlan } from "../../shared-node/test-run.mjs";
 
 // Compose's rule for a project name: lowercase letters, digits, dashes and underscores, first a letter or a digit.
 const VALID_COMPOSE_NAME = /^[a-z0-9][a-z0-9_-]*$/;
@@ -117,4 +121,58 @@ test("a setup command that fails for another reason keeps its plain error", () =
 
   assert.doesNotMatch(failed.error, /port/);
   assert.match(failed.error, /no such service/);
+});
+
+// A docker on PATH that writes the words it was given to docker.txt in its cwd, and exits with the given code.
+function fakeDocker(exit = 0, said = "") {
+  const bin = mkdtempSync(join(tmpdir(), "pb-fake-docker-"));
+  writeFileSync(join(bin, "docker"), `#!/bin/sh\necho "$@" >> docker.txt\necho "${said}" >&2\nexit ${exit}\n`);
+  chmodSync(join(bin, "docker"), 0o755);
+  return { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+}
+const dockerSaw = (dir) => (existsSync(join(dir, "docker.txt")) ? readFileSync(join(dir, "docker.txt"), "utf8").trim().split("\n") : []);
+
+test("pb takes down the compose project it named for a worktree, by name, with no compose file", () => {
+  const dir = linkedWorktree("wt");
+
+  const failed = stopOwnStack(dir, fakeDocker());
+
+  assert.equal(failed, null);
+  assert.deepEqual(dockerSaw(dir), [`compose -p ${composeProjectName(dir)} down`]);
+});
+
+test("in the developer's own checkout pb takes no compose project down", () => {
+  const dir = mainCheckout();
+
+  const failed = stopOwnStack(dir, fakeDocker());
+
+  assert.equal(failed, null);
+  assert.deepEqual(dockerSaw(dir), []);
+});
+
+test("a down that fails comes back as an error with compose's own words, never thrown", () => {
+  const dir = linkedWorktree("wt");
+
+  const failed = stopOwnStack(dir, fakeDocker(1, "Cannot connect to the Docker daemon"));
+
+  assert.match(failed.error, new RegExp(`docker compose -p ${composeProjectName(dir)} down`));
+  assert.match(failed.error, /Cannot connect to the Docker daemon/);
+});
+
+const recordVarPlan = (name, env) => ({ runner: "fake", argv: [process.execPath, "-e", `require('fs').writeFileSync('seen.txt',process.env.${name}??'unset')`], timeoutMs: 10_000, env });
+
+test("a test or lint command pb runs in a worktree runs under the compose project pb named for it", async () => {
+  const dir = linkedWorktree("wt");
+
+  await runPlan(recordVarPlan("COMPOSE_PROJECT_NAME"), dir);
+
+  assert.equal(seen(dir), composeProjectName(dir));
+});
+
+test("a compose project name a runner's full_env sets is the one its tests run under", async () => {
+  const dir = linkedWorktree("wt");
+
+  await runPlan(recordVarPlan("COMPOSE_PROJECT_NAME", { COMPOSE_PROJECT_NAME: "chosen" }), dir);
+
+  assert.equal(seen(dir), "chosen");
 });

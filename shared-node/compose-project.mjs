@@ -1,10 +1,9 @@
-// The compose project a pb worktree's setup runs under. A developer's own dev stack runs under compose's default project
-// name, the checkout folder's, or one their shell or .env sets: a pb worktree that ran `docker compose up` under the same
-// name would recreate the developer's containers (live: a final check that starts the local stack was not run for it).
-// So pb runs setup_commands and full_setup_commands in a linked worktree with COMPOSE_PROJECT_NAME set to a name of that
-// worktree's own, unless test-config.json's setup_env sets one; the developer's own checkout keeps what it had.
-// A host port another stack holds is named as such (portClashWords), with setup_env as the way to shift it.
-// Node built-ins only.
+// The compose project a pb worktree runs under. A developer's own dev stack runs under compose's default project name, the
+// checkout folder's, or one their shell or .env sets: a pb worktree that ran `docker compose up` under the same name would
+// recreate the developer's containers (live: a final check that starts the local stack was not run for it). So every
+// command pb runs in a linked worktree (setup, tests, lint, final checks) has COMPOSE_PROJECT_NAME set to a name of that
+// worktree's own, unless setup_env sets one, and pb takes that project down once its step is done (stopOwnStack). A host
+// port another stack holds is named as such (portClashWords), with setup_env as the way to shift it. Node built-ins only.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";

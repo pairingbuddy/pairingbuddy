@@ -11,11 +11,12 @@ import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "./pb-in-process.mjs";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { composeProjectName } from "../../shared-node/compose-project.mjs";
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
@@ -47,10 +48,17 @@ ${body}
 const runner = (over) => ({ name: "fake", command: "node fake.mjs", test_directory: "tests", file_pattern: "*.mjs", run_args: [], ...over });
 const singleRunner = (over) => ({ source_directory: ".", runners: { fake: runner(over) }, default_runner: "fake" });
 
-function makeRepo({ config = singleRunner(), configText = JSON.stringify(config), body = "", ledger = {} } = {}) {
+// linked: the repo is a linked worktree of another, as a pb worktree is.
+function makeRepo({ config = singleRunner(), configText = JSON.stringify(config), body = "", ledger = {}, linked = false } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "pb-test-")));
   tempDirs.push(dir);
-  execFileSync("git", ["init", "-q"], { cwd: dir });
+  if (linked) {
+    const main = realpathSync(mkdtempSync(join(tmpdir(), "pb-test-main-")));
+    tempDirs.push(main);
+    execFileSync("git", ["init", "-q"], { cwd: main });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "widget"], { cwd: main });
+    execFileSync("git", ["worktree", "add", "-q", "--detach", dir], { cwd: main });
+  } else execFileSync("git", ["init", "-q"], { cwd: dir });
   const taskDir = join(dir, ".pairingbuddy", "run", "task");
   mkdirSync(join(taskDir, "artifacts"), { recursive: true });
   const configPath = join(dir, ".pairingbuddy", "test-config.json");
@@ -254,6 +262,41 @@ describe("a runner's full_env in the runs a task ends on", IN_PARALLEL, () => {
     recorded(repo, "--full");
 
     assert.equal(envSeen(repo), "up");
+  });
+
+  // What pb starts, pb stops: live, the full suite's stack stayed up and held the host ports every final check needed.
+  const stackRepo = () => {
+    const repo = makeRepo({ linked: true, config: singleRunner({ full_setup_commands: ["node up.mjs"] }) });
+    writeFileSync(join(repo.dir, "up.mjs"), "");
+    const bin = join(repo.dir, ".pairingbuddy", "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "docker"), `#!/bin/sh\necho "[\\"docker $*\\"]" >> ${CALLS}\n`);
+    chmodSync(join(bin, "docker"), 0o755);
+    return { ...repo, full: () => spawnSync(process.execPath, [CLI, "test", "--full"], { cwd: repo.dir, encoding: "utf8", timeout: 30_000, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } }) };
+  };
+  const downs = (repo) => repo.calls().filter(([call]) => call.startsWith("docker ")).length;
+
+  test("pb test --full in a worktree takes down the compose project pb named for it once the suite ran, and forgets its full setups", () => {
+    const repo = stackRepo();
+
+    const result = repo.full();
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(repo.calls().at(-1), [`docker compose -p ${composeProjectName(repo.dir)} down`], "the down comes after the suite");
+    assert.equal(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "ready.json"), "utf8")).fullSetup, undefined, "a later test starts the services again");
+  });
+
+  test("a full suite pb reuses on the same tree still takes down what its setup started", () => {
+    const repo = stackRepo();
+    writeFileSync(join(repo.dir, ".gitignore"), `${CALLS}\n.pairingbuddy/\n`);
+    execFileSync("git", ["add", "-A"], { cwd: repo.dir });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "seed"], { cwd: repo.dir });
+    repo.full();
+
+    const result = repo.full();
+
+    assert.equal(JSON.parse(result.stdout).reused !== undefined, true, `the second run is reused: ${result.stdout}`);
+    assert.equal(downs(repo), 2);
   });
 
   test("pb test with no flag, the selected tests, does not", () => {
