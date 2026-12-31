@@ -266,13 +266,9 @@ export const newBehaviourOf = (artifact) => itemsOf(artifact?.new_behaviour);
 export const newStructureOf = (artifact) => itemsOf(artifact?.new_structure);
 
 // ---------- a review converges ----------
-// Live, build unit T8c (Task 121): the build wrote what one review round asked for, the next round asked to undo it, the
-// one after for more on the same code, and the task stopped at try 25 after 522 agents. One rule: the build gets a gap
-// only while it is a new subject and the build has a send-back left. Any other gap is the human's, a doubt at publish
-// (keep the work, or ask for the gap in a new task); it never becomes a fix, and never holds the task's end.
-// A gap is no new subject when every code file it names is one a gap handed to the build before it already named: it
-// reworks what the build wrote for an earlier round, and may undo it.
-export const GAPS_REWORK = "it reworks code the build already wrote for an earlier round of this review, so it may undo that work";
+// One rule: a gap is built while the build has a send-back left (SEND_BACKS, and the rework ceiling past the task).
+// Past them, or on a route with no build, a gap is the human's, a doubt at publish (keep the work, or ask for it in a
+// new task); it never holds the task's end. Whether a gap undoes earlier work is judged by rule 6, not by its files.
 export const GAPS_SPENT = "the build's send-backs for this task are spent";
 export const GAPS_NO_BUILD = "this task's route has no build to write its failing test first";
 
@@ -312,13 +308,11 @@ export function withEdgeGaps(tests, texts, from, prefix = "edge", { kind = null 
   const gaps = gapsOf(tests);
   const known = new Set(gaps.map(({ text }) => text));
   const numbered = gaps.filter(({ id }) => String(id).startsWith(`${prefix}-`)).length;
-  const handled = new Set(gaps.filter(({ handed }) => handed !== undefined).flatMap((gap) => gap.from?.files ?? []));
-  const rework = Array.isArray(from?.files) && from.files.length > 0 && from.files.every((file) => handled.has(file));
   const added = [];
   for (const text of texts) {
     if (known.has(text)) continue;
     known.add(text);
-    added.push({ id: `${prefix}-${numbered + added.length + 1}`, text, from, ...(kind === null ? {} : { kind }), ...(rework ? { doubt: GAPS_REWORK } : {}) });
+    added.push({ id: `${prefix}-${numbered + added.length + 1}`, text, from, ...(kind === null ? {} : { kind }) });
   }
   return { ...tests, edgeGaps: [...gaps, ...added] };
 }
