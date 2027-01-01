@@ -143,10 +143,10 @@ export function answerQuestion(unit, n, text, at) {
   return { ...unit, questions: questions.map((question, i) => (i === n - 1 ? humans(question) : question)) };
 }
 
-// pb's answers to the unit's own questions, for the end review; the draft lists those kept at G:publish, bounded (folded).
+// pb's answers to the unit's questions, for the end review; the draft lists, folded, those kept at G:publish or naming findings.
 export const pbDecisions = (unit) => handledQuestions(unit).filter(({ answeredBy }) => answeredBy === "pb");
 export const KEPT_DOUBTS_SHOWN = 10;
-export const keptDoubts = (unit) => foldedList(listed(unit).filter((q) => q.gate === "G:publish" && q.answeredBy === "pb" && q.settled !== "rework" && answerAct(q) === null).map(({ ambiguity }) => ambiguity), KEPT_DOUBTS_SHOWN, "the end review and the report list every one", (n) => (n === 1 ? " doubt pb kept" : " doubts pb kept")).map((gist) => ({ gist }));
+export const keptDoubts = (unit) => foldedList(listed(unit).filter((q) => (q.gate === "G:publish" || Array.isArray(q.places)) && q.answeredBy === "pb" && q.settled !== "rework" && answerAct(q) === null && q.answer !== FIXED_LATER_ANSWER).flatMap(({ ambiguity, answer, places, findings }) => (Array.isArray(places) && Array.isArray(findings) ? findings.map((finding) => `${finding}, kept as it is: ${flat(ambiguity)} → ${answer}`) : [ambiguity])), KEPT_DOUBTS_SHOWN, "the end review and the report list every one", (n) => (n === 1 ? " doubt pb kept" : " doubts pb kept")).map((gist) => ({ gist }));
 
 // The questions G:publish lists as answered: only the unit's own. A question about the plan (gate "plan") was raised
 // between units, often about another unit's pull request, and a unit carries it in when it opens: it is never this unit's
