@@ -9,13 +9,13 @@ import { planFileOf } from "./plan-store.mjs";
 import { PUBLISH_GATE, isPublishApproved, publishApproval } from "./gates.mjs";
 import { isPublishRun } from "./ledger.mjs";
 import { parkingStep } from "./parking.mjs";
-import { entryFacts, parkedEntries } from "./parked.mjs";
+import { entryFacts, parkedEntries, stepEnded } from "./parked.mjs";
 import { parkedPaths } from "./parked-paths.mjs";
 import { autoNow } from "./session-mode.mjs";
 import { ROUTES, firstPendingTask, settlesItself } from "./parked-view.mjs";
 import { promotesToMain } from "./human-step.mjs";
 import { humanWaitIn } from "./leak-check.mjs";
-import { skipHeld, skippedPlanOf, skippedPlanUnits } from "./route-skip.mjs";
+import { skippedPlanOf, skippedPlanUnits } from "./route-skip.mjs";
 import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
 import { unitOfBranch } from "./plan-text.mjs";
 import { dependencyChainOf } from "./stack.mjs";
@@ -89,8 +89,8 @@ function waitOf(ledger, unitFile, units, forced = null) {
 export function parkingFacts(root, ledger, forced = null, { auto: given } = {}) {
   // An orphaned unit (isOrphaned) takes no route and holds nothing: only pb unit drop moves it, out of the queue.
   const all = parkedEntries(root);
-  // One the session held with a skip (its retiring was the step it judged wrong) stays parked for the human to decide.
-  const orphans = all.filter((entry) => !skipHeld(entry) && isOrphaned(root, entry)).map(({ id, unit }) => ({ id, unit }));
+  // One the session skipped the drop of (the step it judged wrong) stays parked while that step's inputs stand.
+  const orphans = all.filter((entry) => !stepEnded(entry, "drop") && isOrphaned(root, entry)).map(({ id, unit }) => ({ id, unit }));
   const entries = all.filter((entry) => !orphans.some(({ id }) => id === entry.id));
   const facts = parkingFactsOf(root, ledger, forced, given, entries, all);
   return facts === null ? null : { ...facts, orphans, auto: facts.auto ?? (orphans.length === 0 ? false : (given ?? autoNow(root, ledger))) };

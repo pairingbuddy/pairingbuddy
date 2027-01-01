@@ -343,9 +343,10 @@ function dependentsOf(units, name) {
 // first [HUMAN] task, which is no unfinished work. units: the plan's parsed units, or null when the plan does not read.
 // auto: pb's verdict for the session now (parkedContext's), read when not given.
 // A route whose step ended on these inputs is never named (parked-view.mjs parkedRoute, the one rule): settle, or wait.
+export const stepEnded = (entry, route) => offeredFor(entry, stepKey(route, entry, pbBuild()));
 export function entryFacts(root, entry, units, options = {}) {
   const facts = factsAsIs(root, entry, units, options);
-  if (facts.route === undefined || !offeredFor(entry, stepKey(facts.route, entry, pbBuild()))) return facts;
+  if (facts.route === undefined || !stepEnded(entry, facts.route)) return facts;
   const { cause: _cause, route: _route, ...rest } = facts;
   const settles = parkedRoute(entry, jsonOr(parkedLedgerPath(root, entry.id), null), parkedContext(root, entry, options))?.route === "settle";
   return { ...rest, waiting: !settles, approved: false, needsWork: false, retryLater: false, settles, ...(settles ? { route: "settle" } : {}) };

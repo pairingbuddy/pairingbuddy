@@ -8,11 +8,11 @@ import { answeredQuestions } from "./questions.mjs";
 const short = (sha) => String(sha).slice(0, 7);
 const list = (items) => items.join(", ");
 
-// Agent (non-human) plan boxes under the unit's heading with no task record. With no agent boxes to go by, the unit must
-// have a record at all. A box the human recorded with pb human task done (planHandDone) needs no record.
-export const recordedTasks = ({ unit, planBoxes, planHandDone, planProblem }) => {
+// Agent plan boxes under the unit's heading ticked with no task record; with none to go by, the unit needs a record at all.
+// A box the human recorded with pb human task done (planHandDone) needs none, and an unticked one is work left (untickedTasks).
+export const recordedTasks = ({ unit, planBoxes, planHandDone, planProblem, planUnticked }) => {
   if (planProblem) return planProblem;
-  const handDone = new Set(planHandDone ?? []);
+  const handDone = new Set([...(planHandDone ?? []), ...(planUnticked ?? [])]);
   const agentBoxes = (planBoxes ?? []).filter((label) => !isHumanTitle(label) && !handDone.has(label));
   if (agentBoxes.length === 0) return unit.tasks.length > 0 ? null : "the unit has no task records";
   const titles = new Set(unit.tasks.map((task) => task.title));
@@ -20,10 +20,10 @@ export const recordedTasks = ({ unit, planBoxes, planHandDone, planProblem }) =>
   return missing.length === 0 ? null : `the plan has tasks with no task record: ${list(missing)}`;
 };
 
-// Plan boxes under the unit's heading still unticked. A [HUMAN] task is ticked by the human once done, so the unit is not done.
-export const untickedTasks = ({ planUnticked }) => {
-  if (!planUnticked || planUnticked.length === 0) return null;
-  return `the plan has unticked tasks: ${list(planUnticked)}; a [HUMAN] task is ticked by the human once done, so the unit is not done`;
+// Plan boxes under the unit's heading unticked with no task record: the unit's work left (progress rule 5), never a hold.
+export const untickedTasks = ({ unit, planUnticked }) => {
+  const left = (planUnticked ?? []).filter((label) => !(unit?.tasks ?? []).some(({ title }) => title === label));
+  return left.length === 0 ? null : `the plan has tasks not done yet: ${list(left)}, so the unit is not done: pb plan next names the next, and a [HUMAN] task is ticked by the human once done`;
 };
 
 // A spike's graph has no safety-net stage: it explores and documents, so the review that guards code does not apply. A

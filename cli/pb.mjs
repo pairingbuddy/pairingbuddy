@@ -84,8 +84,8 @@ import { planStepFor, unitPlanFacts, unitReadyToPublish } from "../shared-node/n
 import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, fixAttemptRound, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
-import { LOOP_FILE, noteTold, parkInputs, stateFingerprint } from "../shared-node/auto-loop.mjs";
-import { SKIP_HOLD, planShaOf, readSkips, skipsPathOf } from "../shared-node/route-skip.mjs";
+import { LOOP_FILE, noteTold, parkInputs } from "../shared-node/auto-loop.mjs";
+import { planShaOf, readSkips, skipsPathOf } from "../shared-node/route-skip.mjs";
 import { autoRunOf, isAutoMode } from "../shared-node/auto-mode.mjs";
 import { SESSION_RECORD_SOURCE, autoNow } from "../shared-node/session-mode.mjs";
 import { BEHAVIOUR, STRUCTURE, changesOf, STALL_AFTER, workRoute, conflictRunStep, pausedOver, retryCause, sendBackMayGo, dirtyHold, takeBaseHold, takeInStep, takeInWay, triesSpentAt, withStageTry } from "../shared-node/auto-route.mjs";
@@ -115,7 +115,7 @@ import { failingCount, refusalSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
 import { baseMoveOf, heldBaseLift, heldBaseRef, parentPublishedCause, parentPublishedOf, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedDirOf, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, retireEntry, retiredRootOf, settledEntries, staleStopOf, unparkRun, writeEntry } from "../shared-node/parked.mjs";
 import { staleClearing, staleStop, staleWords } from "../shared-node/stale-stop.mjs";
-import { answerWord, firstPendingTask, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk } from "../shared-node/parked-view.mjs";
+import { answerWord, firstPendingTask, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk, SKIP_HOLD, stepKey } from "../shared-node/parked-view.mjs";
 import { lineChoices, listBounded } from "../shared-node/ask-evidence.mjs";
 import { pbBuild } from "../shared-node/pb-build.mjs";
 import { firesFor, retireStale, staleRestoreTasks } from "../shared-node/detector-born.mjs";
@@ -233,7 +233,7 @@ export const USAGE = {
 // run end's help did not say, so a session could not use it). Every other verb is a routine one (ROUTINE_VERBS).
 export const EFFECTS = {
   "run end": "Ends the open run with no task record: the task is not done, so its box in the plan stays unticked and pb plan next names it again, for a fresh run from its first stage. Its commits stay on the branch and join the unit's; what it left uncommitted is put away under a rollback ref (named in the output); its records are kept under .pairingbuddy/reports/runs. Refused while a stage runs or the run is stopped.",
-  status: "Prints the run's state; --action adds the one next step. --skip '<why>' (with --action) is the way out of a step the session finds wrong: pb records the doubt for the human to keep or reverse from /pb-questions, sets aside what the step named (a parked unit is held, the open unit is parked with a hold, the plan's next unit is set aside while the plan reads as it does) and prints the next step. Commits and branches stay as they are; nothing is pushed, published, deleted or approved. A hold or stop only the human lifts, or a safety refusal, is not skipped: the answer is that dead end, unchanged.",
+  status: "Prints the run's state; --action adds the one next step. --skip '<why>' (with --action) is the way out of a step the session finds wrong: pb records the doubt for the human to keep or reverse from /pb-questions, sets aside what the step named (a parked unit, the open unit parked, the plan's next unit) as pb's own park, named again once pb's build, the config, the plan or the unit's base or head moves, and prints the next step. Commits and branches stay as they are; nothing is pushed, published, deleted or approved. A hold or stop only the human lifts, or a safety refusal, is not skipped: the answer is that dead end, unchanged.",
   "run retask": "Sets the open code run's task to the unit's pb-named step (a Mend). While only intake and G:type judged the old task they are set aside and the run starts again at intake; past that it is refused, and pb run end is the way out. Commits and the tree are not touched.",
   "unit park": "Sets the open unit aside under .pairingbuddy/parked/: its run moves there and its branch stays where it is; nothing is pushed. What the run left uncommitted is put away under a rollback ref; the human's own changes refuse it. Parks a unit waiting on the human, between tasks, or stopped with no stage running (its stop is kept for the human's ask); refused while a stage runs. pb unit switch takes it up again. Parking alone holds nothing: a unit whose next step needs no one (its G:publish approved, say) is taken up again at the next task boundary and goes on, publish included. With --hold '<why>' it stays parked whatever its next step, its reason shown in /pb-questions, until the human picks go on there or pb unit rework adds the work it waits for. pb unit park <unit> --hold '<why>' holds a unit already parked, where it is: no route takes it up (status, the stop hook, a task boundary, an approved publish, pb settling it); the unit is named by its plan title, parked id, branch, or pull request URL or number.",
   "unit rework": "Sends a unit that is approved but not published yet (open, or parked) back for rework, as a later instruction from the human: its G:publish approval, the human's or pb's own, is withdrawn and kept in the ledger's voidedGates with the reason, and pb never passes G:publish again on that same HEAD on its own. A rework task is added to the unit through the rework ledger (the human's rework is never kept at its ceiling), and an idle publish run ends, kept for the report; pb status then routes to the rework, not to publish. With --onto <unit> the unit is first moved onto that unit's branch as pb unit rebase --onto moves it (a parked unit is taken up first, as pb unit switch takes it; what the move would refuse is refused before that, and a refusal after it puts the unit back parked as it was, with the unit set aside open again); a conflict is left marked for the Mend, which runs first, and the rework task names the files. Each unit is named by any of its names, as pb unit rebase --onto names it. A draft already out is refused: pb human ready rework asks for its rework. Refused while a task's run is open.",
@@ -5655,8 +5655,8 @@ function status(args) {
 }
 
 // pb status --action --skip '<why>': the session finds the step pb names wrong (shared-node/route-skip.mjs). pb records
-// the doubt for the human, sets aside what the step named (a parked unit is held, the open unit is parked with a hold, the
-// plan's next unit is set aside while the plan reads as it does), and answers with the next step. It never pushes,
+// the doubt for the human, sets aside what the step named as pb's own park (rule 3: the step ended on its inputs now,
+// stepKey, so only a moved input names it again), and answers with the next step. It never pushes,
 // publishes, deletes, rewrites history or approves a gate. Where only the human moves the run on (their own hold or stop,
 // a safety refusal, every unit waiting on them) nothing is skipped: the answer is that dead end as it stands.
 const ORPHAN_ROUTE = /^Parked unit "[^"]*" names a unit its plan no longer has/;
@@ -5671,15 +5671,15 @@ function statusSkip(rest, given) {
   if (ledger !== null && isStageActive(ledger) && ledger.stop === null && !stageDead(ledger, root)) throw new Refusal("a stage is running in the open unit, so nothing was skipped. Nothing was touched: wait for its workflow");
   const set = skipTarget(root, action);
   if (set === null) throw new Refusal(`pb's step names no unit or plan task to set aside, so nothing was skipped. Nothing was touched: run ${pbCommand("status --action")} and do what it says`);
-  const key = [set.kind, set.id ?? set.unit, stateFingerprint(root)].join(":");
+  const key = [set.kind, set.id ?? set.unit, parkInputs(root)].join(":");
   // The doubt goes where the human reads it now (the open unit's questions, else the plan's), before anything moves.
   try {
     questionAdd(["--text", `pb named a step the session judged wrong, so the session skipped it: ${why}. Set aside: ${set.words}. The step was: ${action.replace(/\s+/g, " ").slice(0, 300)} Keep it set aside, or reverse it.`]);
   } catch {
-    // the skip is still recorded below and shown with the unit's hold
+    // the skip is still recorded below
   }
-  if (set.kind === "parked-unit") holdParkedUnit(root, readEntry(root, set.id), `${SKIP_HOLD}${why}`);
-  if (set.kind === "open-unit") parkOpenUnit(root, { hold: `${SKIP_HOLD}${why}`, skip: true });
+  const id = set.kind === "open-unit" ? parkOpenUnit(root, { skip: why }).parked : set.id;
+  if (id !== undefined) recordOffer(root, id, ORPHAN_ROUTE.test(action) ? stepKey("drop", readEntry(root, id), pbBuild()) : offerCause(root, readEntry(root, id)).causes);
   const { words: _words, ...kept } = set;
   writeJsonAtomic(skipsPathOf(root), [...readSkips(root), { at: new Date().toISOString(), why, key, route: action.slice(0, 500), set: kept }]);
   return { ...status(["--action", "--json"]), skipped: { why, set: kept } };
@@ -8734,9 +8734,9 @@ function gateWithdraw(args) {
   return { ok: true, gate, withdrawn: { source: record.source, answer: record.answer ?? null, reason: why }, next: `Run ${pbCommand("gate eval")}: ${gate} is due again, and the human is asked at it` };
 }
 
-// skip: the session skipped the step pb named (pb status --action --skip), so a run that would go on to its next stage is
-// parked too, with its hold, as long as no stage is running.
-function parkOpenUnit(root, { hold = null, skip = false } = {}) {
+// skip: why the session skipped the step pb named (pb status --action --skip), so a run that would go on to its next stage
+// is parked too, set aside as pb's own, as long as no stage is running.
+function parkOpenUnit(root, { hold = null, skip = null } = {}) {
   const unit = readUnitJson(root, "nothing was parked", "Nothing was touched");
   if (unit === null) throw new Refusal("no unit is open, so nothing was parked");
   if (unitStatusRunning(root)) throw new Refusal("pb unit status is running in the unit, so nothing was parked: run it again for its result first");
@@ -8749,8 +8749,8 @@ function parkOpenUnit(root, { hold = null, skip = false } = {}) {
   // A run that stopped with no stage running (its stop cleared by pb stage fail, or its stage's workflow gone) waits on
   // nothing that runs: it is parked as a decision held for the human, with its stop recorded for the ask (live,
   // 2026-12-17: a futile run could not be parked, and a third attempt was spent only to reach a stop pb would park).
-  const between = skip && hold !== null && ledger !== null && !(isStageActive(ledger) && ledger.stop === null && !stageDead(ledger, root));
-  const stopped = facts?.busy && ledger !== null ? (stoppedRun(root, ledger) ?? (between ? { why: hold, record: null } : null)) : null;
+  const between = skip !== null && ledger !== null && !(isStageActive(ledger) && ledger.stop === null && !stageDead(ledger, root));
+  const stopped = facts?.busy && ledger !== null ? (stoppedRun(root, ledger) ?? (between ? { why: `${SKIP_HOLD}${skip}`, record: null } : null)) : null;
   if (facts?.busy && stopped === null) throw new Refusal("a stage is running in the unit, or its run goes on to its next stage, so nothing was parked: a unit is parked while it waits on the human, between tasks, or once its run stopped with no stage running");
   const active = stopped === null ? facts : { ...facts, busy: false, waiting: true, kind: "decision", why: stopped.why };
   // What the run itself left uncommitted (a stopped step's half-done edit) is put away under a rollback ref, as an attempt's
