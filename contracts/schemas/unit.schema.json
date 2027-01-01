@@ -137,7 +137,7 @@
       "items": { "type": "object", "required": ["gate", "task", "finding", "note"], "properties": { "gate": { "type": "string" }, "task": { "type": "string" }, "finding": { "type": "string", "minLength": 1 }, "note": { "type": "string", "minLength": 1 } } }
     },
     "finalChecks": {
-      "description": "Written by an older pb only: final check results now live on the run's ledger (finalChecks). pb no longer reads it. May be absent (none).",
+      "description": "pb's newest result of each final check it ran in a publish run (pb final-check run), each the ledger's record with the working tree and inputs (parkInputs) it ran on: a later publish run keeps a pass that still stands on them, never running it again (shared-node/final-check-results.mjs standingFinalCheck). An older pb wrote results with no tree here, which stand for nothing. May be absent (none).",
       "type": "array"
     },
     "openedFromReview": { "description": "The code run open now is a rework round (pb run open, shared-node/rework-limits.mjs); pb task end moves it onto the task's record. May be absent (no).", "type": "boolean" },

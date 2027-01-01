@@ -113,7 +113,7 @@ for (const [what, doubt, verb, queued] of FAMILY) {
 
 // pb runs every final check it can and asks the human only for what needs a person ("Can I just spin it up locally and
 // test?"). The family: a check with a command runs before pr-draft with no question and its result reaches the draft; a
-// failed one is a G:publish question; one that needs a person, or one pb could not run, lands in the draft's How to test
+// failed one is a doubt pb keeps at G:publish; one that needs a person, or one pb could not run, lands in the draft's How to test
 // locally and is a line at G:publish, and nothing asks before the pull request.
 // A Mend task record an older pb wrote holds its Goal paragraph as checks for a person: they are no checks by today's rule,
 // so the publish run never names a final-check run for them (and never names one it could not clear).
@@ -165,6 +165,28 @@ test("final checks run under the config's setup_env, as the setup does", () => {
   const ran = json(pb(repo, "final-check", "run"));
 
   assert.deepEqual(ran.ran.map(({ result }) => result), ["pass"]);
+});
+
+// A final check's pass is a fact of the tree and inputs it ran on (Progress rule 3): a new publish run of the same unit keeps
+// it and never runs it again, and a failure no code change is declared to fix is a doubt pb keeps, so the publish goes on.
+// Live: each new publish run reran every check, and a failure of the machine was answered "Rework it in this unit".
+test("final checks before pr-draft: a new publish run keeps a pass that stands, and a failure is kept, not reworked", () => {
+  const { repo } = idlePublishRun();
+  changeUnit(repo, { tasks: readUnitRecord(repo).tasks.map((record) => ({ ...record, finalChecks: [{ id: "orders-up", description: "The orders stack starts", command: "echo ran >> .pairingbuddy/orders-runs.txt" }, { id: "registry", description: "The widget image pulls", command: "exit 1" }] })) });
+  const runs = () => readFileSync(join(repo.dir, ".pairingbuddy", "orders-runs.txt"), "utf8").split("\n").filter(Boolean).length;
+
+  json(pb(repo, "final-check", "run"));
+  assert.deepEqual(readUnitRecord(repo).questions.map(({ settled, answeredBy }) => [settled, answeredBy]), [["keep", "pb"]], "the failure is kept by pb at once");
+  assert.doesNotMatch(statusAction(repo), /question settle|final-check run/, "nothing waits on it");
+  updateLedger(ledgerFile(repo), ({ finalChecks: _ran, ...ledger }) => ledger);
+  const again = json(pb(repo, "final-check", "run"));
+
+  assert.deepEqual(again.ran.map(({ description, result }) => [description, result]), [["The orders stack starts", "pass"], ["The widget image pulls", "fail"]]);
+  assert.equal(runs(), 1, "the pass that stands is kept, not run again");
+  writeFileSync(join(repo.dir, "orders.txt"), "moved\n");
+  updateLedger(ledgerFile(repo), ({ finalChecks: _ran, ...ledger }) => ledger);
+  json(pb(repo, "final-check", "run"));
+  assert.equal(runs(), 2, "a moved tree runs it again");
 });
 
 // A rework that replaced a task's final check with its own: the old check fails (a port clash in the live run), and running

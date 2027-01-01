@@ -55,7 +55,7 @@ import { chainOf, readReworkLedger, recordReworkRound, ledgerKeyOf } from "../sh
 import { pbConfigChanges, withNotes } from "../shared-node/human-queue.mjs";
 import { approvalSummary } from "../shared-node/approval-summary.mjs";
 import { ANSWERED, linkedToStop, questionCounts, stopLink, stopStanding } from "../shared-node/needs-you.mjs";
-import { QuestionRefused, addQuestions, taskTitle, answerAct, answeredQuestions, rejudgeQuestions, settleQuestion, settleVerb, markLikelySettled } from "../shared-node/questions.mjs";
+import { QuestionRefused, addQuestions, keptDoubts, taskTitle, answerAct, answeredQuestions, rejudgeQuestions, settleQuestion, settleVerb, markLikelySettled } from "../shared-node/questions.mjs";
 import { isKnownConfig, putBack, recordConfigChange } from "../shared-node/config-known.mjs";
 import { dropDrafts, holdDraft, readDrafts, recordDraft } from "../shared-node/drafts.mjs";
 import { unitCandidates, unitNamed } from "../shared-node/unit-names.mjs";
@@ -103,7 +103,7 @@ import { failingBlock, failingIdsInTask, failingTestIds, outsideFailures, scenar
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { ConfigHashChanged, NoRunnerTakes, TestRunRefused, exampleFor, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, withFileRunner, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, skippedRerun, fullTierRun, fullTierEnv, narrowRerun, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
-import { finalCheckResults, liveFinalChecks, pendingFinalChecks, unitFinalChecks, withFinalChecks } from "../shared-node/final-check-results.mjs";
+import { failedCheckDoubts, finalCheckResults, liveFinalChecks, pendingFinalChecks, standingFinalCheck, unitFinalChecks, withFinalChecks, withUnitFinalChecks } from "../shared-node/final-check-results.mjs";
 import { isLiveCheck, mainBeforeParityProblems, realFinalChecks, taskFinalChecks, withOpenChecks } from "../shared-node/plan-checks.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
@@ -115,7 +115,7 @@ import { failingCount, refusalSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
 import { baseMoveOf, heldBaseLift, heldBaseRef, parentPublishedCause, parentPublishedOf, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedDirOf, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, retireEntry, retiredRootOf, settledEntries, staleStopOf, unparkRun, writeEntry } from "../shared-node/parked.mjs";
 import { staleClearing, staleStop, staleWords } from "../shared-node/stale-stop.mjs";
-import { SETTLE_STEP, settleDoubts, answerWord, firstPendingTask, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk } from "../shared-node/parked-view.mjs";
+import { answerWord, firstPendingTask, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk } from "../shared-node/parked-view.mjs";
 import { lineChoices } from "../shared-node/ask-evidence.mjs";
 import { pbBuild } from "../shared-node/pb-build.mjs";
 import { firesFor, retireStale, staleRestoreTasks } from "../shared-node/detector-born.mjs";
@@ -1064,11 +1064,11 @@ function queueDefectRework(root, path, ledger, defects) {
 // The body's list for review (draft-defects.mjs withDefectsForReview), written by pb itself so no draft is written again
 // only to add it: every likely code defect left so far past the rework limits, and under auto every real problem the
 // draft's review left in the text after its one redraft (gates.mjs draftTextProblems), which then holds G:publish no more,
-// the publish run's corrections (draftCorrections), a stuck unit's settled doubt (settleDoubts, progress rule 4) and files
-// resolved by hand no review saw (handResolved). The lint runs again on the body that stands, never the body before it.
+// the publish run's corrections (draftCorrections), every doubt pb kept for the end review (keptDoubts) and files resolved
+// by hand no review saw (handResolved). The lint runs again on the body that stands, never the body before it.
 function writeReviewList(root, ledger, unit = readUnitOrRefuse(root)) {
   const defects = defectsLeft(chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries);
-  const text = autoRun(ledger) ? [...[...draftTextProblems(root, ledger), ...draftCorrections(unit).map((title) => ({ title }))].map((finding) => ({ gist: draftTextLine(finding) })), ...settleDoubts(unit), ...[handResolved(unit)].filter(Boolean).map((gist) => ({ gist }))] : [];
+  const text = autoRun(ledger) ? [...[...draftTextProblems(root, ledger), ...draftCorrections(unit).map((title) => ({ title }))].map((finding) => ({ gist: draftTextLine(finding) })), ...keptDoubts(unit), ...[handResolved(unit)].filter(Boolean).map((gist) => ({ gist }))] : [];
   const body = readFileSync(prBodyPath(root), "utf8");
   const listed = withDefectsForReview(body, [...defects, ...text]);
   if (listed === body) return;
@@ -2114,11 +2114,10 @@ function finalCheck(args) {
 // How long pb waits on one final check it runs: a live smoke run takes minutes.
 const FINAL_CHECK_LIMIT_MS = 30 * 60 * 1000;
 
-// pb final-check run: the final checks the unit's tasks named, before the draft, with no question. Each with a command runs
-// once in the repo, under the setup's env (setupEnv); one that needs a person, or whose command pb could not run, is not
-// run and goes to the draft's How to test locally and a line at G:publish, holding nothing. All are recorded on the publish run's ledger; a failed one is a
-// G:publish question. A check a later task's check replaced is retired (final-check-results.mjs unitFinalChecks): it stays
-// in the unit's record and is never run, and the run names it with the check that replaced it.
+// pb final-check run: before the draft, with no question, each final check the unit's tasks named runs once in the repo under
+// the setup's env (setupEnv), unless a pass stands on the tree and inputs of now (standingFinalCheck); one that needs a person,
+// or whose command pb could not run, is not run and goes to the draft's How to test locally. Each is recorded on the ledger
+// and the unit; a failed one is a doubt pb keeps (failedCheckDoubts). A check a later one retired (unitFinalChecks) never runs.
 function finalChecksRun() {
   const root = toplevel();
   const unit = readOpenUnit(root);
@@ -2126,26 +2125,25 @@ function finalChecksRun() {
   const { path } = runLedgerPath("no run here, so there is no final check to record");
   const named = unitFinalChecks(unit);
   const retired = named.filter(({ retired: by }) => by !== undefined).map(({ id, retired: { by } }) => ({ id, by }));
-  const ran = pendingFinalChecks(realFinalChecks(liveFinalChecks(named)), readLedger(path)).map(({ replaces: _replaces, ...check }) => {
-    // A live smoke run calls the model and costs money: pb never starts one unattended, whatever command it was given.
-    const live = isLiveCheck(check);
-    const run = check.person === true || live || !check.command ? null : spawnSync("sh", ["-c", check.command], { cwd: root, env: setupEnv(root, { setup_env: setupOf(root)?.env }, process.env), encoding: "utf8", timeout: FINAL_CHECK_LIMIT_MS });
-    const said = run === null ? `${live && check.person !== true ? "a live run pb does not start unattended" : "needs a person"}${check.why ? `: ${check.why}` : ""}` : run.error?.code === "ETIMEDOUT" ? `it did not finish in ${FINAL_CHECK_LIMIT_MS / 60000} minutes` : `${`${run.stdout ?? ""}${run.stderr ?? ""}`.trim().split("\n").slice(-3).join(" ")} (exit ${run.status})`;
-    const result = run === null || run.status === 127 || (run.error && run.error.code !== "ETIMEDOUT") ? "not run" : run.status === 0 ? "pass" : "fail";
-    return { ...check, result, note: said.slice(0, 200), at: new Date().toISOString() };
-  });
-  const failed = ran.filter(({ result }) => result === "fail").map(({ task, description, note }) => ({ step: "final checks", task, ambiguity: `A final check pb ran failed: ${description}: ${note}. Rework, or publish as it is?`, ...acting("Rework it in this unit", "Publish as it is", { does: "rework" }) }));
+  const on = { tree: workingTreeOf(root), inputs: parkInputs(root) };
+  const ran = pendingFinalChecks(realFinalChecks(liveFinalChecks(named)), readLedger(path)).map(({ replaces: _replaces, ...check }) => standingFinalCheck(unit, check, on) ?? runFinalCheck(root, check));
   updateLedger(path, (ledger) => withFinalChecks(ledger, ran));
-  let next = unit;
-  for (const doubt of failed) next = addQuestions(next, { gate: PUBLISH_GATE, task: doubt.task, doubts: [doubt] });
-  if (failed.length > 0) writeJsonAtomic(unitPathOf(root), next);
+  writeJsonAtomic(unitPathOf(root), failedCheckDoubts(ran).reduce((next, doubt) => addQuestions(next, { gate: PUBLISH_GATE, task: doubt.task, doubts: [doubt] }), withUnitFinalChecks(unit, ran, on)));
   carryOpenChecks(root, unit, ran.filter(({ result }) => result === "not run"));
   return { ok: true, ran: ran.map(({ description, result, note }) => ({ description, result, note })), ...(retired.length === 0 ? {} : { retired }) };
 }
 
-// The checks pb did not run, each written once into the plan's final verification task (plan-checks.mjs withOpenChecks),
-// so the human runs it there; the draft's How to test locally lists them too. A plan with no such task, or none to
-// carry, is left as it is.
+// One final check run in the repo, with what it printed last; pb never starts a live smoke run (it costs money) unattended.
+function runFinalCheck(root, check) {
+  const live = isLiveCheck(check);
+  const run = check.person === true || live || !check.command ? null : spawnSync("sh", ["-c", check.command], { cwd: root, env: setupEnv(root, { setup_env: setupOf(root)?.env }, process.env), encoding: "utf8", timeout: FINAL_CHECK_LIMIT_MS });
+  const said = run === null ? `${live && check.person !== true ? "a live run pb does not start unattended" : "needs a person"}${check.why ? `: ${check.why}` : ""}` : run.error?.code === "ETIMEDOUT" ? `it did not finish in ${FINAL_CHECK_LIMIT_MS / 60000} minutes` : `${`${run.stdout ?? ""}${run.stderr ?? ""}`.trim().split("\n").slice(-3).join(" ")} (exit ${run.status})`;
+  const result = run === null || run.status === 127 || (run.error && run.error.code !== "ETIMEDOUT") ? "not run" : run.status === 0 ? "pass" : "fail";
+  return { ...check, result, note: said.slice(0, 200), at: new Date().toISOString() };
+}
+
+// The checks pb did not run, each written once into the plan's final verification task (plan-checks.mjs withOpenChecks) for
+// the human, as the draft's How to test locally lists them. A plan with no such task, or none to carry, is left as it is.
 function carryOpenChecks(root, unit, open) {
   if (open.length === 0 || typeof unit.plan !== "string") return;
   try {
@@ -8970,7 +8968,7 @@ function settleOpenUnit(root, entry, { refusal, plan }) {
   const name = unit.unit ?? unit.branch;
   const open = [...new Set([stuck, ...skipped].filter(Boolean))];
   const ambiguity = `In auto mode pb settled "${name}" itself: ${why}, and no retry brought anything new. It publishes the unit's green work (up to ${at.slice(0, 12)}, its newest commit with a green full suite) as a draft and sets the open part aside: ${open.join(", ") || "what the stuck run was building"}${kept === null ? "" : `, with what that run built kept under ${kept.ref}`}. pb takes it up again on the draft's branch once its build, the config, the guidance or the unit's base moves`;
-  const doubt = { step: SETTLE_STEP, ambiguity, autoAnswer: "Publish the green work as a draft; the open part is set aside until what stopped it moves" };
+  const doubt = { step: "pb unit switch", ambiguity, autoAnswer: "Publish the green work as a draft; the open part is set aside until what stopped it moves" };
   writeJsonAtomic(unitPathOf(root), decideInUnit(root, readOpenUnit(root), { gate: PUBLISH_GATE, task: stuck ?? open[0] ?? name, doubts: [doubt] }));
   return { as: "publish", at, ...(kept === null ? {} : { keptAt: kept.ref }), skipped };
 }
