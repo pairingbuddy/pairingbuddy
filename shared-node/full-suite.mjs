@@ -48,14 +48,14 @@ export function lastTaskGreen(unit, head, runCommits) {
   return fullRunStanding(last.fullSuite, last.headSha, null) === "green";
 }
 
-// The newest commit a unit's code is green at, a fact of the tree (progress rule 2), what settling keeps: the first of commits
-// ({ sha, tree }, newest first; by default the heads its suites ran at) where a recorded full suite of the unit or its run
-// (runSuite) stands green (fullRunStanding), or null. A unit not green is stacked on there (principle 4), else at its base.
+// The newest commit a unit's code is green at (progress rule 2), what settling keeps: the first of commits (newest first; by
+// default its suites' heads) where a full suite of the unit or its run (runSuite) stands green, never under the floor where
+// the base is taken in (the mend, else an oldest merge; commits hold the base: log --ancestry-path), else the floor, or null.
 export function greenWorkAt(unit, runSuite = null, commits = undefined) {
-  const suites = unitSuites(unit, runSuite);
-  return (commits ?? suites.map(({ head, tree }) => ({ sha: head, tree })).reverse()).find(({ sha, tree }) => suites.some((suite) => fullRunStanding(suite, sha, tree) === "green"))?.sha ?? null;
+  const suites = unitSuites(unit, runSuite), floor = commits?.findIndex(({ mend, parents }, at) => mend || (at === commits.length - 1 && parents?.length > 1)) ?? -1;
+  return (commits ?? suites.map(({ head, tree }) => ({ sha: head, tree })).reverse()).slice(0, floor + 1 || undefined).find(({ sha, tree }) => suites.some((suite) => fullRunStanding(suite, sha, tree) === "green"))?.sha ?? commits?.[floor]?.sha ?? null;
 }
-export const lastGreenSha = (unit) => greenWorkAt(unit) ?? unit?.baseSha ?? null;
+export const lastGreenSha = (unit) => greenWorkAt(unit) ?? unit?.baseSha ?? null; // A unit is stacked on there (principle 4), else at its base.
 
 // Whether the early full suite runs after this GREEN (tests.early: { counts, outside }, undefined before its first run). It
 // runs after the task's first GREEN, and again after each GREEN while failures outside the task are left and its runs make

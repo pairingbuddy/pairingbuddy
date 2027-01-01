@@ -8940,8 +8940,8 @@ function skipOpenTasks(root, plan, unitName, why, refs) {
   return titles;
 }
 
-// A unit with green work: its stuck run ends, the branch goes back to its newest green commit (greenWorkAt; what was built
-// past it kept under a rollback ref, never a green commit), its open tasks are parked, and it goes on to publish its green part as a draft whose body names them.
+// A unit with green work: its stuck run ends, the branch goes back to its newest green commit at or above the base it holds
+// (greenWorkAt; what was built past it kept under a rollback ref), its open tasks are parked, and it publishes its green part as a draft whose body names them.
 function settleOpenUnit(root, entry, { refusal, plan }) {
   const why = openPartOf(entry, refusal);
   const ledger = existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null;
@@ -8949,7 +8949,7 @@ function settleOpenUnit(root, entry, { refusal, plan }) {
   if (ledger !== null) endOpenRun(root, ledger, "pb settled the unit in auto mode");
   const unit = readOpenUnit(root);
   const head = headOf(root);
-  const commits = runGit(root, ["log", "--format=%H %T", ...(typeof unit.baseSha === "string" ? ownRange(unit.baseSha, unit.fixBase, unit.refMerges) : ["-1", "HEAD"])]).split("\n").filter(Boolean).map((line) => line.split(" ")).map(([sha, tree]) => ({ sha, tree }));
+  const commits = runGit(root, ["log", "--format=%H %T %P", ...(typeof unit.baseSha === "string" ? [`--ancestry-path=${unit.baseSha}`, ...ownRange(unit.baseSha, unit.fixBase, unit.refMerges)] : ["-1", "HEAD"])]).split("\n").filter(Boolean).map((line) => line.split(" ")).map(([sha, tree, ...parents]) => ({ sha, tree, parents, mend: (unit.tasks ?? []).some((task) => task.headSha === sha && isConflictMendTitle(task.title)) }));
   const at = greenWorkAt(unit, ledger?.tests?.full, commits) ?? head;
   const kept = at !== head ? rollbackTo(root, { prefix: rollbackPrefix(unit.branch ?? currentBranch(root), "settle"), to: at }) : null;
   if (kept !== null) writeJsonAtomic(unitPathOf(root), { ...unit, commits: (unit.commits ?? []).filter((sha) => isOnHead(root, sha)) });
@@ -8957,7 +8957,7 @@ function settleOpenUnit(root, entry, { refusal, plan }) {
   const skipped = skipOpenTasks(root, plan ?? unit.plan, unit.unit, `it settled the unit in auto mode: ${why}`, [unit.base].filter(Boolean));
   const name = unit.unit ?? unit.branch;
   const open = [...new Set([stuck, ...skipped].filter(Boolean))];
-  const ambiguity = `In auto mode pb settled "${name}" itself: ${why}, and no retry brought anything new. It publishes the unit's green work (up to ${at.slice(0, 12)}, its newest commit with a green full suite) as a draft and sets the open part aside: ${open.join(", ") || "what the stuck run was building"}${kept === null ? "" : `, with what that run built kept under ${kept.ref}`}. pb takes it up again on the draft's branch once its build, the config, the guidance or the unit's base moves`;
+  const ambiguity = `In auto mode pb settled "${name}" itself: ${why}, and no retry brought anything new. It publishes the unit's green work (up to ${at.slice(0, 12)}, its newest commit with a green full suite, never under the base it took in) as a draft and sets the open part aside: ${open.join(", ") || "what the stuck run was building"}${kept === null ? "" : `, with what that run built kept under ${kept.ref}`}. pb takes it up again on the draft's branch once its build, the config, the guidance or the unit's base moves`;
   const doubt = { step: "pb unit switch", ambiguity, autoAnswer: "Publish the green work as a draft; the open part is set aside until what stopped it moves" };
   writeJsonAtomic(unitPathOf(root), decideInUnit(root, readOpenUnit(root), { gate: PUBLISH_GATE, task: stuck ?? open[0] ?? name, doubts: [doubt] }));
   return { as: "publish", at, ...(kept === null ? {} : { keptAt: kept.ref }), skipped };
