@@ -126,7 +126,7 @@ test("a parked unit with leak hits not allowed is not settled, even with no kept
 // Gap B: a unit whose only block is the unpublished unit it stacks on waits on that unit, not on the human: no answer of
 // theirs moves it, and pb takes it up on its own once the base is published (parent-published).
 test("a held unit stacked on an unpublished unit waits on that unit, not on the human", () => {
-  const entry = { id: "005-orders", unit: "Orders", kind: "aside", stackedOn: { unit: "Widget", branch: "widget", local: true }, hold: { reason: "skipped: its base is not published", at: "2026-12-28T10:00:00.000Z", why: null } };
+  const entry = { id: "005-orders", unit: "Orders", kind: "aside", stackedOn: { unit: "Widget", branch: "widget", local: true }, hold: { reason: "the human wants to see Widget first", at: "2026-12-28T10:00:00.000Z", why: null } };
 
   assert.equal(parkedRoute(entry, null, { waitsOn: "Widget" })?.route, "waits-on-root");
   assert.equal(parkedWait(entry, null, { waitsOn: "Widget" }), null, "not asked");

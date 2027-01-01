@@ -45,7 +45,7 @@ function stack({ policy = AUTO } = {}) {
   for (const branch of ["u2", "u3", "u4"]) git(repo, "branch", branch);
   parkEntry(repo, "001-u2", { unit: "U2", kind: "decision", branch: "u2", base: "main", head, why: "its run stopped: a step came back with nothing usable", pbBuild: pbBuild(), greenSha: head }, { stop: STOP, stage: { name: "code-tdd", status: "failed", runId: "wf_1", attempt: 1 } }, policy);
   parkEntry(repo, "002-u3", { unit: "U3", kind: "decision", branch: "u3", base: "u2", head, stackedOn: { unit: "U2", branch: "u2", local: true }, held: true, selfFault: true, failure: "pb publish refused: not published", failureKey: "refused:pr-draft", offered: ["failure:refused:pr-draft"], pbBuild: pbBuild() }, {}, policy);
-  parkEntry(repo, "003-u4", { unit: "U4", kind: "aside", branch: "u4", base: "u3", head, stackedOn: { unit: "U3", branch: "u3", local: true }, hold: { reason: "skipped: it stacks on an unpublished unit", at: "2026-01-01T00:00:00.000Z", why: null }, why: "held: skipped" });
+  parkEntry(repo, "003-u4", { unit: "U4", kind: "aside", branch: "u4", base: "u3", head, stackedOn: { unit: "U3", branch: "u3", local: true }, hold: { reason: "the human wants to see U3 first", at: "2026-01-01T00:00:00.000Z", why: null }, why: "held: the human wants to see U3 first" });
   return repo;
 }
 

@@ -153,7 +153,7 @@ describe("publish-run-open-refuses-unit-with-no-ended-task", () => {
 describe("publish-run-open-refuses-a-partial-plan-unit", () => {
   const twoTaskPlan = "# Plan\n\n#### PR: Export\n\n- [ ] Task A\n- [ ] Task B\n";
 
-  test("a plan unit with a task that has no record refuses, naming it", () => {
+  test("a plan unit with a task that never ran refuses, naming it as work left for pb plan next, never a record to make", () => {
     const repo = endedTaskUnit({ tasks: [{ title: "Task A" }] });
     writeFileSync(join(repo.dir, ".pairingbuddy", "plan.md"), twoTaskPlan);
     changeUnit(repo, { plan: ".pairingbuddy/plan.md", unit: "Export" });
@@ -161,8 +161,9 @@ describe("publish-run-open-refuses-a-partial-plan-unit", () => {
 
     const result = pb(repo, "run", "open", "--kind", "publish");
 
-    assertRefused(result, /no task record: Task B[^\n]*no publish run was opened/);
-    assert.match(result.stderr, /task end/, "it names pb task end");
+    assertRefused(result, /not done yet: Task B[^\n]*no publish run was opened/);
+    assert.match(result.stderr, /plan next/, "it names pb plan next, which names the task");
+    assert.doesNotMatch(result.stderr, /task end|no task record/, "a task that never ran has no record to make");
     assert.doesNotMatch(result.stderr, /Task A/, "the ended task is not named");
     assert.equal(existsSync(taskDirOf(repo)), false, "no run/task");
     assert.equal(readText(unitFile(repo)), before, "unit.json is unchanged");

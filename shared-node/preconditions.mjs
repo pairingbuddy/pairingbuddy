@@ -177,7 +177,7 @@ export function runOpenProblem(root, kind) {
   const facts = unitPlanFacts(root, unit);
   const unrecorded = recordedTasks({ unit, ...facts });
   if (unrecorded !== null) return `${unrecorded}, so no publish run was opened. End each task with ${pbCommand("task end")} first`;
-  const unticked = untickedTasks(facts);
+  const unticked = untickedTasks({ unit, ...facts });
   return unticked === null ? null : `${unticked}, so no publish run was opened`;
 }
 

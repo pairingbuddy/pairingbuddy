@@ -1,12 +1,13 @@
 // The session's way out of a wrong step (pb status --action --skip '<why>'). pb names one next step; when the session finds
 // it wrong (state the human changed, a unit the plan no longer has, a step pb cannot take as it stands), it skips it with
-// why: pb records the doubt for the human, sets aside what the step named (a parked unit is held, the open unit is parked
-// with a hold, a plan unit is set aside here), never touches a commit or a branch, and names the next step. The record is
-// kept in run/skips.json, keyed by what was set aside and the state it was set aside on.
+// why: pb records the doubt for the human, sets aside what the step named as pb's own park on the inputs it was skipped on
+// (auto-loop.mjs parkInputs), named again once they move, touches no commit or branch, and names the next step. The record
+// is kept in run/skips.json, keyed by what was set aside (a parked unit, the open unit parked, a plan unit) and its inputs.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { parkInputs } from "./auto-loop.mjs";
 import { planFileOf } from "./plan-store.mjs";
 
 export const SKIPS_FILE = "skips.json";
@@ -27,10 +28,6 @@ export function readSkips(root) {
   }
 }
 
-// The hold reason a skip gives a unit it sets aside, and whether a parked entry carries one.
-export const SKIP_HOLD = "skipped: ";
-export const skipHeld = (entry) => typeof entry?.hold?.reason === "string" && entry.hold.reason.startsWith(SKIP_HOLD);
-
 export const textSha =(text) => createHash("sha256").update(text).digest("hex");
 
 export function planShaOf(root, plan) {
@@ -41,10 +38,10 @@ export function planShaOf(root, plan) {
   }
 }
 
-// The plan units the session set aside, while their plan reads as it did then: once the human edits the plan, pb looks
-// at the unit again.
+// The plan units the session set aside, while their plan and the inputs read as they did then: once the human edits the
+// plan, or pb's build or the config moves, pb looks at the unit again.
 const standingPlanSkips = (root) =>
-  readSkips(root).filter(({ set }) => set?.kind === "plan-unit" && typeof set.unit === "string" && typeof set.plan === "string" && set.planSha === planShaOf(root, set.plan));
+  readSkips(root).filter(({ set, key }) => set?.kind === "plan-unit" && typeof set.plan === "string" && key === `plan-unit:${set.unit}:${parkInputs(root)}` && set.planSha === planShaOf(root, set.plan));
 
 export const skippedPlanUnits = (root) => standingPlanSkips(root).map(({ set }) => set.unit);
 

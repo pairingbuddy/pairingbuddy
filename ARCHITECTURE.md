@@ -320,8 +320,12 @@ from wording.
    base and pb build, `takeUpInputs` in `shared-node/auto-route.mjs`). One rule reads it, for the picker and the views
    alike (`parkedRoute` in `shared-node/parked-view.mjs`, `entryFacts` in `shared-node/parked.mjs`): a step whose last
    attempt ended on the inputs it would run on now is never named again. The unit settles with its doubt in its place
-   when pb can (rule 4), else it waits, and the next work is named; only a moved input names the step again. `pb status`
-   reads and never writes: a parked unit's stale stop is cleared by the switch that takes it up.
+   when pb can (rule 4), else it waits, and the next work is named; only a moved input names the step again. A step the
+   session sets aside (`pb status --action --skip '<why>'`) is such a step, pb's own park and never a wait only the human
+   lifts: a parked unit's step, or the open unit parked, is recorded as ended on its inputs now (`recordOffer`), and a plan
+   unit stands aside while the plan and `parkInputs` read as they did (`shared-node/route-skip.mjs`); the human keeps or
+   reverses it in `/pb-questions`. `pb status` reads and never writes: a parked unit's stale stop is cleared by the switch
+   that takes it up.
 4. **In auto, a stuck unit opens as a draft carrying its doubt.** A unit that
    cannot go on (rule 3 finds no passing step, a stop past its retries, a cap, a loop, or a gate asking for something a
    draft can carry, once pb's own answer to it came back the same) is set aside and settled before anything else moves
@@ -346,7 +350,9 @@ from wording.
    allowed: `pb human leak allow all` or `leak refuse`), since the settle's draft would meet the same refusal: it waits
    on that line (rule 0), and with none left pb names the line. The human's answer ends that wait (an allow
    lets the hits through, a refuse answers them; both are in the fingerprint), and the same draft goes out.
-5. **An accepted answer is work, and work reaches a step that can do it.** An answer pb accepts into the open run (a
+5. **An accepted answer is work, and work reaches a step that can do it.** So is a plan task that never ran: publish
+   names it as the unit's work left, which `pb plan next` names, never as a task record to make (`untickedTasks` in
+   `shared-node/publish.mjs`). An answer pb accepts into the open run (a
    recommended rework it takes while the run is held, a decision that adds something, the human's answer to a stop) is
    kept as an item, a decision gap (`withDecisionGap` in `shared-node/task-decision.mjs`), never only as text in the task
    or the guidance, once the step that reads the task for its work list is done (the route's stage after intake: the

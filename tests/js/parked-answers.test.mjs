@@ -10,8 +10,11 @@ import { join } from "node:path";
 
 import { gateQuestion } from "../../shared-node/gates.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
-import { ANSWER_NAMES, answerWord, parkedAnswers, parkedWait, replyWord } from "../../shared-node/parked-view.mjs";
+import { CHOICE_WORDS, answerWord, parkedAnswers, parkedWait, replyWord } from "../../shared-node/parked-view.mjs";
 import { makeRepo, pb } from "./cli-repo-fixture.mjs";
+
+// How the ask names each answer: a choice's label, or the words the ask says it in.
+const ANSWER_NAMES = { ...Object.fromEntries(Object.entries(CHOICE_WORDS).map(([label, word]) => [word, label])), rework: "type what should change" };
 
 const GATE_QUESTION = { seq: 1, gate: "G:review", reason: "a finding needs a call", question: { question: "Go on?", options: [{ label: "approve" }, { label: "redo" }, { label: "stop" }] } };
 const ledgerWith = (over = {}) => ({ stop: null, needsHuman: null, ...over });

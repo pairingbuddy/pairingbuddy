@@ -31,9 +31,6 @@ const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
 // The human task's answer, once they did it: pb records its first pending task done, which ticks its box (cli/pb.mjs).
 export const TASK_DONE_ANSWER = "done";
 
-// How the ask names each answer: a choice's label, or the words the ask says it in.
-export const ANSWER_NAMES = { publish: PUBLISH_CHOICE, "keep-local": KEEP_LOCAL_CHOICE, "go-on": GO_ON_CHOICE, done: DID_IT_CHOICE, review: REVIEW_CHOICE, rework: "type what should change" };
-
 // The word pb human parked takes for a question's choice: its label in lower case, one word ("Go on" is go-on).
 export const answerWord = (label) => String(label).trim().toLowerCase().replace(/\s+/g, "-");
 
@@ -69,8 +66,10 @@ export function parkedAnswers(entry, ledger, context = {}) {
   return [...lines, "go-on"];
 }
 
-// A unit the session parked with a hold for the human (pb unit park --hold '<why>'): it waits on them, whatever its next step.
-export const isHeld = (entry) => typeof entry?.hold?.reason === "string";
+// A unit the session held for the human (pb unit park --hold '<why>') waits on them; an older skip's hold (SKIP_HOLD, the
+// words a skip's set-aside is told by, route-skip.mjs) is pb's own park, taken up again once its inputs move.
+export const SKIP_HOLD = "skipped: ";
+export const isHeld = (entry) => typeof entry?.hold?.reason === "string" && !entry.hold.reason.startsWith(SKIP_HOLD);
 const HELD_TYPED = { word: "rework", does: "say what should change first: pb reworks it, then asks again." };
 
 // A unit pb set aside, with no stop and no question in its run, on a refusal whose way through is a line only the human

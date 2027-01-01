@@ -43,7 +43,7 @@ function followUpOnMarkedBase({ red = false } = {}) {
   git(repo, "switch", "-q", trunk);
   const dir = join(parkedDir(repo), "001-u6");
   mkdirSync(join(dir, ".pairingbuddy", "run"), { recursive: true });
-  writeFileSync(join(dir, "parked.json"), JSON.stringify({ id: "001-u6", unit: "U6", plan: PLAN, kind: "aside", branch: "u6", base: trunk, head: marked, greenSha: marked, hold: { reason: "skipped: plan next named another unit's task", at: "2026-01-01T00:00:00.000Z", why: null }, why: "held: skipped" }));
+  writeFileSync(join(dir, "parked.json"), JSON.stringify({ id: "001-u6", unit: "U6", plan: PLAN, kind: "aside", branch: "u6", base: trunk, head: marked, greenSha: marked, hold: { reason: "the human waits to see the base repair", at: "2026-01-01T00:00:00.000Z", why: null }, why: "held: the human waits to see the base repair" }));
   writeFileSync(join(dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "U6", plan: PLAN, branch: "u6", base: trunk, tasks: [{ title: "Task A", headSha: marked, ...(red ? { fullSuite: RED(marked) } : {}) }], commits: [marked], ...(red ? {} : { mergeConflicts: [{ sha: marked, target: "u5", files: ["notes.txt"] }] }) }));
   const next = json(pb(repo, "plan", "next", PLAN));
   assert.equal(next.next?.title, "Task F", JSON.stringify(next));

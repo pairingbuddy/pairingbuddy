@@ -125,6 +125,17 @@ describe("evidence reasons", () => {
     assert.match(agentMissing[0], /no task record: Wire it$/, "the refusal names only the agent box");
   });
 
+  // Progress rule 5: a plan task that never ran is owed work, named as the unit's work left, never a record to demand.
+  test("publish-evidence-names-never-run-tasks-as-work-left: an unticked agent box with no record is not done yet, not a missing record", () => {
+    const built = { ...facts().unit, tasks: [task({ title: "Build widget" })] };
+
+    const refusals = evidenceRefusals(facts({ unit: built, planBoxes: ["Build widget", "Rework 2 in orders", "Task 56: Orders total"], planUnticked: ["Rework 2 in orders", "Task 56: Orders total"] }));
+
+    assert.equal(refusals.length, 1, refusals.join("|"));
+    assert.doesNotMatch(refusals[0], /no task record/);
+    assert.match(refusals[0], /not done yet: Rework 2 in orders, Task 56: Orders total/);
+  });
+
   test("publish-evidence-takes-a-hand-done-box: a box the human recorded with pb human task done needs no task record", () => {
     const built = { ...facts().unit, tasks: [task({ title: "Build it" })] };
 
