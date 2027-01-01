@@ -105,10 +105,10 @@ const json = (result) => {
 
 // Export's Task A ended green; its run for Task A2 left a commit and was set aside on a refusal (or a loop) under auto, its
 // one retry for that failure taken. green: false leaves the unit with no ended task, so no green work at all.
-function setAside({ policy = AUTO, green = true, refusal = REFUSAL } = {}) {
+function setAside({ policy = AUTO, green = true, refusal = REFUSAL, plan = PLAN, stuck = "Task A2" } = {}) {
   const unit = publishRun({ approve: false });
   const { repo } = unit;
-  withPlan(repo, PLAN);
+  withPlan(repo, plan);
   changeUnit(repo, { type: "chore", ...(green ? {} : { tasks: [], commits: [] }) });
   assert.equal(evalGate(repo).result, "needs-human");
   const greenHead = headOf(repo.dir);
@@ -116,7 +116,7 @@ function setAside({ policy = AUTO, green = true, refusal = REFUSAL } = {}) {
   git(repo, "add", "half.txt");
   git(repo, "commit", "-q", "-m", "wip: half of Task A2");
   const wip = headOf(repo.dir);
-  updateLedger(ledgerFile(repo), (ledger) => ({ ...ledger, kind: "code", taskType: "new_feature", task: "Task A2", plan: { path: PLAN_PATH, title: "Task A2" }, commits: [wip], needsHuman: { gate: "G:task-end", reason: "parked for the test", seq: ledger.seq + 1, question: { question: "Approve?", header: "Task end", options: [{ label: "approve", description: "" }], multiSelect: false } } }));
+  updateLedger(ledgerFile(repo), (ledger) => ({ ...ledger, kind: "code", taskType: "new_feature", task: stuck, plan: { path: PLAN_PATH, title: stuck }, commits: [wip], needsHuman: { gate: "G:task-end", reason: "parked for the test", seq: ledger.seq + 1, question: { question: "Approve?", header: "Task end", options: [{ label: "approve", description: "" }], multiSelect: false } } }));
   const { parked: id } = json(pb(repo, "unit", "park"));
   // What pb unit park leaves under auto for a refusal past its retry: the hold is pb's own, the run has no question.
   updateLedger(parkedLedgerPath(repo.dir, id), (ledger) => ({ ...ledger, policy, needsHuman: null, stop: null }));
@@ -182,6 +182,38 @@ test("a task pb set aside settling its unit comes back at pb plan next once pb's
 
   assert.equal(said.next?.title, "Task A2", JSON.stringify(said));
   assert.doesNotMatch(planText(repo), /Skipped by pb:/);
+});
+
+// Live: pb unit switch settled a unit and set its Rework tasks aside, pb run open --kind publish opened, and pb plan next
+// ended that publish run naming the first Rework again, so the switch and plan next went in circles and the draft never
+// went out. One answer to what the unit still has to do (Progress rule 3): the plan as its parks read now, for the settle,
+// the publish and plan next alike. A set-aside ends only when its inputs move, and then for all three at once.
+const ORDERS_PLAN = ["# Plan", "", "## Tasks", "", "### Tracer 1: Data", "", "#### PR: Export", "", "- [x] **Task A**", "", "  Add the orders export.", "", "- [ ] **Rework 2 in Export: orders header**", "", "  Name the orders columns.", "", "- [ ] **Rework 3 in Export: orders footer**", "", "  Total the orders.", ""].join("\n");
+const REWORK_2 = "Rework 2 in Export: orders header";
+
+test("after a settle plan next names no task it set aside and the publish goes on; a moved build brings them back for all", () => {
+  const { repo, id } = setAside({ plan: ORDERS_PLAN, stuck: REWORK_2 });
+  assert.deepEqual(json(pb(repo, "unit", "switch", id)).settled?.skipped, [REWORK_2, "Rework 3 in Export: orders footer"]);
+
+  assert.equal(json(pb(repo, "run", "open", "--kind", "publish")).kind, "publish");
+  assert.equal(json(pb(repo, "plan", "next", PLAN_PATH)).next, null, "the open part stays aside while nothing moved");
+  json(pb(repo, "run", "end"));
+
+  const opened = pbWithEnv(repo, { PB_BUILD: "another-build" }, "run", "open", "--kind", "publish");
+  assert.notEqual(opened.code, 0, "a publish run never opens on work plan next names");
+  assert.match(opened.stderr + opened.stdout, /tasks not done yet: Rework 2 in Export: orders header, Rework 3/);
+  assert.equal(json(pbWithEnv(repo, { PB_BUILD: "another-build" }, "plan", "next", PLAN_PATH)).next?.title, REWORK_2);
+});
+
+test("a settle sets aside again, on the inputs of now, a task an earlier park set aside on inputs that moved since", () => {
+  const stale = ORDERS_PLAN.replace("- [ ] **Rework 3 in Export: orders footer**", "- [ ] **Rework 3 in Export: orders footer**\n  Skipped by pb: it settled the unit in auto mode: red [inputs 0ld of main]");
+  const { repo, id } = setAside({ plan: stale, stuck: REWORK_2 });
+
+  assert.deepEqual(json(pb(repo, "unit", "switch", id)).settled?.skipped, [REWORK_2, "Rework 3 in Export: orders footer"]);
+
+  assert.doesNotMatch(planText(repo), /inputs 0ld/);
+  assert.equal(json(pb(repo, "run", "open", "--kind", "publish")).kind, "publish");
+  assert.equal(json(pb(repo, "plan", "next", PLAN_PATH)).next, null, "plan next takes up no task the settle set aside");
 });
 
 // A task owed again in a unit already out as a draft is built on the draft's branch, as a rework of a draft is: a fix unit

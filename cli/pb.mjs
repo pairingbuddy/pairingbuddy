@@ -40,7 +40,7 @@ import { remoteOf } from "../shared-node/git-files.mjs";
 import { isChangelogPath, isKeptBothChangelog, keepBothChangelog } from "../shared-node/changelog-merge.mjs";
 import { GENERATOR_TIMEOUT_MS, GeneratedRefused, REBUILD_SUBJECT, declaredGenerators, generatorFailedSuite, generatorsOf, isGeneratedOf, mendSweep, mergeSplit, rebuildDue } from "../shared-node/generated-files.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
-import { PlanRefused, checkboxes, planFile, planLocation, replaceFile, tickPlanBox, withHandDone, withMergedByPb, withSkipped, withTicked, liftedParks, writePlanText, writePrLine } from "../shared-node/plan-boxes.mjs";
+import { PlanRefused, checkboxes, planFile, planLocation, replaceFile, tickPlanBox, withHandDone, withMergedByPb, withSkipped, withTicked, planTextNow, writePlanText, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { insertTaskInUnit, removeTask, replaceTask } from "../shared-node/plan-text.mjs";
 import { choosePlan, configFileOf, createPlan, listPlans, planDirOf, planFileOf } from "../shared-node/plan-store.mjs";
 import { sliceProblems } from "../shared-node/slice-check.mjs";
@@ -1623,14 +1623,14 @@ function boxCounts(root, plan) {
   }
 }
 
-// The repo toplevel, the plan's resolved path and its text, and the plan as the checkout that holds it names it (ref),
-// for the verbs that read a plan.
+// The repo toplevel, the plan's resolved path and its text as every reader reads it (planTextNow), and the plan as the
+// checkout that holds it names it (ref), for the verbs that read a plan.
 function readPlan(plan) {
   const root = toplevel();
   const plans = listPlans(root);
   const { home, file: realPlan } = planLocation(root, choosePlan({ arg: plan, plans, verb: "plan next" }).plan);
   const ref = relative(home, realPlan);
-  return { root, realPlan, ref, planId: choosePlan({ arg: ref, plans, verb: "plan next" }).id, text: readFileSync(realPlan, "utf8") };
+  return { root, realPlan, ref, planId: choosePlan({ arg: ref, plans, verb: "plan next" }).id, text: planTextNow(root, realPlan) };
 }
 
 // The plan read with its parsed units and problems, and the context planStep and unitStates take.
@@ -2086,13 +2086,11 @@ function humanTask(args) {
   return { ...said, done: "recorded", next: "Tell the session to go on: pb plan next counts this task as done" };
 }
 
-// pb's own skips whose inputs moved since come back (plan-boxes.mjs liftedParks) wherever pb names a plan's next task; the
-// plan's units as they read after.
+// The parks every reader already reads as lifted (readPlan) lifted in the file too, wherever pb names a plan's next task.
 function liftParks(plan) {
-  const { root, realPlan, text } = readPlan(plan);
-  const lifted = liftedParks(text, (refs) => parkInputs(root, refs));
-  if (lifted !== text) writePlanText(realPlan, lifted);
-  return parsePlan(lifted).units;
+  const { realPlan, text } = readPlan(plan);
+  if (text !== readFileSync(realPlan, "utf8")) writePlanText(realPlan, text);
+  return parsePlan(text).units;
 }
 
 // pb final-check <id> --pass|--fail --note <words>: the result of a final check the session ran itself (a live, paid or manual

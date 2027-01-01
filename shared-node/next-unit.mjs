@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { planFileOf } from "./plan-store.mjs";
 import { parkedUnitNames } from "./parked.mjs";
 import { handDoneTitles, parsePlan, planStep, stepPastHuman } from "./plan.mjs";
-import { boxesUnder } from "./plan-text.mjs";
+import { boxesUnder, planTextNow } from "./plan-boxes.mjs";
 import { KEPT_RUNS } from "./unit-files.mjs";
 import { pbCommand } from "./verbs.mjs";
 
@@ -68,7 +68,7 @@ export function planStepFor(root, plan, openUnit) {
 // reader of the unit's plan tasks. Throws when the plan cannot be read; [] with no plan inside the repo.
 export function readUnitPlanTasks(root, unitFile) {
   if (!inRepo(unitFile?.plan) || typeof unitFile.unit !== "string" || unitFile.unit === "") return [];
-  return parsePlan(readFileSync(planFileOf(root, unitFile.plan), "utf8")).units.find(({ unit }) => unit === unitFile.unit)?.tasks ?? [];
+  return parsePlan(planTextNow(root, planFileOf(root, unitFile.plan))).units.find(({ unit }) => unit === unitFile.unit)?.tasks ?? [];
 }
 
 // The labels of the plan boxes under the unit's heading, and planUnticked, the unticked ones (pb task end ticks an agent
@@ -78,10 +78,9 @@ export function unitPlanFacts(root, unit) {
   if (typeof unit.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string" || unit.unit === "") return { planBoxes: null, planUnticked: null, planProblem: null };
   try {
     const tasks = readUnitPlanTasks(root, unit);
-    // A task the human skipped is no part of the unit: it needs no record and no tick.
-    // Nor does a merge task pb ran itself (pb unit merge): it needs no record.
+    // A task the human skipped or pb set aside, and a merge task pb ran itself (pb unit merge), needs no record and no tick.
     const skipped = new Set(tasks.filter((task) => task.skipped === true || (task.mergedByPb === true && task.checked === true)).map(({ title }) => title));
-    const boxes = boxesUnder(readFileSync(planFileOf(root, unit.plan), "utf8"), unit.unit)?.filter(({ label }) => !skipped.has(label));
+    const boxes = boxesUnder(planTextNow(root, planFileOf(root, unit.plan)), unit.unit)?.filter(({ label }) => !skipped.has(label));
     return { planBoxes: boxes?.map(({ label }) => label) ?? null, planUnticked: boxes?.filter(({ ticked }) => !ticked).map(({ label }) => label) ?? null, planHandDone: handDoneTitles(tasks), planProblem: null };
   } catch (e) {
     return { planBoxes: null, planUnticked: null, planProblem: `the plan ${unit.plan} cannot be read: ${e.code ?? e.message}` };
