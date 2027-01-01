@@ -426,19 +426,27 @@ describe("safety-net's own order keeps its green run", IN_PARALLEL, () => {
   // (already_covered, kept as its covered record) and pb checks against the tree: HEAD holds it and the suite on HEAD's
   // tree passed. Live: the build found the guard exclusions a decision asked to pin already tested, and the end refused.
   const COVERED_FIX = { where: "src/orders.py:1", declared: ["tests/test_orders.py"] };
-  function coveredByExisting({ defines = "test_limits" } = {}) {
-    const repo = fixedOrdersFinding(COVERED_FIX);
-    commitFile(repo, "tests/test_orders.py", `def ${defines}(): assert limit('orders') == 10\n`);
+  function coveredByExisting({ defines = "test_limits", fix = COVERED_FIX, at = "tests/test_orders.py", named = at } = {}) {
+    const repo = fixedOrdersFinding(fix);
+    commitFile(repo, at, `def ${defines}(): assert limit('orders') == 10\n`);
     writeLedgerField(repo, { subjects: [{ stage: NET, attempt: ATTEMPT, pieces: [], head: git(repo.dir, "rev-parse", "HEAD") }] });
     commitFile(repo, "src/widget.py", "WIDGET = 1\n");
     ok(repo, "test", "--full");
-    const covered = { done: true, guard: "existing", existing: [{ test_file: "tests/test_orders.py", test_function: "test_limits" }] };
+    const covered = { done: true, guard: "existing", existing: [{ test_file: named, test_function: "test_limits" }] };
     writeLedgerField(repo, { tests: { ...repo.ledger().tests, perTest: { "decision-1": { covered } } } });
     return repo;
   }
 
   test("a finding an existing test covers, declared by the build, that HEAD holds on a green suite: the tree backs it", () => {
     const repo = coveredByExisting();
+
+    assert.equal(unbackedDone(repo.dir, repo.ledger()), null);
+  });
+
+  // Progress rule 2: where the covering test lives is the tree's fact, read through the one follower. The orders tests moved
+  // from tests/test_a.mjs to tests/test_orders.mjs: the test the build declared still backs the fix, at its new path.
+  test("a finding whose declared covering test moved to another test file: the tree still backs it there", () => {
+    const repo = coveredByExisting({ fix: { ...COVERED_FIX, declared: ["tests/test_orders.mjs"] }, at: "tests/test_orders.mjs", named: "tests/test_a.mjs" });
 
     assert.equal(unbackedDone(repo.dir, repo.ledger()), null);
   });

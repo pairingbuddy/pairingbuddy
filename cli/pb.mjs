@@ -101,7 +101,7 @@ import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-
 import { droppedCaseRowIds, familyRows, finalCheckRows, fixesToSetAside, scenariosVersions } from "../shared-node/standing-scenarios.mjs";
 import { failingBlock, failingIdsInTask, failingTestIds, outsideFailures, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
-import { ConfigHashChanged, TestRunRefused, exampleFor, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, takenRows, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, skippedRerun, fullTierRun, fullTierEnv, narrowRerun, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, TestRunRefused, exampleFor, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, followed, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, takenRows, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, skippedRerun, fullTierRun, fullTierEnv, narrowRerun, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
 import { failedCheckDoubts, finalCheckResults, liveFinalChecks, pendingFinalChecks, standingFinalCheck, unitFinalChecks, withFinalChecks, withUnitFinalChecks } from "../shared-node/final-check-results.mjs";
 import { isLiveCheck, mainBeforeParityProblems, realFinalChecks, taskFinalChecks, withOpenChecks } from "../shared-node/plan-checks.mjs";
@@ -3007,7 +3007,7 @@ async function placeholdersCheckpoint(context) {
   const done = plan === null ? noChange(recorded) : commitPlan(recorded, plan, headOf(context.root));
   // A row this step moved (a new file for its test) no longer carries the records made on its old one: pb drops them
   // here and names them, so the build cycles the test again.
-  const healed = healStaleRecords(context.root, context.path, scope.rows.filter(({ test_id: id }) => cutTestOf(context.ledger, id) === undefined));
+  const healed = healStaleRecords(scope.config, context.root, context.path, scope.rows.filter(({ test_id: id }) => cutTestOf(context.ledger, id) === undefined));
   const setAside = uncoveredRows(context.root, scope.rows).map(({ test_id: id }) => id);
   return { ...done, ...(healed.length === 0 ? {} : { healed }), ...(setAside.length === 0 ? {} : { setAside }) };
 }
@@ -3633,11 +3633,10 @@ function putAwayTries({ root, key, ledger, branch }, only = null) {
 const undoneRecord = (undone) => (undone === null ? {} : { undone });
 const undoneText = (undone) => (undone === null ? "" : ` The refused tries' changes were put back to the last commit and kept at ${undone.ref} (git diff HEAD ${undone.ref} shows them): ${undone.paths.join(", ")}.`);
 
-// A test covered by existing tests has no test of its own left: those existing tests are what checks it.
-function checkedRowsOf(ledger, row) {
+// A test covered by existing tests has no test of its own left: those existing tests, where the tree holds them, check it.
+function checkedRowsOf(config, root, ledger, row) {
   const existing = perTestOf(ledger, row.test_id).covered?.existing;
-  if (!Array.isArray(existing) || existing.length === 0) return [row];
-  return existing.map((t, i) => ({ ...row, test_id: `${row.test_id}~existing${i + 1}`, test_file: t.test_file, test_function: t.test_function }));
+  return !Array.isArray(existing) || existing.length === 0 ? [row] : followed(config, root, existing).map((t, i) => ({ ...row, test_id: `${row.test_id}~existing${i + 1}`, test_file: t.test_file, test_function: t.test_function }));
 }
 
 // What a cycle closed: RED and GREEN both done, or a covered pass. A row still at its placeholder fails by design.
@@ -3645,13 +3644,13 @@ function checkedRowsOf(ledger, row) {
 // ---------- cycle records that no longer hold ----------
 
 // Why one row's records no longer hold (staleRecord in shared-node/cycle-rules.mjs), reading its file for the placeholder.
-// Records made in a file the tree no longer holds went with the test, as its row did (testRows, Progress rule 2).
-const staleRecordAt = (root, entry, row) => staleRecord(typeof entry?.selector?.test_file !== "string" || existsSync(join(root, entry.selector.test_file)) ? entry : { ...entry, selector: { ...entry.selector, test_file: row.test_file, runner_id: row.runner_id } }, row, () => placeholderStillIn(root, row));
+// Records made in a file the tree no longer holds went with the test, as did a covered record's tests (followed, rule 2).
+const staleRecordAt = (config, root, entry, row) => staleRecord({ ...entry, ...(typeof entry?.selector?.test_file !== "string" || existsSync(join(root, entry.selector.test_file)) ? {} : { selector: { ...entry.selector, test_file: row.test_file, runner_id: row.runner_id } }), ...(Array.isArray(entry?.covered?.existing) ? { covered: { ...entry.covered, existing: followed(config, root, entry.covered.existing) } } : {}) }, row, () => placeholderStillIn(root, row));
 
 // Drops every record of the rows that no longer holds, and keeps why in tests.healed. Returns [{ id, why }].
-function healStaleRecords(root, path, rows) {
+function healStaleRecords(config, root, path, rows) {
   const ledger = readLedger(path);
-  const stale = rows.map((row) => ({ id: row.test_id, found: staleRecordAt(root, perTestOf(ledger, row.test_id), row) })).filter(({ found }) => found !== null);
+  const stale = rows.map((row) => ({ id: row.test_id, found: staleRecordAt(config, root, perTestOf(ledger, row.test_id), row) })).filter(({ found }) => found !== null);
   if (stale.length === 0) return [];
   updateLedger(path, (current) => {
     const seq = current.seq + 1;
@@ -3681,7 +3680,7 @@ function healBuildRecords(root, path) {
   const ledger = readLedger(path);
   const rows = taskRowsOrNull(root, ledger);
   if (rows === null) return [];
-  return healStaleRecords(root, path, rows.filter(({ test_id: id }) => cutTestOf(ledger, id) === undefined));
+  return healStaleRecords(readTestConfig(root, ledger.configHash), root, path, rows.filter(({ test_id: id }) => cutTestOf(ledger, id) === undefined));
 }
 
 // Every test of the task a cycle closed, each by its own selector: the full suite would run the placeholders still
@@ -3710,7 +3709,7 @@ async function judgedAlone(config, row, plan, run, root, pass, env) {
 async function runClosedTests(context, config, rows, key) {
   const { root, path, ledger } = context;
   const closed = rows.filter(({ test_id: id }) => isClosedCycle(perTestOf(ledger, id)));
-  const closedRows = closed.flatMap((row) => checkedRowsOf(ledger, row));
+  const closedRows = closed.flatMap((row) => checkedRowsOf(config, root, ledger, row));
   if (closedRows.length === 0) return { failing: [], text: "" };
   // Rule 2: a test is green when its whole file passes at HEAD, so each file of closed tests with no open row (a placeholder
   // fails by design) runs whole too; red while its rows pass by name, it broke a test no row names, and its rows go back.

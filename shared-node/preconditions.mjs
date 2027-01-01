@@ -22,7 +22,7 @@ import { isDefinedIn } from "./test-names.mjs";
 import { decisionBehaviour } from "./task-decision.mjs";
 import { edgeGapStates } from "./edge-behaviour.mjs";
 import { workRoute } from "./auto-route.mjs";
-import { TestRunRefused, readTestConfig, taskTestRows, testFilesOf } from "./test-run.mjs";
+import { TestRunRefused, followed, readTestConfig, taskTestRows, testFilesOf } from "./test-run.mjs";
 import { ownRange } from "./unit.mjs";
 import { conflictHold, conflictMendAction, droppedHoldAt, droppedRemedy, isRestoreRun, restoreRan, restoreStepOf } from "./unit-end.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
@@ -94,7 +94,8 @@ export const textAt = (root, file) => jsonAt(join(root, file), String);
 // which a run of its own does (workRoute), or while its item is unbuilt (items).
 export function unbackedFindings(root, ledger, items = edgeGapStates({ tests: ledger.tests, rows: edgeGapRows(root, ledger), checkpoints: ledger.checkpoints ?? [], rollbacks: ledger.fixes?.rollbacks ?? [] })) {
   const kept = (jsonAt(join(runDirOf(root), "unit.json"))?.questions ?? []).filter((q) => Array.isArray(q?.places) && typeof q.answer === "string" && (decisionBehaviour(q) === null || workRoute(q) === "refactor" || items.some(({ from, text, built }) => from?.step === "decision" && text === decisionBehaviour(q) && !built))).flatMap(({ places }) => places.map(({ where, since }) => `${where} ${since}`));
-  const covering = (suiteGreenAtHead(root, ledger) ? Object.values(ledger.tests?.perTest ?? {}).flatMap(({ covered }) => (covered?.guard === "existing" && Array.isArray(covered.existing) ? covered.existing : [])) : []).filter(({ test_file: file, test_function: name }) => isDefinedIn(textAt(root, file) ?? "", name)).map(({ test_file: file }) => file);
+  const named = suiteGreenAtHead(root, ledger) ? Object.values(ledger.tests?.perTest ?? {}).flatMap(({ covered }) => (covered?.guard === "existing" && Array.isArray(covered.existing) ? covered.existing : [])) : [];
+  const covering = (named.length === 0 ? [] : orNone(() => followed(readTestConfig(root, ledger.configHash), root, named), named)).filter(({ test_file: file, test_function: name }) => isDefinedIn(textAt(root, file) ?? "", name)).map(({ test_file: file }) => file);
   const reached = ([file, ...declared], since, changed = [...(gitOut(root, ["diff", "--name-only", "--no-renames", since, "HEAD"]) ?? "").split("\n"), ...covering]) => [file, ...declared].some((one) => changed.includes(one)) || orNone(() => testFilesOf(readTestConfig(root, ledger.configHash), file, changed), []).length > 0;
   return fixedSurvivors(root, ledger).filter(({ where, since, declared }) => placeOf(where) !== null && typeof since === "string" && !kept.includes(`${where} ${since}`) && isOnHead(root, since) && !reached([placeOf(where).file, ...declared], since));
 }
