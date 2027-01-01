@@ -26,7 +26,7 @@ import { judgedShrink, shrankDoubt, shrinkText, suiteReach } from "../shared-nod
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, leftChanged, proofDoubtText, proveByMutation, sendBackText } from "../shared-node/mutation-proof.mjs";
 import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, acceptedToHand, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, namedFullEnvTest, newStructureOf, withEdgeGaps, withFullEnvCover, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
-import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, REVIEW_FIRST_LABEL, acting, draftTextLine, draftTextProblems, confirmedPrints, openDraftDefects, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, fixedReviewFindings, runLaterFixJudge, suiteGreenAtHead, untestedScenarios, findingGist, placesOf, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish, withdrawApproval, withdrawnStanding } from "../shared-node/gates.mjs";
+import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, REVIEW_FIRST_LABEL, acting, draftTextLine, draftTextProblems, confirmedPrints, openDraftDefects, unitDraftDefects, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, fixedReviewFindings, runLaterFixJudge, suiteGreenAtHead, untestedScenarios, findingGist, placesOf, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish, withdrawApproval, withdrawnStanding } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
 import { handDecisionToBuild, writeDecision } from "../shared-node/task-decision.mjs";
@@ -49,7 +49,7 @@ import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, hand
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, ownRange, refShas, renderBranch } from "../shared-node/unit.mjs";
-import { ceilingRefusal, ceilingStops, defectsLeft, findingPrint, leftNote, openedFromReview, publishDefectDecision, scopeFiles } from "../shared-node/rework-limits.mjs";
+import { ceilingRefusal, ceilingStops, findingPrint, leftNote, openedFromReview, publishDefectDecision, scopeFiles } from "../shared-node/rework-limits.mjs";
 import { defectReworkAnswer, defectsAmbiguity, withDefectsForReview } from "../shared-node/draft-defects.mjs";
 import { chainOf, readReworkLedger, recordReworkRound, ledgerKeyOf } from "../shared-node/rework-ledger.mjs";
 import { pbConfigChanges, withNotes } from "../shared-node/human-queue.mjs";
@@ -929,14 +929,14 @@ function gateEval(args) {
   // human picked rework first, pb queues their rework. Past the rework limits pb sets them down as notes, writes them into
   // the draft's body itself and goes on to weigh the gate on that draft: no draft is written again for them.
   if (publishDue && voided === null && !isRefreshRun(standing) && (autoRun(standing) || standing.defectRework !== undefined)) {
-    const defects = openDraftDefects(root, standing);
+    const defects = standing.defectRework === undefined ? openDraftDefects(root, standing) : unitDraftDefects(root, standing);
     const queued = defects.length > 0 ? queueDefectRework(root, path, standing, defects) : null;
     if (queued !== null) return queued;
   }
   // Under auto the problems the draft's review left in the text after its one redraft go out in the body's list for
   // review, never to the human: the draft opens and the one approval at the end judges them (pb gap 18). So does the doubt
-  // a stuck unit pb settled carries (progress rule 4).
-  if (publishDue && voided === null && !isRefreshRun(standing) && autoRun(standing)) writeReviewList(root, standing);
+  // a stuck unit pb settled carries (progress rule 4). Every drafter's defect that stands is listed with a human present too.
+  if (publishDue && voided === null && !isRefreshRun(standing)) writeReviewList(root, standing);
   const shown = publishDue ? publishShown(root, standing) : null;
   // The binding re-runs the lint (it rewrites run/pr-lint.json), so it is read only when the gate will pass by itself.
   const autoBinding = shown !== null && voided === null && autoPublishPasses(standing, root) ? refusing(() => publishBinding(root, standing, shown)) : undefined;
@@ -987,7 +987,7 @@ function gateEval(args) {
     // The body is named by its file, the exact bytes that go out, since a real body does not fit the question box.
     // Files resolved by hand that pb can review in the unit's plan: the question offers that review beside publishing them.
     const reviewMerge = gate === PUBLISH_GATE && !isRefreshRun(open) && unitOpen && mergeReviewDue(root, readUnit(root), open, true) !== null ? { reviewMerge: true } : {};
-    const asked = gate === PUBLISH_GATE ? { title: shown.title, body: shown.body, bodyAt: resolve(prBodyPath(root)), coordination: shown.comment, drafterNotes: shown.drafterNotes, ...defectFacts(root, open), commented: !isRefreshRun(open) && readUnit(root)?.pr?.commented === true, ...gateFacts(gate, root, open, contract), ...endReviewFacts(root), ...reviewMerge } : gateFacts(gate, root, open, contract);
+    const asked = gate === PUBLISH_GATE ? { title: shown.title, body: shown.body, bodyAt: resolve(prBodyPath(root)), coordination: shown.comment, drafterNotes: shown.drafterNotes, ...defectFacts(unitDraftDefects(root, open)), commented: !isRefreshRun(open) && readUnit(root)?.pr?.commented === true, ...gateFacts(gate, root, open, contract), ...endReviewFacts(root), ...reviewMerge } : gateFacts(gate, root, open, contract);
     const shape = { reason, taskType: open.taskType, refresh: isRefreshRun(open), facts: asked };
     question = gateQuestion(gate, { ...shape, fullAt });
     full = fullQuestion(gate, shape);
@@ -1015,25 +1015,22 @@ function gateEval(args) {
 const acceptedCount = ({ accepted }) => (accepted.length === 0 ? {} : { accepted: accepted.length });
 
 // The likely defects the pull request drafter found that still stand, one line each, for G:publish's question; {} for none.
-function defectFacts(root, ledger) {
-  const open = openDraftDefects(root, ledger);
-  return open.length === 0 ? {} : { defects: open.map(findingGist) };
-}
+const defectFacts = (defects) => (defects.length === 0 ? {} : { defects: defects.map(findingGist) });
 
 // The drafter's defects on pb's fix path, as a review's findings take it (ARCHITECTURE.md, Rework limits), weighed over the
-// unit's rework ledger (publishDefectDecision). Those that may have another round become one rework question, answered
-// rework (by pb under auto, or the human's rework first), settled into a rework task of the unit; the idle publish run
-// ends, so the rework runs next and a new publish run drafts again. What the limits hold back is a note for the human's
-// review: with nothing to rework (or the rework past the ceiling), pb writes every likely defect left so far into the
-// draft's body (draft-defects.mjs withDefectsForReview) and returns null, so the gate is weighed on that draft. Never a
-// redraft: live, each redraft's drafter named a new set of likely defects and the loop never ended. Each weighing is a
-// publish entry of the ledger, so a defect left once is known and holds nothing again.
+// unit's rework ledger (publishDefectDecision); the human's rework first takes every one, as the limits bound only pb's own
+// rounds. Those that may have another round become one rework question, answered rework, settled into a rework task of
+// the unit; the idle publish run ends, so the rework runs next and a new publish run drafts again. What the limits hold
+// back is a note for the human's review: with nothing to rework (or the rework past the ceiling), pb writes every likely
+// defect left so far into the draft's body (withDefectsForReview) and returns null, so the gate is weighed on that draft.
+// Never a redraft: live, each redraft's drafter named a new set of likely defects and the loop never ended. Each weighing
+// is a publish entry of the ledger, so a defect left once is known and holds nothing again.
 function queueDefectRework(root, path, ledger, defects) {
   const unit = readUnitOrRefuse(root);
   const name = unit.unit ?? unit.branch;
   const { entries } = chainOf(readReworkLedger(root), ledgerKeyOf(unit));
   const prints = defects.map(findingPrint);
-  const { rework, left, confirmedRound } = publishDefectDecision(entries, prints, { confirmed: confirmedPrints(defects, prints) });
+  const { rework, left, confirmedRound } = ledger.defectRework === undefined ? publishDefectDecision(entries, prints, { confirmed: confirmedPrints(defects, prints) }) : { rework: prints, left: [] };
   const notes = left.map(({ print, reason }) => ({ gate: PUBLISH_GATE, task: name, note: leftNote(print, reason) }));
   // The confirmed round past the limits is marked on its weighing (rework-limits.mjs confirmedRoundOf), and kept marked
   // whatever the settle does, so it is spent once and never granted again.
@@ -1062,12 +1059,12 @@ function queueDefectRework(root, path, ledger, defects) {
 }
 
 // The body's list for review (draft-defects.mjs withDefectsForReview), written by pb itself so no draft is written again
-// only to add it: every likely code defect left so far past the rework limits, and under auto every real problem the
+// only to add it: every likely code defect that stands (unitDraftDefects), and under auto every real problem the
 // draft's review left in the text after its one redraft (gates.mjs draftTextProblems), which then holds G:publish no more,
 // the publish run's corrections (draftCorrections), every doubt pb kept for the end review (keptDoubts) and files resolved
 // by hand no review saw (handResolved). The lint runs again on the body that stands, never the body before it.
 function writeReviewList(root, ledger, unit = readUnitOrRefuse(root)) {
-  const defects = defectsLeft(chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries);
+  const defects = unitDraftDefects(root, ledger).map((finding) => ({ gist: findingGist(finding) }));
   const text = autoRun(ledger) ? [...[...draftTextProblems(root, ledger), ...draftCorrections(unit).map((title) => ({ title }))].map((finding) => ({ gist: draftTextLine(finding) })), ...keptDoubts(unit), ...[handResolved(unit)].filter(Boolean).map((gist) => ({ gist }))] : [];
   const body = readFileSync(prBodyPath(root), "utf8");
   const listed = withDefectsForReview(body, [...defects, ...text]);

@@ -2409,14 +2409,14 @@ function defectFindings(defects) {
     }));
 }
 
-const gistOf = ({ title, where }) => `${title} (${where})`;
+const gistOf = ({ title, where }) => (where ? `${title} (${where})` : title);
 const counted = (n) => (n === 1 ? 'a likely defect' : `${n} likely defects`);
 
 // The question the defects are set aside as, on the unit: what G:publish shows and the rework task's title is made from.
 const defectsAmbiguity = (findings) => `The pull request drafter found ${counted(findings.length)} in the code: ${findings.map(gistOf).join('; ')}. Should they be reworked?`;
 
 // The answer that reworks them: each defect with where it is and why, so the rework task carries all of it.
-const defectReworkAnswer = (findings) => `Rework: fix ${findings.length === 1 ? 'this defect' : 'these defects'} the pull request drafter found, each with a test: ${findings.map(({ claim, where }) => `${where}: ${claim}`).join('; ')}`;
+const defectReworkAnswer = (findings) => `Rework: fix ${findings.length === 1 ? 'this defect' : 'these defects'} the pull request drafter found, each with a test: ${findings.map(({ claim, where }) => [where, claim].filter(Boolean).join(': ')).join('; ')}`;
 
 // ---------- the body's list for review ----------
 // Past the rework limits the likely defects are left for the human's review, and the draft's body must list them. pb

@@ -155,6 +155,39 @@ describe("under auto", () => {
   });
 });
 
+// Live (T14, 2027-01-01): G:publish listed the drafter's two defects and offered their rework first; the unit was parked
+// and switched back, and the next gate eval, weighing them past the limits, dropped both lines and the rework. What
+// G:publish shows is read from the unit's records as they stand (progress rule 2), never from the run that raised them.
+describe("the drafter's defects on the unit's record", () => {
+  const two = () => [defect("src/orders.mjs", "The order total skips the discount"), defect("src/widget.mjs", "The widget count is read before it is saved")];
+
+  test("parked and switched back, a new run whose draft names none still lists both defects an earlier publish left, and the human's rework first reworks both", () => {
+    const built = publishRepo();
+    const unit = readUnitRecord(built.repo);
+    recordReworkRound(built.repo.dir, unit, { round: { task: "Publish check 1", kind: "publish", agents: 0, findings: two().map(print), sent: [] } });
+
+    const asked = evalGate(built.repo);
+
+    assert.equal(asked.question.options[0].label, REWORK_FIRST);
+    assert.match(asked.question.question, /order total skips the discount/);
+    assert.match(asked.question.question, /widget count is read before it is saved/);
+    runTap(built.repo, recordedAnswer(built.repo, asked.question, REWORK_FIRST));
+    const queued = evalGate(built.repo);
+    assert.equal(queued.result, "rework-queued", JSON.stringify(queued));
+    assert.equal(queued.defects, 2);
+  });
+
+  test("every defect the drafter reports that stands is in the draft's body, with a human present too", () => {
+    const built = publishRepo();
+    withDefects(built, two(), { "drafter-1": "survives" });
+
+    evalGate(built.repo);
+
+    assert.match(body(built), /order total skips the discount \(src\/orders\.mjs:3\)/);
+    assert.match(body(built), /widget count is read before it is saved \(src\/widget\.mjs:3\)/);
+  });
+});
+
 // Live (T12a, 2026-12-26): past the limits a defect its refuter upheld (a skill's workflow step no longer opens the unit
 // and the run for a task outside a plan) went out as a likely defect, and nothing reworked it. A confirmed defect that
 // breaks behaviour is no doubt: past the limits the confirmed ones get one more rework round together, once per unit.

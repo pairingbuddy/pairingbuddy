@@ -41,7 +41,7 @@ import { baseRefOf, changeIdOf, changeMoveReason, rewrittenBranch } from "./appr
 import { handledQuestions, likelySettledQuestions, pbDecisions, publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
 import { failedFinalChecks } from "./final-check-results.mjs";
 import { settledLine } from "./needs-you.mjs";
-import { findingPrint, followUpName, followUpNote, followUpPlace, goneNote, inScope, leftNote, outsideNote, publishDefectDecision, reworkDecision, samePrint } from "./rework-limits.mjs";
+import { defectsLeft, findingPrint, followUpName, followUpNote, followUpPlace, goneNote, inScope, leftNote, outsideNote, publishDefectDecision, reworkDecision, samePrint } from "./rework-limits.mjs";
 import { gitLooker, standingSplit } from "./finding-standing.mjs";
 import { chainOf, readReworkLedger, ledgerKeyOf } from "./rework-ledger.mjs";
 import { parsePlan } from "./plan.mjs";
@@ -861,17 +861,18 @@ export function openDraftDefects(root, ledger) {
   if (isRefreshRun(ledger)) return [];
   const { survivors, unrefuted } = draftDefectRound(root, ledger);
   const standing = [...survivors.map((finding) => ({ ...finding, confirmed: true })), ...unrefuted];
-  if (standing.length === 0) return [];
-  let entries = [];
-  try {
-    entries = chainOf(readReworkLedger(root), ledgerKeyOf(readUnit(root))).entries;
-  } catch {
-    // no unit record to key the ledger by: nothing is known yet
-  }
   const prints = standing.map(findingPrint);
-  const { known } = publishDefectDecision(entries, prints, { confirmed: confirmedPrints(standing, prints) });
+  const { known } = publishDefectDecision(unitReworkEntries(root), prints, { confirmed: confirmedPrints(standing, prints) });
   return standing.filter((_, i) => !known.includes(prints[i]));
 }
+
+// The unit's rework ledger entries (the project's store); none with no unit record to key them by.
+const unitReworkEntries = (root) => chainOf(readReworkLedger(root), ledgerKeyOf(parsedOrNull(join(root, ".pairingbuddy", "run", "unit.json")))).entries;
+
+// Every drafter's defect the unit's records hold, the same at each weighing (progress rule 2): this draft's that hold
+// G:publish and each one a publish left for review (defectsLeft, kept in the store), so a park, a switch or a new run
+// loses none. What G:publish shows, the body lists and the human's rework first reworks.
+export const unitDraftDefects = (root, ledger) => (isRefreshRun(ledger) ? [] : [...openDraftDefects(root, ledger), ...defectsLeft(unitReworkEntries(root)).map(({ gist }) => ({ title: gist, claim: gist }))]);
 
 // The prints of the defects a refuter confirmed, from findings marked confirmed and their prints in the same order.
 export const confirmedPrints = (findings, prints) => prints.filter((_, i) => findings[i]?.confirmed === true);
