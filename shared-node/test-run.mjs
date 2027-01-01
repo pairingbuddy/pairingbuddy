@@ -534,7 +534,7 @@ function readTests(path) {
     throw new TestRunRefused(`the tests artifact ${path} cannot be read`);
   }
   const tests = artifact?.tests;
-  if (!Array.isArray(tests) || tests.length === 0) throw new TestRunRefused(`the tests artifact ${path} selects no tests`);
+  if (!Array.isArray(tests)) throw new TestRunRefused(`the tests artifact ${path} selects no tests`);
   if (artifact.pb_key !== basename(path, ".json")) throw new TestRunRefused(`the tests artifact ${path} has pb_key ${JSON.stringify(artifact.pb_key)}, so it is no return of that key`);
   return tests;
 }
@@ -568,6 +568,7 @@ function testRows(config, artifactsDir, stage, tests = {}) {
   const off = new Set([...listed.map(({ test_id: id }) => id), ...cut]);
   const finished = Object.entries(tests.perTest ?? {}).filter(([id, entry]) => !off.has(id) && isClosedCycle(entry) && typeof entry.selector?.test_function === "string");
   const rows = applyRenames([...listed, ...finished.map(([id, { selector }]) => ({ test_id: id, ...selector }))], tests.renamed ?? {});
+  if (rows.length === 0) throw new TestRunRefused(`the tests artifact of ${stage.name} attempt ${stage.attempt} selects no tests`);
   rows.forEach(checkRow);
   const taken = takenRows(config, rows);
   for (const [i, row] of taken.entries()) {
