@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync, appendFileSync, existsSync } from "fs";
 import { join, resolve } from "path";
 
 import { choosePlan, listPlans, planFileOf } from "../shared-node/plan-store.mjs";
+import { pbRoot } from "../shared-node/run-root.mjs";
 
 const isSoloMode =
   process.env.PAIRINGBUDDY_SOLO &&
@@ -16,9 +17,11 @@ if (!isSoloMode) {
   process.exit(0);
 }
 
+let root = process.cwd();
 try {
 
 const input = JSON.parse(readFileSync(0, "utf8"));
+root = pbRoot(input);
 
 if (input.tool_name !== "Agent") {
   process.exit(0);
@@ -33,7 +36,6 @@ function findPlanPath() {
   if (process.env.PAIRINGBUDDY_PLAN_PATH) {
     return process.env.PAIRINGBUDDY_PLAN_PATH;
   }
-  const root = process.cwd();
   let unitPlan = null;
   try {
     unitPlan = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8")).plan ?? null;
@@ -105,7 +107,7 @@ function readFirstTestFile(filePath, arrayKey) {
 }
 
 function findCurrentFile() {
-  const pairingbuddyDir = join(process.cwd(), ".pairingbuddy");
+  const pairingbuddyDir = join(root, ".pairingbuddy");
 
   // Try current-batch.json first
   const fromBatch = readFirstTestFile(join(pairingbuddyDir, "current-batch.json"), "batch");
@@ -162,7 +164,7 @@ function formatStatus(counts, agentName, currentFile, taskDescription, planTasks
 }
 
 function writeStatusFile(counts, agentName, currentFile, taskDescription, planTasks) {
-  const pairingbuddyDir = join(process.cwd(), ".pairingbuddy");
+  const pairingbuddyDir = join(root, ".pairingbuddy");
   if (!existsSync(pairingbuddyDir)) return;
   const statusContent = formatStatus(counts, agentName, currentFile, taskDescription, planTasks);
   const statusPath = join(pairingbuddyDir, "solo-status");
@@ -170,7 +172,7 @@ function writeStatusFile(counts, agentName, currentFile, taskDescription, planTa
 }
 
 function appendProgressLog(counts, agentName, currentFile, taskDescription) {
-  const pairingbuddyDir = join(process.cwd(), ".pairingbuddy");
+  const pairingbuddyDir = join(root, ".pairingbuddy");
   if (!existsSync(pairingbuddyDir)) return;
   const timestamp = new Date().toISOString();
   const progressTag = counts ? `[${counts.completed}/${counts.total}]` : '[?/?]';
@@ -190,7 +192,7 @@ writeStatusFile(counts, agentName, currentFile, taskDescription, planTasks);
 appendProgressLog(counts, agentName, currentFile, taskDescription);
 
 } catch (err) {
-  const pairingbuddyDir = join(process.cwd(), ".pairingbuddy");
+  const pairingbuddyDir = join(root, ".pairingbuddy");
   if (existsSync(pairingbuddyDir)) {
     const timestamp = new Date().toISOString();
     const errorLogPath = join(pairingbuddyDir, "solo-progress-errors.log");

@@ -63,9 +63,8 @@ async function recordLoadedBuild({ cwd, session_id: sessionId, source }) {
     const { noteBuildDrift, recordSessionBuild } = await import("../shared-node/session-build.mjs");
     const build = pbBuild();
     recordSessionBuild(sessionId, build);
-    const { findSessionHome, findSessionRoot } = await import("../shared-node/run-root.mjs");
-    const at = typeof cwd === "string" && isAbsolute(cwd) ? cwd : process.cwd();
-    const root = findSessionRoot(at, sessionId) ?? findSessionHome(at, sessionId);
+    const { sessionHome } = await import("../shared-node/run-root.mjs");
+    const root = sessionHome({ cwd, session_id: sessionId });
     if (root !== null) noteBuildDrift(root, sessionId, () => build);
   } catch {
     // A build pb cannot record is a session pb does not judge.
@@ -113,6 +112,12 @@ try {
 } catch {
   // A verdict pb cannot record leaves the parked units waiting, as before.
 }
+
+// What pb starts, pb stops: the strays an older build left below the root go at the start (shared-node/run-root.mjs).
+try {
+  const { pbRoot, sweepStrayState } = await import("../shared-node/run-root.mjs");
+  sweepStrayState(pbRoot(payload));
+} catch {}
 
 await recordLoadedBuild(payload);
 const runReportText = await openRunReport(payload);

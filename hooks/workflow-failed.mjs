@@ -8,7 +8,7 @@
 // is left denied, never retried for ever. Never fails the call.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -18,9 +18,8 @@ const isStageCall = (payload) => payload?.tool_name === "Workflow" && typeof pay
 const isPbCommand = (payload) => payload?.tool_name === "Bash" && typeof payload.tool_input?.command === "string" && payload.tool_input.command.includes(`${PLUGIN}/cli/pb.mjs`);
 
 async function freeStart(payload) {
-  const { findSessionRoot } = await import("../shared-node/run-root.mjs");
-  const cwd = typeof payload.cwd === "string" && isAbsolute(payload.cwd) ? payload.cwd : process.cwd();
-  const root = findSessionRoot(cwd, payload.session_id);
+  const { callCwd, findSessionRoot } = await import("../shared-node/run-root.mjs");
+  const root = findSessionRoot(callCwd(payload), payload.session_id);
   if (root === null) return;
   const { updateLedger } = await import("../shared-node/ledger.mjs");
   const { isStageUnstarted } = await import("../shared-node/stages.mjs");
@@ -48,9 +47,8 @@ async function retryMayGo(payload) {
 // denied pb step is not handed back for a retry. The drift leaves the marker the views read.
 async function pbWasUpdated(payload) {
   const { sessionDrift } = await import("../shared-node/quiet-on-update.mjs");
-  const { findSessionHome, findSessionRoot } = await import("../shared-node/run-root.mjs");
-  const cwd = typeof payload.cwd === "string" && isAbsolute(payload.cwd) ? payload.cwd : process.cwd();
-  return sessionDrift(payload.session_id, undefined, findSessionRoot(cwd, payload.session_id) ?? findSessionHome(cwd, payload.session_id)) !== null;
+  const { sessionHome } = await import("../shared-node/run-root.mjs");
+  return sessionDrift(payload.session_id, undefined, sessionHome(payload)) !== null;
 }
 
 try {

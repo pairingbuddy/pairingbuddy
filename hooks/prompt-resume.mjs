@@ -5,7 +5,6 @@
 // with no run open (shared-node/session-mode.mjs), since the human may have changed the permission mode before it. Never
 // blocks a prompt, and a failure here is silent.
 import { readFileSync } from "node:fs";
-import { isAbsolute } from "node:path";
 
 try {
   const payload = JSON.parse(readFileSync(0, "utf8"));
@@ -17,9 +16,8 @@ try {
   }
   const { clearPause, isGoOn, readPause } = await import("../shared-node/pause.mjs");
   if (process.env.CLAUDE_CODE_ENTRYPOINT !== "sdk-cli" && isGoOn(payload.prompt)) {
-    const { findSessionHome, findSessionRoot } = await import("../shared-node/run-root.mjs");
-    const cwd = typeof payload.cwd === "string" && isAbsolute(payload.cwd) ? payload.cwd : process.cwd();
-    const root = findSessionRoot(cwd, payload.session_id) ?? findSessionHome(cwd, payload.session_id);
+    const { sessionHome } = await import("../shared-node/run-root.mjs");
+    const root = sessionHome(payload);
     if (root !== null && readPause(root) !== null) {
       clearPause(root);
       process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: "Pairing Buddy: the human lifted their pause by saying go on. Run pb status --action and do what it says." } }));

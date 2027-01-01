@@ -311,11 +311,7 @@ async function questionDenial(payload, cwd, sessionRoot) {
   if (!isAutoMode(payload.permission_mode)) return null;
   if (isGuidanceQuestion(payload)) return NO_GUIDANCE_ASKED;
   if (payload.agent_id !== undefined || payload.agent_type !== undefined) return null;
-  let root = sessionRoot ?? pbRepoTop(cwd);
-  if (root === null) {
-    const { findSessionHome } = await import("../shared-node/run-root.mjs");
-    root = findSessionHome(cwd, payload.session_id);
-  }
+  const root = sessionRoot ?? pbRepoTop(cwd) ?? (await import("../shared-node/run-root.mjs")).findSessionHome(cwd, payload.session_id);
   if (root === null) return null;
   // The same reading the Stop hook blocks on (shared-node/auto-read.mjs): a unit between tasks and the step after a publish
   // included, so a question is denied exactly where a turn's end would be.
@@ -358,11 +354,7 @@ async function restartDenial(payload, cwd, sessionRoot) {
   if (payload === null || isSubagent(payload) || !mightStartPbWork(payload)) return null;
   try {
     const { restartFirstDenial } = await import("../shared-node/quiet-on-update.mjs");
-    let root = sessionRoot ?? pbRepoTop(cwd);
-    if (root === null) {
-      const { findSessionHome } = await import("../shared-node/run-root.mjs");
-      root = findSessionHome(cwd, payload.session_id);
-    }
+    const root = sessionRoot ?? pbRepoTop(cwd) ?? (await import("../shared-node/run-root.mjs")).findSessionHome(cwd, payload.session_id);
     return restartFirstDenial({ payload, root });
   } catch {
     return null;

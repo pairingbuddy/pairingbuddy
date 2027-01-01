@@ -357,6 +357,7 @@ JS_TEST_FILES = [
     "tests/js/runner-relay.test.mjs",
     "tests/js/run-recorder.test.mjs",
     "tests/js/session-binding.test.mjs",
+    "tests/js/one-root.test.mjs",
     "tests/js/shell-hooks-isolation.test.mjs",
     "tests/js/smoke-s2.test.mjs",
     "tests/js/smoke-s4.test.mjs",
