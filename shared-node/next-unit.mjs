@@ -3,9 +3,12 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { planFileOf } from "./plan-store.mjs";
-import { parkedUnitNames } from "./parked.mjs";
+import { remoteOf } from "./git-files.mjs";
+import { baseBranch, defaultBranchOf, readGitConfig } from "./gitconf.mjs";
+import { parkedEntries, parkedUnitNames } from "./parked.mjs";
 import { handDoneTitles, parsePlan, planStep, stepPastHuman } from "./plan.mjs";
 import { boxesUnder, planTextNow } from "./plan-boxes.mjs";
+import { dependencyChainOf } from "./stack.mjs";
 import { KEPT_RUNS } from "./unit-files.mjs";
 import { pbCommand } from "./verbs.mjs";
 
@@ -84,6 +87,30 @@ export function unitPlanFacts(root, unit) {
     return { planBoxes: boxes?.map(({ label }) => label) ?? null, planUnticked: boxes?.filter(({ ticked }) => !ticked).map(({ label }) => label) ?? null, planHandDone: handDoneTitles(tasks), planProblem: null };
   } catch (e) {
     return { planBoxes: null, planUnticked: null, planProblem: `the plan ${unit.plan} cannot be read: ${e.code ?? e.message}` };
+  }
+}
+
+// The unit with its base read now, as every reader of run/unit.json gets it (ARCHITECTURE.md, Progress rules 1 and 2): a
+// stacked unit names the unit it stacks on, never a branch, so its base is that unit's branch now, parked (its local
+// branch) or published (the branch its PR: line names), else the next unit down its Depends on chain with one, else the
+// plan base when none has one (dropped). A base that is no longer that branch moved: pb unit status takes the new one in
+// from where the unit left the old (baseSha).
+export function withDeclaredBase(root, unit) {
+  if (typeof unit?.stackedOn?.unit !== "string" || unit.fixOf || !inRepo(unit.plan)) return unit;
+  try {
+    const { units } = parsePlan(planTextNow(root, planFileOf(root, unit.plan)));
+    for (const name of [unit.stackedOn.unit, ...dependencyChainOf(units, unit.stackedOn.unit).map((below) => below.unit)]) {
+      const parked = parkedEntries(root).find((entry) => entry.unit === name && typeof entry.branch === "string");
+      const planned = units.find((candidate) => candidate.unit === name);
+      const stackedOn = parked ? { unit: name, branch: parked.branch, local: true } : planned?.branch ? { unit: name, pr: planned.pr, branch: planned.branch } : null;
+      if (stackedOn !== null) return stackedOn.branch === unit.base ? unit : { ...unit, base: stackedOn.branch, stackedOn };
+      if (planned?.pr !== null) return unit;
+    }
+    const { stackedOn: _none, ...unstacked } = unit;
+    const trunk = unit.planBase ?? baseBranch(readGitConfig(root), defaultBranchOf(root, remoteOf(root)));
+    return typeof trunk === "string" ? { ...unstacked, base: trunk } : unit;
+  } catch {
+    return unit;
   }
 }
 

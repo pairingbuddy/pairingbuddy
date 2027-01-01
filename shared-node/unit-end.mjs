@@ -15,7 +15,7 @@ import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
 import { liveFinalChecks, pendingFinalChecks, unitFinalChecks } from "./final-check-results.mjs";
 import { realFinalChecks } from "./plan-checks.mjs";
 import { declaredGenerators, generatorsOf, isGeneratedOf } from "./generated-files.mjs";
-import { unitPlanStep, unitPlanTasks } from "./next-unit.mjs";
+import { unitPlanStep, unitPlanTasks, withDeclaredBase } from "./next-unit.mjs";
 import { FINAL_CHECK_CRITERION, answeredQuestions, pendingRework, settleVerb } from "./questions.mjs";
 import { pbTypeLine } from "./stated-type.mjs";
 import { publishTakeIn } from "./publish-take-in.mjs";
@@ -533,7 +533,7 @@ export function conflictMendAction(root, unit, { inPublishRun = false } = {}) {
 
 const openUnitOf = (root) => {
   try {
-    return JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8"));
+    return withDeclaredBase(root, JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8")));
   } catch {
     return null;
   }

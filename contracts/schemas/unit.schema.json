@@ -14,8 +14,6 @@
     "base": { "type": "string" },
     "planBase": { "description": "The plan's base branch (its Base branch: line), set by pb unit open: the unit's pull request goes into it, and a stacked unit moves onto it when its dependency merges. May be absent (a plan with no base branch, or no plan).", "type": "string" },
     "baseSha": { "type": "string" },
-    "under": { "description": "The units under this one, set by pb unit open: the plan's Depends on chain, each with the files its branch added. pb's answer to a doubt about their work is to go on. May be absent (no plan).", "type": "array", "items": { "type": "object", "required": ["unit"], "properties": { "unit": { "type": "string" }, "files": { "type": "array", "items": { "type": "string" } } } } },
-    "otherUnits": { "description": "Every other unit of the plan not merged into the base, set by pb unit open: built ones with the files only their branch has, later ones not built yet. pb's answer to a doubt about their work never does the part that needs it (shared-node/stack.mjs dependencyAnswer). May be absent (no plan).", "type": "array", "items": { "type": "object", "required": ["unit", "built"], "properties": { "unit": { "type": "string" }, "built": { "type": "boolean" }, "files": { "type": "array", "items": { "type": "string" } } } } },
     "configHash": { "type": "string" },
     "gitConfigHash": { "type": "string" },
     "pr": { "description": "The unit's pull request once pb publish opened it, or the one pb unit fix is fixing. May be absent.", "type": "object", "required": ["url"], "properties": { "url": { "type": "string" }, "commented": { "type": "boolean" } } },

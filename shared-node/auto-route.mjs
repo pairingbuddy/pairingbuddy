@@ -146,8 +146,9 @@ export function baseHold(run, { way = "rebase" } = {}) {
 // not). Its pull request is squash-merged, so a rebase gains it nothing, and a rebase can leave a recorded commit with no
 // match (live, 2026-12-16: docs commits auto-merged differently and two parked units were refused). Only a branch with
 // nothing of its own is rebased, which just moves it onto the base (live, 2026-12-16: a pushed unit was told to run pb
-// unit rebase).
-export const takeInWay = ({ pushed, merged, own = 0 }) => (pushed || merged || own > 0 ? "merge" : "rebase");
+// unit rebase). A base that no longer holds where the unit left it (replaced: its unit built again on a new branch) is
+// rebased from there even with commits of the unit's own, since a merge would keep the old base's work the new one dropped.
+export const takeInWay = ({ pushed, merged, own = 0, replaced = false }) => (pushed || merged || (own > 0 && !replaced) ? "merge" : "rebase");
 
 // Whether pb takes the moved base in before the code run's next stage: no commit of the task's own yet, nothing running,
 // a clean tree, and no conflict an earlier merge left marked (they are mended first: conflictRunStep). baseMoved and

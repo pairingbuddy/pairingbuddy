@@ -79,7 +79,7 @@ function bodyText(bodyLines) {
 
 const isIndented = (line) => /^\s/.test(line);
 
-// A unit waiting for its first box: its name and the PR: / Legacy / Depends on / Promotes / Adds lines seen under its heading.
+// A unit waiting for its first box: its name and the PR: (with its branch) / Legacy / Depends on / Promotes / Adds lines seen under its heading.
 // When a unit has more than one Depends on line the first wins: dependsOn keeps it, and the other checks judge it;
 // repeatedDepends only records that a later line was seen, so the repeat is reported as a problem.
 const opening = (name, direct, headingLine) => ({ name, direct, headingLine, pr: null, legacy: false, dependsOn: null, repeatedDepends: false, promotes: false });
@@ -93,8 +93,8 @@ function unitHeading({ level, text }) {
 
 // Records the PR: / Legacy / Promotes / Depends on lines seen under a pending unit's heading.
 function notePendingLine(pending, line) {
-  const pr = PR_LINE.exec(line)?.[1];
-  if (pr) pending.pr = pr;
+  const [, pr, branch] = PR_LINE.exec(line) ?? [];
+  if (pr) Object.assign(pending, { pr, branch });
   if (LEGACY_LINE.test(line)) pending.legacy = true;
   if (PROMOTES_LINE.test(line)) pending.promotes = true;
   const dependsOn = DEPENDS_LINE.exec(line)?.[1];
@@ -268,7 +268,7 @@ export function parsePlan(text) {
   const lines = linesWithFences(text);
   const hasTasks = lines.some(({ line, fenced }) => !fenced && isTasksHeading(headingOf(line)));
   const openUnit = (waiting, owner) => {
-    const opened = { unit: waiting.name, tracer: owner?.name ?? null, pr: waiting.pr, legacy: waiting.legacy, dependsOn: waiting.dependsOn, headingLine: waiting.headingLine, ...(waiting.promotes ? { promotes: true } : {}), tasks: [] };
+    const opened = { unit: waiting.name, tracer: owner?.name ?? null, pr: waiting.pr, legacy: waiting.legacy, dependsOn: waiting.dependsOn, headingLine: waiting.headingLine, ...(waiting.branch ? { branch: waiting.branch } : {}), ...(waiting.promotes ? { promotes: true } : {}), tasks: [] };
     units.push(opened);
     if (waiting.repeatedDepends) repeatedDepends.add(opened);
     if (waiting.direct) directUnits.push({ opened, owner });

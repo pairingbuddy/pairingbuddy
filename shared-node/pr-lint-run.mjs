@@ -9,6 +9,7 @@ import { readGitConfig } from "./gitconf.mjs";
 import { readLedger } from "./ledger.mjs";
 import { OUTPUT_MAX_BUFFER } from "./output-buffer.mjs";
 import { fitBody } from "./pr-fit.mjs";
+import { withDeclaredBase } from "./next-unit.mjs";
 import { lintDraft } from "./pr-lint.mjs";
 import { labelFailures, parseRepoLabels } from "./pr-labels.mjs";
 import { returnsAt } from "./stage-run.mjs";
@@ -30,7 +31,7 @@ export function readUnit(root) {
   const path = unitPathOf(root);
   if (!existsSync(path)) throw new PrLintRunRefused(`no unit is open (${path} is missing)`);
   try {
-    return JSON.parse(readFileSync(path, "utf8"));
+    return withDeclaredBase(root, JSON.parse(readFileSync(path, "utf8")));
   } catch (e) {
     throw new PrLintRunRefused(`${path} is unreadable: ${e.message}`);
   }

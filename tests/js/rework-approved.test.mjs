@@ -197,7 +197,7 @@ describe("pb unit rework --onto <unit>", () => {
     git(repo, "checkout", "-q", unit.branch);
     const own = commitFile(repo, conflict ? "shared.txt" : "second.txt", "second\n", "second");
     writeFileSync(join(repo.dir, PLAN_PATH), ontoPlan);
-    changeUnit(repo, { unit: "Second", plan: PLAN_PATH, commits: [own], under: [], otherUnits: [{ unit: "First", built: true, files: ["first.txt"] }] });
+    changeUnit(repo, { unit: "Second", plan: PLAN_PATH, commits: [own] });
     const shim = installGhShim();
     return { repo, firstTip, own, ghEnv: shim.env(viewsEnv({ [FAKE_PR_URL]: { head: "first-branch", state: "OPEN" } })) };
   }

@@ -24,10 +24,10 @@ function findUnit(units, name) {
 }
 
 function dependencyOf(units, unit) {
-  return findUnit(units, unit.dependsOn);
+  return findUnit(units, unit?.dependsOn);
 }
 
-// The units a unit depends on, nearest first, following each Depends on to the end of the chain.
+// The units a unit depends on, nearest first, following each Depends on to the end of the chain; none for a unit the plan lacks.
 export function dependencyChainOf(units, unitName) {
   const chain = [];
   for (let dependency = findUnit(units, unitName); (dependency = dependencyOf(units, dependency)); ) {

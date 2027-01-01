@@ -47,8 +47,7 @@ function restackRepo({ conflict = false, dependsOn = false, baseMerge = false } 
   const unit = readUnit(repo);
   const own = commitFile(repo, conflict ? "shared.txt" : "second.txt", "second\n", "second");
   writeFileSync(join(repo.dir, PLAN_PATH), planText({ dependsOn }));
-  const otherUnits = [{ unit: "First", built: true, files: ["first.txt"] }];
-  writeUnit(repo, { ...unit, unit: "Second", plan: PLAN_PATH, commits: [own], under: [], otherUnits });
+  writeUnit(repo, { ...unit, unit: "Second", plan: PLAN_PATH, commits: [own] });
   if (baseMerge) {
     pushFromSecondClone(repo, "moved.txt");
     const tookIn = pb(repo, "unit", "rebase");
@@ -91,8 +90,6 @@ describe("pb unit rebase --onto <unit>", () => {
     assert.deepEqual(record.stackedOn, { unit: "First", pr: FAKE_PR_URL, branch: "first-branch" });
     assert.deepEqual(record.commits, [own], "no recorded commit is rewritten");
     assert.deepEqual(record.baseMerges.map(({ sha }) => sha), [git(repo, "rev-parse", "HEAD")], "the merge is recorded as the unit's base merges are");
-    assert.deepEqual(record.under.map(({ unit }) => unit), ["First"]);
-    assert.deepEqual(record.otherUnits.map(({ unit }) => unit), [], "First is under the unit now, not elsewhere");
     const decision = record.questions.find((q) => /First/.test(q.ambiguity) && /restack|moved/i.test(q.ambiguity));
     assert.ok(decision, JSON.stringify(record.questions));
     assert.equal(decision.answeredBy, "pb");

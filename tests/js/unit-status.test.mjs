@@ -468,3 +468,54 @@ describe("the mark pb unit status keeps while it runs", () => {
     assert.equal(existsSync(join(repo.dir, MARK)), false);
   });
 });
+
+// orders declares it depends on widget and stacks on widget's branch. widget was then built again on widget-v2, with a
+// pull request of its own, and the plan's PR: line under widget now names that branch: orders' stored base is stale.
+const WIDGET_V2_PR = "https://github.com/example/repo/pull/8";
+function replacedBaseRepo() {
+  const { repo } = openUnitRepo();
+  const unit = JSON.parse(readFileSync(unitPath(repo), "utf8"));
+  const branchWith = (branch, from, file) => {
+    git(repo, "checkout", "-q", "-B", branch, from);
+    writeFileSync(join(repo.dir, file), `${file}\n`);
+    git(repo, "add", file);
+    git(repo, "commit", "-q", "-m", file);
+    if (branch !== unit.branch) git(repo, "push", "-q", "origin", branch);
+    return git(repo, "rev-parse", "HEAD");
+  };
+  const oldWidget = branchWith("widget", "origin/main", "widget.txt");
+  const newWidget = branchWith("widget-v2", "origin/main", "widget-v2.txt");
+  branchWith(unit.branch, "widget", "orders.txt");
+  const plan = ".pairingbuddy/plan.md";
+  writeFileSync(join(repo.dir, plan), `# Plan\n\n### widget\nPR: ${WIDGET_V2_PR} branch: widget-v2\n\n- [x] **Widget**\n\n### orders\n\nDepends on: widget\n\n- [ ] **Orders**\n`);
+  const stacked = { ...unit, unit: "orders", plan, base: "widget", baseSha: oldWidget, stackedOn: { unit: "widget", pr: FAKE_PR_URL, branch: "widget" } };
+  writeFileSync(unitPath(repo), `${JSON.stringify(stacked, null, 2)}\n`);
+  const shim = installGhShim();
+  const ghEnv = shim.env(viewsEnv({ [FAKE_PR_URL]: { head: "widget", state: "OPEN" }, [WIDGET_V2_PR]: { head: "widget-v2", state: "OPEN" } }));
+  return { repo, shim, ghEnv, oldWidget, newWidget };
+}
+
+describe("a unit's base is its declared unit's branch now", () => {
+  test("the base-first route sees the move to widget-v2 before the next task", async (t) => {
+    const { repo, shim } = replacedBaseRepo();
+    t.after(() => removeAll(repo, shim));
+    const { baseTakeInMoves } = await import("../../shared-node/unit-end.mjs");
+
+    assert.equal(baseTakeInMoves(repo.dir), true, "orders' base moved: widget's branch is widget-v2 now");
+  });
+  test("pb unit status moves orders onto widget-v2, without the old widget branch's work", (t) => {
+    const { repo, shim, ghEnv, oldWidget, newWidget } = replacedBaseRepo();
+    t.after(() => removeAll(repo, shim));
+
+    const result = statusWith(repo, ghEnv);
+
+    assert.equal(result.code, 0, `pb unit status exits 0: ${outputOf(result)}`);
+    const out = pbJson(result.stdout);
+    assert.deepEqual([out.status, out.base, out.baseSha], ["reconciled", "widget-v2", newWidget], "not current: orders is taken onto widget-v2");
+    const after = JSON.parse(readFileSync(unitPath(repo), "utf8"));
+    assert.deepEqual([after.base, after.baseSha, after.stackedOn], ["widget-v2", newWidget, { unit: "widget", pr: WIDGET_V2_PR, branch: "widget-v2" }], "the record stacks on widget's current branch and pull request");
+    assert.equal(git(repo, "merge-base", "--is-ancestor", newWidget, "HEAD"), "", "HEAD holds widget-v2");
+    assert.throws(() => git(repo, "merge-base", "--is-ancestor", oldWidget, "HEAD"), "HEAD no longer holds the old widget branch");
+    assert.equal(git(repo, "log", "-1", "--format=%s"), "orders.txt", "orders' own commit is kept on top");
+  });
+});

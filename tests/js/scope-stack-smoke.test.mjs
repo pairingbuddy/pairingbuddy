@@ -54,7 +54,6 @@ describe("pb unit open, for a unit whose tasks name a file only a parked unit's 
     assert.notEqual(JSON.parse(opened.stdout).base, branch, "not stacked on the parked unit's branch");
     const record = readUnitRecord(repo);
     assert.equal(record.stackedOn, undefined);
-    assert.deepEqual(record.under, []);
   });
 
   test("stacks it on that unit when the plan declares it with a Depends on line", () => {
@@ -67,7 +66,6 @@ describe("pb unit open, for a unit whose tasks name a file only a parked unit's 
     assert.equal(JSON.parse(opened.stdout).base, branch, "stacked on the parked unit's branch");
     const record = readUnitRecord(repo);
     assert.equal(record.stackedOn.unit, "Export");
-    assert.deepEqual(record.under.map(({ unit: name }) => name), ["Export"]);
   });
 });
 

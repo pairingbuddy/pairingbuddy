@@ -80,7 +80,7 @@ import { findRunRoot } from "../shared-node/run-root.mjs";
 import { healHumanQueue, recoverCountedQuestions } from "../shared-node/question-recovery.mjs";
 import { HUMAN_WAIT_FILE, humanLinesIn } from "../shared-node/human-wait.mjs";
 import { droppedMergeProblem, edgeGapRows, publishStateProblem, refusedAction, runOpenProblem, runOpenRefusal, taskEndProblem, textAt, unbackedDone, unitSwitchProblem } from "../shared-node/preconditions.mjs";
-import { planStepFor, unitPlanFacts, unitReadyToPublish } from "../shared-node/next-unit.mjs";
+import { planStepFor, unitPlanFacts, unitReadyToPublish, withDeclaredBase } from "../shared-node/next-unit.mjs";
 import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, fixAttemptRound, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
@@ -5743,7 +5743,7 @@ function readUnitJson(root, consequence, outcome) {
     throw new Refusal(`run/unit.json is unreadable, so ${consequence}. ${outcome}: ${e.message}`);
   }
   if (!Array.isArray(unit?.tasks)) throw new Refusal(`run/unit.json has no tasks list, so ${consequence}. ${outcome}`);
-  return unit;
+  return withDeclaredBase(root, unit);
 }
 
 const readOpenUnit = (root) => readUnitJson(root, "the plan cannot be read", "Nothing was written");
@@ -5831,10 +5831,12 @@ function answersToSettle(root) {
 function askDependsOnRestack(root, units) {
   const unit = readOpenUnit(root);
   const dependsOn = unit === null ? null : units.find(({ unit: name }) => name === unit.unit)?.dependsOn;
-  if (typeof dependsOn !== "string" || unit.stackedOn?.unit === dependsOn || (unit.under ?? []).some(({ unit: name }) => name === dependsOn)) return;
+  if (typeof dependsOn !== "string" || [unit.stackedOn?.unit, ...dependencyChainOf(units, unit.stackedOn?.unit).map(({ unit: name }) => name)].includes(dependsOn)) return;
   if ((unit.questions ?? []).some((q) => q.act?.does === "restack" && q.act.onto === dependsOn)) return;
-  const built = (unit.otherUnits ?? []).some((entry) => entry.unit === dependsOn && entry.built === true) || parkedEntries(root).some((entry) => entry.unit === dependsOn && typeof entry.branch === "string");
-  if (!built) return;
+  // Built now: parked with its branch, or its pull request open (read from gh, not from what the unit recorded at open).
+  const pr = units.find(({ unit: name }) => name === dependsOn)?.pr;
+  const open = () => typeof pr === "string" && tryGh(root, ["pr", "view", "--json", "state", "--", pr])?.state === "OPEN";
+  if (!parkedEntries(root).some((entry) => entry.unit === dependsOn && typeof entry.branch === "string") && !open()) return;
   const act = restackAct(dependsOn);
   const doubt = { step: "reading the plan", ambiguity: `The plan now says this unit Depends on ${dependsOn}, but the unit was opened on ${unit.base}, without ${dependsOn}'s work, which is built on its own branch. Move the unit onto that branch?`, options: [act.answer, "Leave it on this branch"], act, autoAnswer: `${act.answer}: the plan's Depends on line says this unit builds on its work` };
   writeJsonAtomic(unitPathOf(root), decideInUnit(root, unit, { gate: "G:next-unit", task: "between tasks", doubts: [doubt] }));
@@ -7445,7 +7447,7 @@ function takeInWayOf(root, unit, gitConfig) {
   const from = unit.fixOf ? unit.fixBase : unit.baseSha;
   const merged = (unit.baseMerges ?? []).length > 0 || (unit.mergeConflicts ?? []).length > 0 || (tryGit(root, ["rev-list", "--merges", "--first-parent", `${from}..HEAD`]) ?? "") !== "";
   const own = (unit.commits ?? []).length + Number(tryGit(root, ["rev-list", "--count", `${from}..HEAD`]) ?? 0);
-  return takeInWay({ pushed, merged, own });
+  return takeInWay({ pushed, merged, own, replaced: tryGit(root, ["merge-base", "--is-ancestor", from, baseTarget(unit, gitConfig, unit.base)]) === null });
 }
 
 // Whether the open code run's baseline is recorded again: after a take-in, or behind a base merge HEAD holds, with no
@@ -7825,12 +7827,8 @@ function unitByName(root, name, { lookUp = false } = {}) {
 
 // The URL of the pull request gh knows by name (a branch, a number, a URL), or null.
 function prUrlNamed(root, name) {
-  try {
-    const view = JSON.parse(gh(root, ["pr", "view", "--json", "url", "--", name.replace(/^#/, "")]));
-    return typeof view?.url === "string" ? view.url : null;
-  } catch {
-    return null;
-  }
+  const url = tryGh(root, ["pr", "view", "--json", "url", "--", name.replace(/^#/, "")])?.url;
+  return typeof url === "string" ? url : null;
 }
 
 // The parked entry name names: its id as given, else whatever the unit answers to.
@@ -7843,7 +7841,7 @@ function parkedEntryNamed(root, name) {
 // open pull request) and not on this one. Building it again here duplicates it and conflicts at merge, so pb moves the
 // unit onto that branch the way it takes a moved base in (rebaseOntoBase's merge): the branch's head is merged into the
 // unit's branch, in the unit's worktree, so no commit of the unit's is rewritten and a branch that holds base merges moves
-// too. The unit records the new base (base, baseSha, stackedOn, under) as pb unit open would have, and the merge among its
+// too. The unit records the new base (base, baseSha, stackedOn) as pb unit open would have, and the merge among its
 // base merges. Against its new base the branch then holds only its own work. A merge git cannot settle is committed with
 // its conflicts marked for the Mend task, as any base merge's (mergeLeavingConflicts). A branch pb pushed before is
 // pushed again, a fast-forward, once no marker is left, and its open pull request goes to the new base (the stacked-PR
@@ -7874,9 +7872,7 @@ function restackUnit(root, onto) {
   const mend = (merged.mergeConflicts ?? []).filter(({ sha }) => !(unit.mergeConflicts ?? []).some((known) => known.sha === sha)).flatMap(({ files }) => files);
   const head = headOf(root);
   const isMerge = head !== before && tryGit(root, ["rev-parse", "--verify", "--quiet", "HEAD^2"]) !== null;
-  const entry = (unit.otherUnits ?? []).find(({ unit: other }) => other === name);
-  const under = [{ unit: name, files: entry?.files ?? [] }, ...(unit.under ?? []).filter(({ unit: other }) => other !== name)];
-  const record = { ...(isMerge ? withBaseMerges(root, merged, [head]) : merged), base: target.base, baseSha: target.sha, stackedOn: target.stackedOn, under, ...(unit.otherUnits ? { otherUnits: unit.otherUnits.filter(({ unit: other }) => other !== name) } : {}) };
+  const record = { ...(isMerge ? withBaseMerges(root, merged, [head]) : merged), base: target.base, baseSha: target.sha, stackedOn: target.stackedOn };
   const left = mend.length === 0 ? "" : `; the merge left conflicts in ${mend.join(", ")}, marked for the Mend task`;
   const doubt = { step: "restacking the unit", ambiguity: `The unit needed ${name}'s work, which was on ${name}'s own branch, so pb moved this unit onto ${target.base} (${target.sha.slice(0, 12)} merged in${left}) instead of building that work again. Is that the order?`, autoAnswer: `Restacked on ${name}: this unit builds on its work` };
   // The other branch came in as any take-in: generated files git left stale are rebuilt once no marker is left.
@@ -8358,7 +8354,7 @@ function unitOpen(args) {
   if (base === null) throw new Refusal(unknownBaseMessage(root, gitConfig.remote));
   const git = (...a) => runGit(root, a);
   git("fetch", gitConfig.remote);
-  const stacked = planned ? stackOnOf(root, planned, gitConfig, base) : undefined;
+  const stacked = planned ? stackOnOf(root, planned, gitConfig) : undefined;
   const stackOn = stacked?.stackOn;
   const parent = stackOn?.branch ?? base;
   // A unit parked while it waits for its approval has no pull request yet: its local branch is the base.
@@ -8370,7 +8366,6 @@ function unitOpen(args) {
   if (stackOn) unit.stackedOn = withoutDepth(stackOn);
   if (planBase) unit.planBase = planBase;
   if (planned) Object.assign(unit, { unit: planned.next.unit, plan: planned.context.plan, ...planIdField(planned.context), tracer: planned.next.tracer });
-  if (stacked) Object.assign(unit, { under: stacked.under, otherUnits: stacked.otherUnits });
   const lacking = partParentDoubt(stackOn);
   const doubts = [lacking, ...(followUp?.doubts ?? [])].filter((doubt) => doubt !== null);
   if (doubts.length > 0) Object.assign(unit, addQuestions(unit, { gate: "G:next-unit", task: planned.next.title, doubts }));
@@ -9174,13 +9169,11 @@ function stackStopMessage(stop) {
 
 // Reads with gh the PRs on the next unit's Depends on chain and returns where the D18 rule stacks it (undefined means the base).
 // Throws a Refusal when the rule refuses or stops.
-function stackOnOf(root, { next, units }, gitConfig, base) {
+function stackOnOf(root, { next, units }, gitConfig) {
   // A unit only queued for its [HUMAN] task has no branch yet: what depends on it opens on the base.
   const parked = Object.fromEntries(parkedEntries(root).filter(({ branch }) => typeof branch === "string").map(({ unit, branch, greenSha }) => [unit, { branch, ...(typeof greenSha === "string" ? { at: greenSha } : {}) }]));
-  const views = {};
-  const built = earlierBranchFiles(root, { next, units }, gitConfig, base, parked, views);
   const prs = {};
-  for (const dep of dependencyChainOf(units, next.unit)) if (dep.pr) prs[dep.pr] = views[dep.pr] ?? prViewOf(root, dep, "so its state is unknown and the unit cannot open");
+  for (const dep of dependencyChainOf(units, next.unit)) if (dep.pr) prs[dep.pr] = prViewOf(root, dep, "so its state is unknown and the unit cannot open");
   let result;
   try {
     result = stackFor({ units, unit: next.unit, prs, parked, stackDepth: gitConfig.pr?.stack_depth });
@@ -9189,42 +9182,7 @@ function stackOnOf(root, { next, units }, gitConfig, base) {
     throw e;
   }
   if (result.stop) throw new Refusal(stackStopMessage(result.stop));
-  return { ...(result.base ? {} : result), ...unitNeighbours(units, next.unit, built) };
-}
-
-// The earlier units of the plan built on a branch this unit's base does not hold (parked with its branch, or with an open
-// pull request), each with the files its branch added. A unit merged into the base, or whose state gh cannot show, has
-// nothing apart: its files are on the base, or unknown. Reads only: git and gh. Each pull request gh showed is kept in
-// views, so the stacking rule reads it once.
-function earlierBranchFiles(root, { next, units }, gitConfig, base, parked, views) {
-  const at = units.findIndex(({ unit }) => unit === next.unit);
-  const baseRef = `${gitConfig.remote}/${base}`;
-  const added = (ref) => (tryGit(root, ["diff", "--name-only", "--diff-filter=AR", `${baseRef}...${ref}`]) ?? "").split("\n").filter(Boolean);
-  return units.slice(0, Math.max(at, 0)).flatMap((unit) => {
-    if (parked[unit.unit]) return [{ unit: unit.unit, files: added(`refs/heads/${parked[unit.unit].branch}`) }];
-    if (!unit.pr) return [];
-    let view;
-    try {
-      view = JSON.parse(gh(root, ["pr", "view", "--json", "state,headRefName", "--", unit.pr]));
-    } catch {
-      return [];
-    }
-    if (view !== null && typeof view === "object") views[unit.pr] = view;
-    return view?.state === "OPEN" && typeof view.headRefName === "string" ? [{ unit: unit.unit, files: added(`refs/remotes/${gitConfig.remote}/${view.headRefName}`) }] : [];
-  });
-}
-
-// The units under the opening unit (the plan's Depends on chain) and every other unit of the
-// plan not merged into the base: built ones with the files only their branch has, later ones not built yet. A Depends on
-// line the plan gains later reads these (askDependsOnRestack).
-function unitNeighbours(units, unitName, built) {
-  const filesOf = (name) => built.find(({ unit }) => unit === name)?.files ?? [];
-  const chain = dependencyChainOf(units, unitName).map(({ unit }) => unit);
-  const at = units.findIndex(({ unit }) => unit === unitName);
-  const under = chain.map((unit) => ({ unit, files: filesOf(unit) }));
-  const earlier = built.filter(({ unit }) => !chain.includes(unit)).map(({ unit, files }) => ({ unit, built: true, files }));
-  const later = units.slice(at + 1).filter(({ pr }) => !pr).map(({ unit }) => ({ unit, built: false, files: [] }));
-  return { under, otherUnits: [...earlier, ...later] };
+  return result.base ? {} : result;
 }
 
 // A dependency PR gh cannot show, or shows as non-JSON, leaves its state unknown, so the unit refuses; the caller says what that means for it.
@@ -9240,6 +9198,15 @@ function prViewOf(root, { unit, pr }, consequence) {
 const GH_UNAVAILABLE = "gh is unavailable: the git settings were not checked.";
 const PROTECTION_UNREADABLE = "branch protection could not be read: the default branch was not checked.";
 const GH_TIMEOUT_MS = 10000;
+
+// What gh answers as JSON, or null when it fails or answers something else.
+function tryGh(root, args) {
+  try {
+    return JSON.parse(gh(root, args));
+  } catch {
+    return null;
+  }
+}
 
 // A stalled gh is killed at the timeout, which throws and becomes the gh-unavailable note.
 function gh(root, args) {

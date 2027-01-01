@@ -28,6 +28,14 @@ describe("takeInWay", () => {
     assert.equal(takeInWay({ pushed: false, merged: false, own: 1 }), "merge");
     assert.equal(takeInWay({ pushed: false, merged: false, own: 0 }), "rebase");
   });
+
+  // orders stacked on widget, and widget was built again on widget-v2, which does not hold where orders left widget: a
+  // merge would keep the old widget work widget-v2 dropped, so orders' own commits are moved onto widget-v2.
+  test("a replaced base is rebased onto from where the unit left the old one, own commits and all", () => {
+    assert.equal(takeInWay({ pushed: false, merged: false, own: 1, replaced: true }), "rebase");
+    assert.equal(takeInWay({ pushed: true, merged: false, own: 1, replaced: true }), "merge", "a pushed branch is never rewritten");
+    assert.equal(takeInWay({ pushed: false, merged: true, own: 1, replaced: true }), "merge", "nor one holding a base merge");
+  });
 });
 
 describe("baseHold by way", () => {
