@@ -1160,6 +1160,20 @@ describe("pb tdd state", IN_PARALLEL, () => {
     assert.deepEqual(state.cutPresent, [{ id: "t2", test_file: "tests/a.mjs", test_function: "t2" }]);
   });
 
+  // Live: three cut tests were named as still there after the commit that removed them landed, and the test list was
+  // refused until the stage stopped. A cut test is there only while its file declares it as a test: its name left in a
+  // longer test's name, a describe block or a comment is no test.
+  test("names no cut test whose name the file holds only as other text", () => {
+    const cut = [{ id: "t2", reason: "already covered", at: "2026-01-01T00:00:00.000Z", selector: { runner_id: "fake", test_file: "tests/a.mjs", test_function: "rejects an order" } }];
+    const repo = makeRepo({ rows: [row("t1")], ledger: { ...stagesWith(1), tests: { cut } } });
+    repo.write("tests/a.mjs", 'describe("rejects an order", () => {\n  // rejects an order was cut\n  test("rejects an order with no lines", () => {\n    expect(place([])).toBe(false);\n  });\n});\n');
+    scenarios(repo, 1);
+
+    const state = assertPasses(pb(repo, "tdd", "state"));
+
+    assert.deepEqual(state.cutPresent, []);
+  });
+
   // A test pb saw skipped at its RED is never taken out of its file: pb cut it from the task as one that cannot run here,
   // and it stays for a person to run (a doubt at publish).
   test("leaves out a cut test pb kept because it was skipped where pb runs single tests", () => {
@@ -1800,7 +1814,7 @@ describe("the cut step removes a cut test left in its file", IN_PARALLEL, () => 
   const NET_KEY = `code-safety-net.refactor-tests.-.r1.a${ATTEMPT}`;
   const cut = [{ id: "t_cut", reason: "already covered", at: "2026-01-01T00:00:00.000Z", selector: { runner_id: "fake", test_file: "tests/a.mjs", test_function: "t_cut" } }];
   const netRepo = () => {
-    const repo = makeRepo({ ledger: { stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: ATTEMPT, startedAt: null }, tests: { cut } } });
+    const repo = makeRepo({ ledger: { stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: ATTEMPT, startedAt: null }, stages: [{ name: STAGE, status: "done", attempt: ATTEMPT }], tests: { cut } } });
     repo.write("tests/a.mjs", "def t1():\n    pass\n\ndef t_cut():\n    raise NotImplementedError\n");
     git(repo.dir, "commit", "-q", "-am", "placeholders");
     return repo;
@@ -1823,6 +1837,18 @@ describe("the cut step removes a cut test left in its file", IN_PARALLEL, () => 
     writeArtifact(repo, NET_KEY, fileReturn(NET_KEY, { files_changed: [] }));
 
     assertRefused(repo, repo.head(), step(repo, "cut", NET_KEY), /t_cut.*still in tests\/a\.mjs/);
+  });
+
+  // Live: the removal took whole describe bodies, seven tests of the task nobody cut went with the cut ones, and pb later
+  // called their behaviour not built. A step's change is kept only when every test of the task it did not cut is still
+  // in its file: one that takes such a test out is refused, naming it, and nothing is committed.
+  test("a removal that also takes out a test of the task nobody cut is refused, naming it", () => {
+    const repo = netRepo();
+    repo.write("tests/a.mjs", "# nothing left\n");
+    writeArtifact(repo, NET_KEY, fileReturn(NET_KEY, { commit_subject: "remove the cut test", files_changed: ["tests/a.mjs"] }));
+
+    assertRefused(repo, repo.head(), step(repo, "cut", NET_KEY), /test "t1" out of tests\/a\.mjs/);
+    assert.equal(git(repo.dir, "status", "--porcelain", "--", "tests/a.mjs"), "", "the refused change is put away, so no later step builds on it");
   });
 });
 
