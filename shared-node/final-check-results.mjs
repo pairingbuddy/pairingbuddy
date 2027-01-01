@@ -2,7 +2,7 @@
 // the session ran in its task; pb final-check run, in the publish run, each check the unit's tasks named, before the draft:
 // run when it has a command, not run when it needs a person or pb could not run it. Each is { id, result (pass, fail or not
 // run), note, at }; pb's own keep their task, description, command, why and person. Every reader reads them here. Pure.
-import { reusableFull } from "./full-suite.mjs";
+import { ranOn } from "./full-suite.mjs";
 
 const recorded = (ledger) => (Array.isArray(ledger?.finalChecks) ? ledger.finalChecks : []);
 
@@ -41,11 +41,11 @@ export const liveFinalChecks = (checks) => checks.filter(({ retired }) => retire
 // The checks with no result in the ledger yet.
 export const pendingFinalChecks = (checks, ledger) => checks.filter(({ id }) => !recorded(ledger).some((check) => check.id === id));
 
-// pb's newest result of each check, kept on the unit with what it ran on (the working tree, parkInputs): a later publish
-// run keeps a pass standing there (reusableFull). A failure declares no code change: a doubt pb keeps, never a rework (rule 5).
+// pb's newest result of each check on the unit with what it ran on (ranOn): a pass or a failure stands there, never run again.
+// A failure declares no code change: a doubt pb keeps, never a rework (rule 5), filed once, when the check ran.
 export const withUnitFinalChecks = (unit, ran, on) => ({ ...unit, finalChecks: [...(Array.isArray(unit.finalChecks) ? unit.finalChecks : []).filter(({ id }) => !ran.some((check) => check.id === id)), ...ran.map((check) => ({ ...check, ...on }))] });
-export const standingFinalCheck = (unit, check, on) => (Array.isArray(unit?.finalChecks) ? unit.finalChecks : []).filter((kept) => kept.id === check.id && kept.command === check.command && reusableFull({ full: { ...kept, passed: kept.result === "pass" } }, on)?.from === "full").map(({ tree: _tree, inputs: _inputs, ...result }) => result)[0] ?? null;
-export const failedCheckDoubts = (ran) => ran.filter(({ result }) => result === "fail").map(({ task, description, note }) => ({ step: "final checks", task, ambiguity: `A final check pb ran failed: ${description}: ${note}. Publish as it is, or rework it in this unit?`, options: ["Publish as it is", "Rework it in this unit"], keep: "Publish as it is" }));
+export const standingFinalCheck = (unit, check, on) => (Array.isArray(unit?.finalChecks) ? unit.finalChecks : []).filter((kept) => kept.id === check.id && kept.command === check.command && ["pass", "fail"].includes(kept.result) && ranOn(kept, on)).map(({ tree: _tree, inputs: _inputs, ...result }) => result)[0] ?? null;
+export const failedCheckDoubts = (ran, unit, on) => ran.filter((check) => check.result === "fail" && standingFinalCheck(unit, check, on) === null).map(({ task, description, note }) => ({ step: "final checks", task, ambiguity: `A final check pb ran failed: ${description}: ${note}. Publish as it is, or rework it in this unit?`, options: ["Publish as it is", "Rework it in this unit"], keep: "Publish as it is" }));
 
 // The results for the pull request's draft: the checks pb ran, then the ones a person runs, which the body's How to test
 // locally section gives step by step; "" with none.

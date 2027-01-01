@@ -2115,7 +2115,7 @@ function finalCheck(args) {
 const FINAL_CHECK_LIMIT_MS = 30 * 60 * 1000;
 
 // pb final-check run: before the draft, with no question, each final check the unit's tasks named runs once in the repo under
-// the setup's env (setupEnv), unless a pass stands on the tree and inputs of now (standingFinalCheck); one that needs a person,
+// the setup's env (setupEnv), unless its result stands on the tree and inputs of now (standingFinalCheck); one that needs a person,
 // or whose command pb could not run, is not run and goes to the draft's How to test locally. Each is recorded on the ledger
 // and the unit; a failed one is a doubt pb keeps (failedCheckDoubts). A check a later one retired (unitFinalChecks) never runs.
 function finalChecksRun() {
@@ -2128,7 +2128,7 @@ function finalChecksRun() {
   const on = { tree: workingTreeOf(root), inputs: parkInputs(root) };
   const ran = pendingFinalChecks(realFinalChecks(liveFinalChecks(named)), readLedger(path)).map(({ replaces: _replaces, ...check }) => standingFinalCheck(unit, check, on) ?? runFinalCheck(root, check));
   updateLedger(path, (ledger) => withFinalChecks(ledger, ran));
-  writeJsonAtomic(unitPathOf(root), failedCheckDoubts(ran).reduce((next, doubt) => addQuestions(next, { gate: PUBLISH_GATE, task: doubt.task, doubts: [doubt] }), withUnitFinalChecks(unit, ran, on)));
+  writeJsonAtomic(unitPathOf(root), failedCheckDoubts(ran, unit, on).reduce((next, doubt) => addQuestions(next, { gate: PUBLISH_GATE, task: doubt.task, doubts: [doubt] }), withUnitFinalChecks(unit, ran, on)));
   carryOpenChecks(root, unit, ran.filter(({ result }) => result === "not run"));
   return { ok: true, ran: ran.map(({ description, result, note }) => ({ description, result, note })), ...(retired.length === 0 ? {} : { retired }) };
 }

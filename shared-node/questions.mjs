@@ -5,6 +5,7 @@
 import { BEHAVIOUR, changesOf } from "./auto-route.mjs";
 import { kindOf } from "./human-queue.mjs";
 import { pbTypeLine } from "./stated-type.mjs";
+import { folded as foldedList } from "./bounded-ask.mjs";
 
 // A task's title: the first line of its plan text, without bold markers. The ledger keeps the task's whole text, and a
 // question names its task by title only; an old record with the whole text reads the same way.
@@ -142,9 +143,10 @@ export function answerQuestion(unit, n, text, at) {
   return { ...unit, questions: questions.map((question, i) => (i === n - 1 ? humans(question) : question)) };
 }
 
-// pb's answers to the unit's own questions, for the end review; those kept at G:publish are doubts the draft lists too.
+// pb's answers to the unit's own questions, for the end review; the draft lists those kept at G:publish, bounded (folded).
 export const pbDecisions = (unit) => handledQuestions(unit).filter(({ answeredBy }) => answeredBy === "pb");
-export const keptDoubts = (unit) => listed(unit).filter((q) => q.gate === "G:publish" && q.answeredBy === "pb" && q.settled !== "rework" && answerAct(q) === null).map(({ ambiguity }) => ({ gist: ambiguity }));
+export const KEPT_DOUBTS_SHOWN = 10;
+export const keptDoubts = (unit) => foldedList(listed(unit).filter((q) => q.gate === "G:publish" && q.answeredBy === "pb" && q.settled !== "rework" && answerAct(q) === null).map(({ ambiguity }) => ambiguity), KEPT_DOUBTS_SHOWN, "the end review and the report list every one", (n) => (n === 1 ? " doubt pb kept" : " doubts pb kept")).map((gist) => ({ gist }));
 
 // The questions G:publish lists as answered: only the unit's own. A question about the plan (gate "plan") was raised
 // between units, often about another unit's pull request, and a unit carries it in when it opens: it is never this unit's

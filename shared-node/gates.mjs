@@ -7,7 +7,7 @@ import { handDoneTitles } from "./plan.mjs";
 import { unitPlanTasks } from "./next-unit.mjs";
 import { configFileOf, planFileOf } from "./plan-store.mjs";
 import { notPostedLine, postableComment, toPostLine } from "./pr-comment.mjs";
-import { boundedQuestion } from "./bounded-ask.mjs";
+import { boundedQuestion, folded } from "./bounded-ask.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -139,12 +139,8 @@ function typeLines({ taskType, facts }) {
 
 const counted = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-// A list kept readable in a terminal: the first `keep` rows, then "+ n more" naming the full question file. With no file
-// to name (fullAt null) the list is the full question file's, and nothing folds.
+// A list kept readable in a terminal (bounded-ask.mjs folded), its rest in the full question file.
 const MAX_LIST_ROWS = 12;
-// `noun` gives the words between the count and the path, agreeing with the count.
-const folded = (rows, keep, fullAt, noun = () => "") =>
-  fullAt === null || rows.length <= keep ? rows : [...rows.slice(0, keep), `+ ${rows.length - keep} more${noun(rows.length - keep)}: ${fullAt}`];
 
 const MAX_SCENARIOS = 15;
 
