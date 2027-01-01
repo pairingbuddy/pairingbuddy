@@ -562,10 +562,11 @@ function noRunnerTakes(config, file) {
 
 // Every row of one attempt's tests artifact, each one checked, since a model wrote them. A finished test the list left out
 // stands on its records, so pb puts its row back as perTest records it (as the placeholders step puts its body back); a cut
-// one is off the task. Every rename the ledger keeps (tests.renamed, by test id) is applied.
+// one, and any row of a cut test case, is off the task. Every rename the ledger keeps (tests.renamed, by test id) is applied.
 function testRows(config, artifactsDir, stage, tests = {}) {
-  const listed = readTests(latestTestsFile(artifactsDir, stage));
-  const off = new Set([...listed.map(({ test_id: id }) => id), ...(Array.isArray(tests.cut) ? tests.cut : []).map(({ id }) => id)]);
+  const cut = (Array.isArray(tests.cut) ? tests.cut : []).map(({ id }) => id);
+  const listed = readTests(latestTestsFile(artifactsDir, stage)).filter((row) => !cut.includes(row?.test_case_id));
+  const off = new Set([...listed.map(({ test_id: id }) => id), ...cut]);
   const finished = Object.entries(tests.perTest ?? {}).filter(([id, entry]) => !off.has(id) && isClosedCycle(entry) && typeof entry.selector?.test_function === "string");
   const rows = applyRenames([...listed, ...finished.map(([id, { selector }]) => ({ test_id: id, ...selector }))], tests.renamed ?? {});
   const seen = new Set();

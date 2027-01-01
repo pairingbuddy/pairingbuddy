@@ -5,23 +5,28 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { EDGE_NEW_LINES, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapsReport, newBehaviourOf, newCodeLines, pendingEdgeGaps, unbuiltEdgeGaps, withBlockedGapsLeft, withEdgeGaps } from "../../shared-node/edge-behaviour.mjs";
+import { EDGE_NEW_LINES, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapsReport, newBehaviourOf, newCodeLines, edgeGapStates, pendingEdgeGaps, unbuiltEdgeGaps, withEdgeGaps } from "../../shared-node/edge-behaviour.mjs";
 
 // Live (2026-12-25): pb cut a test that skips unless a local service runs, and the review's gap for the same behaviour sent
-// the build back to plant it again, where it met the same missing service. A gap whose test pb cut as blocked on its
-// environment is left to the human instead, naming what it lacks.
-test("a gap whose test pb cut for a missing environment is left to the human, naming what it lacks; any other stays open", () => {
+// the build back to plant it again, where it met the same missing service. Live (pb 4be41d3e): a case the session took
+// out of the task was counted as owed at the task's end, and the build wrote it anyway. A cut is a declared act: a gap it
+// names, or one a cut test was written for, leaves the task, left to the human with the cut's reason; any other stays open.
+test("a gap that is cut, or whose test is cut, is left to the human with the cut's reason; any other stays open", () => {
   const tests = {
-    edgeGaps: [{ id: "edge-1", text: "deleting a stored version is refused" }, { id: "edge-2", text: "another behaviour" }],
-    cut: [{ id: "t0", reason: "pb cut it", blocked: "its file skips it unless NEEDS_SERVICE is set" }, { id: "t1", reason: "the human cut it" }],
+    edgeGaps: [{ id: "edge-1", text: "deleting a stored widget is refused" }, { id: "orders-held", text: "orders over the limit are held" }, { id: "edge-3", text: "another behaviour" }, { id: "edge-4", text: "a widget is renamed", doubt: "an earlier doubt" }],
+    cut: [{ id: "t0", reason: "pb cut it: its file skips it unless NEEDS_SERVICE is set", blocked: "NEEDS_SERVICE" }, { id: "orders-held", reason: "left until the orders unit is on the branch" }, { id: "t4", reason: "another reason" }],
   };
-  const rows = [{ test_id: "t0", test_case_id: "edge-1", scenario_id: "edge-1" }, { test_id: "t1", test_case_id: "edge-2", scenario_id: "edge-2" }];
+  const rows = [{ test_id: "t0", test_case_id: "edge-1", scenario_id: "edge-1" }, { test_id: "t4", test_case_id: "edge-4", scenario_id: "edge-4" }];
 
-  const left = withBlockedGapsLeft(tests, rows);
+  const states = edgeGapStates({ tests, rows });
 
-  assert.match(left.edgeGaps[0].doubt, /needs an environment this run does not give: its file skips it unless NEEDS_SERVICE is set/);
-  assert.equal(left.edgeGaps[1].doubt, undefined);
-  assert.deepEqual(unbuiltEdgeGaps({ tests: left, rows }).map(({ id }) => id), ["edge-2"]);
+  assert.deepEqual(states.map(({ id, doubt }) => [id, doubt]), [
+    ["edge-1", "it was cut from the task: pb cut it: its file skips it unless NEEDS_SERVICE is set"],
+    ["orders-held", "it was cut from the task: left until the orders unit is on the branch"],
+    ["edge-3", undefined],
+    ["edge-4", "an earlier doubt"],
+  ]);
+  assert.deepEqual(unbuiltEdgeGaps({ tests, rows }).map(({ id }) => id), ["edge-3"]);
 });
 import { handoffProblem } from "../../shared-node/stage-run.mjs";
 

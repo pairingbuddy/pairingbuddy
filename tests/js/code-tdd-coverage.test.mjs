@@ -120,6 +120,17 @@ test("code-tdd-a-gap-covered-by-a-full-env-test-is-no-work-for-the-build", async
   assert.equal(result.stopReason, null);
 });
 
+// Live (pb 4be41d3e): a case the session took out of the task came back as a coverage gap, and the build wrote it. A cut
+// test case is no work for the build: a row still planned for it never cycles, and a gap for it plants nothing.
+test("code-tdd-a-test-case-that-was-cut-is-no-work-for-the-build", async () => {
+  const held = { ...row("t2"), test_case_id: "orders-held" };
+  const { calls, result } = await runStage({ rows: [[row("t1"), held]], gaps: [[{ ...gap, test_case_id: "orders-held" }]], state: { cut: ["orders-held"] } });
+
+  assert.equal(callsOf(calls, PLACEHOLDERS).length, 1, "no new placeholders round for it");
+  assert.equal(callsOf(calls, TESTS).length, 1, "only t1 cycles");
+  assert.deepEqual(result.tests, ["t1"]);
+});
+
 test("code-tdd-the-loop-gives-placeholders-the-gaps-and-the-rows-so-far, and the next check the new rows", async () => {
   const { calls } = await runStage({ rows: [[row("t1")], [row("t1"), row("t2")]], gaps: [[gap], []] });
   const [, again] = callsOf(calls, PLACEHOLDERS);

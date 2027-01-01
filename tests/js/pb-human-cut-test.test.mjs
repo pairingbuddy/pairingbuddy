@@ -6,7 +6,7 @@ import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "./pb-in-process.mjs";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,7 +41,7 @@ const selector = (file, fn) => ({ runner_id: "fake", test_file: file, test_funct
 const row = (id, file = "tests/a.mjs") => ({ test_id: id, test_case_id: "c", scenario_id: "s", runner_id: "fake", test_file: file, test_function: id });
 const RED = (sha) => ({ stage: STAGE, attempt: 1, done: true, passed: true, sha });
 
-function makeRepo({ perTest, kind = "code" } = {}) {
+function makeRepo({ perTest, kind = "code", mode = "", edgeGaps } = {}) {
   const dir = makeDir("pb-cut-test-");
   git(dir, "init", "-q", "-b", "feature");
   git(dir, "config", "user.name", "Test");
@@ -61,9 +61,9 @@ function makeRepo({ perTest, kind = "code" } = {}) {
   writeLedger(ledgerPath, {
     v: 1, seq: 0, sha: "0".repeat(64), kind, taskType: kind === "publish" ? "publish" : "new_feature",
     owner: { sessionId: null, lastSeen: null }, task: "Task 9", plan: { path: "", title: "" },
-    configHash: createHash("sha256").update(configText).digest("hex"), policy: { mode: "", source: "" },
+    configHash: createHash("sha256").update(configText).digest("hex"), policy: { mode, source: "" },
     stage: { name: STAGE, status: "active", runId: "wf_1", attempt: ATTEMPT, startedAt: null },
-    stages: [], gates: {}, tests: { perTest: perTest ?? {
+    stages: [], gates: {}, tests: { ...(edgeGaps === undefined ? {} : { edgeGaps }), perTest: perTest ?? {
       kept: { selector: selector("tests/a.mjs", "kept"), red: RED("1".repeat(40)) },
       live: { selector: selector("tests/live.mjs", "live"), red: RED("2".repeat(40)) },
     } }, commits: [], retries: {}, spend: { agents: 0, tokens: 0 }, stop: null, needsHuman: null,
@@ -119,6 +119,24 @@ describe("pb human cut-test", IN_PARALLEL, () => {
 
     assert.equal(cut.code, 0, cut.stderr);
     assert.deepEqual(repo.ledger().tests.cut.map(({ id, selector }) => ({ id, file: selector.test_file })), [{ id: "gone", file: "tests/live.mjs" }]);
+  });
+
+  // Live (pb 4be41d3e): at G:scenarios the session deferred a case with a free-text recommendation, and the task's end
+  // counted it owed. Taking a case out of the task is the cut, a declared act: a test case of the scenarios that stand, or
+  // a gap handed back, is cut before any test is planned for it. Under auto the cut is pb's decision, which the end review lists.
+  test("under auto, a test case of the scenarios or a handed-back gap is cut as pb's decision, which the end review lists", () => {
+    const repo = makeRepo({ mode: "auto", edgeGaps: [{ id: "decision-1", text: "hold orders over the limit" }] });
+    const key = "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1";
+    writeFileSync(join(repo.taskDir, "artifacts", `${key}.json`), JSON.stringify({ pb_key: key, scenarios: [{ scenario_id: "orders", description: "orders", test_cases: [{ test_case_id: "orders-held", description: "orders over the limit are held" }] }] }));
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "widget", branch: "feature", questions: [] }));
+
+    const cut = pb(repo, "human", "cut-test", "orders-held", "decision-1", "--reason", "left until the orders unit is on the branch");
+
+    assert.equal(cut.code, 0, cut.stderr);
+    assert.deepEqual(repo.ledger().tests.cut.map(({ id, by, reason }) => ({ id, by, reason })), ["orders-held", "decision-1"].map((id) => ({ id, by: "pb", reason: "left until the orders unit is on the branch" })));
+    const [question] = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8")).questions;
+    assert.equal(question.gate, "G:publish");
+    assert.match(question.ambiguity, /orders-held, decision-1.*left until the orders unit is on the branch/);
   });
 
   test("refuses with no reason, and outside a code run, touching nothing", () => {

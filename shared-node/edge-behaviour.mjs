@@ -275,15 +275,6 @@ export const GAPS_NO_BUILD = "this task's route has no build to write its failin
 // The tests record with these gaps left to the human, each with why.
 export const withGapsLeft = (tests, ids, why) => ({ ...tests, edgeGaps: gapsOf(tests).map((gap) => (ids.includes(gap.id) && gap.doubt === undefined ? { ...gap, doubt: why } : gap)) });
 
-// A gap whose test pb cut because it needs an environment the run does not give (tests.cut[].blocked, env-guard.mjs) is
-// left to the human the same way: a send-back would plant the same test again and meet the same missing environment.
-// rows: the build's test rows, which say which test was written for which gap.
-export const gapsBlocked = (why) => `its test needs an environment this run does not give: ${why}`;
-export const withBlockedGapsLeft = (tests, rows = []) => (Array.isArray(tests?.cut) ? tests.cut : []).filter(({ blocked }) => typeof blocked === "string").reduce((next, { id, blocked }) => {
-  const ids = rows.filter(({ test_id: rowId }) => rowId === id).flatMap((row) => [row.test_case_id, row.scenario_id]).filter((one) => typeof one === "string");
-  return ids.length > 0 ? withGapsLeft(next, ids, gapsBlocked(blocked)) : next;
-}, tests);
-
 // A gap left to the human, as the question G:publish asks about it.
 export const gapDoubtText = (gap) => `${gap.id}: ${gap.text} (${gapOrigin(gap)}). pb did not have it built: ${gap.doubt}. Keep the work as it is, or ask for this in a new task`;
 
@@ -459,7 +450,10 @@ export const acceptedToHand = ({ stage, ...facts }) => unbuiltEdgeGaps(facts).fi
 // fix. A gap that repeats an earlier gap (duplicateOf) is built when that one is, and is never handed or sent back itself.
 // checkpoints, rollbacks: the ledger's, which settle an accepted item its fixer tried (triedState).
 export function edgeGapStates({ tests, rows = [], textOnly = () => null, docs = [], fixed = [], checkpoints = [], rollbacks = [] }) {
-  const cut = new Set((Array.isArray(tests?.cut) ? tests.cut : []).map(({ id }) => id));
+  const cuts = Array.isArray(tests?.cut) ? tests.cut : [];
+  const cut = new Set(cuts.map(({ id }) => id));
+  // A cut is declared (Progress rule 1): the gap it names, or one a cut test was written for, leaves the task, the human's.
+  const cutOf = (gap) => cuts.find(({ id }) => id === gap.id || rows.some((row) => row.test_id === id && [row.test_case_id, row.scenario_id].includes(gap.id)));
   const perTest = tests?.perTest ?? {};
   const builds = (row) => {
     const record = perTest[row.test_id];
@@ -478,7 +472,8 @@ export function edgeGapStates({ tests, rows = [], textOnly = () => null, docs = 
     else if (answer !== undefined) states.push({ ...gap, built: true, by: FIXED_BY(answer.id) });
     else {
       const built = rows.some((row) => (row.test_case_id === gap.id || row.scenario_id === gap.id) && builds(row));
-      states.push({ ...gap, built, ...(!built && workRoute(gap) === REFACTOR_ROUTE ? { route: REFACTOR_ROUTE } : {}) });
+      const left = built || gap.doubt !== undefined ? undefined : cutOf(gap);
+      states.push({ ...gap, built, ...(left === undefined ? {} : { doubt: `it was cut from the task: ${left.reason}` }), ...(!built && workRoute(gap) === REFACTOR_ROUTE ? { route: REFACTOR_ROUTE } : {}) });
     }
   }
   return states;

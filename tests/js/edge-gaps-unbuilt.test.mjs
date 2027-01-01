@@ -25,7 +25,9 @@ test("an edge gap is built by a test written for it that the cycle closed: RED, 
   };
   const rows = [row("t1", "edge-1"), row("t2", "edge-2"), row("t3", "edge-3"), row("t4", "acceptance-1")];
 
-  assert.deepEqual(unbuiltEdgeGaps({ tests, rows }).map(({ id }) => id), ["edge-2", "acceptance-1"], "RED alone, or a cut test, builds nothing");
+  assert.deepEqual(unbuiltEdgeGaps({ tests, rows }).map(({ id }) => id), ["edge-2"], "RED alone builds nothing");
+  const cutGap = edgeGapStates({ tests, rows }).find(({ id }) => id === "acceptance-1");
+  assert.deepEqual([cutGap.built, cutGap.doubt], [false, "it was cut from the task: the human cut it"], "a cut test builds nothing: its gap is the human's, never owed");
   assert.deepEqual(unbuiltEdgeGaps({ tests: { perTest: {} }, rows }), []);
   assert.deepEqual(unbuiltEdgeGaps({ tests: { edgeGaps: [gap("edge-1", "x")] } }).map(({ id }) => id), ["edge-1"], "with no test rows, nothing is built");
 });

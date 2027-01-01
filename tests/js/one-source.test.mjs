@@ -352,6 +352,15 @@ test("the task's test rows: before this attempt's list, the newest earlier attem
   assert.deepEqual(taskTestRows(ROWS_CONFIG, dir, ledger).map(({ test_id }) => test_id), ["t1"]);
 });
 
+// A test case the session cut before the build (the orders case left to a later unit) is off the task: a row a
+// placeholders step still planned for it is no test pb rebuilds, runs or asks a done for.
+test("the task's test rows: a row whose test case is cut is off the task, whatever its test id", () => {
+  const dir = listDir([rowOf("t1", { test_case_id: "widget-saved" }), rowOf("t2", { test_case_id: "orders-held" })]);
+  const ledger = buildLedger({ cut: [{ id: "orders-held", reason: "left until the orders unit is on the branch" }] });
+
+  assert.deepEqual(taskTestRows(ROWS_CONFIG, dir, ledger).map(({ test_id }) => test_id), ["t1"]);
+});
+
 // ---------- finished tests ----------
 
 const finished = (test_function) => ({ selector: { runner_id: "node", test_file: "tests/a.test.mjs", test_function }, red: { done: true }, green: { done: true } });
