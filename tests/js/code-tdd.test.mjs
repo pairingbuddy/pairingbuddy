@@ -245,6 +245,26 @@ for (const [step, agentType] of [["red", TESTS], ["green", CODE]]) {
   });
 }
 
+// A missing program is found once: the tests pb set aside with the one it skipped get no RED or GREEN agent, and one the
+// build's end hands back (the machine has the program now) builds again.
+test("code-tdd-spawns-no-agent-for-a-test-pb-set-aside-until-the-build-end-hands-it-back", async () => {
+  let finishes = 0;
+  const { calls } = await runStage({
+    tests: [row("t1"), row("t2"), row("t3")],
+    runner: ([command]) => {
+      if (command.startsWith("checkpoint --step red --from code-tdd.implement-tests.t1.")) return refused("test t1 cannot run here\npb: nothing new: no new try can change it");
+      if (command === "tdd skip t1") return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, skipped: "t1", setAside: ["t2"] }) };
+      if (command === "stage finish" && (finishes += 1) === 1) return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, finished: false, rebuild: [{ id: "t2", why: "the machine has widgetctl now" }] }) };
+      return undefined;
+    },
+  });
+
+  const agentsFor = (id) => calls.filter((call) => !isRunner(call) && call.prompt.includes(`<test_id>\n${id}\n`));
+  assert.equal(agentsFor("t1").length, 1, "one try: the machine decides");
+  assert.equal(agentsFor("t3").length, 2, "the next test starts");
+  assert.deepEqual(agentsFor("t2").map(({ opts }) => opts.agentType), [TESTS, CODE], "only once handed back");
+});
+
 test("code-tdd-a-runner-that-comes-back-with-nothing-is-run-again-and-the-agent-is-not", async () => {
   let lost = 1;
   const { calls, result } = await runStage({

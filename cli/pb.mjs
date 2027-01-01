@@ -9,13 +9,13 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, chmodSync, cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { caseMismatchText, caseOnlySpelling, declaresTest, isDefinedIn, testBlockOf } from "../shared-node/test-names.mjs";
 import { namesIn } from "../shared-node/ran-tests.mjs";
 import { placeholderReason } from "../shared-node/placeholder-test.mjs";
-import { envBlocker, skipGuardVars } from "../shared-node/env-guard.mjs";
+import { envBlocker, lacksStill, missingPrograms, programBlocker, skipGuardVars } from "../shared-node/env-guard.mjs";
 import { handedFailing, placeholdersBase, resolveTestName } from "../shared-node/existing-tests.mjs";
 import { CheckpointRefused, droppedNote, isStatePath, statePathsListed, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, statusEntries, stepCommitType, stepRoles, stepRunsFor, stepTests, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
@@ -1368,22 +1368,7 @@ function cutEntries(perTest, planned, ids, { reason, by = null }) {
 function keptOf(entry) {
   const record = [entry?.red, entry?.green].find((one) => typeof one?.blocked?.why === "string" || typeof one?.skipped === "string");
   if (record === undefined) return {};
-  return { kept: typeof record.blocked?.why === "string" ? record.blocked.why : `${record.skipped}: pb could not tell why it was skipped where pb runs single tests` };
-}
-
-// Each kept cut's test committed where it is, so the run's end never puts it away with the leftovers. A file pb cannot
-// commit stays as it is, and the doubt says where the test is.
-function commitKeptTests(root, path, cuts, rows) {
-  const files = [...new Set(cuts.filter(({ kept }) => typeof kept === "string").map(({ id, selector }) => selector?.test_file ?? rows.find(({ test_id: rowId }) => rowId === id)?.test_file).filter((file) => typeof file === "string"))];
-  const dirty = new Set(remainingFiles(root));
-  const paths = files.filter((file) => dirty.has(posix.normalize(file)));
-  if (paths.length === 0) return;
-  try {
-    const { sha } = commitPaths(root, { paths, message: `test: keep ${paths.length === 1 ? "a test" : "tests"} that need the full environment`, branch: currentBranch(root), head: headOf(root) });
-    updateLedger(path, (current) => ({ ...current, commits: [...current.commits, sha] }));
-  } catch {
-    // The file stays in the tree; the doubt names it.
-  }
+  return typeof record.blocked?.why === "string" ? { kept: record.blocked.why, blocked: record.blocked.why } : { kept: `${record.skipped}: pb could not tell why it was skipped where pb runs single tests` };
 }
 
 // The ledger with the cut tests off the task: their evidence leaves perTest and each joins tests.cut.
@@ -3470,6 +3455,16 @@ function envBlockerOf(root, config, row, setupError, reran = false) {
   return envBlocker({ vars: skipGuardVars(textAt(root, row.test_file)), fullEnv: runner.full_env, runner: row.runner_id, setupError, reran });
 }
 
+// Whether the machine has a program: a file of that name in a folder of PATH (a fact of the machine, read each time).
+const onPath = (name) => (process.env.PATH ?? "").split(delimiter).some((dir) => dir !== "" && existsSync(join(dir, name)));
+
+// A test that needs an environment this run does not give (a variable, a service, a program the machine lacks) failed for
+// the machine, not the step: the step's work is committed with the step not done, never rolled back, and its tries end.
+function keepBlocked(context, plan, record) {
+  if (plan !== null) commitPlan(context, plan, record.head);
+  throw new EnvBlocked(`test ${parseKey(context.key).item} cannot run here: ${record.blocked.why}. pb kept the step's work, and no new try can change that, so pb leaves it for the build's end, which takes it as a doubt pb decided and builds the rest; ${record.blocked.how}`);
+}
+
 // The RED principle: a test for this behaviour exists and fails for the right reason (on the missing behaviour, not a
 // syntax, import or setup error). Who wrote it and when does not matter: new, older, shared or parameterised; one that
 // already fails rightly is RED with no edit. A test that passes at once is the proof's (provedByMutation): it fails under
@@ -3498,13 +3493,12 @@ async function cycleCheckpoint(context) {
   // The test runs in the environment its file needs (inTestTier).
   let { run, where, setup } = await inTestTier(root, config, row, test, pass);
   const none = ranNoTest(test, run, row);
-  if (none !== null) {
-    const skipped = none.includes("skipped");
-    const blocked = skipped ? envBlockerOf(root, config, row, setup, where !== null) : null;
-    recordCycleRun(context, row, { ...cycleRun(run, false), head, ...(skipped ? { skipped: none } : {}), ...(blocked === null ? {} : { blocked }) });
-    if (blocked !== null) throw new EnvBlocked(`test ${id} ran no test: ${none}, so nothing was committed. It needs an environment this run does not give: ${blocked.why}. No new try can change that, so pb leaves it for the build's end, which takes it as a doubt pb decided and builds the rest; ${blocked.how}`);
-    throw new Refusal(`test ${id} ran no test: ${none}, so nothing was committed. ${notRunAdvice(none)}`);
-  }
+  const skipped = none?.includes("skipped") === true;
+  const blocked = skipped ? envBlockerOf(root, config, row, setup, where !== null) : none === null && run.exitCode !== 0 ? programBlocker(missingPrograms(run.excerpt, onPath)) : null;
+  const envRecord = { ...cycleRun(run, false), head, ...(skipped ? { skipped: none } : {}), ...(blocked === null ? {} : { blocked }) };
+  if (blocked !== null || none !== null) recordCycleRun(context, row, envRecord);
+  if (blocked !== null) keepBlocked(context, plan, envRecord);
+  if (none !== null) throw new Refusal(`test ${id} ran no test: ${none}, so nothing was committed. ${notRunAdvice(none)}`);
   const judged = await judgedCycleRun(context, config, row, step, test, run, head, pass, where?.env);
   run = judged.run ?? run;
   const met = judged.passed ?? meetsStep(step, test, run);
@@ -4966,8 +4960,8 @@ function backToRed(root, path, rows, ids) {
 
 // A test whose RED or GREEN ran out of tries is left for the build's end, not stopped on: a check inside a step is never
 // a stop (docs/design/strict-at-the-edges.md). Its tries' changes are put away (kept under a rollback ref), the last
-// refusal is kept as advice, and the build goes on to its next test. Its finish sends every test not closed back to its
-// RED and GREEN once more (testsToRebuild); still not closed there, the human decides (tests-not-built).
+// refusal is kept as advice, and the build goes on to its next test, past those set aside with it (setAsideFor). Its
+// finish sends every test not closed back to its RED and GREEN once more (testsToRebuild); still not closed there, the human decides (tests-not-built).
 function tddSkip(args) {
   if (args.length !== 1 || !KEY_TOKEN.test(args[0])) throw usageError("tdd skip");
   const [id] = args;
@@ -4978,10 +4972,21 @@ function tddSkip(args) {
   if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
   const last = readLastRefusal(path, ledger.stage);
   const undone = putAwayTries({ root, key: `${TDD_STAGE} skip ${id}`, ledger, branch: currentBranch(root) });
+  const setAside = setAsideFor(root, path, ledger, id, blockerOf(ledger, id));
   rmSync(lastRefusalPath(path), { force: true });
   const said = last?.item === id ? `${STEP_NAMES[last.step] ?? last.step} for ${id} was refused ${timesText(last.count)}, last: ${last.summary ?? last.text}` : `the steps for ${id} came back with nothing pb could judge`;
   updateLedger(path, (current) => ({ ...current, advice: [...(current.advice ?? []), { stage: current.stage.name, attempt: current.stage.attempt, step: "skip", item: id, text: `${said}. Left for the build's end.${undoneText(undone)}`.slice(0, REFUSAL_TEXT), seq: current.seq + 1 }] }));
-  return { ok: true, skipped: id, ...undoneRecord(undone) };
+  return { ok: true, skipped: id, ...undoneRecord(undone), ...(setAside.length === 0 ? {} : { setAside }) };
+}
+
+// A missing program is found once: every other open test of the task whose file names it (as a word) is blocked on it too,
+// with no RED or GREEN of its own, and the build's end settles them all (settleBlocked). Returns their ids.
+function setAsideFor(root, path, ledger, id, blocked) {
+  if (blocked?.vars?.length !== 0) return [];
+  const names = (file) => blocked.missing.some((name) => new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(textAt(root, file)));
+  const ids = taskTestRows(readTestConfig(root, ledger.configHash), artifactsDirOf(root), ledger).filter(({ test_id: other, test_file: file }) => other !== id && cutTestOf(ledger, other) === undefined && !isClosedCycle(perTestOf(ledger, other)) && names(file)).map(({ test_id: other }) => other);
+  updateLedger(path, (current) => ids.reduce((next, other) => withPerTest(next, other, { ...perTestOf(next, other), red: { stage: current.stage.name, attempt: current.stage.attempt, done: false, sha: null, blocked } }), current));
+  return ids;
 }
 
 // A build with no test list or config to read has nothing to run again: stage finish names what is missing itself.
@@ -5030,20 +5035,8 @@ function testsToRebuild(root, path) {
   const stepTaken = (id) => CYCLE_STEPS.some((step) => perTestOf(ledger, id)[step]?.done === true);
   const repeat = last?.head === head && Array.isArray(last.ids) && last.ids.length === ids.length && ids.every((id) => last.ids.includes(id) && !stepTaken(id));
   if (stalled(rebuilds) || repeat) {
-    const { why, detail } = rebuildStop(ids, ledger.tests?.perTest);
-    // In auto mode no human answers: pb cuts the tests itself, as the human's cut would, and the build goes on. The report
-    // lists each cut as a check a person still runs, and the human can bring a test back at the end review.
-    if (autoRun(ledger)) {
-      const cuts = cutEntries(ledger.tests?.perTest ?? {}, plannedRows(root), ids, { reason: `pb cut it in auto mode: ${detail}`, by: "pb" });
-      updateLedger(path, withTestsCut(cuts));
-      // A test pb saw skipped stays in its file, a doubt that says so: never deleted silently.
-      commitKeptTests(root, path, cuts, rows);
-      for (const { id, selector, kept } of cuts.filter((cut) => typeof cut.kept === "string")) doubtAtPublish(root, ledger.task, "a test pb could not run", `Test ${id} (${selector?.test_function} in ${selector?.test_file}) was skipped where pb runs single tests: ${kept}. pb cut it from the task and kept it in its file, and built the rest. Make it run here (its runner's full_env and full_setup_commands in .pairingbuddy/test-config.json, or full_test_files for its file) and bring it back, or keep the work as it is`);
-      return blocked.length === 0 ? [] : settleBlocked(root, path, readLedger(path), blocked, rows);
-    }
-    const options = ["Read the runs of those tests in /pb-report and tell the session what to change, or cut the test. pb stage fail clears the stop and the build runs again, keeping every test that passes."];
-    updateLedger(path, (current) => ({ ...current, stop: { reason: `${TESTS_NOT_BUILT}: ${detail}`, seq: current.seq + 1, code: TESTS_NOT_BUILT, why: `${plainName(TDD_STAGE)}: ${why}`, detail, options, failing: ids, tried: "each was sent back to its RED and GREEN until that stopped making progress, after its own tries" } }));
-    throw new Refusal(`the run stopped: ${detail}`);
+    notBuilt(root, path, ledger, ids, rows, { ...rebuildStop(ids, ledger.tests?.perTest), options: ["Read the runs of those tests in /pb-report and tell the session what to change, or cut the test. pb stage fail clears the stop and the build runs again, keeping every test that passes."], tried: "each was sent back to its RED and GREEN until that stopped making progress, after its own tries" });
+    return blocked.length === 0 ? [] : settleBlocked(root, path, readLedger(path), blocked, rows);
   }
   const healed = new Map([...(ledger.advice ?? []).filter((entry) => entry.step === "skip" && entry.stage === name && entry.attempt === attempt).map(({ item, text }) => [item, text]), ...(ledger.tests?.healed ?? []).map(({ id, why }) => [id, why])]);
   // Its RED opens too, told why and what GREEN last said: a GREEN alone would meet the test that already blocked it.
@@ -5057,29 +5050,30 @@ function testsToRebuild(root, path) {
 
 // What keeps a test of this build from running here, as its RED or GREEN recorded it (shared-node/env-guard.mjs), or null.
 function blockerOf(ledger, id) {
-  const entry = perTestOf(ledger, id);
-  return entry.red?.blocked ?? entry.green?.blocked ?? null;
+  const blocked = perTestOf(ledger, id).red?.blocked ?? perTestOf(ledger, id).green?.blocked ?? null;
+  return blocked !== null && lacksStill(blocked, onPath) ? blocked : null;
 }
 
-// The tests that need an environment the run does not give, once nothing else of the build is open. In auto mode pb cuts
-// them itself, each a doubt pb decided that names what it lacks and how test-config.json gives it (principle 4), leaves any
-// gap they were written for to the human, and the build goes on. Outside auto the run stops on them, naming the same.
+// The tests that need an environment the run does not give, once nothing else of the build is open: no try can build them
+// (notBuilt), and each names what it lacks and how test-config.json or the machine gives it (principle 4).
 function settleBlocked(root, path, ledger, rows, allRows) {
-  const said = rows.map(({ test_id: id, test_function: fn, test_file: file }) => ({ id, fn, file, ...blockerOf(ledger, id) }));
+  const said = rows.map(({ test_id: id }) => ({ id, ...blockerOf(ledger, id) }));
   const detail = `The build was about to finish with tests of this task that never ran here (${said.map(({ id }) => id).join(", ")}), and no try can change that: ${said.map(({ id, why }) => `${id}: ${why}`).join("; ")}.`;
-  if (autoRun(ledger)) {
-    const cuts = said.flatMap(({ id, why }) => cutEntries(ledger.tests?.perTest ?? {}, plannedRows(root), [id], { reason: `pb cut it in auto mode: it needs an environment this run does not give: ${why}`, by: "pb" }).map((cut) => ({ ...cut, blocked: why })));
-    updateLedger(path, (current) => {
-      const next = withTestsCut(cuts)(current);
-      return { ...next, tests: withBlockedGapsLeft(next.tests, allRows) };
-    });
-    commitKeptTests(root, path, cuts, allRows);
-    for (const { id, fn, file, why, how } of said) doubtAtPublish(root, ledger.task, "a test pb could not run", `Test ${id} (${fn} in ${file}) never ran here: ${why}. pb cut it from the task and kept it in ${file}, and built the rest; ${how}. Bring it back once it can run, or keep the work as it is`);
-    return [];
+  return notBuilt(root, path, ledger, said.map(({ id }) => id), allRows, { why: "tests that never ran here", detail, options: [`Give the tests what they need and run pb stage fail, which builds them again: ${said[0].how}. Or cut them.`], tried: "each RED named what its test lacks, on its first try" });
+}
+
+// Tests no try of this build can close: outside auto the run stops on them (tests-not-built). In auto mode pb cuts them, as
+// the human's cut would, and the build goes on with none to rebuild. One that never ran here stays in its file (kept), any
+// gap it was written for is left to the human, and a doubt says what it lacks and how it can run. rows: the test rows.
+function notBuilt(root, path, ledger, ids, rows, { why, detail, options, tried }) {
+  if (!autoRun(ledger)) {
+    updateLedger(path, (current) => ({ ...current, stop: { reason: `${TESTS_NOT_BUILT}: ${detail}`, seq: current.seq + 1, code: TESTS_NOT_BUILT, why: `${plainName(TDD_STAGE)}: ${why}`, detail, options, failing: ids, tried } }));
+    throw new Refusal(`the run stopped: ${detail}`);
   }
-  const options = [`Give the tests what they need and run pb stage fail, which builds them again: ${said[0].how}. Or cut them.`];
-  updateLedger(path, (current) => ({ ...current, stop: { reason: `${TESTS_NOT_BUILT}: ${detail}`, seq: current.seq + 1, code: TESTS_NOT_BUILT, why: `${plainName(TDD_STAGE)}: tests that never ran here`, detail, options, failing: said.map(({ id }) => id), tried: "each RED named what its test lacks, on its first try" } }));
-  throw new Refusal(`the run stopped: ${detail}`);
+  const cuts = cutEntries(ledger.tests?.perTest ?? {}, plannedRows(root), ids, { reason: `pb cut it in auto mode: ${detail}`, by: "pb" });
+  updateLedger(path, (current) => ({ ...withTestsCut(cuts)(current), tests: withBlockedGapsLeft(withTestsCut(cuts)(current).tests, rows) }));
+  for (const { id, selector, kept } of cuts.filter((cut) => typeof cut.kept === "string")) doubtAtPublish(root, ledger.task, "a test pb could not run", `Test ${id} (${selector?.test_function} in ${selector?.test_file}) never ran here: ${kept}. pb cut it from the task and kept it in its file, and built the rest; ${blockerOf(ledger, id)?.how ?? "make it run here (its runner's full_env and full_setup_commands in .pairingbuddy/test-config.json, or full_test_files for its file)"}. Bring it back once it can run, or keep the work as it is`);
+  return [];
 }
 
 // A build sent back for a red suite ends only on a green full suite: the failing tests may lie outside the task (a shared

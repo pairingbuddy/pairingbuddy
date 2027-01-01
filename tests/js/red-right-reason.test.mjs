@@ -9,7 +9,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { runScript } from "./harness.mjs";
-import { ROOT, STAGE_SCRIPT, agents, makeRepo, removeTempDirs, row } from "./real-cli-repo.mjs";
+import { ROOT, STAGE_SCRIPT, agents, git, makeRepo, removeTempDirs, row } from "./real-cli-repo.mjs";
 
 after(removeTempDirs);
 
@@ -207,4 +207,29 @@ test("a closed test whose runner passes saying it ran nothing fails the recheck 
   assert.notEqual(stage.status, "done");
   assert.equal(stop?.code, "tests-not-built", JSON.stringify(stop));
   assert.match(JSON.stringify(advice), /ran no test/, "the advice says why");
+});
+
+// Live (80 minutes, no commit): every test of a task started a program the machine lacked. Each case ran RED and two
+// GREENs, each agent said it could not judge, and pb skipped the case and rolled back its code, case after case. A missing
+// program is a fact of the machine, found once: the first test's work is kept, the other test that runs it gets no agent,
+// and in auto mode both are cut as doubts that name the program, and the build goes on.
+test("a task whose tests start a program the machine lacks finds it once, keeps the work, and sets the rest aside", async () => {
+  const repo = makeRepo({ taskType: "bug_fix", policy: { mode: "auto", source: "permission_mode" } });
+  repo.write("src.mjs", "msg: Error: spawnSync widgetctl ENOENT\n");
+  git(repo.dir, "commit", "-q", "-am", "a program the tests start");
+  repo.outcomes({ byContent: { t0: ["widgets listed"], t1: ["widgets listed"] } });
+  const stand = build(repo, {
+    "implement-tests": (id) => {
+      repo.write("tests/a.mjs", id === "t0" ? "real t0 runs widgetctl\nplaceholder t1\n" : "real t0 runs widgetctl\nreal t1 runs widgetctl\n");
+      return { commit_subject: `cover ${id}`, files_changed: ["tests/a.mjs"] };
+    },
+  });
+  await run(repo, stand);
+  const { tests, advice } = repo.ledger();
+  assert.equal(stand.tries["implement-tests t0"], 1, "one try: the machine decides, not the agent");
+  assert.equal(stand.tries["implement-tests t1"], undefined, "the other test that runs it gets no agent");
+  assert.equal(stand.tries["implement-code t0"], undefined);
+  assert.match(git(repo.dir, "show", "HEAD:tests/a.mjs"), /real t0 runs widgetctl/, "the work is kept");
+  assert.equal((advice ?? []).some(({ text }) => /put back to the last commit/.test(text)), false, "nothing rolled back");
+  assert.deepEqual((tests.cut ?? []).map(({ id, blocked }) => [id, /widgetctl/.test(blocked)]), [["t0", true], ["t1", true]]);
 });
