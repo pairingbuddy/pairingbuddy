@@ -1,10 +1,7 @@
 // Progress rule 3 (ARCHITECTURE.md): pb never names a step the next command would refuse. Each verb a route names with a
-// refusal on the run's state exposes it here as its precondition, which reads and never writes: the verb refuses with it
-// (cli/pb.mjs) and pb status --action checks it before naming the step (shared-node/next-action.mjs), one check for both.
-// A step whose precondition fails gives way to the next candidate; with none left the run waits for the human, or under
-// auto sets the unit aside, with the refusal as the reason. What a verb learns only by acting (a push the remote rejects,
-// a suite that fails) is no precondition: the loop guard (shared-node/auto-loop.mjs) stops a step told again on the same
-// inputs.
+// refusal on the run's state exposes it here as its precondition, read-only: the verb refuses with it (cli/pb.mjs) and pb
+// status --action checks it before naming the step (next-action.mjs). A failing one gives way to the next candidate, else the
+// run waits or auto sets the unit aside; what a verb learns only by acting is the loop guard's (auto-loop.mjs).
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,6 +19,7 @@ import { localPublishRefusals, recordedTasks, untickedTasks } from "./publish.mj
 import { autoNow } from "./session-mode.mjs";
 import { placeOf } from "./stale-findings.mjs";
 import { isDefinedIn } from "./test-names.mjs";
+import { decisionBehaviour } from "./task-decision.mjs";
 import { TestRunRefused, readTestConfig, taskTestRows, testFilesOf } from "./test-run.mjs";
 import { ownRange } from "./unit.mjs";
 import { conflictHold, conflictMendAction, droppedHoldAt, droppedRemedy, isRestoreRun, restoreRan, restoreStepOf } from "./unit-end.mjs";
@@ -87,11 +85,16 @@ export function edgeGapRows(root, ledger) {
 // A file's text in the tree, or null when it cannot be read.
 export const textAt = (root, file) => jsonAt(join(root, file), String);
 
-// A "done" pb recorded is a claim (Progress rule 2): an agent's own report never moves the run past it, the tree at HEAD
-// does. A test the build listed is done when HEAD holds it and it is no placeholder (placeholder-test.mjs); a finding the
-// review called fixed is fixed when the change since it was judged, or an existing test the build declared covers a case
-// (already_covered) that HEAD holds on a suite green on HEAD's tree, reached its file, that file's test (related-tests.mjs)
-// or a file its fixer declared it changed, at any lines. Each claim HEAD does not back, or null. A test the human cut, or one an existing test stands for, claims nothing.
+// A "done" pb recorded is a claim (Progress rule 2), backed only by the tree at HEAD: a listed test when HEAD holds it, no
+// placeholder; a finding called fixed when the change since it was judged, or an existing test the build declared covers
+// (already_covered, in HEAD, the suite green on HEAD's tree), reached its file, its test (related-tests.mjs) or a file its
+// fixer declared. One a decided question names (places) whose answer declares no change (decisionBehaviour) is kept as it is.
+export function unbackedFindings(root, ledger) {
+  const kept = (jsonAt(join(runDirOf(root), "unit.json"))?.questions ?? []).filter((q) => Array.isArray(q?.places) && typeof q.answer === "string" && decisionBehaviour(q) === null).flatMap(({ places }) => places.map(({ where, since }) => `${where} ${since}`));
+  const covering = (suiteGreenAtHead(root, ledger) ? Object.values(ledger.tests?.perTest ?? {}).flatMap(({ covered }) => (covered?.guard === "existing" && Array.isArray(covered.existing) ? covered.existing : [])) : []).filter(({ test_file: file, test_function: name }) => isDefinedIn(textAt(root, file) ?? "", name)).map(({ test_file: file }) => file);
+  const reached = ([file, ...declared], since, changed = [...(gitOut(root, ["diff", "--name-only", "--no-renames", since, "HEAD"]) ?? "").split("\n"), ...covering]) => [file, ...declared].some((one) => changed.includes(one)) || orNone(() => testFilesOf(readTestConfig(root, ledger.configHash), file, changed), []).length > 0;
+  return fixedSurvivors(root, ledger).filter(({ where, since, declared }) => placeOf(where) !== null && typeof since === "string" && !kept.includes(`${where} ${since}`) && isOnHead(root, since) && !reached([placeOf(where).file, ...declared], since));
+}
 export function unbackedDone(root, ledger) {
   const cut = new Set((Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id }) => id));
   const tests = edgeGapRows(root, ledger).filter((row) => !cut.has(row.test_id) && row.existing !== true).flatMap((row) => {
@@ -99,12 +102,9 @@ export function unbackedDone(root, ledger) {
     const why = text === null || !isDefinedIn(text, row.test_function) ? "it is not in the tree at HEAD" : placeholderReason(text, row.test_function);
     return why === null ? [] : [`${row.test_id} (${row.test_function} in ${row.test_file}): ${why}`];
   });
-  const covering = (suiteGreenAtHead(root, ledger) ? Object.values(ledger.tests?.perTest ?? {}).flatMap(({ covered }) => (covered?.guard === "existing" && Array.isArray(covered.existing) ? covered.existing : [])) : []).filter(({ test_file: file, test_function: name }) => isDefinedIn(textAt(root, file) ?? "", name)).map(({ test_file: file }) => file);
-  const changedSince = (since) => [...(gitOut(root, ["diff", "--name-only", "--no-renames", since, "HEAD"]) ?? "").split("\n"), ...covering];
-  const reached = ([file, ...declared], changed) => [file, ...declared].some((one) => changed.includes(one)) || orNone(() => testFilesOf(readTestConfig(root, ledger.configHash), file, changed), []).length > 0;
-  const fixes = fixedSurvivors(root, ledger).filter(({ where, since, declared }) => placeOf(where) !== null && typeof since === "string" && isOnHead(root, since) && !reached([placeOf(where).file, ...declared], changedSince(since))).map((finding) => `"${findingGist(finding)}": the review called it fixed, and nothing since ${finding.since.slice(0, 7)} changed its file, its test or a file its fix declared, nor does a passing existing test the build declared cover it`);
+  const fixes = unbackedFindings(root, ledger).map((finding) => `"${findingGist(finding)}": the review called it fixed, and nothing since ${finding.since.slice(0, 7)} changed its file, its test or a file its fix declared, nor does a passing existing test the build declared cover it`);
   const named = [...(tests.length === 0 ? [] : [`pb never takes a test that is gone or still a placeholder as done: ${tests.join("; ")}`]), ...fixes];
-  return named.length === 0 ? null : `pb takes no done the tree at HEAD does not hold. ${named.join(". ")}. Nothing was touched: write each real test or have the human cut it with a reason, and fix each finding or answer it as a question, then run the same command again`;
+  return named.length === 0 ? null : `pb takes no done the tree at HEAD does not hold. ${named.join(". ")}. Nothing was touched: write each real test or have the human cut it with a reason, and fix each finding or keep it as it is with ${pbCommand("question add --text '<why>'")} (no --recommend), then run the same command again`;
 }
 
 // pb task end. ledger: the open run's. The restore run of the merge that holds the unit is never refused over that merge:

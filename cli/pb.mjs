@@ -26,7 +26,7 @@ import { judgedShrink, shrankDoubt, shrinkText, suiteReach } from "../shared-nod
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, leftChanged, proofDoubtText, proveByMutation, sendBackText } from "../shared-node/mutation-proof.mjs";
 import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, acceptedToHand, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, namedFullEnvTest, newStructureOf, withEdgeGaps, withFullEnvCover, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
-import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, REVIEW_FIRST_LABEL, acting, draftTextLine, draftTextProblems, confirmedPrints, openDraftDefects, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, fixedReviewFindings, runLaterFixJudge, suiteGreenAtHead, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish, withdrawApproval, withdrawnStanding } from "../shared-node/gates.mjs";
+import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, REVIEW_FIRST_LABEL, acting, draftTextLine, draftTextProblems, confirmedPrints, openDraftDefects, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, fixedReviewFindings, runLaterFixJudge, suiteGreenAtHead, untestedScenarios, findingGist, placesOf, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish, withdrawApproval, withdrawnStanding } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
 import { handDecisionToBuild, writeDecision } from "../shared-node/task-decision.mjs";
@@ -79,7 +79,7 @@ import { gitLooker, standingSplit } from "../shared-node/finding-standing.mjs";
 import { findRunRoot } from "../shared-node/run-root.mjs";
 import { healHumanQueue, recoverCountedQuestions } from "../shared-node/question-recovery.mjs";
 import { HUMAN_WAIT_FILE, humanLinesIn } from "../shared-node/human-wait.mjs";
-import { droppedMergeProblem, edgeGapRows, publishStateProblem, refusedAction, runOpenProblem, runOpenRefusal, taskEndProblem, textAt, unbackedDone, unitSwitchProblem } from "../shared-node/preconditions.mjs";
+import { droppedMergeProblem, edgeGapRows, publishStateProblem, refusedAction, runOpenProblem, runOpenRefusal, taskEndProblem, textAt, unbackedDone, unbackedFindings, unitSwitchProblem } from "../shared-node/preconditions.mjs";
 import { planStepFor, unitPlanFacts, unitReadyToPublish, withDeclaredBase } from "../shared-node/next-unit.mjs";
 import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, fixAttemptRound, parseKey } from "../shared-node/keys.mjs";
@@ -1742,10 +1742,9 @@ function restackSettle(root, n, how) {
   return { ok: true, n, settled: done.restacked || done.already ? "restack" : "keep", restack: done };
 }
 
-// pb question add [--recommend '<what you would do>'] --text <words>: a doubt the session has, inside or between tasks. The
-// session never asks the human: pb decides the doubt at once (questions.mjs addQuestions), taking the session's
-// recommendation when it gives one, writes the decision into the task (unit-files.mjs decideInUnit), and the run goes on.
-// G:publish lists it for the human's end review, where answering it again reverses it.
+// pb question add [--recommend '<what you would do>'] --text <words>: a doubt the session has, which pb decides at once
+// (addQuestions), taking its recommendation when given, and writes into the task (decideInUnit); G:publish lists it, where
+// answering it again reverses it. It names the findings the end refuses now (unbackedFindings): its answer reaches that check.
 // The task a ledger runs, by its plan title, else the first line of its description.
 const taskTitleOf = (ledger) => ledger.plan?.title || String(ledger.task?.description ?? ledger.task ?? "").split("\n")[0];
 
@@ -1777,7 +1776,8 @@ function questionAdd(args) {
   const where = inUnit ? { gate: "session", task: ledger !== null ? taskTitleOf(ledger) : "between tasks" } : { gate: "plan", task: "the plan" };
   // The rework pb answers with: the session's recommendation, else the behaviour it declared. Neither: go on.
   const [option, work] = recommend !== null ? [TAKE_RECOMMENDED, recommend] : newBehaviour ? [CHANGE_BEHAVIOUR, said] : [null, null];
-  const doubt = { step: "the session", ambiguity: text, ...(option === null ? {} : { ...acting(option, "Leave it as it is", { does: "rework" }), autoAnswer: `${option}: ${work}` }) };
+  const refused = ledger === null ? [] : unbackedFindings(root, ledger);
+  const doubt = { step: "the session", ambiguity: text, ...placesOf(refused), findings: refused.map(findingGist), ...(option === null ? {} : { ...acting(option, "Leave it as it is", { does: "rework" }), autoAnswer: `${option}: ${work}` }) };
   const takes = option !== null && ledger !== null && takesRecommended(root, ledger);
   const linked = withStopLink(decideInUnit(root, record, { ...where, doubts: [doubt] }), ledger?.stop ?? null, text);
   const n = linked.questions.length;

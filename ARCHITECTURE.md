@@ -295,7 +295,7 @@ from wording.
    and it is no placeholder, a finding the review called fixed is fixed when the change since it was judged reached its
    file, the test file the ownership rule and `related_tests` tie to it, or a file its fixer declared, at any lines, or
    when an existing test the build declared covers a case (`already_covered`) sits in one of those files, HEAD holds it
-   and the suite on HEAD's tree is green (`unbackedDone` in `shared-node/preconditions.mjs`, checked where the claim is made: every `pb stage finish` refuses on it, so the stage's own fix loop goes on, and `pb task end`'s precondition is the same call), a suite counts only for the
+   and the suite on HEAD's tree is green; a finding a decided question names (its `places`, which `pb question add` records for the findings refused then) whose answer declares no change (`decisionBehaviour`: pb's go-on or the declared keep, never its words) is kept as it is, a doubt the draft lists with the answer (`keptDoubts`) and never owed again, while an answer with an act stays work (`unbackedDone` in `shared-node/preconditions.mjs`, checked where the claim is made: every `pb stage finish` refuses on it, so the stage's own fix loop goes on, and `pb task end`'s precondition is the same call), a suite counts only for the
    HEAD it ran at, and a red one only for the inputs it ran under (`parkInputs`, kept with the record; none kept is
    stale: `fullRunStanding` in `shared-node/full-suite.mjs`), so the stage, the build's mends and a tests-red stop's
    clearing run it again rather than act on the stored red, and a unit with no commits of its own has nothing to publish.
