@@ -4003,13 +4003,7 @@ async function acceptanceAtStart(root, path) {
   updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, acceptance: { ...current.tests?.acceptance, start, startHead: headOf(root) } } }));
 }
 
-// Where the build's finish leaves the gaps it hands to the placeholders step, under the run folder.
-const EDGE_GAPS_FILE = "edge-gaps.json";
-
-// The build's outer acceptance check at its end, and the behaviour handed back to it: each acceptance check still failing
-// (acceptanceGaps) and each edge gap no pass was handed yet go to the placeholders step as a coverage report, and each is
-// marked handed, so it goes once. An acceptance check is handed once per build attempt; still failing after that, the
-// safety net's done-conditions lens sees it. Returns { report, ids } or null.
+// The build's outer acceptance check at its end: a check still failing is a gap the build owes, once per attempt (acceptanceGaps).
 async function edgeGapsToBuild(root, path) {
   const ledger = readLedger(path);
   const config = readTestConfig(root, ledger.configHash);
@@ -4023,14 +4017,19 @@ async function edgeGapsToBuild(root, path) {
       return { ...current, tests: failing.reduce((now, { command, text }) => withEdgeGaps(now, [text], { stage: name, attempt, step: "acceptance", command }, "acceptance"), tests) };
     });
   }
-  const now = readLedger(path);
-  const pending = edgeGapsToHand({ ...edgeGapFacts(root, now), stage: now.stage });
-  if (pending.length === 0) return null;
-  const report = `.pairingbuddy/run/${EDGE_GAPS_FILE}`;
-  writeFileSync(join(root, report), jsonText(edgeGapsReport(pending)));
-  const ids = pending.map(({ id }) => id);
-  updateLedger(path, (current) => ({ ...current, tests: withGapsHanded(current.tests, ids, { name, attempt }) }));
-  return { report, ids };
+  return handEdgeGaps(root, path);
+}
+
+// The one hand-off of the gaps the build owes (buildGaps) to its placeholders step, at its start (pb tdd state) and finish: each
+// is marked handed at this attempt, and the report names those with no test row yet. Returns { report, ids handed now } or null.
+function handEdgeGaps(root, path) {
+  const { stage } = readLedger(path);
+  const ids = edgeGapsToHand({ ...edgeGapFacts(root, readLedger(path)), stage }).map(({ id }) => id);
+  if (ids.length > 0) updateLedger(path, (current) => ({ ...current, tests: withGapsHanded(current.tests, ids, stage) }));
+  const handed = gapsWithNoTestCase({ ...edgeGapFacts(root, readLedger(path)), stage });
+  if (handed.length === 0) return null;
+  writeFileSync(join(root, ".pairingbuddy/run/edge-gaps.json"), jsonText(edgeGapsReport(handed)));
+  return { report: ".pairingbuddy/run/edge-gaps.json", ids };
 }
 
 // What the one rule for a built gap reads (edgeGapStates): the ledger's tests, the build's test rows, and whether a row's
@@ -4324,7 +4323,7 @@ async function stageFinish(args) {
     const unmet = doneConditionsToMend(root, path);
     if (unmet !== null) return { ok: true, finished: false, stage: TDD_STAGE, mend: unmet };
     const gaps = await edgeGapsToBuild(root, path);
-    if (gaps !== null) return { ok: true, finished: false, stage: TDD_STAGE, gaps: gaps.report, handed: gaps.ids };
+    if (gaps?.ids.length > 0) return { ok: true, finished: false, stage: TDD_STAGE, gaps: gaps.report, handed: gaps.ids };
   }
   const contract = loadStages(PLUGIN_ROOT);
   const artifactsDir = artifactsDirOf(root);
@@ -4804,7 +4803,7 @@ function tddState(args) {
   readTestConfig(root, ledger.configHash);
   // The task's final checks with their newest results: the coverage check names one for a case a full-env test covers.
   const finalChecks = finalCheckResults(ledger).map(({ id, result }) => ({ id, result }));
-  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(finalChecks.length === 0 ? {} : { finalChecks }), ...(carry === null ? {} : { carry }), ...(recheckFirst(ledger, carry) ? { recheckFirst: true } : {}), ...(healed.length === 0 ? {} : { healed }), ...(failing.length === 0 ? {} : { failing }), scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent };
+  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), coverageReport: handEdgeGaps(root, path)?.report, ...(finalChecks.length === 0 ? {} : { finalChecks }), ...(carry === null ? {} : { carry }), ...(recheckFirst(ledger, carry) ? { recheckFirst: true } : {}), ...(healed.length === 0 ? {} : { healed }), ...(failing.length === 0 ? {} : { failing }), scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent };
 }
 
 // The build's returns of one role from earlier passes, newest first.

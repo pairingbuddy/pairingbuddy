@@ -63,3 +63,20 @@ test("the build's finish that hands it edge gaps runs the placeholders step on t
   assert.equal(result.stopReason, null);
   assert.deepEqual(result.tests, ["t1", "t2"]);
 });
+
+// Live (T14 Rework 10, 2027-01-01): the safety net sent gaps back to the build, and its first placeholders step saw only
+// the scenarios, all covered. pb tdd state hands the gaps the build owes, and the opening placeholders step reads them.
+test("a build sent back with gaps runs its first placeholders step on them", async () => {
+  const agent = async (prompt, opts) => {
+    const pb_key = keyInPrompt(prompt);
+    if (opts.agentType !== RUNNER) return { pb_key, ambiguity: "", commit_subject: "x", files_changed: [], ...(opts.agentType === PLACEHOLDERS ? { tests: [row("edge-1")] } : {}) };
+    const [command] = commandsOf(prompt);
+    if (command === "tdd state") return { pb_key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, coverageReport: GAPS, scenarios: SCENARIOS_PATH, tests: null, red: [], green: [], covered: [] }) };
+    return { pb_key, cli_exit_code: 0, cli_output: JSON.stringify(command === "stage finish" ? { ok: true, finished: true, stage: "code-tdd" } : { ok: true }) };
+  };
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent });
+
+  const first = calls.find(({ opts }) => opts.agentType === PLACEHOLDERS);
+  assert.equal(JSON.parse(blockOf(first.prompt, "paths")).coverage_report, GAPS);
+});
