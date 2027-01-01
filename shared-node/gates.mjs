@@ -608,13 +608,13 @@ function keptCheckOf({ pbKey, stage, item, round, attempt }, dir, ledger) {
   return check.verdict === "better" || check.mistake === "missed-finding" ? check : null;
 }
 
-// The kept fixes at this stage attempt, each as { round, key, missed }: a review has one fix, for every finding that
-// stands; missed is the finding a partial fix's check named, else null.
+// The kept fixes at this stage attempt, each as { round, key, missed, files }: a review has one fix, for every finding that
+// stands; missed is the finding a partial fix's check named, else null; files, what its fixer declared it changed.
 function keptFixes(dir, stage, ledger) {
   const fixes = returnsAt(dir, stage).filter(({ role }) => role === "fix");
   return fixes.flatMap((fix) => {
     const check = keptCheckOf(fix, dir, ledger);
-    return check === null ? [] : [{ round: fix.round, key: fix.pbKey, missed: check.verdict === "better" ? null : check.finding_id }];
+    return check === null ? [] : [{ round: fix.round, key: fix.pbKey, missed: check.verdict === "better" ? null : check.finding_id, files: readReturn(dir, fix.pbKey)?.files_changed ?? [] }];
   });
 }
 
@@ -750,9 +750,9 @@ function answeredByFix(a, b) {
 // The run's unfixed findings split: queued (the human decides them) and accepted (each with its note). Each is judged
 // against HEAD first (laterFixed: (where, since) => fixed by a later commit, stale-findings.mjs): the review judged it
 // before the safety net's own fix and the commits after it landed, so one they fixed is accepted, never queued.
-// The blocking survivors of the task's reviews that a kept fix answered, by the lens rule (keptFixLenses): a claim the
-// stage's finish and the task's end check against the diff (preconditions.mjs unbackedDone).
-export const fixedSurvivors =(root, ledger, contract) => reviewedStages(ledger, contract).flatMap((stage) => survivorsWithOutcome(artifactsDir(root), stage, ledger, "fixed"));
+// The blocking survivors of the task's reviews that a kept fix answered, by the lens rule (keptFixLenses), each with declared:
+// the files the fixes that did not miss it say they changed. A claim the stage's finish and the task's end check against the diff (preconditions.mjs unbackedDone).
+export const fixedSurvivors = (root, ledger, contract) => reviewedStages(ledger, contract).flatMap((stage) => survivorsWithOutcome(artifactsDir(root), stage, ledger, "fixed").map((finding) => ({ ...finding, declared: keptFixes(artifactsDir(root), stage, ledger).flatMap(({ missed, files }) => (missed === finding.id ? [] : files)) })));
 
 export function triageUnfixed(dir, ledger, contract, laterFixed = () => false) {
   const stages = reviewedStages(ledger, contract);

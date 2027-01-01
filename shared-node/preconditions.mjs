@@ -89,8 +89,8 @@ export const textAt = (root, file) => jsonAt(join(root, file), String);
 
 // A "done" pb recorded is a claim (Progress rule 2): an agent's own report never moves the run past it, the tree at HEAD
 // does. A test the build listed is done when HEAD holds it and it is no placeholder (placeholder-test.mjs); a finding the
-// review called fixed is fixed when the change since it was judged reached its file or that file's test (related-tests.mjs),
-// at any lines. Each claim HEAD does not back, or null. A test the human cut, or one an existing test stands for, claims nothing.
+// review called fixed is fixed when the change since it was judged reached its file, that file's test (related-tests.mjs) or
+// a file its fixer declared it changed (wherever the fix's test lives), at any lines. Each claim HEAD does not back, or null. A test the human cut, or one an existing test stands for, claims nothing.
 export function unbackedDone(root, ledger) {
   const cut = new Set((Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id }) => id));
   const tests = edgeGapRows(root, ledger).filter((row) => !cut.has(row.test_id) && row.existing !== true).flatMap((row) => {
@@ -99,10 +99,10 @@ export function unbackedDone(root, ledger) {
     return why === null ? [] : [`${row.test_id} (${row.test_function} in ${row.test_file}): ${why}`];
   });
   const changedSince = (since) => (gitOut(root, ["diff", "--name-only", "--no-renames", since, "HEAD"]) ?? "").split("\n");
-  const reached = (file, changed) => changed.includes(file) || orNone(() => testFilesOf(readTestConfig(root, ledger.configHash), file, changed), []).length > 0;
+  const reached = ([file, ...declared], changed) => [file, ...declared].some((one) => changed.includes(one)) || orNone(() => testFilesOf(readTestConfig(root, ledger.configHash), file, changed), []).length > 0;
   const fixes = fixedSurvivors(root, ledger)
-    .filter(({ where, since }) => placeOf(where) !== null && typeof since === "string" && isOnHead(root, since) && !reached(placeOf(where).file, changedSince(since)))
-    .map((finding) => `"${findingGist(finding)}": the review called it fixed, and nothing since ${finding.since.slice(0, 7)} changed its file or its test`);
+    .filter(({ where, since, declared }) => placeOf(where) !== null && typeof since === "string" && isOnHead(root, since) && !reached([placeOf(where).file, ...declared], changedSince(since)))
+    .map((finding) => `"${findingGist(finding)}": the review called it fixed, and nothing since ${finding.since.slice(0, 7)} changed its file, its test or a file its fix declared`);
   const named = [...(tests.length === 0 ? [] : [`pb never takes a test that is gone or still a placeholder as done: ${tests.join("; ")}`]), ...fixes];
   return named.length === 0 ? null : `pb takes no done the tree at HEAD does not hold. ${named.join(". ")}. Nothing was touched: write each real test or have the human cut it with a reason, and fix each finding or answer it as a question, then run the same command again`;
 }
