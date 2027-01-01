@@ -60,6 +60,8 @@ function makeRepo({ unit = {}, ledger = {}, rework = null, plan = PLAN }) {
   tempDirs.push(dir);
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: dir });
   writeFileSync(join(dir, "README.md"), "x\n");
+  mkdirSync(join(dir, "src"));
+  for (const file of ["totals.py", "parse.py", "util.py"]) writeFileSync(join(dir, "src", file), "x\n");
   git(dir, "add", ".");
   git(dir, "commit", "-q", "-m", "base");
   execFileSync("git", ["checkout", "-q", "-b", "fix/cleanup"], { cwd: dir });
@@ -178,6 +180,25 @@ describe("at a limit, what is left becomes one follow-up unit in the plan", () =
     const notes = repo.unit().questions.filter(({ kind }) => kind === "note").map(({ note }) => note);
     assert.equal(notes.length, 1, JSON.stringify(notes));
     assert.match(notes[0], /no longer stands at the unit's head \(routeBack is gone\)/);
+  });
+
+  // Live: a follow-up carried three findings on a test file the unit had deleted in a later commit, each "could not tell".
+  test("findings on a file a later commit deleted open no follow-up, and a note says why", () => {
+    const repo = makeRepo({ unit: { openedFromReview: true }, ledger: { task: "Rework 5 in T1a: x" }, rework: atCeiling() });
+    mkdirSync(join(repo.dir, "tests"));
+    writeFileSync(join(repo.dir, "tests", "test_orders.py"), "def test_total():\n    pass\n");
+    git(repo.dir, "add", "tests");
+    git(repo.dir, "commit", "-q", "-m", "orders test");
+    git(repo.dir, "rm", "-q", "tests/test_orders.py");
+    git(repo.dir, "commit", "-q", "-m", "drop orders test");
+    const onOrders = (title, line) => ({ ...MESSY, title, where: `tests/test_orders.py:${line}` });
+    reviewed(repo, [onOrders("the orders test repeats its setup", 1), onOrders("the orders test names its case oddly", 9)]);
+
+    assert.equal(pbJson(runPb(repo, ["gate", "eval"]).stdout).result, "auto-pass");
+    assert.deepEqual(parsePlan(repo.plan()).units.map(({ unit }) => unit), ["T1a", "T1b"], "no follow-up unit");
+    const notes = repo.unit().questions.filter(({ kind }) => kind === "note").map(({ note }) => note);
+    assert.equal(notes.length, 2, JSON.stringify(notes));
+    assert.ok(notes.every((note) => /no longer stands at the unit's head \(tests\/test_orders\.py is gone\)/.test(note)), JSON.stringify(notes));
   });
 
   test("a finding whose symbol is still there opens the follow-up; one pb could not judge opens it and says so", () => {

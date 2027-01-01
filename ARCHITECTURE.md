@@ -262,7 +262,7 @@ from wording.
      about stacking or scope) is no work at all;
    - a step's behaviours: one per `new_behaviour` item, each kept whole as one gap;
    - which symbols a finding is about: a lens finding's `symbols`, looked for at HEAD (`shared-node/finding-standing.mjs`).
-     None declared is unclear, and the finding is still queued;
+     None declared is unclear, and the finding is still queued; a finding whose file HEAD no longer holds never stands;
    - whether an answer changes anything: pb's own answers (go on as the task says, a settled note) and the option a
      question declares keeps the work as it is (`keep`, from `acting` in `shared-node/gates.mjs`). A typed answer equal to an
      offered option's label, or to its words before the first colon, is that option with its declared kind (`chosenOption`
