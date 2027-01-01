@@ -2819,10 +2819,10 @@ function testRenamesOf({ step, key, root, ledger }, plan) {
   return Object.fromEntries(declared.flatMap(({ test_file: file, from, to }) => rows.filter(({ test_file: rowFile, test_function: name }) => rowFile === file && name === from).map(({ test_id: id }) => [id, [{ test_function: to, test_file: file }]])));
 }
 
-// Every step's change keeps each other test of the task nobody cut that HEAD declares (a declared rename keeps it, a RED
-// may take out its own placeholder), or it is refused: a test lost is never recorded as behaviour not built.
+// Every step's change keeps each other test of the task nobody cut, or older than the task, that HEAD declares (a declared
+// rename keeps it, a RED may take out its own placeholder), or it is refused: a test lost is never behaviour not built.
 function assertTestsKept({ step, key, root, ledger }, plan) {
-  const gone = edgeGapRows(root, ledger).filter(({ test_id: id, test_file: file, test_function: name }) => cutTestOf(ledger, id) === undefined && id !== parseKey(key).item && (plan?.paths ?? []).includes(file) && !declaredRenamesOf(root, key).some((rename) => rename.test_file === file && rename.from === name) && declaresTest(fileAtCommit(root, "HEAD", file) ?? "", name) && !declaresTest(textOfFile(root, file), name));
+  const gone = edgeGapRows(root, ledger).filter(({ test_id: id, test_file: file, test_function: name, existing }) => (existing === true || cutTestOf(ledger, id) === undefined) && id !== parseKey(key).item && (plan?.paths ?? []).includes(file) && !declaredRenamesOf(root, key).some((rename) => rename.test_file === file && rename.from === name) && declaresTest(fileAtCommit(root, "HEAD", file) ?? "", name) && !declaresTest(textOfFile(root, file), name));
   if (gone.length > 0) throw new Refusal(`the step took ${gone.map(({ test_file: file, test_function: name }) => `test "${name}" out of ${file}`).join(", ")}, a test of the task nobody cut, and pb selects the build's tests by name, so nothing was committed: a step keeps every other test of the task. ${RENAMING_STEPS.has(step) ? UNDECLARED_RENAME : ""}`.trim());
 }
 
