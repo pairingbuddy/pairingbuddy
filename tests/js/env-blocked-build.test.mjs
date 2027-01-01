@@ -7,7 +7,7 @@
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { runScript } from "./harness.mjs";
@@ -112,4 +112,73 @@ test("with the variable in full_env and its service started by full_setup_comman
   assert.equal(ledger.tests.perTest.t0?.red?.done, true, JSON.stringify(ledger.stop));
   assert.equal(stand.tries["implement-tests t0"], 1);
   assert.match(readFileSync(join(repo.dir, ".git", "up"), "utf8"), /1/, "pb started the service");
+});
+
+// Live (12 build runs looped): the build stopped before any agent ran, as no runner took one test file after the human's
+// accepted change removed the runner pb had added for it, so the rework that removed that file could never run either.
+// Progress rule 0: such a file sets aside only its own tests, with no agent, and every other test builds; the build's end
+// settles them as a doubt naming the file and the runner it lacks. The removal stands.
+const ORDERS_FILE = "tools/orders/orders.test.mjs";
+function removedOrdersRunner(repo) {
+  const removed = { name: "tools-orders", command: "node --test", test_directory: "tools/orders", file_pattern: "*.test.mjs", run_args: [], selector_template: ["{test_file}"] };
+  repo.write(".pairingbuddy/run/proposals.json", JSON.stringify({ proposals: [{ kind: "proposal", n: 1, file: "test-config.json", key: "runners.tools-orders", old: removed, new: null, reason: "orders tests run under their own runner", status: "kept", by: "pb", at: "2026-12-31T10:00:00.000Z" }] }));
+}
+
+function ordersBuild(repo) {
+  const tries = {};
+  const act = (role, key) => {
+    const id = key.split(".")[2];
+    tries[`${role} ${id}`] = (tries[`${role} ${id}`] ?? 0) + 1;
+    if (role === "create-test-placeholders") {
+      mkdirSync(join(repo.dir, "tools", "orders"), { recursive: true });
+      repo.write(ORDERS_FILE, "placeholder t0\n");
+      repo.write("tests/a.mjs", "placeholder t1\n");
+      return { commit_subject: "add placeholders", files_changed: [ORDERS_FILE, "tests/a.mjs"], tests: [{ ...row("t0"), test_file: ORDERS_FILE }, row("t1")] };
+    }
+    if (role === "implement-tests") {
+      repo.write("tests/a.mjs", "real t1\n");
+      return { commit_subject: `cover ${id}`, files_changed: ["tests/a.mjs"] };
+    }
+    if (role === "implement-code") {
+      repo.write("src.mjs", "the change\n");
+      return { commit_subject: `make ${id} pass`, files_changed: ["src.mjs"] };
+    }
+    if (role === "verify-test-coverage") return { status: "complete", scenarios_covered: 1, scenarios_total: 1, test_cases_covered: 2, test_cases_total: 2, gaps: [] };
+    throw new Error(`unexpected agent ${role}`);
+  };
+  return { act, tries };
+}
+
+test("in auto mode a test file no runner takes after an accepted removal sets aside only its tests, the rest builds, and a doubt names the file and the runner", async () => {
+  const repo = makeRepo({ taskType: "bug_fix", policy: { mode: "auto", source: "permission_mode" } });
+  repo.outcomes({ byContent: { t1: ["the change"] } });
+  removedOrdersRunner(repo);
+  const stand = ordersBuild(repo);
+
+  const { result } = await run(repo, stand);
+
+  const ledger = repo.ledger();
+  assert.equal(ledger.stop, null, JSON.stringify(ledger.stop));
+  assert.equal(result.stopReason, null);
+  assert.equal(stand.tries["implement-tests t0"], undefined, "no agent for a test no runner can run");
+  assert.equal(ledger.tests.perTest.t1.green.done, true, "the rest of the build goes on");
+  assert.equal(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), "utf8")).runners["tools-orders"], undefined, "the removal stands");
+  const cut = (ledger.tests.cut ?? []).find(({ id }) => id === "t0");
+  assert.match(cut?.kept ?? "", /tools\/orders\/orders\.test\.mjs/, JSON.stringify(ledger.tests.cut));
+  assert.match(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"), /t0.*no runner.*tools\/orders\/orders\.test\.mjs.*add a runner/, "a doubt names the file and what it lacks");
+});
+
+test("outside auto such a file stops the build only at its end, after the rest built, naming the file and the runner it lacks", async () => {
+  const repo = makeRepo({ taskType: "bug_fix" });
+  repo.outcomes({ byContent: { t1: ["the change"] } });
+  removedOrdersRunner(repo);
+  const stand = ordersBuild(repo);
+
+  await run(repo, stand);
+
+  const { stop, tests } = repo.ledger();
+  assert.equal(stop?.code, "tests-not-built", JSON.stringify(stop));
+  assert.match(stop.detail, /t0: no runner in test-config\.json takes its file tools\/orders\/orders\.test\.mjs/);
+  assert.equal(tests.perTest.t1.green.done, true, "the rest built first");
+  assert.equal(stand.tries["implement-tests t0"], undefined);
 });
