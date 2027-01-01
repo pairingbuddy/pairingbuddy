@@ -5,6 +5,9 @@ import assert from "node:assert/strict";
 import * as child from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
+import { MessageChannel, receiveMessageOnPort, Worker } from "node:worker_threads";
 
 import { env, makeRepo, ROOT } from "./cli-repo-fixture.mjs";
 import { readCallResults } from "../../shared-node/call-results.mjs";
@@ -225,4 +228,29 @@ describe("long verbs in process", () => {
     assert.equal(inProcessCalls(), before);
     assert.equal(parents().includes(process.pid), false);
   });
+});
+
+// A pb that does not load (a syntax error in cli/pb.mjs) fails each call at once with the load error: a worker that died
+// loading it would leave the caller blocked for ever, waiting on an answer nobody sends.
+test("a pb that fails to load answers each call with the load error, never a silent hang", async () => {
+  const dir = join(tmpdir(), `pb-broken-${process.pid}`);
+  mkdirSync(dir, { recursive: true });
+  const broken = join(dir, "pb.mjs");
+  writeFileSync(broken, "export function runCli( {\n");
+  const worker = new Worker(new URL("./pb-in-process-worker.mjs", import.meta.url), { workerData: { cli: pathToFileURL(broken).href }, stdout: true, stderr: true });
+  try {
+    const flag = new Int32Array(new SharedArrayBuffer(4));
+    const { port1, port2 } = new MessageChannel();
+    worker.postMessage({ port: port2, flag, cwd: dir, env: {}, script: null, args: ["status"], input: "" }, [port2]);
+    const waited = await new Promise((done) => setTimeout(() => done(Atomics.wait(flag, 0, 0, 10_000)), 0));
+    const answer = receiveMessageOnPort(port1)?.message;
+    port1.close();
+
+    assert.notEqual(waited, "timed-out", "the call is answered");
+    assert.equal(answer?.status, 1);
+    assert.match(answer?.stderr ?? "", /SyntaxError/);
+  } finally {
+    await worker.terminate();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

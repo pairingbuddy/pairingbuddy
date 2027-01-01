@@ -2409,24 +2409,20 @@ function withGreenBefore(record, root, config) {
 const judgedFull = (run, baseline, { root, config, ledger }) => judgedShrink(judgedRecord(run, testsOnly(baseline), baselineFacts(root, baseline)), { baseline, reach: suiteReach(config, repoFiles(root)), cuts: ledger.tests?.cut ?? [], config });
 
 // What git says of a baseline for the excuse rule (baseline.mjs): whether a merge came since it was taken. Its head is
-// HEAD (or both are unborn): none. A merge between them, a head git cannot read, or one HEAD does not hold: one did.
+// HEAD (or both are unborn): none. A merge between them, a head git cannot read, or one HEAD does not hold: one did. And
+// the programs the machine has (onPath), which judge a failure the machine's.
 function baselineFacts(root, baseline) {
   const head = headOf(root);
   const at = baseline?.head ?? null;
-  if (at === head) return { mergedSince: false };
-  if (typeof at !== "string" || typeof head !== "string" || tryGit(root, ["merge-base", "--is-ancestor", at, head]) === null) return { mergedSince: true };
-  const merges = tryGit(root, ["rev-list", "--merges", "--count", `${at}..${head}`]);
-  return { mergedSince: merges !== "0" };
+  const unread = () => typeof at !== "string" || typeof head !== "string" || tryGit(root, ["merge-base", "--is-ancestor", at, head]) === null;
+  return { mergedSince: at !== head && (unread() || tryGit(root, ["rev-list", "--merges", "--count", `${at}..${head}`]) !== "0"), found: onPath };
 }
 
 // The shrink a full record carries, as a sentence to add to its refusal; "" with none.
 const shrinkNote = (record) => (Array.isArray(record?.shrink) && record.shrink.length > 0 ? ` ${shrinkText(record.shrink)}` : "");
 
 // A full run's failure counts unless the task's baseline already had it.
-const notInBaseline = (root, baseline) => {
-  const facts = baselineFacts(root, baseline);
-  return (run) => !excusedByBaseline(run, baseline, facts);
-};
+const notInBaseline = (root, baseline, facts = baselineFacts(root, baseline)) => (run) => !excusedByBaseline(run, baseline, facts);
 
 
 // Which run: null for the selected tests, "full" for the full suite, "baseline" for the full suite before the task changed anything.
@@ -8243,7 +8239,7 @@ function isPbUnion(root, sha, file) {
 // (failingRuns), so what broke, and a runner stopped at its limit, can be read after the call is gone.
 async function rebaseSuiteOf(root, unit) {
   const plans = fullSuiteFresh(readTestConfig(root, unit.configHash), root);
-  const record = judgedRecord(await fullSuiteRecord(plans, root, { name: "rebase", attempt: 1 }), null);
+  const record = judgedRecord(await fullSuiteRecord(plans, root, { name: "rebase", attempt: 1 }), null, { found: onPath });
   const green = suiteGreen(record);
   return { rebaseSuite: { passed: green, head: headOf(root), ...(green ? {} : { failing: failingRuns(record.runs) }) }, text: failedRunsText(record.runs) };
 }

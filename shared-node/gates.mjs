@@ -218,7 +218,7 @@ const lintLine = (note) => (typeof note === "string" && note !== "" ? [`Lint: ${
 
 // The failures the task's baseline already had, which the run did not count: shown, so the human still sees them.
 const preexistingPart = ({ runner, failures, broken }) => (broken ? `runner ${runner} could not run` : `runner ${runner}, ${counted(failures.length, "test")}`);
-const preexistingLine = (rows) => (Array.isArray(rows) && rows.length > 0 ? [`Already failing before this task, so not counted: ${rows.map(preexistingPart).join("; ")}.`] : []);
+const preexistingLine = (rows) => (Array.isArray(rows) && rows.length > 0 ? [`Failing before this task or on a program this machine lacks, so not counted: ${rows.map(preexistingPart).join("; ")}.`] : []);
 
 // The tests that failed and then passed on the same code, which the run did not count: named, so the human can fix them.
 const FLAKY_NAMES_SHOWN = 3;

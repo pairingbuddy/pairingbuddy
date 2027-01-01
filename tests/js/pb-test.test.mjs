@@ -82,7 +82,7 @@ function makeRepo({ config = singleRunner(), configText = JSON.stringify(config)
 }
 
 function pb(repo, ...args) {
-  const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, "test", ...args], { cwd: repo.dir, encoding: "utf8", timeout: 30_000 });
+  const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, "test", ...args], { cwd: repo.dir, encoding: "utf8", timeout: 30_000, env: repo.env ?? process.env });
   return { code: status, stdout, stderr };
 }
 
@@ -224,6 +224,33 @@ describe("the exit code recorded matches the process", IN_PARALLEL, () => {
     assert.equal(repo.calls().length, 1, "the runner ran once");
     assert.equal(again.passed, true);
     assert.deepEqual(repo.ledger().tests.full.reused, { from: "full", stage: STAGE, attempt: ATTEMPT });
+  });
+});
+
+// One verdict (env-guard.mjs): a test that fails because it starts a program this machine lacks is the machine's in the
+// full suite too, as at its RED and GREEN, so it never makes the suite red, and counts again once the program is on PATH.
+describe("a full suite whose failing test starts a program the machine lacks", IN_PARALLEL, () => {
+  const lacking = () => makeRepo({ body: `console.log("✖ widget exports orders"); console.log("Error: spawnSync widgetctl ENOENT"); process.exit(1);` });
+
+  test("is green, with the failure listed as not counted", () => {
+    const repo = lacking();
+
+    const printed = recorded(repo, "--full");
+
+    assert.equal(printed.passed, true, printed.runs[0].excerpt);
+    assert.deepEqual(printed.preexisting.map(({ runner: id, broken }) => ({ id, broken })), [{ id: "fake", broken: false }]);
+  });
+
+  test("is red once the program is on PATH", () => {
+    const repo = lacking();
+    const bin = join(repo.dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "widgetctl"), "#!/bin/sh\n");
+    chmodSync(join(bin, "widgetctl"), 0o755);
+
+    const printed = recorded({ ...repo, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } }, "--full");
+
+    assert.equal(printed.passed, false);
   });
 });
 

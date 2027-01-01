@@ -7,7 +7,7 @@ import os from "node:os";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
 import { dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { parentPort } from "node:worker_threads";
+import { parentPort, workerData } from "node:worker_threads";
 
 // os.homedir() asks the OS, which reads the process's HOME, never this thread's: in a call it is the call's HOME, as in
 // the process pb would have been. readFileSync(0) reads the call's stdin. Patched before pb and the hooks load, so their
@@ -49,7 +49,9 @@ registerHooks({
   },
 });
 
-const { runCli } = await import("../../cli/pb.mjs");
+// A pb that fails to load (a syntax error) answers each call with its load error: a worker that died on it would leave the
+// caller blocked in Atomics.wait for ever. workerData.cli names another pb to load (for the test of this).
+const { runCli } = await import(workerData?.cli ?? "../../cli/pb.mjs").catch((error) => ({ runCli: () => Promise.reject(error) }));
 
 class ExitCalled extends Error {
   constructor(code) {
