@@ -420,6 +420,40 @@ describe("safety-net's own order keeps its green run", IN_PARALLEL, () => {
     assert.equal(unbackedDone(repo.dir, repo.ledger()), null);
   });
 
+  // The other way a declared test backs a fix: an existing test already covers the finding, which the build declares
+  // (already_covered, kept as its covered record) and pb checks against the tree: HEAD holds it and the suite on HEAD's
+  // tree passed. Live: the build found the guard exclusions a decision asked to pin already tested, and the end refused.
+  const COVERED_FIX = { where: "src/orders.py:1", declared: ["tests/test_orders.py"] };
+  function coveredByExisting({ defines = "test_limits" } = {}) {
+    const repo = fixedOrdersFinding(COVERED_FIX);
+    commitFile(repo, "tests/test_orders.py", `def ${defines}(): assert limit('orders') == 10\n`);
+    writeLedgerField(repo, { subjects: [{ stage: NET, attempt: ATTEMPT, pieces: [], head: git(repo.dir, "rev-parse", "HEAD") }] });
+    commitFile(repo, "src/widget.py", "WIDGET = 1\n");
+    ok(repo, "test", "--full");
+    const covered = { done: true, guard: "existing", existing: [{ test_file: "tests/test_orders.py", test_function: "test_limits" }] };
+    writeLedgerField(repo, { tests: { ...repo.ledger().tests, perTest: { "decision-1": { covered } } } });
+    return repo;
+  }
+
+  test("a finding an existing test covers, declared by the build, that HEAD holds on a green suite: the tree backs it", () => {
+    const repo = coveredByExisting();
+
+    assert.equal(unbackedDone(repo.dir, repo.ledger()), null);
+  });
+
+  test("a finding whose declared covering test is not in the tree: still named as not fixed", () => {
+    const repo = coveredByExisting({ defines: "test_widgets" });
+
+    assert.match(unbackedDone(repo.dir, repo.ledger()) ?? "", /"orders total ignores quantity \(src\/orders\.py:1\)": the review called it fixed/);
+  });
+
+  test("a finding whose declared covering test ran red on HEAD's tree: still named as not fixed", () => {
+    const repo = coveredByExisting();
+    writeLedgerField(repo, { tests: { ...repo.ledger().tests, full: { ...repo.ledger().tests.full, passed: false } } });
+
+    assert.match(unbackedDone(repo.dir, repo.ledger()) ?? "", /"orders total ignores quantity \(src\/orders\.py:1\)": the review called it fixed/);
+  });
+
   test("a stage fail after HEAD moved runs safety-net again from the new HEAD", () => {
     const plugin = makePlugin();
     const repo = makeRepo({ stage: activeStage(NET, 1), ledger: { stages: [{ name: CONFIG, status: "done", attempt: 1 }] } });
