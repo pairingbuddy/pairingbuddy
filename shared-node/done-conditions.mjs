@@ -4,10 +4,8 @@
 // done condition. Each is judged met, unmet or left to the review, with its evidence; the ones a file list or a search
 // settles are checked here, in code: a file or a glob that must be gone or there, and a name nothing may import or link
 // to. Pure: pb reads the files.
+import { listBounded } from "./ask-evidence.mjs";
 import { matchesGlob } from "./glob-match.mjs";
-
-// How many files or lines a piece of evidence names before it says how many more.
-const SHOWN = 10;
 
 // ---------- the conditions ----------
 
@@ -124,7 +122,6 @@ export function checkOf(condition) {
 // ---------- the judgment ----------
 
 const covers = (glob, file) => (glob.includes("*") ? matchesGlob(glob, file) : file === glob);
-const listed = (items) => items.slice(0, SHOWN).join(", ") + (items.length > SHOWN ? `, and ${items.length - SHOWN} more` : "");
 const DOC_FILE = /\.(?:md|mdx|markdown|rst|txt|adoc)$/i;
 const COMMENT = /^\s*(?:\/\/|\/\*|\*|#(?!include|import)|<!--)/;
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -156,14 +153,14 @@ function judged(check, { files, readText }) {
   if (check === null) return { met: null, evidence: REVIEW_JUDGES };
   if (check.kind === "absent") {
     const left = matching(check, files);
-    return left.length === 0 ? { met: true, evidence: `no file matches ${check.globs.join(" or ")}` } : { met: false, evidence: `${left.length} ${left.length === 1 ? "file still matches" : "files still match"}: ${listed(left)}` };
+    return left.length === 0 ? { met: true, evidence: `no file matches ${check.globs.join(" or ")}` } : { met: false, evidence: `${left.length} ${left.length === 1 ? "file still matches" : "files still match"}: ${listBounded(left)}` };
   }
   if (check.kind === "present") {
     const found = matching(check, files);
-    return found.length > 0 ? { met: true, evidence: `found: ${listed(found)}` } : { met: false, evidence: `no file matches ${check.globs.join(" or ")}` };
+    return found.length > 0 ? { met: true, evidence: `found: ${listBounded(found)}` } : { met: false, evidence: `no file matches ${check.globs.join(" or ")}` };
   }
   const hits = textHits(check, files, readText);
-  return hits.length === 0 ? { met: true, evidence: `no ${check.scope === "docs" ? "doc" : "file"} ${check.what} ${check.needle}` } : { met: false, evidence: `${hits.length} ${hits.length === 1 ? "line still" : "lines still"} ${check.what === "imports" ? "import" : check.what === "links to" ? "link to" : "mention"} ${check.needle}: ${listed(hits)}` };
+  return hits.length === 0 ? { met: true, evidence: `no ${check.scope === "docs" ? "doc" : "file"} ${check.what} ${check.needle}` } : { met: false, evidence: `${hits.length} ${hits.length === 1 ? "line still" : "lines still"} ${check.what === "imports" ? "import" : check.what === "links to" ? "link to" : "mention"} ${check.needle}: ${listBounded(hits)}` };
 }
 
 // Each done condition of the task, judged: { condition, check, met (true, false, or null for the review), evidence }.

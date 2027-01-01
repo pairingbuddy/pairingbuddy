@@ -17,8 +17,8 @@ export function bounded(text, max) {
   return line.length <= max ? line : `${line.slice(0, max - 1).trimEnd()}…`;
 }
 
-// items joined, the first max of them, with how many more were left out.
-export const listBounded = (items, max) => (items.length <= max ? items.join(", ") : `${items.slice(0, max).join(", ")}, … and ${items.length - max} more`);
+// items joined, the first max of them (ten unless said), with how many more were left out.
+export const listBounded = (items, max = 10) => (items.length <= max ? items.join(", ") : `${items.slice(0, max).join(", ")}, … and ${items.length - max} more`);
 
 export const withoutRecommended = (label) => String(label ?? "").endsWith(RECOMMENDED) ? String(label).slice(0, -RECOMMENDED.length) : String(label ?? "");
 
