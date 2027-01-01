@@ -124,7 +124,6 @@ export function checkOf(condition) {
 const covers = (glob, file) => (glob.includes("*") ? matchesGlob(glob, file) : file === glob);
 const DOC_FILE = /\.(?:md|mdx|markdown|rst|txt|adoc)$/i;
 const COMMENT = /^\s*(?:\/\/|\/\*|\*|#(?!include|import)|<!--)/;
-const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 function matching(check, files) {
   return files.filter((file) => (check.within === undefined || file.startsWith(`${check.within}/`)) && check.globs.some((glob) => covers(glob, file)));
@@ -132,7 +131,7 @@ function matching(check, files) {
 
 // The lines that still import, link to or mention the needle, as file:line.
 function textHits({ what, needle, scope }, files, readText) {
-  const importLine = new RegExp(`\\b(?:import|require|from)\\b.*${escaped(needle)}`);
+  const importLine = new RegExp(`\\b(?:import|require|from)\\b.*${needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
   const hits = [];
   for (const file of files) {
     if (scope === "docs" && !DOC_FILE.test(file)) continue;
