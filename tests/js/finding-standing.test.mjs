@@ -70,9 +70,21 @@ describe("looking in git at a ref", () => {
     assert.equal(look.has("routeBack"), false);
   });
 
+  // Live: a follow-up carried three findings on a test file the unit had deleted in a later commit, each "could not tell".
+  test("a finding on a file a later commit deleted no longer stands; one on a file still there with no symbol stays unclear", (t) => {
+    const dir = repo(t, { "orders.py": "def total():\n    pass\n", "tests/test_orders.py": "def test_total():\n    pass\n" });
+    spawnSync("git", ["rm", "-q", "tests/test_orders.py"], { cwd: dir });
+    spawnSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=T", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "drop"], { cwd: dir });
+    const { standing, gone, unclear } = standingSplit([print("the test repeats its setup", undefined, "tests/test_orders.py"), print("total is long", undefined, "orders.py")], gitLooker(dir, "HEAD"));
+    assert.deepEqual(gone.map(({ print: { gist }, why }) => [gist, why]), [["the test repeats its setup", "tests/test_orders.py is gone"]]);
+    assert.deepEqual(standing.map(({ gist }) => gist), ["total is long"]);
+    assert.match(unclear[0].why, /names no symbol/);
+  });
+
   test("a ref git does not know answers nothing", (t) => {
     const dir = repo(t, { "a.txt": "x\n" });
     const look = gitLooker(dir, "no-such-ref");
     assert.equal(look.has("x"), null);
+    assert.equal(look.holds("a.txt"), null);
   });
 });
