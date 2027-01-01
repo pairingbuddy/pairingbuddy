@@ -275,7 +275,9 @@ from wording.
    - that a case leaves the task: the cut (`tests.cut`, `pb human cut-test` with its reason), of a test, a test case of the
      scenarios or a gap handed back. Under auto the session runs it, and it is pb's decision the end review lists. No build
      plans or cycles a cut case, and a gap it names, or one a cut test was written for, is the human's with the cut's
-     reason (`edgeGapStates` in `shared-node/edge-behaviour.mjs`), never owed at the task's end;
+     reason (`edgeGapStates` in `shared-node/edge-behaviour.mjs`), never owed at the task's end. A cut drops only work pb
+     still owes: a test already in the tree (a row marked existing) stays on the list and in its file, and every step
+     keeps it (`testRows` in `shared-node/test-run.mjs`, `assertTestsKept`);
    - whether a unit promotes: a `Promotes:` line under its heading (`promotesToMain` in `shared-node/human-step.mjs`).
    - which final check a result names: one the task declares, the unit's in a publish run (`unitFinalChecks` in
      `shared-node/final-check-results.mjs`), else its scenarios' and plan steps'. `pb final-check` refuses any other id and

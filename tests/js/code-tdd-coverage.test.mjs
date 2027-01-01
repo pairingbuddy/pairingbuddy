@@ -131,6 +131,15 @@ test("code-tdd-a-test-case-that-was-cut-is-no-work-for-the-build", async () => {
   assert.deepEqual(result.tests, ["t1"]);
 });
 
+// Live: an answer dropped decision-1, whose row named an older orders test already passing in the tree, and the build
+// asked to take that test out. A cut drops only work pb still owes: the older test stays on the list.
+test("code-tdd-a-cut-test-case-keeps-its-older-test-on-the-list", async () => {
+  const older = { ...row("t2"), test_case_id: "decision-1", existing: true };
+  const { result } = await runStage({ rows: [[row("t1"), older]], state: { cut: ["decision-1"] } });
+
+  assert.deepEqual(result.tests, ["t1", "t2"]);
+});
+
 test("code-tdd-the-loop-gives-placeholders-the-gaps-and-the-rows-so-far, and the next check the new rows", async () => {
   const { calls } = await runStage({ rows: [[row("t1")], [row("t1"), row("t2")]], gaps: [[gap], []] });
   const [, again] = callsOf(calls, PLACEHOLDERS);

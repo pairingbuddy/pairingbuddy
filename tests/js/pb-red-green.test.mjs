@@ -1850,6 +1850,31 @@ describe("the cut step removes a cut test left in its file", IN_PARALLEL, () => 
     assertRefused(repo, repo.head(), step(repo, "cut", NET_KEY), /test "t1" out of tests\/a\.mjs/);
     assert.equal(git(repo.dir, "status", "--porcelain", "--", "tests/a.mjs"), "", "the refused change is put away, so no later step builds on it");
   });
+
+  // Live: an answer dropped decision-1, whose row named an older test already passing in the tree, and the build asked to
+  // take that real test out of its file. A cut drops only work pb still owes: a test already in the tree stays on the
+  // list and in its file, and a step that takes it out is refused; a test not yet built for the cut case still goes.
+  const ordersRepo = (rows, cutIds) => {
+    const repo = makeRepo({ rows, ledger: { stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: ATTEMPT, startedAt: null }, stages: [{ name: STAGE, status: "done", attempt: ATTEMPT }], tests: { cut: cutIds.map((id) => ({ id, reason: "orders over the limit wait for a later task", at: "2026-01-01T00:00:00.000Z" })) } } });
+    repo.write("tests/a.mjs", "def t1():\n    pass\n\ndef t_orders():\n    pass\n");
+    git(repo.dir, "commit", "-q", "-am", "orders tests");
+    repo.write("tests/a.mjs", "def t1():\n    pass\n");
+    writeArtifact(repo, NET_KEY, fileReturn(NET_KEY, { commit_subject: "remove the cut test", files_changed: ["tests/a.mjs"] }));
+    return repo;
+  };
+  for (const cutId of ["decision-1", "t_orders"]) {
+    test(`cutting ${cutId} never takes out an older orders test already in the tree`, () => {
+      const repo = ordersRepo([row("t1"), row("t_orders", { test_case_id: "decision-1", existing: true })], [cutId]);
+
+      assertRefused(repo, repo.head(), step(repo, "cut", NET_KEY), /test "t_orders" out of tests\/a\.mjs/);
+    });
+  }
+
+  test("cutting decision-1 still drops its orders test not built before the task", () => {
+    const repo = ordersRepo([row("t1"), row("t_orders", { test_case_id: "decision-1" })], ["decision-1"]);
+
+    assert.equal(assertPasses(step(repo, "cut", NET_KEY)).committed, true);
+  });
 });
 
 // A task with no new behaviour (a rebase, a test already written): RED's agent names the existing tests that cover the

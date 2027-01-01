@@ -2092,10 +2092,10 @@ const checkCoverage = (scenarios, testsPath) => untilReturned({
   paths: { scenarios, tests: testsPath, ...SHARED_PATHS },
 });
 
-// A cut test, or any test of a cut test case, stays off the list, whatever the placeholders agent returns: pb tdd state names them.
+// A cut test, or a test of a cut test case not in the tree before the task, stays off the list: pb tdd state names them.
 let cutIds = [];
 // The handed failing tests come first: they are the build's first work (handoffs.mjs handedFirst).
-const idsOf = ({ result }) => handedFirst(result.tests.filter((row) => !cutIds.includes(row?.test_case_id)), handed).filter((id) => !cutIds.includes(id));
+const idsOf = ({ result }) => handedFirst(result.tests.filter((row) => row?.existing === true || !cutIds.includes(row?.test_case_id)), handed).filter((id) => !cutIds.includes(id));
 
 // A gap whose test case already has tests in this pass, every one of which ran out of tries (a test that needs an
 // environment the run lacks, say): a new test for it would meet the same wall, so it is no work for another round.
