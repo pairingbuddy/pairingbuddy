@@ -45,7 +45,7 @@ function unitWithDroppedMerge({ push = false, planless = false, publishFirst = f
   ignorePlan(repo.dir, PLAN_PATH);
   const unit = readUnit(repo);
   const named = planless ? { unit: null, plan: null } : { unit: "Second", plan: PLAN_PATH };
-  writeUnit(repo, { ...unit, ...named, tasks: [taskRecord(own)], commits: [own], otherUnits: [{ unit: "First", built: true, files: [] }] });
+  writeUnit(repo, { ...unit, ...named, tasks: [taskRecord(own)], commits: [own] });
   // publishFirst: pb's own publish run was open (its draft written, nothing pushed) before the merge came in.
   if (publishFirst) assert.equal(pb(repo, "run", "open", "--kind", "publish").code, 0);
   const newTip = pushFromSecondClone(repo, "base1.txt");

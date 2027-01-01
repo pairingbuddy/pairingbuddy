@@ -487,6 +487,7 @@ JS_TEST_FILES = [
     "tests/js/code-tdd-edge-gaps.test.mjs",
     "tests/js/edge-gaps-unbuilt.test.mjs",
     "tests/js/decision-gaps.test.mjs",
+    "tests/js/declared-base.test.mjs",
     "tests/js/accepted-work.test.mjs",
     "tests/js/rework-routes.test.mjs",
     "tests/js/edge-gap-parts.test.mjs",
