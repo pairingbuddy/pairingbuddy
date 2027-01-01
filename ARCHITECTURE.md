@@ -141,7 +141,11 @@ the task (`writeDecision`, `shared-node/task-decision.mjs`); a config change pb 
 takes, setup or fix commands, generated entries, any `pb config propose`) is applied at once and known to every pin. A
 runner pb adds owns only what it was added for: the nearest folder above the file with a package manifest, else the file's
 own folder, its id that folder's path (`runnerFor` in `shared-node/ready.mjs`); and a change stands, so pb never applies
-a runner under a key a config change already decided, a removal included (`withRunners` in `cli/pb.mjs`). Its
+a runner under a key a config change already decided, a removal included (`withRunners` in `cli/pb.mjs`). A test file
+the tree holds that no runner takes, and pb adds none for, holds up only its own tests (Progress rules 0 and 2): they are
+set aside with no agent (`rows.aside`, `takenRows` in `shared-node/test-run.mjs`), every other test builds, and the
+build's end settles them as tests that never ran here, naming the file and the runner it lacks; a file the tree no longer
+holds needs no runner and is named nowhere. Its
 caps bound the work and never stop a plan: `pr.stack_depth` defaults to 100, and at a cap pb waits for
 earlier work to finish, never asks. One publish rule for every unit under auto: once G:publish passes, the unit's pull
 request opens as a draft at once (`gh pr create --draft`, stacked as always), its body listing what pb decided and the checks

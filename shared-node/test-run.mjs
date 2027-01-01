@@ -54,13 +54,12 @@ const SELECTOR_FIELD = /\{([^{}]*)\}/g;
 export class TestRunRefused extends Error {}
 // The human changed test-config.json after the run pinned it: a wait on the human, not a broken step.
 export class ConfigHashChanged extends TestRunRefused {}
-// A test file no runner of test-config.json takes: no try of the step mends that, only a runner the config lacks.
+// A test row whose file no runner of test-config.json takes: no try of the step mends that, only a runner the config lacks.
 // instead: the file a runner whose folder holds it takes (coveringTestFile), where its tests go; null when none.
 export class NoRunnerTakes extends TestRunRefused {
-  constructor(file, instead = null) {
-    super(`no runner in test-config.json takes the test file ${file} (no runner's test_directory and file_pattern hold it), so its tests could never run`);
-    this.file = file;
-    this.instead = instead;
+  constructor(row, config) {
+    super(`no runner in test-config.json takes the test file ${row.test_file} (no runner's test_directory and file_pattern hold it), so its tests could never run`);
+    Object.assign(this, { row, file: row.test_file, instead: coveringTestFile(config, posix.normalize(row.test_file)) });
   }
 }
 
@@ -569,22 +568,22 @@ function testRows(config, artifactsDir, stage, tests = {}) {
   const off = new Set([...listed.map(({ test_id: id }) => id), ...cut]);
   const finished = Object.entries(tests.perTest ?? {}).filter(([id, entry]) => !off.has(id) && isClosedCycle(entry) && typeof entry.selector?.test_function === "string");
   const rows = applyRenames([...listed, ...finished.map(([id, { selector }]) => ({ test_id: id, ...selector }))], tests.renamed ?? {});
-  const seen = new Set();
-  return rows.map((listedRow) => {
-    checkRow(listedRow);
-    const row = withFileRunner(config, listedRow);
+  rows.forEach(checkRow);
+  const taken = takenRows(config, rows);
+  for (const [i, row] of taken.entries()) {
     assertUnderTestDirectory(row, checkedRunner(config, row.runner_id));
-    if (seen.has(row.test_id)) throw new TestRunRefused(`test ${row.test_id} is in the tests artifact twice`);
-    seen.add(row.test_id);
-    return row;
-  });
+    if (taken.findIndex(({ test_id: id }) => id === row.test_id) !== i) throw new TestRunRefused(`test ${row.test_id} is in the tests artifact twice`);
+  }
+  return taken;
 }
 
 // Every test id pb works with (a list row, a handed failing test, an existing test a RED names) runs under the runner
-// that owns its file, test-config.json's fact (runnerIdOfTestFile), whatever runner the row names. A file in the repo
-// no runner takes is NoRunnerTakes, for pb to add one (cli/pb.mjs withRunners). An unknown runner is refused as before.
+// that owns its file, test-config.json's fact (runnerIdOfTestFile), whatever runner the row names. A row whose file in the
+// repo no runner takes is set aside (aside, each its NoRunnerTakes), holding up only its own test, for pb to add a runner
+// (cli/pb.mjs withRunners) or leave as a doubt (Progress rule 0). An unknown runner is refused as before.
+export const takenRows = (config, rows) => Object.assign(rows.filter((row) => !noRunnerTakes(config, row.test_file)).map((row) => withFileRunner(config, row)), { aside: rows.filter((row) => noRunnerTakes(config, row.test_file)).map((row) => new NoRunnerTakes(row, config)) });
 export function withFileRunner(config, row) {
-  if (noRunnerTakes(config, row.test_file)) throw new NoRunnerTakes(row.test_file, coveringTestFile(config, posix.normalize(row.test_file)));
+  if (noRunnerTakes(config, row.test_file)) throw new NoRunnerTakes(row, config);
   const own = runnerIdOfTestFile(config, row.test_file);
   return own === null || !Object.hasOwn(config.runners, row.runner_id) ? row : { ...row, runner_id: own };
 }
@@ -601,7 +600,7 @@ export function taskTestRows(config, artifactsDir, ledger, at = null) {
     try {
       return read({ name, attempt: tried });
     } catch (e) {
-      if (!(e instanceof TestRunRefused) || e instanceof NoRunnerTakes) throw e;
+      if (!(e instanceof TestRunRefused)) throw e;
     }
   }
   return read(ledger.stage);
@@ -621,6 +620,7 @@ const selection = (runner, rows) => (runner.template === null ? [...new Set(rows
 // in a name's slot, and the rest would go unrun.
 export function selectedPlans(config, artifactsDir, ledger) {
   const rows = taskTestRows(config, artifactsDir, ledger);
+  if (rows.aside.length > 0) throw rows.aside[0];
   const runners = [...runnerRows(rows)].map(([id, own]) => ({ runner: checkedRunner(config, id), own }));
   const plans = runners.flatMap(({ runner, own }) => (runner.template !== null && runner.filesForm !== "list" ? own.map((row) => planFor(runner, selection(runner, [row]))) : [planFor(runner, selection(runner, own))]));
   const attribution = runners.every(({ runner }) => runner.template !== null) ? "test" : "file";

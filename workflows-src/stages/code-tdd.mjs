@@ -143,7 +143,7 @@ async function untilAccepted(call, firstRefusal = null) {
   throw new StageHalted(out.reason);
 }
 
-// The tests pb set aside with a skipped one (the same missing program, pb tdd skip's setAside): no agent runs for them
+// The tests pb set aside (the same missing program as a skipped one, pb tdd skip's setAside, or a file no runner takes): no agent runs for them
 // until the build's end hands one back.
 const setAside = new Set();
 
@@ -185,14 +185,17 @@ function withoutHealed(state, created) {
   return { ...state, red: keep(state.red), green: keep(state.green), covered: keep(state.covered) };
 }
 
+// A test in a file no runner takes, which pb cannot add one for, is set aside at the list too (the checkpoint's setAside).
 async function placeholders({ scenarios, tests, coverageReport = null }) {
-  return untilAccepted({
+  const created = await untilAccepted({
     role: 'create-test-placeholders',
     schema: PLACEHOLDERS_SCHEMA,
     instruction: `Create the test placeholders for the task below. The paths are your inputs.${SAY_BLOCKER}${cutInstruction()}`,
     paths: { scenarios, ...SHARED_PATHS, ...(tests === null ? {} : { tests }), ...(coverageReport === null ? {} : { coverage_report: coverageReport }) },
     step: 'placeholders',
   });
+  for (const one of pbDoc(created.relay)?.setAside ?? []) setAside.add(one);
+  return created;
 }
 
 // The failing tests a send-back handed the task (pb tdd state names them): their RED is the failure they have now.

@@ -101,7 +101,7 @@ import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-
 import { droppedCaseRowIds, familyRows, finalCheckRows, fixesToSetAside, scenariosVersions } from "../shared-node/standing-scenarios.mjs";
 import { failingBlock, failingIdsInTask, failingTestIds, outsideFailures, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
-import { ConfigHashChanged, NoRunnerTakes, TestRunRefused, exampleFor, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, withFileRunner, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, skippedRerun, fullTierRun, fullTierEnv, narrowRerun, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, TestRunRefused, exampleFor, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, takenRows, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, fixWords, selectedPlans, settledRuns, skippedRerun, fullTierRun, fullTierEnv, narrowRerun, taskTestRows, testDirectoryOf, testPlan, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
 import { failedCheckDoubts, finalCheckResults, liveFinalChecks, pendingFinalChecks, standingFinalCheck, unitFinalChecks, withFinalChecks, withUnitFinalChecks } from "../shared-node/final-check-results.mjs";
 import { isLiveCheck, mainBeforeParityProblems, realFinalChecks, taskFinalChecks, withOpenChecks } from "../shared-node/plan-checks.mjs";
@@ -2837,22 +2837,23 @@ function withTestRenames(renamed) {
 
 const selectorOf = (row) => (row === undefined ? undefined : Object.fromEntries(SELECTOR_FIELDS.map((field) => [field, row[field]])));
 
-// Test rows read by read(config), each under the runner that takes its file (withFileRunner). For a file no runner takes,
-// pb works out the runner (ready.mjs runnerFor), applies it once and reads again; the end review lists it. One pb cannot
-// work out, or whose key a config change decided already, throws Cannot: a change stands, removals included.
-function withRunners(root, ledger, read, Cannot = CheckpointStopped) {
+// Test rows read by read(config) (takenRows). For a file no runner takes, pb works out a runner (ready.mjs runnerFor) and
+// applies it, as the end review lists; a config change stands, removals included. A file pb adds none for sets aside its
+// own rows (rows.aside, Progress rule 0), or throws Cannot outside a task's list; one the tree lacks needs none (rule 2).
+function withRunners(root, ledger, read, Cannot = null) {
   const config = readTestConfig(root, ledger.configHash);
-  try {
-    return { config, rows: read(config) };
-  } catch (e) {
-    if (!(e instanceof NoRunnerTakes)) throw e;
+  const rows = read(config);
+  for (const e of rows.aside.filter(({ file }) => Cannot !== null || existsSync(join(root, file)))) {
     // A file in a runner's folder that it does not take is a helper, not a place for tests: pb names the file it takes.
     if (e.instead !== null) throw new Refusal(`${e.file} is not a test file: the runner whose folder holds it does not take it. Put its tests in ${e.instead}, and leave ${e.file} as it was`);
     const proposed = runnerFor(root, config, e.file);
-    if (proposed === null || readProposals(root).some(({ file, key }) => file === "test-config.json" && key === `runners.${proposed.id}`)) throw new Cannot(`${e.message}, and pb has no runner to add for it: none from the file and its package manifest, or one a config change already decided`);
-    applyConfigChange(root, "test-config.json", `runners.${proposed.id}`, proposed.runner, `no runner took the test file ${e.file}, so its tests could never run`);
-    return withRunners(root, ledger, read, Cannot);
+    if (proposed !== null && !readProposals(root).some(({ file, key }) => file === "test-config.json" && key === `runners.${proposed.id}`)) {
+      applyConfigChange(root, "test-config.json", `runners.${proposed.id}`, proposed.runner, `no runner took the test file ${e.file}, so its tests could never run`);
+      return withRunners(root, ledger, read, Cannot);
+    }
+    if (Cannot !== null) throw new Cannot(`${e.message}, and pb has no runner to add for it: none from the file and its package manifest, or one a config change already decided`);
   }
+  return { config, rows };
 }
 
 // A runner of the task's tests with no selector whose command pb knows gets one from pb, applied at once as a runner is
@@ -2865,8 +2866,8 @@ function withSelectors(root, ledger, { config, rows }) {
 }
 
 // pb never starts work it already knows will fail. The test list is where pb first learns the task's test paths, and a
-// test no runner takes, or one its runner cannot select, could never pass RED. Only a runner pb cannot work out, or one
-// with no selector, stops the build here, before any RED, for every task alike.
+// test no runner takes, or one its runner cannot select, could never pass RED. A file pb cannot add a runner for sets aside
+// its own tests (withRunners); only a runner with no selector stops the build here, before any RED, for every task alike.
 function configRuns(root, ledger) {
   const { config, rows } = withSelectors(root, ledger, withRunners(root, ledger, (read) => taskTestRows(read, artifactsDirOf(root), ledger, ledger.stage)));
   const row = rows.find((candidate) => !hasSelector(config, candidate));
@@ -2885,7 +2886,7 @@ function allTestDirectories(config, rows = []) {
 
 function checkedRows({ step, key, root, path, ledger }) {
   const rows = orStop(path, { step, key }, CONFIG_CANNOT_RUN, () => configRuns(root, ledger));
-  return { rows, testDirectories: allTestDirectories(readTestConfig(root, ledger.configHash), rows) };
+  return { rows, testDirectories: [...allTestDirectories(readTestConfig(root, ledger.configHash), rows), ...uncoveredRows(root, rows).map(({ test_file: file }) => file)] };
 }
 
 // Each row's name as its file spells it, letter case included: one that differs in case only selects nothing.
@@ -3023,7 +3024,8 @@ async function placeholdersCheckpoint(context) {
   // A row this step moved (a new file for its test) no longer carries the records made on its old one: pb drops them
   // here and names them, so the build cycles the test again.
   const healed = healStaleRecords(context.root, context.path, scope.rows.filter(({ test_id: id }) => cutTestOf(context.ledger, id) === undefined));
-  return healed.length === 0 ? done : { ...done, healed };
+  const setAside = uncoveredRows(context.root, scope.rows).map(({ test_id: id }) => id);
+  return { ...done, ...(healed.length === 0 ? {} : { healed }), ...(setAside.length === 0 ? {} : { setAside }) };
 }
 
 // ---------- a task with nothing to write ----------
@@ -3051,7 +3053,7 @@ async function allCoveredCheckpoint(context, claim) {
   const { root, ledger, key } = context;
   const existing = (Array.isArray(claim.existing_tests) ? claim.existing_tests : []).filter((t) => typeof t?.test_file === "string" && typeof t?.test_function === "string");
   if (existing.length === 0 || typeof claim.reason !== "string" || claim.reason.trim() === "") throw new Refusal(NOTHING_NAMED);
-  const { config, rows } = withRunners(root, ledger, (read) => existing.map((t, i) => withFileRunner(read, { test_id: `covered-${i + 1}`, test_case_id: "already-covered", scenario_id: "already-covered", runner_id: read.default_runner ?? Object.keys(read.runners)[0], test_file: t.test_file, test_function: t.test_function, existing: true })), Refusal);
+  const { config, rows } = withRunners(root, ledger, (read) => takenRows(read, existing.map((t, i) => ({ test_id: `covered-${i + 1}`, test_case_id: "already-covered", scenario_id: "already-covered", runner_id: read.default_runner ?? Object.keys(read.runners)[0], test_file: t.test_file, test_function: t.test_function, existing: true }))), Refusal);
   for (const row of rows) checkRowOrRefuse(row);
   assertNamesAsDeclared(context, rows);
   const plans = rows.map((row) => testPlan(config, row));
@@ -3227,7 +3229,7 @@ async function existingCoveredCheckpoint(context, row, claim) {
     throw new Refusal(`test ${id} says it is already covered, but already_covered names no existing test (test_file and test_function) or gives no reason, so nothing was committed`);
   }
   if (placeholderStillIn(root, row)) throw new Refusal(`test ${id} says it is already covered, but its placeholder ${row.test_function} is still in ${row.test_file}. Take the placeholder out and list the file, so nothing was committed`);
-  const { config, rows } = withRunners(root, ledger, (read) => existing.map((t, i) => withFileRunner(read, { ...row, test_id: `${id}~existing${i + 1}`, test_file: t.test_file, test_function: t.test_function })), Refusal);
+  const { config, rows } = withRunners(root, ledger, (read) => takenRows(read, existing.map((t, i) => ({ ...row, test_id: `${id}~existing${i + 1}`, test_file: t.test_file, test_function: t.test_function }))), Refusal);
   assertNamesAsDeclared(context, rows);
   const plans = rows.map((r) => testPlan(config, r));
   const head = headOf(root);
@@ -3689,16 +3691,21 @@ function healStaleRecords(root, path, rows) {
   return stale.map(({ id, found }) => ({ id, why: found.why }));
 }
 
+// The task's test rows (taskTestRows), or null with no list or config pb can read.
+function taskRowsOrNull(root, ledger, at = null) {
+  try {
+    return taskTestRows(readTestConfig(root, ledger.configHash), artifactsDirOf(root), ledger, at);
+  } catch (e) {
+    if (e instanceof TestRunRefused) return null;
+    throw e;
+  }
+}
+
 // The same, for the build's newest test list; with none yet there is nothing to check.
 function healBuildRecords(root, path) {
   const ledger = readLedger(path);
-  let rows;
-  try {
-    rows = taskTestRows(readTestConfig(root, ledger.configHash), artifactsDirOf(root), ledger);
-  } catch (e) {
-    if (e instanceof TestRunRefused || e instanceof ConfigHashChanged) return [];
-    throw e;
-  }
+  const rows = taskRowsOrNull(root, ledger);
+  if (rows === null) return [];
   return healStaleRecords(root, path, rows.filter(({ test_id: id }) => cutTestOf(ledger, id) === undefined));
 }
 
@@ -4847,15 +4854,8 @@ function carryCoverage(root, ledger) {
 // restarted 7 times walked 15 built tests RED to GREEN again.
 function carriedList(root, ledger) {
   const earlier = earlierTestsList(root, ledger);
-  if (earlier === null) return null;
-  let rows;
-  try {
-    rows = taskTestRows(readTestConfig(root, ledger.configHash), artifactsDirOf(root), ledger, earlier.stage);
-  } catch (e) {
-    if (e instanceof TestRunRefused || e instanceof ConfigHashChanged) return null;
-    throw e;
-  }
-  return carriedTests({ rows, cut: cutIdsOf(ledger) });
+  const rows = earlier === null ? null : taskRowsOrNull(root, ledger, earlier.stage);
+  return rows === null ? null : carriedTests({ rows, cut: cutIdsOf(ledger) });
 }
 
 // pb tdd carry <key>: the earlier pass's accepted test list becomes this pass's, under the key the stage gives, as the
@@ -5005,21 +5005,16 @@ function recheckWords(failing, text, why) {
 // once they stall the run stops, as building them did not close them. Returns [{ id, why }].
 function testsToRebuild(root, path) {
   const ledger = readLedger(path);
-  let rows;
-  try {
-    rows = taskTestRows(readTestConfig(root, ledger.configHash), artifactsDirOf(root), ledger);
-  } catch (e) {
-    if (e instanceof TestRunRefused || e instanceof ConfigHashChanged) return [];
-    throw e;
-  }
+  const rows = taskRowsOrNull(root, ledger);
+  if (rows === null) return [];
   const open = rows.filter(({ test_id: id }) => cutTestOf(ledger, id) === undefined && !isClosedCycle(perTestOf(ledger, id)));
-  if (open.length === 0) return [];
-  const { name, attempt } = ledger.stage;
-  // A test that needs an environment the run does not give is never rebuilt: no try can change that (env-guard.mjs). The
-  // rest are rebuilt first; it is settled once nothing else is open.
-  const blocked = open.filter(({ test_id: id }) => blockerOf(ledger, id) !== null);
+  // A test that needs an environment the run does not give is never rebuilt: no try can change that (env-guard.mjs), nor
+  // one in a file the tree holds that no runner takes. The rest are rebuilt first; it is settled once nothing else is open.
+  const aside = uncoveredRows(root, rows).filter(({ test_id: id }) => cutTestOf(ledger, id) === undefined);
+  const blocked = [...open.filter(({ test_id: id }) => blockerOf(ledger, id) !== null), ...aside];
   const ids = open.filter((row) => !blocked.includes(row)).map(({ test_id: id }) => id);
-  if (ids.length === 0) return settleBlocked(root, path, ledger, blocked);
+  if (ids.length === 0) return blocked.length === 0 ? [] : settleBlocked(root, path, withUncovered(ledger, aside), blocked);
+  const { name, attempt } = ledger.stage;
   const rebuilds = withTry(ledger.tests?.rebuilds, ids.length);
   // A rebuild must bring something new: the same tests open on the same commit as at the last rebuild, none of them with a
   // step taken since, means it landed nothing, and another would only repeat it (live, 2026-12-25: two more rounds of six
@@ -5030,7 +5025,7 @@ function testsToRebuild(root, path) {
   const repeat = last?.head === head && Array.isArray(last.ids) && last.ids.length === ids.length && ids.every((id) => last.ids.includes(id) && !stepTaken(id));
   if (stalled(rebuilds) || repeat) {
     notBuilt(root, path, ledger, ids, { ...rebuildStop(ids, ledger.tests?.perTest), options: ["Read the runs of those tests in /pb-report and tell the session what to change, or cut the test. pb stage fail clears the stop and the build runs again, keeping every test that passes."], tried: "each was sent back to its RED and GREEN until that stopped making progress, after its own tries" });
-    return blocked.length === 0 ? [] : settleBlocked(root, path, readLedger(path), blocked);
+    return blocked.length === 0 ? [] : settleBlocked(root, path, withUncovered(readLedger(path), aside), blocked);
   }
   const healed = new Map([...(ledger.advice ?? []).filter((entry) => entry.step === "skip" && entry.stage === name && entry.attempt === attempt).map(({ item, text }) => [item, text]), ...(ledger.tests?.healed ?? []).map(({ id, why }) => [id, why])]);
   // Its RED opens too, told why and what GREEN last said: a GREEN alone would meet the test that already blocked it.
@@ -5041,6 +5036,11 @@ function testsToRebuild(root, path) {
   });
   return ids.map((id) => ({ id, why: `${healed.get(id) ?? "its cycle never closed"}${said(id) === "" ? "" : ` GREEN said: ${said(id)}`}` }));
 }
+
+// The rows set aside for a file the tree holds (one it does not hold needs no runner, rule 2), still the list's to write,
+// and the ledger as the build's end reads them: each blocked on its file, a fact of now, never kept.
+const uncoveredRows = (root, rows) => rows.aside.map(({ row }) => row).filter(({ test_file: file }) => existsSync(join(root, file)));
+const withUncovered = (ledger, aside) => aside.reduce((next, { test_id: id, test_file: file }) => withPerTest(next, id, { ...perTestOf(next, id), red: { done: false, blocked: { vars: [], missing: [], why: `no runner in test-config.json takes its file ${file}`, how: `add a runner that takes ${file} to .pairingbuddy/test-config.json, or remove the file` } } }), ledger);
 
 // What keeps a test of this build from running here, as its RED or GREEN recorded it (shared-node/env-guard.mjs), or null.
 function blockerOf(ledger, id) {

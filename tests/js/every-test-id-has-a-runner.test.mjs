@@ -155,16 +155,40 @@ describe("every test id runs under the runner that takes its file", { concurrenc
 });
 
 // A config change stands: a runner pb would add under a key a config change already decided (removed by the human's
-// accepted proposal, or added once and taken away since) is never applied again; the step stops on the file it cannot run.
-test("a runner a config change removed is never added back for a file no runner takes", () => {
-  const repo = makeRepo({});
+// accepted proposal, or added once and taken away since) is never applied again. The file it would have run holds up only
+// its own tests (Progress rule 0), and which files need a runner is read from the tree (rule 2): once the file is gone,
+// nothing names it. Live: a build stopped 12 times on a file a rework had already removed.
+function removedRunner(repo) {
   const removed = { name: "tests-js", command: "node --test", test_directory: "tests/js", file_pattern: "*.mjs", run_args: [], selector_template: ["{test_file}"] };
   repo.write(".pairingbuddy/run/proposals.json", JSON.stringify({ proposals: [{ kind: "proposal", n: 1, file: "test-config.json", key: "runners.tests-js", old: removed, new: null, reason: "orders tests run under their own runner", status: "kept", by: "pb", at: "2026-12-31T10:00:00.000Z" }] }));
+}
+const ORDERS_ROW = row({ test_id: "t2", test_file: PY_FILE, test_function: "t2" });
+
+test("a file no runner takes after an accepted removal sets aside only its tests, and the rest of the list stands", () => {
+  const repo = makeRepo({});
+  removedRunner(repo);
   repo.write(JS_FILE, "// t1 placeholder\n");
-  repo.artifact(TESTS_KEY, { commit_subject: "add placeholders", files_changed: [JS_FILE], tests: [row()] });
+  repo.write(PY_FILE, "def t2():\n    raise NotImplementedError\n");
+  repo.artifact(TESTS_KEY, { commit_subject: "add placeholders", files_changed: [JS_FILE, PY_FILE], tests: [row(), ORDERS_ROW] });
+
+  const done = step(repo, "placeholders", TESTS_KEY);
+
+  assert.equal(repo.config().runners["tests-js"], undefined, `the removal stands: ${JSON.stringify(repo.config().runners)}`);
+  assert.deepEqual(done.setAside, ["t1"]);
+  assert.equal(repo.ledger().stop, null);
+});
+
+test("a recorded test whose file is gone at HEAD is never demanded, and nothing names it", () => {
+  const repo = makeRepo({});
+  removedRunner(repo);
+  const ledgerPath = join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json");
+  writeLedger(ledgerPath, { ...readLedger(ledgerPath), tests: { perTest: { t1: { selector: { runner_id: "tests-js", test_file: JS_FILE, test_function: "t1" }, red: { done: true }, green: { done: true } } } } });
+  repo.write(PY_FILE, "def t2():\n    raise NotImplementedError\n");
+  repo.artifact(TESTS_KEY, { commit_subject: "add placeholders", files_changed: [PY_FILE], tests: [ORDERS_ROW] });
 
   const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, "checkpoint", "--step", "placeholders", "--from", TESTS_KEY], { cwd: repo.dir, encoding: "utf8", timeout: 30_000, env: env() });
 
-  assert.equal(repo.config().runners["tests-js"], undefined, `the removal stands: ${JSON.stringify(repo.config().runners)}`);
-  assert.match(`${stdout}${stderr}`, /no runner in test-config\.json takes the test file tests\/js\/b\.test\.mjs/, `status ${status}`);
+  assert.equal(status, 0, stderr);
+  assert.doesNotMatch(`${stdout}${stderr}`, /b\.test\.mjs/);
+  assert.equal(repo.ledger().stop, null);
 });
