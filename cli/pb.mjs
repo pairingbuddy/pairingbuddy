@@ -4588,11 +4588,11 @@ function sentBackTo(ledger, contract, { from, upstream, open }) {
   return withStageStatus({ ...ledger, gates: kept, sentBack: [...(ledger.sentBack ?? []), { from, to: upstream, seq: ledger.seq + 1, ...(open === null ? {} : { open }) }] }, upstream, REDO_STATUS);
 }
 
-// The gaps the build is handed now: behaviour (workRoute) no build pass was handed yet, when the build ran before this
+// The gaps the build is handed now: behaviour (workRoute, pendingEdgeGaps) no build pass was handed yet, when the build ran before this
 // stage. They go first, red suite or not, as the red may be just what they lack; a red suite takes its own route only
 // once their send-backs stall.
 function gapsForBuild(ledger, { upstream, edgeFacts }) {
-  const pending = upstream === TDD_STAGE ? pendingEdgeGaps(edgeFacts).filter((gap) => workRoute(gap) === "build") : [];
+  const pending = upstream === TDD_STAGE ? pendingEdgeGaps(edgeFacts) : [];
   return suiteRedProblem({ ledger }) === null || sendBackMayGo(sentBackSeries(ledger), pending.length) ? pending : [];
 }
 

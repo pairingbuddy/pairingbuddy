@@ -259,7 +259,9 @@ from wording.
      step's `new_behaviour` and `new_structure` items, and the session's `pb question add --new-behaviour`, kept as the
      question's `changes` and its item's `kind` (an older question's `defect: true` reads as behaviour). Undeclared, an
      accepted answer is a repair the fixer does or declares; anything else is behaviour. Only declared behaviour becomes a
-     test case: a refused step's own approach is none, and pb's own answer to a doubt offering no option or act (a note
+     test case the build is handed (`pendingEdgeGaps`, `edgeGapsToHand` in `shared-node/edge-behaviour.mjs`): an answer
+     that marks a case covered is the cut with the decision as its reason, and a rename or a move is the fixer's or the
+     refactor route's; a refused step's own approach is none, and pb's own answer to a doubt offering no option or act (a note
      about stacking or scope) is no work at all;
    - a step's behaviours: one per `new_behaviour` item, each kept whole as one gap;
    - which symbols a finding is about: a lens finding's `symbols`, looked for at HEAD (`shared-node/finding-standing.mjs`).
