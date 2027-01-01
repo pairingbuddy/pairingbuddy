@@ -91,15 +91,16 @@ export function unitPlanFacts(root, unit) {
 }
 
 // The unit with its base read now, as every reader of run/unit.json gets it (ARCHITECTURE.md, Progress rules 1 and 2): a
-// stacked unit names the unit it stacks on, never a branch, so its base is that unit's branch now, parked (its local
-// branch) or published (the branch its PR: line names), else the next unit down its Depends on chain with one, else the
-// plan base when none has one (dropped). A base that is no longer that branch moved: pb unit status takes the new one in
-// from where the unit left the old (baseSha).
+// stacked unit's base is the unit its plan's Depends on line names, never a branch or a unit it recorded, so it is that
+// unit's branch now, parked (its local branch) or published (the branch its PR: line names), else the next unit down its
+// Depends on chain with one, else the plan base when none has one (dropped). A base that is no longer that branch moved:
+// pb unit status takes the new one in from where the unit left the old (baseSha).
 export function withDeclaredBase(root, unit) {
   if (typeof unit?.stackedOn?.unit !== "string" || unit.fixOf || !inRepo(unit.plan)) return unit;
   try {
     const { units } = parsePlan(planTextNow(root, planFileOf(root, unit.plan)));
-    for (const name of [unit.stackedOn.unit, ...dependencyChainOf(units, unit.stackedOn.unit).map((below) => below.unit)]) {
+    const { dependsOn: declared } = units.find((candidate) => candidate.unit === unit.unit) ?? { dependsOn: unit.stackedOn.unit };
+    for (const name of [declared, ...dependencyChainOf(units, declared).map((below) => below.unit)].filter(Boolean)) {
       const parked = parkedEntries(root).find((entry) => entry.unit === name && typeof entry.branch === "string");
       const planned = units.find((candidate) => candidate.unit === name);
       const stackedOn = parked ? { unit: name, branch: parked.branch, local: true } : planned?.branch ? { unit: name, pr: planned.pr, branch: planned.branch } : null;

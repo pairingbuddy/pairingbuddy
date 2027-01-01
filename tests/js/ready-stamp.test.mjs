@@ -20,7 +20,7 @@ import { isResolutionError } from "../../shared-node/resolution-error.mjs";
 import { staleStop } from "../../shared-node/stale-stop.mjs";
 import { readStageInputs } from "../../shared-node/stage-inputs.mjs";
 import { staysInRun } from "../../shared-node/parked-paths.mjs";
-import { env, ignorePlan, makeRepo, pb, pbWithEnv } from "./cli-repo-fixture.mjs";
+import { env, ignorePlan, makeRepo, pb, pbWithEnv, pushFromSecondClone } from "./cli-repo-fixture.mjs";
 import { evalGate } from "./publish-fixture.mjs";
 import { changeUnit, publishRun, withPlan } from "./publishable-unit-fixture.mjs";
 
@@ -119,6 +119,28 @@ test("pb unit merge, a pb command that moves HEAD to another tree, reruns the se
   assert.equal(logLines(log).length, 2, "the merge brought a new dependency: the setup ran again");
   assert.equal(readyRecord(repo).head, git(repo, "rev-parse", "HEAD"));
   assert.equal(readyRecord(repo).setupHead, git(repo, "rev-parse", "HEAD"));
+});
+
+// Live: a base move ran the install and the package build, but not the stack the project declares for its full tier, so
+// the tests that needed the moved base's stack ran against the old one. What pb runs after a move is the declared setup, whole.
+test("a base move runs the project's whole declared setup: setup_commands and each runner's full_setup_commands", () => {
+  const repo = makeRepo({ openTask: false, remote: true });
+  const [setupLog, stackLog] = ["setup", "stack"].map((name) => join(repo.dir, "..", `${name}-${Date.now()}.log`));
+  const config = JSON.parse(configText({ setup_commands: [loggingSetup(setupLog)] }));
+  config.runners.fake.full_setup_commands = [loggingSetup(stackLog)];
+  writeFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), JSON.stringify(config));
+  assert.equal(pb(repo, "unit", "open", "--type", "feat", "--slug", "orders").code, 0);
+  writeFileSync(join(repo.dir, "orders.txt"), "orders\n");
+  git(repo, "add", "orders.txt");
+  git(repo, "commit", "-q", "-m", "orders");
+  const unitFile = join(repo.dir, ".pairingbuddy", "run", "unit.json");
+  writeFileSync(unitFile, JSON.stringify({ ...JSON.parse(readFileSync(unitFile, "utf8")), commits: [git(repo, "rev-parse", "HEAD")] }));
+  pushFromSecondClone(repo, "widget.txt");
+
+  const moved = pb(repo, "unit", "rebase");
+
+  assert.equal(moved.code, 0, `${moved.stderr}${moved.stdout}`);
+  assert.deepEqual([logLines(setupLog).length, logLines(stackLog).length], [2, 1], "the base move ran setup_commands and the full setup once each");
 });
 
 test("with no setup_commands, a move of HEAD runs the install derived from a nested lock file, and applies it as setup_commands", () => {

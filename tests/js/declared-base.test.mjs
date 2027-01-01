@@ -61,6 +61,16 @@ describe("withDeclaredBase", () => {
     assert.equal(withDeclaredBase(root, orders), orders);
   });
 
+  // Live: a restack onto another unit's follow-up recorded that unit as the base, and pb then moved the unit back.
+  test("a recorded base the plan does not declare gives way to the declared one: orders stands on widget", (t) => {
+    const root = planDir(t, { widget: [`PR: ${WIDGET_PR} branch: widget`] });
+    const restacked = { ...orders, base: "store", stackedOn: { unit: "store", branch: "store", local: true } };
+
+    const { base, stackedOn } = withDeclaredBase(root, restacked);
+
+    assert.deepEqual([base, stackedOn], ["widget", { unit: "widget", pr: WIDGET_PR, branch: "widget" }]);
+  });
+
   test("a unit on no stack, or a fix of a pull request, is read as it is", (t) => {
     const root = planDir(t, { widget: [`PR: ${WIDGET_V2_PR} branch: widget-v2`] });
     const { stackedOn: _none, ...unstacked } = orders;
