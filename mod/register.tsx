@@ -68,7 +68,7 @@ function viewNow($: EngineInterface, spawns: Spawn[], calls: Call[]): Promise<{ 
     // Once the task has ended, what the runs pb kept say of it is read now too: the snapshot's poll may not have seen them.
     // The plan tree is read now too: a person ticks a box, and pb publish writes its PR: line, after the run has ended.
     // What waits for the human (parked units, the plan's questions) is read now as well.
-    const ended = { ...snapshot, unitOpen: live.unit !== null, task: live.task, plan: live.plan, planPath: live.planPath, planUnit: live.unit, parked: live.parked, planQuestions: live.planQuestions, ...(Number.isNaN(endedMs) ? {} : { now: endedMs }) }
+    const ended = { ...snapshot, unitOpen: live.unit !== null, task: live.task, plan: live.plan, planPath: live.planPath, planUnit: live.unit, parked: live.parked, planQuestions: live.planQuestions, sessionMode: live.sessionMode, ...(Number.isNaN(endedMs) ? {} : { now: endedMs }) }
     const view = live.ledger || !snapshot.ledger ? buildView(live) : buildEndedView(ended)
     return { view, opened: opened === true, note: typeof note === 'string' ? note : null, planPath: live.planPath ?? null }
   })
