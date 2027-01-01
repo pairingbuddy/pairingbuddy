@@ -273,6 +273,9 @@ from wording.
      plans or cycles a cut case, and a gap it names, or one a cut test was written for, is the human's with the cut's
      reason (`edgeGapStates` in `shared-node/edge-behaviour.mjs`), never owed at the task's end;
    - whether a unit promotes: a `Promotes:` line under its heading (`promotesToMain` in `shared-node/human-step.mjs`).
+   - which final check a result names: one the task declares, the unit's in a publish run (`unitFinalChecks` in
+     `shared-node/final-check-results.mjs`), else its scenarios' and plan steps'. `pb final-check` refuses any other id and
+     lists the declared ones.
 2. **Facts come from the tree at HEAD, not stored records.** A claim pb acts on is recomputed at HEAD before pb acts on
    it: conflict markers and dropped base work (`shared-node/detector-born.mjs` retires a detector's question once it no
    longer fires), a finding still standing (`shared-node/finding-standing.mjs`, `shared-node/stale-findings.mjs`), a red

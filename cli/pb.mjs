@@ -116,7 +116,7 @@ import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-statu
 import { baseMoveOf, heldBaseLift, heldBaseRef, parentPublishedCause, parentPublishedOf, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedDirOf, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, retireEntry, retiredRootOf, settledEntries, staleStopOf, unparkRun, writeEntry } from "../shared-node/parked.mjs";
 import { staleClearing, staleStop, staleWords } from "../shared-node/stale-stop.mjs";
 import { answerWord, firstPendingTask, isHeld, openPartOf, parkedAnswers, parkedRoute, parkedUnitName, parkedWait, settledTypeAsk } from "../shared-node/parked-view.mjs";
-import { lineChoices } from "../shared-node/ask-evidence.mjs";
+import { lineChoices, listBounded } from "../shared-node/ask-evidence.mjs";
 import { pbBuild } from "../shared-node/pb-build.mjs";
 import { firesFor, retireStale, staleRestoreTasks } from "../shared-node/detector-born.mjs";
 import { parkedPaths } from "../shared-node/parked-paths.mjs";
@@ -206,7 +206,7 @@ export const USAGE = {
   "question add": "pb question add [--new-behaviour (the work changes behaviour, a defect the review found or behaviour the code lacks: the build writes it test first)] [--recommend '<what you would do, which pb takes as its answer>'] --text <one plain line on what is decided and why it matters, then the details> | --text-file <path|->   (a gap in pb itself, not in the project: pb question add --pb-gap --text <what is wrong in pb>, which goes to pb's gaps record and never into the task)",
   "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> | --value-file <path|-> --reason <words> | --reason-file <path|->   (a file under .pairingbuddy/run/input/, written with the Write tool, holds a value the Bash guard refuses inline)",
   checks: "pb checks",
-  "final-check": "pb final-check <id> --pass|--fail --note <what happened> | --note-file <path|-> | pb final-check run",
+  "final-check": "pb final-check [<id> --pass|--fail --note <what happened> | --note-file <path|->] | pb final-check run",
   "guidance record": "pb guidance record --mode auto|human --kept <n> --dropped <n> [--doubt <words> | --doubt-file <path|->]",
   "stage finish": "pb stage finish",
   "stage stop": `pb stage stop ${Object.keys(STAGE_STOP_REASONS).join("|")}`,
@@ -2096,19 +2096,21 @@ function liftParks(plan) {
 }
 
 // pb final-check <id> --pass|--fail --note <words>: the result of a final check the session ran itself (a live, paid or manual
-// run no test covers), kept on the run's ledger, newest last. A failed one is no doubt for the inbox: G:task-end asks the
-// human while it stands, under auto too, and the report shows each result.
+// run no test covers), kept on the run's ledger, newest last, refused unless the check is declared: the unit's in a publish run
+// (as pb final-check run names them), else the task's. With no id, pb lists them. A failed one holds G:task-end, under auto too.
 function finalCheck(args) {
   if (args.length === 1 && args[0] === "run") return finalChecksRun();
-  const usage = usageLine("final-check");
-  const [id, verdict] = args;
-  const at = args.indexOf("--note");
-  const note = at === -1 ? "" : args.slice(at + 1).join(" ").trim();
-  if (!id || id.startsWith("--") || !["--pass", "--fail"].includes(verdict) || at !== 2 || note === "") throw new UsageError(usage);
-  const { path } = runLedgerPath("no run here, so there is no task to record a final check on");
-  const check = { id, result: verdict.slice(2), note, at: new Date().toISOString() };
-  updateLedger(path, (ledger) => withFinalChecks(ledger, [check]));
-  return { ok: true, recorded: id, result: check.result };
+  const [id, verdict, flag] = args;
+  const note = args.slice(3).join(" ").trim();
+  if (args.length > 0 && (!id || id.startsWith("--") || !["--pass", "--fail"].includes(verdict) || flag !== "--note" || note === "")) throw new UsageError(usageLine("final-check"));
+  const { root, path } = runLedgerPath("no run here, so there is no task to record a final check on");
+  const ledger = readLedger(path);
+  const declared = (isPublishRun(ledger) ? realFinalChecks(liveFinalChecks(unitFinalChecks(readOpenUnit(root)))) : taskScenarios(root, ledger).finalChecks).filter((check) => typeof check.id === "string");
+  const listed = listBounded(declared.map(({ id: named, description }) => `${named} (${description ?? named}): ${finalCheckResults(ledger).find((check) => check.id === named)?.result ?? "no result yet"}`));
+  if (args.length === 0) return { ok: true, finalChecks: declared.length === 0 ? "the task declares no final check" : listed };
+  if (!declared.some((check) => check.id === id)) throw new Refusal(`${JSON.stringify(id)} is no final check of this task, so nothing was recorded. ${declared.length === 0 ? "The task declares no final check" : `Its final checks: ${listed}`}`);
+  updateLedger(path, (current) => withFinalChecks(current, [{ id, result: verdict.slice(2), note, at: new Date().toISOString() }]));
+  return { ok: true, recorded: id, result: verdict.slice(2) };
 }
 
 // How long pb waits on one final check it runs: a live smoke run takes minutes.
