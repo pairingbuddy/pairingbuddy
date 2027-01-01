@@ -3406,13 +3406,13 @@ async function fileRunOfTest(config, row, root, env) {
 // A runner's full_setup_commands start what its full tier needs (a service, a database): pb runs them before it runs a
 // skipped test again under the runner's full_env, and before every full suite, so each must be safe to run again
 // (docker compose up -d --wait, say). Null when they ran or there are none; else the setup's error, naming the command.
-// Each run is kept in run/ready.json (fullSetup, per runner: the dependency stamp, any error) until a full suite stops
-// what they started (stopFullServices), so a single test (once) reuses what an earlier one started, and a setup that
-// failed fails again at once, never in a loop. reused: true when they did not run because pb already ran them.
+// Each run is kept in run/ready.json (fullSetup, per runner: what it was made from, the lock and compose files at HEAD and
+// the config as it stands, any error) until a full suite stops what they started (stopFullServices), so a single test
+// (once) reuses it while none of that changed, and a failed one fails again at once. reused: true when it did not run.
 function startFullServices(root, config, runnerId, { once = false } = {}) {
   const commands = config.runners?.[runnerId]?.full_setup_commands;
   if (!Array.isArray(commands) || commands.length === 0) return { error: null, reused: false };
-  const deps = readyStamp(unitGitCwd(root))?.deps ?? null;
+  const deps = `${readyStamp(unitGitCwd(root))?.deps}:${parkInputs(root)}`;
   const done = readReady(root)?.fullSetup?.[runnerId];
   if (once && done !== undefined && done.deps === deps) return { error: done.error ?? null, reused: true };
   const error = runSetup(root, { setup_env: config.setup_env, setup_commands: commands })?.error ?? null;
