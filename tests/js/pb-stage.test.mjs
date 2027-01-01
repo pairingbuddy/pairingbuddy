@@ -14,7 +14,7 @@ import { execFileSync, spawn, spawnSync } from "./pb-in-process.mjs";
 import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
@@ -25,6 +25,7 @@ import { lensSlug } from "../../shared-node/keys.mjs";
 import { loadStages, pipelineAgents, validateStages } from "../../shared-node/stages.mjs";
 import { graphFor, nextStage } from "../../shared-node/stage-graph.mjs";
 import { COMMIT_FAILED, HUMAN_STOPPED } from "../../shared-node/verbs.mjs";
+import { unbackedDone } from "../../shared-node/preconditions.mjs";
 
 const HUMAN_STOP = { reason: "the human answered stop at G:task-end", seq: 1, code: HUMAN_STOPPED };
 
@@ -353,12 +354,12 @@ describe("safety-net's own order keeps its green run", IN_PARALLEL, () => {
   // one check task end uses (preconditions.mjs unbackedDone). Live: the safety net finished on six findings called fixed
   // with no commit since, and only task end caught it, after the stage had ended.
   const FINDING = { rule: "R", severity: "medium", kind: "risk", title: "orders total ignores quantity", claim: "The orders total sums prices only.", where: "orders.txt:1" };
-  function fixedOrdersFinding() {
+  function fixedOrdersFinding({ where = FINDING.where, declared = ["orders.txt"] } = {}) {
     const repo = makeRepo({ stage: activeStage(NET) });
     writeLedgerField(repo, { subjects: [{ stage: NET, attempt: ATTEMPT, pieces: [], head: git(repo.dir, "rev-parse", "HEAD") }] });
-    writeReturn(repo, `${NET}.lens.config-fit.r1.a${ATTEMPT}`, { findings: [FINDING] });
+    writeReturn(repo, `${NET}.lens.config-fit.r1.a${ATTEMPT}`, { findings: [{ ...FINDING, where }] });
     for (const lens of ["corpus-misalignment", "done-conditions"]) writeReturn(repo, `${NET}.lens.${lens}.r1.a${ATTEMPT}`, { findings: [] });
-    writeReturn(repo, `${NET}.fix.g1.r2.a${ATTEMPT}`, { files_changed: ["orders.txt"] });
+    writeReturn(repo, `${NET}.fix.g1.r2.a${ATTEMPT}`, { files_changed: declared });
     writeReturn(repo, `${NET}.course-checker.g1.r2.a${ATTEMPT}`, { finding_id: "config-fit-1", verdict: "better", mistake: "none", what_went_wrong: "" });
     writeReturn(repo, DOCS_KEY);
     return repo;
@@ -370,7 +371,7 @@ describe("safety-net's own order keeps its green run", IN_PARALLEL, () => {
     ok(repo, "checkpoint", "--step", "docs", "--from", DOCS_KEY);
     ok(repo, "test", "--full");
 
-    assertRefused(pb(repo, "stage", "finish"), /"orders total ignores quantity \(orders\.txt:1\)": the review called it fixed, and nothing since [0-9a-f]{7} changed its file or its test/);
+    assertRefused(pb(repo, "stage", "finish"), /"orders total ignores quantity \(orders\.txt:1\)": the review called it fixed, and nothing since [0-9a-f]{7} changed its file, its test or a file its fix declared/);
     assert.notEqual(repo.ledger().stage.status, "done");
   });
 
@@ -385,6 +386,38 @@ describe("safety-net's own order keeps its green run", IN_PARALLEL, () => {
 
     ok(repo, "stage", "finish");
     assert.equal(repo.ledger().stage.status, "done");
+  });
+
+  // Which test backs a fix is declared (Progress rule 1): the files its fixer says it changed (files_changed), checked
+  // against the tree at HEAD (rule 2), wherever they live. Live: "No test limits <thing>" at a migration, fixed by a test in
+  // the integration suite that holds every check of its kind, was refused as never fixed.
+  const commitFile = (repo, file, text) => {
+    mkdirSync(join(repo.dir, dirname(file)), { recursive: true });
+    writeFileSync(join(repo.dir, file), text);
+    git(repo.dir, "add", file);
+    git(repo.dir, "commit", "-q", "-m", `change ${file}`);
+  };
+  const LIMITS_FIX = { where: "src/orders.py:1", declared: ["tests/test_all_limits.py"] };
+
+  test("a finding whose fix declares a test in the shared suite, changed since: the tree backs it", () => {
+    const repo = fixedOrdersFinding(LIMITS_FIX);
+    commitFile(repo, "tests/test_all_limits.py", "def test_orders_limit(): assert limit('orders') == 10\n");
+
+    assert.equal(unbackedDone(repo.dir, repo.ledger()), null);
+  });
+
+  test("a finding whose declared file did not change since: still named as not fixed", () => {
+    const repo = fixedOrdersFinding(LIMITS_FIX);
+    commitFile(repo, "src/widget.py", "WIDGET = 1\n");
+
+    assert.match(unbackedDone(repo.dir, repo.ledger()) ?? "", /"orders total ignores quantity \(src\/orders\.py:1\)": the review called it fixed/);
+  });
+
+  test("a finding whose anchored file changed since, though its fix declared another: the tree backs it", () => {
+    const repo = fixedOrdersFinding(LIMITS_FIX);
+    commitFile(repo, "src/orders.py", "LIMIT = 10\n");
+
+    assert.equal(unbackedDone(repo.dir, repo.ledger()), null);
   });
 
   test("a stage fail after HEAD moved runs safety-net again from the new HEAD", () => {
