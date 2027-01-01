@@ -405,14 +405,14 @@ function familySection({ task }) {
   return section("SAME BUG ELSEWHERE", `<p>The same bug can show up in these places too, so each got its own test.</p>\n<ul>\n${family.members.map(item).join("\n")}\n</ul>`);
 }
 
-// What the full suite already failed before the task changed anything (its baseline): the run did not count these
+// What the full suite failed before the task changed anything (its baseline) or on a program the machine lacks: not counted
 // against the task's work, so they are listed here once, as the full run excused them. No section when it excused none.
 function alreadyFailingSection({ task }) {
   const rows = codeRunIn(task)?.ledger?.tests?.full?.preexisting ?? [];
   if (rows.length === 0) return "";
   const item = ({ runner, failures, broken }) =>
     broken ? `<li>runner ${escape(runner)}: could not run any test</li>` : `<li>runner ${escape(runner)}:\n<ul>\n${failures.map((line) => `<li>${escape(line)}</li>`).join("\n")}\n</ul></li>`;
-  return section("ALREADY FAILING", `<p>These failed before the task changed anything, so the run did not count them against its work.</p>\n<ul>\n${rows.map(item).join("\n")}\n</ul>`);
+  return section("ALREADY FAILING", `<p>These failed before the task changed anything, or on a program this machine lacks, so the run did not count them against its work.</p>\n<ul>\n${rows.map(item).join("\n")}\n</ul>`);
 }
 
 // The tests that failed and then passed on the same code in the task's full run: pb did not count them, red or green, so

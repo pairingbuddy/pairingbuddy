@@ -378,6 +378,7 @@ describe("report-content", () => {
     assert.ok(section.includes("FAIL a.test.ts &gt; renders a pdf"), section);
     assert.ok(section.includes("frontend") && section.includes("could not run any test"), "the broken runner");
     assert.ok(!section.includes("worker"), "a runner that passed is not listed");
+    assert.ok(section.includes("or on a program this machine lacks"), "a failure the machine's (baseline.mjs judgedRecord) is listed here too");
   });
 
   test("report-flaky: a test that failed and then passed on the same code is listed by runner, as not counted", async () => {

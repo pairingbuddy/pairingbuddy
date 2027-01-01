@@ -155,7 +155,7 @@ describe("each gate asks in plain words", () => {
     assert.equal(question, [
       "Goal: Add order_total.",
       "Built: cart.py; 1 test, all passing.",
-      "Already failing before this task, so not counted: runner backend, 2 tests; runner frontend could not run.",
+      "Failing before this task or on a program this machine lacks, so not counted: runner backend, 2 tests; runner frontend could not run.",
       "Is the task done?",
     ].join("\n"));
   });

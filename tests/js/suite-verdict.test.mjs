@@ -74,6 +74,22 @@ test("suiteGreen: a recorded suite is green only when every failing run in it is
   assert.equal(suiteRed({ passed: true, runs: [failing] }), true);
 });
 
+// A test that fails because it starts a program this machine lacks fails for the machine, not the code: the full suite asks
+// the same question RED and GREEN ask (env-guard.mjs missingPrograms), so such failures never make it red, and they count
+// again once the program is on PATH. A runner that could not start names no failing test, and stays red.
+test("a run whose failing tests fail on a program not on PATH is the machine's, until the program is on PATH", () => {
+  const blocked = { ...node(["✖ widget exports orders"]), excerpt: "✖ widget exports orders\nError: spawnSync widgetctl ENOENT" };
+  const lacking = { mergedSince: true, found: () => false };
+
+  const judged = judgedRecord(raw([blocked]), null, lacking);
+  assert.equal(suiteGreen(judged), true, "no baseline needed: the failure is the machine's");
+  assert.deepEqual(judged.preexisting, [{ runner: "node", failures: ["✖ widget exports orders"], broken: false }]);
+  assert.equal(suiteGreen(judgedRecord(raw([blocked]), null, { ...lacking, found: (name) => name === "widgetctl" })), false, "installed: it counts again");
+  assert.equal(suiteGreen(judgedRecord(raw([blocked]), null, { mergedSince: true })), false, "no machine given: nothing is the machine's");
+  assert.equal(suiteGreen(judgedRecord(raw([{ ...blocked, failures: [] }]), null, lacking)), false, "a runner that could not start names no test");
+  assert.equal(suiteGreen(judgedRecord(raw([{ ...blocked, excerpt: "✖ widget exports orders\nAssertionError: 2 !== 3" }]), null, lacking)), false, "a code failure counts");
+});
+
 // Every module that reads a recorded suite's verdict reads it through suiteGreen or suiteRed (baseline.mjs), never its
 // passed field: a reader around the check is how a failing suite passes.
 test("no path reads a suite result around suiteGreen", () => {
