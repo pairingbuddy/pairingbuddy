@@ -143,8 +143,13 @@ async function untilAccepted(call, firstRefusal = null) {
   throw new StageHalted(out.reason);
 }
 
+// The tests pb set aside with a skipped one (the same missing program, pb tdd skip's setAside): no agent runs for them
+// until the build's end hands one back.
+const setAside = new Set();
+
 async function skipTest(id) {
-  await runStep([`tdd skip ${id}`]);
+  const { result } = await runStep([`tdd skip ${id}`]);
+  for (const one of pbDoc(result)?.setAside ?? []) setAside.add(one);
   return { skipped: true };
 }
 
@@ -234,6 +239,7 @@ const covered = [];
 // GREEN has nothing to do. That holds for a RED rerun after a send-back too, and for pb's own word at GREEN.
 // The route is pb's own rule (shared-node/cycle-next.mjs nextCycleStep), the one its RED and GREEN gates read.
 async function redThenGreen(id, state, testsPath) {
+  if (setAside.has(id)) return { skipped: true };
   const next = nextCycleStep({ red: { done: state.red.includes(id) }, green: { done: state.green.includes(id) }, covered: { done: state.covered.includes(id) } });
   if (next === null) return state.covered.includes(id) ? null : { done: true };
   const red = next === 'red' ? await redStep(id, testsPath, state.scenarios, openedWhy[id] ?? null) : null;
@@ -302,7 +308,10 @@ async function finishStage(state) {
       }
     } else if (Array.isArray(printed?.rebuild) && printed.rebuild.length > 0) {
       // Tests whose records no longer held, or whose cycle never closed: each goes back to its RED, told why.
-      for (const { id, why } of printed.rebuild) openedWhy[id] = why;
+      for (const { id, why } of printed.rebuild) {
+        openedWhy[id] = why;
+        setAside.delete(id);
+      }
       await runCycles(printed.rebuild.map(({ id }) => id), await readState(), testsArtifact);
     } else if (Array.isArray(printed?.mend?.failing)) {
       await mendSuite(printed.mend);

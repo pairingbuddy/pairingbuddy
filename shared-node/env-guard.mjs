@@ -1,8 +1,8 @@
-// A test its runner skips for a missing environment (an opt-in variable, a service that is not running) can never go RED
-// by another try: only the run's environment can change it. Live (2026-12-25): a build pass sent such a test to RED again
-// and again, 40 RED agents in all, each refused as skipped, and never named what the test lacked. pb reads the variables
-// the test file's skip guards read, and on the first skipped run names them and what in test-config.json gives them, so
-// the step's tries end at once. Pure: text and config in, words out.
+// A test its runner skips for a missing environment (an opt-in variable, a service that is not running), or that fails
+// because it starts a program the machine lacks, can never go RED or GREEN by another try: only the environment can change
+// it. Live (2026-12-25): a build pass sent such a skipped test to RED 40 times; live again, every case of a task ran RED and
+// two GREENs on a missing program, and its code was rolled back. pb names what the test lacks on its first run, and the
+// step's tries end at once. Pure: text and config in, words out.
 
 const ENV_REF = [
   /process\.env\.([A-Za-z_]\w*)/g,
@@ -73,3 +73,12 @@ export function envBlocker({ vars, fullEnv, runner, setupError = null, reran = f
   const setup = setupError === null ? "" : `: the full setup failed: ${setupError}`;
   return { vars, missing, why: `it is still skipped under its runner's full_env${vars.length === 0 ? "" : ` (${listed(vars)})`}, so what it needs is not running${setup}`, how };
 }
+
+// The programs a failed run could not start, by the OS's not-found error as the runner printed it (Node's "spawn <name>
+// ENOENT", Python's FileNotFoundError on a bare name, a shell's "<name>: command not found"), that the machine lacks.
+const NOT_FOUND = [/\bspawn(?:Sync)? (\S+) ENOENT\b/g, /FileNotFoundError: \[Errno 2\] No such file or directory: '([^'./\s]+)'/g, /(\S+): command not found\b/g];
+export const missingPrograms = (text, found) => [...new Set(NOT_FOUND.flatMap((pattern) => [...String(text ?? "").matchAll(pattern)].map((match) => match[1])))].filter((name) => !found(name));
+// A test blocked on programs the machine lacks, as envBlocker's record (no guard variable, the programs missing), or null.
+export const programBlocker = (missing) => (missing.length === 0 ? null : { vars: [], missing, why: `it runs ${listed(missing)}, which this machine does not have (not on PATH)`, how: `install ${listed(missing)} where pb runs, and pb builds it again` });
+// Whether a blocker still stands, read from the machine: one on programs lifts once every one is found.
+export const lacksStill = (blocked, found) => !(blocked.vars?.length === 0 && blocked.missing?.length > 0 && blocked.missing.every(found));

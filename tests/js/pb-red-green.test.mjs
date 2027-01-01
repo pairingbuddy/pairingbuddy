@@ -68,7 +68,9 @@ const holds = (files) => Object.entries(files).every(([file, text]) => { try { r
 // A skipUnless of "file:<path>" skips unless that file exists: a service a setup command starts.
 const given = (name) => (name.startsWith("file:") ? existsSync(name.slice(5)) : Boolean(process.env[name]));
 const skips = (outcome) => typeof outcome === "object" && outcome !== null && typeof outcome.skipUnless === "string" && !given(outcome.skipUnless);
-const exitOf = (outcome) => (skips(outcome) ? 0 : typeof outcome === "object" && outcome !== null && typeof outcome.skipUnless === "string" ? exitOf(outcome.then) : typeof outcome === "object" && outcome !== null ? (holds(outcome.while) ? 0 : 1) : outcome);
+// An outcome { spawns: "<program>" } fails before any assertion, as a test that starts a program the machine lacks does.
+const exitOf = (outcome) => (typeof outcome?.spawns === "string" ? 1 : skips(outcome) ? 0 : typeof outcome === "object" && outcome !== null && typeof outcome.skipUnless === "string" ? exitOf(outcome.then) : typeof outcome === "object" && outcome !== null ? (holds(outcome.while) ? 0 : 1) : outcome);
+for (const one of argv) if (typeof outcomes[one]?.spawns === "string") console.log("Error: spawnSync " + outcomes[one].spawns + " ENOENT");
 for (const one of argv) if (skips(outcomes[one])) console.log(one + " SKIPPED (needs " + outcomes[one].skipUnless + ")");
 const codeOf = (one) => {
   const inFile = Object.entries(outcomes).filter(([name]) => name.startsWith(one + "::")).map(([, outcome]) => exitOf(outcome));
@@ -1407,6 +1409,31 @@ describe("stage finish and the report", IN_PARALLEL, () => {
     assert.equal(repo.ledger().tests.perTest.t1.red, undefined, "its RED is open again");
   });
 
+  // A fact of the machine is read from the machine: a test set aside for a missing program comes back to its RED once the
+  // program is found on PATH, and stays set aside while it is not.
+  const blockedOn = (repo, program) => updateLedger(repo.ledgerPath, (current) => ({ ...current, tests: { ...current.tests, perTest: { t1: { selector: { runner_id: "fake", test_file: "tests/a.mjs", test_function: "t1" }, red: { done: false, blocked: { vars: [], missing: [program], why: "w", how: "h" } } } } } }));
+  test("a test set aside for a missing program goes back to its RED once the machine has the program", () => {
+    const repo = finishable();
+    placeholdersDone(repo);
+    blockedOn(repo, "widgetctl");
+    const bin = makeDir("pb-bin-");
+    writeFileSync(join(bin, "widgetctl"), "#!/bin/sh\n", { mode: 0o755 });
+    const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, "stage", "finish"], { cwd: repo.dir, encoding: "utf8", env: { ...gitEnv(), PATH: `${bin}:${process.env.PATH}` } });
+
+    assert.equal(status, 0, stderr);
+    assert.deepEqual(pbJson(stdout).rebuild.map(({ id }) => id), ["t1"]);
+  });
+
+  test("a test set aside for a missing program the machine still lacks is never rebuilt", () => {
+    const repo = finishable();
+    placeholdersDone(repo);
+    blockedOn(repo, "widgetctl");
+
+    const result = pb(repo, "stage", "finish");
+
+    assert.match(result.stderr, /never ran here \(t1\)/);
+  });
+
   test("a test the human cut, still in the test list, does not keep the stage from finishing", () => {
     const repo = finishable([row("t1"), row("t2")]);
     placeholdersDone(repo);
@@ -1699,6 +1726,62 @@ describe("a selected test its runner skips", IN_PARALLEL, () => {
 
     assertRefused(repo, repo.head(), refused, /the full setup failed: the setup command node -e process\.exit\(3\) failed/);
     assert.match(refused.stderr, /^pb: nothing new: /m);
+  });
+
+  // Live (80 minutes, no commit): every test of a task started a program the machine lacked, and each case ran RED and two
+  // GREENs, each said it could not judge, and pb skipped the case and rolled back the code it wrote. A missing program is a
+  // fact of the machine: the step's work is kept, its tries end at once, and the test waits for the program.
+  const SPAWNS = { "tests/a.mjs::t1": { spawns: "widgetctl" } };
+
+  test("RED whose test cannot start a program the machine lacks keeps the test, ends its tries, and records the blocker", () => {
+    const repo = makeRepo({ outcomes: SPAWNS });
+    const seed = repo.head();
+    repo.write("tests/a.mjs", 'test("t1", () => { spawnSync("widgetctl", ["list"]); });\n');
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+
+    const refused = step(repo, "red", redKey());
+
+    assert.equal(refused.code, 1, refused.stderr);
+    assert.match(refused.stderr, /widgetctl, which this machine does not have/);
+    assert.match(refused.stderr, /^pb: nothing new: /m, "the step's tries end here");
+    assert.notEqual(repo.head(), seed, "the test is kept");
+    assert.deepEqual(repo.committed(), ["tests/a.mjs"]);
+    const { red } = repo.ledger().tests.perTest.t1;
+    assert.equal(red.done, false, "no RED: it failed for the machine, not the missing behaviour");
+    assert.deepEqual(red.blocked.missing, ["widgetctl"]);
+  });
+
+  test("GREEN whose test cannot start a program the machine lacks keeps the code, never rolled back, and ends its tries", () => {
+    const repo = makeRepo();
+    greenReady(repo, { outcomes: SPAWNS });
+
+    const refused = step(repo, "green", greenKey());
+
+    assert.match(refused.stderr, /^pb: nothing new: /m);
+    assert.doesNotMatch(refused.stderr, /put back to the last commit/);
+    assert.deepEqual(repo.committed(), ["src.mjs"], "the code is kept");
+    assert.equal(repo.ledger().tests.perTest.t1.green.done, false);
+    assert.deepEqual(repo.ledger().tests.perTest.t1.green.blocked.missing, ["widgetctl"]);
+  });
+
+  // Found once: the skip that ends the blocked test's tries sets aside every other open test of the task whose file runs
+  // the program, with the same blocker, so no RED or GREEN agent rediscovers it; nothing is rolled back.
+  test("the skip of a test blocked on a missing program sets aside the open tests whose files name it as a word, and undoes nothing", () => {
+    const rows = [row("t1"), row("t2"), row("t3", { test_file: "tests/b.mjs" })];
+    const repo = makeRepo({ outcomes: SPAWNS, rows });
+    repo.write("tests/a.mjs", 'test("t1", () => { spawnSync("widgetctl", ["list"]); });\ntest("t2", () => { throw new Error("not implemented"); });\n');
+    repo.write("tests/b.mjs", 'test("t3", () => { spawnSync("widgetctl2"); throw new Error("not implemented"); });\n');
+    git(repo.dir, "add", "tests/b.mjs");
+    git(repo.dir, "commit", "-qm", "add placeholders");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+    step(repo, "red", redKey());
+
+    const skipped = assertPasses(pb(repo, "tdd", "skip", "t1"));
+
+    assert.deepEqual(skipped.setAside, ["t2"]);
+    assert.equal(skipped.undone, undefined, "nothing rolled back for the machine");
+    assert.deepEqual(repo.ledger().tests.perTest.t2.red.blocked.missing, ["widgetctl"]);
+    assert.equal(repo.ledger().tests.perTest.t3, undefined);
   });
 
   test("with full_env in test-config.json, the skipped test runs there and that run judges RED and GREEN", () => {
