@@ -429,6 +429,7 @@ describe("pb's own merge never drops the base's work", () => {
 describe("every other place that accepts the merge refuses it", () => {
   test("the restack refuses before it touches anything", () => {
     const { repo, merge } = unitWithDroppedMerge();
+    writeFileSync(join(repo.dir, PLAN_PATH), PLAN.replace("#### PR: Second\n", "#### PR: Second\n\nDepends on: First\n"));
 
     const result = pb(repo, "unit", "rebase", "--onto", "First");
 

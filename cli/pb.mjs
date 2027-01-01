@@ -1707,24 +1707,16 @@ function questionSettle(args) {
   }
 }
 
-// An answer that asks pb to restack the unit (stack.mjs restackAct), settled between tasks: in auto mode, or when the
-// human gave it, pb moves the unit onto the other unit's branch now (restackUnit) and settles it as restack; a restack
-// git could not make is settled as keep beside the doubt that says why. Outside auto mode pb's own answer moves nothing:
-// it rewrites the unit's branch, so the question is opened again for the human, as Claude Code asks before such a step.
-// Null for any other answer, and for pb's own restack answer the session settles with another verb (its verb wins).
+// An answer that asks pb to restack the unit (stack.mjs restackAct), settled between tasks: pb moves the unit onto the unit
+// its plan's Depends on line names (restackUnit, a merge that rewrites nothing) and settles it as restack; a restack pb
+// refuses, onto any other unit too, is settled as keep beside the doubt that says why. Null for any other answer, and for
+// pb's own restack answer the session settles with another verb (its verb wins).
 function restackSettle(root, n, how) {
   if (!existsSync(unitPathOf(root))) return null;
   const question = readUnitOrRefuse(root).questions?.[n - 1];
   const act = question === undefined || typeof question.answer !== "string" || question.settled !== undefined ? null : answerAct(question);
   if (act?.does !== "restack" || typeof act.onto !== "string") return null;
   if (settleVerbOf(question, how) !== "restack") return null;
-  const auto = autoHere(root);
-  if (question.answeredBy === "pb" && !auto) {
-    const { answer: _answer, answeredBy: _by, answeredAt: _at, ...open } = question;
-    const unit = readUnitOrRefuse(root);
-    writeJsonAtomic(unitPathOf(root), { ...unit, questions: unit.questions.map((q, i) => (i === n - 1 ? open : q)) });
-    return { ok: true, n, settled: null, asks: `pb would move this unit onto ${act.onto}'s branch, since its work is needed here and is not on this branch. That rewrites the unit's branch, so the human decides: question ${n} is open in /pb-questions; answer it "${act.answer}" to move it, or "Leave it on this branch". Run pb plan next and go on.` };
-  }
   // A restack pb refuses (the other unit merged or closed since, the tree is dirty) is settled too, beside a doubt that
   // says why: an answer that can never be carried out must not hold the plan.
   let done;
@@ -5825,13 +5817,13 @@ function answersToSettle(root) {
   return answeredQuestions(readUnit(root)).map((q) => ({ n: q.n, task: q.task, question: q.ambiguity, answer: q.answer, ...(settleVerb(q) === null ? {} : { settle: `pb question settle ${q.n} --${settleVerb(q)}` }) }));
 }
 
-// A Depends on line the plan gained after the open unit opened, naming a unit built on its own branch that is not under
-// this one: pb raises a restack onto it once (stack.mjs restackAct), decided by pb, which pb plan next then hands on to
-// settle like any answer that asks pb to act (in auto mode it moves the unit; else the human is asked).
+// A Depends on line the plan gained after a unit on no stack opened (a stacked one follows its line: withDeclaredBase),
+// naming a unit built on its own branch: pb raises a restack onto it once (stack.mjs restackAct), decided by pb, which pb
+// plan next then hands on to settle like any answer that asks pb to act.
 function askDependsOnRestack(root, units) {
   const unit = readOpenUnit(root);
   const dependsOn = unit === null ? null : units.find(({ unit: name }) => name === unit.unit)?.dependsOn;
-  if (typeof dependsOn !== "string" || [unit.stackedOn?.unit, ...dependencyChainOf(units, unit.stackedOn?.unit).map(({ unit: name }) => name)].includes(dependsOn)) return;
+  if (typeof dependsOn !== "string" || unit.stackedOn !== undefined) return;
   if ((unit.questions ?? []).some((q) => q.act?.does === "restack" && q.act.onto === dependsOn)) return;
   // Built now: parked with its branch, or its pull request open (read from gh, not from what the unit recorded at open).
   const pr = units.find(({ unit: name }) => name === dependsOn)?.pr;
@@ -7853,6 +7845,9 @@ function restackUnit(root, onto) {
   const named = unitByName(root, onto, { lookUp: true });
   const name = named?.unit ?? onto;
   if (named?.candidate.open === true || name === unit.unit) throw new Refusal(`"${onto}" is the open unit itself. Nothing was touched`);
+  // A unit's base is the unit its plan's Depends on line names (withDeclaredBase), and nothing else.
+  const declared = existsSync(planFileOf(root, unit.plan ?? "")) ? parsePlan(readFileSync(planFileOf(root, unit.plan), "utf8")).units.find((planned) => planned.unit === unit.unit)?.dependsOn : null;
+  if (declared !== name) throw new Refusal(`the plan's Depends on line puts this unit on ${declared ?? "no other unit"}, and a unit's base is only what that line names, so it is not moved onto ${name}: change that line to move it. Nothing was touched`);
   if (unit.stackedOn?.unit === name) return { ok: true, restacked: false, already: true, base: unit.base, baseSha: unit.baseSha };
   if (branchHoldingRun(root) !== null) throw new Refusal(`a task's run is open, and its record holds the shas of its own work: the unit moves onto ${name} between tasks. Nothing was touched`);
   const branch = currentBranch(root);
@@ -10314,11 +10309,14 @@ function watchHead() {
 const headAndBranch = (root) => tryGit(root, ["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"]);
 
 // After a verb moved HEAD or the branch, the checkout is compared with the stamp of the state pb last made ready, and the
-// setup reruns when they differ (freshenReady). Returns what ran, or null.
+// setup reruns when they differ (freshenReady), whole: each runner's full_setup_commands too. Returns what ran, or null.
 function readyAfterMove({ root, at }, name) {
   try {
     if (headAndBranch(root) === at) return null;
-    return freshenReady(root, `pb ${name} moved HEAD to a state other than the one pb last made ready`);
+    const ran = freshenReady(root, `pb ${name} moved HEAD to a state other than the one pb last made ready`);
+    const config = ran === null || ran.error !== undefined ? null : setupOf(root).config;
+    for (const id of Object.keys(config?.runners ?? {})) startFullServices(root, config, id);
+    return ran;
   } catch {
     return null;
   }

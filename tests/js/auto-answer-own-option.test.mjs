@@ -12,6 +12,7 @@ import { join } from "node:path";
 
 import { GO_ON_ANSWER, addQuestions, pbDecisions, reworkTask } from "../../shared-node/questions.mjs";
 import { existingTaskFor } from "../../shared-node/task-once.mjs";
+import { proofDoubtText } from "../../shared-node/mutation-proof.mjs";
 import { makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
 
@@ -65,6 +66,18 @@ test("a question with no option of its own is answered as the task says, with no
   assert.equal(question.answer, GO_ON_ANSWER);
   assert.equal(question.act, undefined, "no restack the question did not offer");
   assert.ok(pbDecisions(decidedUnit).some(({ ambiguity, answer }) => ambiguity === doubt.ambiguity && answer === GO_ON_ANSWER), "listed for the human at the end");
+});
+
+// Live: two doubts of pb's proof (a test passed at once, and the file its mutation changed was not counted as production
+// code) named a file only another unit's branch had, and pb answered them "Restack on <that unit>", which merged that
+// unit's branch in. An option that carries an act belongs to the question it was made for: a proof doubt offers none.
+test("a doubt of pb's proof about a test is answered as the task says, never with a restack onto the unit its file names", () => {
+  const orders = { unit: "orders", stackedOn: { unit: "widget", branch: "pb/widget", local: true }, otherUnits: [{ unit: "orders follow-up", built: true, files: ["src/orders-total.js"] }], questions: [] };
+  const doubts = [{ survived: true, file: "src/orders-total.js" }, { survived: false, missing: "src/orders-total.js is not counted as production code" }].map((proof) => ({ step: "pb's proof", ambiguity: proofDoubtText("orders total sums the lines", proof) }));
+
+  const questions = addQuestions(orders, { gate: "G:publish", task: "Task 2", doubts }, AT).questions;
+
+  assert.deepEqual(questions.map(({ answer, act, options }) => ({ answer, act, options })), doubts.map(() => ({ answer: GO_ON_ANSWER, act: undefined, options: undefined })));
 });
 
 // Who answered is declared on the answer when pb records it (answeredBy), and every label reads it: a rework pb settled

@@ -1,8 +1,8 @@
 // pb unit rebase --onto <unit>: an open unit that finds mid-way it needs another unit's work moves onto that unit's branch,
 // never duplicating the work. The other branch's head is merged into the unit, as pb takes a moved base in, so no commit of
 // the unit's is rewritten and a branch that holds base merges moves too; its record names the new base, and a conflict is
-// committed marked for the Mend, as a base merge's. The other unit answers to each of its names (shared-node/unit-names.mjs). In auto mode pb restacks itself when a
-// question declares a restack, or the plan gains a Depends on line; outside auto mode it asks.
+// committed marked for the Mend, as a base merge's. The other unit answers to each of its names (shared-node/unit-names.mjs). pb restacks itself when a
+// question declares a restack, or the plan gains a Depends on line. Only onto the unit the plan's Depends on line names.
 import "./isolated-tmpdir.mjs";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -40,7 +40,7 @@ const commitFile = (repo, file, content, message) => {
 // An open unit "Second" on main with one recorded commit of its own, and the plan's unit "First" built on first-branch,
 // whose pull request is open. conflict: both write shared.txt, so the merge cannot settle it. baseMerge: main moves after
 // Second's commit and pb takes it in by a merge before First's branch is cut from the moved main.
-function restackRepo({ conflict = false, dependsOn = false, baseMerge = false } = {}) {
+function restackRepo({ conflict = false, dependsOn = true, baseMerge = false } = {}) {
   const repo = makeRepo({ openTask: false, remote: true });
   const opened = pb(repo, "unit", "open", "--type", "feat", "--slug", "second");
   assert.equal(opened.code, 0, outputOf(opened));
@@ -154,6 +154,34 @@ describe("pb unit rebase --onto <unit>", () => {
     assert.equal(readFileSync(unitPath(repo), "utf8"), before);
   });
 
+  // Live: a restack onto another unit's follow-up merged that unit's branch in and recorded it as the base. A unit's base
+  // is what the plan's Depends on line resolves to, and nothing else: a restack onto any other unit is refused.
+  test("a unit the plan's Depends on line does not name is refused, and nothing is touched", () => {
+    const setup = restackRepo({ dependsOn: false });
+    const before = readFileSync(unitPath(setup.repo), "utf8");
+
+    const result = restack(setup);
+
+    assert.equal(result.code, 1, outputOf(result));
+    assert.match(outputOf(result), /Depends on/);
+    assert.equal(git(setup.repo, "rev-parse", "HEAD"), setup.own);
+    assert.equal(readFileSync(unitPath(setup.repo), "utf8"), before);
+  });
+
+  test("a restack answer onto a unit the plan does not declare is never carried out when settled", () => {
+    const setup = restackRepo({ dependsOn: false });
+    const act = restackAct("First");
+    const unit = addQuestions(readUnit(setup.repo), { gate: "session", task: "Task B", doubts: [{ step: "s", ambiguity: "A stored answer?", options: [act.answer, "Leave it"], act }] });
+    writeUnit(setup.repo, unit);
+
+    const settled = pbWithEnv(setup.repo, { ...setup.ghEnv(), PAIRINGBUDDY_GATE_POLICY: "auto" }, "question", "settle", String(unit.questions.length), "--restack");
+
+    assert.equal(settled.code, 0, outputOf(settled));
+    assert.equal(readUnit(setup.repo).base, "main");
+    assert.equal(readUnit(setup.repo).stackedOn, undefined);
+    assert.equal(git(setup.repo, "rev-parse", "HEAD"), setup.own);
+  });
+
   test("a unit that is not a built unit of the plan is refused", () => {
     const setup = restackRepo();
     const result = pbWithEnv(setup.repo, setup.ghEnv(), "unit", "rebase", "--onto", "Nobody");
@@ -248,6 +276,7 @@ describe("pb unit rebase --onto a parked unit", () => {
     const opened = pb(repo, "unit", "open", "--type", "chore", "--slug", "import", "--plan", PLAN_PATH);
     assert.equal(opened.code, 0, outputOf(opened));
     assert.equal(JSON.parse(opened.stdout).base, "main", "opened on the base");
+    writeFileSync(join(repo.dir, PLAN_PATH), plan.replace("#### PR: Import\n", "#### PR: Import\n\nDepends on: Export\n"));
     const own = commitFile(repo, "import.txt", "import\n", "import");
     writeUnit(repo, { ...readUnit(repo), commits: [own] });
     return { repo, parkedBranch, parkedId, parkedTip: git(repo, "rev-parse", `refs/heads/${parkedBranch}`) };
@@ -354,18 +383,15 @@ describe("pb restacks a unit itself when it needs another unit's work", () => {
     assert.equal(git(setup.repo, "rev-parse", "HEAD"), setup.own);
   });
 
-  test("outside auto mode, pb asks the human instead of moving the unit", () => {
+  test("outside auto mode too, pb's restack onto the unit the plan declares is carried out: the plan is the declaration", () => {
     const setup = restackRepo();
     const n = raiseDoubt(setup);
 
     const settled = pbWithEnv(setup.repo, { ...setup.ghEnv(), PAIRINGBUDDY_GATE_POLICY: "" }, "question", "settle", String(n), "--restack");
 
     assert.equal(settled.code, 0, outputOf(settled));
-    assert.match(JSON.parse(settled.stdout).asks, /First/);
-    const record = readUnit(setup.repo);
-    assert.equal(record.base, "main", "the unit stays where it is");
-    assert.equal(record.questions[n - 1].answer, undefined, "the question is open for the human");
-    assert.equal(git(setup.repo, "rev-parse", "HEAD"), setup.own);
+    assert.equal(readUnit(setup.repo).base, "first-branch");
+    assert.equal(git(setup.repo, "rev-parse", "HEAD^2"), setup.firstTip);
   });
 
   test("a Depends on line the plan gained after the unit opened becomes a restack to settle at pb plan next", () => {

@@ -178,7 +178,7 @@ describe("pb unit rework --onto <unit>", () => {
   const ontoPlan = [
     "# Plan", "", "## Tasks", "", "### Tracer 1: Data", "",
     "#### PR: First", "", `PR: ${FAKE_PR_URL}`, "", "- [x] **Task A**", "", "  Add the first part.", "",
-    "#### PR: Second", "", "- [x] **Task B**", "", "  Build the second part.", "",
+    "#### PR: Second", "", "Depends on: First", "", "- [x] **Task B**", "", "  Build the second part.", "",
   ].join("\n");
   const commitFile = (repo, file, content, message) => {
     writeFileSync(join(repo.dir, file), content);
@@ -236,7 +236,7 @@ describe("pb unit rework <parked unit> --onto <unit>", () => {
   const threePlan = [
     "# Plan", "", "## Tasks", "", "### Tracer 1: Data", "",
     "#### PR: First", "", "- [x] **Task A**", "", "  Add the first part.", "",
-    "#### PR: Second", "", "- [x] **Task B**", "", "  Build the second part.", "",
+    "#### PR: Second", "", "Depends on: First", "", "- [x] **Task B**", "", "  Build the second part.", "",
     "#### PR: Third", "", "- [ ] **Task C**", "", "  Build the third part.", "",
   ].join("\n");
   const commitFile = (repo, file, content, message) => {
