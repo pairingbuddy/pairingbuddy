@@ -2,7 +2,7 @@
 // never duplicating the work. The other branch's head is merged into the unit, as pb takes a moved base in, so no commit of
 // the unit's is rewritten and a branch that holds base merges moves too; its record names the new base, and a conflict is
 // committed marked for the Mend, as a base merge's. The other unit answers to each of its names (shared-node/unit-names.mjs). In auto mode pb restacks itself when a
-// doubt names another unit's built work, or the plan gains a Depends on line; outside auto mode it asks.
+// question declares a restack, or the plan gains a Depends on line; outside auto mode it asks.
 import "./isolated-tmpdir.mjs";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -10,7 +10,8 @@ import { execFileSync } from "./pb-in-process.mjs";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { addQuestions, answerAct } from "../../shared-node/questions.mjs";
+import { addQuestions } from "../../shared-node/questions.mjs";
+import { restackAct } from "../../shared-node/stack.mjs";
 import { env, makeRepo, pb, pbWithEnv, pushFromSecondClone } from "./cli-repo-fixture.mjs";
 import { FAKE_PR_URL, installGhShim, viewsEnv } from "./gh-shim-fixture.mjs";
 import { evalGate } from "./publish-fixture.mjs";
@@ -322,29 +323,11 @@ describe("pb unit rebase --onto a parked unit", () => {
 describe("pb restacks a unit itself when it needs another unit's work", () => {
   const doubt = "The task needs the export format First builds, which is not on this branch. Build it here too?";
 
-  test("a doubt about a unit built on its own branch is answered with a restack onto it, carried out between tasks", () => {
-    const unit = { unit: "Second", otherUnits: [{ unit: "First", built: true, files: ["first.txt"] }] };
-
-    const question = addQuestions(unit, { gate: "session", task: "Task B", doubts: [{ step: "s", ambiguity: doubt }] }).questions.at(-1);
-
-    assert.match(question.answer, /^Restack on First/);
-    assert.deepEqual(answerAct(question), { answer: "Restack on First", does: "restack", onto: "First" });
-    assert.equal(question.settled, undefined, "an act is settled at the next task boundary");
-  });
-
-  test("a doubt about a unit not built yet is never a restack", () => {
-    const unit = { unit: "Second", otherUnits: [{ unit: "First", built: false, files: [] }] };
-
-    const question = addQuestions(unit, { gate: "session", task: "Task B", doubts: [{ step: "s", ambiguity: doubt }] }).questions.at(-1);
-
-    assert.equal(question.act, undefined);
-    assert.match(question.answer, /not built yet/);
-  });
-
   const raiseDoubt = (setup) => {
-    const added = pb(setup.repo, "question", "add", "--text", doubt);
-    assert.equal(added.code, 0, outputOf(added));
-    return JSON.parse(added.stdout).n;
+    const act = restackAct("First");
+    const unit = addQuestions(readUnit(setup.repo), { gate: "session", task: "Task B", doubts: [{ step: "s", ambiguity: doubt, options: [act.answer, "Build it here"], act }] });
+    writeUnit(setup.repo, unit);
+    return unit.questions.length;
   };
 
   test("in auto mode, settling that answer restacks the unit", () => {

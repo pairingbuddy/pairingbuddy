@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { addQuestions, reworkTask } from "../../shared-node/questions.mjs";
+import { GO_ON_ANSWER, addQuestions, pbDecisions, reworkTask } from "../../shared-node/questions.mjs";
 import { existingTaskFor } from "../../shared-node/task-once.mjs";
 import { makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
@@ -49,6 +49,22 @@ test("a doubt that offers options is answered by them, never by the plan's graph
 
   assert.equal(question.answer, "Add the field");
   assert.equal(question.act, undefined, "no restack the doubt did not offer");
+});
+
+// Live: a product question with no recommendation ("does this change need a new decision record?") named a word that was
+// also the name of the unit under this one, and pb answered it with a note about that unit's stacking. A question pb
+// decides with no option of its own is answered for itself, as the task says, never with another unit's or question's text.
+test("a question with no option of its own is answered as the task says, with no other unit's or decision's text", () => {
+  const widgetDecision = { gate: "session", task: "Task 1", step: "the session", ambiguity: "Is the widget unit's work on this branch?", answer: "Go on: widget's work is under this unit (it is stacked on its branch)", answeredBy: "pb", answeredAt: AT.at, settled: "keep" };
+  const orders = { unit: "orders", stackedOn: { unit: "widget", branch: "pb/widget", local: true }, under: [{ unit: "widget", files: ["src/widget.js"] }], otherUnits: [{ unit: "pricing", built: true, files: ["src/pricing.js"] }], questions: [widgetDecision] };
+  const doubt = { step: "the session", ambiguity: "Does the orders change to widget totals and pricing need a new decision record? Options: a new record, change the code, or judge it out of scope." };
+
+  const decidedUnit = addQuestions(orders, { gate: "session", task: "Task 2", doubts: [doubt] }, AT);
+  const question = decidedUnit.questions.at(-1);
+
+  assert.equal(question.answer, GO_ON_ANSWER);
+  assert.equal(question.act, undefined, "no restack the question did not offer");
+  assert.ok(pbDecisions(decidedUnit).some(({ ambiguity, answer }) => ambiguity === doubt.ambiguity && answer === GO_ON_ANSWER), "listed for the human at the end");
 });
 
 // Who answered is declared on the answer when pb records it (answeredBy), and every label reads it: a rework pb settled

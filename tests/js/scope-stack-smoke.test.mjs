@@ -1,6 +1,5 @@
 // Three gaps one real run showed, each decided by pb in auto mode, never left for the human to find later:
-// 1. A unit whose work needs another unit's work stacks on that unit, even with no Depends on line, and pb's own answer
-//    to a doubt about another unit's work reads the plan's graph and the branches, never "go on as the task says".
+// 1. A unit whose work needs another unit's work stacks on that unit, even with no Depends on line.
 // 2. A scope review finding that says the scoped change will break a file joins the scope as a step, never left as is.
 // 3. A plan task's explicit smoke and verification steps are never dropped: pb runs what it can unattended, and a live,
 //    paid run is an open check carried to the plan's final verification task and the draft's How to test locally.
@@ -13,7 +12,6 @@ import { join } from "node:path";
 
 import { buildKey } from "../../shared-node/keys.mjs";
 import { inferredDependency } from "../../shared-node/stack.mjs";
-import { addQuestions, GO_ON_ANSWER } from "../../shared-node/questions.mjs";
 import { refactorSteps } from "../../shared-node/stage-run.mjs";
 import { scopeDoubts } from "../../shared-node/gates.mjs";
 import { isLiveCheck, planChecksOf, realFinalChecks, taskFinalChecks, withOpenChecks } from "../../shared-node/plan-checks.mjs";
@@ -57,32 +55,6 @@ describe("a unit whose work needs another unit's work", () => {
     const plain = [planUnit("A"), planUnit("B", { body: "Tidy the index of the docs." })];
 
     assert.equal(inferredDependency({ units: plain, unit: "B", branchFiles: { A: ["src/index.js"] } }), null);
-  });
-
-  const doubt = "The task deletes old-reviewer, but its replacement code-safety-net is not on this branch. Delete it anyway?";
-  const decided = (unit) => addQuestions(unit, { gate: "G:scope", task: "Task of Retire reviewer", doubts: [{ step: "scoping", ambiguity: doubt }] }).questions.at(-1).answer;
-
-  test("pb's answer to a doubt about a unit not under this one is never to go on as the task says", () => {
-    const unit = { unit: "Retire reviewer", otherUnits: [{ unit: "Safety net", built: true, files: ["agents/code-safety-net.md"] }] };
-
-    const answer = decided(unit);
-
-    assert.notEqual(answer, GO_ON_ANSWER);
-    assert.match(answer, /Safety net/);
-    assert.match(answer, /not on this branch/);
-  });
-
-  test("pb's answer to a doubt about the unit this one is stacked on is to go on: that work is under it", () => {
-    const unit = { unit: "Retire reviewer", stackedOn: { unit: "Safety net", branch: "pb/safety-net", local: true }, under: [{ unit: "Safety net", files: ["agents/code-safety-net.md"] }] };
-
-    assert.match(decided(unit), /^Go on: .*Safety net.* under this unit/);
-  });
-
-  test("a doubt about a unit the plan has not built yet waits for it, never breaks what it needs", () => {
-    const unit = { unit: "Retire reviewer", otherUnits: [{ unit: "Safety net", built: false, files: [] }] };
-    const answer = addQuestions(unit, { gate: "G:scope", task: "T", doubts: [{ step: "s", ambiguity: "Does this need the Safety net unit first?" }] }).questions.at(-1).answer;
-
-    assert.match(answer, /Safety net.*not built yet/);
   });
 });
 
