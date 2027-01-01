@@ -1809,7 +1809,7 @@ const QUESTION_SENDER = "question add: accepted work";
 // fixer) when that stage already ran, as the safety net's own send-back does (sentBackTo): a held stage, or a refused task
 // end, then gives way to it. It buys that send-back once, as each item buys the run that hands it. Returns the stage, or null.
 function backToItsStage(path, item) {
-  const [contract, upstream] = [loadStages(PLUGIN_ROOT), workRoute(item) === "build" ? TDD_STAGE : SAFETY_NET_STAGE];
+  const [contract, upstream] = [loadStages(PLUGIN_ROOT), itsStage([item])];
   let went = null;
   updateLedger(path, (ledger) => {
     if (!(ledger.stages ?? []).some(({ name, status }) => name === upstream && status === "done")) return ledger;
@@ -1818,6 +1818,9 @@ function backToItsStage(path, item) {
   });
   return went;
 }
+
+// The one stage undone items send the run back to (workRoute): the build when any is behaviour, else the safety net's fixer.
+const itsStage = (items) => (items.some((item) => workRoute(item) === "build") ? TDD_STAGE : SAFETY_NET_STAGE);
 
 // pb question add --pb-gap --text <words>: a gap in pb itself (a step that cannot work, a check pb lacks, a wrong route),
 // which is no decision about the project. It goes to pb's own gaps record (pb-gaps.mjs), kept with the reports, never into
@@ -4078,8 +4081,8 @@ function edgeGapsShown(root, ledger) {
 const EDGE_SENDER = "task end: edge gaps";
 
 // No task ends on behaviour pb handed back to the build that no finished test was written for (edgeGapStates): the
-// safety net's send-back may have been refused, or the route has no build. The run goes back to the build within the
-// send-back cap, whose finish hands each gap to its placeholders step; past it, or with no build on the route, each gap
+// safety net's send-back may have been refused, or the route has no build. The run goes back to the stage that does them
+// (itsStage) within the send-back cap, the build first if any is behaviour; past it, or with no such stage on the route, each gap
 // is left to the human (a review converges, edge-behaviour.mjs): a doubt G:publish asks, and the task ends. Returns the
 // gaps as the task record keeps them.
 function assertEdgeGapsBuilt(root, path, ledger) {
@@ -4087,19 +4090,16 @@ function assertEdgeGapsBuilt(root, path, ledger) {
   if (gaps.length === 0) return [];
   const facts = edgeGapFacts(root, ledger);
   const unbuilt = unbuiltEdgeGaps(facts);
-  const contract = loadStages(PLUGIN_ROOT);
-  const hasBuild = graphFor(contract, ledger.taskType).stages.includes(TDD_STAGE);
-  const named = unbuilt.map(({ id, text }) => `${id}: ${text}`).join("; ");
-  if (unbuilt.length > 0 && hasBuild && sendBackMayGo(ledger.sentBack, unbuilt.length)) {
+  const [contract, upstream] = [loadStages(PLUGIN_ROOT), itsStage(unbuilt)];
+  const onRoute = graphFor(contract, ledger.taskType).stages.includes(upstream);
+  if (unbuilt.length > 0 && onRoute && sendBackMayGo(ledger.sentBack, unbuilt.length)) {
     const gates = gatesFor(contract, ledger.taskType);
     const net = gates.find(({ stage }) => stage === SAFETY_NET_STAGE);
-    updateLedger(path, (current) => {
-      const reopened = net === undefined ? current : reopenStage(current, net.name, gates);
-      return { ...withStageStatus(reopened, TDD_STAGE, REDO_STATUS), sentBack: [...(current.sentBack ?? []), { from: EDGE_SENDER, to: TDD_STAGE, seq: current.seq + 1, open: unbuilt.length }] };
-    });
-    throw new Refusal(`behaviour pb handed back to the build has no test that went RED, then GREEN, or passed at once and then failed under a tiny change to its code: ${named}. So the task cannot end yet. The run was sent back to the build, which writes a failing test for each first, then the ${plainName(SAFETY_NET_STAGE)} runs again: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
+    updateLedger(path, (current) => sentBackTo(net === undefined ? current : reopenStage(current, net.name, gates), contract, { from: EDGE_SENDER, upstream, open: unbuilt.length }));
+    const way = upstream === TDD_STAGE ? `build, which writes a failing test for each first, then the ${plainName(SAFETY_NET_STAGE)} runs again` : `${plainName(SAFETY_NET_STAGE)}, whose fixer does each`;
+    throw new Refusal(`work pb handed on is not done yet (no test went RED, then GREEN, or passed at once and then failed under a tiny change to its code): ${unbuilt.map(({ id, text }) => `${id}: ${text}`).join("; ")}. So the task cannot end yet. The run was sent back to the ${way}: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
   }
-  const left = withGapsLeft(ledger.tests, unbuilt.map(({ id }) => id), hasBuild ? GAPS_SPENT : GAPS_NO_BUILD);
+  const left = withGapsLeft(ledger.tests, unbuilt.map(({ id }) => id), onRoute ? GAPS_SPENT : GAPS_NO_BUILD);
   if (unbuilt.length > 0) updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, edgeGaps: left.edgeGaps } }));
   return edgeGapStates({ ...facts, tests: left }).map(({ id, text, from, built, doubt, duplicateOf, route }) => ({ id, text, from, built, ...(duplicateOf === undefined ? {} : { duplicateOf }), ...(doubt === undefined || built ? {} : { doubt }), ...(route === undefined ? {} : { route }) }));
 }

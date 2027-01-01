@@ -1115,6 +1115,22 @@ describe("behaviour handed back to the build and never built", IN_PARALLEL, () =
     assert.ok(noBuildUnit().questions.some(({ ambiguity }) => /the totals row[\s\S]*no build/.test(ambiguity)));
   });
 
+  // Progress rules 3 and 5: an undone gap sends the run back to the stage workRoute names for it, and to no other. Live
+  // (#447): an accepted repair the fixer does, still undone at task end, sent the run back to the build, handed nothing.
+  test("an undone gap sends the run back to the stage its route names: the fixer's to the safety net, any build gap to the build", () => {
+    const repair = { id: "edge-2", text: "rename orders to widgetOrders", from: { stage: NET, attempt: 1, step: "decision" } };
+    const fixerOnly = makeRepo({ ledger: { ...BUILT_ROUTE, tests: { edgeGaps: [repair] } } });
+
+    assertRefused(taskEnd(fixerOnly), /rename orders to widgetOrders.*sent back to the safety-net review/s);
+    const sent = fixerOnly.ledger();
+    assert.deepEqual(sent.sentBack.map(({ from, to }) => [from, to]), [["task end: edge gaps", NET]]);
+    assert.equal(nextStageOf(sent), NET, "the build is handed nothing, so it does not run again");
+
+    const mixed = makeRepo({ ledger: { ...BUILT_ROUTE, tests: { edgeGaps: [repair, GAP] } } });
+    assertRefused(taskEnd(mixed), /sent back to the build/);
+    assert.equal(nextStageOf(mixed.ledger()), BUILD, "the build goes first, then the safety net");
+  });
+
   // Live, build unit T12d (Task 134): pb status listed edge-2's test as already passed, and pb task end refused the task as
   // tests-not-built on edge-2. Both read one rule now (edgeGapStates).
   test("a gap whose new test passed at once, proven to fail under its mutation, is built for pb status and for the task's end alike", () => {
