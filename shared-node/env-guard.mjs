@@ -66,7 +66,7 @@ export function envBlocker({ vars, fullEnv, runner, setupError = null, reran = f
   const given = fullEnv ?? {};
   const missing = vars.filter((name) => !Object.hasOwn(given, name));
   if (vars.length === 0 && setupError === null && !reran) return null;
-  const how = `to have pb run it, set runners.${runner}.full_env in .pairingbuddy/test-config.json to give ${vars.length === 0 ? "what it reads" : listed(vars)}, and runners.${runner}.full_setup_commands to start any service it needs (docker compose up -d --wait <service>, say): pb runs those first, then the test under full_env`;
+  const how = `to have pb run it, set runners.${runner}.full_env in .pairingbuddy/test-config.json to give ${vars.length === 0 ? "what it reads" : listed(vars)}, and runners.${runner}.full_setup_commands to start any service it needs (docker compose up -d --wait, say, the compose file's whole stack): pb runs those first, then the test under full_env`;
   if (missing.length > 0) {
     return { vars, missing, why: `its file skips it unless ${listed(missing)} ${missing.length === 1 ? "is" : "are"} set, and no full_env of runner ${runner} in test-config.json sets ${missing.length === 1 ? "it" : "them"}`, how };
   }
@@ -74,11 +74,12 @@ export function envBlocker({ vars, fullEnv, runner, setupError = null, reran = f
   return { vars, missing, why: `it is still skipped under its runner's full_env${vars.length === 0 ? "" : ` (${listed(vars)})`}, so what it needs is not running${setup}`, how };
 }
 
-// The programs a failed run could not start, by the OS's not-found error as the runner printed it (Node's "spawn <name>
-// ENOENT", Python's FileNotFoundError on a bare name, a shell's "<name>: command not found"), that the machine lacks.
-const NOT_FOUND = [/\bspawn(?:Sync)? (\S+) ENOENT\b/g, /FileNotFoundError: \[Errno 2\] No such file or directory: '([^'./\s]+)'/g, /(\S+): command not found\b/g];
-export const missingPrograms = (text, found) => [...new Set(NOT_FOUND.flatMap((pattern) => [...String(text ?? "").matchAll(pattern)].map((match) => match[1])))].filter((name) => !found(name));
-// A test blocked on programs the machine lacks, as envBlocker's record (no guard variable, the programs missing), or null.
-export const programBlocker = (missing) => (missing.length === 0 ? null : { vars: [], missing, why: `it runs ${listed(missing)}, which this machine does not have (not on PATH)`, how: `install ${listed(missing)} where pb runs, and pb builds it again` });
+// What a failed run lacked of the machine, as the run printed it: a program it could not start, by the OS's not-found error
+// (Node's "spawn <name> ENOENT", Python's FileNotFoundError on a bare name, a shell's "<name>: command not found") that
+// found says the machine lacks, or a local port that refused it (ECONNREFUSED: no service listens there).
+const NOT_FOUND = [/\bspawn(?:Sync)? (\S+) ENOENT\b/g, /FileNotFoundError: \[Errno 2\] No such file or directory: '([^'./\s]+)'/g, /(\S+): command not found\b/g, /\bECONNREFUSED ((?:127\.\d+\.\d+\.\d+|::1|\[::1\]|localhost):\d+)/g];
+export const machineLacks = (text, found) => [...new Set(NOT_FOUND.flatMap((pattern) => [...String(text ?? "").matchAll(pattern)].map((match) => match[1])))].filter((name) => !found(name));
+// A test blocked on what the machine lacks, as envBlocker's record (no guard variable, what it lacks missing), or null.
+export const programBlocker = (missing) => (missing.length === 0 ? null : { vars: [], missing, why: `it needs ${listed(missing)}, which this machine does not have (no program on PATH, no service on a local port)`, how: `install the program or start the service where pb runs (a runner's full_setup_commands), and pb builds it again` });
 // Whether a blocker still stands, read from the machine: one on programs lifts once every one is found.
 export const lacksStill = (blocked, found) => !(blocked.vars?.length === 0 && blocked.missing?.length > 0 && blocked.missing.every(found));

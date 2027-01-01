@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { caseMismatchText, caseOnlySpelling, declaresTest, isDefinedIn, testBlockOf } from "../shared-node/test-names.mjs";
 import { namesIn } from "../shared-node/ran-tests.mjs";
 import { placeholderReason } from "../shared-node/placeholder-test.mjs";
-import { envBlocker, lacksStill, missingPrograms, programBlocker, skipGuardVars } from "../shared-node/env-guard.mjs";
+import { envBlocker, lacksStill, machineLacks, programBlocker, skipGuardVars } from "../shared-node/env-guard.mjs";
 import { handedFailing, placeholdersBase, resolveTestName } from "../shared-node/existing-tests.mjs";
 import { CheckpointRefused, droppedNote, isStatePath, statePathsListed, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, statusEntries, stepCommitType, stepRoles, stepRunsFor, stepTests, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
@@ -122,7 +122,7 @@ import { firesFor, retireStale, staleRestoreTasks } from "../shared-node/detecto
 import { parkedPaths } from "../shared-node/parked-paths.mjs";
 import { isOrphaned, parkingAction, parkingFacts } from "../shared-node/park-route.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
-import { derivedSetup, readyProblem, runSetup, runnerFor, stopOwnStack } from "../shared-node/ready.mjs";
+import { derivedSetup, readyProblem, runSetup, runnerFor, startOwnStack, stopOwnStack } from "../shared-node/ready.mjs";
 import { setupEnv } from "../shared-node/compose-project.mjs";
 import { linearSince, readReady, readyMove, readyStamp, writeReady } from "../shared-node/ready-stamp.mjs";
 import { isResolutionError } from "../shared-node/resolution-error.mjs";
@@ -1594,13 +1594,7 @@ function planDraft(args) {
   if (chosen.refusal) throw new Refusal(`${chosen.refusal}. Nothing was written`);
   if (chosen.id === null) throw new Refusal(`${rest[0]} is no plan in the store: name a plan id from pb plan list`);
   const dir = planDirOf(root, chosen.id);
-  const readJson = (file) => {
-    try {
-      return JSON.parse(readFileSync(join(dir, file), "utf8"));
-    } catch {
-      return null;
-    }
-  };
+  const readJson = (file) => jsonOrNull(join(dir, file));
   const state = Object.fromEntries(Object.entries(DRAFT_FILES).map(([key, file]) => [key, readJson(file)]));
   const planMd = typeof state.config?.output_path === "string" ? planFileOf(root, state.config.output_path) : join(dir, "plan.md");
   state.planText = existsSync(planMd) ? readFileSync(planMd, "utf8") : null;
@@ -2129,7 +2123,9 @@ function finalChecksRun() {
   const named = unitFinalChecks(unit);
   const retired = named.filter(({ retired: by }) => by !== undefined).map(({ id, retired: { by } }) => ({ id, by }));
   const on = { tree: workingTreeOf(root), inputs: parkInputs(root) };
-  const ran = pendingFinalChecks(realFinalChecks(liveFinalChecks(named)), readLedger(path)).map(({ replaces: _replaces, ...check }) => standingFinalCheck(unit, check, on) ?? runFinalCheck(root, check));
+  const stack = { up: false };
+  const ran = pendingFinalChecks(realFinalChecks(liveFinalChecks(named)), readLedger(path)).map(({ replaces: _replaces, ...check }) => standingFinalCheck(unit, check, on) ?? runFinalCheck(root, check, stack));
+  if (stack.up) stopFullServices(root);
   updateLedger(path, (ledger) => withFinalChecks(ledger, ran));
   writeJsonAtomic(unitPathOf(root), failedCheckDoubts(ran, unit, on).reduce((next, doubt) => addQuestions(next, { gate: PUBLISH_GATE, task: doubt.task, doubts: [doubt] }), withUnitFinalChecks(unit, ran, on)));
   carryOpenChecks(root, unit, ran.filter(({ result }) => result === "not run"));
@@ -2137,11 +2133,15 @@ function finalChecksRun() {
 }
 
 // One final check run in the repo, with what it printed last; pb never starts a live smoke run (it costs money) unattended.
-function runFinalCheck(root, check) {
+// The first that runs starts the declared stack (startFullSetups; stack.up, so pb stops it after). A failure on what the
+// machine lacks (machineLacks: a program, a local port that refused it) is not run: it says nothing about the code.
+function runFinalCheck(root, check, stack) {
   const live = isLiveCheck(check);
-  const run = check.person === true || live || !check.command ? null : spawnSync("sh", ["-c", check.command], { cwd: root, env: setupEnv(root, { setup_env: setupOf(root)?.env }, process.env), encoding: "utf8", timeout: FINAL_CHECK_LIMIT_MS });
-  const said = run === null ? `${live && check.person !== true ? "a live run pb does not start unattended" : "needs a person"}${check.why ? `: ${check.why}` : ""}` : run.error?.code === "ETIMEDOUT" ? `it did not finish in ${FINAL_CHECK_LIMIT_MS / 60000} minutes` : `${`${run.stdout ?? ""}${run.stderr ?? ""}`.trim().split("\n").slice(-3).join(" ")} (exit ${run.status})`;
-  const result = run === null || run.status === 127 || (run.error && run.error.code !== "ETIMEDOUT") ? "not run" : run.status === 0 ? "pass" : "fail";
+  const runs = check.person !== true && !live && Boolean(check.command) && (stack.up ||= startFullSetups(root, setupOf(root)?.config ?? {}));
+  const run = runs ? spawnSync("sh", ["-c", check.command], { cwd: root, env: setupEnv(root, { setup_env: setupOf(root)?.env }, process.env), encoding: "utf8", timeout: FINAL_CHECK_LIMIT_MS }) : null;
+  const lacks = run === null ? [] : machineLacks(`${run.stdout}${run.stderr}`, onPath);
+  const said = lacks.length > 0 ? `the machine's, not the code's: ${programBlocker(lacks).why}` : run === null ? `${live && check.person !== true ? "a live run pb does not start unattended" : "needs a person"}${check.why ? `: ${check.why}` : ""}` : run.error?.code === "ETIMEDOUT" ? `it did not finish in ${FINAL_CHECK_LIMIT_MS / 60000} minutes` : `${`${run.stdout ?? ""}${run.stderr ?? ""}`.trim().split("\n").slice(-3).join(" ")} (exit ${run.status})`;
+  const result = run === null || run.status === 127 || (run.error && run.error.code !== "ETIMEDOUT") || lacks.length > 0 ? "not run" : run.status === 0 ? "pass" : "fail";
   return { ...check, result, note: said.slice(0, 200), at: new Date().toISOString() };
 }
 
@@ -2219,9 +2219,17 @@ function fullSuiteFresh(config, root) {
   freshenReady(root, "the checkout moved since pb last made it ready, and a full suite was about to run");
   rebuildStale(root);
   recordRebuild(root, fixChecks(root, config));
-  // What the slow tier needs runs first (full_setup_commands): a setup that fails leaves its tests to say so in the run.
-  for (const id of Object.keys(config.runners ?? {})) startFullServices(root, config, id);
+  startFullSetups(root, config);
   return fullSuitePlans(config, root);
+}
+
+// What the slow tier needs runs first, as the project declares it: every runner's full_setup_commands as they stand, else the
+// compose file's stack, whole (startOwnStack). A setup that fails leaves the tests or checks to say so. True.
+function startFullSetups(root, config) {
+  const declared = Object.keys(config.runners ?? {}).filter((id) => config.runners[id]?.full_setup_commands?.length > 0);
+  for (const id of declared) startFullServices(root, config, id);
+  if (declared.length === 0) startOwnStack(root, config);
+  return true;
 }
 
 // Mechanical checks are pb's to fix, never the human's: before every full suite of a code run on a clean tree, the
@@ -2282,14 +2290,10 @@ async function settledSuiteRecord(plans, root, stage, counts = () => true, { tol
 
 // The checkout's setup: its setup_commands, else what pb derives from its lock files (derived). Null with no test config.
 function setupOf(root) {
-  let config;
-  try {
-    config = JSON.parse(readFileSync(configFileOf(root, "test-config.json"), "utf8"));
-  } catch {
-    return null;
-  }
-  if (Array.isArray(config?.setup_commands)) return { commands: config.setup_commands, derived: false, env: config.setup_env };
-  return { commands: derivedSetup(unitGitCwd(root)), derived: true, env: config?.setup_env };
+  const config = jsonOrNull(configFileOf(root, "test-config.json"));
+  if (config === null) return null;
+  if (Array.isArray(config.setup_commands)) return { commands: config.setup_commands, derived: false, env: config.setup_env, config };
+  return { commands: derivedSetup(unitGitCwd(root)), derived: true, env: config.setup_env, config };
 }
 
 // The stamp of a checkout the setup just ran in, at its HEAD (error: the setup failed there, so it is not run again at it).
@@ -3491,7 +3495,7 @@ async function cycleCheckpoint(context) {
   let { run, where, setup } = await inTestTier(root, config, row, test, pass);
   const none = ranNoTest(test, run, row);
   const skipped = none?.includes("skipped") === true;
-  const blocked = skipped ? envBlockerOf(root, config, row, setup, where !== null) : none === null && run.exitCode !== 0 ? programBlocker(missingPrograms(run.excerpt, onPath)) : null;
+  const blocked = skipped ? envBlockerOf(root, config, row, setup, where !== null) : none === null && run.exitCode !== 0 ? programBlocker(machineLacks(run.excerpt, onPath)) : null;
   const envRecord = { ...cycleRun(run, false), head, ...(skipped ? { skipped: none } : {}), ...(blocked === null ? {} : { blocked }) };
   if (blocked !== null || none !== null) recordCycleRun(context, row, envRecord);
   if (blocked !== null) keepBlocked(context, plan, envRecord);
@@ -9112,12 +9116,7 @@ function humanTaskDone(context, entry) {
 
 // The route pb takes a parked unit up on, { route, routeWhy }, when it waits on nobody; nothing when it waits on the human.
 function routeOf(root, entry) {
-  let ledger = null;
-  try {
-    ledger = JSON.parse(readFileSync(parkedLedgerPath(root, entry.id), "utf8"));
-  } catch {
-    ledger = null;
-  }
+  const ledger = jsonOrNull(parkedLedgerPath(root, entry.id));
   const route = parkedRoute(entry, ledger, parkedContext(root, entry));
   return route === null ? {} : { route: route.route, routeWhy: route.why };
 }
@@ -9696,13 +9695,7 @@ function failedLintAccount(root, key) {
 }
 
 // Whatever lint result is on disk, passed or failed, or null when there is none or it cannot be read.
-function readLintResult(root) {
-  try {
-    return JSON.parse(readFileSync(prLintPath(root), "utf8"));
-  } catch {
-    return null;
-  }
-}
+const readLintResult = (root) => jsonOrNull(prLintPath(root));
 
 // The newest standing draft of this attempt other than the one being rolled back: the body the PR keeps after the rollback.
 function remainingDraftBody(root, stage, key) {

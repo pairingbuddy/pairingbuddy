@@ -115,6 +115,8 @@ export function runSetup(root, config, env = projectEnv(process.env)) {
 // What pb starts, pb stops: the compose project pb named for a worktree goes down by name, no compose file needed, so what
 // runs next finds the host ports as pb found them. Null when it went down or pb named none, else { error }.
 export const stopOwnStack = (root, env = projectEnv(process.env)) => (composeProjectName(root) === null ? null : runSetup(root, { setup_commands: [`docker compose -p ${composeProjectName(root)} down`] }, env));
+// With no full setup declared, pb's own stack is the compose file's, whole (pb never picks a subset), under its own name.
+export const startOwnStack = (root, config, env = projectEnv(process.env)) => (composeProjectName(root) === null || !["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"].some((name) => existsSync(join(root, name))) ? null : runSetup(root, { setup_env: config.setup_env, setup_commands: ["docker compose up -d --wait"] }, env));
 
 // Null when the checkout is ready, else { error } with the exact error, and { setup } when pb can propose the setup.
 export function readyProblem(root, config, env = projectEnv(process.env)) {

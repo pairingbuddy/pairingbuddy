@@ -1,7 +1,7 @@
 // The failures a task's full suite already had before the task changed anything (its baseline, recorded by pb test
 // --baseline in intake), the rule that judges a later full run against it, and the one check every reader of a recorded
 // suite goes through (suiteGreen). Pure: pb, the gate facts and the report read it alike.
-import { missingPrograms } from "./env-guard.mjs";
+import { machineLacks } from "./env-guard.mjs";
 
 // The runner name test-run.mjs gives a lint check.
 const LINT_RUNNER = "lint";
@@ -61,7 +61,7 @@ export const baselineFailures = (baseline, facts) => (excusing(baseline, facts) 
 // named failing tests fail on a program not on PATH (facts.found; env-guard.mjs, RED and GREEN's question) is the machine's.
 export function judgedRecord(record, baseline, facts) {
   const failing = record.runs.filter(failed);
-  const machine = (run) => namedFailures(run).length > 0 && missingPrograms(run.excerpt, facts?.found ?? (() => true)).length > 0;
+  const machine = (run) => namedFailures(run).length > 0 && machineLacks(run.excerpt, facts?.found ?? (() => true)).length > 0;
   const kept = failing.filter((run) => machine(run) || (excusing(baseline, facts) && excused(run, baseline.runs.find((each) => runKey(each) === runKey(run)))));
   if (kept.length === 0) return failing.length > 0 && record.passed !== false ? { ...record, passed: false } : record;
   return { ...record, passed: kept.length === failing.length, preexisting: kept.map(preexistingRow) };
