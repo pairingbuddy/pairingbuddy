@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
+import { parkInputs } from "./auto-loop.mjs";
 import { isOutside } from "./checkpoint.mjs";
 import { mainCheckoutOf, planHomeOf, planMdRef, planSlug } from "./plan-store.mjs";
 import { parsePlan } from "./plan.mjs";
@@ -138,6 +139,8 @@ export const withSkipped = (text, plan, reason, { park } = {}) => withBoxLine(te
 // The text with every park whose inputs (auto-loop.mjs parkInputs) moved since lifted, inputsOf(refs) giving them now, so its
 // task is owed again (Progress rules 3 and 4); an older pb's park records none, so it has moved. While none moved, none lifts.
 export const liftedParks = (text, inputsOf) => text.replace(/^[ \t]*Skipped by pb:.*?(?: \[inputs (\w+) of ([^\]]*)\])?$\n?/gm, (line, inputs, refs = "") => (inputs !== undefined && inputs === inputsOf(refs.split(" ").filter(Boolean)) ? line : ""));
+// The plan file's text with its parks as they read now: what every reader of a plan reads (Progress rule 3).
+export const planTextNow = (root, file) => liftedParks(readFileSync(file, "utf8"), (refs) => parkInputs(root, refs));
 
 // The text with the task's box ticked, and nothing else changed. Pure; refuses (PlanRefused) as withBoxLine does.
 export function withTicked(text, plan) {
