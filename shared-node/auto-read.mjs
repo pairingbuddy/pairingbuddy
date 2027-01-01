@@ -32,3 +32,6 @@ export function readAutoRun(pluginRoot, root, sessionId) {
   // The human's pause, and a session on another pb build, lie over the next unit too: nothing new opens while they stand.
   return driftOver(pausedOver(withNextUnit(withUnitOnly(readRun(pluginRoot, root, { auto: true }), root), root, sessionId), readPause(root)), readDriftMarker(root));
 }
+
+// Run on its own in a checkout (node shared-node/auto-read.mjs <plugin root>), it prints pb status --action's nothingCanGoOn.
+if (process.argv[1]?.endsWith("/shared-node/auto-read.mjs")) process.stdout.write(`${readAutoRun(process.argv[2], process.cwd(), null).nothingCanGoOn === true}\n`);

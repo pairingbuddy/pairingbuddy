@@ -42,13 +42,17 @@ export function recordWrite(files: Map<string, string> | undefined, touched: str
   return false
 }
 
+// pb's scripts that only read and print one rule's answer (mod/inputs.ts printedBy): running one is a read, as fs.read is.
+const READS = ['/shared-node/auto-read.mjs', '/shared-node/pb-build.mjs']
+const reads = (argv: string[]) => argv.some(arg => READS.some(script => arg.endsWith(script)))
+
 // Registers the three engine handlers that change the world (fs.write, process.run, process.spawn).
 // Each is recorded in `touched` and refused, except an allowed write, which answers `{ value: undefined }`.
 export function refuseWorldChanges(on: Function, touched: string[], where: Where = '', files?: Map<string, string>) {
   on('fs.write', (_: unknown, e: { path: string; text: string }) =>
     recordWrite(files, touched, where, e.path, e.text) ? { value: undefined } : { deny: 'the mod is read-only' })
   on('process.run', (_: unknown, e: { argv: string[] }) => {
-    recordOther(touched, where, `process.run ${e.argv.join(' ')}`)
+    if (!reads(e.argv)) recordOther(touched, where, `process.run ${e.argv.join(' ')}`)
     return { deny: 'the mod is read-only' }
   })
   on('process.spawn', async function* (_: unknown, e: { argv: string[] }) {
@@ -69,7 +73,7 @@ export function recordWrites(on: Function) {
     return { value: undefined }
   })
   on('process.run', async (_: unknown, e: { argv: string[] }) => {
-    recordOther(touched, '', `process.run ${e.argv.join(' ')}`)
+    if (!reads(e.argv)) recordOther(touched, '', `process.run ${e.argv.join(' ')}`)
     return { value: { stdout: '', stderr: '', exitCode: 0 } }
   })
   on('process.spawn', async function* (_: unknown, e: { argv: string[] }) {

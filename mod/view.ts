@@ -1,5 +1,5 @@
 import type { ElementTable } from 'claude-code'
-import { alertKind, answeredLine, currentStep, FAILED, glance, pausedAtOf, stageOf, waitingText } from '../shared-node/glance.mjs'
+import { alertKind, answeredLine, currentStep, FAILED, glance, isAnswered, pausedAtOf, stageOf, waitingText } from '../shared-node/glance.mjs'
 import { isStageActive, stageNamesFor } from '../shared-node/stage-graph.mjs'
 import contract from '../shared-node/stages-contract.mjs'
 import { lensRound } from '../shared-node/lens-round.mjs'
@@ -343,8 +343,8 @@ function nextAfterCode(unit: Inputs['unit']): string {
 // What state a live run is in: stopped by a failure, waiting on the human (alertKind tells them apart), or working on its
 // step (or between steps).
 function liveStatus(view: View, ledger: NonNullable<Ledger>, publishes: boolean, unit: Inputs['unit']): Status {
-  // A stop the human answered waits on nobody: the session goes on (shared-node/needs-you.mjs stopStanding).
-  if (ledger.stop && ledger.stopAnswered === true) return { state: 'working', what: answeredLine(ledger.stop) }
+  // A stop that waits on nobody, answered or recovering: the session goes on (shared-node/needs-you.mjs withAnsweredStop).
+  if (isAnswered(ledger)) return { state: 'working', what: answeredLine(ledger.stop, ledger.stopGoesOn) }
   // What waits is bounded (glance.mjs waitingText): the whole text is in the WHY row and /pb-report.
   if (ledger.stop) return { state: loudState(ledger), ...(ledger.stop.head ? { head: ledger.stop.head } : {}), what: waitingText(ledger), ...(ledger.stop.fix ? { fix: ledger.stop.fix } : {}), ...stopCause(ledger.stop) }
   const gate = waitingGate(ledger)
@@ -454,10 +454,10 @@ function buildPlainView(inputs: Inputs): Omit<View, 'forYou'> {
   }
   if (running) return { ...base, rows }
   // A pb crash or a stop between stages is loud like a stop in a stage: no step is coming.
-  if (ledger.crashed !== undefined || (ledger.stop && ledger.stopAnswered !== true)) return { ...base, waiting: true, band: named.filter((segment: Segment) => segment.id === 'needsYou'), rows }
+  if (ledger.crashed !== undefined || (ledger.stop && !isAnswered(ledger))) return { ...base, waiting: true, band: named.filter((segment: Segment) => segment.id === 'needsYou'), rows }
   // A live run with no active stage is between steps, never idle.
-  // A stop the human answered says so, and what comes next, where the next step would.
-  const between = ledger.stop && ledger.stopAnswered === true ? answeredLine(ledger.stop) : betweenText(ledger)
+  // A stop that waits on nobody says so, and what comes next, where the next step would.
+  const between = isAnswered(ledger) ? answeredLine(ledger.stop, ledger.stopGoesOn) : betweenText(ledger)
   return { ...base, between, rows: ledger.stop ? rows : { ...rows, now: between } }
 }
 

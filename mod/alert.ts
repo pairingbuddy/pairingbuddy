@@ -1,7 +1,7 @@
 import type { EngineInterface, PluginOptions } from 'claude-code'
 import { sessionHome, type Ledger, type Unit } from './inputs'
 import { openPane } from './pane-open'
-import { alertLine } from '../shared-node/glance.mjs'
+import { alertLine, isAnswered } from '../shared-node/glance.mjs'
 import { doneWords } from '../shared-node/end-state.mjs'
 
 const OPENED = { plugin: 'pairingbuddy', key: 'opened' }
@@ -106,8 +106,8 @@ const runOfEvent = (event: Event) => ('ledger' in event ? runOf(event.ledger) : 
 function standing(event: Event): Seen {
   if (!('ledger' in event)) return { run: doneRun(event.done), stop: null, needsHuman: null, done: event.done }
   const { ledger } = event
-  // An answered stop is no new event: nothing waits on the human (shared-node/needs-you.mjs stopStanding).
-  return { run: runOf(ledger), stop: ledger.stop && ledger.stopAnswered !== true ? (ledger.stop.seq ?? null) : null, needsHuman: ledger.needsHuman?.seq ?? null, done: null }
+  // A stop that waits on nobody is no new event (shared-node/needs-you.mjs withAnsweredStop).
+  return { run: runOf(ledger), stop: ledger.stop && !isAnswered(ledger) ? (ledger.stop.seq ?? null) : null, needsHuman: ledger.needsHuman?.seq ?? null, done: null }
 }
 
 // An event is new when it stands now and the seen record is of another run or holds another seq for it.
@@ -150,8 +150,8 @@ async function clearStaleStatus($: EngineInterface, event: Event | null) {
     const setFor = (await $.state.get(STATUS_SET)).value
     if (!setFor) return
     if (event && runOfEvent(event) === setFor && statusWords(event)) {
-      // The line set for the stop follows it once it is answered.
-      if ('ledger' in event && event.ledger.stopAnswered === true) quietly(() => setStatus($, event))
+      // The line set for the stop follows it once it waits on nobody.
+      if ('ledger' in event && isAnswered(event.ledger)) quietly(() => setStatus($, event))
       return
     }
     await $.state.set(STATUS_SET, null)

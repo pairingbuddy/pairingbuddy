@@ -158,7 +158,7 @@ function retryPart(tries, refusal) {
 }
 
 function nowRow(step, tests, ledger, complete) {
-  if (ledger?.stop) return isAnswered(ledger) ? answeredLine(ledger.stop) : stopLine(ledger.stop);
+  if (ledger?.stop) return isAnswered(ledger) ? answeredLine(ledger.stop, ledger.stopGoesOn) : stopLine(ledger.stop);
   if (!step) return plainName(ledger?.stage?.name) ?? UNKNOWN;
   const position = testPosition(step, tests);
   const where = position > 0 ? ` · test ${position}${complete ? ` of ${tests.length}` : ""}` : "";
@@ -175,7 +175,7 @@ export const SEPARATOR = " │ ";
 const PERCENT_PART = / · ≈.*$/;
 
 function bandWhere(step, tests, ledger, complete) {
-  if (isAnswered(ledger)) return answeredLine(ledger.stop);
+  if (isAnswered(ledger)) return answeredLine(ledger.stop, ledger.stopGoesOn);
   const position = testPosition(step, tests);
   if (!step || position === 0) return plainName(ledger?.stage?.name) ?? UNKNOWN;
   return `${step.phase} · test ${position}${complete ? ` of ${tests.length}` : ""}`;
@@ -305,14 +305,12 @@ export function stopSummary(stop) {
 export const waitingText = (ledger) => (ledger?.stop ? stopSummary(ledger.stop) : cutWithEllipsis(waitWhat(ledger?.needsHuman), STOP_SUMMARY_MAX));
 
 // ---------- a stop the human answered ----------
-// A stop whose every question has the human's answer (needs-you.mjs stopStanding; the views' ledger marks it answered) no
-// longer waits on the human: the views say it is answered and what comes next, never WAITING FOR YOU. The views' ledger
-// carries the mark (stopAnswered), never the ledger pb writes.
+// A stop that waits on nobody (needs-you.mjs withAnsweredStop: answered, or recovering under auto) no longer waits on the
+// human: the views say why and what comes next, never WAITING FOR YOU or STOPPED. The views' ledger carries the mark
+// (stopGoesOn), never the ledger pb writes.
 export const ANSWERED_NEXT = "the session goes on";
-function isAnswered(ledger) {
-  return Boolean(ledger?.stop) && ledger.stopAnswered === true;
-}
-export const answeredLine = (stop) => `${stopName(stop) ?? STOPPED}: answered${PART}${ANSWERED_NEXT}`;
+export const isAnswered = (ledger) => Boolean(ledger?.stop) && typeof ledger.stopGoesOn === "string";
+export const answeredLine = (stop, why = "answered") => `${stopName(stop) ?? STOPPED}: ${why}${PART}${ANSWERED_NEXT}`;
 
 // What a wait on the human is about: its own why when it recorded one (a wait on the human's typed line), else the gate's line.
 export const waitWhat = (needsHuman) => (typeof needsHuman?.why === "string" && needsHuman.why !== "" ? needsHuman.why : gateLine(needsHuman?.gate, needsHuman?.question));
@@ -328,7 +326,7 @@ function alertWhat(ledger) {
 const ALERT_WORDS = { [WAITING]: "waiting for you", [FAILED]: STOPPED };
 export function alertLine(ledger) {
   const kind = alertKind(ledger);
-  if (!kind) return isAnswered(ledger) ? answeredLine(ledger.stop) : null;
+  if (!kind) return isAnswered(ledger) ? answeredLine(ledger.stop, ledger.stopGoesOn) : null;
   const what = alertWhat(ledger);
   return what ? `${ALERT_WORDS[kind]}: ${what}` : ALERT_WORDS[kind];
 }

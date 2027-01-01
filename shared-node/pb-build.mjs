@@ -61,12 +61,4 @@ function filesOf(dir) {
 }
 
 // Run on its own (node shared-node/pb-build.mjs), it prints the build, so the mod names it by this one rule too.
-if (process.argv[1] !== undefined && realpathOr(process.argv[1]) === realpathOr(fileURLToPath(import.meta.url))) process.stdout.write(`${pbBuild() ?? ""}\n`);
-
-function realpathOr(path) {
-  try {
-    return realpathSync(path);
-  } catch {
-    return path;
-  }
-}
+if (process.argv[1]?.endsWith("/shared-node/pb-build.mjs")) process.stdout.write(`${pbBuild() ?? ""}\n`);

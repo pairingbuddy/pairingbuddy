@@ -14,6 +14,7 @@ import { gitDirFrom, mainCheckoutFrom, sessionCheckout } from '../shared-node/pl
 import { parsePlan } from '../shared-node/plan.mjs'
 import { openQuestions } from '../shared-node/questions.mjs'
 import { questionCounts, withAnsweredStop } from '../shared-node/needs-you.mjs'
+import { autoRunOf } from '../shared-node/auto-mode.mjs'
 import { byUnblocking, parkedWait, unpublishedRootOf } from '../shared-node/parked-view.mjs'
 
 const TESTS = '.pairingbuddy/tests.json'
@@ -51,8 +52,8 @@ export type Ledger = {
   // The pb verb that crashed (shared-node/crash.mjs); set by the mod, never by pb.
   crashed?: string
   stop?: { code?: string; reason?: string; seq?: number; head?: string; fix?: string; why?: string; detail?: string; options?: string[]; items?: string[]; noun?: string; failing?: string[] }
-  // Set by the mod, never by pb: every question the stop raised has the human's answer (shared-node/needs-you.mjs).
-  stopAnswered?: boolean
+  // Set by the mod, never by pb: why the stop waits on nobody, answered or recovering (shared-node/needs-you.mjs).
+  stopGoesOn?: string
   needsHuman?: { gate?: string | null; seq?: number; fix?: string; askedAt?: string; why?: string; detail?: string; options?: string[] }
   // When the run stopped working, which SPENT's clock stops at (glance's pausedAtOf); set by the mod, never by pb.
   pausedAt?: number
@@ -162,25 +163,28 @@ const PLAN_QUESTIONS = '.pairingbuddy/run/plan-questions.json'
 // are in the project's store, the main checkout's (shared-node/project-store.mjs): readProjectJson.
 const PROPOSALS = '.pairingbuddy/run/proposals.json'
 
-// pb's build now, as the CLI tells it (shared-node/pb-build.mjs, run on its own, so one rule names it): the plugin folder's
-// own commit, else a hash of pb's own files. A parked unit that stopped on another build is pb's to take up again, so it is
-// asked of nobody. Read at most once a minute, and only when a parked unit records the build it stopped on. Null when it
-// cannot be told.
+// What a pb script prints run on its own (shared-node/<script> <plugin root>, in cwd), so one rule says it for the CLI and the
+// mod too; read again only once key changes. It only reads: git takes no optional lock. Null when it cannot be told.
+const printed = new Map<string, { key: unknown; text: string | null }>()
+async function printedBy($: EngineInterface, script: string, key: unknown, cwd: string): Promise<string | null> {
+  if (printed.get(script)?.key === key) return printed.get(script)!.text
+  const ran = await $.process.run(['env', 'GIT_OPTIONAL_LOCKS=0', 'node', `${$.plugin.root}/shared-node/${script}`, $.plugin.root], { cwd }).catch(() => null)
+  const text = ran?.exitCode === 0 && ran.stdout.trim() !== '' ? ran.stdout.trim() : null
+  printed.set(script, { key, text })
+  return text
+}
+
+// pb's build now (shared-node/pb-build.mjs): a parked unit that stopped on another build is pb's to take up again, so it is
+// asked of nobody. Read at most once a minute, and only when a parked unit records the build it stopped on.
 const BUILD_TTL_MS = 60_000
-let buildRead: { at: number; build: string | null } | null = null
-async function pbBuildOf($: EngineInterface): Promise<string | null> {
-  const now = Number(await $.clock.now())
-  if (buildRead !== null && now - buildRead.at < BUILD_TTL_MS) return buildRead.build
-  let build: string | null = null
-  try {
-    const ran = await $.process.run(['node', `${$.plugin.root.replace(/\/$/, '')}/shared-node/pb-build.mjs`], { cwd: $.plugin.root })
-    const printed = ran.stdout.trim()
-    build = ran.exitCode === 0 && printed !== '' ? printed : null
-  } catch {
-    build = null
-  }
-  buildRead = { at: now, build }
-  return build
+async function pbBuildOf($: EngineInterface) {
+  return printedBy($, 'pb-build.mjs', Math.floor(Number(await $.clock.now()) / BUILD_TTL_MS), $.plugin.root)
+}
+
+// Under auto, whether a stop leaves nothing to go on without the human: pb status --action's answer (shared-node/auto-read.mjs),
+// read once per ledger write. Any other stop, or an answer that cannot be read, waits on the human.
+async function nothingCanGoOn($: EngineInterface, ledger: Ledger) {
+  return !ledger?.stop || !autoRunOf(ledger) || (await printedBy($, 'auto-read.mjs', ledger.seq, await sessionHome($))) !== 'false'
 }
 
 // The main checkout of the session's checkout (shared-node/plan-home.mjs): itself, or, in a linked worktree, the one its
@@ -498,9 +502,9 @@ export async function pollInputs($: EngineInterface, spawns: Spawn[] = [], kept?
   const plan = await readPlan($, planPath)
   // With no unit open, /pb-questions asks the plan's questions, so they are counted as the unit's would be.
   const planQuestions = unit === null ? openQuestions(queue).kept : []
-  // A stop whose every question the human answered reads as answered on every view (shared-node/needs-you.mjs stopStanding).
+  // A stop that waits on nobody, answered or left to the session under auto, reads so on every view (shared-node/needs-you.mjs).
   const questions = (unitFile as { questions?: unknown[] } | undefined)?.questions ?? []
-  return { ledger: (withAnsweredStop(ledger, questions) as Ledger) ?? null, tests, testsComplete, now: now ?? null, unit: await withHumanLeft($, unit, unitFile), changed: changedOf(changedFile), plan, planPath: plan ? planPath : null, ...(parked.length > 0 ? { parked } : {}), ...(planQuestions.length > 0 ? { planQuestions } : {}) }
+  return { ledger: (withAnsweredStop(ledger, questions, await nothingCanGoOn($, ledger)) as Ledger) ?? null, tests, testsComplete, now: now ?? null, unit: await withHumanLeft($, unit, unitFile), changed: changedOf(changedFile), plan, planPath: plan ? planPath : null, ...(parked.length > 0 ? { parked } : {}), ...(planQuestions.length > 0 ? { planQuestions } : {}) }
 }
 
 type PolledState = { parked?: ParkedWait[]; planQuestions?: unknown[]; plan?: PlanRead | null; planPath?: string | null; ledger: unknown; tests: string[]; testsComplete?: boolean; now: number | null; unit?: Unit | null; since?: string | null; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null } | null

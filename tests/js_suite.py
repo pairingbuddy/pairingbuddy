@@ -350,6 +350,7 @@ JS_TEST_FILES = [
     "tests/js/needs-you.test.mjs",
     "tests/js/answered-stop.test.mjs",
     "tests/js/answered-stop-cli.test.mjs",
+    "tests/js/recovering-stop.test.mjs",
     "tests/js/needs-you-piled-up.test.mjs",
     "tests/js/channels.test.mjs",
     "tests/js/run-words.test.mjs",
