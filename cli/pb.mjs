@@ -4049,7 +4049,7 @@ function edgeGapFacts(root, ledger) {
     }
   };
   const gaps = Array.isArray(ledger.tests?.edgeGaps) && ledger.tests.edgeGaps.length > 0;
-  return { tests: ledger.tests, rows: edgeGapRows(root, ledger), textOnly, docs: inRepoDocs(root), fixed: gaps ? fixedReviewFindings(artifactsDirOf(root), ledger) : [], checkpoints: ledger.checkpoints ?? [], rollbacks: ledger.fixes?.rollbacks ?? [] };
+  return { tests: ledger.tests, rows: edgeGapRows(root, ledger), textOnly, docs: inRepoDocs(root), fixed: gaps ? fixedReviewFindings(artifactsDirOf(root), ledger) : [], checkpoints: ledger.checkpoints ?? [], rollbacks: ledger.fixes?.rollbacks ?? [], saidOf: (key) => returnOrNull(root, key) };
 }
 
 // ---------- an accepted answer is work (edge-behaviour.mjs acceptedToHand) ----------

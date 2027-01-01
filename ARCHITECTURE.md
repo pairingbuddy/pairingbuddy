@@ -295,7 +295,7 @@ from wording.
    and it is no placeholder, a finding the review called fixed is fixed when the change since it was judged reached its
    file, the test file the ownership rule and `related_tests` tie to it, or a file its fixer declared, at any lines, or
    when an existing test the build declared covers a case (`already_covered`) sits in one of those files, HEAD holds it
-   and the suite on HEAD's tree is green; a finding a decided question names (its `places`, which `pb question add` records for the findings refused then) whose answer declares no change (`decisionBehaviour`: pb's go-on or the declared keep, never its words) is kept as it is, a doubt the draft lists with the answer (`keptDoubts`) and never owed again, while an answer with an act stays work (`unbackedDone` in `shared-node/preconditions.mjs`, checked where the claim is made: every `pb stage finish` refuses on it, so the stage's own fix loop goes on, and `pb task end`'s precondition is the same call), a suite counts only for the
+   and the suite on HEAD's tree is green; a finding a decided question names (its `places`, which `pb question add` records for the findings refused then) whose answer declares no change (`decisionBehaviour`: pb's go-on or the declared keep, never its words) is kept as it is, a doubt the draft lists with the answer (`keptDoubts`) and never owed again, while an answer with an act is owed by its item (a decision gap) while that is unbuilt, so the stage whose step does it can run, and judged by these rules again once that step built it with a change (`unbackedDone` in `shared-node/preconditions.mjs`, checked where the claim is made: every `pb stage finish` refuses on it, so the stage's own fix loop goes on, and `pb task end`'s precondition is the same call), a suite counts only for the
    HEAD it ran at, and a red one only for the inputs it ran under (`parkInputs`, kept with the record; none kept is
    stale: `fullRunStanding` in `shared-node/full-suite.mjs`), so the stage, the build's mends and a tests-red stop's
    clearing run it again rather than act on the stored red, and a unit with no commits of its own has nothing to publish.
@@ -372,7 +372,9 @@ from wording.
    never that repair-only fixer's, so an item declared behaviour taken while the run is held sends the run back to the
    build at once, and behaviour not yet handed to a build pass goes to the build before any fixer takes a red check
    (`gapsForBuild` in `cli/pb.mjs`). What that fix did settles the item from pb's records (`triedState`): done by its
-   commit, handed on as the gaps it named, or refused with the reason pb set the fix aside, a doubt for the human. The
+   commit, handed on as the gaps it named, or a doubt pb keeps with the reason: pb set the fix aside, or the fixer ran on it
+   and changed nothing (it did all it can, rule 4), its own `no_change_reason` the reason; the draft lists it, the findings
+   its question names go with it, and no step is handed it again. The
    safety net neither finishes nor sends the run back while an item was not handed (`refuseUntriedAccepted` in
    `cli/pb.mjs`). The answer is a changed input: it is in the task text and the unit, so the futile-rerun guard and the
    step fingerprint (rule 3) both see it. An item no step was handed yet is a reason for its stage to run, past its tries

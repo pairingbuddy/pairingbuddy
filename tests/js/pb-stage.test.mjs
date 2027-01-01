@@ -460,8 +460,8 @@ describe("safety-net's own order keeps its green run", IN_PARALLEL, () => {
   // are, a doubt the draft lists with the answer, never owed again. Live: "keep the file as is" became a decision gap, and
   // the end refused the same two findings again.
   const WIDGET_FINDING = { ...FINDING, title: "widget count skips the last widget", claim: "The widget count stops early.", where: "widgets.txt:1" };
-  function twoRefusedFindings() {
-    const repo = makeRepo({ stage: activeStage(NET) });
+  function twoRefusedFindings(ledger = {}) {
+    const repo = makeRepo({ stage: activeStage(NET), ledger });
     writeLedgerField(repo, { subjects: [{ stage: NET, attempt: ATTEMPT, pieces: [], head: git(repo.dir, "rev-parse", "HEAD") }] });
     writeReturn(repo, `${NET}.lens.config-fit.r1.a${ATTEMPT}`, { findings: [FINDING, WIDGET_FINDING] });
     for (const lens of ["corpus-misalignment", "done-conditions"]) writeReturn(repo, `${NET}.lens.${lens}.r1.a${ATTEMPT}`, { findings: [] });
@@ -493,6 +493,64 @@ describe("safety-net's own order keeps its green run", IN_PARALLEL, () => {
 
     assert.match(unbackedDone(repo.dir, repo.ledger()) ?? "", /orders total ignores quantity.*widget count skips the last widget/);
     assert.deepEqual(keptDoubts(unitOf(repo)), []);
+  });
+
+  // An accepted answer is work done by the step that can do it (Progress rules 0, 4, 5): the findings a --recommend
+  // answer names are owed by its item, not refused again before that step runs. Its fixer ending on it with no change has
+  // done all it can: the item is a doubt pb keeps, with the fixer's reason, and the findings go with it. Live: "keep the
+  // file as it is" was recommended, became decision-3, and the end refused the same two findings again and again.
+  const FIX_KEY = `${NET}.fix.g3.r2.a${ATTEMPT}`;
+  function recommendedKeep() {
+    const repo = twoRefusedFindings({ stages: [{ name: CONFIG, status: "done", attempt: 1 }] });
+    writeLedgerField(repo, { stop: { code: "missing-artifact", reason: "pb takes no done the tree at HEAD does not hold", seq: 1 } });
+    ok(repo, "question", "add", "--recommend", "Keep the orders file as it is", "--text", "Both findings are covered by the orders tests already");
+    const [item] = repo.ledger().tests.edgeGaps;
+    assert.equal(item.text, "Keep the orders file as it is");
+    writeLedgerField(repo, { stage: activeStage(NET), stop: null, tests: { ...repo.ledger().tests, edgeGaps: [{ ...item, tried: { stage: NET, attempt: ATTEMPT, key: FIX_KEY } }] } });
+    return repo;
+  }
+  const gapsOf = (repo) => ok(repo, "status", "--json").edgeGaps ?? [];
+
+  test("a --recommend answer naming refused findings: its item owes them, so the stage may finish for its fixer to run", () => {
+    const repo = recommendedKeep();
+
+    assert.equal(unbackedDone(repo.dir, repo.ledger()), null);
+    assert.equal(gapsOf(repo)[0].built, false, "the item is still owed");
+  });
+
+  test("the fixer ran on a --recommend answer and changed nothing: nothing is owed, a doubt with its reason", () => {
+    const repo = recommendedKeep();
+    writeReturn(repo, FIX_KEY, { files_changed: [], commit_subject: "", no_change_reason: "the orders tests already cover both findings" });
+
+    ok(repo, "checkpoint", "--step", "fix", "--from", FIX_KEY);
+
+    assert.equal(unbackedDone(repo.dir, repo.ledger()), null);
+    const [gap] = gapsOf(repo);
+    assert.equal(gap.built, false);
+    assert.match(gap.doubt, /changed nothing: the orders tests already cover both findings/);
+    const unitPath = join(repo.dir, ".pairingbuddy", "run", "unit.json");
+    writeFileSync(unitPath, JSON.stringify({ ...unitOf(repo), baseSha: git(repo.dir, "rev-parse", "HEAD") }));
+    writeReturn(repo, DOCS_KEY);
+    writeFileSync(join(repo.dir, "a.txt"), "documented\n");
+    ok(repo, "checkpoint", "--step", "docs", "--from", DOCS_KEY);
+    ok(repo, "test", "--full");
+    ok(repo, "stage", "finish");
+    ok(repo, "gate", "eval");
+    ok(repo, "task", "end");
+    const gists = keptDoubts(unitOf(repo)).map(({ gist }) => gist);
+    assert.ok(gists.some((gist) => gist.includes("Keep the orders file as it is") && gist.includes("the orders tests already cover both findings")), gists.join("\n"));
+  });
+
+  test("the fixer ran on a --recommend answer and changed a file: the findings go through the usual backing rules", () => {
+    const repo = recommendedKeep();
+    writeFileSync(join(repo.dir, "a.txt"), "orders notes\n");
+    writeReturn(repo, FIX_KEY, { files_changed: ["a.txt"], commit_subject: "docs: orders notes" });
+    ok(repo, "test", "--full");
+
+    ok(repo, "checkpoint", "--step", "fix", "--from", FIX_KEY);
+
+    assert.equal(gapsOf(repo)[0].built, true);
+    assert.match(unbackedDone(repo.dir, repo.ledger()) ?? "", /orders total ignores quantity.*widget count skips the last widget/);
   });
 
   test("a stage fail after HEAD moved runs safety-net again from the new HEAD", () => {
