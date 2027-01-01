@@ -499,13 +499,13 @@ export const codeFilesOf = (paths) => [...new Set((Array.isArray(paths) ? paths 
 // is no work for the build.
 export const unbuiltEdgeGaps = (facts) => edgeGapStates(facts).filter(({ built, doubt, duplicateOf, route }) => !built && doubt === undefined && duplicateOf === undefined && route === undefined).map(({ built: _built, ...gap }) => gap);
 
-// The unbuilt gaps no build pass was handed yet.
-export const pendingEdgeGaps = (facts) => unbuiltEdgeGaps(facts).filter((gap) => gap.handed === undefined);
+// The unbuilt gaps the build does (workRoute: an accepted answer only when it declares behaviour), and those not handed yet.
+const buildGaps = (facts) => unbuiltEdgeGaps(facts).filter((gap) => workRoute(gap) === "build");
+export const pendingEdgeGaps = (facts) => buildGaps(facts).filter((gap) => gap.handed === undefined);
 
-// What a build attempt's finish hands its placeholders step: each unbuilt gap not handed at this attempt yet (one never
-// handed, or one an earlier attempt left unbuilt). Once per attempt: a gap handed here and still unbuilt waits for the
-// task's end, whose send-back to the build is capped.
-export const edgeGapsToHand = ({ stage, ...facts }) => unbuiltEdgeGaps(facts).filter(({ handed }) => !(handed?.stage === stage.name && handed.attempt === stage.attempt));
+// What a build attempt's finish hands its placeholders step: each such gap not handed at this attempt yet. Once per
+// attempt: a gap handed here and still unbuilt waits for the task's end, whose send-back to the build is capped.
+export const edgeGapsToHand = ({ stage, ...facts }) => buildGaps(facts).filter(({ handed }) => !(handed?.stage === stage.name && handed.attempt === stage.attempt));
 
 // The gaps handed to the build at this stage attempt, still not built, that no test row names (by test_case_id or
 // scenario_id). Live (2026-12-18): handed 9 gaps, the placeholders step decided each "is already tested" and wrote none,
@@ -513,7 +513,7 @@ export const edgeGapsToHand = ({ stage, ...facts }) => unbuiltEdgeGaps(facts).fi
 // writes a test or names the existing ones.
 export function gapsWithNoTestCase({ stage, ...facts }) {
   const named = new Set((facts.rows ?? []).flatMap((row) => [row.test_case_id, row.scenario_id]));
-  return unbuiltEdgeGaps(facts).filter(({ id, handed }) => handed?.stage === stage.name && handed.attempt === stage.attempt && !named.has(id));
+  return buildGaps(facts).filter(({ id, handed }) => handed?.stage === stage.name && handed.attempt === stage.attempt && !named.has(id));
 }
 
 export const noTestCaseText = (gaps) => `the build was handed ${gaps.length === 1 ? "this behaviour" : "these behaviours"} with no test written for ${gaps.length === 1 ? "it" : "them"}, and the test list has no test case for ${gaps.map(({ id, text }) => `${id} (${text})`).join("; ")}. Each needs a test case of its own: add a row whose test_case_id and scenario_id are the gap's id, and a placeholder for it. If existing tests already check it, its RED names them in already_covered; either way the test must fail under its RED's mutation. Nothing was committed`;
