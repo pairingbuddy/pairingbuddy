@@ -20,8 +20,9 @@ function serve(rig: Rig, files: Record<string, unknown>) {
 
 const parkedFiles = { [`${PARKED}/parked.json`]: { ...entry, id: '001-export' }, [`${PARKED}/.pairingbuddy/run/task/ledger.json`]: parkedLedger }
 
-async function shown($: any, on: Function, files: Record<string, unknown>) {
+async function shown($: any, on: Function, files: Record<string, unknown>, stub?: (on: Function) => void) {
   const rig = setupReplay(on)
+  stub?.(on)
   serve(rig, files)
   await rig.clock.set(Date.parse('2026-11-14T10:01:00.000Z'))
   await start($)
@@ -46,6 +47,24 @@ test('with no run open, the parked units waiting are still counted, and STATUS s
   expect(lines.find(line => line.startsWith('STATUS'))).toMatch(/no run/)
   expect(band, 'the band says it with no run as well').toContain('◆ 1 needs you · /pb-questions')
 })
+
+// Auto is a fact of the session: with no run open, the session's record (shared-node/session-mode.mjs) says it.
+const sessionMode = (auto: boolean, sessionId = 's1') => ({ '.pairingbuddy/run/session-mode.json': { v: 1, mode: auto ? 'auto' : 'default', auto, source: 'permission_mode', at: '2026-11-14T10:00:00.000Z', sessionId, process: null } })
+const inSession = (on: Function) => on('session.id', () => ({ value: 's1' }))
+
+test('with no run open under auto, a parked unit nothing waits on is the quiet notice', HEAVY, async ($, on) => {
+  const { lines, band } = await shown($, on, { ...parkedFiles, ...sessionMode(true) }, inSession)
+
+  expect(lines.find(line => line.startsWith('FOR YOU')), JSON.stringify(lines)).toMatch(/1 question for you · \/pb-questions/)
+  expect(`${lines.join('\n')}${band}`).not.toMatch(/needs your answer|needs you/)
+})
+
+for (const [whose, files] of [['not auto', sessionMode(false)], ['another session\'s', sessionMode(true, 'another')]] as const) {
+  test(`with no run open and a session record ${whose}, a parked unit needs your answer as before`, HEAVY, async ($, on) => {
+    const { lines } = await shown($, on, { ...parkedFiles, ...files }, inSession)
+    expect(lines.find(line => line.startsWith('FOR YOU')), JSON.stringify(lines)).toMatch(/1 needs your answer/)
+  })
+}
 
 // A unit held on top of a unit not published yet waits on that unit: no answer of the human's moves it, so it is not counted.
 test('a held unit stacked on an unpublished parked unit is not counted as waiting on the human', HEAVY, async ($, on) => {

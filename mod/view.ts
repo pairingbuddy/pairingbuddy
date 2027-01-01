@@ -403,7 +403,7 @@ export function buildView(inputs: Inputs): View {
 // is named by its unit's name, else its branch. Under auto, while the view waits on no one, they are the quiet notice.
 const forYouOf = (inputs: Inputs, waiting = false): ForYou => {
   const open = treeUnit(inputs)?.open
-  return { ...forYou({ questions: open?.questions ?? inputs.planQuestions ?? [], parked: inputs.parked ?? [], unitName: open?.unit ?? open?.branch }), quiet: autoRunOf(inputs.ledger) && !waiting }
+  return { ...forYou({ questions: open?.questions ?? inputs.planQuestions ?? [], parked: inputs.parked ?? [], unitName: open?.unit ?? open?.branch }), quiet: autoRunOf(inputs.ledger, inputs.sessionMode) && !waiting }
 }
 
 function buildRunView(inputs: Inputs): Omit<View, 'forYou'> {

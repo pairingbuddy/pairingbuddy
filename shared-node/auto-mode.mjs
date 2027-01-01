@@ -9,5 +9,5 @@ export const isAutoMode = (mode, env = process.env) =>
   mode === "auto" || env[POLICY_ENV] === "auto" || env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli" || env.PAIRINGBUDDY_SOLO === "true";
 
 // The CLI never sees the session's permission mode, and an env var set on a Bash call is no one's word: it reads the
-// verdict the gate hook recorded on the run's ledger.
-export const autoRunOf = (ledger) => ledger?.policy?.mode === "auto";
+// verdict the gate hook recorded on the run's ledger. session: the session's own record, which rules where the mod reads it.
+export const autoRunOf = (ledger, session) => (session ? session.auto === true : ledger?.policy?.mode === "auto");
