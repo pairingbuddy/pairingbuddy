@@ -247,14 +247,29 @@ describe("RED", IN_PARALLEL, () => {
     assert.deepEqual(repo.runs(), [], "nothing ran");
   });
 
-  test("a failing test over its runner's max_test_seconds is sent back to be a fast unit test", () => {
-    const repo = makeRepo({ runnerConfig: { max_test_seconds: 0.001 } });
-    const seed = repo.head();
+  // The limit weighs the test's own reported time, never the runner's process (live: a mod runner runs its whole suite to
+  // report one test). The fake runner's process takes far longer than the 1ms limit; only what it reports for t1 counts.
+  const timedRunner = (reported) => {
+    const repo = makeRepo({ runnerConfig: { command: "node timed.mjs", max_test_seconds: 0.001 } });
+    repo.write("timed.mjs", `console.log("✖ t1 (${reported})");\nawait import("./fake.mjs");\n`);
     repo.write("tests/a.mjs", "real test\n");
     writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+    return repo;
+  };
+
+  test("a failing test its runner reports over max_test_seconds is sent back to be a fast unit test", () => {
+    const repo = timedRunner("12ms");
+    const seed = repo.head();
 
     assertRefused(repo, seed, step(repo, "red", redKey()), /t1 took \d+s on its own, over the 0\.001s.*fast unit test/);
     assert.equal(repo.ledger().tests.perTest.t1.red.passed, false, "a heavy RED is no RED");
+  });
+
+  test("a failing test its runner reports within max_test_seconds is RED, however long the runner's process took", () => {
+    const repo = timedRunner("0.5ms");
+
+    assertPasses(step(repo, "red", redKey()));
+    assert.equal(repo.ledger().tests.perTest.t1.red.passed, true);
   });
 
   test("a test that passes is judged on its own run, even though another test in its file fails", () => {

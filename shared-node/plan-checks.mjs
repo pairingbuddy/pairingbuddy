@@ -132,11 +132,10 @@ export function withOpenChecks(text, open) {
 // branch ("merge main into the branch") is no problem, nor a sentence that says the work does not reach main. A writing
 // check for the plan check (pb plan next --dry-run), never a stop. mainBranches: the branches main stands for (git-config's
 // protected branches and the remote's default).
-const escaped = (word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const NEGATED = /\b(?:not|never|no|nothing|don't|doesn't|won't|without|until)\b/i;
 const SHARED_ENV = /\b(?:deploy\w*|promot\w*|release\w*|roll\w*\s+out|ship\w*|push\w*)\b[^.;\n]{0,40}?\b(?:to|on|onto|into)\s+(?:the\s+)?(?:a\s+)?(?:staging|production|prod|shared\s+environment)\b/i;
 const mainPattern = (mainBranches) => {
-  const names = [...new Set(mainBranches.filter((name) => typeof name === "string" && name.trim() !== "").map((name) => escaped(name.trim())))];
+  const names = [...new Set(mainBranches.filter((name) => typeof name === "string" && name.trim() !== "").map((name) => name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))];
   if (names.length === 0) return null;
   return new RegExp(`\\b(?:merg\\w*|push\\w*|land\\w*|promot\\w*|ship\\w*)\\b[^.;\\n]{0,40}?\\b(?:to|into|onto|on)\\s+(?:the\\s+)?\`?(?:[\\w.-]+\\/)?(?:${names.join("|")})\`?(?![\\w/-])`, "i");
 };

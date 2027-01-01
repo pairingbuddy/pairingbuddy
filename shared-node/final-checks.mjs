@@ -2,6 +2,7 @@
 // task's end, and a live smoke run is the human's. This holds the rules pb enforces at the build's steps, beside the one
 // the scenarios step meets (finalCheckKind in handoffs.mjs): pure functions, no I/O.
 import { finalCheckKind } from "./handoffs.mjs";
+import { namePattern } from "./ran-tests.mjs";
 
 export { FINAL_CHECK_CRITERION } from "./questions.mjs";
 
@@ -70,9 +71,10 @@ export function suiteSpawnProblem(text, config) {
 
 // ---------- test weight ----------
 
-// Why one test's run is too heavy for a step, or null. A timed-out run has its own refusal. limitSeconds: the runner's
-// max_test_seconds.
-export function heavyTestProblem({ durationMs, timedOut }, limitSeconds, { test_id: id }) {
-  if (timedOut === true || typeof durationMs !== "number" || durationMs <= limitSeconds * 1000) return null;
+// Why one test's run is too heavy for a step, or null (a timed-out run has its own refusal): over limitSeconds, the runner's
+// max_test_seconds, by the time its runner reports on a line naming it ("[12ms]", "(1.2ms)", pytest's "1.20s call"), never wall time.
+export function heavyTestProblem({ timedOut, excerpt = "" }, limitSeconds, { test_id: id, test_function: name = id }) {
+  const durationMs = Math.max(...excerpt.split("\n").filter((line) => new RegExp(`(?<![\\w-])${namePattern(name)}(?![\\w-])`).test(line)).flatMap((line) => [...line.matchAll(/(?<![\w.])(\d+(?:\.\d+)?)(ms|s)\b/g)]).map(([, n, unit]) => (unit === "ms" ? 1 : 1000) * n));
+  if (timedOut === true || !(durationMs > limitSeconds * 1000)) return null;
   return `test ${id} took ${Math.round(durationMs / 1000)}s on its own, over the ${limitSeconds}s a single test may take (the runner's max_test_seconds in test-config.json). Make it a fast unit test: test the rule as a pure function, with no real repo, process or network set up per test, and keep at most one slower test for the wiring. Nothing was committed`;
 }

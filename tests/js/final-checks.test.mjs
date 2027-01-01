@@ -105,18 +105,38 @@ describe("a test body that runs the project's own suite or lint", () => {
 });
 
 describe("a test over its weight", () => {
-  const row = { test_id: "t1", test_function: "t1" };
+  const row = { test_id: "t1", test_function: "widget_totals" };
+  // The runner's process took a minute (a whole suite run to report one test); only the test's own time is weighed.
+  const run = (excerpt) => ({ durationMs: 60_000, timedOut: false, excerpt });
 
-  test("a run over the limit is sent back to be a fast unit test", () => {
-    const problem = heavyTestProblem({ durationMs: 12_400, timedOut: false }, 5, row);
+  test("a test whose runner reports it over the limit is sent back to be a fast unit test", () => {
+    const problem = heavyTestProblem(run("(fail) widget_totals [12400ms]\n"), 5, row);
 
     assert.match(problem ?? "", /t1 took 12s.*5s.*fast unit test/);
     assert.match(problem ?? "", /max_test_seconds/);
   });
 
-  test("a run within the limit, or one that timed out, is not weighed", () => {
-    assert.equal(heavyTestProblem({ durationMs: 4_900, timedOut: false }, 5, row), null);
-    assert.equal(heavyTestProblem({ durationMs: 900_000, timedOut: true }, 5, row), null);
+  test("the test's own reported time is read from each runner's form", () => {
+    for (const excerpt of ["(fail) widget_totals [6.2s]", "(fail) widget_totals: orders [6200ms]", "✖ widget_totals (6200.5ms)", "6.20s call     tests/test_widget.py::widget_totals"]) {
+      assert.match(heavyTestProblem(run(`${excerpt}\n`), 5, row) ?? "", /took 6s/, excerpt);
+    }
+  });
+
+  test("a test reported within the limit is not weighed, however long its runner's process took", () => {
+    assert.equal(heavyTestProblem(run("(pass) orders [9000ms]\n(fail) widget_totals [12.5ms]\nRan 433 tests across 56 files. [41.10s]\n"), 5, row), null);
+  });
+
+  test("a runner that reports no time for the test is not judged from its wall time", () => {
+    assert.equal(heavyTestProblem(run("FAILED tests/test_widget.py::widget_totals\n(fail) widget_totals_more [9000ms]\n"), 5, row), null);
+  });
+
+  test("a row that names no test function is weighed by its test id, never by every line", () => {
+    assert.equal(heavyTestProblem(run("Ran 433 tests across 56 files. [41.10s]\n"), 5, { test_id: "t1" }), null);
+    assert.match(heavyTestProblem(run("(fail) t1 [7s]\n"), 5, { test_id: "t1" }) ?? "", /took 7s/);
+  });
+
+  test("a run that timed out is not weighed", () => {
+    assert.equal(heavyTestProblem({ durationMs: 900_000, timedOut: true, excerpt: "(fail) widget_totals [900000ms]" }, 5, row), null);
   });
 
   test("the limit is the runner's max_test_seconds, 5 by default", () => {
