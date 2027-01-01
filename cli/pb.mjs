@@ -2672,6 +2672,7 @@ function planFor(context, scope = null) {
   const alreadyCommitted = keyCommitted(ledger, key);
   const plan = planCommit(root, artifactsDirOf(root), step, key, { alreadyCommitted, taskType: ledger.taskType, scope });
   putAwayUnlisted(context);
+  assertTestsKept(context, plan);
   return plan;
 }
 
@@ -2817,14 +2818,14 @@ function testRenamesOf({ step, key, root, ledger }, plan) {
     if (declaresTest(now, from)) throw new Refusal(`the step declares test "${from}" renamed to "${to}", but ${file} still declares "${from}", so nothing was committed. Rename the test in its file, or leave the rename out`);
   }
   const rows = edgeGapRows(root, ledger);
-  const renamed = {};
-  for (const { test_file: file, from, to } of declared) {
-    const row = rows.find(({ test_file: rowFile, test_function: name }) => rowFile === file && name === from);
-    if (row !== undefined) renamed[row.test_id] = [{ test_function: to, test_file: file }];
-  }
-  const gone = rows.filter(({ test_id: id, test_file: file, test_function: name }) => renamed[id] === undefined && changed.includes(file) && declaresTest(fileAtCommit(root, "HEAD", file) ?? "", name) && !declaresTest(textOfFile(root, file), name));
-  if (gone.length > 0) throw new Refusal(`the step took ${gone.map(({ test_file: file, test_function: name }) => `test "${name}" out of ${file}`).join(", ")}, and pb selects the build's tests by name, so nothing was committed. ${UNDECLARED_RENAME}`);
-  return renamed;
+  return Object.fromEntries(declared.flatMap(({ test_file: file, from, to }) => rows.filter(({ test_file: rowFile, test_function: name }) => rowFile === file && name === from).map(({ test_id: id }) => [id, [{ test_function: to, test_file: file }]])));
+}
+
+// Every step's change keeps each other test of the task nobody cut that HEAD declares (a declared rename keeps it, a RED
+// may take out its own placeholder), or it is refused: a test lost is never recorded as behaviour not built.
+function assertTestsKept({ step, key, root, ledger }, plan) {
+  const gone = edgeGapRows(root, ledger).filter(({ test_id: id, test_file: file, test_function: name }) => cutTestOf(ledger, id) === undefined && id !== parseKey(key).item && (plan?.paths ?? []).includes(file) && !declaredRenamesOf(root, key).some((rename) => rename.test_file === file && rename.from === name) && declaresTest(fileAtCommit(root, "HEAD", file) ?? "", name) && !declaresTest(textOfFile(root, file), name));
+  if (gone.length > 0) throw new Refusal(`the step took ${gone.map(({ test_file: file, test_function: name }) => `test "${name}" out of ${file}`).join(", ")}, a test of the task nobody cut, and pb selects the build's tests by name, so nothing was committed: a step keeps every other test of the task. ${RENAMING_STEPS.has(step) ? UNDECLARED_RENAME : ""}`.trim());
 }
 
 // The ledger once a step's renames hold: each renamed test keeps its id and evidence, under its new selector.
@@ -2949,8 +2950,8 @@ function taskNamesOf(context, row) {
 }
 
 // The tests the human cut whose code is still in the working tree: a placeholder left behind fails the full suite later,
-// where the fix that meets it is refused for a failure it did not cause. pb finds each by name in its file, as it does a
-// test already there (isDefinedIn): a file or name that is gone selects nothing.
+// where the fix that meets it is refused for a failure it did not cause. It is there only while its file declares it as a
+// test (declaresTest): its name left in other text, or a file that is gone, holds no test.
 function cutTestsPresent(root, ledger) {
   const cuts = Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : [];
   return cuts.filter(({ id, selector, existing, kept }) => {
@@ -2960,7 +2961,7 @@ function cutTestsPresent(root, ledger) {
     // An older test the task was to change stays: it is "still there" only while it differs from before the task.
     if (existing === true) return existingTestChanged(root, ledger, { ...selector, test_id: id, existing: true });
     try {
-      return isDefinedIn(readFileSync(join(root, selector.test_file), "utf8"), selector.test_function);
+      return declaresTest(readFileSync(join(root, selector.test_file), "utf8"), selector.test_function);
     } catch {
       return false;
     }
@@ -2986,9 +2987,8 @@ const withCutsRemoved = (root, sha) => (ledger) => {
   return { ...ledger, tests: { ...ledger.tests, cut } };
 };
 
-// A cut test left in its file, taken out by a tests fixer: no test runs, since the full suite after it proves the rest.
-// No check of the task's closed tests here: a red the build left would refuse the removal for a failure it did not
-// cause. The safety net's full suite right after (suiteRed) catches a test the removal broke, and reruns the build.
+// A cut test left in its file, taken out by a tests fixer: no test runs, since the full suite after it proves the rest,
+// and the removal keeps every other test of the task (assertTestsKept), or it is refused and put away.
 async function cutCheckpoint(context) {
   assertCutTestsGone(context);
   const config = readTestConfig(context.root, context.ledger.configHash);
@@ -4198,10 +4198,10 @@ async function assertTestFilesParse({ root, ledger, key }) {
 // again. A refactor fixer is left out: its group has pb rollback.
 const SCOPED_STEPS = new Set(["placeholders", "red", "spike-unit"]);
 
-// Steps no retry of the stage builds on: the docs step runs once, at the stage's end. Its refused edits are put away (kept
-// under a rollback ref) at once, so they never sit in the tree of the build a red suite sends the run back to, or of the
-// stage's next attempt, where every commit would trip on them (live safety net, 2026-12-04).
-const PUT_AWAY_WHEN_REFUSED = new Set(["docs"]);
+// Steps no retry builds on: the docs step runs once, at the stage's end, and a cut removal is redone whole. Their refused
+// edits are put away (kept under a rollback ref) at once, so they never sit in the tree a later step or attempt commits on
+// (live safety net, 2026-12-04; live, a removal that took tests nobody cut left the suite red).
+const PUT_AWAY_WHEN_REFUSED = new Set(["docs", "cut"]);
 
 // A refactoring step whose tries ended (the cap, or a repeat) is a tidy that did not work out, not a stop: its tries are put
 // away (kept under a rollback ref), the step left as is with any blocker a doubt at the gate, and the run goes on.
