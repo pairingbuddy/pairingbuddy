@@ -1,5 +1,6 @@
-// A final check's result is a fact of what it ran on (Progress rule 3, one fingerprint): a pass recorded on the tree and
-// the inputs of now (parkInputs) stands, so a new publish run of the same unit keeps it and never runs it again. A failed
+// A final check's result is a fact of what it ran on (Progress rule 3, one fingerprint): a pass or a failure recorded on the
+// tree and the inputs of now (parkInputs) stands, so a new publish run of the same unit keeps it, never runs it again and
+// files no second doubt for a standing failure. The draft's list of kept doubts is bounded like every list pb writes. A failed
 // one is routed by what it changes (rule 5): no code change is declared to fix it, so it is a doubt pb keeps for the end
 // review and the draft lists, and the publish goes on. Live: every new publish run reran each check, a failure of the
 // machine (a missing registry login, a held port) was answered "Rework it in this unit", and each publish stopped on it.
@@ -7,7 +8,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { failedCheckDoubts, standingFinalCheck, withUnitFinalChecks } from "../../shared-node/final-check-results.mjs";
-import { addQuestions, answerAct, keptDoubts } from "../../shared-node/questions.mjs";
+import { KEPT_DOUBTS_SHOWN, addQuestions, answerAct, keptDoubts } from "../../shared-node/questions.mjs";
 import { withDefectsForReview } from "../../shared-node/draft-defects.mjs";
 
 const ON = { tree: "tree-widget-1", inputs: "inputs-1" };
@@ -25,9 +26,13 @@ describe("a final check's pass stands while what it ran on is unchanged", () => 
     assert.equal(standingFinalCheck(ran("pass"), { ...CHECK, command: "./scripts/orders-smoke.sh --fresh" }, ON), null);
   });
 
-  test("a failure, a check not run and a result an older pb kept with no fingerprint are never kept", () => {
-    assert.equal(standingFinalCheck(ran("fail"), CHECK, ON), null);
-    assert.equal(standingFinalCheck(ran("not run"), CHECK, ON), null);
+  test("a failure on this tree under these inputs is kept too, and runs again once either moves", () => {
+    assert.equal(standingFinalCheck(ran("fail"), CHECK, ON)?.result, "fail");
+    assert.equal(standingFinalCheck(ran("fail"), CHECK, { ...ON, tree: "tree-widget-2" }), null);
+    assert.equal(standingFinalCheck(ran("fail"), CHECK, { ...ON, inputs: "inputs-2" }), null);
+  });
+
+  test("a check not run and a result an older pb kept with no fingerprint are never kept", () => {
     assert.equal(standingFinalCheck({ finalChecks: [{ ...CHECK, result: "pass", note: "ok", at: "2026-12-01T00:00:00.000Z" }] }, CHECK, ON), null);
   });
 
@@ -53,6 +58,13 @@ describe("a failed final check is a doubt pb keeps, never a rework by default", 
     assert.deepEqual(answerAct({ ...unit.questions[0], answer: "Rework it in this unit" }), { does: "rework" });
   });
 
+  test("a standing failure kept by a later publish run files no second doubt", () => {
+    const kept = withUnitFinalChecks(unit, failed, ON);
+    const again = [standingFinalCheck(kept, CHECK, ON)];
+    assert.deepEqual(failedCheckDoubts(again, kept, ON), []);
+    assert.equal(failedCheckDoubts(failed, kept, { ...ON, tree: "tree-widget-2" }).length, 1);
+  });
+
   test("a passing or not-run check raises no doubt", () => {
     assert.deepEqual(failedCheckDoubts([{ ...CHECK, result: "pass", note: "ok" }, { ...CHECK, result: "not run", note: "needs a person" }]), []);
   });
@@ -66,6 +78,15 @@ describe("every doubt pb kept for the end review is listed in the draft's body",
 
   test("a cut case and a gap left as a doubt are listed with their reasons; a rework, the human's and another gate's are not", () => {
     assert.deepEqual(keptDoubts({ questions: [...unit.questions, ...others] }), [{ gist: CUT }, { gist: GAP }]);
+  });
+
+  test("past its bound the list ends on how many more there are and where they all are", () => {
+    const many = addQuestions({ unit: "Widget" }, { gate: "G:publish", task: "Task A", doubts: Array.from({ length: KEPT_DOUBTS_SHOWN + 3 }, (_, n) => ({ step: "the session", ambiguity: `pb cut t-orders-${n}` })) });
+    const doubts = keptDoubts(many);
+    assert.equal(doubts.length, KEPT_DOUBTS_SHOWN + 1);
+    assert.equal(doubts.at(-2).gist, `pb cut t-orders-${KEPT_DOUBTS_SHOWN - 1}`);
+    assert.equal(doubts.at(-1).gist, "+ 3 more doubts pb kept: the end review and the report list every one");
+    assert.equal(keptDoubts({ questions: many.questions.slice(0, KEPT_DOUBTS_SHOWN) }).length, KEPT_DOUBTS_SHOWN);
   });
 
   test("the draft's section for review names each", () => {

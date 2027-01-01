@@ -31,12 +31,12 @@ export const unitSuites = (unit, runSuite = null) => [...(unit?.tasks ?? []).map
 // A recorded suite as a unit or a publish keeps it: whether it is green (suiteGreen), and the head and tree it ran on.
 export const suiteSummary = (record) => (record === undefined || record === null ? null : { passed: suiteGreen(record), head: record.head, ...(typeof record.tree === "string" ? { tree: record.tree } : {}) });
 
-// A full suite pb already ran on this tree under these inputs (parkInputs), which pb test --full keeps rather than run
-// again: a passing full run, or the baseline (the caller judges it against itself). Returns { from, record } or null.
-export function reusableFull({ full, baseline } = {}, { tree, inputs }) {
-  const sameTree = (record) => typeof tree === "string" && tree !== "" && record?.tree === tree && typeof inputs === "string" && record.inputs === inputs;
-  if (sameTree(full) && suiteGreen(full)) return { from: "full", record: full };
-  if (sameTree(baseline)) return { from: "baseline", record: baseline };
+// Whether a record ran on this tree under these inputs (parkInputs), its one fingerprint (Progress rule 3); what pb test
+// --full keeps there rather than run again: a passing full run, or the baseline (judged against itself), or null.
+export const ranOn = (record, { tree, inputs }) => typeof tree === "string" && tree !== "" && record?.tree === tree && typeof inputs === "string" && record.inputs === inputs;
+export function reusableFull({ full, baseline } = {}, on) {
+  if (ranOn(full, on) && suiteGreen(full)) return { from: "full", record: full };
+  if (ranOn(baseline, on)) return { from: "baseline", record: baseline };
   return null;
 }
 

@@ -9,6 +9,8 @@ export const ASK_OPTIONS_MAX = 4;
 const cut = (text, max) => (text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1)).trimEnd()}…`);
 export const boundedLabel = (label) => cut(String(label ?? ""), ASK_LABEL_MAX);
 export const boundedHeader = (header) => String(header ?? "").slice(0, 12);
+// A list that grows with its input: the first `keep` rows, then "+ n more" (`noun` after n) and where all are (fullAt, null: none to fold).
+export const folded = (rows, keep, fullAt, noun = () => "") => (fullAt === null || rows.length <= keep ? rows : [...rows.slice(0, keep), `+ ${rows.length - keep} more${noun(rows.length - keep)}: ${fullAt}`]);
 
 export function boundedText(body, { tail = "", page }) {
   const lines = String(body ?? "").split("\n");
