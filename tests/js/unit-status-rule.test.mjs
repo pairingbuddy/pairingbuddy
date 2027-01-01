@@ -15,6 +15,7 @@ const input = (overrides = {}) => ({
   unstackedBase: "main",
   unstackedTip: "aaa111",
   headContains: neverContains,
+  baseContains: neverContains,
   ...overrides,
 });
 
@@ -88,7 +89,7 @@ describe("unit-status-rule", () => {
   test("rule-reconciled-when-head-contains-new-tip", async (t) => {
     await t.test("an unstacked unit whose head already contains the new base tip is reconciled", () => {
       const result = unitStatus(
-        input({ baseTip: "ccc333", unstackedTip: "ccc333", headContains: (sha) => sha === "ccc333" }),
+        input({ baseTip: "ccc333", unstackedTip: "ccc333", headContains: (sha) => sha === "ccc333", baseContains: (sha) => sha === "aaa111" }),
       );
 
       assert.deepEqual(
@@ -96,6 +97,20 @@ describe("unit-status-rule", () => {
         { status: "reconciled", base: "main", baseSha: "ccc333", unstack: false },
         "head contains the new tip: reconcile the recorded baseSha without unstacking",
       );
+    });
+    // orders sat on widget (baseSha), widget was dropped and orders fell to main, an ancestor of widget that HEAD holds:
+    // main does not hold where orders left off, so orders' own work (baseSha..HEAD) is taken onto main.
+    await t.test("a base tip HEAD holds but that does not hold baseSha is a move, from baseSha", () => {
+      const result = unitStatus(input({ baseTip: "ccc333", headContains: () => true, baseContains: neverContains }));
+
+      assert.deepEqual([result.status, result.from, result.to], ["moved", "aaa111", "ccc333"]);
+    });
+    await t.test("a fix unit's base tip that does not hold its fixBase is a move, from fixBase", () => {
+      const fix = { ...unit, fixOf: "https://github.com/example/repo/pull/9", fixBase: "eee555" };
+
+      const result = unitStatus(input({ unit: fix, baseTip: "ccc333", headContains: () => true, baseContains: neverContains }));
+
+      assert.deepEqual([result.status, result.from, result.to], ["moved", "eee555", "ccc333"]);
     });
   });
 

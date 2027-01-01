@@ -139,7 +139,7 @@ import { mergeRefOfTask } from "../shared-node/ref-merge-task.mjs";
 import { releasedBySwitch } from "../shared-node/movable.mjs";
 import { pbTypeLine, statedOf, statedType } from "../shared-node/stated-type.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { MEND_CONTEXT, droppedHoldAt, droppedRemedy, restoreNext, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, isConflictMendTitle, isSuiteMendTitle, mendTaskEdits, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMendRun, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed, droppedMergeRoute, heldBaseRoute, isRestoreRun, markedFilesAt, restoreRan, restoreStepOf, restoreVerdict } from "../shared-node/unit-end.mjs";
+import { MEND_CONTEXT, droppedHoldAt, droppedRemedy, restoreNext, PUBLISH_RUN_FILES, baseMoved, baseRefOf, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, isConflictMendTitle, isSuiteMendTitle, mendTaskEdits, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMendRun, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed, droppedMergeRoute, heldBaseRoute, isRestoreRun, markedFilesAt, restoreRan, restoreStepOf, restoreVerdict } from "../shared-node/unit-end.mjs";
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, handedLines, humanCommand, humanLine, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, taskDoneCommand, typedCommand } from "../shared-node/verbs.mjs";
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
@@ -7447,7 +7447,7 @@ function takeInWayOf(root, unit, gitConfig) {
   const from = unit.fixOf ? unit.fixBase : unit.baseSha;
   const merged = (unit.baseMerges ?? []).length > 0 || (unit.mergeConflicts ?? []).length > 0 || (tryGit(root, ["rev-list", "--merges", "--first-parent", `${from}..HEAD`]) ?? "") !== "";
   const own = (unit.commits ?? []).length + Number(tryGit(root, ["rev-list", "--count", `${from}..HEAD`]) ?? 0);
-  return takeInWay({ pushed, merged, own, replaced: tryGit(root, ["merge-base", "--is-ancestor", from, baseTarget(unit, gitConfig, unit.base)]) === null });
+  return takeInWay({ pushed, merged, own, replaced: tryGit(root, ["merge-base", "--is-ancestor", from, baseRefOf(root, unit)]) === null });
 }
 
 // Whether the open code run's baseline is recorded again: after a take-in, or behind a base merge HEAD holds, with no
@@ -7475,7 +7475,7 @@ async function humanTakeBase(args) {
   const gitConfig = loadGitConfigOrRefuse(root);
   const result = baseStatusFor(root, unit, gitConfig);
   if (result.status !== "moved" && result.status !== "merged") return { ...(await unitStatus()), next: `Nothing to merge: the base is taken in already. Run ${pbCommand("status --action")}.` };
-  const target = baseTarget(unit, gitConfig, result.base);
+  const target = baseRefOf(root, unit, result.base);
   mergeLeavingConflicts(root, unit, target, `git merge ${target} failed`);
   const done = await unitStatus();
   const next = done.conflictsLeft === undefined || done.codeRunEnded ? (done.next ?? `The base is merged in and every recorded commit kept its sha. Run ${pbCommand("status --action")}: the run goes on from where it was.`) : `The merge left conflicts marked in ${done.conflictsLeft.join(", ")}; the run goes on and mends them inside this run before its next stage. Run ${pbCommand("status --action")}: it names the step.`;
@@ -7680,7 +7680,7 @@ async function unitMerge(args = []) {
   refuseUnitMerge(root, unit, `run ${pbCommand(`unit merge ${shellWord(ref)}`)} again`);
   fetchOrRefuse(root, gitConfig.remote);
   const target = mergeTargetOf(root, ref, gitConfig.remote);
-  if (target === baseTarget(unit, gitConfig, unit.base)) return unitRebase([]);
+  if (target === baseRefOf(root, unit)) return unitRebase([]);
   if (isAncestor(root, target, "HEAD")) return mergedRefDone(root, ref, { already: true });
   const before = headOf(root);
   // Always a merge commit (--no-ff), so the ref's commits are told from the unit's own by refMerges.
@@ -7974,7 +7974,7 @@ function takeInStepOf(root, unit, gitConfig, result, marked) {
 // a rebase would replay the merged work. One that stops on a conflict is aborted, and the base is merged in with the
 // conflicts left marked (mergeLeavingConflicts): never a manual merge for the session or the human.
 function rebaseOntoBase(root, unit, gitConfig, result) {
-  const target = baseTarget(unit, gitConfig, result.base);
+  const target = baseRefOf(root, unit, result.base);
   // From where the branch left its base (a fix unit's fixBase), so a merge at or under baseSha counts too; a pushed branch
   // is merged too (auto-route.mjs takeInWay).
   const merging = takeInWayOf(root, unit, gitConfig) === "merge" || (tryGit(root, ["rev-list", "--merges", "--first-parent", `${result.from ?? unit.baseSha}..HEAD`]) ?? "") !== "";
@@ -8130,7 +8130,7 @@ function remapOf(root, unit, result, gitConfig) {
   }
   const rangeCommits = gitLines(["rev-list", "--reverse", ...range]).map((sha) => ({ sha, patchId: patchIdOf(root, sha) }));
   const recorded = unit.commits.map((sha) => ({ sha, patchId: patchIdOf(root, sha) }));
-  return { ...remapCommits({ recorded, range: rangeCommits, foreignMerges, mergeCommand: `git merge ${baseTarget(unit, gitConfig, result.base)}` }), baseMerges };
+  return { ...remapCommits({ recorded, range: rangeCommits, foreignMerges, mergeCommand: `git merge ${baseRefOf(root, unit, result.base)}` }), baseMerges };
 }
 
 // A rebase that left a recorded commit with no match (live, 2026-12-16: docs commits whose files auto-merged differently)
@@ -8145,7 +8145,7 @@ function undoUnmatchedRebase(root, unit, result, gitConfig) {
     if (!(e instanceof UnmatchedCommit)) return false;
   }
   const before = tryGit(root, ["rev-parse", "--verify", "--quiet", "ORIG_HEAD^{commit}"]);
-  const target = baseTarget(unit, gitConfig, result.base);
+  const target = baseRefOf(root, unit, result.base);
   const ownOf = (rev) => Number(tryGit(root, ["rev-list", "--count", "--no-merges", rev, "--not", target]) ?? Number.NaN);
   const facts = {
     before,
@@ -8162,9 +8162,6 @@ function undoUnmatchedRebase(root, unit, result, gitConfig) {
 }
 
 const isAncestor = (root, sha, of) => tryGit(root, ["merge-base", "--is-ancestor", sha, of]) !== null;
-
-// What git merges to take the unit's base in: its local branch when it stacks on a local one, else the remote tip.
-const baseTarget = (unit, gitConfig, base) => (unit.stackedOn?.local === true ? base : `${gitConfig.remote}/${base}`);
 
 // The merge commits of a range, told apart: a two-parent merge with at most one parent outside the base brings the base
 // in; every other merge brings in something pb never saw.
@@ -8275,13 +8272,11 @@ function fetchOrRefuse(root, remote) {
 function statusInputsOf(root, unit, gitConfig) {
   const { remote } = gitConfig;
   const tipOf = (branch) => tryGit(root, ["rev-parse", "--verify", `refs/remotes/${remote}/${branch}`]);
-  const inputs = {
-    baseTip: tipOf(unit.base),
-    headContains: (sha) => tryGit(root, ["merge-base", "--is-ancestor", sha, "HEAD"]) !== null,
-  };
+  const baseTip = tryGit(root, ["rev-parse", "--verify", baseRefOf(root, unit)]);
+  const inputs = { baseTip, headContains: (sha) => isAncestor(root, sha, "HEAD"), baseContains: (sha) => isAncestor(root, tryGit(root, ["merge-base", sha, "HEAD"]) ?? sha, baseTip) };
   if (!unit.stackedOn) return inputs;
   // A parent parked while it waits for its approval has no pull request: its local branch is the base, and it is open.
-  if (unit.stackedOn.local === true) return { ...inputs, baseTip: tryGit(root, ["rev-parse", "--verify", `refs/heads/${unit.base}`]), dependencyState: "OPEN" };
+  if (unit.stackedOn.local === true) return { ...inputs, dependencyState: "OPEN" };
   const dependencyState = prViewOf(root, unit.stackedOn, "so the dependency PR could not be checked").state;
   const unstackedBase = unit.planBase ?? baseBranch(gitConfig, defaultBranchOf(root, remote));
   if (unstackedBase === null) throw new Refusal("the base branch cannot be told, so the unit cannot move off its dependency. Nothing was touched");

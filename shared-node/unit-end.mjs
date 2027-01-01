@@ -42,18 +42,20 @@ const gitOr = (root, args) => {
 
 const short = (sha) => String(sha).slice(0, 7);
 
-// The base's tip as the last fetch left it has moved past the base the unit last took in. Read from the local remote-tracking
-// ref, never fetched here: pb unit status fetches, and pb publish refuses a base it finds moved after its own fetch.
+// The ref a unit's base is read and taken in from: the trunk's remote ref; a stacked unit's branch, whichever of its refs
+// holds the other (local first while the parent is parked), so a stale ref never reads as a dropped base.
+export function baseRefOf(root, unit, base = unit.base) {
+  const [first, other] = unit.stackedOn?.local === true ? [base, `${remoteOf(root)}/${base}`] : [`${remoteOf(root)}/${base}`, base];
+  return unit.stackedOn && base === unit.base && gitOr(root, ["merge-base", "--is-ancestor", first, other]) !== null ? other : first;
+}
+
+// The base's tip as the last fetch left it is no longer where the unit left it (baseSha), whether it moved on or fell back
+// (a declared unit dropped). Never fetched here: pb unit status fetches, and pb publish refuses a base it finds moved.
 export function baseMoved(root, unit) {
   // A fix unit's baseSha is its PR's head; the base it last took in is fixBase (shared-node/unit-status.mjs fixStatus).
   const taken = unit?.fixOf ? unit.fixBase : unit?.baseSha;
-  if (typeof unit?.base !== "string" || typeof taken !== "string") return false;
-  // A unit stacked on a parked unit's local branch reads that branch: the parent has no pull request yet.
-  const ref = unit.stackedOn?.local === true ? `refs/heads/${unit.base}` : `refs/remotes/${remoteOf(root)}/${unit.base}`;
-  const tip = gitOr(root, ["rev-parse", "--verify", "--quiet", ref]);
-  if (tip === null || tip === "" || tip === taken) return false;
-  // A tip the unit's base already holds is no move.
-  return gitOr(root, ["merge-base", "--is-ancestor", tip, taken]) === null;
+  const tip = typeof unit?.base === "string" && typeof taken === "string" ? gitOr(root, ["rev-parse", "--verify", "--quiet", baseRefOf(root, unit)]) : null;
+  return Boolean(tip) && tip !== taken;
 }
 
 // Whether publish takes the unit's moved base in first (publish-take-in.mjs publishTakeIn), read from git: whether the

@@ -24,11 +24,15 @@ export function refuse(reason) {
   throw new UnitStatusRefused(`${reason}, so a human decides what happens to this unit.`);
 }
 
+// Current while the base's tip is where the unit left it (from); taken in once HEAD holds the tip and the tip holds what
+// HEAD keeps of from (baseContains); else moved (a base fallen back past from, its unit dropped, too): from..HEAD moves.
+const baseStanding = ({ baseTip, from, headContains, baseContains }) => (baseTip === from ? "current" : headContains(baseTip) && baseContains(from) ? "reconciled" : "moved");
+
 // way: how a moved base comes in (auto-route.mjs takeInWay), "rebase" when the caller does not say.
-export function unitStatus({ unit, remote, baseTip, dependencyState, unstackedBase, unstackedTip, headContains, way = "rebase" }) {
+export function unitStatus({ unit, remote, baseTip, dependencyState, unstackedBase, unstackedTip, headContains, baseContains, way = "rebase" }) {
   // A fix of a published pull request (pb unit fix) starts at the PR's own head (baseSha). The branch sits on its PR's
   // base at fixBase: when that base moves (the PR below it in a stack changed), the whole branch is rebased onto it.
-  if (unit.fixOf) return fixStatus({ unit, remote, baseTip, headContains, way });
+  if (unit.fixOf) return fixStatus({ unit, remote, baseTip, headContains, baseContains, way });
   if (unit.stackedOn) {
     const closed = closedParentReason(unit.stackedOn.unit, dependencyState);
     if (closed !== null) refuse(closed);
@@ -48,17 +52,15 @@ export function unitStatus({ unit, remote, baseTip, dependencyState, unstackedBa
       ? { status: "reconciled", base: unstackedBase, baseSha: unstackedTip, unstack: true }
       : rebaseNeeded("merged", unstackedBase, unstackedTip);
   }
-  if (baseTip === null) {
-    refuse(`${unit.base} is gone from the remote`);
-  }
-  if (baseTip === unit.baseSha) return { status: "current" };
-  if (headContains(baseTip)) return { status: "reconciled", base: unit.base, baseSha: baseTip, unstack: false };
+  if (baseTip === null) refuse(`${unit.base} is gone from the remote`);
+  const standing = baseStanding({ baseTip, from, headContains, baseContains });
+  if (standing !== "moved") return standing === "current" ? { status: "current" } : { status: "reconciled", base: unit.base, baseSha: baseTip, unstack: false };
   return rebaseNeeded("moved", unit.base, baseTip);
 }
 
 // A fix unit recorded before fixBase existed, or whose base is gone, is left where it is, as before.
-function fixStatus({ unit, remote, baseTip, headContains, way }) {
-  if (typeof unit.fixBase !== "string" || baseTip === null || baseTip === unit.fixBase) return { status: "current" };
-  if (headContains(baseTip)) return { status: "reconciled", base: unit.base, fixBase: baseTip, fixRebased: true, unstack: false };
+function fixStatus({ unit, remote, baseTip, headContains, baseContains, way }) {
+  const standing = typeof unit.fixBase !== "string" || baseTip === null ? "current" : baseStanding({ baseTip, from: unit.fixBase, headContains, baseContains });
+  if (standing !== "moved") return standing === "current" ? { status: "current" } : { status: "reconciled", base: unit.base, fixBase: baseTip, fixRebased: true, unstack: false };
   return { status: "moved", base: unit.base, from: unit.fixBase, to: baseTip, recipe: takeInRecipe({ remote, base: unit.base, from: unit.fixBase, branch: unit.branch, way }) };
 }
