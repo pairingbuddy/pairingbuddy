@@ -1,6 +1,6 @@
-// The stamp of the state pb last made ready, in run/ready.json: HEAD, its tree, and a fingerprint of every lock file and
-// package manifest git tracks. One checkout can run every unit, pb switching it between their branches; installed packages
-// and built folders (node_modules, dist/) are left from the branch before. Live: a unit whose branch added a workspace
+// The stamp of the state pb last made ready, in run/ready.json: HEAD, its tree, and a fingerprint of every lock file,
+// package manifest and compose file git tracks. One checkout can run every unit, pb switching it between their branches;
+// installed packages and built folders (node_modules, dist/) are left from the branch before. Live: a unit whose branch added a workspace
 // dependency failed every full run on "Cannot find package" after pb switched to it, and mends could not fix it. After a pb
 // command moves HEAD, and before every full suite, pb compares the stamp with the checkout and reruns the setup when they
 // differ (readyMove). setupHead and setupAt say where and when the setup last ran, so a red suite on a resolution error
@@ -13,8 +13,8 @@ import { basename, dirname, join } from "node:path";
 export const READY_FILE = "ready.json";
 export const readyPathOf = (root) => join(root, ".pairingbuddy", "run", READY_FILE);
 
-// The files whose change means the installed packages may no longer match: lock files and package manifests.
-const DEPENDENCY_FILES = new Set(["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "yarn.lock", "package-lock.json", "uv.lock", "pyproject.toml", "go.mod", "go.sum", "Cargo.lock", "Gemfile.lock", "poetry.lock"]);
+// The files whose change means what the setup made may no longer match: lock files, package manifests, compose files.
+const DEPENDENCY_FILES = new Set(["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "yarn.lock", "package-lock.json", "uv.lock", "pyproject.toml", "go.mod", "go.sum", "Cargo.lock", "Gemfile.lock", "poetry.lock"]);
 
 export function readReady(root) {
   try {

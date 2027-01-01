@@ -1690,6 +1690,33 @@ describe("a selected test its runner skips", IN_PARALLEL, () => {
     assert.equal(repo.ledger().tests.perTest.t2.red.done, true);
   });
 
+  // A reused setup stands only while what it was made from is unchanged (Progress rule 3): the declared commands as they
+  // stand, the lock files and the compose files at HEAD.
+  const changedSinceSetup = {
+    "a declared setup command": (repo) => repo.write(".pairingbuddy/test-config.json", JSON.stringify(config({ full_env: { NEEDS_SERVICE: "1" }, full_setup_commands: ["node .git/setup.mjs orders"] }))),
+    "the compose file": (repo) => {
+      repo.write("compose.yaml", "services:\n  orders:\n    image: orders\n  widget:\n    image: widget\n");
+      git(repo.dir, "commit", "-q", "-am", "add widget");
+    },
+  };
+  for (const [what, change] of Object.entries(changedSinceSetup)) {
+    test(`a change to ${what} reruns the full setup before the next single full-tier test`, () => {
+      const outcomes = { "tests/a.mjs::t1": { skipUnless: "NEEDS_SERVICE", then: 1 }, "tests/a.mjs::t2": { skipUnless: "NEEDS_SERVICE", then: 1 } };
+      const repo = makeRepo({ runnerConfig: { full_env: { NEEDS_SERVICE: "1" }, full_setup_commands: ["node .git/setup.mjs"] }, outcomes, rows: [row("t1"), row("t2")] });
+      repo.write(".git/setup.mjs", COUNTING_SETUP);
+      repo.write("compose.yaml", "services:\n  orders:\n    image: orders\n");
+      git(repo.dir, "add", "compose.yaml");
+      git(repo.dir, "commit", "-q", "-m", "add orders");
+      repo.write("tests/a.mjs", "real t1\nreal t2\n");
+      assertPasses(redOf(repo, "t1"));
+
+      change(repo);
+      assertPasses(redOf(repo, "t2"));
+
+      assert.equal(setupsRun(repo), 2);
+    });
+  }
+
   test("a test still skipped after a setup this run already ran gets the setup once more before pb calls it blocked", () => {
     const outcomes = { "tests/a.mjs::t1": { skipUnless: "file:.git/service-up", then: 1 } };
     const repo = makeRepo({ runnerConfig: { full_env: { NEEDS_SERVICE: "1" }, full_setup_commands: ["node .git/setup.mjs"] }, outcomes });
