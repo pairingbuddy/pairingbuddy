@@ -579,10 +579,10 @@ function testRows(config, root, stage, tests = {}) {
   return taken;
 }
 
-// A row names a test, and where it lives is the tree's fact (Progress rule 2): a row whose file the tree no longer holds
-// follows its test to the test file that declares it (declaresTest), and one whose test only a file another row names
-// declares is covered by that row. A test the tree declares nowhere keeps its row, for the gone or cut path.
-function followed(config, root, rows) {
+// The one follower: pb names a test, and where it lives is the tree's fact (Progress rule 2). A row (or an existing test a
+// covered record names) whose file is gone follows its test to the test file that declares it (declaresTest); one whose
+// test only a file another row names declares is covered by that row. One the tree declares nowhere stays as it was.
+export function followed(config, root, rows) {
   const gone = ({ test_file: file }) => !isAbsolute(file) && !existsSync(join(root, file));
   const textOf = (file) => { try { return readFileSync(join(root, file), "utf8"); } catch { return ""; } };
   const files = rows.some(gone) ? globSync("**/*", { cwd: root, exclude: (path) => [".git", ".pairingbuddy", "node_modules"].includes(basename(path)) }).filter(isTestFileOf(config)) : [];

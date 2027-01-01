@@ -2084,6 +2084,26 @@ describe("RED with nothing to write: the case is already covered by existing tes
 
     assertPasses(step(repo, "green", greenKey("t2")));
   });
+
+  // Progress rule 2: where a covering test lives is the tree's fact, read through the one follower as a row's is. The orders
+  // tests moved from tests/a.mjs to tests/orders.mjs in a commit: the covered test is still checked by its existing test, there.
+  test("a later GREEN checks the covered test through its existing test where the tree moved it", () => {
+    const repo = makeRepo({ rows: [row("t1"), row("t2", { test_file: "tests/b.mjs" })], outcomes: { "tests/a.mjs::existing_case": EXISTING_TESTS_THE_FIX, "tests/b.mjs::t2": 1 } });
+    taskWrote(repo);
+    repo.write("tests/a.mjs", "def existing_case():\n    pass\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "drop the placeholder, already covered", files_changed: ["tests/a.mjs"], already_covered: alreadyCovered, mutation: breaking("fixed") }));
+    assertPasses(step(repo, "red", redKey()));
+    repo.write("tests/b.mjs", "real test\n");
+    writeArtifact(repo, redKey("t2"), fileReturn(redKey("t2"), { commit_subject: "cover t2", files_changed: ["tests/b.mjs"] }));
+    assertPasses(step(repo, "red", redKey("t2")));
+    git(repo.dir, "mv", "tests/a.mjs", "tests/orders.mjs");
+    git(repo.dir, "commit", "-q", "-m", "refactor: name the orders tests' file for them");
+    repo.outcomes({ "tests/orders.mjs::existing_case": 0, "tests/b.mjs::t2": 0 });
+    repo.write("src.mjs", "fixed, and t2 too\n");
+    writeArtifact(repo, greenKey("t2"), fileReturn(greenKey("t2"), { commit_subject: "make t2 pass", files_changed: ["src.mjs"] }));
+
+    assertPasses(step(repo, "green", greenKey("t2")));
+  });
 });
 
 // A step that says in ambiguity what blocks it, on two refused tries in a row, is no mistake a third try fixes: only

@@ -149,6 +149,25 @@ test("real CLI: a test file renamed in a commit: its rows follow it and keep the
   assert.equal(repo.ledger().tests.perTest.total.green.done, true);
 });
 
+// The same for a row the existing test it names covers (a task with nothing to write): the covering test is read where the
+// tree holds it through the one follower, so the move does not read as a placeholder taking its place.
+test("real CLI: a covering test's file renamed in a commit: the row it covers keeps its record", () => {
+  const repo = makeRepo({ ids: [], taskType: "new_feature" });
+  repo.write("tests/a.mjs", 'test("orders total", () => {\nreal total\n});\n');
+  git(repo.dir, "add", ".");
+  git(repo.dir, "commit", "-q", "-m", "the orders tests");
+  repo.artifact(listKey(1), { commit_subject: "list", files_changed: [], tests: [rowOf("total", "orders total", { test_file: "tests/a.mjs" })] });
+  const covered = { done: true, guard: "existing", existing: [{ test_file: "tests/a.mjs", test_function: "orders total" }] };
+  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, tree: { at: {} }, tests: { perTest: { total: { selector: { runner_id: "fake", test_file: "tests/a.mjs", test_function: "orders total" }, covered } } } }));
+  git(repo.dir, "mv", "tests/a.mjs", "tests/orders.mjs");
+  git(repo.dir, "commit", "-q", "-m", "refactor: name the orders tests' file for them");
+
+  assert.equal(pbCall(repo, "tdd", "state").ok, true);
+
+  assert.deepEqual(repo.ledger().tests.healed ?? [], [], "no record was dropped: the covering test moved, it did not change");
+  assert.equal(repo.ledger().tests.perTest.total.covered.done, true);
+});
+
 // ---------- where the scenarios are made ----------
 
 function scenariosStage(existingTest) {

@@ -296,7 +296,8 @@ from wording.
    pb names it). A "done" pb recorded is such a claim, never an agent's report: a listed test is done when HEAD holds it
    and it is no placeholder (a row names a test, not a path: a row whose file the tree no longer holds follows its test to
    the test file that declares it, with its records, and one whose test only another row's file declares is covered by that
-   row: `testRows` in `shared-node/test-run.mjs`, the one read of the rows), a finding the review called fixed is fixed when the change since it was judged reached its
+   row: `testRows` in `shared-node/test-run.mjs`, the one read of the rows, through `followed`, the one follower, which the
+   existing tests a covered record names go through too), a finding the review called fixed is fixed when the change since it was judged reached its
    file, the test file the ownership rule and `related_tests` tie to it, or a file its fixer declared, at any lines, or
    when an existing test the build declared covers a case (`already_covered`) sits in one of those files, HEAD holds it
    and the suite on HEAD's tree is green; a finding a decided question names (its `places`, which `pb question add` records for the findings refused then) whose answer declares no change (`decisionBehaviour`: pb's go-on or the declared keep, never its words) is kept as it is, a doubt the draft lists with the answer (`keptDoubts`) and never owed again, while an answer with an act is owed by its item (a decision gap) while that is unbuilt, so the stage whose step does it can run, and judged by these rules again once that step built it with a change (`unbackedDone` in `shared-node/preconditions.mjs`, checked where the claim is made: every `pb stage finish` refuses on it, so the stage's own fix loop goes on, and `pb task end`'s precondition is the same call), a suite counts only for the
