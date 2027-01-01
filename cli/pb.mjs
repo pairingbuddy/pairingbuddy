@@ -25,7 +25,7 @@ import { baselineFailures, excusedByBaseline, failed, greenBefore, judgedRecord,
 import { judgedShrink, shrankDoubt, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, leftChanged, proofDoubtText, proveByMutation, sendBackText } from "../shared-node/mutation-proof.mjs";
-import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, acceptedToHand, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withBlockedGapsLeft, namedFullEnvTest, newStructureOf, withEdgeGaps, withFullEnvCover, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
+import { GAPS_NO_BUILD, GAPS_SPENT, withUntestedGaps, acceptanceGaps, acceptedToHand, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsToHand, gapDoubtText, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, namedFullEnvTest, newStructureOf, withEdgeGaps, withFullEnvCover, withGapsHanded, withGapsLeft } from "../shared-node/edge-behaviour.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, REVIEW_FIRST_LABEL, acting, draftTextLine, draftTextProblems, confirmedPrints, openDraftDefects, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, fixedReviewFindings, runLaterFixJudge, suiteGreenAtHead, untestedScenarios, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, reviewDoubts, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, deferredAtGate, endReviewFacts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish, withdrawApproval, withdrawnStanding } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
@@ -1328,9 +1328,10 @@ function plannedRows(root, dir = artifactsDirOf(root)) {
   });
 }
 
-// pb human cut-test <id>... --reason '<why>': the human takes tests off a code run's list, evidence and all, which nothing
-// else may do: a list that drops a finished row leaves the test standing on its records. Each cut keeps its reason and
-// evidence shas in ledger.tests.cut, and becomes a final check: something a person still runs, which the report lists.
+// pb human cut-test <id>... --reason '<why>': tests, test cases of the scenarios or gaps handed back leave a code run's list,
+// evidence and all, which nothing else may do: a list that drops a finished row leaves the test standing on its records.
+// Each cut keeps its reason and evidence shas in ledger.tests.cut, and becomes a final check the report lists. Under auto
+// the session takes a case out of the task with it (Progress rule 1): pb's decision, which the end review lists.
 function humanCutTest(args) {
   const reasonAt = args.indexOf("--reason");
   const reason = reasonAt === -1 ? undefined : args[reasonAt + 1];
@@ -1341,11 +1342,12 @@ function humanCutTest(args) {
   if (isPublishRun(ledger) || isRefreshRun(ledger)) throw new Refusal("this run publishes, so it has no tests to cut. Nothing was touched");
   const perTest = ledger.tests?.perTest ?? {};
   const planned = plannedRows(root);
-  const known = new Set([...Object.keys(perTest), ...planned.map(({ test_id: id }) => id)]);
+  const known = new Set([...Object.keys(perTest), ...[...planned, ...scenarioCases(root, ledger)].map((row) => row.test_id ?? row.test_case_id), ...(ledger.tests?.edgeGaps ?? []).map(({ id }) => id)]);
   const unknown = ids.filter((id) => !known.has(id));
   if (unknown.length > 0) throw new Refusal(`no test ${unknown.join(", ")} in this run (it has ${[...known].join(", ") || "none"}). Nothing was touched`);
-  const cuts = cutEntries(perTest, planned, ids, { reason: reason.trim() });
+  const cuts = cutEntries(perTest, planned, ids, { reason: reason.trim(), by: autoRun(ledger) ? "pb" : null });
   updateLedger(path, withTestsCut(cuts));
+  if (autoRun(ledger)) doubtAtPublish(root, ledger.task, "the session", `pb cut ${ids.join(", ")} from the task: ${reason.trim()}. Keep them cut, or ask for them in a new task`);
   return { ok: true, cut: cuts.map(({ id }) => id), reason: reason.trim() };
 }
 
@@ -1356,7 +1358,7 @@ function cutEntries(perTest, planned, ids, { reason, by = null }) {
   const shas = (id) => ({ ...(perTest[id]?.red?.sha ? { red: perTest[id].red.sha } : {}), ...(perTest[id]?.green?.sha ? { green: perTest[id].green.sha } : {}) });
   // A cut older test the task was to change stays in its file: the cut only means the task leaves it as it was.
   const older = (id) => isExistingRow(planned.find(({ test_id: rowId }) => rowId === id));
-  return ids.map((id) => ({ id, reason, at, selector: selectorFor(id), ...shas(id), ...(older(id) ? { existing: true } : {}), ...(by === null ? {} : { by }), ...keptOf(perTest[id]) }));
+  return ids.map((id) => ({ id, reason, at, ...(selectorFor(id) === undefined ? {} : { selector: selectorFor(id) }), ...shas(id), ...(older(id) ? { existing: true } : {}), ...(by === null ? {} : { by }), ...keptOf(perTest[id]) }));
 }
 
 // A test pb saw skipped at its RED or GREEN is never deleted silently, whatever cuts it: it stays in its file (kept: why),
@@ -2833,7 +2835,7 @@ function withTestRenames(renamed) {
   };
 }
 
-const selectorOf = (row) => Object.fromEntries(SELECTOR_FIELDS.map((field) => [field, row[field]]));
+const selectorOf = (row) => (row === undefined ? undefined : Object.fromEntries(SELECTOR_FIELDS.map((field) => [field, row[field]])));
 
 // Test rows read by read(config), each under the runner that takes its file (withFileRunner). For a file no runner takes,
 // pb works out the runner (ready.mjs runnerFor), applies it once and reads again; the end review lists it. One pb cannot
@@ -5017,7 +5019,7 @@ function testsToRebuild(root, path) {
   // rest are rebuilt first; it is settled once nothing else is open.
   const blocked = open.filter(({ test_id: id }) => blockerOf(ledger, id) !== null);
   const ids = open.filter((row) => !blocked.includes(row)).map(({ test_id: id }) => id);
-  if (ids.length === 0) return settleBlocked(root, path, ledger, blocked, rows);
+  if (ids.length === 0) return settleBlocked(root, path, ledger, blocked);
   const rebuilds = withTry(ledger.tests?.rebuilds, ids.length);
   // A rebuild must bring something new: the same tests open on the same commit as at the last rebuild, none of them with a
   // step taken since, means it landed nothing, and another would only repeat it (live, 2026-12-25: two more rounds of six
@@ -5027,8 +5029,8 @@ function testsToRebuild(root, path) {
   const stepTaken = (id) => CYCLE_STEPS.some((step) => perTestOf(ledger, id)[step]?.done === true);
   const repeat = last?.head === head && Array.isArray(last.ids) && last.ids.length === ids.length && ids.every((id) => last.ids.includes(id) && !stepTaken(id));
   if (stalled(rebuilds) || repeat) {
-    notBuilt(root, path, ledger, ids, rows, { ...rebuildStop(ids, ledger.tests?.perTest), options: ["Read the runs of those tests in /pb-report and tell the session what to change, or cut the test. pb stage fail clears the stop and the build runs again, keeping every test that passes."], tried: "each was sent back to its RED and GREEN until that stopped making progress, after its own tries" });
-    return blocked.length === 0 ? [] : settleBlocked(root, path, readLedger(path), blocked, rows);
+    notBuilt(root, path, ledger, ids, { ...rebuildStop(ids, ledger.tests?.perTest), options: ["Read the runs of those tests in /pb-report and tell the session what to change, or cut the test. pb stage fail clears the stop and the build runs again, keeping every test that passes."], tried: "each was sent back to its RED and GREEN until that stopped making progress, after its own tries" });
+    return blocked.length === 0 ? [] : settleBlocked(root, path, readLedger(path), blocked);
   }
   const healed = new Map([...(ledger.advice ?? []).filter((entry) => entry.step === "skip" && entry.stage === name && entry.attempt === attempt).map(({ item, text }) => [item, text]), ...(ledger.tests?.healed ?? []).map(({ id, why }) => [id, why])]);
   // Its RED opens too, told why and what GREEN last said: a GREEN alone would meet the test that already blocked it.
@@ -5048,22 +5050,22 @@ function blockerOf(ledger, id) {
 
 // The tests that need an environment the run does not give, once nothing else of the build is open: no try can build them
 // (notBuilt), and each names what it lacks and how test-config.json or the machine gives it (principle 4).
-function settleBlocked(root, path, ledger, rows, allRows) {
+function settleBlocked(root, path, ledger, rows) {
   const said = rows.map(({ test_id: id }) => ({ id, ...blockerOf(ledger, id) }));
   const detail = `The build was about to finish with tests of this task that never ran here (${said.map(({ id }) => id).join(", ")}), and no try can change that: ${said.map(({ id, why }) => `${id}: ${why}`).join("; ")}.`;
-  return notBuilt(root, path, ledger, said.map(({ id }) => id), allRows, { why: "tests that never ran here", detail, options: [`Give the tests what they need and run pb stage fail, which builds them again: ${said[0].how}. Or cut them.`], tried: "each RED named what its test lacks, on its first try" });
+  return notBuilt(root, path, ledger, said.map(({ id }) => id), { why: "tests that never ran here", detail, options: [`Give the tests what they need and run pb stage fail, which builds them again: ${said[0].how}. Or cut them.`], tried: "each RED named what its test lacks, on its first try" });
 }
 
 // Tests no try of this build can close: outside auto the run stops on them (tests-not-built). In auto mode pb cuts them, as
 // the human's cut would, and the build goes on with none to rebuild. One that never ran here stays in its file (kept), any
-// gap it was written for is left to the human, and a doubt says what it lacks and how it can run. rows: the test rows.
-function notBuilt(root, path, ledger, ids, rows, { why, detail, options, tried }) {
+// gap it was written for is left to the human (edgeGapStates), and a doubt says what it lacks and how it can run.
+function notBuilt(root, path, ledger, ids, { why, detail, options, tried }) {
   if (!autoRun(ledger)) {
     updateLedger(path, (current) => ({ ...current, stop: { reason: `${TESTS_NOT_BUILT}: ${detail}`, seq: current.seq + 1, code: TESTS_NOT_BUILT, why: `${plainName(TDD_STAGE)}: ${why}`, detail, options, failing: ids, tried } }));
     throw new Refusal(`the run stopped: ${detail}`);
   }
   const cuts = cutEntries(ledger.tests?.perTest ?? {}, plannedRows(root), ids, { reason: `pb cut it in auto mode: ${detail}`, by: "pb" });
-  updateLedger(path, (current) => ({ ...withTestsCut(cuts)(current), tests: withBlockedGapsLeft(withTestsCut(cuts)(current).tests, rows) }));
+  updateLedger(path, withTestsCut(cuts));
   for (const { id, selector, kept } of cuts.filter((cut) => typeof cut.kept === "string")) doubtAtPublish(root, ledger.task, "a test pb could not run", `Test ${id} (${selector?.test_function} in ${selector?.test_file}) never ran here: ${kept}. pb cut it from the task and kept it in its file, and built the rest; ${blockerOf(ledger, id)?.how ?? "make it run here (its runner's full_env and full_setup_commands in .pairingbuddy/test-config.json, or full_test_files for its file)"}. Bring it back once it can run, or keep the work as it is`);
   return [];
 }
@@ -6508,7 +6510,7 @@ function taskEnd(args) {
   // that test. pb names that test itself when the gap's words name one in the tree and a final check that ran it green
   // (namedFullEnvTest): the coverage agent does not always fill full_env_test.
   const untested = withNamedFullEnvTests(root, ledger, untestedScenarios(root, ledger, loadStages(PLUGIN_ROOT)));
-  if (untested.length > 0) updateLedger(path, (current) => ({ ...current, tests: withFullEnvCover(withBlockedGapsLeft(withUntestedGaps(current.tests, untested, { step: "coverage", stage: current.stage.name, attempt: current.stage.attempt }), edgeGapRows(root, current)), finalCheckResults(current)) }));
+  if (untested.length > 0) updateLedger(path, (current) => ({ ...current, tests: withFullEnvCover(withUntestedGaps(current.tests, untested, { step: "coverage", stage: current.stage.name, attempt: current.stage.attempt }), finalCheckResults(current)) }));
   const edgeGaps = assertEdgeGapsBuilt(root, path, readLedger(path));
   if (opened !== null && edgeGaps.length > 0) opened.record.edgeGaps = edgeGaps;
   const doneConditions = assertDoneConditionsMet(root, path, ledger);

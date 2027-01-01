@@ -125,9 +125,9 @@ after(() => {
   for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
 });
 
-function bashCall(command, { agentType, cwd = RUN_REPO, session, toolInput = { command, description: "run it" } } = {}) {
+function bashCall(command, { agentType, cwd = RUN_REPO, session, mode = "default", toolInput = { command, description: "run it" } } = {}) {
   const base = agentType === undefined ? fixture("pretooluse-workflow.json") : { ...fixture("pretooluse-workflow-agent-bash.json"), agent_type: agentType };
-  return { ...base, ...(session && { session_id: session }), cwd, permission_mode: "default", tool_name: "Bash", tool_input: toolInput };
+  return { ...base, ...(session && { session_id: session }), cwd, permission_mode: mode, tool_name: "Bash", tool_input: toolInput };
 }
 
 function runGate(payload, { gate = BOOT, pluginRoot = ROOT } = {}) {
@@ -309,6 +309,21 @@ describe("pb human config show is the session's too", IN_PARALLEL, () => {
   for (const command of [`${PB} human config show; ${PB} human config apply 1`, `${PB} human config show && ${PB} human config apply 1`, `${PB} human config apply 1`]) {
     test(`${command} is still the human's`, async () => {
       assertHumanDenied(await runGate(bashCall(command)));
+    });
+  }
+});
+
+// Under auto the session takes a case out of the task with the cut, a declared act pb records as its own decision (Progress
+// rule 1), never a free-text recommendation. Only that exact form, from the main context, under auto: else it is the human's.
+describe("pb human cut-test is the session's under auto", IN_PARALLEL, () => {
+  const cut = `${PB} human cut-test orders-held edge-2 --reason 'left until the orders unit is on the branch'`;
+  test("the main context's exact cut under auto is auto-allowed", async () => {
+    assertMainAutoAllowed(await runGate(bashCall(cut, { mode: "auto" })));
+  });
+
+  for (const [name, command, options] of [["outside auto", cut, {}], ["from a subagent", cut, { mode: "auto", agentType: "workflow-subagent" }], ["with another command after it", `${cut}; ${PB} human approve G:publish`, { mode: "auto" }], ["with no reason", `${PB} human cut-test orders-held`, { mode: "auto" }]]) {
+    test(`a cut ${name} is still the human's`, async () => {
+      assertHumanDenied(await runGate(bashCall(command, options)));
     });
   }
 });

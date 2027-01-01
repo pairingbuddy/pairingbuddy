@@ -220,10 +220,12 @@ describe("no pb human line outside the report", () => {
   const isComment = (line) => /^\s*(\/\/|\*|\/\*)/.test(line);
   const isHelp = (line) => /^\s*"human [\w-]+": "/.test(line);
   const REPORT = new Set(["shared-node/report.mjs"]);
+  // The one pb human line the session runs itself: under auto it takes a case out of the task with a cut (gate-rules.mjs SESSION_CUT).
+  const SESSION_RUNS = /`pb human cut-test <test_case_id or gap id>\.\.\. --reason '[^`]*'`/g;
 
   test("no source line outside the report names one", () => {
     const found = [...code, ...skills].filter((file) => !REPORT.has(file)).flatMap((file) =>
-      readFileSync(join(ROOT, file), "utf8").split("\n").map((line, i) => [line, i]).filter(([line]) => VERB.test(line) && !isComment(line) && !isHelp(line)).map(([line, i]) => `${file}:${i + 1}: ${line.trim().slice(0, 140)}`),
+      readFileSync(join(ROOT, file), "utf8").split("\n").map((line, i) => [line, i]).filter(([line]) => VERB.test(line.replace(SESSION_RUNS, "")) && !isComment(line) && !isHelp(line)).map(([line, i]) => `${file}:${i + 1}: ${line.trim().slice(0, 140)}`),
     );
     assert.deepEqual(found, []);
   });

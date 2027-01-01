@@ -466,7 +466,7 @@ function checkBash(payload, _ledgerPath, root) {
   const { tool_input: toolInput, agent_type: agentType } = payload;
   const command = toolInput?.command;
   if (!isFilledString(command)) throw new Denied("Bash call has no usable command.");
-  if (isReadOnlyHuman(command)) return;
+  if (isReadOnlyHuman(command, agentType === undefined && isAutoMode(payload.permission_mode))) return;
   if (pbMentions(command).some(([word]) => word === "human")) {
     throw new Denied("pb human commands are for the human alone. Ask the human to type the command, with its leading !, at the prompt: a pasted ! line reaches the model.");
   }
@@ -554,7 +554,7 @@ function isMainCommand({ tool_name: tool, tool_input: toolInput, ...payload }, v
   const command = asPluginCommand(toolInput.command);
   if (!command.startsWith(PB_START)) return false;
   const rest = command.slice(PB_START.length);
-  if (READ_ONLY_HUMAN.test(rest)) return !fromSubagent;
+  if (READ_ONLY_HUMAN.test(rest) || (SESSION_CUT.test(rest) && isAutoMode(payload.permission_mode))) return !fromSubagent;
   if (QUOTED_QUESTION.test(rest)) return verbs.includes("question add");
   if (QUOTED_PROPOSAL.test(rest)) return verbs.includes("config propose");
   const words = rest.split(" ");
@@ -563,11 +563,12 @@ function isMainCommand({ tool_name: tool, tool_input: toolInput, ...payload }, v
 }
 
 // pb human config show only reads the pending config changes, so the main context runs it, in this exact form alone, to
-// show the human what they approve before they type a line.
+// show the human what they approve before they type a line. Under auto it takes a case out of the task with a cut too.
 const READ_ONLY_HUMAN = /^human config show(?: \d+)?$/;
-function isReadOnlyHuman(given) {
-  const command = asPluginCommand(given);
-  return command.startsWith(PB_START) && READ_ONLY_HUMAN.test(command.slice(PB_START.length));
+const SESSION_CUT = /^human cut-test (?:[A-Za-z0-9_.-]+ )+--reason '[^'\n]+'$/;
+function isReadOnlyHuman(given, auto = false) {
+  const rest = asPluginCommand(given).slice(PB_START.length);
+  return asPluginCommand(given).startsWith(PB_START) && (READ_ONLY_HUMAN.test(rest) || (auto && SESSION_CUT.test(rest)));
 }
 
 // A file form's path (shared-node/file-forms.mjs): a plain word that may start with a dot, as .pairingbuddy/run/input/ does.

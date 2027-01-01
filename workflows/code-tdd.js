@@ -2073,7 +2073,8 @@ const mendSuite = (mend) => untilAccepted({
 
 // A gap a full-env test covers (full_env_test) is no work for the build, which cannot run that test: pb's task end settles
 // it by the final check that ran it (edge-behaviour.mjs withFullEnvCover).
-const buildGapsOf = ({ result }) => (Array.isArray(result?.gaps) ? result.gaps : []).filter((gap) => gap?.full_env_test === undefined || gap.full_env_test === null);
+// A gap for a test case that was cut is no work for the build either (pb tdd state names the cuts).
+const buildGapsOf = ({ result }) => (Array.isArray(result?.gaps) ? result.gaps : []).filter((gap) => (gap?.full_env_test === undefined || gap.full_env_test === null) && !cutIds.includes(gap?.test_case_id));
 const hasGaps = (coverage) => buildGapsOf(coverage).length > 0;
 
 // The task's final checks with their newest results, as pb tdd state names them: a gap a full-env test covers names the
@@ -2088,10 +2089,10 @@ const checkCoverage = (scenarios, testsPath) => untilReturned({
   paths: { scenarios, tests: testsPath, ...SHARED_PATHS },
 });
 
-// A test the human cut stays off the list, whatever the placeholders agent returns: pb tdd state names them.
+// A cut test, or any test of a cut test case, stays off the list, whatever the placeholders agent returns: pb tdd state names them.
 let cutIds = [];
 // The handed failing tests come first: they are the build's first work (handoffs.mjs handedFirst).
-const idsOf = ({ result }) => handedFirst(result.tests, handed).filter((id) => !cutIds.includes(id));
+const idsOf = ({ result }) => handedFirst(result.tests.filter((row) => !cutIds.includes(row?.test_case_id)), handed).filter((id) => !cutIds.includes(id));
 
 // A gap whose test case already has tests in this pass, every one of which ran out of tries (a test that needs an
 // environment the run lacks, say): a new test for it would meet the same wall, so it is no work for another round.
