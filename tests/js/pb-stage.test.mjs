@@ -26,7 +26,8 @@ import { loadStages, pipelineAgents, validateStages } from "../../shared-node/st
 import { graphFor, nextStage } from "../../shared-node/stage-graph.mjs";
 import { COMMIT_FAILED, HUMAN_STOPPED } from "../../shared-node/verbs.mjs";
 import { unbackedDone } from "../../shared-node/preconditions.mjs";
-import { keptDoubts } from "../../shared-node/questions.mjs";
+import { keptDoubts, reworkParts } from "../../shared-node/questions.mjs";
+import { workRoute } from "../../shared-node/auto-route.mjs";
 
 const HUMAN_STOP = { reason: "the human answered stop at G:task-end", seq: 1, code: HUMAN_STOPPED };
 
@@ -460,10 +461,10 @@ describe("safety-net's own order keeps its green run", IN_PARALLEL, () => {
   // are, a doubt the draft lists with the answer, never owed again. Live: "keep the file as is" became a decision gap, and
   // the end refused the same two findings again.
   const WIDGET_FINDING = { ...FINDING, title: "widget count skips the last widget", claim: "The widget count stops early.", where: "widgets.txt:1" };
-  function twoRefusedFindings(ledger = {}) {
+  function twoRefusedFindings(ledger = {}, findings = [FINDING, WIDGET_FINDING]) {
     const repo = makeRepo({ stage: activeStage(NET), ledger });
     writeLedgerField(repo, { subjects: [{ stage: NET, attempt: ATTEMPT, pieces: [], head: git(repo.dir, "rev-parse", "HEAD") }] });
-    writeReturn(repo, `${NET}.lens.config-fit.r1.a${ATTEMPT}`, { findings: [FINDING, WIDGET_FINDING] });
+    writeReturn(repo, `${NET}.lens.config-fit.r1.a${ATTEMPT}`, { findings });
     for (const lens of ["corpus-misalignment", "done-conditions"]) writeReturn(repo, `${NET}.lens.${lens}.r1.a${ATTEMPT}`, { findings: [] });
     for (const [g, file] of [[1, "orders.txt"], [2, "widgets.txt"]]) {
       writeReturn(repo, `${NET}.fix.g${g}.r2.a${ATTEMPT}`, { files_changed: [file] });
@@ -493,6 +494,20 @@ describe("safety-net's own order keeps its green run", IN_PARALLEL, () => {
 
     assert.match(unbackedDone(repo.dir, repo.ledger()) ?? "", /orders total ignores quantity.*widget count skips the last widget/);
     assert.deepEqual(keptDoubts(unitOf(repo)), []);
+  });
+
+  // Progress rule 5: a decided rework of findings declared structure (a duplicate test file to delete, another to rename)
+  // is the refactor route's, which can move files, never the build's test rows. Live: the rework went to code-tdd, nothing
+  // moved the files, and the end kept refusing the findings no run of the stage could do.
+  test("two refused findings declared structure, then a recommended rework: it runs on the refactor route, and this run's end does not owe them", () => {
+    const repo = twoRefusedFindings({}, [FINDING, WIDGET_FINDING].map((finding) => ({ ...finding, changes: "structure" })));
+
+    ok(repo, "question", "add", "--recommend", "Delete tests/test_a.py, a duplicate, and rename tests/test_b.py to tests/test_orders.py", "--text", "The orders tests sit in a duplicate file");
+
+    const [question] = unitOf(repo).questions;
+    assert.equal(workRoute(question), "refactor");
+    assert.deepEqual(reworkParts(question).map(({ kind }) => kind), ["structure"], "its rework task states the refactoring type");
+    assert.equal(unbackedDone(repo.dir, repo.ledger()), null, "the refactor route does them, so this run's end owes them not");
   });
 
   // An accepted answer is work done by the step that can do it (Progress rules 0, 4, 5): the findings a --recommend

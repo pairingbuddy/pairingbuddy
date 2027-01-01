@@ -16,6 +16,7 @@ import { relatedTestFiles } from "./related-tests.mjs";
 import { runsAgain, settleFlaky } from "./flaky.mjs";
 import { returnFileKey } from "./stages.mjs";
 import { applyRenames } from "./test-renames.mjs";
+import { declaresTest } from "./test-names.mjs";
 import { isClosedCycle } from "./cycle-route.mjs";
 import { humanCommand } from "./verbs.mjs";
 import { diagnosticOf } from "./failure-signature.mjs";
@@ -562,20 +563,31 @@ function noRunnerTakes(config, file) {
 // Every row of one attempt's tests artifact, each one checked, since a model wrote them. A finished test the list left out
 // stands on its records, so pb puts its row back as perTest records it (as the placeholders step puts its body back); a cut
 // one, and any row of a cut test case but an older test already in the tree, is off the task. Renames (tests.renamed) apply.
-function testRows(config, artifactsDir, stage, tests = {}) {
+function testRows(config, root, stage, tests = {}) {
   const cut = (Array.isArray(tests.cut) ? tests.cut : []).map(({ id }) => id);
-  const listed = readTests(latestTestsFile(artifactsDir, stage)).filter((row) => row?.existing === true || !cut.includes(row?.test_case_id));
+  const listed = readTests(latestTestsFile(join(root, ".pairingbuddy", "run", "task", "artifacts"), stage)).filter((row) => row?.existing === true || !cut.includes(row?.test_case_id));
   const off = new Set([...listed.map(({ test_id: id }) => id), ...cut]);
   const finished = Object.entries(tests.perTest ?? {}).filter(([id, entry]) => !off.has(id) && isClosedCycle(entry) && typeof entry.selector?.test_function === "string");
   const rows = applyRenames([...listed, ...finished.map(([id, { selector }]) => ({ test_id: id, ...selector }))], tests.renamed ?? {});
   if (rows.length === 0) throw new TestRunRefused(`the tests artifact of ${stage.name} attempt ${stage.attempt} selects no tests`);
   rows.forEach(checkRow);
-  const taken = takenRows(config, rows);
+  const taken = takenRows(config, followed(config, root, rows));
   for (const [i, row] of taken.entries()) {
     assertUnderTestDirectory(row, checkedRunner(config, row.runner_id));
     if (taken.findIndex(({ test_id: id }) => id === row.test_id) !== i) throw new TestRunRefused(`test ${row.test_id} is in the tests artifact twice`);
   }
   return taken;
+}
+
+// A row names a test, and where it lives is the tree's fact (Progress rule 2): a row whose file the tree no longer holds
+// follows its test to the test file that declares it (declaresTest), and one whose test only a file another row names
+// declares is covered by that row. A test the tree declares nowhere keeps its row, for the gone or cut path.
+function followed(config, root, rows) {
+  const gone = ({ test_file: file }) => !isAbsolute(file) && !existsSync(join(root, file));
+  const textOf = (file) => { try { return readFileSync(join(root, file), "utf8"); } catch { return ""; } };
+  const files = rows.some(gone) ? globSync("**/*", { cwd: root, exclude: (path) => [".git", ".pairingbuddy", "node_modules"].includes(basename(path)) }).filter(isTestFileOf(config)) : [];
+  const moved = rows.map((row) => [row, gone(row) ? files.find((file) => declaresTest(textOf(file), row.test_function)) : undefined]).map(([row, at]) => (at === undefined ? row : { ...row, test_file: at }));
+  return moved.filter((row, i) => row === rows[i] || !moved.some((other, j) => j !== i && (other === rows[j] || j < i) && other.test_file === row.test_file && other.test_function === row.test_function));
 }
 
 // Every test id pb works with (a list row, a handed failing test, an existing test a RED names) runs under the runner
@@ -592,8 +604,8 @@ export function withFileRunner(config, row) {
 // The task's test rows, the one read of them: the stage's newest list (this attempt's, or, before this attempt's
 // placeholders ran, the newest earlier attempt's), as testRows reads it. at: one attempt's list instead ({ name, attempt }).
 // With no list at all, the refusal of this attempt's read stands.
-export function taskTestRows(config, artifactsDir, ledger, at = null) {
-  const read = (stage) => testRows(config, artifactsDir, stage, ledger.tests);
+export function taskTestRows(config, root, ledger, at = null) {
+  const read = (stage) => testRows(config, root, stage, ledger.tests);
   if (at !== null) return read(at);
   const { name, attempt } = ledger.stage;
   const earlier = [...new Set((ledger.stages ?? []).filter((entry) => entry.name === name && entry.attempt < attempt).map((entry) => entry.attempt))].sort((a, b) => b - a);
@@ -619,8 +631,8 @@ const selection = (runner, rows) => (runner.template === null ? [...new Set(rows
 // One plan per runner, plus every test id they cover and whether the run speaks for each test or only for its file.
 // A runner whose bare words are a file and a name takes one test per run: several selectors in one argv would put a file
 // in a name's slot, and the rest would go unrun.
-export function selectedPlans(config, artifactsDir, ledger) {
-  const rows = taskTestRows(config, artifactsDir, ledger);
+export function selectedPlans(config, root, ledger) {
+  const rows = taskTestRows(config, root, ledger);
   if (rows.aside.length > 0) throw rows.aside[0];
   const runners = [...runnerRows(rows)].map(([id, own]) => ({ runner: checkedRunner(config, id), own }));
   const plans = runners.flatMap(({ runner, own }) => (runner.template !== null && runner.filesForm !== "list" ? own.map((row) => planFor(runner, selection(runner, [row]))) : [planFor(runner, selection(runner, own))]));
