@@ -9224,8 +9224,8 @@ function earlierBranchFiles(root, { next, units }, gitConfig, base, parked, view
 }
 
 // The units under the opening unit (its Depends on chain, the plan's or the one pb inferred) and every other unit of the
-// plan not merged into the base: built ones with the files only their branch has, later ones not built yet. pb's answers
-// to a doubt about another unit's work read these (stack.mjs dependencyAnswer).
+// plan not merged into the base: built ones with the files only their branch has, later ones not built yet. A Depends on
+// line the plan gains later reads these (askDependsOnRestack).
 function unitNeighbours(graph, unitName, built) {
   const filesOf = (name) => built.find(({ unit }) => unit === name)?.files ?? [];
   const chain = dependencyChainOf(graph, unitName).map(({ unit }) => unit);
