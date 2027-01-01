@@ -32,6 +32,18 @@ test("an accepted item the fixer's commit took is done by that fix", () => {
   assert.match(state.by, new RegExp(KEY));
 });
 
+// The fixer ran on it and changed nothing: it did all it can (Progress rule 4). A doubt pb keeps, with the fixer's own
+// reason, never handed to the same step again.
+test("an accepted item the fixer ran on and changed nothing is a doubt with its reason, never handed again", () => {
+  const facts = { tests: { edgeGaps: [tried] }, rows: [], checkpoints: [{ step: "fix", key: KEY, committed: false, sha: null }], saidOf: (key) => (key === KEY ? { no_change_reason: "the widget tests already use the widget type" } : null) };
+
+  const state = stateOf(facts);
+
+  assert.equal(state.built, false);
+  assert.match(state.doubt, /changed nothing: the widget tests already use the widget type/);
+  assert.deepEqual(acceptedToHand({ ...facts, stage: { ...NET, attempt: 3 } }), []);
+});
+
 test("an accepted item whose fix pb set aside is refused, with the reason a doubt", () => {
   const state = stateOf({ tests: { edgeGaps: [tried] }, checkpoints: [{ step: "fix", key: KEY, committed: true }], rollbacks: [{ key: KEY, kind: "red" }] });
 
