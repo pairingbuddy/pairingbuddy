@@ -29,12 +29,14 @@ async function shown($: any, on: Function, files: Record<string, unknown>) {
   return { lines: await paneLines($), band: (await bandTexts($)).join('') }
 }
 
+// Under auto the next unit builds: nothing waits on the approval, so it is the quiet notice, never "needs your answer".
 test('a parked unit waiting for its approval is shown while the next unit builds', HEAVY, async ($, on) => {
   const { lines, band } = await shown($, on, { [LEDGER]: running, ...parkedFiles })
 
   const at = lines.findIndex(line => line.startsWith('FOR YOU'))
-  expect(lines.slice(at, at + 2).map(line => line.trim()), `the FOR YOU row counts and names it: ${JSON.stringify(lines)}`).toEqual(['FOR YOU  1 needs your answer · /pb-questions', 'Export'])
-  expect(band, 'the band says it too').toContain('◆ 1 needs you · /pb-questions')
+  expect(lines.slice(at, at + 2).map(line => line.trim()), `the FOR YOU row counts and names it: ${JSON.stringify(lines)}`).toEqual(['FOR YOU  1 question for you · /pb-questions', 'Export'])
+  expect(band, 'the band says it too').toContain('1 question for you · /pb-questions')
+  expect(band).not.toContain('needs you')
 })
 
 test('with no run open, the parked units waiting are still counted, and STATUS says no run', HEAVY, async ($, on) => {

@@ -169,6 +169,11 @@ describe("what waits for you", () => {
   test("has no row when nothing waits", () => {
     assert.equal(forYouHead({ need: 0, settled: 0 }), null);
   });
+
+  test("is the quiet notice, with the same count, when the run waits on none of them", () => {
+    assert.equal(forYouHead({ need: 2, settled: 0, quiet: true }), "2 questions for you · /pb-questions");
+    assert.equal(forYouHead({ need: 1, settled: 3, quiet: true }), "1 question for you · /pb-questions");
+  });
 });
 
 describe("the names of what waits", () => {
@@ -211,5 +216,12 @@ describe("the band's marker", () => {
 
   test("is nothing when nothing needs you", () => {
     assert.equal(forYouMarker(0, 80), "");
+    assert.equal(forYouMarker(0, 80, true), "");
+  });
+
+  test("is the quiet notice when the run waits on none of them, shorter as the room shrinks", () => {
+    assert.equal(forYouMarker(2, 80, true), "2 questions for you · /pb-questions");
+    assert.equal(forYouMarker(1, 18, true), "1 question for you");
+    assert.equal(forYouMarker(12, 5, true), "12");
   });
 });
