@@ -35,10 +35,11 @@ export const stageTriesLeft = ({ failed = 0, standing = false } = {}) => Math.ma
 // The step an accepted answer's item is kept under (edge-behaviour.mjs, task-decision.mjs withDecisionGap).
 export const ACCEPTED_STEP = "decision";
 // What a piece of work changes, its one declaration (Progress rule 1): a finding's or a question's `changes`, an item's
-// `kind`. An older question's `defect: true` is behaviour.
+// `kind`; a question whose findings were all declared structure (structureFindings) changes structure. An older
+// question's `defect: true` is behaviour.
 export const BEHAVIOUR = "behaviour";
 export const STRUCTURE = "structure";
-export const changesOf = (work) => [work?.changes, work?.kind, work?.defect === true && BEHAVIOUR].find((said) => said === BEHAVIOUR || said === STRUCTURE) ?? null;
+export const changesOf = (work) => [work?.changes, work?.kind, work?.defect === true && BEHAVIOUR, work?.findings?.length > 0 && work.findings.every((gist) => work.structureFindings?.includes(gist)) && STRUCTURE].find((said) => said === BEHAVIOUR || said === STRUCTURE) ?? null;
 // What a piece of work changes decides who does it, the one router wherever pb sends work: behaviour (a defect fix, or
 // behaviour the code lacks) is the build's, test first; structure the refactor route's; an accepted answer declaring
 // neither is a repair, the safety net's fixer's, which does it or declares what it is; anything else undeclared (a step's

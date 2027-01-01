@@ -21,6 +21,7 @@ import { placeOf } from "./stale-findings.mjs";
 import { isDefinedIn } from "./test-names.mjs";
 import { decisionBehaviour } from "./task-decision.mjs";
 import { edgeGapStates } from "./edge-behaviour.mjs";
+import { workRoute } from "./auto-route.mjs";
 import { TestRunRefused, readTestConfig, taskTestRows, testFilesOf } from "./test-run.mjs";
 import { ownRange } from "./unit.mjs";
 import { conflictHold, conflictMendAction, droppedHoldAt, droppedRemedy, isRestoreRun, restoreRan, restoreStepOf } from "./unit-end.mjs";
@@ -76,7 +77,7 @@ export function edgeGapRows(root, ledger) {
   const attempt = Math.max(0, ...attempts, ledger.stage?.name === TDD_STAGE ? ledger.stage.attempt : 0);
   if (attempt === 0) return [];
   try {
-    return taskTestRows(readTestConfig(root, ledger.configHash), join(taskDirOf(root), "artifacts"), ledger, { name: TDD_STAGE, attempt });
+    return taskTestRows(readTestConfig(root, ledger.configHash), root, ledger, { name: TDD_STAGE, attempt });
   } catch (e) {
     if (e instanceof TestRunRefused || e?.code === "ENOENT") return [];
     throw e;
@@ -89,9 +90,10 @@ export const textAt = (root, file) => jsonAt(join(root, file), String);
 // A "done" pb recorded is a claim (Progress rule 2), backed only by the tree at HEAD: a listed test when HEAD holds it, no
 // placeholder; a finding called fixed when the change since it was judged, or an existing test the build declared covers
 // (already_covered, in HEAD, green), reached its file, its test or a file its fixer declared. One a decided question names
-// (places) is the answer's: kept when it declares no change (decisionBehaviour), or while its item is unbuilt (items).
+// (places) is the answer's: kept when it declares no change (decisionBehaviour), when its work is the refactor route's,
+// which a run of its own does (workRoute), or while its item is unbuilt (items).
 export function unbackedFindings(root, ledger, items = edgeGapStates({ tests: ledger.tests, rows: edgeGapRows(root, ledger), checkpoints: ledger.checkpoints ?? [], rollbacks: ledger.fixes?.rollbacks ?? [] })) {
-  const kept = (jsonAt(join(runDirOf(root), "unit.json"))?.questions ?? []).filter((q) => Array.isArray(q?.places) && typeof q.answer === "string" && (decisionBehaviour(q) === null || items.some(({ from, text, built }) => from?.step === "decision" && text === decisionBehaviour(q) && !built))).flatMap(({ places }) => places.map(({ where, since }) => `${where} ${since}`));
+  const kept = (jsonAt(join(runDirOf(root), "unit.json"))?.questions ?? []).filter((q) => Array.isArray(q?.places) && typeof q.answer === "string" && (decisionBehaviour(q) === null || workRoute(q) === "refactor" || items.some(({ from, text, built }) => from?.step === "decision" && text === decisionBehaviour(q) && !built))).flatMap(({ places }) => places.map(({ where, since }) => `${where} ${since}`));
   const covering = (suiteGreenAtHead(root, ledger) ? Object.values(ledger.tests?.perTest ?? {}).flatMap(({ covered }) => (covered?.guard === "existing" && Array.isArray(covered.existing) ? covered.existing : [])) : []).filter(({ test_file: file, test_function: name }) => isDefinedIn(textAt(root, file) ?? "", name)).map(({ test_file: file }) => file);
   const reached = ([file, ...declared], since, changed = [...(gitOut(root, ["diff", "--name-only", "--no-renames", since, "HEAD"]) ?? "").split("\n"), ...covering]) => [file, ...declared].some((one) => changed.includes(one)) || orNone(() => testFilesOf(readTestConfig(root, ledger.configHash), file, changed), []).length > 0;
   return fixedSurvivors(root, ledger).filter(({ where, since, declared }) => placeOf(where) !== null && typeof since === "string" && !kept.includes(`${where} ${since}`) && isOnHead(root, since) && !reached([placeOf(where).file, ...declared], since));

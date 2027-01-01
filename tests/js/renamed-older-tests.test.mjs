@@ -126,6 +126,29 @@ test("real CLI: a blocked test list pb still refuses keeps its stop", () => {
   assert.equal(repo.ledger().stop?.code, "blocked");
 });
 
+// Progress rule 2: a row names a test, and where it lives is the tree's fact. Live: tests/test_a.py was renamed to
+// tests/test_orders.py in a commit, and the build ran its done rows at the old path and stopped tests-red on all 12. The
+// rows follow the renamed file, and the records made on the old one stay theirs, so nothing goes back to its RED.
+test("real CLI: a test file renamed in a commit: its rows follow it and keep their records", () => {
+  const repo = makeRepo({ ids: [], taskType: "new_feature" });
+  repo.write("tests/a.mjs", 'test("orders total", () => {\nreal total\n});\ntest("orders count", () => {\nreal count\n});\n');
+  git(repo.dir, "add", ".");
+  git(repo.dir, "commit", "-q", "-m", "the orders tests");
+  const rows = [rowOf("total", "orders total", { test_file: "tests/a.mjs" }), rowOf("count", "orders count", { test_file: "tests/a.mjs" })];
+  repo.artifact(listKey(1), { commit_subject: "list", files_changed: [], tests: rows });
+  const closedAt = (name) => ({ ...closedAs(name), selector: { runner_id: "fake", test_file: "tests/a.mjs", test_function: name } });
+  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, tree: { at: {} }, tests: { perTest: { total: closedAt("orders total"), count: closedAt("orders count") } } }));
+  git(repo.dir, "mv", "tests/a.mjs", "tests/orders.mjs");
+  git(repo.dir, "commit", "-q", "-m", "refactor: name the orders tests' file for them");
+
+  assert.equal(pbCall(repo, "tdd", "state").ok, true);
+
+  const view = JSON.parse(readFileSync(join(repo.dir, ...TASK_DIR, "tests-now.json"), "utf8"));
+  assert.deepEqual(view.tests.map(({ test_id: id, test_file: file }) => [id, file]), [["total", "tests/orders.mjs"], ["count", "tests/orders.mjs"]]);
+  assert.deepEqual(repo.ledger().tests.healed ?? [], [], "no record was dropped: the test moved, it did not change");
+  assert.equal(repo.ledger().tests.perTest.total.green.done, true);
+});
+
 // ---------- where the scenarios are made ----------
 
 function scenariosStage(existingTest) {

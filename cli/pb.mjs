@@ -1766,7 +1766,7 @@ function questionAdd(args) {
   // The rework pb answers with: the session's recommendation, else the behaviour it declared. Neither: go on.
   const [option, work] = recommend !== null ? [TAKE_RECOMMENDED, recommend] : newBehaviour ? [CHANGE_BEHAVIOUR, said] : [null, null];
   const refused = ledger === null ? [] : unbackedFindings(root, ledger);
-  const doubt = { step: "the session", ambiguity: text, ...placesOf(refused), findings: refused.map(findingGist), ...(option === null ? {} : { ...acting(option, "Leave it as it is", { does: "rework" }), autoAnswer: `${option}: ${work}` }) };
+  const doubt = { step: "the session", ambiguity: text, ...placesOf(refused), findings: refused.map(findingGist), structureFindings: refused.filter((finding) => workRoute(finding) === "refactor").map(findingGist), ...(option === null ? {} : { ...acting(option, "Leave it as it is", { does: "rework" }), autoAnswer: `${option}: ${work}` }) };
   const takes = option !== null && ledger !== null && takesRecommended(root, ledger);
   const linked = withStopLink(decideInUnit(root, record, { ...where, doubts: [doubt] }), ledger?.stop ?? null, text);
   const n = linked.questions.length;
@@ -2427,7 +2427,7 @@ function runKind(args) {
 
 function testPlans(kind, config, root, ledger) {
   if (kind !== null) return { key: kind, plans: fullSuiteFresh(config, root), selection: lintNote(config, root) };
-  const { plans, testIds, attribution } = selectedPlans(config, join(root, ".pairingbuddy", "run", "task", "artifacts"), ledger);
+  const { plans, testIds, attribution } = selectedPlans(config, root, ledger);
   return { key: "selected", plans, selection: { tests: testIds, attribution } };
 }
 
@@ -2863,7 +2863,7 @@ function withSelectors(root, ledger, { config, rows }) {
 // test no runner takes, or one its runner cannot select, could never pass RED. A file pb cannot add a runner for sets aside
 // its own tests (withRunners); only a runner with no selector stops the build here, before any RED, for every task alike.
 function configRuns(root, ledger) {
-  const { config, rows } = withSelectors(root, ledger, withRunners(root, ledger, (read) => taskTestRows(read, artifactsDirOf(root), ledger, ledger.stage)));
+  const { config, rows } = withSelectors(root, ledger, withRunners(root, ledger, (read) => taskTestRows(read, root, ledger, ledger.stage)));
   const row = rows.find((candidate) => !hasSelector(config, candidate));
   if (row !== undefined) throw new CheckpointStopped(`runner ${row.runner_id} has no selector_template in test-config.json, so RED cannot speak for one test, and the unit is set aside. pb stage fail clears this`);
   return rows;
@@ -2887,13 +2887,7 @@ function checkedRows({ step, key, root, path, ledger }) {
 function assertNamesAsDeclared(context, rows) {
   const { root } = context;
   for (const row of rows) {
-    let text;
-    try {
-      text = readFileSync(join(root, row.test_file), "utf8");
-    } catch {
-      continue;
-    }
-    const spelled = caseOnlySpelling(text, row.test_function);
+    const spelled = caseOnlySpelling(textOfFile(root, row.test_file), row.test_function);
     if (spelled !== null) return advise(context, caseMismatchText(row, spelled));
   }
 }
@@ -2953,11 +2947,7 @@ function cutTestsPresent(root, ledger) {
     if (typeof kept === "string") return false;
     // An older test the task was to change stays: it is "still there" only while it differs from before the task.
     if (existing === true) return existingTestChanged(root, ledger, { ...selector, test_id: id, existing: true });
-    try {
-      return declaresTest(readFileSync(join(root, selector.test_file), "utf8"), selector.test_function);
-    } catch {
-      return false;
-    }
+    return declaresTest(textOfFile(root, selector.test_file), selector.test_function);
   });
 }
 
@@ -3130,7 +3120,7 @@ function assertNotCut(ledger, id) {
 
 function selectedRow({ root, ledger }, config, id) {
   assertNotCut(ledger, id);
-  const row = taskTestRows(config, artifactsDirOf(root), ledger).find(({ test_id: rowId }) => rowId === id);
+  const row = taskTestRows(config, root, ledger).find(({ test_id: rowId }) => rowId === id);
   if (row === undefined) throw new Refusal(`test ${id} is not in the tests artifact, so there is nothing to select`);
   return row;
 }
@@ -3206,11 +3196,7 @@ function alreadyCoveredClaim(root, key) {
 
 // The placeholder is still in its file while the file names its test function.
 function placeholderStillIn(root, row) {
-  try {
-    return new RegExp(`\\b${row.test_function.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(readFileSync(join(root, row.test_file), "utf8"));
-  } catch {
-    return false;
-  }
+  return new RegExp(`\\b${row.test_function.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(textOfFile(root, row.test_file));
 }
 
 // The claim stands only on pb's own run: every existing test it names runs and passes, and its placeholder is out. Then it
@@ -3265,13 +3251,7 @@ async function existingCoveredCheckpoint(context, row, claim) {
 // A test that runs the project's own suite or a lint check from inside a test (a final check pb runs itself) is refused
 // before it runs: only the lines this RED adds to the test's file are read (suiteSpawnProblem).
 function assertNoSuiteRun(root, config, row) {
-  let now;
-  try {
-    now = readFileSync(join(root, row.test_file), "utf8");
-  } catch {
-    return;
-  }
-  const problem = suiteSpawnProblem(addedLines(fileAtCommit(root, "HEAD", row.test_file), now).join("\n"), config);
+  const problem = suiteSpawnProblem(addedLines(fileAtCommit(root, "HEAD", row.test_file), textOfFile(root, row.test_file)).join("\n"), config);
   if (problem !== null) throw new Refusal(`test ${row.test_id}: ${problem}. Nothing ran and nothing was committed`);
 }
 
@@ -3526,7 +3506,7 @@ async function withEarlySuite(context, config, done) {
   if (ledger.stage.name !== TDD_STAGE || !earlySuiteDue(early)) return done;
   const record = await fullSuiteNow(root, path, ledger, undefined, () => "earlyFull");
   const failing = suiteGreen(record) ? [] : countedFailures(record);
-  const outside = outsideFailures(failingTestIds(failing), taskTestRows(config, artifactsDirOf(root), ledger));
+  const outside = outsideFailures(failingTestIds(failing), taskTestRows(config, root, ledger));
   updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, early: { counts: [...(early?.counts ?? []), outside.length], outside } } }));
   return outside.length === 0 ? done : { ...done, outside: { failing: outside, evidence: failedRunsText(failing) } };
 }
@@ -3665,7 +3645,8 @@ function checkedRowsOf(ledger, row) {
 // ---------- cycle records that no longer hold ----------
 
 // Why one row's records no longer hold (staleRecord in shared-node/cycle-rules.mjs), reading its file for the placeholder.
-const staleRecordAt = (root, entry, row) => staleRecord(entry, row, () => placeholderStillIn(root, row));
+// Records made in a file the tree no longer holds went with the test, as its row did (testRows, Progress rule 2).
+const staleRecordAt = (root, entry, row) => staleRecord(typeof entry?.selector?.test_file !== "string" || existsSync(join(root, entry.selector.test_file)) ? entry : { ...entry, selector: { ...entry.selector, test_file: row.test_file, runner_id: row.runner_id } }, row, () => placeholderStillIn(root, row));
 
 // Drops every record of the rows that no longer holds, and keeps why in tests.healed. Returns [{ id, why }].
 function healStaleRecords(root, path, rows) {
@@ -3688,7 +3669,7 @@ function healStaleRecords(root, path, rows) {
 // The task's test rows (taskTestRows), or null with no list or config pb can read.
 function taskRowsOrNull(root, ledger, at = null) {
   try {
-    return taskTestRows(readTestConfig(root, ledger.configHash), artifactsDirOf(root), ledger, at);
+    return taskTestRows(readTestConfig(root, ledger.configHash), root, ledger, at);
   } catch (e) {
     if (e instanceof TestRunRefused) return null;
     throw e;
@@ -3787,7 +3768,7 @@ const TDD_STAGE = "code-tdd";
 
 // RED is checked the same way: a test file it rewrites (a shared fixture, say) can break a closed test just as code can.
 async function requireEarlierTestsPass(context, config, id, step) {
-  const rows = taskTestRows(config, artifactsDirOf(context.root), context.ledger).filter(({ test_id: rowId }) => rowId !== id || step === "red");
+  const rows = taskTestRows(config, context.root, context.ledger).filter(({ test_id: rowId }) => rowId !== id || step === "red");
   try {
     await requireClosedTestsPass(context, config, rows);
   } catch (e) {
@@ -4895,7 +4876,7 @@ async function tddRecheck(args) {
   const dropped = healBuildRecords(root, path);
   const ledger = readLedger(path);
   const config = readTestConfig(root, ledger.configHash);
-  const rows = taskTestRows(config, artifactsDirOf(root), ledger);
+  const rows = taskTestRows(config, root, ledger);
   const run = await runClosedTests({ root, path, ledger }, config, rows, "recheck");
   const { text } = run;
   // A failing test that is a placeholder again cannot be mended by its GREEN: it goes back to its RED.
@@ -4968,7 +4949,7 @@ function tddSkip(args) {
 function setAsideFor(root, path, ledger, id, blocked) {
   if (blocked?.vars?.length !== 0) return [];
   const names = (file) => blocked.missing.some((name) => new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(textAt(root, file)));
-  const ids = taskTestRows(readTestConfig(root, ledger.configHash), artifactsDirOf(root), ledger).filter(({ test_id: other, test_file: file }) => other !== id && cutTestOf(ledger, other) === undefined && !isClosedCycle(perTestOf(ledger, other)) && names(file)).map(({ test_id: other }) => other);
+  const ids = taskTestRows(readTestConfig(root, ledger.configHash), root, ledger).filter(({ test_id: other, test_file: file }) => other !== id && cutTestOf(ledger, other) === undefined && !isClosedCycle(perTestOf(ledger, other)) && names(file)).map(({ test_id: other }) => other);
   updateLedger(path, (current) => ids.reduce((next, other) => withPerTest(next, other, { ...perTestOf(next, other), red: { stage: current.stage.name, attempt: current.stage.attempt, done: false, sha: null, blocked } }), current));
   return ids;
 }
@@ -10190,7 +10171,7 @@ function refreshTestsView() {
     const path = ledgerPathOf(root);
     const ledger = existsSync(path) ? readLedger(path) : null;
     if (ledger?.stage?.name !== TDD_STAGE) return;
-    const rows = taskTestRows(readTestConfig(root, ledger.configHash), artifactsDirOf(root), ledger);
+    const rows = taskTestRows(readTestConfig(root, ledger.configHash), root, ledger);
     writeJsonAtomic(view, { about: "the build's test list as pb runs it now: every rename a step declared is applied", tests: rows });
   } catch {
     // No list to show yet (or none pb can read): no view, rather than an old one.

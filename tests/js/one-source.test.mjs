@@ -320,12 +320,18 @@ test("scenarios stood on: a scenarios return newer than the hand-on does not mov
 const ROWS_CONFIG = { source_directory: ".", runners: { node: { command: "node --test", test_directory: "tests", file_pattern: "*.test.mjs", run_args: [], selector_template: ["--test-name-pattern=^{test_function}$", "{test_file}"] } }, default_runner: "node" };
 const rowOf = (id, extra = {}) => ({ test_id: id, test_case_id: id, scenario_id: "s1", runner_id: "node", test_file: "tests/a.test.mjs", test_function: id, ...extra });
 
-function listDir(tests, attempt = 1) {
-  const dir = join(mkdtempSync(join(tmpdir(), "one-source-rows-")), "artifacts");
+// The root of a repo whose task list is tests, at attempt, and whose tree holds files ({ path: text }).
+function listDir(tests, attempt = 1, files = {}) {
+  const root = mkdtempSync(join(tmpdir(), "one-source-rows-"));
+  const dir = join(root, ".pairingbuddy", "run", "task", "artifacts");
   mkdirSync(dir, { recursive: true });
   const key = `code-tdd.create-test-placeholders.-.r1.a${attempt}`;
   writeFileSync(join(dir, `${key}.json`), JSON.stringify({ pb_key: key, tests }));
-  return dir;
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(root, path, ".."), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  return root;
 }
 
 const buildLedger = (tests = {}, attempt = 1) => ({ stage: { name: "code-tdd", status: "active", attempt }, stages: [], tests });
@@ -359,6 +365,35 @@ test("the task's test rows: a row whose test case is cut is off the task, whatev
   const ledger = buildLedger({ cut: [{ id: "orders-held", reason: "left until the orders unit is on the branch" }] });
 
   assert.deepEqual(taskTestRows(ROWS_CONFIG, dir, ledger).map(({ test_id }) => test_id), ["t1"]);
+});
+
+// Progress rule 2: a row names a test, and where it lives is the tree's fact, not the path stored when the row was made.
+// Live: the orders tests moved from tests/test_a.py to tests/test_orders.py in a commit, and the build still ran the rows at
+// the old path and stopped tests-red on 12 done rows that all passed in the renamed file.
+const PY_CONFIG = { source_directory: ".", runners: { py: { command: "pytest", test_directory: "tests", file_pattern: "test_*.py", run_args: [], selector_template: ["{test_file}::{test_function}"] } }, default_runner: "py" };
+const pyRow = (id, test_file, test_function = id) => ({ test_id: id, test_case_id: id, scenario_id: "s1", runner_id: "py", test_file, test_function });
+const ORDERS_TESTS = "def test_total():\n    assert total([1, 2]) == 3\n\n\ndef test_count():\n    assert count([1, 2]) == 2\n";
+
+test("the task's test rows: a row whose file was renamed follows its test to the file that declares it, and runs there", () => {
+  const root = listDir([pyRow("test_total", "tests/test_a.py"), pyRow("test_count", "tests/test_a.py")], 1, { "tests/test_orders.py": ORDERS_TESTS, "tests/test_widget.py": "def test_widget():\n    pass\n" });
+  const ledger = buildLedger({ perTest: { test_total: { selector: { runner_id: "py", test_file: "tests/test_a.py", test_function: "test_total" }, red: { done: true }, green: { done: true } } } });
+
+  assert.deepEqual(taskTestRows(PY_CONFIG, root, ledger).map(({ test_file }) => test_file), ["tests/test_orders.py", "tests/test_orders.py"]);
+  const argvs = selectedPlans(PY_CONFIG, root, ledger).plans.flatMap(({ argv }) => argv);
+  assert.ok(argvs.includes("tests/test_orders.py::test_total") && argvs.includes("tests/test_orders.py::test_count"), argvs.join(" "));
+  assert.ok(!argvs.some((word) => word.includes("test_a.py")), "nothing runs at the stale path");
+});
+
+test("the task's test rows: a deleted duplicate file's rows are covered by the rows that name their twins", () => {
+  const root = listDir([pyRow("a-total", "tests/test_a.py", "test_total"), pyRow("orders-total", "tests/test_orders.py", "test_total"), pyRow("orders-count", "tests/test_orders.py", "test_count")], 1, { "tests/test_orders.py": ORDERS_TESTS });
+
+  assert.deepEqual(taskTestRows(PY_CONFIG, root, buildLedger()).map(({ test_id }) => test_id), ["orders-total", "orders-count"]);
+});
+
+test("the task's test rows: a row whose file is still there stays where it is, whatever else declares its name", () => {
+  const root = listDir([pyRow("test_total", "tests/test_a.py")], 1, { "tests/test_a.py": "def test_total():\n    pass\n", "tests/test_orders.py": ORDERS_TESTS });
+
+  assert.deepEqual(taskTestRows(PY_CONFIG, root, buildLedger()).map(({ test_file }) => test_file), ["tests/test_a.py"]);
 });
 
 // ---------- finished tests ----------
