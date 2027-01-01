@@ -9,12 +9,12 @@
 // own session, while the process it names still runs (a resumed session has a new one), and when it is not older than
 // that process's start. Node built-ins and pb's own modules only.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join } from "node:path";
+import { join } from "node:path";
 
 import { POLICY_ENV, autoRunOf, isAutoMode } from "./auto-mode.mjs";
 import { ownerProbe, sessionProcess } from "./owner-process.mjs";
 import { SESSION_MODE_FILE, projectRootOf } from "./project-store.mjs";
-import { findSessionHome, findSessionRoot } from "./run-root.mjs";
+import { pbRoot } from "./run-root.mjs";
 import { ownerProcessAlive } from "./stranded.mjs";
 
 export { SESSION_MODE_FILE };
@@ -79,26 +79,12 @@ export function recordSessionMode(root, payload, { env = process.env, now = Date
   return true;
 }
 
-// The checkout a hook's call is in: the run the session is bound to or works in, else the git checkout at or above the
-// call's cwd. Null when neither is found.
-function hookRoot(payload, given) {
-  if (typeof given === "string") return given;
-  const cwd = typeof payload?.cwd === "string" && isAbsolute(payload.cwd) ? payload.cwd : process.cwd();
-  const bound = findSessionRoot(cwd, payload?.session_id) ?? findSessionHome(cwd, payload?.session_id);
-  if (bound !== null) return bound;
-  for (let dir = cwd; ; dir = dirname(dir)) {
-    if (existsSync(join(dir, ".git"))) return dir;
-    if (dir === dirname(dir)) return null;
-  }
-}
-
 // What a hook calls (hooks/gate.mjs, session-start.mjs, prompt-resume.mjs): records the session's verdict where the call
 // is, never throwing, since a hook's own work must not depend on it. root: the checkout when the hook already knows it.
 export function recordSessionModeFromHook(payload, { root, force = false } = {}) {
   try {
     if (payload === null || typeof payload !== "object" || payload.agent_id !== undefined || payload.agent_type !== undefined) return false;
-    const at = hookRoot(payload, root);
-    return at === null ? false : recordSessionMode(at, payload, { force });
+    return recordSessionMode(typeof root === "string" ? root : pbRoot(payload), payload, { force });
   } catch {
     return false;
   }

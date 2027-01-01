@@ -14,7 +14,7 @@
 // CLI) is a wait in every mode: its completion starts the next turn, so the hook tells nothing (shared-node/background-wait.mjs).
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isAutoMode } from "../shared-node/auto-mode.mjs";
 
@@ -105,11 +105,10 @@ async function tellUnderAuto(payload, root) {
 
 async function tellNextAction() {
   const payload = JSON.parse(readFileSync(0, "utf8"));
-  const cwd = typeof payload.cwd === "string" && isAbsolute(payload.cwd) ? payload.cwd : process.cwd();
-  const { findSessionHome, findSessionRoot } = await import("../shared-node/run-root.mjs");
+  const { callCwd, findSessionRoot, sessionHome } = await import("../shared-node/run-root.mjs");
   // With no run and no unit open there is no run root: with no human, the repo the session published from may still have
   // the plan's next unit for it.
-  const root = findSessionRoot(cwd, payload.session_id) ?? (isAutoMode(payload.permission_mode) ? findSessionHome(cwd, payload.session_id) : null);
+  const root = isAutoMode(payload.permission_mode) ? sessionHome(payload) : findSessionRoot(callCwd(payload), payload.session_id);
   if (root === null) return;
   if (await endedForDrift(payload, root)) return;
   // pb's own work still running in the background starts the next turn when it ends: the turn ends as a wait.

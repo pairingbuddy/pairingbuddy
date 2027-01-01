@@ -1,5 +1,5 @@
 // Finds the run a path or a session belongs to. Hooks import this, so it uses only built-ins and never calls git.
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 
@@ -9,13 +9,7 @@ import { linksWorktree } from "./plan-home.mjs";
 const SESSION_ID = /^[\w-][\w.-]*$/;
 
 // Units parked while they wait on the human are run state too: their branches hold work nothing has pushed yet.
-const holdsParked = (dir) => {
-  try {
-    return readdirSync(join(dir, ".pairingbuddy", "parked")).some((id) => existsSync(join(dir, ".pairingbuddy", "parked", id, "parked.json")));
-  } catch {
-    return false;
-  }
-};
+const holdsParked = (dir) => entriesOf(join(dir, ".pairingbuddy", "parked")).some((e) => existsSync(join(dir, ".pairingbuddy", "parked", e.name, "parked.json")));
 
 function holdsRun(dir) {
   const run = join(dir, ".pairingbuddy", "run");
@@ -63,17 +57,44 @@ export function boundRunRoot(sessionId) {
 
 export const findSessionRoot = (cwd, sessionId) => findRunRoot(cwd) ?? boundRunRoot(sessionId);
 
-const holdsPairingBuddy = (dir) => existsSync(join(dir, ".pairingbuddy"));
+// The cwd a hook's call carries, else the hook's own.
+export const callCwd = (payload) => (typeof payload?.cwd === "string" && isAbsolute(payload.cwd) ? payload.cwd : process.cwd());
 
-// Where a session works when its run has ended and no unit is open, as after a publish: the root it was bound to while it
-// still has .pairingbuddy/, else the first directory at or above the cwd that has one, within the same worktree.
+// pb's one root: the project a path is in, the first directory at or above it holding .git. Every pb file lives in its
+// .pairingbuddy/, never in a subfolder a shell happened to end in.
+export function projectRoot(start) {
+  for (let dir = start; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, ".git"))) return dir;
+    if (dir === dirname(dir)) return null;
+  }
+}
+
+// Where a call works (sessionHome): the session's run, else (findSessionHome) the home it was bound to while that still
+// has .pairingbuddy/, as after a publish, else the project at or above the cwd when pb works there. pbRoot, what a call
+// writes under, falls back on the project, then on the cwd outside any repo.
 export function findSessionHome(cwd, sessionId) {
-  const pointer = pointerPath(sessionId);
-  const bound = pointer === null ? null : readPointer(pointer);
-  if (bound !== null && isAbsolute(bound) && holdsPairingBuddy(bound)) return bound;
-  for (let dir = cwd; ; dir = dirname(dir)) {
-    if (holdsPairingBuddy(dir)) return dir;
-    if (isLinkedWorktreeTop(dir) || dir === dirname(dir)) return null;
+  const bound = pointerPath(sessionId) === null ? null : readPointer(pointerPath(sessionId));
+  return [bound !== null && isAbsolute(bound) ? bound : null, projectRoot(cwd)].find((dir) => dir !== null && existsSync(join(dir, ".pairingbuddy"))) ?? null;
+}
+export const sessionHome = (payload, cwd = callCwd(payload)) => findSessionRoot(cwd, payload?.session_id) ?? findSessionHome(cwd, payload?.session_id);
+export const pbRoot = (payload, cwd = callCwd(payload)) => sessionHome(payload) ?? projectRoot(cwd) ?? cwd;
+
+// What pb starts, pb stops: a .pairingbuddy/ below the root holding only hooks/*.json is one an older build left where a
+// shell ended. Looked for `depth` levels down, past dot folders and node_modules; anything else in it keeps it.
+export function sweepStrayState(root, depth = 4) {
+  for (const entry of entriesOf(root)) {
+    if (!entry.isDirectory() || entry.name.startsWith(".") || entry.name === "node_modules") continue;
+    const stray = join(root, entry.name, ".pairingbuddy");
+    if (entriesOf(stray).map((e) => e.name).join() === "hooks" && entriesOf(join(stray, "hooks")).every((e) => e.isFile() && e.name.endsWith(".json"))) rmSync(stray, { recursive: true });
+    if (depth > 1) sweepStrayState(join(root, entry.name), depth - 1);
+  }
+}
+
+function entriesOf(dir) {
+  try {
+    return readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
   }
 }
 

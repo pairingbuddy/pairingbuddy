@@ -6,9 +6,10 @@
 // The reworded reminder is the main context's: a stage's agent is doing the stage's work, so it gets nothing.
 
 import { readFileSync, writeFileSync, mkdirSync } from "fs";
-import { dirname, isAbsolute, join } from "path";
+import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import { isAutoMode } from "../shared-node/auto-mode.mjs";
+import { callCwd, findSessionRoot, pbRoot } from "../shared-node/run-root.mjs";
 
 const INTERVAL_MS = 4 * 60 * 1000; // 4 minutes
 const SOLO_INTERVAL_MS = 2 * 60 * 1000; // 2 minutes
@@ -45,7 +46,7 @@ const isSoloMode = process.env.PAIRINGBUDDY_SOLO === "true";
 const input = JSON.parse(readFileSync(0, "utf8"));
 const sessionId = input.session_id || "unknown";
 const forceInject = process.argv[2] === "always";
-const stateDir = join(process.cwd(), ".pairingbuddy", "hooks");
+const stateDir = join(pbRoot(input), ".pairingbuddy", "hooks");
 const stateFile = join(stateDir, `${sessionId}.json`);
 
 // Extract tool info from input
@@ -74,9 +75,7 @@ const shouldInject = forceInject || (now - last >= intervalMs);
 // plain reminder, because this hook must not cost a tool call.
 async function runReminder() {
   try {
-    const cwd = typeof input.cwd === "string" && isAbsolute(input.cwd) ? input.cwd : process.cwd();
-    const { findSessionRoot } = await import("../shared-node/run-root.mjs");
-    const root = findSessionRoot(cwd, sessionId);
+    const root = findSessionRoot(callCwd(input), sessionId);
     if (root === null) return REMINDER;
     if (!forceInject) return input.agent_id === undefined ? RUN_REMINDER : "";
     const { readRun, runReport } = await import("../shared-node/next-action.mjs");
