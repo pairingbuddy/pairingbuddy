@@ -50,14 +50,14 @@ describe("a stop's standing", () => {
 
   test("the views' ledger marks an answered stop, and leaves any other as it is", () => {
     const ledger = { stop: stop(), needsHuman: null };
-    assert.equal(withAnsweredStop(ledger, [asked("A?", { answer: "yes" })]).stopAnswered, true);
+    assert.equal(withAnsweredStop(ledger, [asked("A?", { answer: "yes" })]).stopGoesOn, "answered");
     assert.equal(withAnsweredStop(ledger, [asked("A?")]), ledger);
-    assert.equal(withAnsweredStop({ stop: null }, []).stopAnswered, undefined);
+    assert.equal(withAnsweredStop({ stop: null }, []).stopGoesOn, undefined);
   });
 });
 
 describe("an answered stop on the views", () => {
-  const ledger = { stop: { ...stop(), why: "the task needs behaviour no test was written for: a; b" }, stopAnswered: true, needsHuman: null, stage: { name: "code-safety-net", status: "done", attempt: 1 }, stages: [] };
+  const ledger = { stop: { ...stop(), why: "the task needs behaviour no test was written for: a; b" }, stopGoesOn: "answered", needsHuman: null, stage: { name: "code-safety-net", status: "done", attempt: 1 }, stages: [] };
 
   test("is not loud: no WAITING FOR YOU bar, and the status line says it is answered and what comes next", () => {
     assert.equal(alertKind(ledger), undefined);

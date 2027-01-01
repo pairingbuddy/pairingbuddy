@@ -77,10 +77,11 @@ export function stopStanding(stop, questions) {
   return linked.length > 0 && linked.every(isAnswered) ? ANSWERED : WAITING;
 }
 
-// The ledger the views read: one whose stop is answered marked stopAnswered (glance.mjs reads the mark), any other as it is.
-export function withAnsweredStop(ledger, questions) {
-  if (!ledger?.stop || stopStanding(ledger.stop, questions) !== ANSWERED) return ledger;
-  return { ...ledger, stopAnswered: true };
+// The ledger the views read: a stop that waits on nobody marked with why (stopGoesOn, read by glance.mjs): answered, every
+// question it raised answered; recovering, pb status --action's nothingCanGoOn is false (shared-node/auto-read.mjs).
+export function withAnsweredStop(ledger, questions, nothingCanGoOn = true) {
+  const why = !ledger?.stop ? null : stopStanding(ledger.stop, questions) === ANSWERED ? ANSWERED : nothingCanGoOn === false ? "recovering" : null;
+  return why === null ? ledger : { ...ledger, stopGoesOn: why };
 }
 
 const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
