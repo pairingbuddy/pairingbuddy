@@ -519,3 +519,63 @@ describe("a unit's base is its declared unit's branch now", () => {
     assert.equal(git(repo, "log", "-1", "--format=%s"), "orders.txt", "orders' own commit is kept on top");
   });
 });
+
+// orders stacks on widget's branch, pushed as widget's pull request. widgetLines are the plan's lines under widget (none:
+// widget was dropped with no replacement, so orders falls to the plan base); unpushed is a widget commit only the local
+// branch has, taken in by orders, so the remote ref is stale.
+function widgetOrdersRepo({ widgetLines, unpushed = false }) {
+  const { repo, originTip } = openUnitRepo();
+  const unit = JSON.parse(readFileSync(unitPath(repo), "utf8"));
+  const commit = (file) => {
+    writeFileSync(join(repo.dir, file), `${file}\n`);
+    git(repo, "add", file);
+    git(repo, "commit", "-q", "-m", file);
+    return git(repo, "rev-parse", "HEAD");
+  };
+  git(repo, "checkout", "-q", "-B", "widget", "origin/main");
+  commit("widget.txt");
+  git(repo, "push", "-q", "origin", "widget");
+  const widget = unpushed ? commit("widget-more.txt") : git(repo, "rev-parse", "HEAD");
+  git(repo, "checkout", "-q", "-B", unit.branch, "widget");
+  commit("orders.txt");
+  const plan = ".pairingbuddy/plan.md";
+  writeFileSync(join(repo.dir, plan), `# Plan\n\n### widget\n${widgetLines.join("\n")}\n\n- [x] **Widget**\n\n### orders\n\nDepends on: widget\n\n- [ ] **Orders**\n`);
+  const stacked = { ...unit, unit: "orders", plan, base: "widget", baseSha: widget, stackedOn: { unit: "widget", pr: FAKE_PR_URL, branch: "widget" } };
+  writeFileSync(unitPath(repo), `${JSON.stringify(stacked, null, 2)}\n`);
+  const shim = installGhShim();
+  const ghEnv = shim.env(viewsEnv({ [FAKE_PR_URL]: { head: "widget", state: "OPEN" } }));
+  return { repo, shim, ghEnv, widget, originTip };
+}
+
+describe("a unit's own work is what it built past where it left its base", () => {
+  test("widget dropped: orders falls to main, is not current, and holds only its own commit on main", async (t) => {
+    const { repo, shim, ghEnv, widget, originTip } = widgetOrdersRepo({ widgetLines: [] });
+    t.after(() => removeAll(repo, shim));
+    const { baseTakeInMoves } = await import("../../shared-node/unit-end.mjs");
+    assert.equal(baseTakeInMoves(repo.dir), true, "main does not hold where orders left widget: a move");
+
+    const result = statusWith(repo, ghEnv);
+
+    assert.equal(result.code, 0, `pb unit status exits 0: ${outputOf(result)}`);
+    const after = JSON.parse(readFileSync(unitPath(repo), "utf8"));
+    assert.deepEqual([after.base, after.baseSha, after.stackedOn], ["main", originTip, undefined]);
+    assert.throws(() => git(repo, "merge-base", "--is-ancestor", widget, "HEAD"), "HEAD no longer holds the dropped widget's work");
+    assert.equal(git(repo, "log", "--format=%s", `${originTip}..HEAD`), "orders.txt", "only orders' own commit sits on main");
+  });
+  for (const [name, unpushed] of [["an unchanged base stays current", false], ["a stale remote ref of the base is no move", true]]) {
+    test(name, async (t) => {
+      const { repo, shim, ghEnv } = widgetOrdersRepo({ widgetLines: [`PR: ${FAKE_PR_URL} branch: widget`], unpushed });
+      t.after(() => removeAll(repo, shim));
+      const where = ({ base, baseSha, stackedOn }) => ({ base, baseSha, stackedOn });
+      const before = where(JSON.parse(readFileSync(unitPath(repo), "utf8")));
+      const { baseTakeInMoves } = await import("../../shared-node/unit-end.mjs");
+      assert.equal(baseTakeInMoves(repo.dir), false);
+
+      const result = statusWith(repo, ghEnv);
+
+      assert.equal(result.code, 0, `pb unit status exits 0: ${outputOf(result)}`);
+      assert.equal(pbJson(result.stdout).status, "current");
+      assert.deepEqual(where(JSON.parse(readFileSync(unitPath(repo), "utf8"))), before, "orders stays where it is on widget");
+    });
+  }
+});
