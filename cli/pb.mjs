@@ -67,7 +67,7 @@ import { normalizeApproach } from "../shared-node/mistake-check.mjs";
 import { addedSkipMarkers, onlyResolvesConflicts, taskOwnStart } from "../shared-node/skip-markers.mjs";
 import { configDiff } from "../shared-node/config-seen.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
-import { StackRefused, closedParentReason, dependencyChainOf, inferredDependency, inferredStackDoubt, partParentDoubt, restackAct, stackFor } from "../shared-node/stack.mjs";
+import { StackRefused, closedParentReason, dependencyChainOf, partParentDoubt, restackAct, stackFor } from "../shared-node/stack.mjs";
 import { renumberPbRepeats, withRenamedTasks } from "../shared-node/task-numbers.mjs";
 import { humanRecorded, unitTakesProblem, humanTaskProblems, letterChainNotices, parsePlan, pendingTasks, planStep, stepPastHumans, taskDone, unitStates } from "../shared-node/plan.mjs";
 import { inFollowUpScope, readsPieces } from "../shared-node/lens-merge.mjs";
@@ -488,10 +488,6 @@ function planTask(plan) {
 function openingNotices({ next, context, units }) {
   return letterChainNotices(units, next.unit, context.parked);
 }
-
-// The stepped plan with the Depends on pb inferred for the opening unit (stack.mjs inferredDependency), so no notice says
-// it opens on the base without the work it was stacked on.
-const withInferred = (planned, inferred) => (inferred ? { ...planned, units: planned.units.map((unit) => (unit.unit === planned.next.unit ? { ...unit, dependsOn: inferred.unit } : unit)) } : planned);
 
 // The notices as a result field: none means no field.
 const noticesField = (notices) => (notices.length === 0 ? {} : { notices });
@@ -8376,8 +8372,7 @@ function unitOpen(args) {
   if (planned) Object.assign(unit, { unit: planned.next.unit, plan: planned.context.plan, ...planIdField(planned.context), tracer: planned.next.tracer });
   if (stacked) Object.assign(unit, { under: stacked.under, otherUnits: stacked.otherUnits });
   const lacking = partParentDoubt(stackOn);
-  const placed = inferredStackDoubt(stacked?.inferred, stackOn);
-  const doubts = [placed, lacking, ...(followUp?.doubts ?? [])].filter((doubt) => doubt !== null);
+  const doubts = [lacking, ...(followUp?.doubts ?? [])].filter((doubt) => doubt !== null);
   if (doubts.length > 0) Object.assign(unit, addQuestions(unit, { gate: "G:next-unit", task: planned.next.title, doubts }));
   writeJsonAtomic(unitPathOf(root), unit, { exclusive: true });
   try {
@@ -8391,7 +8386,7 @@ function unitOpen(args) {
   recordHomeRepo(root);
   takePlanQuestions(root);
   const headsUp = stacked?.overCap ? { headsUp: `unit "${unit.unit}" stacks at depth ${stacked.overCap.depth}, past the cap ${stacked.overCap.cap} (pr.stack_depth), because the units below it are parked waiting for the human's approval: their pull requests open as a stack that deep` } : {};
-  return { ok: true, branch, base: parent, baseSha, ...headsUp, ...(notReady === null ? {} : { notReady }), ...noticesField(planned ? openingNotices(withInferred(planned, stacked?.inferred)) : []), doctor: doctorReport(root) };
+  return { ok: true, branch, base: parent, baseSha, ...headsUp, ...(notReady === null ? {} : { notReady }), ...noticesField(planned ? openingNotices(planned) : []), doctor: doctorReport(root) };
 }
 
 // A follow-up unit (the rework ledger links it to the unit it follows) is opened only for the findings it carries that
@@ -9184,21 +9179,17 @@ function stackOnOf(root, { next, units }, gitConfig, base) {
   const parked = Object.fromEntries(parkedEntries(root).filter(({ branch }) => typeof branch === "string").map(({ unit, branch, greenSha }) => [unit, { branch, ...(typeof greenSha === "string" ? { at: greenSha } : {}) }]));
   const views = {};
   const built = earlierBranchFiles(root, { next, units }, gitConfig, base, parked, views);
-  // A unit whose tasks name a file only an earlier unit's branch has needs that unit's work, Depends on line or not: it
-  // stacks on it, and the decision is kept for the end review (stack.mjs inferredDependency).
-  const inferred = inferredDependency({ units, unit: next.unit, branchFiles: Object.fromEntries(built.map(({ unit, files }) => [unit, files])) });
-  const graph = inferred === null ? units : units.map((unit) => (unit.unit === next.unit ? { ...unit, dependsOn: inferred.unit } : unit));
   const prs = {};
-  for (const dep of dependencyChainOf(graph, next.unit)) if (dep.pr) prs[dep.pr] = views[dep.pr] ?? prViewOf(root, dep, "so its state is unknown and the unit cannot open");
+  for (const dep of dependencyChainOf(units, next.unit)) if (dep.pr) prs[dep.pr] = views[dep.pr] ?? prViewOf(root, dep, "so its state is unknown and the unit cannot open");
   let result;
   try {
-    result = stackFor({ units: graph, unit: next.unit, prs, parked, stackDepth: gitConfig.pr?.stack_depth });
+    result = stackFor({ units, unit: next.unit, prs, parked, stackDepth: gitConfig.pr?.stack_depth });
   } catch (e) {
     if (e instanceof StackRefused) throw new Refusal(`unit "${next.unit}" cannot open: ${e.message}. ${NOTHING_CHANGED_BUT_FETCH}`);
     throw e;
   }
   if (result.stop) throw new Refusal(stackStopMessage(result.stop));
-  return { ...(result.base ? {} : result), inferred, ...unitNeighbours(graph, next.unit, built) };
+  return { ...(result.base ? {} : result), ...unitNeighbours(units, next.unit, built) };
 }
 
 // The earlier units of the plan built on a branch this unit's base does not hold (parked with its branch, or with an open
@@ -9223,16 +9214,16 @@ function earlierBranchFiles(root, { next, units }, gitConfig, base, parked, view
   });
 }
 
-// The units under the opening unit (its Depends on chain, the plan's or the one pb inferred) and every other unit of the
+// The units under the opening unit (the plan's Depends on chain) and every other unit of the
 // plan not merged into the base: built ones with the files only their branch has, later ones not built yet. A Depends on
 // line the plan gains later reads these (askDependsOnRestack).
-function unitNeighbours(graph, unitName, built) {
+function unitNeighbours(units, unitName, built) {
   const filesOf = (name) => built.find(({ unit }) => unit === name)?.files ?? [];
-  const chain = dependencyChainOf(graph, unitName).map(({ unit }) => unit);
-  const at = graph.findIndex(({ unit }) => unit === unitName);
+  const chain = dependencyChainOf(units, unitName).map(({ unit }) => unit);
+  const at = units.findIndex(({ unit }) => unit === unitName);
   const under = chain.map((unit) => ({ unit, files: filesOf(unit) }));
   const earlier = built.filter(({ unit }) => !chain.includes(unit)).map(({ unit, files }) => ({ unit, built: true, files }));
-  const later = graph.slice(at + 1).filter(({ pr }) => !pr).map(({ unit }) => ({ unit, built: false, files: [] }));
+  const later = units.slice(at + 1).filter(({ pr }) => !pr).map(({ unit }) => ({ unit, built: false, files: [] }));
   return { under, otherUnits: [...earlier, ...later] };
 }
 

@@ -1,5 +1,5 @@
 // Three gaps one real run showed, each decided by pb in auto mode, never left for the human to find later:
-// 1. A unit whose work needs another unit's work stacks on that unit, even with no Depends on line.
+// 1. A unit's base is the plan's Depends on line, never a guess from the files its tasks name.
 // 2. A scope review finding that says the scoped change will break a file joins the scope as a step, never left as is.
 // 3. A plan task's explicit smoke and verification steps are never dropped: pb runs what it can unattended, and a live,
 //    paid run is an open check carried to the plan's final verification task and the draft's How to test locally.
@@ -11,7 +11,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildKey } from "../../shared-node/keys.mjs";
-import { inferredDependency } from "../../shared-node/stack.mjs";
 import { refactorSteps } from "../../shared-node/stage-run.mjs";
 import { scopeDoubts } from "../../shared-node/gates.mjs";
 import { isLiveCheck, planChecksOf, realFinalChecks, taskFinalChecks, withOpenChecks } from "../../shared-node/plan-checks.mjs";
@@ -22,61 +21,45 @@ import { pb } from "./cli-repo-fixture.mjs";
 import { evalGate, git, readUnitRecord } from "./publish-fixture.mjs";
 import { changeUnit, planFile, publishRun, withPlan } from "./publishable-unit-fixture.mjs";
 
-// ---------- gap 1: stack order a task did not know ----------
-
-const planUnit = (name, { dependsOn = null, pr = null, body = "" } = {}) => ({ unit: name, pr, dependsOn, tasks: [{ title: `Task of ${name}`, body }] });
-
-describe("a unit whose work needs another unit's work", () => {
-  const units = () => [
-    planUnit("Safety net"),
-    planUnit("Unrelated"),
-    planUnit("Retire reviewer", { body: "Delete agents/old-reviewer.md: the code-safety-net stage replaces it." }),
-  ];
-
-  test("is placed on the earlier unit whose branch alone has a file its tasks name", () => {
-    const branchFiles = { "Safety net": ["agents/code-safety-net.md", "skills/code-safety-net/SKILL.md"], Unrelated: ["docs/other.md"] };
-
-    const found = inferredDependency({ units: units(), unit: "Retire reviewer", branchFiles });
-
-    assert.deepEqual(found, { unit: "Safety net", files: ["agents/code-safety-net.md", "skills/code-safety-net/SKILL.md"] });
-  });
-
-  test("keeps its own Depends on line: the plan's graph decides first", () => {
-    const withLine = units().map((u) => (u.unit === "Retire reviewer" ? { ...u, dependsOn: "Unrelated" } : u));
-
-    assert.equal(inferredDependency({ units: withLine, unit: "Retire reviewer", branchFiles: { "Safety net": ["agents/code-safety-net.md"] } }), null);
-  });
-
-  test("names nothing another branch made: it opens on the base", () => {
-    assert.equal(inferredDependency({ units: units(), unit: "Retire reviewer", branchFiles: { Unrelated: ["docs/other.md"] } }), null);
-  });
-
-  test("a common file name is no evidence: index.js on another branch does not stack a task that says index", () => {
-    const plain = [planUnit("A"), planUnit("B", { body: "Tidy the index of the docs." })];
-
-    assert.equal(inferredDependency({ units: plain, unit: "B", branchFiles: { A: ["src/index.js"] } }), null);
-  });
-});
+// ---------- gap 1: a unit's base is declared, never read from its words ----------
 
 describe("pb unit open, for a unit whose tasks name a file only a parked unit's branch has", () => {
   const PLAN_PATH = ".pairingbuddy/plan.md";
-  const planNaming = (file) => [
-    "# Plan", "", "## Tasks", "", "### Tracer 1: Data", "",
-    "#### PR: Export", "", "- [x] **Task A**", "", "  Add the export.", "",
-    "#### PR: Import", "", "- [ ] **Task B**", "", `  Build the import on top of ${file}.`, "",
+  const planNaming = (file, dependsOn = null) => [
+    "# Plan", "", "## Tasks", "", "### Tracer 1: Orders", "",
+    "#### PR: Export", "", "- [x] **Task A**", "", "  Add the widget export.", "",
+    "#### PR: Import", "", ...(dependsOn ? [`Depends on: ${dependsOn}`, ""] : []), "- [ ] **Task B**", "", `  Build the orders import on top of ${file}.`, "",
   ].join("\n");
 
-  test("stacks it on that unit with no Depends on line, and keeps the decision for the end review", () => {
+  function parkedExport(dependsOn = null) {
     const unit = publishRun({ approve: false });
     const { repo, branch } = unit;
-    withPlan(repo, planNaming("nothing-yet"));
+    withPlan(repo, planNaming("nothing-yet", dependsOn));
     changeUnit(repo, { type: "chore" });
     assert.equal(evalGate(repo).result, "needs-human");
     const added = git(repo, "diff", "--name-only", "--diff-filter=AR", `main...${branch}`).split("\n").filter(Boolean);
     assert.ok(added.length > 0, "the parked unit's branch adds a file");
     const parked = JSON.parse(pb(repo, "unit", "park").stdout);
     assert.ok(parked.parked, JSON.stringify(parked));
-    writeFileSync(planFile(repo), planNaming(added[0]));
+    return { repo, branch, file: added[0] };
+  }
+
+  test("opens it on the base when the plan declares no Depends on line: its words name no base", () => {
+    const { repo, branch, file } = parkedExport();
+    writeFileSync(planFile(repo), planNaming(file));
+
+    const opened = pb(repo, "unit", "open", "--type", "chore", "--slug", "import", "--plan", PLAN_PATH);
+
+    assert.equal(opened.code, 0, opened.stderr + opened.stdout);
+    assert.notEqual(JSON.parse(opened.stdout).base, branch, "not stacked on the parked unit's branch");
+    const record = readUnitRecord(repo);
+    assert.equal(record.stackedOn, undefined);
+    assert.deepEqual(record.under, []);
+  });
+
+  test("stacks it on that unit when the plan declares it with a Depends on line", () => {
+    const { repo, branch, file } = parkedExport("Export");
+    writeFileSync(planFile(repo), planNaming(file, "Export"));
 
     const opened = pb(repo, "unit", "open", "--type", "chore", "--slug", "import", "--plan", PLAN_PATH);
 
@@ -84,9 +67,6 @@ describe("pb unit open, for a unit whose tasks name a file only a parked unit's 
     assert.equal(JSON.parse(opened.stdout).base, branch, "stacked on the parked unit's branch");
     const record = readUnitRecord(repo);
     assert.equal(record.stackedOn.unit, "Export");
-    const decided = record.questions.find((q) => /no Depends on line/.test(q.ambiguity));
-    assert.ok(decided, JSON.stringify(record.questions));
-    assert.equal(decided.answeredBy, "pb");
     assert.deepEqual(record.under.map(({ unit: name }) => name), ["Export"]);
   });
 });
