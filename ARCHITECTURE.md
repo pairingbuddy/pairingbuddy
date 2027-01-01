@@ -157,7 +157,8 @@ decided never holds a unit (G:publish weighs the unit's questions only outside a
 which goes to the same draft. Genuinely stuck never waits on the human either (Progress rule 4): a stuck unit whose
 retries brought nothing new (`retryCause`) is settled by pb before anything else moves (`settlesItself` in
 `shared-node/parked-view.mjs`). `pb unit switch` ends its stuck run, moves its branch back to its green work (its ended
-tasks; what the run built past them is kept under a rollback ref), records its open tasks as skipped by pb (a park every reader of the plan reads the same way, `planTextNow`, so the settle,
+tasks; what the run built past them is kept under a rollback ref; never under the commit where it takes its base in, the
+base merge and its mend, which are not its work: `greenWorkAt`), records its open tasks as skipped by pb (a park every reader of the plan reads the same way, `planTextNow`, so the settle,
 publish and `pb plan next` agree on what is left), and names
 the open part as a decision pb made (`decideInUnit`), so it publishes its green part as a draft whose body lists the
 open part under "Likely defects left for review"; a unit with no ended task stays parked with its doubt

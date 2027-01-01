@@ -114,4 +114,17 @@ describe("greenWorkAt", () => {
   test("a green suite on no commit of the branch is no green work", () => assert.equal(greenWorkAt({ tasks: [] }, suite(REWORK, true), commits(RED)), null));
   test("a task that ended with no green suite recorded is no green work", () => assert.equal(greenWorkAt({ tasks: [{ title: "Add order totals", headSha: ORDERS_TASK }] }), null));
   test("with no commits given, the heads the suites ran at", () => assert.equal(greenWorkAt(orders, suite(RED, false)), ORDERS_TASK));
+
+  // Live: orders, stacked on widget, merged widget's new tip in, mended the conflicts, then committed a red fix. Taking the
+  // base in is not the unit's work: settling never rolls back under the merge that holds the base, nor under its mend. The
+  // commits are those that hold the base (log --ancestry-path from baseSha, newest first), with their parents.
+  describe("the floor: the commit where the unit holds its base", () => {
+    const [WIDGET, MERGE, MEND, FIX] = ["4", "5", "6", "7"].map((digit) => digit.repeat(40));
+    const held = (...shas) => commits(...shas).map((commit) => ({ ...commit, parents: commit.sha === MERGE ? [ORDERS_TASK, WIDGET] : ["0".repeat(40)], mend: commit.sha === MEND }));
+
+    test("green, base merge, mend, red fix: keeps the merge and the mend, drops only the fix", () => assert.equal(greenWorkAt(orders, suite(FIX, false), held(FIX, MEND, MERGE)), MEND));
+    test("a green commit after the merge is kept up to", () => assert.equal(greenWorkAt(orders, suite(REWORK, true), held(FIX, REWORK, MEND, MERGE)), REWORK));
+    test("a merge with no mend and nothing green above it keeps the merge", () => assert.equal(greenWorkAt(orders, suite(FIX, false), held(FIX, MERGE)), MERGE));
+    test("no base merge: the newest green commit, as before", () => assert.equal(greenWorkAt(orders, suite(RED, false), held(RED, ORDERS_TASK)), ORDERS_TASK));
+  });
 });

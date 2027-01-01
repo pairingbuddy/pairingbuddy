@@ -105,13 +105,14 @@ const json = (result) => {
 
 // Export's Task A ended green; its run for Task A2 left a commit and was set aside on a refusal (or a loop) under auto, its
 // one retry for that failure taken. green: false leaves the unit with no ended task, so no green work at all.
-function setAside({ policy = AUTO, green = true, refusal = REFUSAL, plan = PLAN, stuck = "Task A2" } = {}) {
+function setAside({ policy = AUTO, green = true, refusal = REFUSAL, plan = PLAN, stuck = "Task A2", beforeWip = () => {} } = {}) {
   const unit = publishRun({ approve: false });
   const { repo } = unit;
   withPlan(repo, plan);
   changeUnit(repo, { type: "chore", ...(green ? {} : { tasks: [], commits: [] }) });
   assert.equal(evalGate(repo).result, "needs-human");
   const greenHead = headOf(repo.dir);
+  beforeWip(repo);
   writeFileSync(join(repo.dir, "half.txt"), "half done\n");
   git(repo, "add", "half.txt");
   git(repo, "commit", "-q", "-m", "wip: half of Task A2");
@@ -171,6 +172,39 @@ test("settling keeps the commits a green full suite ran on, though no task ended
   assert.equal(said.settled.at, wip);
   assert.equal(git(repo, "rev-parse", "HEAD"), wip, "the green rework stays on the branch");
   assert.equal(said.settled.keptAt, undefined, "nothing green is set aside");
+});
+
+// Live: orders, stacked on widget, merged widget's new tip in, mended the conflicts, then committed a fix, and was settled
+// back to its newest green commit, before the merge: the merge and the mend were lost while the unit still named widget its
+// base. Taking the base in is not the unit's work (Progress rule 4): settling keeps the merge and its mend, and only the red
+// fix goes to the rollback ref.
+test("settling never rolls back under the base merge and its mend; only the red work after them is set aside", () => {
+  let merge, mend;
+  const { repo, id, wip } = setAside({
+    beforeWip: (repo) => {
+      const { base, branch, tasks } = readUnitRecord(repo);
+      git(repo, "checkout", "-q", base);
+      writeFileSync(join(repo.dir, "widget.txt"), "widget tip\n");
+      git(repo, "add", "widget.txt");
+      git(repo, "commit", "-q", "-m", "widget: new tip");
+      const widgetTip = headOf(repo.dir);
+      git(repo, "checkout", "-q", branch);
+      git(repo, "merge", "-q", "--no-ff", "-m", "Merge widget into orders", base);
+      merge = headOf(repo.dir);
+      writeFileSync(join(repo.dir, "orders.txt"), "orders mended\n");
+      git(repo, "add", "orders.txt");
+      git(repo, "commit", "-q", "-m", "mend: resolve the merge of widget");
+      mend = headOf(repo.dir);
+      changeUnit(repo, { baseSha: widgetTip, tasks: [...tasks, { title: `Mend 1 in Export: resolve the conflicts the merge of ${base} left at ${merge.slice(0, 7)}`, headSha: mend, fullSuite: { passed: false, head: mend } }] });
+    },
+  });
+
+  const said = json(pb(repo, "unit", "switch", id));
+
+  assert.equal(said.settled?.as, "publish", JSON.stringify(said));
+  assert.equal(git(repo, "rev-parse", "HEAD"), mend, "the merge and its mend stay on the branch");
+  assert.equal(git(repo, "merge-base", "--is-ancestor", merge, "HEAD"), "");
+  assert.equal(git(repo, "rev-parse", said.settled.keptAt), wip, "only the red fix is set aside");
 });
 
 test("a task pb set aside settling its unit comes back at pb plan next once pb's build changed, and not before", () => {
