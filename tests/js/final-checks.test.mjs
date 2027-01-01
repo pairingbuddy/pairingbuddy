@@ -126,8 +126,20 @@ describe("a test over its weight", () => {
     assert.equal(heavyTestProblem(run("(pass) orders [9000ms]\n(fail) widget_totals [12.5ms]\nRan 433 tests across 56 files. [41.10s]\n"), 5, row), null);
   });
 
-  test("a runner that reports no time for the test is not judged from its wall time", () => {
+  test("a runner that reports no time for the test and no count of tests run is not judged from its wall time", () => {
     assert.equal(heavyTestProblem(run("FAILED tests/test_widget.py::widget_totals\n(fail) widget_totals_more [9000ms]\n"), 5, row), null);
+  });
+
+  test("a run of that one test alone that prints no time for it is weighed by its wall time", () => {
+    assert.match(heavyTestProblem(run("tests/test_widget.py::widget_totals FAILED\n1 failed in 0.50s\n"), 5, row) ?? "", /t1 took 60s/);
+  });
+
+  test("a run of many tests that prints no time for this one is not judged", () => {
+    assert.equal(heavyTestProblem(run("tests/test_widget.py::widget_totals FAILED\n1 failed, 39 passed in 0.50s\n"), 5, row), null);
+  });
+
+  test("the time printed for the test wins over the wall time of a run of it alone", () => {
+    assert.equal(heavyTestProblem(run("0.20s call     tests/test_widget.py::widget_totals\n1 failed in 0.50s\n"), 5, row), null);
   });
 
   test("a row that names no test function is weighed by its test id, never by every line", () => {
