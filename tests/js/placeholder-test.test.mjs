@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { placeholderReason } from "../../shared-node/placeholder-test.mjs";
-import { envBlocker, lacksStill, missingPrograms, programBlocker, skipGuardVars } from "../../shared-node/env-guard.mjs";
+import { envBlocker, lacksStill, machineLacks, programBlocker, skipGuardVars } from "../../shared-node/env-guard.mjs";
 
 const js = (body, header = 'it("stores it", () => {') => `import { describe, expect, it } from "vitest";\n\ndescribe("store", () => {\n  ${header}\n${body.map((line) => `    ${line}`).join("\n")}\n  });\n\n  it("other", () => {\n    expect(read()).toBe(2);\n  });\n});\n`;
 const py = (body, decorators = []) => `import pytest\n\n${decorators.join("\n")}${decorators.length > 0 ? "\n" : ""}def test_stores_it():\n${body.map((line) => `    ${line}`).join("\n")}\n\n\ndef test_other():\n    assert read() == 2\n`;
@@ -84,17 +84,17 @@ test("a skip pb cannot trace to a variable or a failed setup is no blocker: the 
 // A missing program is the OS's not-found error of a spawn, in the runner's own output, that the machine agrees with.
 const none = () => false;
 test("a program a failed run could not start is named, in Node's, Python's and a shell's words, while the machine lacks it", () => {
-  assert.deepEqual(missingPrograms("Error: spawnSync widgetctl ENOENT\n    at Object.spawnSync (node:internal)", none), ["widgetctl"]);
-  assert.deepEqual(missingPrograms("Error: spawn orders-cli ENOENT\nError: spawn orders-cli ENOENT", none), ["orders-cli"]);
-  assert.deepEqual(missingPrograms("E   FileNotFoundError: [Errno 2] No such file or directory: 'widgetctl'", none), ["widgetctl"]);
-  assert.deepEqual(missingPrograms("/bin/sh: widgetctl: command not found", none), ["widgetctl"]);
-  assert.deepEqual(missingPrograms("Error: spawnSync widgetctl ENOENT", (name) => name === "widgetctl"), [], "the machine has it");
+  assert.deepEqual(machineLacks("Error: spawnSync widgetctl ENOENT\n    at Object.spawnSync (node:internal)", none), ["widgetctl"]);
+  assert.deepEqual(machineLacks("Error: spawn orders-cli ENOENT\nError: spawn orders-cli ENOENT", none), ["orders-cli"]);
+  assert.deepEqual(machineLacks("E   FileNotFoundError: [Errno 2] No such file or directory: 'widgetctl'", none), ["widgetctl"]);
+  assert.deepEqual(machineLacks("/bin/sh: widgetctl: command not found", none), ["widgetctl"]);
+  assert.deepEqual(machineLacks("Error: spawnSync widgetctl ENOENT", (name) => name === "widgetctl"), [], "the machine has it");
 });
 
 test("a file a test could not open, or an assertion's words, is no missing program", () => {
-  assert.deepEqual(missingPrograms("Error: ENOENT: no such file or directory, open 'orders.json'", none), []);
-  assert.deepEqual(missingPrograms("FileNotFoundError: [Errno 2] No such file or directory: 'data/orders.json'", none), []);
-  assert.deepEqual(missingPrograms("AssertionError: widget: not found", none), []);
+  assert.deepEqual(machineLacks("Error: ENOENT: no such file or directory, open 'orders.json'", none), []);
+  assert.deepEqual(machineLacks("FileNotFoundError: [Errno 2] No such file or directory: 'data/orders.json'", none), []);
+  assert.deepEqual(machineLacks("AssertionError: widget: not found", none), []);
 });
 
 test("a blocker on programs stands until the machine has them all, and one on variables is never lifted by the machine", () => {
