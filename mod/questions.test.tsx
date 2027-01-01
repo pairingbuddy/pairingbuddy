@@ -14,7 +14,8 @@ const unitWith = (questions: unknown[], more?: number) => ({
   unit: null, plan: null, tracer: null, branch: 'feat/x', base: 'main', baseSha: 'abc', tasks: [], commits: [],
   questions, ...(more === undefined ? {} : { questionsMore: more }),
 })
-const running = { ...SNAPSHOT_RUNNING, kind: 'code', taskType: 'new_feature', stage: { name: 'code-tdd', status: 'active', runId: null, attempt: 1, startedAt: '2026-11-14T10:00:00.000Z' } }
+// Outside auto, where every open question needs an answer (under auto only one the run waits on: recovering-stop.test.tsx).
+const running = { ...SNAPSHOT_RUNNING, policy: { mode: 'default', source: 'permission_mode' }, kind: 'code', taskType: 'new_feature', stage: { name: 'code-tdd', status: 'active', runId: null, attempt: 1, startedAt: '2026-11-14T10:00:00.000Z' } }
 
 function serve(rig: Rig, files: Record<string, unknown>) {
   rig.served.clear()

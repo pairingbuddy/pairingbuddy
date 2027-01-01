@@ -164,7 +164,7 @@ export const register: Register = (on, options) => {
 
   // The band reads whether the pane is shown above it: then it repeats nothing the pane says.
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => (e.props as { hasSurvey?: boolean }).hasSurvey ? next(e) : paneShown($).then(shown => drawGlance($, e, next, spawns, calls, ({ Box, Text }, { band, goal, goalTracer, running, waiting, ended, done, between, planNext, forYou }) => (
-    <Band Box={Box} Text={Text} band={band} goal={goal} goalTracer={goalTracer} running={running} waiting={waiting} ended={ended} done={done} between={between} next={planNext} need={forYou.need} columns={e.props.bodyColumns} paneShown={shown} />
+    <Band Box={Box} Text={Text} band={band} goal={goal} goalTracer={goalTracer} running={running} waiting={waiting} ended={ended} done={done} between={between} next={planNext} forYou={forYou} columns={e.props.bodyColumns} paneShown={shown} />
   ))))
 
   on('ui.render', { component: 'Pane', requestId: PANE_ID }, ($, e, next) => drawGlance($, e, next, spawns, calls, ({ Box, Text }, view, _opened, note) => (

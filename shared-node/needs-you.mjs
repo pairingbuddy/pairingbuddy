@@ -108,6 +108,7 @@ function counted(names) {
   return [...counts].map(([name, count]) => (count > 1 ? `${name} ×${count}` : name));
 }
 const needWords = (need) => `${need} ${need === 1 ? "needs" : "need"}`;
+const forYouWords = (count) => `${count} ${count === 1 ? "question" : "questions"} for you`;
 const SETTLED_WORDS = "probably settled, one click to close";
 const ANSWER_WHERE = "/pb-questions";
 
@@ -118,11 +119,8 @@ export function forYouSummary({ need, settled }) {
 }
 
 // The FOR YOU row's first line, or null when nothing waits (then there is no row). With only probably settled questions it
-// is their line, with where to close them.
-export function forYouHead({ need, settled }) {
-  if (need > 0) return `${needWords(need)} your answer · ${ANSWER_WHERE}`;
-  return settled > 0 ? `${settled} ${SETTLED_WORDS} · ${ANSWER_WHERE}` : null;
-}
+// is their line, with where to close them. quiet: the run waits on none of them, so they are the quiet notice (ARCHITECTURE.md).
+export const forYouHead = ({ need, settled, quiet = false }) => (need > 0 ? `${quiet ? forYouWords(need) : `${needWords(need)} your answer`} · ${ANSWER_WHERE}` : settled > 0 ? `${settled} ${SETTLED_WORDS} · ${ANSWER_WHERE}` : null);
 
 // The row's dimmer line for the probably settled questions beside some that need an answer, else null.
 export const forYouSettled = ({ need, settled }) => (need > 0 && settled > 0 ? `${settled} ${SETTLED_WORDS}` : null);
@@ -154,11 +152,12 @@ export function forYouNames(names, width) {
   return [...`+${names.length} more`].slice(0, room).join("");
 }
 
-// The band's marker while something needs the human: the longest form that fits the room, else none.
+// The band's marker while something needs the human: the longest form that fits the room, else none; quiet as forYouHead.
 const MARK = "◆";
-export function forYouMarker(need, room) {
+export function forYouMarker(need, room, quiet = false) {
   if (!(need > 0)) return "";
-  const forms = [`${MARK} ${needWords(need)} you · ${ANSWER_WHERE}`, `${MARK} ${needWords(need)} you`, `${MARK} ${need}`];
+  const words = quiet ? forYouWords(need) : `${MARK} ${needWords(need)} you`;
+  const forms = [`${words} · ${ANSWER_WHERE}`, words, quiet ? `${need}` : `${MARK} ${need}`];
   return forms.find((form) => !(room > 0) || cells(form) <= room) ?? forms.at(-1);
 }
 

@@ -14,7 +14,8 @@ const PLAN_QUESTIONS = '.pairingbuddy/run/plan-questions.json'
 const question = (ambiguity: string, extra = {}) => ({ gate: 'G:task-end', task: 'Task 1: one', step: 'a reviewer', ambiguity, ...extra })
 const settled = Array.from({ length: 13 }, (_, i) => question(`Settled ${i}?`, { likelySettled: true }))
 const unitWith = (questions: unknown[]) => ({ unit: null, plan: null, tracer: null, branch: 'feat/x', base: 'main', baseSha: 'abc', tasks: [], commits: [], questions })
-const running = { ...SNAPSHOT_RUNNING, kind: 'code', taskType: 'new_feature', stage: { name: 'code-tdd', status: 'active', runId: null, attempt: 1, startedAt: '2026-11-14T10:00:00.000Z' } }
+// Outside auto, where every open question needs an answer (under auto only one the run waits on: recovering-stop.test.tsx).
+const running = { ...SNAPSHOT_RUNNING, policy: { mode: 'default', source: 'permission_mode' }, kind: 'code', taskType: 'new_feature', stage: { name: 'code-tdd', status: 'active', runId: null, attempt: 1, startedAt: '2026-11-14T10:00:00.000Z' } }
 const between = { ...running, stage: { ...running.stage, status: 'done' }, stages: [{ name: 'code-scenarios', status: 'done' }] }
 
 const parkedAt = (id: string, unit: string) => ({
@@ -82,6 +83,19 @@ test('the FOR YOU row is in the colour a wait takes; the probably settled line i
   expect([label?.props.color, label?.props.bold, label?.props.inverse], 'the label stands out as a block').toEqual(['warning', true, true])
   expect([head?.props.color, head?.props.bold]).toEqual(['warning', true])
   expect(quiet?.props.dimColor).toBe(true)
+})
+
+test('under auto with the run going on, the row and the band marker are the quiet notice: warning, neither bold nor a block', HEAVY, async ($, on) => {
+  await polled($, on, { [LEDGER]: { ...running, policy: SNAPSHOT_RUNNING.policy }, ...live })
+  const nodes = await paneNodes($)
+  const lead = (await bandNodes($)).find(node => node.text.startsWith('4 questions for you'))
+
+  const label = nodes.find(node => node.text.startsWith('FOR YOU'))
+  const head = nodes.find(node => node.text.startsWith('4 questions for you · /pb-questions'))
+  expect([label?.props.dimColor, label?.props.inverse]).toEqual([true, undefined])
+  expect([head?.props.color, head?.props.bold]).toEqual(['warning', false])
+  expect([lead?.props.color, lead?.props.bold]).toEqual(['warning', false])
+  expect(nodes.some(node => node.text.includes('need your answer'))).toBe(false)
 })
 
 test('with nothing waiting there is no FOR YOU row and no marker on the band', HEAVY, async ($, on) => {

@@ -8,6 +8,7 @@ import { unitStates } from '../shared-node/plan.mjs'
 import { causeBeyond, tracerOf } from '../shared-node/tracer-context.mjs'
 import { plainName } from '../shared-node/plain-names.mjs'
 import { forYou } from '../shared-node/needs-you.mjs'
+import { autoRunOf } from '../shared-node/auto-mode.mjs'
 import { openUnitIndex } from '../shared-node/plan-now.mjs'
 import { testListOf } from '../shared-node/test-list.mjs'
 import { cycleMarker, progressRow, shortName, stepAge, testCounts } from '../shared-node/now-building.mjs'
@@ -89,7 +90,7 @@ export type View = {
   planWaiting?: string[]
 }
 
-export type ForYou = { need: number; settled: number; names: string[] }
+export type ForYou = { need: number; settled: number; names: string[]; quiet?: boolean }
 
 type PlannedUnits = NonNullable<Inputs['plan']>['units']
 
@@ -393,15 +394,16 @@ function saying<V extends Omit<View, 'forYou'>>(view: V, status: Status): V {
 
 // What the band and the pane show for what was read.
 export function buildView(inputs: Inputs): View {
-  return { ...buildRunView(inputs), forYou: forYouOf(inputs) }
+  const view = buildRunView(inputs)
+  return { ...view, forYou: forYouOf(inputs, view.waiting) }
 }
 
 // What waits for the human: the parked units and the open unit's questions (the plan's, with no unit open), counted once
-// for every surface. The tree's unit is the one open now, also under an ended run's view.
-// A question raised between tasks is named by its unit: the open unit's name, else its branch.
-const forYouOf = (inputs: Inputs): ForYou => {
+// for every surface. The tree's unit is the one open now, also under an ended run's view. A question raised between tasks
+// is named by its unit's name, else its branch. Under auto, while the view waits on no one, they are the quiet notice.
+const forYouOf = (inputs: Inputs, waiting = false): ForYou => {
   const open = treeUnit(inputs)?.open
-  return forYou({ questions: open?.questions ?? inputs.planQuestions ?? [], parked: inputs.parked ?? [], unitName: open?.unit ?? open?.branch })
+  return { ...forYou({ questions: open?.questions ?? inputs.planQuestions ?? [], parked: inputs.parked ?? [], unitName: open?.unit ?? open?.branch }), quiet: autoRunOf(inputs.ledger) && !waiting }
 }
 
 function buildRunView(inputs: Inputs): Omit<View, 'forYou'> {

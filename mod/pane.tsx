@@ -199,23 +199,23 @@ function withoutRepeats(status: Status, view: Pick<View, 'steps' | 'progress' | 
   return { ...status, what: status.what.split(STATUS_PARTS).filter(part => !repeats(part)).join(STATUS_PARTS) }
 }
 
-// What waits for the human, first of all the rows, in the colour a wait takes, its label a block: how many need an answer
-// and where to give it, then what they are (forYouNames, bounded), then the probably settled ones, dim. With only probably
-// settled ones the row is their dim line; with nothing waiting there is no row. Each line is one line, cut at the edge.
+// What waits for the human, first of all the rows, in the colour a wait takes, its label a block (the quiet notice, which
+// the run waits on none of, neither bold nor a block): how many and where to answer, then what they are (forYouNames,
+// bounded), then the probably settled ones, dim. With only those the row is their dim line; with nothing, no row.
 const FOR_YOU_LABEL: Props = { color: 'warning', bold: true, inverse: true }
-const FOR_YOU_HEAD: Props = { color: 'warning', bold: true }
 const DIM: Props = { dimColor: true }
 function forYouRows(forYou: View['forYou'] | undefined, width: number) {
   const head = forYou ? forYouHead(forYou) : null
   if (!forYou || head === null) return []
   const settled = forYouSettled(forYou)
   const names = forYou.need > 0 ? forYouNames(forYou.names, width) : null
+  const loud = forYou.need > 0 && !forYou.quiet
   const lines: Part[][] = [
-    [{ text: cutName(head, width), props: forYou.need > 0 ? FOR_YOU_HEAD : DIM }],
+    [{ text: cutName(head, width), props: forYou.need > 0 ? { color: 'warning', bold: loud } : DIM }],
     ...(names ? [[{ text: names, props: { color: 'warning' } }]] : []),
     ...(settled ? [[{ text: cutName(settled, width), props: DIM }]] : []),
   ]
-  return lines.map((parts, i) => ({ label: i === 0 ? 'FOR YOU' : BLANK, labelProps: i === 0 ? (forYou.need > 0 ? FOR_YOU_LABEL : DIM) : DETAIL_LABEL, parts: i === 0 ? [{ text: '  ' }, ...parts] : parts }))
+  return lines.map((parts, i) => ({ label: i === 0 ? 'FOR YOU' : BLANK, labelProps: i === 0 ? (loud ? FOR_YOU_LABEL : DIM) : DETAIL_LABEL, parts: i === 0 ? [{ text: '  ' }, ...parts] : parts }))
 }
 
 function topRows(view: View, columns: number) {

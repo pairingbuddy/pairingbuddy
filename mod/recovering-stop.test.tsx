@@ -55,10 +55,34 @@ test('outside auto the stop is the human\'s, and pb is not asked', HEAVY, async 
   expect(runs.filter(argv => argv.some(arg => arg.endsWith('/shared-node/auto-read.mjs')))).toEqual([])
 })
 
-test('an open question nothing waits on stays quiet beside a recovering stop: counted for you, never STOPPED', HEAVY, async ($, on) => {
+// The FOR YOU row follows the band's one answer: "needs your answer" only for what the run waits on, else the quiet notice.
+const forYouRow = (lines: string[]) => lines.find(line => line.startsWith('FOR YOU'))
+
+test('an open question nothing waits on stays quiet beside a recovering stop: counted for you, never "needs your answer"', HEAVY, async ($, on) => {
   const { lines, band } = await shown($, on, false)
 
-  expect(lines.find(line => line.startsWith('FOR YOU')), JSON.stringify(lines)).toMatch(/1 needs your answer · \/pb-questions/)
+  expect(forYouRow(lines), JSON.stringify(lines)).toMatch(/1 question for you · \/pb-questions/)
+  expect(band).toContain('1 question for you · /pb-questions')
+  expect(`${lines.join('\n')}${band}`).not.toMatch(/STOPPED|WAITING FOR YOU|needs your answer|needs you/)
+})
+
+test('under auto an open question is quiet while the run goes on with no stop', HEAVY, async ($, on) => {
+  const { lines, band } = await shown($, on, false, { ...STOPPED, stop: null })
+
+  expect(forYouRow(lines), JSON.stringify(lines)).toMatch(/1 question for you · \/pb-questions/)
+  expect(`${lines.join('\n')}${band}`).not.toMatch(/needs your answer|needs you/)
+})
+
+test('with nothing able to go on, the open question needs your answer', HEAVY, async ($, on) => {
+  const { lines, band } = await shown($, on, true)
+
+  expect(forYouRow(lines), JSON.stringify(lines)).toMatch(/1 needs your answer · \/pb-questions/)
   expect(band).toContain('1 needs you · /pb-questions')
-  expect(`${lines.join('\n')}${band}`).not.toMatch(/STOPPED|WAITING FOR YOU/)
+})
+
+test('outside auto an open question needs your answer, as before', HEAVY, async ($, on) => {
+  const { lines, band } = await shown($, on, false, { ...STOPPED, stop: null, policy: { mode: 'default', source: 'permission_mode' } })
+
+  expect(forYouRow(lines), JSON.stringify(lines)).toMatch(/1 needs your answer · \/pb-questions/)
+  expect(band).toContain('1 needs you · /pb-questions')
 })
