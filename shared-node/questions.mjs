@@ -142,8 +142,9 @@ export function answerQuestion(unit, n, text, at) {
   return { ...unit, questions: questions.map((question, i) => (i === n - 1 ? humans(question) : question)) };
 }
 
-// What pb decided for the human in the unit, for the end review: its answers to the unit's own questions.
+// pb's answers to the unit's own questions, for the end review; those kept at G:publish are doubts the draft lists too.
 export const pbDecisions = (unit) => handledQuestions(unit).filter(({ answeredBy }) => answeredBy === "pb");
+export const keptDoubts = (unit) => listed(unit).filter((q) => q.gate === "G:publish" && q.answeredBy === "pb" && q.settled !== "rework" && answerAct(q) === null).map(({ ambiguity }) => ({ gist: ambiguity }));
 
 // The questions G:publish lists as answered: only the unit's own. A question about the plan (gate "plan") was raised
 // between units, often about another unit's pull request, and a unit carries it in when it opens: it is never this unit's

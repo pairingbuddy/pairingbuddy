@@ -11,7 +11,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { parkingStep } from "../../shared-node/parking.mjs";
-import { parkedRoute, settleDoubts, settlesItself, stepKey } from "../../shared-node/parked-view.mjs";
+import { parkedRoute, settlesItself, stepKey } from "../../shared-node/parked-view.mjs";
+import { keptDoubts } from "../../shared-node/questions.mjs";
 import { publishTask } from "../../shared-node/run-task.mjs";
 import { evalGate, readUnitRecord } from "./publish-fixture.mjs";
 import { changeUnit, publishableUnit } from "./publishable-unit-fixture.mjs";
@@ -104,8 +105,8 @@ describe("the draft names the doubt for review", () => {
   const SETTLED = "In auto mode pb settled \"Export\" itself: its run stopped, and no retry brought anything new.";
 
   test("the settle's doubt is a line of the body's list of likely defects", () => {
-    const unit = { questions: [{ gate: "G:publish", step: "pb unit switch", ambiguity: SETTLED }, { gate: "G:publish", step: "review", ambiguity: "Another doubt" }] };
-    assert.deepEqual(settleDoubts(unit), [{ gist: SETTLED }]);
+    const unit = { questions: [{ gate: "G:publish", step: "pb unit switch", ambiguity: SETTLED, answer: "Publish the green work as a draft", answeredBy: "pb", settled: "keep" }, { gate: "G:publish", step: "review", ambiguity: "Another doubt" }] };
+    assert.deepEqual(keptDoubts(unit), [{ gist: SETTLED }]);
   });
 
   test("under auto G:publish passes and the draft's body lists the settle's doubt under Likely defects left for review", () => {

@@ -21,6 +21,7 @@ import { buildKey } from "../../shared-node/keys.mjs";
 import { endReviewFacts, gateQuestion, PUBLISH_GATE } from "../../shared-node/gates.mjs";
 import { forYou } from "../../shared-node/needs-you.mjs";
 import { openQuestions, pbAnswer, GO_ON_ANSWER, addQuestions } from "../../shared-node/questions.mjs";
+import { failedCheckDoubts } from "../../shared-node/final-check-results.mjs";
 import { doorItems } from "../../shared-node/human-door.mjs";
 import { readQueue } from "../../shared-node/unit-files.mjs";
 import { sha256 } from "./tap-fixture.mjs";
@@ -155,7 +156,7 @@ describe("each place pb used to stop mid-plan: auto mode decides, outside auto m
 describe("pb decides every kind of question with the recommended option", () => {
   const CASES = [
     { kind: "a review finding (rework or leave)", doubt: { ambiguity: "A finding survived. Should it be reworked?", options: ["Rework them in this unit", "Leave them as they are"], act: { answer: "Rework them in this unit", does: "rework" } }, answer: "Rework them in this unit", settled: undefined },
-    { kind: "a failed final check", doubt: { ambiguity: "A final check failed. Rework, or publish as it is?", options: ["Rework it in this unit", "Publish as it is"], act: { answer: "Rework it in this unit", does: "rework" } }, answer: "Rework it in this unit", settled: undefined },
+    { kind: "a failed final check (no code change declared, so kept)", doubt: failedCheckDoubts([{ task: TASK, description: "The orders stack starts", result: "fail", note: "port held (exit 1)" }])[0], answer: "Publish as it is", settled: "keep" },
     { kind: "a doubt pb answers itself (loss of work)", doubt: { ambiguity: "It can lose your work.", options: ["Rework them in this unit", "Leave them as they are"], act: { answer: "Rework them in this unit", does: "rework" }, autoAnswer: "Rework them in this unit" }, answer: "Rework them in this unit", settled: undefined },
     { kind: "a session doubt with a recommendation", doubt: { ambiguity: "Rename it?", options: ["Do as recommended", "Leave it as it is"], act: { answer: "Do as recommended", does: "rework" }, autoAnswer: "Do as recommended: keep an alias" }, answer: "Do as recommended: keep an alias", settled: undefined },
     { kind: "a doubt with no options (ship it unreviewed there?)", doubt: { ambiguity: "The review did not read a.mjs. Ship it unreviewed there?" }, answer: GO_ON_ANSWER, settled: "keep" },

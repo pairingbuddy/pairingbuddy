@@ -441,6 +441,7 @@ JS_TEST_FILES = [
     "tests/js/output-buffer.test.mjs",
     "tests/js/pb-final-check.test.mjs",
     "tests/js/final-check-replaces.test.mjs",
+    "tests/js/final-check-standing.test.mjs",
     "tests/js/no-human-doubt-skill.test.mjs",
     "tests/js/route-skip.test.mjs",
     "tests/js/pb-guidance-record.test.mjs",

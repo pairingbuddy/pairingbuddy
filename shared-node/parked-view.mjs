@@ -291,11 +291,6 @@ export function settlesItself(entry, ledger, context = {}) {
   return !otherFirst || (!autoAnswersGate(entry, ledger, context) && retryCause(entry, ledger, context) === null && staleRoute(entry, context.stale) === null);
 }
 
-// The step that writes the settle's doubt on the unit (pb unit switch), and that doubt as the line the draft's body lists
-// for review (draft-defects.mjs withDefectsForReview), so the draft names what it leaves open.
-export const SETTLE_STEP = "pb unit switch";
-export const settleDoubts = (unit) => (unit?.questions ?? []).filter((question) => question.step === SETTLE_STEP && typeof question.ambiguity === "string").map(({ ambiguity }) => ({ gist: ambiguity }));
-
 // What a unit stacked on an unpublished root waits for, named for pb status and pb human parked list.
 export const waitsOnRootWhy = (rootUnit) => `it stacks on "${rootUnit}", which is not published yet, so its publish would be refused: pb takes "${rootUnit}" up first, and this unit goes on once "${rootUnit}" is out`;
 // The unpublished unit at the top of the local stack under entry, or null when it stacks on nothing unpublished. A parent

@@ -377,7 +377,7 @@ test("finished tests: a list that drops a finished test's row has it put back fr
 
 // ---------- final check results ----------
 
-test("final check results: one store, the run's ledger, read and written through final-check-results.mjs alone", () => {
+test("final check results: the run's ledger and pb's own on the unit, read and written through final-check-results.mjs alone", () => {
   assert.deepEqual(readersOf(/\b(?:ledger|unit|current|next|record|run)\??\.finalChecks\b|\(\{ finalChecks \}\) =>/), ["shared-node/final-check-results.mjs"]);
 });
 
