@@ -169,12 +169,6 @@ function stillMarked(root, file, ref = null) {
   }
 }
 
-// Whether the Mend committed over a merge: a commit on HEAD's (or ref's) line after it, authored no earlier than it (a pick
-// of the unit's own earlier work on top of it keeps its older author date). git leaves a file it could not merge with no
-// marker (a delete/modify, a rename/delete, an add/add: any unmerged code) as one side's copy, and that file stays open
-// until then, kept or deleted (live, 2027-01: the merge kept two test files the base had deleted, and no Mend saw them).
-const mendCommitted = (root, sha, ref) => ((made) => lines(gitOr(root, ["log", "--first-parent", "--format=%at", `${sha}..${ref ?? "HEAD"}`])).some((at) => Number(at) >= made))(Number(gitOr(root, ["log", "-1", "--format=%ct", sha])));
-
 // The files that hold a conflict marker at ref, or in the tree and git's unmerged paths with no ref: read from git, never
 // from a record.
 const MARKER_GREP = ["grep", "-l", "-E", "^(<<<<<<< |>>>>>>> )"];
@@ -188,8 +182,10 @@ export function markedFilesAt(root, ref = null) {
 // The files are read from the tree: every file marked now goes to the merge that left its markers on HEAD, the newest
 // merge whose own commit marked it (else the newest whose record names it, else the newest merge), so an older merge
 // whose file a newer merge marked again is never named for it (live, 2026-12-26, T9b: plan next named the Mend of the
-// older merge 2eea606 with the one file of its record, while the newer merge 6acbc13 had left markers in six). A recorded
-// file its merge left with no marker stays open for that merge (unmarked) until the Mend commits over it (mendCommitted).
+// older merge 2eea606 with the one file of its record, while the newer merge 6acbc13 had left markers in six); a recorded
+// file it left with no marker (delete/modify, rename, add/add) is listed as unmarked. A merge is closed only by the step that
+// resolves it (Progress rule 1): its Mend task ended, with no marker at the head it recorded in the merge's files. Never by
+// a commit, a date or the tree (live, 2027-01: the merge kept two test files the base had deleted, and no Mend saw them).
 // A merge HEAD lost (the branch was reset past it) is no longer the unit's.
 export function conflictsLeft(root, unit, { ref = null } = {}) {
   const held = (Array.isArray(unit?.mergeConflicts) ? unit.mergeConflicts : []).filter(({ sha }) => typeof sha !== "string" || gitOr(root, ["merge-base", "--is-ancestor", sha, ref ?? "HEAD"]) !== null);
@@ -204,15 +200,16 @@ export function conflictsLeft(root, unit, { ref = null } = {}) {
   };
   const ownerOf = (file) => newestFirst.find((merge) => leftBy(merge).includes(file)) ?? newestFirst.find((merge) => (merge.files ?? []).includes(file)) ?? newestFirst[0];
   const owners = new Map(marked.map((file) => [file, ownerOf(file)]));
-  return held
-    .map((merge) => {
-      const unmarked = typeof merge.sha !== "string" || mendCommitted(root, merge.sha, ref) ? [] : (merge.files ?? []).filter((file) => !leftBy(merge).includes(file) && !marked.includes(file));
-      return { ...merge, files: [...marked.filter((file) => owners.get(file) === merge), ...unmarked], unmarked };
-    })
-    .filter((merge) => merge.files.length > 0);
+  const mended = (merge) => (unit.tasks ?? []).some(({ title, headSha }) => typeof headSha === "string" && existingTaskFor({ tasks: [{ title }] }, { merge }) !== null && !markedFilesAt(root, headSha).some((file) => [...leftBy(merge), ...(merge.files ?? [])].includes(file)));
+  return held.filter((merge) => !mended(merge)).map((merge) => {
+    const unmarked = (merge.files ?? []).filter((file) => !leftBy(merge).includes(file) && !marked.includes(file));
+    return { ...merge, files: [...marked.filter((file) => owners.get(file) === merge), ...unmarked], unmarked };
+  });
 }
 
 export const conflictFilesLeft = (root, unit) => [...new Set(conflictsLeft(root, unit).flatMap(({ files }) => files))];
+// The files of those that hold a marker now: no suite, baseline or generator runs on them, and a run mends them in place.
+export const conflictMarkersLeft = (root, unit) => conflictsLeft(root, unit).flatMap(({ files, unmarked }) => files.filter((file) => !unmarked.includes(file)));
 
 const conflictSuffix = (merge) => `left at ${short(merge.sha)}`;
 
@@ -517,7 +514,7 @@ export function conflictMendAction(root, unit, { inPublishRun = false } = {}) {
   const { hold, tasks, route } = found;
   const files = hold.files.join(", ");
   const planNext = planNextOf(unit);
-  const lead = `The unit's merge of its base left conflicts marked in ${files}`;
+  const lead = `The unit's merge of its base left conflicts ${files === "" ? "no Mend task has ended for yet" : `marked in ${files}`}`;
   if (route.do === PARK) return `${lead}, after the tasks that tried to resolve them made no progress, so the unit is not ready to publish and the human decides. Tell the human in plain words and end the turn; once the markers are gone, run ${pbCommand("status --action")} again.`;
   if (route.do === "plan-next") return `${lead}, so the unit is not ready to publish. Run ${planNext}: it adds a task to the unit that resolves them${inPublishRun ? ", ends this publish run" : ""} and names that task; open its run as it says.`;
   if (route.do === "unit-status") return `${lead}, so the unit is not ready to publish. Run ${pbCommand("unit status")}: it ends this publish run (pb's own: nothing was pushed) and names the task that resolves them; open its run as it says.`;
@@ -696,7 +693,7 @@ export function baseFirstRoute(root, ledger) {
 function takenInRoute(root, ledger, unit) {
   const run = runForBase(ledger);
   if (run?.kind !== "code" || run.stageActive) return null;
-  const marked = conflictFilesLeft(root, unit);
+  const marked = conflictMarkersLeft(root, unit);
   const again = `run ${pbCommand("unit status")}: it commits the resolution if it is not committed yet (pb makes that commit itself, as the run's agents cannot commit), records it as this task's commit and the task's baseline again on the merged code, and only then looks at the base. Then run ${pbCommand("status --action")} again.`;
   if (mendsInRun({ run, marked })) {
     const unmarked = conflictsLeft(root, unit).flatMap((merge) => merge.unmarked.map((file) => ({ file, target: merge.target })));

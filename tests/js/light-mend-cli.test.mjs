@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readLedger, updateLedger } from "../../shared-node/ledger.mjs";
 import { failingIdsInTask } from "../../shared-node/handoffs.mjs";
-import { conflictMendTask, conflictsLeft } from "../../shared-node/unit-end.mjs";
+import { conflictMendTask, conflictNeedingTask, conflictsLeft } from "../../shared-node/unit-end.mjs";
 import { env, makeRepo, pb, pushFromSecondClone } from "./cli-repo-fixture.mjs";
 
 const outputOf = (result) => result.stderr + result.stdout;
@@ -21,6 +21,12 @@ const ok = (result) => {
   return JSON.parse(result.stdout);
 };
 const action = (repo) => ok(pb(repo, "status", "--action")).action;
+// The unit's one Mend task ended at HEAD, as pb task end records it: the step that declares its merge resolved.
+const endMend = (repo) => {
+  const unit = readUnit(repo);
+  const mend = { title: conflictMendTask("x", 1, unit.mergeConflicts.at(-1)).title, headSha: git(repo, "rev-parse", "HEAD") };
+  writeFileSync(unitPath(repo), `${JSON.stringify({ ...unit, tasks: [...unit.tasks, mend] }, null, 2)}\n`);
+};
 
 // A chore unit with one finished task that wrote `file`; origin/main then wrote it too, and pb unit status merged it in
 // with the conflict left marked.
@@ -80,9 +86,11 @@ test("a run that waits at G:type on a code conflict's Mend goes on along the cod
   assert.equal(ledger.needsHuman, null);
 });
 
-test("a run no stage started yet takes the route of the merge it mends now: a newer merge with code takes the code mend route", () => {
+// Its merge is open until this Mend ends (conflictsLeft), so the Mend is never moved onto the newer merge, which gets its own.
+test("a running Mend keeps the merge it was opened for while a newer merge marks more: the newer merge needs its own Mend", () => {
   const repo = unitWithConflictIn("README.md");
   ok(pb(repo, "run", "open", "--kind", "code"));
+  const opened = readLedger(ledgerPath(repo)).task;
   writeFileSync(join(repo.dir, "app.mjs"), "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> origin/main\n");
   git(repo, "add", "app.mjs");
   git(repo, "commit", "-q", "--no-verify", "-m", "merge again with conflicts marked");
@@ -93,8 +101,8 @@ test("a run no stage started yet takes the route of the merge it mends now: a ne
   pb(repo, "unit", "status");
 
   const ledger = readLedger(ledgerPath(repo));
-  assert.match(ledger.task, new RegExp(`left at ${sha.slice(0, 7)}`));
-  assert.equal(ledger.taskType, "code_mend");
+  assert.equal(ledger.task, opened);
+  assert.equal(conflictNeedingTask(repo.dir, readUnit(repo), [{ title: opened.split("\n\n")[0], checked: false }])?.sha, sha);
 });
 
 test("a red full suite at the light route's final check hands the task to the full route, starting at intake", () => {
@@ -144,7 +152,7 @@ test("a red full suite at the code mend route's safety net goes to the fixer fir
   assert.equal(readLedger(ledgerPath(repo)).taskType, null, "a run sent back on is never put back on the Mend route");
 });
 
-test("a file the unit deleted that the base changed stays open for the Mend until the Mend commits over it", () => {
+test("a file the unit deleted that the base changed stays open until its Mend task ends", () => {
   const repo = makeRepo({ openTask: false, remote: true });
   writeFileSync(join(repo.dir, "hook.mjs"), "old\n");
   git(repo, "add", "hook.mjs");
@@ -163,9 +171,10 @@ test("a file the unit deleted that the base changed stays open for the Mend unti
   assert.deepEqual(ok(pb(repo, "unit", "status")).conflictsLeft, ["hook.mjs"], "the deletion undone is a conflict for the Mend");
 
   git(repo, "rm", "-q", "hook.mjs");
-  assert.deepEqual(conflictsLeft(repo.dir, readUnit(repo)).flatMap(({ files }) => files), ["hook.mjs"], "a deletion not committed yet is no Mend's commit");
   git(repo, "commit", "-q", "-m", "mend: delete the hook again");
-  assert.deepEqual(conflictsLeft(repo.dir, readUnit(repo)), [], "deleted again and committed, it is mended");
+  assert.deepEqual(conflictsLeft(repo.dir, readUnit(repo)).flatMap(({ files }) => files), ["hook.mjs"], "a commit declares nothing: the Mend has not ended");
+  endMend(repo);
+  assert.deepEqual(conflictsLeft(repo.dir, readUnit(repo)), [], "its Mend ended, it is mended");
 });
 
 test("a test file the base deleted that the unit changed is a conflict the Mend is handed, never kept silently", () => {
@@ -192,11 +201,12 @@ test("a test file the base deleted that the unit changed is a conflict the Mend 
 
   git(repo, "rm", "-q", "tests/test_a.py");
   git(repo, "commit", "-q", "-m", "mend: delete the orders test as the base has it");
-  assert.deepEqual(conflictsLeft(repo.dir, readUnit(repo)), [], "deleted as the base has it and committed, it is mended");
+  endMend(repo);
+  assert.deepEqual(conflictsLeft(repo.dir, readUnit(repo)), [], "deleted as the base has it and its Mend ended, it is mended");
 });
 
-// A conflict is closed by the Mend's commit, not by one outcome: the unit's copy kept is a resolution too.
-test("a test file the base deleted that the Mend keeps is closed once pb commits the Mend's resolution", () => {
+// A conflict is closed by its Mend task ending, not by one outcome or a commit: the unit's copy kept is a resolution too.
+test("a test file the base deleted that the Mend keeps is closed when the Mend ends, with no empty commit for it", () => {
   const repo = makeRepo({ openTask: false, remote: true });
   mkdirSync(join(repo.dir, "tests"), { recursive: true });
   writeFileSync(join(repo.dir, "tests", "test_a.py"), "def test_orders(): pass\n");
@@ -214,13 +224,16 @@ test("a test file the base deleted that the Mend keeps is closed once pb commits
   pushFromSecondClone(repo, "tests/test_a.py", null);
   assert.deepEqual(ok(pb(repo, "unit", "status")).conflictsLeft, ["tests/test_a.py"]);
   ok(pb(repo, "run", "open", "--kind", "code"));
-  assert.match(action(repo), /inside this run/);
+  const merged = git(repo, "rev-parse", "HEAD");
+  assert.doesNotMatch(action(repo), /inside this run/, "no marker to resolve in place: the Mend's own stages judge the file");
 
   ok(pb(repo, "unit", "status"));
 
-  assert.match(git(repo, "log", "-1", "--format=%s"), /^fix: Resolve the conflicts the base merge left at /);
+  assert.equal(git(repo, "rev-parse", "HEAD"), merged, "nothing changed, so pb makes no commit");
+  assert.deepEqual(conflictsLeft(repo.dir, readUnit(repo)).flatMap(({ files }) => files), ["tests/test_a.py"], "open until its Mend ends");
+  endMend(repo);
   assert.equal(readFileSync(join(repo.dir, "tests", "test_a.py"), "utf8"), "def test_orders_total(): pass\n", "the unit's copy is kept");
-  assert.deepEqual(conflictsLeft(repo.dir, readUnit(repo)), [], "kept and committed, it is mended");
+  assert.deepEqual(conflictsLeft(repo.dir, readUnit(repo)), [], "kept and its Mend ended, it is mended");
 });
 
 // Every unmerged entry git reports is a conflict the Mend gets, whatever its code: a rename on both sides leaves the unit's
