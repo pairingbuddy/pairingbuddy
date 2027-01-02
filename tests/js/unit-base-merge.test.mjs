@@ -26,19 +26,25 @@ const isAncestor = (repo, sha, of) => {
 };
 
 // Unit orders, declared on main, with one ended task: a merge of widget-followup (another unit's branch), then 3 own commits.
-function ordersOnWidgetMerge() {
+// main holds orders.txt, which widget-followup changes; ownFiles names the file each own commit writes, with its text (null
+// deletes it).
+function ordersOnWidgetMerge(ownFiles = [1, 2, 3].map((n) => [`orders${n}.txt`, `orders ${n}\n`])) {
   const repo = makeRepo({ openTask: false, remote: true });
+  commitFile(repo, "orders.txt", "orders\n");
+  git(repo, "push", "-q", "origin", "HEAD:main");
   assert.equal(pb(repo, "unit", "open", "--type", "feat", "--slug", "orders").code, 0);
   const unitFile = join(repo.dir, ".pairingbuddy", "run", "unit.json");
   const unit = readJson(unitFile);
   git(repo, "checkout", "-q", "-b", "widget-followup");
   commitFile(repo, "widget.txt", "widget\n");
+  commitFile(repo, "orders.txt", "orders, widget\n");
   git(repo, "checkout", "-q", unit.branch);
   git(repo, "merge", "-q", "--no-ff", "-m", "merge widget-followup", "widget-followup");
   const merge = git(repo, "rev-parse", "HEAD");
-  const own = [1, 2, 3].map((n) => commitFile(repo, `orders${n}.txt`, `orders ${n}\n`, `orders ${n}`));
+  const removeFile = (file, subject) => (git(repo, "rm", "-q", file), git(repo, "commit", "-q", "-m", subject), git(repo, "rev-parse", "HEAD"));
+  const own = ownFiles.map(([file, text], i) => (text === null ? removeFile(file, `orders ${i + 1}`) : commitFile(repo, file, text, `orders ${i + 1}`)));
   const plan = ".pairingbuddy/plan.md";
-  writeFileSync(join(repo.dir, plan), "# Plan\n\n## Tasks\n\n#### PR: Orders\n\n- [x] **Orders task**\n\n  Add orders.\n");
+  writeFileSync(join(repo.dir, plan), "# Plan\n\n## Tasks\n\n### Tracer 1: Orders\n\n#### PR: Orders\n\n- [x] **Orders task**\n\n  Add orders.\n");
   ignorePlan(repo.dir, plan);
   const task = { title: "Orders task", stages: [], gateSources: {}, lenses: {}, headSha: own.at(-1), reportSummary: null, blocking: [], attempts: {}, lessons: [], spend: null, fullSuite: { passed: true, head: own.at(-1) } };
   writeFileSync(unitFile, JSON.stringify({ ...unit, unit: "Orders", plan, tasks: [task], commits: own }));
@@ -87,17 +93,38 @@ describe("unit base merge", () => {
     assert.equal(opened.code, 0, outputOf(opened));
   });
 
-  test("a conflict taking orders' own commits onto main puts the branch back and stops for a human", () => {
-    const { repo, own } = ordersOnWidgetMerge();
-    const head = commitFile(repo, "widget.txt", "widget, changed by orders\n");
+  test("a conflict taking orders' second own commit onto main is committed marked for a Mend, every own commit kept", () => {
+    const { repo, unitFile, branch, own } = ordersOnWidgetMerge([["orders1.txt", "orders 1\n"], ["orders.txt", "orders, widget, orders 2\n"], ["orders3.txt", "orders 3\n"]]);
 
     const result = pb(repo, "unit", "status");
 
-    assert.equal(result.code, 1, outputOf(result));
-    assert.match(outputOf(result), /stopped on a conflict[\s\S]*a human decides/);
-    assert.equal(git(repo, "rev-parse", "HEAD"), head, "the branch is back as it was");
-    assert.equal(git(repo, "status", "--porcelain"), "", "no cherry-pick is left in progress");
-    assert.ok(own.every((sha) => isAncestor(repo, sha, "HEAD")), "no own commit is dropped");
+    assert.equal(result.code, 0, outputOf(result));
+    assert.doesNotMatch(outputOf(result), /a human decides/);
+    const main = git(repo, "rev-parse", "origin/main");
+    const picked = git(repo, "rev-list", "--reverse", `${main}..HEAD`).split("\n");
+    assert.equal(picked.length, 3, "one commit for each own commit, no merge");
+    assert.equal(git(repo, "ls-tree", "--name-only", "HEAD", "widget.txt"), "", "no widget-followup commit is left");
+    assert.match(git(repo, "show", `${picked[1]}:orders.txt`), /^<<<<<<< [\s\S]*orders, widget, orders 2[\s\S]*^>>>>>>> /m, "the second commit holds the conflict marked");
+    assert.equal(git(repo, "show", "HEAD:orders3.txt"), "orders 3", "the third own commit is picked on top");
+    const unit = readJson(unitFile);
+    assert.deepEqual(unit.mergeConflicts.map(({ sha, files }) => [sha, files]), [[picked[1], ["orders.txt"]]]);
+    assert.deepEqual(unit.commits, picked, "the record follows the commits");
+    assert.deepEqual(JSON.parse(result.stdout).conflictsLeft, ["orders.txt"]);
+    const next = pb(repo, "plan", "next", unit.plan);
+    assert.match(outputOf(next), /Mend 1 in Orders: resolve the conflicts/);
+    assert.doesNotMatch(outputOf(next), /a human decides/);
+    const kept = git(repo, "for-each-ref", "--format=%(objectname)", `refs/pairingbuddy/${branch}/rollback/`).split("\n");
+    assert.ok(kept.includes(own.at(-1)), "the old head is kept on the rollback ref");
+  });
+
+  test("orders' own deletion of a file widget-followup changed is listed for the Mend to delete again", () => {
+    const { repo, unitFile } = ordersOnWidgetMerge([["orders1.txt", "orders 1\n"], ["orders.txt", null], ["orders3.txt", "orders 3\n"]]);
+
+    const result = pb(repo, "unit", "status");
+
+    assert.equal(result.code, 0, outputOf(result));
+    assert.deepEqual(readJson(unitFile).mergeConflicts.map(({ files, deleted }) => [files, deleted]), [[["orders.txt"], ["orders.txt"]]]);
+    assert.deepEqual(JSON.parse(result.stdout).conflictsLeft, ["orders.txt"]);
   });
 
   test("when the base moves again, pb merges it in itself instead of rebasing a merged branch", () => {

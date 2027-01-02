@@ -7218,30 +7218,30 @@ function idlePublishRunOpen(root) {
 // nothing is recorded.
 function undoOwnDroppedMerge(root, unit, before) {
   const head = headOf(root);
-  if (head === before) return;
-  const dropped = droppedBaseWork(root, head, { isGenerated: isGeneratedOf(generatorsOf(loadGitConfigOrRefuse(root))) });
+  const dropped = head === before ? null : droppedBaseWork(root, head, { isGenerated: isGeneratedOf(generatorsOf(loadGitConfigOrRefuse(root))) });
   if (dropped === null) return;
   runGit(root, ["reset", "-q", "--keep", before], { context: "the merge is left on the branch" });
   throw new Refusal(`pb's merge into ${unit.branch} was undone, and nothing was recorded: ${droppedText(dropped)}. git's settings for the repo chose that merge (a strategy in branch.${unit.branch}.mergeoptions, or a merge driver): remove that setting, then run ${pbCommand("unit status")}`);
 }
 
-// A merge in the range of something other than the unit's base (unit-end.mjs foreignMergeProblem) is repaired as the replaced
-// route does: the unit's own commits go onto where it left its base, the old head under a rollback ref, the record remapped.
+// A merge in the range of something other than the unit's base (unit-end.mjs foreignMergeProblem) is repaired: each own commit is
+// picked onto where it left its base, a stopped pick settled as a base merge is (settleStoppedMerge), the old head kept.
 function repairForeignMerges(root, unit, gitConfig) {
   const problem = foreignMergeProblem(root, unit, "pb took the unit's own commits onto its base");
   if (problem === null) return unit;
-  const refused = (why) => new Refusal(`${problem.text.split(", so ")[0]}, and ${why}, so a human decides what happens to this unit`);
-  if (inCodeRun(root) || currentBranch(root) !== unit.branch || remainingFiles(root).length > 0) throw refused("pb repairs it only on the unit's branch, on a clean tree, between tasks");
+  if (inCodeRun(root) || currentBranch(root) !== unit.branch || remainingFiles(root).length > 0) throw new Refusal(`${problem.text.split(", so ")[0]}, and pb repairs it only on the unit's branch, on a clean tree, between tasks, so a human decides what happens to this unit`);
   const own = runGit(root, ["rev-list", "--reverse", "--no-merges", "HEAD", "--not", unit.baseSha, unit.fixBase ?? unit.baseSha, baseRefOf(root, unit), ...problem.merges.flatMap(([, , ...merged]) => merged)]).split("\n").filter(Boolean);
   const { sha: before } = rollbackTo(root, { prefix: rollbackPrefix(unit.branch, "foreign-merge"), to: unit.baseSha });
-  if (own.length > 0 && spawnSync("git", ["cherry-pick", ...own], { cwd: unitGitCwd(root), stdio: "ignore" }).status !== 0) {
-    spawnSync("git", ["cherry-pick", "--abort"], { cwd: unitGitCwd(root), stdio: "ignore" });
-    runGit(root, ["reset", "-q", "--keep", before]);
-    throw refused("taking its own commits onto its base stopped on a conflict: the branch is back as it was");
+  try {
+    const picked = own.map((sha) => (spawnSync("git", ["cherry-pick", "--keep-redundant-commits", sha], { cwd: unitGitCwd(root), stdio: "ignore" }).status === 0 || settleStoppedMerge(root, unit, baseRefOf(root, unit), { before: headOf(root), failed: "git cherry-pick stopped" }), headOf(root)));
+    const remap = (sha) => picked[own.indexOf(sha)] ?? sha;
+    const { unit: remapped } = remappedUnit(root, { ...unit, mergeConflicts: readUnitOrRefuse(root).mergeConflicts, commits: unit.commits.filter((sha) => own.includes(sha)).map(remap), tasks: unit.tasks.map((task) => ({ ...task, headSha: remap(task.headSha) })), ...(unit.humanCommits && { humanCommits: unit.humanCommits.map(remap) }) }, unit, gitConfig);
+    writeJsonAtomic(unitPathOf(root), remapped);
+    return remapped;
+  } catch (e) {
+    runGit(root, ["reset", "-q", "--merge", before]);
+    throw e;
   }
-  const { unit: remapped } = remappedUnit(root, { ...unit, commits: unit.commits.filter((sha) => own.includes(sha)) }, { base: unit.base, baseSha: unit.baseSha }, gitConfig);
-  writeJsonAtomic(unitPathOf(root), remapped);
-  return remapped;
 }
 
 // The base taken in when nothing stands in the way, the unit's commits remapped, conflicts handed on; tookIn says whether
@@ -7992,9 +7992,9 @@ function mergeLeavingConflicts(root, unit, target, why) {
   settleStoppedMerge(root, unit, target, { before, failed: (merged.stderr || merged.stdout).trim().split("\n").at(-1) || why });
 }
 
-// A merge git stopped on (MERGE_HEAD set), settled as pb settles its own: the conflicts pb resolves are resolved, the rest
-// committed marked for the Mend task and recorded in unit.mergeConflicts. before: HEAD before the merge; failed: git's
-// last words, for a merge that stopped with no conflicting file.
+// A merge git stopped on (MERGE_HEAD set), or a pick of a unit's own commit (CHERRY_PICK_HEAD, the unit's side), settled as
+// pb settles its own: the conflicts pb resolves are resolved, the rest committed marked for the Mend task and recorded in
+// unit.mergeConflicts. before: HEAD before the merge; failed: git's last words, for one that stopped with no conflicting file.
 function settleStoppedMerge(root, unit, target, { before, failed }) {
   const generators = generatorsOf(loadGitConfigOrRefuse(root));
   const conflicted = (tryGit(root, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n").filter(Boolean);
@@ -8005,7 +8005,7 @@ function settleStoppedMerge(root, unit, target, { before, failed }) {
   const kept = keepBothChangelogs(root, conflicted);
   // Generated files are never the Mend's: each takes the base's side now and is rebuilt once no source holds a marker. A
   // file no commit of the unit's own changed has nothing of the unit's to keep: it takes the base's side too (mergeSplit).
-  const unitFiles = tryGit(root, ["log", "--no-merges", "--format=", "--name-only", "HEAD", "--not", target]);
+  const unitFiles = tryGit(root, ["log", "--no-merges", "--format=", "--name-only", "HEAD", ...[tryGit(root, ["rev-parse", "-q", "--verify", "CHERRY_PICK_HEAD"])].filter(Boolean), "--not", target]);
   const { generated, baseSide = [], mend } = mergeSplit({ conflicted, resolved: kept.map(({ file }) => file), isGenerated: isGeneratedOf(generators), ...(unitFiles === null ? {} : { unitFiles: unitFiles.split("\n").filter(Boolean) }) });
   const taken = [...takeGeneratedSides(root, generated), ...takeGeneratedSides(root, baseSide)];
   if (mend.length === 0 && committedKeptMerge(root, unit, target, { kept, taken, generators, baseSide })) return undoOwnDroppedMerge(root, unit, before);
@@ -8015,7 +8015,7 @@ function settleStoppedMerge(root, unit, target, { before, failed }) {
   // and the Mend deletes it again (unit-end.mjs conflictsLeft).
   const deleted = deletedIn((tryGit(root, ["status", "--porcelain", "--", ...files]) ?? "").split("\n")).filter((file) => files.includes(file));
   stageToCommit(root, conflicted, "the merge is left in progress");
-  runGit(root, ["commit", "--no-verify", "-q", "-F", "-"], { input: `Merge ${target} into ${unit.branch}, conflicts left marked for the unit's next task\n\nMarked: ${files.join(", ")}`, context: "the merge is left in progress" });
+  runGit(root, ["commit", "--no-verify", "--allow-empty", "-q", "-F", "-"], { input: `Merge ${target} into ${unit.branch}, conflicts left marked for the unit's next task\n\nMarked: ${files.join(", ")}`, context: "the merge is left in progress" });
   const sha = headOf(root);
   // The renames the merge brought whose old paths the tree still names: the Mend points each at its new path.
   const renamed = typeof before === "string" ? renameLeftovers(root, renamesBetween(root, before, sha)) : [];
