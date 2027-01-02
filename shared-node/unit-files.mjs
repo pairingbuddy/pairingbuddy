@@ -265,7 +265,7 @@ export function settleVerbOf(question, how) {
 export function settleQuestionInUnit(root, n, how, { unitPath: path = join(root, ".pairingbuddy", "run", "unit.json") } = {}) {
   if (!existsSync(path)) throw new QuestionRefused("no unit is open, so there is no answer to settle");
   const unit = JSON.parse(readFileSync(path, "utf8"));
-  const does = isDraftText(unit, unit.questions?.[n - 1]) ? "keep" : settleVerbOf(unit.questions?.[n - 1], how);
+  const does = settleVerbOf(unit.questions?.[n - 1], how);
   if (does !== "rework") {
     writeJson(path, settleQuestion(unit, n, does));
     return { settled: does };
@@ -305,8 +305,8 @@ export function settleQuestionInUnit(root, n, how, { unitPath: path = join(root,
   return { settled: "rework", task: title, ...(tasks.length === 2 ? { also: tasks[1].title } : {}) };
 }
 
-// A question the publish run asked that declares no code change is the draft's text, listed in its body: never a rework.
-const isDraftText = (unit, q) => q?.task === publishTask({ ...unit, tasks: [] }, []).description && changesOf(q) === null;
+// A question the publish run asked, settled as keep and declaring no code change, is the draft's text, listed in its body.
+const isDraftText = (unit, q) => q.settled === "keep" && q.task === publishTask({ ...unit, tasks: [] }, []).description && changesOf(q) === null;
 export const draftCorrections = (unit) => (unit.questions ?? []).filter((q) => isDraftText(unit, q)).map(decisionBehaviour).filter(Boolean);
 
 // A plan's rework `title` the ceiling stops (ceilingStops) is kept as the doubt a rework past it is and skipped by pb in the

@@ -168,10 +168,10 @@ function stillMarked(root, file, ref = null) {
   }
 }
 
-// A file the unit deleted that the base changed (git's modify/delete conflict, "DU"): git leaves the base's copy in the
-// tree and no marker in it, so pb's merge commit kept that copy. It stays open for the Mend while it is still there, so
-// the unit's deletion is never undone silently (live, T12c1, 2026-12-17: the merge brought back hooks/solo-progress.mjs,
-// which the unit had deleted, and its Mend named only ARCHITECTURE.md).
+// A file one side deleted that the other changed (git's modify/delete conflict, "DU" or "UD"): git leaves the changed copy
+// in the tree and no marker in it, so pb's merge commit kept that copy. It stays open for the Mend while it is still there,
+// so neither side's deletion is undone silently (live, T12c1, 2026-12-17: the merge brought back hooks/solo-progress.mjs,
+// which the unit had deleted; live, 2027-01: it kept two test files the base had deleted, and no Mend saw them).
 function stillThere(root, file, ref = null) {
   if (ref !== null) return gitOr(root, ["cat-file", "-e", `${ref}:${file}`]) !== null;
   return existsSync(join(root, file));
@@ -180,9 +180,9 @@ function stillThere(root, file, ref = null) {
 // Whether a merge's file is still to mend: a marker in it, or the unit's deletion of it undone.
 const stillOpen = (root, merge, file, ref = null) => stillMarked(root, file, ref) || ((merge.deleted ?? []).includes(file) && stillThere(root, file, ref));
 
-// The files of `git status --porcelain` lines (XY path) the unit deleted and the base changed in a stopped merge: "DU",
-// deleted by us. Pure.
-export const unitDeletedIn = (lines) => (lines ?? []).map((line) => /^DU (.+)$/.exec(String(line))).filter((found) => found !== null).map((found) => found[1]);
+// The files of `git status --porcelain` lines (XY path) one side deleted and the other changed in a stopped merge: "DU",
+// deleted by us, and "UD", deleted by them. Pure.
+export const deletedIn = (lines) => (lines ?? []).map((line) => /^(?:DU|UD) (.+)$/.exec(String(line))).filter((found) => found !== null).map((found) => found[1]);
 
 // The files that hold a conflict marker at ref, or in the tree and git's unmerged paths with no ref: read from git, never
 // from a record.
@@ -252,7 +252,7 @@ export function conflictMendTask(unitName, k, merge) {
     ...(renamed.length === 0 ? [] : [`  **Files the merge renamed whose old paths are still named:** ${renamed.map(leftoverText).join("; ")}.`, ""]),
     "  **Acceptance criteria:**",
     ...(marked.length === 0 ? [] : ["  - No conflict marker (<<<<<<<, =======, >>>>>>>) is left in those files."]),
-    ...(deleted.length === 0 ? [] : [`  - ${deleted.join(", ")} ${deleted.length === 1 ? "is" : "are"} deleted again, as the unit had ${deleted.length === 1 ? "it" : "them"}.`]),
+    ...(deleted.length === 0 ? [] : [`  - ${deleted.join(", ")} ${deleted.length === 1 ? "is" : "are"} deleted again, as one side had ${deleted.length === 1 ? "it" : "them"}.`]),
     ...(renamed.length === 0 ? [] : ["  - No line still names an old path the merge renamed: each points at its new one."]),
     `  - ${FINAL_CHECK_CRITERION}`,
     "",
@@ -260,9 +260,9 @@ export function conflictMendTask(unitName, k, merge) {
   return { title, text };
 }
 
-// What the mend is told of the files the unit deleted that the base changed: the merge kept the base's copy, and the unit's
-// deletion stands; a change the base made in them that is still needed goes where the unit moved that code.
-export const deletedText = (target, deleted) => `**Files this unit deleted that ${target} changed:** ${deleted.join(", ")}. git could not merge a deletion with a change, so the merge kept ${target}'s copy. Delete ${deleted.length === 1 ? "it" : "them"} again, as the unit did; if ${target}'s change in ${deleted.length === 1 ? "it" : "them"} is still needed, carry it to where the unit moved that code.`;
+// What the mend is told of the files one side deleted that the other changed: the merge kept the changed copy, and the
+// deletion stands; a change in them that is still needed goes where the deleting side moved that code.
+export const deletedText = (target, deleted) => `**Files one side deleted that the other changed, in the merge of ${target}:** ${deleted.join(", ")}. git could not merge a deletion with a change, so the merge kept the changed copy. Delete ${deleted.length === 1 ? "it" : "them"} again, as that side did; if the change in ${deleted.length === 1 ? "it" : "them"} is still needed, carry it to where that side moved that code.`;
 
 // The review of the files resolved by hand in the merges of the base (publish.mjs handResolved), which pb never reviewed:
 // a Mend on the code mend route (its safety net only, with the code mend lenses), whose subject is those files as each

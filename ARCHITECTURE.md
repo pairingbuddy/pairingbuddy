@@ -453,8 +453,9 @@ another worktree goes on from its unit's rounds after that unit's worktree is go
   pb's own that later rounds pushed past the ceiling is set aside the same way when `pb run open` reaches it, its box
   skipped by pb, so the plan's next task opens and the publish run never waits on it (`ceilingStops` in
   `shared-node/rework-limits.mjs`, `setReworkAside` in `shared-node/unit-files.mjs`; live: run open refused the rework,
-  the publish run refused its missing record, and nothing moved the unit). A correction to the draft asked in the publish
-  run is text, never a rework: the draft's body lists it (`draftCorrections`). Repetition on unchanged inputs is the
+  the publish run refused its missing record, and nothing moved the unit). A question asked in the publish run settles by its
+  verb as anywhere (`settleVerbOf`): one settled as keep that declares no change is text the draft's body lists
+  (`draftCorrections`), and a rework settled there runs as one (live: `--rework` printed keep and no task was added). Repetition on unchanged inputs is the
   futility rule's. Such work an older pb kept at the ceiling reads as answered and not settled (`answeredQuestions`), to
   settle as the rework it was, so a parked unit holding it, at a decision or to publish, is taken up for that work.
 - **The drafter's defects.** The pull request drafter reads the unit's whole diff after its last review, so it reports a

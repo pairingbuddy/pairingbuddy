@@ -11,7 +11,7 @@ import { handoffProblem } from "../../shared-node/stage-run.mjs";
 
 import { failingBlock, failingIdsInTask, failingTestIds, fixKeepProblem, handedFirst, isHandedRow, namesHanded, scenariosProblem } from "../../shared-node/handoffs.mjs";
 import { failureScanner, failingRuns } from "../../shared-node/test-run.mjs";
-import { conflictMendTask, failingOf, mendTask, unitDeletedIn } from "../../shared-node/unit-end.mjs";
+import { conflictMendTask, failingOf, mendTask, deletedIn } from "../../shared-node/unit-end.mjs";
 
 const HOOK = "tests/test_hook_registration.py::test_solo_progress_hook_file_is_absent";
 const WRAPPER = "tests/test_js_suite.py::test_listed_js_files_pass";
@@ -159,11 +159,11 @@ test("a unit's failing suite keeps its nested failures, so a red-suite Mend hand
   assert.deepEqual(failingIdsInTask(text), [HOOK, JS]);
 });
 
-test("a file the unit deleted that the base changed is named to the mend, never kept silently", () => {
+test("a file one side deleted that the other changed is named to the mend, never kept silently", () => {
   const status = ["UU ARCHITECTURE.md", "DU hooks/solo-progress.mjs", "UD docs/kept.md", "M  other.txt"];
   const merge = { sha: "78246cc915fee53686d031db998e0cad87369139", target: "origin/main", files: ["ARCHITECTURE.md", "hooks/solo-progress.mjs"], deleted: ["hooks/solo-progress.mjs"] };
 
-  assert.deepEqual(unitDeletedIn(status), ["hooks/solo-progress.mjs"]);
+  assert.deepEqual(deletedIn(status), ["hooks/solo-progress.mjs", "docs/kept.md"]);
   const { text } = conflictMendTask("T12c1", 1, merge);
   assert.match(text, /hooks\/solo-progress\.mjs/);
   assert.match(text, /deleted/);
