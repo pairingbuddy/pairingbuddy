@@ -349,15 +349,15 @@ function handTickedStop(unit, recorded) {
 }
 
 // The per-unit state:
-//   published   - the unit has a PR: line, and no fix unit open on that pull request has a task of it left to do (open).
+//   published   - the unit has a PR: line and no task left; with one left it is open, for a fix on its pull request.
 //   open        - it has unchecked, unskipped tasks and every checked non-human one has a record.
 //   hand-ticked - it has a checked non-human task with no record, next to unchecked ones.
 //   accepted    - it is fully checked and marked Legacy: accepted, or the human skipped every agent task in it.
 //   unpublished - it is fully checked, has an agent task, and every agent task is recorded (human tasks need no record).
-//   legacy      - it is fully checked and an agent task has no record, or it has no agent task.
+//   legacy      - it is fully checked and an agent task has no record, or it has no agent task: done, as accepted is.
 //   parked      - (unitStates only) pb set it aside, with its records, while it waits on the human.
-function unitState(unit, recorded, openUnit) {
-  if (unit.pr) return openUnit?.fixOf === unit.pr && unit.tasks.some(isPending) ? "open" : "published";
+function unitState(unit, recorded) {
+  if (unit.pr) return unit.tasks.some(isPending) ? "open" : "published";
   if (unit.tasks.some(isPending)) return handTicked(unit, recorded).length > 0 ? "hand-ticked" : "open";
   if (unit.legacy) return "accepted";
   const kept = unit.tasks.filter((task) => !task.skipped);
@@ -371,7 +371,7 @@ function unitState(unit, recorded, openUnit) {
 // set aside while they wait on the human, with their records) is "parked": the plan steps past it. A parked unit blocks
 // none that depend on it (principle 4): they go on, stacked on its last green commit.
 export function unitStates(units, { plan, openUnit, parked = [] }) {
-  return units.map((unit) => (parked.includes(unit.unit) && openUnit?.unit !== unit.unit ? "parked" : unitState(unit, recordedTitles(unit, plan, openUnit), openUnit)));
+  return units.map((unit) => (parked.includes(unit.unit) && openUnit?.unit !== unit.unit ? "parked" : unitState(unit, recordedTitles(unit, plan, openUnit))));
 }
 
 // When the plan stops at a [HUMAN] task in a unit nobody opened yet, the plan's next task past it, in a later unit: what pb
@@ -400,7 +400,7 @@ export function unitTakesProblem(openUnit, unit, plan) {
   if (openUnit === null || openUnit === undefined) return null;
   if (openUnit.unit != null) {
     if (openUnit.unit !== unit) return `the open unit is "${openUnit.unit}", but the plan's next task is in "${unit}", so no run was opened. Publish or close the open unit first`;
-    if (normalised(openUnit.plan ?? "") !== normalised(plan ?? "")) return `the open unit "${openUnit.unit}" is from ${openUnit.plan}, but the plan's next task is from ${plan}, so no run was opened. Publish or close the open unit first`;
+    if (!openUnit.fixOf && normalised(openUnit.plan ?? "") !== normalised(plan ?? "")) return `the open unit "${openUnit.unit}" is from ${openUnit.plan}, but the plan's next task is from ${plan}, so no run was opened. Publish or close the open unit first`;
     return null;
   }
   return (openUnit.tasks ?? []).length > 0 ? "the open unit already holds a task that is not from a plan, so no run was opened. Publish or close it first" : null;
@@ -409,7 +409,7 @@ export function unitTakesProblem(openUnit, unit, plan) {
 // The pure rule behind pb plan next: which task is next and whether anything stops the plan. The step is the first unit
 // with work left that the open unit can take (unitTakesProblem), so with a unit of this plan open pb plan next names its
 // own work, never a task pb run open refuses. An open unit that takes none (one of another plan) has no say in the plan.
-const withWork = (state) => state !== "published" && state !== "accepted" && state !== "parked";
+const withWork = (state) => !["published", "accepted", "legacy", "parked"].includes(state);
 
 export function planStep(units, context) {
   const states = unitStates(units, context);

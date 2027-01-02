@@ -96,5 +96,7 @@ describe("pb plan next names only a task pb run open takes", () => {
     assert.match(unitTakesProblem({ unit: "PR: B", plan: "plan.md", tasks: [] }, "PR: A", "plan.md"), /the open unit is "PR: B", but the plan's next task is in "PR: A", so no run was opened/);
     assert.match(unitTakesProblem({ unit: "PR: B", plan: "other.md", tasks: [] }, "PR: B", "plan.md"), /is from other\.md, but the plan's next task is from plan\.md/);
     assert.match(unitTakesProblem({ unit: null, tasks: [{ title: "x" }] }, "PR: A", "plan.md"), /already holds a task that is not from a plan/);
+    assert.equal(unitTakesProblem({ unit: "PR: B", fixOf: "https://example.test/pull/2", tasks: [] }, "PR: B", "plan.md"), null, "a fix unit on a published unit's pull request keeps no plan, and takes its unit's tasks");
+    assert.match(unitTakesProblem({ unit: "PR: B", fixOf: "https://example.test/pull/2", tasks: [] }, "PR: A", "plan.md"), /the open unit is "PR: B"/);
   });
 });

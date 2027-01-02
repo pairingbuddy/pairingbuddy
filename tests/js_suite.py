@@ -232,7 +232,6 @@ JS_TEST_FILES = [
     "tests/js/permission-wait.test.mjs",
     "tests/js/pb-checkpoint.test.mjs",
     "tests/js/pb-cli-safeguards.test.mjs",
-    "tests/js/pb-human-legacy.test.mjs",
     "tests/js/pb-human-task-done.test.mjs",
     "tests/js/pb-human-task-skip.test.mjs",
     "tests/js/plan-skipped-words.test.mjs",
@@ -604,7 +603,6 @@ JS_WEIGHTS = {
     "tests/js/headless-wait.test.mjs": 9,
     "tests/js/pr-lint-cli.test.mjs": 9,
     "tests/js/job-env.test.mjs": 8,
-    "tests/js/pb-human-legacy.test.mjs": 8,
     "tests/js/pb-human-task-skip.test.mjs": 8,
 }
 # Workers: one fewer than the cores, at least 2. PB_JS_WORKERS sets another number.

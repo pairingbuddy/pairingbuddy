@@ -597,7 +597,7 @@ describe("pb human accept refuses", () => {
     assertRefuses(repo, () => accept(repo), /no sha mismatch/i);
   });
 
-  test("any argument, so a later --legacy cannot re-sign by accident", () => {
+  test("any argument, so a stray word cannot re-sign by accident", () => {
     const repo = makeRepo();
     handEdit(repo);
     assertRefuses(repo, () => accept(repo, "--legacy", "unit-1"), /usage: pb human accept/, 2);

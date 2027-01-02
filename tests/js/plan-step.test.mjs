@@ -9,7 +9,7 @@ import { describe, test } from "node:test";
 import { parsePlan, planStep, unitStates } from "../../shared-node/plan.mjs";
 
 describe("plan-step-rule", () => {
-  test("pr-line-unit-skipped-regardless-of-boxes", () => {
+  test("pr-line-unit-with-every-task-done-skipped", () => {
     const plan = [
       "## Tasks",
       "",
@@ -19,7 +19,7 @@ describe("plan-step-rule", () => {
       "",
       "PR: https://example.test/pull/1 branch: a",
       "",
-      "- [ ] **Left unchecked**",
+      "- [x] **Built there**",
       "",
       "#### PR: Open",
       "",
@@ -30,7 +30,7 @@ describe("plan-step-rule", () => {
 
     const result = planStep(units, { plan: "docs/plans/p.md", openUnit: null });
 
-    assert.deepEqual(result, { next: { unit: "Open", tracer: "Tracer 1: Skeleton", title: "Next task", body: "" }, stop: null }, "the published unit is skipped and the next unit's first unchecked task is next");
+    assert.deepEqual(result, { next: { unit: "Open", tracer: "Tracer 1: Skeleton", title: "Next task", body: "" }, stop: null }, "the published unit with nothing left is skipped and the next unit's first unchecked task is next");
   });
   test("legacy-accepted-unit-skipped", () => {
     const plan = [
@@ -78,7 +78,9 @@ describe("plan-step-rule", () => {
 
     assert.deepEqual(result, { next: null, stop: { reason: "unpublished", unit: "Built" } }, "a fully checked unit whose tasks all have records but no PR line stops as unpublished and nothing after it is next");
   });
-  test("fully-checked-without-records-stops-legacy", () => {
+  // A fully checked unit with no records (done before pb, or ticked by hand) leaves pb nothing to build or publish: it is
+  // done, as a unit whose every task the human skipped, and the plan goes on past it with no human asked (Progress rule 0).
+  test("fully-checked-without-records-is-done-and-the-plan-goes-on", () => {
     const plan = [
       "## Tasks",
       "",
@@ -97,12 +99,13 @@ describe("plan-step-rule", () => {
 
     const result = planStep(units, { plan: "docs/plans/p.md", openUnit: null });
 
-    assert.deepEqual(result, { next: null, stop: { reason: "legacy", unit: "Done" } }, "a fully checked unit with no PR line and no Legacy line stops as legacy and nothing after it is next");
+    assert.deepEqual(result, { next: { unit: "Later", tracer: "Tracer 1: Skeleton", title: "Later task", body: "" }, stop: null }, "a fully checked unit with no PR line and no Legacy line is done, so the next unit's task is next");
+    assert.deepEqual(unitStates(units, { plan: "docs/plans/p.md", openUnit: null }), ["legacy", "open"]);
 
     const twoTasks = parsePlan(["## Tasks", "", "### Tracer 1: Skeleton", "", "#### PR: Pair", "", "- [x] **One**", "- [x] **Two**", ""].join("\n"));
     const partial = planStep(twoTasks.units, { plan: "docs/plans/p.md", openUnit: { unit: "Pair", plan: "docs/plans/p.md", tasks: [{ title: "One" }] } });
 
-    assert.deepEqual(partial.stop, { reason: "legacy", unit: "Pair" }, "a record for only one of two checked tasks still stops as legacy, every task needs a record");
+    assert.deepEqual(partial, { next: null, stop: null }, "a record for only one of two checked tasks is no publish, every task needs a record; nothing holds the plan");
   });
   test("partly-done-hand-ticked-task-stops", () => {
     const plan = [
@@ -169,9 +172,9 @@ describe("plan-step-rule", () => {
 
     const nullPlan = planStep(units, { plan: "docs/plans/p.md", openUnit: { unit: "Built", plan: null, tasks } });
 
-    assert.deepEqual(nullPlan.stop, { reason: "legacy", unit: "Built" }, "a record with no plan set (as newUnit writes it) does not count and does not throw");
-    assert.deepEqual(otherUnit.stop, { reason: "legacy", unit: "Built" }, "records of a different unit do not count");
-    assert.deepEqual(otherPlan.stop, { reason: "legacy", unit: "Built" }, "records of a different plan do not count");
+    assert.equal(nullPlan.stop, null, "a record with no plan set (as newUnit writes it) does not count and does not throw");
+    assert.equal(otherUnit.stop, null, "records of a different unit do not count");
+    assert.equal(otherPlan.stop, null, "records of a different plan do not count");
     assert.deepEqual(samePlanOtherSpelling.stop, { reason: "unpublished", unit: "Built" }, "the same plan path written differently still matches, paths compare normalised");
   });
   test("plan-paths-compare-by-their-normalised-spelling", () => {
@@ -180,7 +183,7 @@ describe("plan-step-rule", () => {
     const tasks = [{ title: "First task" }];
     const stopFor = (recorded, current) => planStep(units, { plan: current, openUnit: { unit: "Built", plan: recorded, tasks } }).stop;
     const counts = { reason: "unpublished", unit: "Built" };
-    const ignored = { reason: "legacy", unit: "Built" };
+    const ignored = null;
 
     assert.deepEqual(stopFor("docs//plans///p.md", "docs/plans/p.md"), counts, "repeated slashes drop");
     assert.deepEqual(stopFor("docs/x/../plans/p.md", "docs/plans/p.md"), counts, "a segment folds with the .. after it");
@@ -404,15 +407,18 @@ describe("the open unit comes first", () => {
     assert.equal(planStep(units, { plan: "docs/plans/p.md", openUnit, parked: ["U5"] }).next?.title, "Task F");
   });
 
-  // A task pb set aside in a unit already out as a draft comes back on that draft's branch (Progress rule 4): a fix unit
-  // open on its pull request takes it, as a rework of a drafted unit is built, and nothing else opens a unit for it.
-  test("a published unit's task left to do is the work of a fix unit on its pull request, and of no other unit", () => {
-    const plan = ["## Tasks", "", "### Tracer 1: Widgets", "", "#### PR: Widget", "", "PR: https://example.test/pull/7", "", "- [x] **Task A**", "", "- [ ] **Task B**", "", "#### PR: Orders", "", "- [ ] **Task C**", ""].join("\n");
+  // A task left to do is work wherever its unit stands (Progress rules 0 and 5): a published unit with one is the plan's next
+  // work, taken up on its own branch as a fix on its pull request (pb unit switch), and that fix unit takes no other unit's task.
+  test("a published unit's task left to do is the plan's next work, built by a fix unit on its pull request", () => {
+    const plan = ["## Tasks", "", "### Tracer 1: Orders", "", "#### PR: Orders", "", "PR: https://example.test/pull/7 branch: orders", "", "- [x] **Task 64**", "", "- [ ] **Task 65**", "", "#### PR: Widget", "", "- [ ] **Task C**", ""].join("\n");
     const { units } = parsePlan(plan);
-    const fixing = (url) => ({ branch: "widget", fixOf: url, tasks: [], questions: [] });
+    const fixing = { unit: "Orders", branch: "orders", fixOf: "https://example.test/pull/7", tasks: [], questions: [] };
 
-    assert.equal(planStep(units, { plan: "p.md", openUnit: fixing("https://example.test/pull/7") }).next?.title, "Task B");
-    assert.deepEqual(unitStates(units, { plan: "p.md", openUnit: fixing("https://example.test/pull/7") }), ["open", "open"]);
-    assert.equal(planStep(units, { plan: "p.md", openUnit: null }).next?.title, "Task C", "no unit open: a new unit never opens for a published one");
+    assert.equal(planStep(units, { plan: "p.md", openUnit: null }).next?.title, "Task 65", "no unit open: the published unit's task is next, never skipped");
+    assert.equal(planStep(units, { plan: "p.md", openUnit: fixing }).next?.title, "Task 65");
+    assert.deepEqual(unitStates(units, { plan: "p.md", openUnit: fixing }), ["open", "open"]);
+    const done = parsePlan(plan.replace("- [ ] **Task 65**", "- [x] **Task 65**")).units;
+    assert.deepEqual(unitStates(done, { plan: "p.md", openUnit: fixing }), ["published", "open"], "once its tasks are done the unit reads published again");
+    assert.equal(planStep(units, { plan: "p.md", openUnit: null, parked: ["Orders"] }).next?.title, "Task C", "a parked fix of it waits, and the plan goes on");
   });
 });

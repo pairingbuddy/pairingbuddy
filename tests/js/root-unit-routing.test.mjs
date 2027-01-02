@@ -134,3 +134,26 @@ test("pb unit switch takes a held unit whose parent is published up, and names t
   assert.match(next, /unit status/);
   assert.match(next, /"U2", the unit it stacks on, is published now/);
 });
+
+// What holds the plan has one answer, the plan's picker (Progress rule 3): a unit done before pb (every box ticked, no PR:
+// line) holds nothing, so pb asks no one to accept it, and a published unit's task left to do is work, not a hold. While a
+// unit waits on the human, pb status names the plan's next work past both, as pb plan next does.
+test("a held unit waits, and status names the plan's next work past a done legacy unit, in a published unit", () => {
+  const repo = makeRepo({ openTask: false });
+  writePlan(repo, [
+    "# Plan", "", "## Tasks", "", "### Tracer 1: Orders", "",
+    "#### PR: Held", "", "- [x] **Task 60**", "", "- [ ] **Task 61**", "",
+    "#### PR: Done", "", "- [x] **Task 62**", "",
+    "#### PR: Orders", "", "PR: https://example.test/pull/7 branch: orders", "", "- [x] **Task 64**", "", "- [ ] **Task 65**", "",
+    "#### PR: Widget", "", "- [ ] **Task 70**", "",
+  ].join("\n"));
+  const head = git(repo, "rev-parse", "HEAD");
+  git(repo, "branch", "held");
+  parkEntry(repo, "001-held", { unit: "Held", kind: "aside", branch: "held", base: "main", head, hold: { reason: "the human wants to see it first", at: "2026-01-01T00:00:00.000Z", why: null }, why: "held: the human wants to see it first" });
+
+  const said = parkingAction(repo.dir, null, null, { auto: false });
+
+  assert.equal(said.do, "plan-next", said.action);
+  assert.match(said.action, /"Task 65"/);
+  assert.equal(JSON.parse(pb(repo, "plan", "next", PLAN).stdout).next.title, "Task 65", "pb plan next names the same work");
+});

@@ -141,7 +141,7 @@ describe("pb human accept", () => {
 
   test("an argument is a usage error", () => {
     const repo = makeRepo();
-    assert.equal(refused(pb(repo, "human", "accept", "all"), 2), "pb: usage: pb human accept [--legacy <unit> --plan <plan.md>]\n");
+    assert.equal(refused(pb(repo, "human", "accept", "all"), 2), "pb: usage: pb human accept\n");
   });
 
   // The one record of a config change pb knows of is config-known.json (shared-node/config-known.mjs): no pin moves.
