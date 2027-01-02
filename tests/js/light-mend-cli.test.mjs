@@ -4,11 +4,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "./pb-in-process.mjs";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readLedger, updateLedger } from "../../shared-node/ledger.mjs";
 import { failingIdsInTask } from "../../shared-node/handoffs.mjs";
-import { conflictsLeft } from "../../shared-node/unit-end.mjs";
+import { conflictMendTask, conflictsLeft } from "../../shared-node/unit-end.mjs";
 import { env, makeRepo, pb, pushFromSecondClone } from "./cli-repo-fixture.mjs";
 
 const outputOf = (result) => result.stderr + result.stdout;
@@ -165,6 +165,32 @@ test("a file the unit deleted that the base changed stays open for the Mend unti
 
   git(repo, "rm", "-q", "hook.mjs");
   assert.deepEqual(conflictsLeft(repo.dir, readUnit(repo)), [], "deleted again, it is mended");
+});
+
+test("a test file the base deleted that the unit changed is a conflict the Mend is handed, never kept silently", () => {
+  const repo = makeRepo({ openTask: false, remote: true });
+  mkdirSync(join(repo.dir, "tests"), { recursive: true });
+  writeFileSync(join(repo.dir, "tests", "test_a.py"), "def test_orders(): pass\n");
+  git(repo, "add", "tests/test_a.py");
+  git(repo, "commit", "-q", "-m", "an orders test");
+  git(repo, "push", "-q", "origin", "main");
+  ok(pb(repo, "unit", "open", "--type", "chore", "--slug", "x"));
+  writeFileSync(join(repo.dir, "fake.mjs"), "process.exit(0);\n");
+  writeFileSync(join(repo.dir, "tests", "test_a.py"), "def test_orders_total(): pass\n");
+  git(repo, "add", "fake.mjs", "tests/test_a.py");
+  git(repo, "commit", "-q", "-m", "change the orders test");
+  const own = git(repo, "rev-parse", "HEAD");
+  const task = { title: "first", stages: [], gateSources: {}, lenses: {}, headSha: own, reportSummary: null, blocking: [], attempts: {}, lessons: [], spend: null, fullSuite: { passed: true, head: own } };
+  writeFileSync(unitPath(repo), `${JSON.stringify({ ...readUnit(repo), tasks: [task], commits: [own] }, null, 2)}\n`);
+  pushFromSecondClone(repo, "tests/test_a.py", null);
+
+  assert.deepEqual(ok(pb(repo, "unit", "status")).conflictsLeft, ["tests/test_a.py"], "the base's deletion undone is a conflict for the Mend");
+  const merge = readUnit(repo).mergeConflicts.at(-1);
+  assert.deepEqual([merge.files, merge.deleted], [["tests/test_a.py"], ["tests/test_a.py"]]);
+  assert.match(conflictMendTask("x", 1, merge).text, /tests\/test_a\.py/, "the Mend is handed the path");
+
+  git(repo, "rm", "-q", "tests/test_a.py");
+  assert.deepEqual(conflictsLeft(repo.dir, readUnit(repo)), [], "deleted as the base has it, it is mended");
 });
 
 test("a run that ends with a generator's current outputs left alone commits them for the unit instead of putting them away", () => {

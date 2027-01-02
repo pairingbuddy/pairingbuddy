@@ -285,13 +285,16 @@ describe("a rework settled past the ceiling", () => {
     assert.match(unit.questions.at(-1).note, /reached the ceiling of 5 rework rounds, so it is a doubt for your review instead: Rework 4 left a problem/);
   });
 
-  test("a correction to the draft asked in the publish run settles as text for the draft: no rework task, no round, no ceiling note", () => {
-    const correction = { gate: "session", task: "Publish the pull request for PR: T1a", step: "the session", ambiguity: "The body overclaims the orders export", answer: "Do as recommended: say the orders export is not wired yet", answeredBy: "pb", act: { answer: "Do as recommended", does: "rework" } };
-    const repo = makeRepo({ unit: { questions: [correction, fifthPending] }, ledger: null, rework: fourRounds });
+  // Live: pb plan next named `pb question settle 28 --rework` for a recommended rework asked in the publish run, and running
+  // it printed {"settled":"keep"}: no task, and the unit went on to G:publish. The line pb names is the line that works.
+  test("a recommended rework asked in the publish run settles as a rework task, never as keep", () => {
+    const recommended = { gate: "session", task: "Publish the pull request for PR: T1a", step: "the session", ambiguity: "The orders tests repeat the widget tests. Recommended: delete tests/test_orders_copy.py and move its import", options: ["Do as recommended", "Leave it as it is"], act: { answer: "Do as recommended", does: "rework" }, keep: "Leave it as it is", answer: "Do as recommended: delete tests/test_orders_copy.py and move its import", answeredBy: "pb" };
+    const repo = makeRepo({ unit: { questions: [recommended] }, ledger: null });
 
-    assert.deepEqual(settleQuestionInUnit(repo.dir, 1, "rework"), { settled: "keep" });
-    assert.doesNotMatch(repo.plan(), /Rework \d+ in T1a/);
-    assert.equal(repo.unit().questions.some(({ kind }) => kind === "note"), false, "no ceiling note");
+    const settled = pbJson(runPb(repo, ["question", "settle", "1", "--rework"]).stdout);
+
+    assert.equal(settled.settled, "rework", JSON.stringify(settled));
+    assert.match(repo.plan(), /- \[ \] \*\*Rework 1 in T1a: The orders tests repeat the widget tests/);
   });
 
   // The ceiling bounds pb's own repeated attempts, never work the human ordered nor a behaviour change a review declared.
