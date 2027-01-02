@@ -108,7 +108,8 @@ function protectedPlaces(root, canonicalPath, payload) {
   const repo = findRepo(root);
   const gitDirs = (repo?.gitDir == null ? [] : [repo.gitDir, commonDirectory(repo.gitDir)]).map((dir) => canonicalPath(dir));
   const ledger = readableLedger(join(runDir, "task", "ledger.json"));
-  const plan = ledger === null || ledger.plan.path === "" ? null : canonicalPath(planFileOf(root, ledger.plan.path));
+  const shown = ledger?.plan.path ?? readableLedger(join(runDir, "unit.json"), (path) => JSON.parse(readFileSync(path, "utf8")))?.plan;
+  const plan = typeof shown === "string" && shown !== "" ? canonicalPath(planFileOf(root, shown)) : null;
   const moment = ledger === null ? "the unit is open between runs" : ledger.stage?.status === "active" ? "a stage of the run is going" : "the run is open between stages";
   return [
     { holds: (target) => target.split(sep).includes(".git") || gitDirs.some((dir) => isWithin(target, dir)), reason: (target) => `${target} is inside a git directory, which is denied during a run: HEAD, refs, config and hooks decide what a push or a branch switch does.` },
@@ -122,7 +123,7 @@ function protectedPlaces(root, canonicalPath, payload) {
     })),
     { name: /\.claude\/settings/, holds: isClaudeSettings, reason: (target) => `.claude/settings files can set the gate policy, so they cannot change during a run: ${target}.` },
     { holds: (target) => isWithin(target, canonicalPath(sessionsDirectory())), reason: (target) => `${target} binds a session to its run, which is denied during a run.` },
-    ...(plan === null ? [] : [{ name: asText(basename(plan)), holds: (target) => target === plan, reason: () => planChangeDenial(plan, ledger.plan.path, payload) }]),
+    ...(plan === null ? [] : [{ name: asText(basename(plan)), holds: (target) => target === plan, reason: () => planChangeDenial(plan, shown, payload) }]),
   ];
 }
 
@@ -182,8 +183,8 @@ function planAfter({ tool_name: tool, tool_input: input }, oldText) {
 function planChangeDenial(plan, shown, payload) {
   const oldText = existsSync(plan) ? readFileSync(plan, "utf8") : "";
   const newText = planAfter(payload, oldText);
-  if (newText === null) return `pb cannot see what this call does to the checkboxes of the plan ${shown}, so it is denied during a run: change its text with the Edit tool. Only pb task end sets a checkbox.`;
-  return changesCheckbox(oldText, newText) ? `Plan checkbox changes are denied during a run: ${shown}. Only pb task end sets a checkbox.` : null;
+  if (newText !== null && !changesCheckbox(oldText, newText)) return null;
+  return `${newText === null ? `pb cannot see what this call does to the checkboxes of the plan ${shown}, so it is denied: change its text with the Edit tool.` : `Plan checkbox changes are denied: ${shown}.`} A tick declares a task done, and only pb or the human declares it: pb task end ticks the box as it ends the task, and a task the human finished themselves is theirs to record: "I did task <n>" in /pb-questions.`;
 }
 
 // ---------- gate policy ----------
@@ -232,9 +233,9 @@ function recordSession(ledgerPath, ledger, payload) {
   if (withSession(ledger, payload) !== ledger) updateLedger(ledgerPath, (current) => withSession(current, payload));
 }
 
-function readableLedger(ledgerPath) {
+function readableLedger(ledgerPath, read = readLedger) {
   try {
-    return existsSync(ledgerPath) ? readLedger(ledgerPath) : null;
+    return existsSync(ledgerPath) ? read(ledgerPath) : null;
   } catch {
     return null;
   }

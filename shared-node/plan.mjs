@@ -121,8 +121,8 @@ const taskInUnit = ({ unit, tracer }, { title, body }) => ({ unit, tracer, title
 // [HUMAN] task or with pb human task done), or the human skipped it. Every plan view, verb and the mod reads it here.
 export const taskDone = ({ checked, skipped }) => checked === true || skipped === true;
 
-// The titles of the tasks the human recorded with pb human task done, which pb never reviewed: the one reader of the mark.
-export const handDoneTitles = (tasks) => (tasks ?? []).filter((task) => task.handDone).map(({ title }) => title);
+// The unit's tasks pb never reviewed: marked by pb human task done, or ticked with no task record (records), Progress rule 1.
+export const handDoneTitles = (tasks, records = []) => (tasks ?? []).filter((task) => task.handDone || (task.checked && !humanRecorded(task) && !records.some(({ title }) => title === task.title))).map(({ title }) => title);
 
 // Whether the human's own record of a task stands: pb human task done's mark, or a [HUMAN] task's ticked box.
 export const humanRecorded = (task) => task.handDone === true || (task.mergedByPb === true && task.checked === true) || (task.human && task.checked === true);

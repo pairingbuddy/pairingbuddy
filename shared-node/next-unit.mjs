@@ -74,9 +74,8 @@ export function readUnitPlanTasks(root, unitFile) {
   return parsePlan(planTextNow(root, planFileOf(root, unitFile.plan))).units.find(({ unit }) => unit === unitFile.unit)?.tasks ?? [];
 }
 
-// planUnticked: the labels of the plan boxes under the unit's heading still unticked (pb task end ticks an agent box, a
-// person ticks a human one), null with no plan, no heading to go by, or no such heading;
-// planProblem says when the plan cannot be read. planHandDone names the tasks the human recorded with pb human task done.
+// planUnticked: the labels of the unit's plan boxes still unticked (pb task end ticks an agent box, a person a human one),
+// null with no plan or no such heading; planProblem: why the plan cannot be read; planHandDone: the tasks pb never reviewed.
 export function unitPlanFacts(root, unit) {
   if (typeof unit.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string" || unit.unit === "") return { planUnticked: null, planProblem: null };
   try {
@@ -84,7 +83,7 @@ export function unitPlanFacts(root, unit) {
     // A task the human skipped or pb set aside, and a merge task pb ran itself (pb unit merge), needs no record and no tick.
     const skipped = new Set(tasks.filter((task) => task.skipped === true || (task.mergedByPb === true && task.checked === true)).map(({ title }) => title));
     const boxes = boxesUnder(planTextNow(root, planFileOf(root, unit.plan)), unit.unit)?.filter(({ label }) => !skipped.has(label));
-    return { planUnticked: boxes?.filter(({ ticked }) => !ticked).map(({ label }) => label) ?? null, planHandDone: handDoneTitles(tasks), planProblem: null };
+    return { planUnticked: boxes?.filter(({ ticked }) => !ticked).map(({ label }) => label) ?? null, planHandDone: handDoneTitles(tasks, unit.tasks), planProblem: null };
   } catch (e) {
     return { planUnticked: null, planProblem: `the plan ${unit.plan} cannot be read: ${e.code ?? e.message}` };
   }
