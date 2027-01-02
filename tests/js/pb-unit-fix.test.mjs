@@ -69,6 +69,29 @@ describe("unit fix", () => {
     assert.deepEqual(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8")).plan, { path: plan, title: "Task W2" });
   });
 
+  // A task not ticked in a unit already published is work left (Progress rules 0 and 5): the plan's picker names it, and
+  // pb unit switch (or pb unit open --plan, which the picker's next leads to) takes the unit up on its own branch as a fix on
+  // its pull request, so the new commits go to the same pull request.
+  for (const [label, takeUp] of [["pb unit switch", (pbPr) => pbPr({}, "unit", "switch", "Orders")], ["pb unit open --plan", (pbPr, plan) => pbPr({}, "unit", "open", "--type", "feat", "--slug", "orders", "--plan", plan)]]) {
+    test(`a published unit's task left to do is named by plan next, and ${label} takes the unit up as a fix on its pull request`, () => {
+      const { repo, pbPr } = publishedBranch();
+      git(repo, "switch", "-q", "main");
+      const { plan } = pbJson(pbPr({}, "plan", "new", "Orders").stdout);
+      writeFileSync(join(repo.dir, plan), ["## Tasks", "", "### Tracer 1: Orders", "", "#### PR: Orders", "", `PR: ${FAKE_PR_URL} branch: feat/x`, "", "- [x] **Task 64**", "", "- [ ] **Task 65**", "", "#### PR: Widget", "", "- [ ] **Task 70**", ""].join("\n"));
+
+      assert.equal(pbJson(pbPr({}, "plan", "next", plan).stdout).next?.title, "Task 65");
+      const taken = takeUp(pbPr, plan);
+
+      assert.equal(taken.code, 0, taken.stderr);
+      assert.equal(git(repo, "branch", "--show-current"), "feat/x");
+      const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
+      assert.deepEqual([unit.unit, unit.fixOf, unit.plan ?? null], ["Orders", FAKE_PR_URL, null]);
+      const opened = pbPr({}, "run", "open", "--kind", "code", "--plan", plan);
+      assert.equal(opened.code, 0, opened.stderr);
+      assert.deepEqual(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8")).plan, { path: plan, title: "Task 65" });
+    });
+  }
+
   // A stacked PR whose parent branch moved (the PR below it changed): the branch is pushed, so pb takes the parent's new tip
   // in by a merge, never a rebase (auto-route.mjs takeInWay): the PR's own commits keep their shas and nothing is force-pushed.
   test("a fix unit whose PR base moved takes it in by a merge, keeping the PR head where it was", () => {

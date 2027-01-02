@@ -17,7 +17,6 @@ import { parkedRoute, parkedWait } from "../../shared-node/parked-view.mjs";
 import { parsePlan } from "../../shared-node/plan.mjs";
 import { liftedParks, withSkipped } from "../../shared-node/plan-boxes.mjs";
 import { makeRepo, pb, pbWithEnv } from "./cli-repo-fixture.mjs";
-import { recordDraft } from "../../shared-node/drafts.mjs";
 import { evalGate, git, readUnitRecord } from "./publish-fixture.mjs";
 import { changeUnit, ledgerFile, planFile, publishRun, statusAction, withPlan } from "./publishable-unit-fixture.mjs";
 
@@ -250,22 +249,21 @@ test("a settle sets aside again, on the inputs of now, a task an earlier park se
   assert.equal(json(pb(repo, "plan", "next", PLAN_PATH)).next, null, "plan next takes up no task the settle set aside");
 });
 
-// A task owed again in a unit already out as a draft is built on the draft's branch, as a rework of a draft is: a fix unit
-// on its pull request, never a new unit for it.
-test("a task owed again in a drafted unit is built as a fix on the draft's branch, and waits while a unit of it is parked", () => {
+// A task owed again in a unit already out, a draft or a pull request marked ready, is built on its own branch: pb unit switch
+// takes the unit up as a fix on its pull request, never a new unit for it (Progress rules 0 and 5).
+test("a task owed again in a published unit is work the session takes up with unit switch, and waits while a fix of it is parked", () => {
   const repo = makeRepo({ openTask: false });
   const { plan } = json(pb(repo, "plan", "new", "Widgets"));
   const url = "https://example.test/pull/7";
-  writeFileSync(join(repo.dir, plan), ["## Tasks", "", "### Tracer 1: Widgets", "", "#### PR: Widget", "", `PR: ${url}`, "", "- [x] **Task W1**", "", "- [ ] **Task W2**", "  Skipped by pb: it settled the unit in auto mode: the suite was red", ""].join("\n"));
-  recordDraft(repo.dir, { unit: "Widget", url, branch: "feat/widget" });
+  writeFileSync(join(repo.dir, plan), ["## Tasks", "", "### Tracer 1: Widgets", "", "#### PR: Widget", "", `PR: ${url} branch: feat/widget`, "", "- [x] **Task W1**", "", "- [ ] **Task W2**", "  Skipped by pb: it settled the unit in auto mode: the suite was red", ""].join("\n"));
 
   const action = statusAction(repo);
 
-  assert.match(action, /git switch feat\/widget, then .*unit fix, then .*plan next .*plans\/widgets\/plan\.md/, action);
+  assert.match(action, /unit switch Widget\b/, action);
   assert.match(readFileSync(join(repo.dir, plan), "utf8"), /- \[ \] \*\*Task W2\*\*\n$/, "an older pb's park has moved: the task is owed again");
   mkdirSync(join(repo.dir, ".pairingbuddy", "parked", "001-widget"), { recursive: true });
-  writeFileSync(join(repo.dir, ".pairingbuddy", "parked", "001-widget", "parked.json"), JSON.stringify({ id: "001-widget", unit: null, branch: "feat/widget", kind: "decision" }));
-  assert.doesNotMatch(statusAction(repo), /git switch feat\/widget/, "a fix that stopped waits on its doubt, never opened again");
+  writeFileSync(join(repo.dir, ".pairingbuddy", "parked", "001-widget", "parked.json"), JSON.stringify({ id: "001-widget", unit: "Widget", branch: "feat/widget", kind: "decision" }));
+  assert.doesNotMatch(statusAction(repo), /unit switch Widget\b/, "a fix that stopped waits on its doubt, never opened again");
 });
 
 test("a loop is settled the same way", () => {

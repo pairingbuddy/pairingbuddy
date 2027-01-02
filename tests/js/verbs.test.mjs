@@ -48,7 +48,6 @@ const VERB_ROWS = [
   { verb: "human approve", line: "human approve g1", verbClass: "human" },
   { verb: "human abandon", line: "human abandon", verbClass: "human" },
   { verb: "human accept", line: "human accept", verbClass: "human" },
-  { verb: "human accept --legacy", line: "human accept --legacy unit-1", verbClass: "human" },
 ];
 
 const RUNNER_AGENT = "pairingbuddy:runner";

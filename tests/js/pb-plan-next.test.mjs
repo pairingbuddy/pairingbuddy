@@ -3,7 +3,7 @@
 import "./isolated-tmpdir.mjs";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { execFileSync } from "./pb-in-process.mjs";
@@ -93,13 +93,12 @@ function finishPlanTaskThroughWorkflow(repo) {
 }
 
 describe("pb-plan-next-cli", () => {
-  // Without --dry-run a stop exits 1 writing nothing: a fully checked unit with no PR: line names the human command, a hand-ticked task and an unpublished unit say so, and a unit with a PR: line is skipped
+  // Without --dry-run a stop exits 1 writing nothing: a hand-ticked task and an unpublished unit say so. A fully checked unit with no PR: line is done (pb asks no one) and a unit with a PR: line and nothing left is skipped
   test("plan-next-stop-refuses-with-human-command", () => {
     const heading = (name) => ["## Tasks", "", "### Tracer 1: Skeleton", "", `#### PR: ${name}`, ""];
 
     const legacyRepo = makeRepo({ openTask: false });
-    writePlan(legacyRepo, [...heading("Done"), "- [x] **One**", "- [x] **Two**", ""].join("\n"));
-    const legacyBefore = snapshot(legacyRepo.dir);
+    writePlan(legacyRepo, [...heading("Done"), "- [x] **One**", "- [x] **Two**", "", "#### PR: Later", "", "- [ ] **Three**", ""].join("\n"));
     const legacy = pb(legacyRepo, "plan", "next", "docs/plan.md");
 
     const tickedRepo = makeRepo({ openTask: false });
@@ -119,17 +118,9 @@ describe("pb-plan-next-cli", () => {
     writeUnitJson(skipRepo, "Second", ["Two"]);
     const skipped = pb(skipRepo, "plan", "next", "docs/plan.md");
 
-    const spacedRepo = makeRepo({ openTask: false });
-    writePlan(spacedRepo, [...heading("Two words"), "- [x] **One**", "", ""].join("\n"));
-    const spaced = pb(spacedRepo, "plan", "next", "docs/plan.md");
-
-    assert.equal(spaced.code, 1, `spaced-name exit code (stderr: ${spaced.stderr})`);
-    assert.deepEqual(JSON.parse(readFileSync(join(spacedRepo.dir, ".pairingbuddy", "run", "human-wait.json"), "utf8")).actions[0].argv, ["accept", "--legacy", "Two words", "--plan", "docs/plan.md"], "a unit name with a space is one word of the kept verb");
-    assert.equal(legacy.code, 1, `legacy exit code (stderr: ${legacy.stderr})`);
-    assert.match(legacy.stderr, /unit "Done"/, "legacy stderr names the unit");
-    assert.match(legacy.stderr, /no PR: line/, "legacy stderr says it has no PR: line");
-    assert.match(legacy.stderr, /"Accept" in \/pb-questions/, "legacy stderr names the choice that accepts it");
-    assert.deepEqual(snapshot(legacyRepo.dir), legacyBefore, "legacy stop writes nothing");
+    assert.equal(legacy.code, 0, `legacy exit code (stderr: ${legacy.stderr})`);
+    assert.equal(pbJson(legacy.stdout).next.title, "Three", "the fully checked unit is done, so the next unit's task is next");
+    assert.equal(existsSync(join(legacyRepo.dir, ".pairingbuddy", "run", "human-wait.json")), false, "no human is asked to accept it");
     assert.equal(ticked.code, 1, `hand-ticked exit code (stderr: ${ticked.stderr})`);
     assert.match(ticked.stderr, /Half/, "hand-ticked stderr names the unit");
     assert.match(ticked.stderr, /no task record: Two\./, "hand-ticked stderr lists only the task ticked without a record");
@@ -143,8 +134,8 @@ describe("pb-plan-next-cli", () => {
     assert.equal(pbJson(skipped.stdout).next.title, "Three", "the published unit is skipped, next is the second unit's task");
   });
 
-  // --dry-run names every unit's state in order and reports the first stop with next null (a stop means no skip-ahead), writing nothing
-  test("plan-next-dry-run-reports-stop-and-unit-states", () => {
+  // --dry-run names every unit's state in order and the next task past the done ones, writing nothing
+  test("plan-next-dry-run-reports-unit-states-and-next", () => {
     const repo = makeRepo({ openTask: false });
     const unit = (name, lines) => [`#### PR: ${name}`, "", ...lines, ""];
     writePlan(
@@ -172,10 +163,8 @@ describe("pb-plan-next-cli", () => {
       [["Shipped", "published"], ["Old", "accepted"], ["Done", "legacy"], ["Also done", "legacy"], ["Todo", "open"]],
       "every unit's state, in document order",
     );
-    const { says: legacySays, ...legacyStop } = out.stop;
-    assert.deepEqual(legacyStop, { reason: "legacy", unit: "Done" }, "the first stop is the first legacy unit");
-    assert.match(legacySays, /^unit "Done" is fully checked with no PR: line\. Nothing was written/, "the stop says what the refusal says");
-    assert.equal(out.next, null, "a stop means no skip-ahead, even in the report");
+    assert.equal(out.stop, null, "a legacy unit holds nothing");
+    assert.equal(out.next.title, "T one", "the next task is past every done unit");
     assert.deepEqual(snapshot(repo.dir), before, "nothing under the repo changed");
   });
 
@@ -326,7 +315,7 @@ describe("pb-plan-next-cli", () => {
     assert.deepEqual(snapshot(repo.dir), before, "the human stop writes nothing, solo or not");
   });
 
-  // A hand-ticked unit whose only unticked tasks are [HUMAN] still says a hand-ticked box earns nothing, names the human tasks and prints both options (accept --legacy after doing them, or untick the hand-ticked tasks); with an unticked agent task left it prints no accept --legacy. Both exit 1 and write nothing
+  // A hand-ticked unit whose only unticked tasks are [HUMAN] still says a hand-ticked box earns nothing, names the human tasks and prints both options (do them, and the unit is done, or untick the hand-ticked tasks); no one is asked to accept it. Both exit 1 and write nothing
   test("hand-ticked-stop-prints-human-options-when-only-human-tasks-remain", () => {
     const unitLines = (tasks) => ["## Tasks", "", "### Tracer 1: Skeleton", "", "#### PR: Release", "", ...tasks, ""];
     const humanOnly = makeRepo({ openTask: false });
@@ -347,7 +336,7 @@ describe("pb-plan-next-cli", () => {
     assert.match(onlyHuman.stderr, /no task record: Wire it\./, `human-only stderr lists only the task ticked without a record as hand-ticked (stderr: ${onlyHuman.stderr})`);
     assert.ok(onlyHuman.stderr.includes("[HUMAN] Sign the release"), `human-only stderr names the first human task (stderr: ${onlyHuman.stderr})`);
     assert.ok(onlyHuman.stderr.includes("[HUMAN] Announce it"), `human-only stderr names the second human task (stderr: ${onlyHuman.stderr})`);
-    assert.ok(onlyHuman.stderr.includes('"Accept" in /pb-questions'), `human-only stderr names the accept choice (stderr: ${onlyHuman.stderr})`);
+    assert.ok(!onlyHuman.stderr.includes('"Accept"'), `once done the unit is done, with no accept asked (stderr: ${onlyHuman.stderr})`);
     assert.match(onlyHuman.stderr, /untick Wire it so they run again/, `human-only untick option names only the task ticked without a record (stderr: ${onlyHuman.stderr})`);
     assert.deepEqual(snapshot(humanOnly.dir), humanBefore, "the human-only stop writes nothing");
     assert.equal(agentLeft.code, 1, `agent-left exit code (stderr: ${agentLeft.stderr})`);
@@ -414,7 +403,7 @@ describe("pb-plan-next-cli", () => {
     assert.equal(refusal.code, 1, `refusal exit code (stderr: ${refusal.stderr})`);
     assert.equal(dryRun.code, 0, `dry-run exit code (stderr: ${dryRun.stderr})`);
     const message = refusal.stderr.replace(/^pb: /, "").replace(/\n$/, "");
-    assert.ok(message.includes('"Accept" in /pb-questions'), `the refusal carries the options (stderr: ${refusal.stderr})`);
+    assert.ok(message.includes('"I did [HUMAN] Sign the release" in /pb-questions'), `the refusal carries the options (stderr: ${refusal.stderr})`);
     assert.equal(pbJson(dryRun.stdout).stop.says, message, "the dry run's stop.says is the refusal's message");
   });
 });
