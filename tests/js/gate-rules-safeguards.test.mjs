@@ -19,6 +19,7 @@ const { checkCall } = await import("../../shared-node/gate-rules.mjs");
 const { humanCommand } = await import("../../shared-node/verbs.mjs");
 
 const PLAN = "docs/plans/plan.md";
+const TICK_ROUTE = 'A tick declares a task done, and only pb or the human declares it: pb task end ticks the box as it ends the task, and a task the human finished themselves is theirs to record: "I did task <n>" in /pb-questions.';
 const STOP = { code: "human-stopped", reason: "the human answered stop at G:scenarios", seq: 1 };
 
 function runRepo(ledgerFields = {}, planText = null) {
@@ -47,7 +48,7 @@ test("write-of-a-new-plan-with-a-ticked-box-is-denied", () => {
   const root = runRepo();
   const plan = join(root, PLAN);
 
-  assert.throws(() => call(root, "Write", { file_path: plan, content: "- [x] Task 1\n" }, [plan]), denial(`Plan checkbox changes are denied during a run: ${PLAN}. Only pb task end sets a checkbox.`));
+  assert.throws(() => call(root, "Write", { file_path: plan, content: "- [x] Task 1\n" }, [plan]), denial(`Plan checkbox changes are denied: ${PLAN}. ${TICK_ROUTE}`));
 });
 
 // A run in a linked worktree: its plan is the main checkout's, so ticking that file's box is denied too.
@@ -62,7 +63,7 @@ test("write-ticking-the-main-checkouts-plan-from-a-linked-worktree-is-denied", (
   writeFileSync(join(w1, ".git"), `gitdir: ${join(main, ".git", "worktrees", "w1")}\n`);
   const plan = join(main, ref);
 
-  assert.throws(() => call(w1, "Write", { file_path: plan, content: "- [x] Task 1\n" }, [plan]), denial(`Plan checkbox changes are denied during a run: ${ref}. Only pb task end sets a checkbox.`));
+  assert.throws(() => call(w1, "Write", { file_path: plan, content: "- [x] Task 1\n" }, [plan]), denial(`Plan checkbox changes are denied: ${ref}. ${TICK_ROUTE}`));
 });
 
 const SCENARIOS_DONE = {
@@ -146,3 +147,33 @@ for (const [[tool, input], denied] of WRITES) {
     else assert.throws(run, (error) => error.gateDenial === true && denied.test(error.message));
   });
 }
+
+// A unit open between runs: no ledger, so the plan is the unit's. A tick is still a declaration only pb or the human makes.
+function unitRepo() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "gate-rules-unit-")));
+  mkdirSync(join(root, ".pairingbuddy", "run"), { recursive: true });
+  writeFileSync(join(root, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ plan: PLAN, unit: "Widget orders", tasks: [] }));
+  mkdirSync(join(root, "docs", "plans"), { recursive: true });
+  writeFileSync(join(root, PLAN), "#### PR: Widget orders\n\n- [x] Task 2: List orders\n- [ ] Task 3: Total orders\n");
+  return root;
+}
+
+test("between runs, the main context's Edit ticking a box of the unit's plan is denied and names both routes", () => {
+  const root = unitRepo();
+  const plan = join(root, PLAN);
+
+  assert.throws(() => call(root, "Edit", { file_path: plan, old_string: "- [ ] Task 3", new_string: "- [x] Task 3" }, [plan]), denial(`Plan checkbox changes are denied: ${PLAN}. ${TICK_ROUTE}`));
+});
+
+test("between runs, a sed -i ticking a box of the unit's plan is denied", () => {
+  const root = unitRepo();
+
+  assert.throws(() => call(root, "Bash", { command: `sed -i '' 's/- \\[ \\] Task 3/- [x] Task 3/' ${PLAN}` }), (error) => error.gateDenial === true && error.message.includes(TICK_ROUTE));
+});
+
+test("between runs, an edit elsewhere in the repo is allowed", () => {
+  const root = unitRepo();
+  const notes = join(root, "docs", "orders.md");
+
+  assert.doesNotThrow(() => call(root, "Edit", { file_path: notes, old_string: "- [ ] widget", new_string: "- [x] widget" }, [notes]));
+});

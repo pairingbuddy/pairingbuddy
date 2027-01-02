@@ -454,7 +454,7 @@ describe("auto-publish-gate-pass", () => {
   // pb never reviewed a task the human recorded with pb human task done, so the auto policy hands G:publish to the human
   test("publish-gate-asks-when-a-task-was-done-by-hand", () => {
     const { repo, recorded } = publishRepo({ mode: "auto" });
-    seedTaskLensRecord(repo, recorded);
+    changeUnit(repo, { tasks: [taskRecord(recorded.at(-1), { lenses: LENS_RECORD, title: "Task 1: Add totals" })] });
     const plan = ["# Plan", "", "## Tasks", "", "### Tracer 1: Skeleton", "", "#### PR: Totals", "", "- [x] **Task 1: Add totals**", "- [x] **Task 2: Add discounts**", "  Done by hand: accepted", ""].join("\n");
     mkdirSync(join(repo.dir, "docs"), { recursive: true });
     writeFileSync(join(repo.dir, "docs", "plan.md"), plan);

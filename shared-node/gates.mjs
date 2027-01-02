@@ -1327,13 +1327,13 @@ export function publishLint(root, bodyHash = diskBodyHash(root)) {
 
 const diskBodyHash = (root) => existsSync(prBodyPath(root)) ? sha256(readFileSync(prBodyPath(root))) : null;
 
-
 // Whether the auto policy passes G:publish by itself: auto mode and the safety-net lens record of every code task. A PR lint
 // that misses is pb's own limit: G:publish shows its misses (publishShown), and they never hold a finished unit.
-// The unit's plan tasks the human recorded with pb human task done: pb never reviewed them. Empty with no plan to read.
+// The unit's plan tasks pb never reviewed (plan.mjs handDoneTitles). Empty with no plan to read.
 export function handDoneTasks(root) {
   try {
-    return handDoneTitles(unitPlanTasks(root, readUnit(root)));
+    const unit = readUnit(root);
+    return handDoneTitles(unitPlanTasks(root, unit), unit.tasks);
   } catch {
     return [];
   }

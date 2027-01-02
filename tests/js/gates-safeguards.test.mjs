@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { baseLedger } from "./ledger-fixture.mjs";
-import { PublishRefused, askReason, fileHash, gatesFor, publishFacts, recordAnswer, recordApproval, redoNote, reopenedGate, withoutRedoNote } from "../../shared-node/gates.mjs";
+import { PublishRefused, askReason, fileHash, gatesFor, handDoneTasks, publishFacts, recordAnswer, recordApproval, redoNote, reopenedGate, withoutRedoNote } from "../../shared-node/gates.mjs";
 import { loadStages } from "../../shared-node/stages.mjs";
 import { waitedSeconds } from "../../shared-node/glance.mjs";
 
@@ -181,4 +181,16 @@ test("an approval that leaves the redo standing keeps its note", () => {
   const redone = sentBack(asked);
 
   assert.deepEqual(withoutRedoNote([KEPT, note], redone, recordApproval(redone, "G:task-end", GATES), GATES), [KEPT, note]);
+});
+
+// A tick declares a task done, and only pb (pb task end, which leaves the task's record) or the human may declare it. A box
+// ticked with no record and no human mark is a declaration pb cannot place, so the auto G:publish hands it to the human.
+test("a box ticked with no task record is unreviewed, like a task done by hand", () => {
+  const root = mkdtempSync(join(tmpdir(), "gates-unrecorded-tick-"));
+  mkdirSync(join(root, ".pairingbuddy", "run"), { recursive: true });
+  const plan = ["# Plan", "", "## Tasks", "", "### Tracer 1: Orders", "", "#### PR: Widget orders", "", "- [x] **Task 1: List orders**", "- [x] **Task 2: Total orders**", "- [x] **Task 3: Widget refunds**", "  Done by hand: accepted", "- [ ] **Task 4: Widget export**", ""];
+  writeFileSync(join(root, "plan.md"), plan.join("\n"));
+  writeFileSync(join(root, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ plan: "plan.md", unit: "Widget orders", tasks: [{ title: "Task 1: List orders" }] }));
+
+  assert.deepEqual(handDoneTasks(root), ["Task 2: Total orders", "Task 3: Widget refunds"]);
 });
