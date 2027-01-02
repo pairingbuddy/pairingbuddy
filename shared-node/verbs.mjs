@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { shellWord } from "./shell-word.mjs";
 import { doorChoice, doorLine, shellSplit } from "./human-door.mjs";
+import { isBranchWork } from "./plan-base.mjs";
 
 const CLI_PATH = fileURLToPath(new URL("../cli/pb.mjs", import.meta.url));
 
@@ -100,5 +101,14 @@ export function humanCommand(root, verb) {
 
 // The choice that records plan task title as done once the human did it themselves: it ticks the task's box.
 export const taskDoneCommand = (root, plan, title) => humanCommand(root, `task done ${shellWord(/^Task\s+(\d+[a-z]?)\b/i.exec(title)?.[1] ?? title)} --plan ${shellWord(plan)}`);
+
+// A [HUMAN] task asking for git branch work never waits on the human: pb does it once the plan names its base.
+const branchWorkNote = (root, plan, title) => `\nGit branch work is pb's, not the human's. Write the line Base branch: <name> under the plan's title, and pb creates that branch from the trunk, merges the trunk into it and opens its pull request into the trunk, each once the human approves it in /pb-questions, which shows what it pushes and why. Units then open their pull requests into it. If the task also holds a step only a person can do (an outside system, access, a check), the human does that part; then the human picks ${humanCommand(root, `task skip ${shellWord(/^Task\s+(\d+[a-z]?)\b/i.exec(title)?.[1] ?? title)} ${shellWord("pb does the branch work")} --plan ${shellWord(plan)}`)}`;
+
+// What the plan's picker (plan.mjs planStep) stopped on, in the one wording pb plan next and pb status --action give it.
+export function planStopMessage(root, plan, { reason, unit, title, body }) {
+  if (reason === "human") return `unit "${unit}"'s next task "${title}" is a human task: only a person does it, then picks ${taskDoneCommand(root, plan, title)} to tick its box. Nothing was written. Its steps:\n${body}${isBranchWork(title, body) ? branchWorkNote(root, plan, title) : ""}`;
+  return `unit "${unit}" is done but not published. Nothing was written: publish it with ${pbCommand("run open --kind publish")}`;
+}
 
 export const shaMismatchRemedy = (message, root) => `${message}. Check the edit, then pick ${humanCommand(root, "accept")}`;

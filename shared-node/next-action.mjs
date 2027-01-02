@@ -377,7 +377,7 @@ function waitAction(root, why) {
     waiting = [];
   }
   const others = waiting.length === 0 ? "" : ` Also waiting: ${waiting.map(({ unit, why: parkedWhy }) => `"${unit}"${parkedWhy ? ` (${parkedWhy})` : ""}`).join(", ")}.`;
-  return `Nothing can go on without the human: ${why}.${others} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer, then end the turn.`;
+  return `Nothing can go on without the human: ${why}.${others} Tell the human in plain words to type /pb-questions to answer, then end the turn.`;
 }
 
 // A publish run's wait at G:publish yields to the base take-in (or its conflicts) pb itself does first, and under auto to

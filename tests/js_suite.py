@@ -82,6 +82,7 @@ JS_TEST_FILES = [
     "tests/js/parked-answers.test.mjs",
     "tests/js/parked-standing.test.mjs",
     "tests/js/human-step-order.test.mjs",
+    "tests/js/hold-names-its-stop.test.mjs",
     "tests/js/progress-guard.test.mjs",
     "tests/js/precondition-guard.test.mjs",
     "tests/js/stuck-unit-draft.test.mjs",
