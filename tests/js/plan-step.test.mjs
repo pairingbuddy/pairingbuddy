@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { parsePlan, planStep, unitStates } from "../../shared-node/plan.mjs";
+import { closedUnitsFollowedUp } from "../../shared-node/rework-ledger.mjs";
 
 describe("plan-step-rule", () => {
   test("pr-line-unit-with-every-task-done-skipped", () => {
@@ -107,7 +108,9 @@ describe("plan-step-rule", () => {
 
     assert.deepEqual(partial, { next: null, stop: null }, "a record for only one of two checked tasks is no publish, every task needs a record; nothing holds the plan");
   });
-  test("partly-done-hand-ticked-task-stops", () => {
+  // A ticked box is the plan's declaration that its task is done (Progress rule 1): a box ticked with no record next to an
+  // unticked one holds nothing, and the unit's unticked task is the plan's next work, built as any other.
+  test("partly-done-hand-ticked-unit-names-its-unticked-task", () => {
     const plan = [
       "## Tasks",
       "",
@@ -129,7 +132,8 @@ describe("plan-step-rule", () => {
 
     const result = planStep(units, { plan: "docs/plans/p.md", openUnit });
 
-    assert.deepEqual(result, { next: null, stop: { reason: "hand-ticked", unit: "Half", tasks: ["Two"] } }, "a checked task with no record in a partly done unit stops as hand-ticked, names the task and nothing after it is next");
+    assert.deepEqual(result, { next: { unit: "Half", tracer: "Tracer 1: Skeleton", title: "Three", body: "" }, stop: null }, "the unit's unticked task is next, past the box ticked with no record");
+    assert.deepEqual(planStep(units, { plan: "docs/plans/p.md", openUnit: null }).next?.title, "Three", "with no unit open too");
   });
   test("partly-done-with-records-next-is-first-unchecked", () => {
     const plan = [
@@ -284,28 +288,13 @@ describe("plan-step-rule", () => {
     assert.equal(states[0], "unpublished", "a recorded agent task plus a checked human task is unpublished since human tasks need no record");
     assert.equal(states[1], "legacy", "a checked human task never makes a unit unpublished on its own, so an agent task with no record reads legacy");
   });
-  test("hand-ticked-stop-flags-only-human-remaining", () => {
-    const humanOnly = [
-      "## Tasks",
-      "",
-      "### Tracer 1: Skeleton",
-      "",
-      "#### PR: Half",
-      "",
-      "- [x] **Task 1: Built by agent**",
-      "- [x] **Task 2: Ticked by hand**",
-      "- [ ] **Task 3: [HUMAN] Create the account**",
-      "  1. Open the console.",
-      "",
-    ].join("\n");
-    const withAgent = humanOnly + "- [ ] **Task 4: Wire it up**\n";
-    const openUnit = { unit: "Half", plan: "docs/plans/p.md", tasks: [{ title: "Task 1: Built by agent" }] };
+  test("a-hand-ticked-unit-whose-only-unticked-task-is-human-stops-at-that-task", () => {
+    const humanOnly = ["## Tasks", "", "### Tracer 1: Orders", "", "#### PR: Orders", "", "- [x] **Task 1: Built by agent**", "- [x] **Task 2: Ticked by hand**", "- [ ] **Task 3: [HUMAN] Create the account**", "  1. Open the console.", ""].join("\n");
+    const openUnit = { unit: "Orders", plan: "docs/plans/p.md", tasks: [{ title: "Task 1: Built by agent" }] };
 
-    const onlyHuman = planStep(parsePlan(humanOnly).units, { plan: "docs/plans/p.md", openUnit });
-    const agentLeft = planStep(parsePlan(withAgent).units, { plan: "docs/plans/p.md", openUnit });
+    const { stop } = planStep(parsePlan(humanOnly).units, { plan: "docs/plans/p.md", openUnit });
 
-    assert.deepEqual(onlyHuman.stop, { reason: "hand-ticked", unit: "Half", tasks: ["Task 2: Ticked by hand"], humanLeft: ["Task 3: [HUMAN] Create the account"] }, "when every unticked task is human the hand-ticked stop lists their titles in humanLeft");
-    assert.deepEqual(agentLeft.stop, { reason: "hand-ticked", unit: "Half", tasks: ["Task 2: Ticked by hand"] }, "an unticked agent task means the stop has no humanLeft field");
+    assert.deepEqual(stop, { reason: "human", unit: "Orders", title: "Task 3: [HUMAN] Create the account", body: "1. Open the console." }, "only the human's own task waits");
   });
 });
 
@@ -420,5 +409,36 @@ describe("the open unit comes first", () => {
     const done = parsePlan(plan.replace("- [ ] **Task 65**", "- [x] **Task 65**")).units;
     assert.deepEqual(unitStates(done, { plan: "p.md", openUnit: fixing }), ["published", "open"], "once its tasks are done the unit reads published again");
     assert.equal(planStep(units, { plan: "p.md", openUnit: null, parked: ["Orders"] }).next?.title, "Task C", "a parked fix of it waits, and the plan goes on");
+  });
+
+  // A unit whose pull request merged or closed is done as a pull request (Progress rules 0 and 3): no step can take its
+  // tasks left on that pull request, so they go to one follow-up unit on the unit's own declared base (the rework limit's
+  // follow-up), once, and the picker never names the unit again.
+  const ORDERS = ["## Tasks", "", "### Tracer 1: Orders", "", "#### PR: Widget", "", "- [x] **Task 60**", "", "#### PR: Orders", "", "Depends on: Widget", "", "PR: https://example.test/pull/7 branch: orders", "", "- [x] **Task 64**", "", "- [ ] **Task 65**", "  Build the orders list.", "", "#### PR: Later", "", "- [ ] **Task 70**", ""].join("\n");
+  for (const state of ["MERGED", "CLOSED"]) {
+    test(`a published unit whose pull request is ${state} hands its task left to one follow-up, once`, () => {
+      const asked = [];
+      const followed = closedUnitsFollowedUp(ORDERS, (pr) => (asked.push(pr), state));
+
+      const { units, problems } = parsePlan(followed);
+      assert.deepEqual(problems, []);
+      assert.deepEqual(asked, ["https://example.test/pull/7"], "only a published unit with a task left is looked up");
+      const followUp = units.find(({ unit }) => unit === "Orders follow-up");
+      assert.deepEqual([followUp.dependsOn, followUp.tasks.map(({ title }) => title)], ["Widget", ["Task 65"]], "built on the unit's own declared base");
+      assert.deepEqual(unitStates(units, { plan: "p.md", openUnit: null }), ["legacy", "published", "open", "open"]);
+      assert.deepEqual(planStep(units, { plan: "p.md", openUnit: null }).next, { unit: "Orders follow-up", tracer: "Tracer 1: Orders", title: "Task 65", body: "Build the orders list." });
+      assert.equal(closedUnitsFollowedUp(followed, () => state), followed, "the follow-up owns the task now: no second follow-up");
+    });
+  }
+  test("an open, unknown or task-free published unit keeps its tasks; a follow-up already there takes them", () => {
+    for (const state of ["OPEN", null]) assert.equal(closedUnitsFollowedUp(ORDERS, () => state), ORDERS);
+    const asked = [];
+    closedUnitsFollowedUp(ORDERS.replace("- [ ] **Task 65**", "- [x] **Task 65**"), (pr) => asked.push(pr));
+    assert.deepEqual(asked, [], "an old plan's unit with nothing left asks gh nothing");
+
+    const withFollowUp = `${ORDERS}\n#### PR: Orders follow-up\n\n- [ ] **Task 80**\n`;
+    const { units, problems } = parsePlan(closedUnitsFollowedUp(withFollowUp, () => "MERGED"));
+    assert.deepEqual(problems, []);
+    assert.deepEqual(units.find(({ unit }) => unit === "Orders follow-up").tasks.map(({ title }) => title), ["Task 65", "Task 80"]);
   });
 });

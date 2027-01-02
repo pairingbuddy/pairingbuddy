@@ -1,6 +1,6 @@
 // Scenario human-reopen: a spike that was one task of a plan unit used to close the whole unit, dropping its task record, so
-// `pb plan next` then read its ticked box as hand-ticked. `pb human reopen --plan <plan.md>` rebuilds that unit from the
-// spike runs pb kept under reports/runs, on the branch they ran on.
+// its ticked box had no record. `pb human reopen --plan <plan.md>` rebuilds that unit from the spike runs pb kept under
+// reports/runs, on the branch they ran on, and pb unit open --plan does it itself when those runs cover the ticks.
 // Never use { skip } here: the JS suite treats skipped tests as failures.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -49,7 +49,7 @@ function strandedRepo() {
 
 test("reopen-rebuilds-the-unit-a-spike-closed-so-the-plan-goes-on", () => {
   const { repo, branch, baseSha, commit } = strandedRepo();
-  assert.equal(pb(repo, "plan", "next", "docs/plan.md").code, 1, "setup: plan next refuses the hand-ticked unit");
+  assert.equal(JSON.parse(pb(repo, "plan", "next", "docs/plan.md").stdout).next.title, NEXT, "setup: the ticked box is done, the next task is named");
 
   const r = pb(repo, "human", "reopen", "--plan", "docs/plan.md");
 
@@ -77,13 +77,16 @@ test("reopen-refuses-a-box-ticked-by-hand-with-no-kept-spike-run", () => {
   assert.equal(existsSync(join(runDirOf(repo), "unit.json")), false, "no unit is written");
 });
 
-test("plan-next-names-the-reopen-line-when-kept-spike-runs-cover-the-ticks", () => {
-  const { repo } = strandedRepo();
+// pb decides before it asks: the unit open the plan's next task leads to rebuilds the unit from its kept spike runs, on
+// the branch they ran on, with no human line.
+test("unit-open-rebuilds-the-unit-a-spike-closed-when-kept-spike-runs-cover-the-ticks", () => {
+  const { repo, branch, commit } = strandedRepo();
 
-  const r = pb(repo, "plan", "next", "docs/plan.md");
+  const r = pb(repo, "unit", "open", "--type", "chore", "--slug", "critique", "--plan", "docs/plan.md");
 
-  assert.equal(r.code, 1, `plan next refuses, stdout ${r.stdout}`);
-  assert.match(r.stderr, /"Reopen the unit" in \/pb-questions/, `the refusal names the line the human types, stderr ${r.stderr}`);
+  assert.equal(r.code, 0, `unit open succeeds, stderr ${r.stderr}`);
+  const unit = JSON.parse(readFileSync(join(runDirOf(repo), "unit.json"), "utf8"));
+  assert.deepEqual([unit.branch, unit.tasks.map(({ title }) => title), unit.commits], [branch, [SPIKE], [commit]]);
 });
 
 test("plan-next-names-no-reopen-line-for-a-box-ticked-by-hand", () => {

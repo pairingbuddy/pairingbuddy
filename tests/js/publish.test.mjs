@@ -103,16 +103,15 @@ describe("publish-happy-path", () => {
 });
 
 describe("publish-evidence-refusals", () => {
-  test("refuses-plan-task-box-without-record", () => {
-    for (const mark of [" ", "x"]) {
-      const unit = publishableUnit({ tasks: [{ title: "Task A" }] });
-      withPlan(unit.repo, `# Plan\n\n## Phase one\n\n#### PR: Export\n\n- [x] Task A\n- [${mark}] Task B\n\n#### PR: Other\n\n- [ ] Task C\n`);
+  // A ticked box is done as the plan declares (publish-steps.test.mjs); an unticked one is the unit's work left.
+  test("refuses-an-unticked-plan-task-box-as-work-left", () => {
+    const unit = publishableUnit({ tasks: [{ title: "Task A" }] });
+    withPlan(unit.repo, `# Plan\n\n## Phase one\n\n#### PR: Export\n\n- [x] Task A\n- [ ] Task B\n\n#### PR: Other\n\n- [ ] Task C\n`);
 
-      const stderr = refused(unit);
+    const stderr = refused(unit);
 
-      assert.match(stderr, /Task B/, `the refusal names the plan box [${mark}] with no record`);
-      assert.doesNotMatch(stderr, /Task C/, "a box under another heading is not this unit's");
-    }
+    assert.match(stderr, /not done yet: Task B/, "the refusal names the unticked plan box");
+    assert.doesNotMatch(stderr, /Task C/, "a box under another heading is not this unit's");
   });
 
   // The draft stage runs the full suite when none ran on HEAD, so the session gets it rerun with no human: once.

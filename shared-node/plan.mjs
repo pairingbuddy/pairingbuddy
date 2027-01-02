@@ -336,29 +336,21 @@ function recordedTitles(unit, plan, openUnit) {
   return new Set((matches ? openUnit.tasks : []).map((task) => task.title));
 }
 
-// Titles of the checked non-human tasks of a unit that have no record: a box ticked by hand earns nothing, but a [HUMAN] task is the human's to tick.
-// A task the human recorded with pb human task done needs no record either.
-const handTicked = (unit, recorded) => unit.tasks.filter((task) => task.checked && !task.human && !humanRecorded(task) && !recorded.has(task.title)).map((task) => task.title);
-
-// What a hand-ticked stop adds: the hand-ticked task titles, and the unchecked titles when every unchecked task is a human's.
-function handTickedStop(unit, recorded) {
-  const stop = { tasks: handTicked(unit, recorded) };
-  const unchecked = unit.tasks.filter(isPending);
-  if (unchecked.every(({ human }) => human)) stop.humanLeft = unchecked.map(({ title }) => title);
-  return stop;
-}
+// Titles of the checked non-human tasks of a unit that have no record: the plan declares them done (a box ticked by hand, or
+// by a spike pb human reopen rebuilds), but no record of pb's backs them. A [HUMAN] task is the human's to tick, and a task
+// the human recorded with pb human task done needs no record either.
+export const unrecordedTicks = (unit) => unit.tasks.filter((task) => task.checked && !task.human && !humanRecorded(task)).map((task) => task.title);
 
 // The per-unit state:
 //   published   - the unit has a PR: line and no task left; with one left it is open, for a fix on its pull request.
-//   open        - it has unchecked, unskipped tasks and every checked non-human one has a record.
-//   hand-ticked - it has a checked non-human task with no record, next to unchecked ones.
+//   open        - it has unchecked, unskipped tasks: a ticked box is the plan's declaration that its task is done.
 //   accepted    - it is fully checked and marked Legacy: accepted, or the human skipped every agent task in it.
 //   unpublished - it is fully checked, has an agent task, and every agent task is recorded (human tasks need no record).
 //   legacy      - it is fully checked and an agent task has no record, or it has no agent task: done, as accepted is.
 //   parked      - (unitStates only) pb set it aside, with its records, while it waits on the human.
 function unitState(unit, recorded) {
-  if (unit.pr) return unit.tasks.some(isPending) ? "open" : "published";
-  if (unit.tasks.some(isPending)) return handTicked(unit, recorded).length > 0 ? "hand-ticked" : "open";
+  if (unit.tasks.some(isPending)) return "open";
+  if (unit.pr) return "published";
   if (unit.legacy) return "accepted";
   const kept = unit.tasks.filter((task) => !task.skipped);
   // A unit whose every task the human skipped, or skipped all but ticked [HUMAN] ones, has nothing to publish.
@@ -423,7 +415,5 @@ export function planStep(units, context) {
     if (task.human) return { next: null, stop: { reason: "human", unit: unit.unit, title: task.title, body: task.body } };
     return { next: taskInUnit(unit, task), stop: null };
   }
-  const stop = { reason: state, unit: unit.unit };
-  if (state === "hand-ticked") Object.assign(stop, handTickedStop(unit, recordedTitles(unit, context.plan, context.openUnit)));
-  return { next: null, stop };
+  return { next: null, stop: { reason: state, unit: unit.unit } };
 }

@@ -7,9 +7,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { replaceFile, writePlanText } from "./plan-boxes.mjs";
 import { planFileOf } from "./plan-store.mjs";
-import { insertUnit } from "./plan-text.mjs";
+import { parsePlan, pendingTasks } from "./plan.mjs";
+import { insertTaskInUnit, insertUnit, takeTasksOut } from "./plan-text.mjs";
 import { REWORK_LEDGER_FILE, projectFileOf } from "./project-store.mjs";
-import { ceilingReached, followUpUnitText, pendingReworks } from "./rework-limits.mjs";
+import { ceilingReached, followUpName, followUpUnitText, pendingReworks } from "./rework-limits.mjs";
 import { isOrderedWork, settleVerb } from "./questions.mjs";
 
 export { REWORK_LEDGER_FILE };
@@ -79,4 +80,15 @@ export function recordReworkRound(root, unit, { round, followUp = null }) {
     }
   }
   write(root, { ...units, [origin]: next });
+}
+
+// A published unit whose pull request merged or closed is done as a pull request (Progress rules 0 and 3): no step takes its
+// tasks left there, so they go to its follow-up, built on the unit's own declared base, or to the follow-up the plan already
+// holds. stateOf(pr): the pull request's state from gh, asked only of a published unit with a task left.
+export function closedUnitsFollowedUp(text, stateOf) {
+  const { units } = parsePlan(text);
+  return units.filter((unit) => unit.pr && pendingTasks(unit).length > 0 && ["MERGED", "CLOSED"].includes(stateOf(unit.pr))).reduce((now, unit) => {
+    const [name, { text: rest, tasks }] = [followUpName(unit.unit), takeTasksOut(now, pendingTasks(unit).map(({ title }) => title))];
+    return units.some((each) => each.unit === name) ? insertTaskInUnit(rest, name, tasks) : insertUnit(rest, unit.unit, "after", (heading) => followUpUnitText({ name, heading, dependsOn: unit.dependsOn, tasks }));
+  }, text);
 }

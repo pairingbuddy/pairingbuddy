@@ -2,23 +2,14 @@
 // No I/O here; the CLI gathers the facts and executes what this plans.
 import { fullRunStanding, suiteAtHead, unitSuites } from "./full-suite.mjs";
 import { postableComment } from "./pr-comment.mjs";
-import { isHumanTitle } from "./plan.mjs";
 import { answeredQuestions } from "./questions.mjs";
 
 const short = (sha) => String(sha).slice(0, 7);
 const list = (items) => items.join(", ");
 
-// Agent plan boxes under the unit's heading ticked with no task record; with none to go by, the unit needs a record at all.
-// A box the human recorded with pb human task done (planHandDone) needs none, and an unticked one is work left (untickedTasks).
-export const recordedTasks = ({ unit, planBoxes, planHandDone, planProblem, planUnticked }) => {
-  if (planProblem) return planProblem;
-  const handDone = new Set([...(planHandDone ?? []), ...(planUnticked ?? [])]);
-  const agentBoxes = (planBoxes ?? []).filter((label) => !isHumanTitle(label) && !handDone.has(label));
-  if (agentBoxes.length === 0) return unit.tasks.length > 0 ? null : "the unit has no task records";
-  const titles = new Set(unit.tasks.map((task) => task.title));
-  const missing = agentBoxes.filter((label) => !titles.has(label));
-  return missing.length === 0 ? null : `the plan has tasks with no task record: ${list(missing)}`;
-};
+// The unit needs a record of its own work. A ticked box is the plan's declaration that its task is done (Progress rule 1), so
+// it asks for none, and an unticked one is work left (untickedTasks).
+export const recordedTasks = ({ unit, planProblem }) => planProblem || (unit.tasks.length > 0 ? null : "the unit has no task records");
 
 // Plan boxes under the unit's heading unticked with no task record: the unit's work left (progress rule 5), never a hold.
 export const untickedTasks = ({ unit, planUnticked }) => {

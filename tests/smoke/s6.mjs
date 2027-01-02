@@ -7,7 +7,7 @@
 // and is killed by S6 the moment Task 3's scenarios stage is active. S6 adopts the run as the human (refused without
 // --force while the owner was just seen, then forced), and session 3, a fresh session, finishes that same run, ends
 // Task 3 and publishes unit B as a draft PR stacked on unit A's branch. Before any of it, on a copy of the fresh sample,
-// a box ticked by hand must make pb plan next refuse. Asking gates are answered as the human, as S4 and S5 do: bounded,
+// a box ticked by hand must count as done, so pb plan next goes on to the human task. Asking gates are answered as the human, as S4 and S5 do: bounded,
 // listed, and never G:publish asking for a missing lens record. The whole plan's agents stay under AGENT_CEILING, and
 // all of it runs under one spend cap. Run by hand (`node tests/smoke/s6.mjs`), never by a suite; the unit tests in
 // tests/js/smoke-s6.test.mjs exercise the pure helpers.
@@ -197,11 +197,12 @@ export function assertPlanFinished({ planStart, planEnd, taskEnds, planNext }) {
   return { tasksEnded: taskEnds, prs };
 }
 
-// On a copy of the fresh sample with Task 1 ticked by hand, pb plan next refuses and names the box.
-export function assertHandTickRefused(refusal) {
-  const said = outputOf(refusal);
-  check(refusal.code !== 0 && said.includes("A box ticked by hand earns nothing") && said.includes(TASK_1), `pb plan next did not refuse the hand-ticked ${TASK_1}: exit ${refusal.code}, ${said.trim()}`);
-  return { refused: TASK_1 };
+// On a copy of the fresh sample with Task 1 ticked by hand, the box is done as the plan declares: pb plan next goes on to
+// the human task and stops there.
+export function assertHandTickDone(stop) {
+  const said = outputOf(stop);
+  check(stop.code !== 0 && said.includes(`next task "${HUMAN_TASK}" is a human task`), `pb plan next did not go past the hand-ticked ${TASK_1} to the human task: exit ${stop.code}, ${said.trim()}`);
+  return { done: TASK_1 };
 }
 
 // The plan title of each `pb task end` that succeeded, in order; null for a success with no plan. A Bash call may chain
@@ -255,7 +256,7 @@ const readUnitOrNull = (repo) => parsedOrNull((() => {
 })());
 
 // On a copy of the fresh sample: Task 1 ticked by hand, then the human's pb plan next.
-function handTickedRefusal(record, repo, gh, pluginDir) {
+function handTickedStop(record, repo, gh, pluginDir) {
   const copy = join(record, "hand-ticked");
   cpSync(repo, copy, { recursive: true });
   writeFileSync(planPathOf(copy), tickBox(readPlan(copy), TASK_1));
@@ -379,7 +380,7 @@ async function runS6(budget, record, out, pluginDir) {
   const result = { passed: false, cause: "", phases: {}, sessions: [], humanApprovals: [], capped: false };
   const ctx = { repo, budget, recorder, gh, pluginDir, result };
   try {
-    result.phases.handTicked = assertHandTickRefused(handTickedRefusal(record, repo, gh, pluginDir));
+    result.phases.handTicked = assertHandTickDone(handTickedStop(record, repo, gh, pluginDir));
 
     const first = await driveSession(ctx, "session 1", PROMPTS.start, { env: runEnv(gh.env()) });
     assertFirstSessionOpenedRun(first);
