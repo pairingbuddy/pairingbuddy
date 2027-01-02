@@ -2,7 +2,6 @@
 // so the work goes on. Each lives in .pairingbuddy/parked/<id>/ as a root of its own: its .pairingbuddy/run/ is the unit's
 // run folder moved there whole (unit.json, the run, the PR draft), and parked.json says what it waits on. Its branch stays
 // in git where it was. Nothing parked is pushed or posted. Node built-ins and git only.
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -30,7 +29,7 @@ import { readReady } from "./ready-stamp.mjs";
 import { humanCommand, taskDoneCommand } from "./verbs.mjs";
 import { promotesToMain } from "./human-step.mjs";
 import { staysInRun } from "./parked-paths.mjs";
-import { unitGitCwd } from "./unit-git-cwd.mjs";
+import { gitOr } from "./checkpoint.mjs";
 import { slug } from "./unit-names.mjs";
 
 export const PARKED_DIR = [".pairingbuddy", "parked"];
@@ -260,14 +259,6 @@ export function writeEntry(root, id, change) {
   const { id: _id, ...rest } = { ...entry, ...change(entry) };
   writeFileSync(join(parkedRootOf(root, id), ENTRY), `${JSON.stringify({ ...rest, id }, null, 2)}\n`);
 }
-
-const gitOr = (root, args) => {
-  try {
-    return execFileSync("git", args, { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  } catch {
-    return null;
-  }
-};
 
 // A local stack parent whose branch moved past what the entry was built on: the entry needs restacking onto it.
 function parentMoved(root, entry) {

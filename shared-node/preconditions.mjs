@@ -24,7 +24,7 @@ import { edgeGapStates } from "./edge-behaviour.mjs";
 import { workRoute } from "./auto-route.mjs";
 import { TestRunRefused, followed, readTestConfig, taskTestRows, testFilesOf } from "./test-run.mjs";
 import { ownRange } from "./unit.mjs";
-import { conflictHold, conflictMendAction, droppedHoldAt, droppedRemedy, isRestoreRun, restoreRan, restoreStepOf } from "./unit-end.mjs";
+import { conflictHold, conflictMendAction, droppedHoldAt, foreignMergeProblem, droppedRemedy, isRestoreRun, restoreRan, restoreStepOf } from "./unit-end.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 import { pbCommand, taskDoneCommand } from "./verbs.mjs";
 
@@ -134,8 +134,8 @@ export function publishStateProblem(root, ledger) {
   if (problem !== undefined) return problem;
   const hold = conflictHold(root, unit);
   if (hold !== null) return `not published: ${hold.reason}. Nothing was pushed or opened: run ${pbCommand("status --action")}, which names the task that resolves them`;
-  const dropped = droppedProblem(root, unit, "not published, nothing was pushed or opened");
-  if (dropped !== null) return dropped;
+  const dropped = droppedProblem(root, unit, "not published, nothing was pushed or opened") ?? foreignMergeProblem(root, unit, "nothing was pushed or opened")?.text;
+  if (dropped) return dropped;
   if (unit.stackedOn?.local !== true) return null;
   return `not published: ${unit.branch} stacks on ${unit.stackedOn.unit}'s branch ${unit.stackedOn.branch}, and ${unit.stackedOn.unit} is not published yet: pb publishes it first, so a unit never goes out before the one it stacks on. Nothing was pushed or opened: run ${pbCommand("status --action")}`;
 }
@@ -166,7 +166,7 @@ export function droppedMergeProblem(root, unit, gitConfig = null) {
 }
 
 // pb run open: a publish run needs a unit whose planned tasks all have a task record and whose plan has none left to
-// tick, and nothing a base merge left holding it; any run, that no run is open.
+// tick, nothing a base merge left holding it and no merge of anything else in its range; any run, that no run is open.
 export function runOpenProblem(root, kind) {
   if (kind !== "publish") return existsSync(taskDirOf(root)) ? runOpenRefusal(taskDirOf(root), kind) : null;
   const { unit, problem } = openUnit(root);
@@ -176,8 +176,8 @@ export function runOpenProblem(root, kind) {
   if (unit.tasks.length === 0) return `the unit has no ended task, so there is nothing to publish yet and no publish run was opened. End the task with ${pbCommand("task end")} first`;
   const hold = conflictHold(root, unit);
   if (hold !== null) return `${hold.reason}, so no publish run was opened. ${conflictMendAction(root, unit)}`;
-  const dropped = droppedProblem(root, unit, "no publish run was opened");
-  if (dropped !== null) return dropped;
+  const dropped = droppedProblem(root, unit, "no publish run was opened") ?? foreignMergeProblem(root, unit, "no publish run was opened")?.text;
+  if (dropped) return dropped;
   const facts = unitPlanFacts(root, unit);
   const unrecorded = recordedTasks({ unit, ...facts });
   if (unrecorded !== null) return `${unrecorded}, so no publish run was opened. End each task with ${pbCommand("task end")} first`;

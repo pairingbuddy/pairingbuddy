@@ -17,12 +17,8 @@ function findByPatchId(commit, range, used) {
 
 // Pure remap of a unit's recorded commits onto the commits of a rebased range. No I/O. Returns { mapping, adopted }:
 // a range commit no recorded commit matched was made by a human between runs, so it is adopted into the unit, in range order.
-// foreignMerges are the range's merges that bring in more than the base; a merge of the base is a commit like any other.
 // mergeCommand is the merge that takes the base in instead, which pb then takes as it is (keptByMerge).
-export function remapCommits({ recorded, range, foreignMerges = [], mergeCommand = "git merge <the base>" }) {
-  if (foreignMerges.length > 0) {
-    refuse(`The unit's range has a merge of something other than its base (${foreignMerges.join(", ")}). Undo it (git reset --keep ${foreignMerges[0]}~1) and bring the work in as commits, or merge the base only`);
-  }
+export function remapCommits({ recorded, range, mergeCommand = "git merge <the base>" }) {
   const mapping = {};
   const used = new Set();
   // Pass 1: a recorded sha still in the range maps to itself, before patch-id matching can take it.

@@ -139,7 +139,7 @@ import { mergeRefOfTask } from "../shared-node/ref-merge-task.mjs";
 import { releasedBySwitch } from "../shared-node/movable.mjs";
 import { pbTypeLine, statedOf, statedType } from "../shared-node/stated-type.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { MEND_CONTEXT, droppedHoldAt, droppedRemedy, restoreNext, PUBLISH_RUN_FILES, baseMoved, baseRefOf, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, isConflictMendTitle, isSuiteMendTitle, mendTaskEdits, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMendRun, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed, droppedMergeRoute, heldBaseRoute, isRestoreRun, markedFilesAt, restoreRan, restoreStepOf, restoreVerdict } from "../shared-node/unit-end.mjs";
+import { MEND_CONTEXT, droppedHoldAt, droppedRemedy, restoreNext, PUBLISH_RUN_FILES, baseMoved, baseRefOf, baseTakeInDue, foreignMergeProblem, mergesOf, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, isConflictMendTitle, isSuiteMendTitle, mendTaskEdits, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, unitDeletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMendRun, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed, droppedMergeRoute, heldBaseRoute, isRestoreRun, markedFilesAt, restoreRan, restoreStepOf, restoreVerdict } from "../shared-node/unit-end.mjs";
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, handedLines, humanCommand, humanLine, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, taskDoneCommand, typedCommand } from "../shared-node/verbs.mjs";
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
@@ -7225,6 +7225,25 @@ function undoOwnDroppedMerge(root, unit, before) {
   throw new Refusal(`pb's merge into ${unit.branch} was undone, and nothing was recorded: ${droppedText(dropped)}. git's settings for the repo chose that merge (a strategy in branch.${unit.branch}.mergeoptions, or a merge driver): remove that setting, then run ${pbCommand("unit status")}`);
 }
 
+// A merge in the range of something other than the unit's base (unit-end.mjs foreignMergeProblem) is repaired as the replaced
+// route does: the unit's own commits go onto where it left its base, the old head under a rollback ref, the record remapped.
+function repairForeignMerges(root, unit, gitConfig) {
+  const problem = foreignMergeProblem(root, unit, "pb took the unit's own commits onto its base");
+  if (problem === null) return unit;
+  const refused = (why) => new Refusal(`${problem.text.split(", so ")[0]}, and ${why}, so a human decides what happens to this unit`);
+  if (inCodeRun(root) || currentBranch(root) !== unit.branch || remainingFiles(root).length > 0) throw refused("pb repairs it only on the unit's branch, on a clean tree, between tasks");
+  const own = runGit(root, ["rev-list", "--reverse", "--no-merges", "HEAD", "--not", unit.baseSha, unit.fixBase ?? unit.baseSha, baseRefOf(root, unit), ...problem.merges.flatMap(([, , ...merged]) => merged)]).split("\n").filter(Boolean);
+  const { sha: before } = rollbackTo(root, { prefix: rollbackPrefix(unit.branch, "foreign-merge"), to: unit.baseSha });
+  if (own.length > 0 && spawnSync("git", ["cherry-pick", ...own], { cwd: unitGitCwd(root), stdio: "ignore" }).status !== 0) {
+    spawnSync("git", ["cherry-pick", "--abort"], { cwd: unitGitCwd(root), stdio: "ignore" });
+    runGit(root, ["reset", "-q", "--keep", before]);
+    throw refused("taking its own commits onto its base stopped on a conflict: the branch is back as it was");
+  }
+  const { unit: remapped } = remappedUnit(root, { ...unit, commits: unit.commits.filter((sha) => own.includes(sha)) }, { base: unit.base, baseSha: unit.baseSha }, gitConfig);
+  writeJsonAtomic(unitPathOf(root), remapped);
+  return remapped;
+}
+
 // The base taken in when nothing stands in the way, the unit's commits remapped, conflicts handed on; tookIn says whether
 // a take-in came in (made now, or found in HEAD and not recorded yet).
 function takeBaseIn(root, unitIn) {
@@ -7237,7 +7256,7 @@ function takeBaseIn(root, unitIn) {
   // brings the work back (settleDroppedMerge).
   const dropped = settleDroppedMerge(root, unitIn, gitConfig);
   if (dropped.held !== undefined) return { tookIn: false, done: { ok: true, status: "held", base: unitIn.base, baseSha: unitIn.baseSha, held: dropped.held, next: dropped.next, droppedBaseWork: dropped.merge, ...mended } };
-  const unitBefore = dropped.unit ?? unitIn;
+  const unitBefore = repairForeignMerges(root, dropped.unit ?? unitIn, gitConfig);
   const mendNotes = { ...mended, ...(dropped.undone === undefined ? {} : { droppedMergeUndone: dropped.undone }) };
   // Conflicts an earlier merge left marked are mended before any base comes in on top of them (auto-route.mjs conflictsFirst).
   const before = conflictFilesLeft(root, unitBefore);
@@ -7592,8 +7611,7 @@ function adoptHumanCommits(root, unit) {
   if (openRunOf(root) !== null) return [];
   const range = ownRange(unit.baseSha, unit.fixBase, unit.refMerges);
   const adopted = runGit(root, ["rev-list", "--reverse", ...range], { context: "nothing was written" }).split("\n").filter((sha) => sha && !unit.commits.includes(sha));
-  const { foreignMerges, baseMerges } = mergesIn(root, range, [unit.baseSha, unit.fixBase], unit.refMerges);
-  if (adopted.length > 0) refusingAs(() => remapCommits({ recorded: [], range: [], foreignMerges }));
+  const { baseMerges } = mergesOf(root, range, [unit.baseSha, unit.fixBase], unit.refMerges);
   const withAdopted = adopted.length === 0 ? unit : { ...unit, commits: [...unit.commits, ...adopted], humanCommits: [...(unit.humanCommits ?? []), ...adopted] };
   // A base merge the record missed (an older pb wrote none) is recorded once git shows it, with or without adoption.
   const healed = withBaseMerges(root, withAdopted, baseMerges);
@@ -7950,9 +7968,7 @@ function takeInStepOf(root, unit, gitConfig, result, marked) {
 // conflicts left marked (mergeLeavingConflicts): never a manual merge for the session or the human.
 function rebaseOntoBase(root, unit, gitConfig, result) {
   const target = baseRefOf(root, unit, result.base);
-  // From where the branch left its base (a fix unit's fixBase), so a merge at or under baseSha counts too; a pushed branch
-  // is merged too (auto-route.mjs takeInWay).
-  const merging = takeInWayOf(root, unit, gitConfig) === "merge" || (tryGit(root, ["rev-list", "--merges", "--first-parent", `${result.from ?? unit.baseSha}..HEAD`]) ?? "") !== "";
+  const merging = takeInWayOf(root, unit, gitConfig) === "merge";
   const how = merging ? "merge" : "rebase";
   const argv = merging ? ["merge", "--no-edit", target] : ["rebase", "--onto", target, result.from, unit.branch];
   const before = headOf(root);
@@ -8094,10 +8110,9 @@ function remappedUnit(root, unit, result, gitConfig) {
 function remapOf(root, unit, result, gitConfig) {
   const gitLines = (args) => runGit(root, args, { context: "nothing was written" }).split("\n").filter(Boolean);
   const range = ownRange(result.baseSha, result.fixBase ?? unit.fixBase, unit.refMerges);
-  const { foreignMerges, baseMerges } = mergesIn(root, range, [result.baseSha, unit.baseSha, result.fixBase, unit.fixBase], unit.refMerges);
+  const { baseMerges } = mergesOf(root, range, [result.baseSha, unit.baseSha, result.fixBase, unit.fixBase], unit.refMerges);
   // A base taken in by a merge rewrote nothing: every recorded commit keeps its sha, and the rest of the range is adopted.
   if (keptByMerge({ recorded: unit.commits, headContains: (sha) => isAncestor(root, sha, "HEAD") })) {
-    remapCommits({ recorded: [], range: [], foreignMerges });
     const rangeShas = gitLines(["rev-list", "--reverse", ...range]);
     // The open run's own commits are its task's, recorded at task end.
     const runCommits = existsSync(ledgerPathOf(root)) ? (readLedger(ledgerPathOf(root)).commits ?? []) : [];
@@ -8105,7 +8120,7 @@ function remapOf(root, unit, result, gitConfig) {
   }
   const rangeCommits = gitLines(["rev-list", "--reverse", ...range]).map((sha) => ({ sha, patchId: patchIdOf(root, sha) }));
   const recorded = unit.commits.map((sha) => ({ sha, patchId: patchIdOf(root, sha) }));
-  return { ...remapCommits({ recorded, range: rangeCommits, foreignMerges, mergeCommand: `git merge ${baseRefOf(root, unit, result.base)}` }), baseMerges };
+  return { ...remapCommits({ recorded, range: rangeCommits, mergeCommand: `git merge ${baseRefOf(root, unit, result.base)}` }), baseMerges };
 }
 
 // A rebase that left a recorded commit with no match (live, 2026-12-16: docs commits whose files auto-merged differently)
@@ -8137,18 +8152,6 @@ function undoUnmatchedRebase(root, unit, result, gitConfig) {
 }
 
 const isAncestor = (root, sha, of) => tryGit(root, ["merge-base", "--is-ancestor", sha, of]) !== null;
-
-// The merge commits of a range, told apart: a two-parent merge with at most one parent outside the base brings the base
-// in; every other merge brings in something pb never saw.
-function mergesIn(root, range, bases, refMerges = []) {
-  const baseShas = [...new Set(bases.filter((sha) => typeof sha === "string"))];
-  const onBase = (sha) => baseShas.some((base) => isAncestor(root, sha, base));
-  const merges = runGit(root, ["rev-list", "--merges", "--parents", ...range], { context: "nothing was written" }).split("\n").filter(Boolean).map((line) => line.split(" "));
-  // A ref pb unit merge brought in (unit.refMerges) counts as a base merge: pb made it and checked it as one.
-  const known = new Set(refShas(refMerges));
-  const bringsBase = ([sha, ...parents]) => known.has(sha) || (parents.length === 2 && parents.filter((parent) => !onBase(parent)).length <= 1);
-  return { baseMerges: merges.filter(bringsBase).map(([sha]) => sha).reverse(), foreignMerges: merges.filter((merge) => !bringsBase(merge)).map(([sha]) => sha) };
-}
 
 // The unit's base merges, each with the files whose merged content is not what git would have made by itself: those were
 // written by hand, so no review has seen them (resolved), except the ones pb resolved itself (pbResolved, splitResolved).
