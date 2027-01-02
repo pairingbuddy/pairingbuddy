@@ -56,7 +56,7 @@ function unitWithUnrecordedBaseMerge({ recordedBase, publishRun = false }) {
   const placeholder = write(repo, "shared.txt", "pr and main one\n", "test: placeholder for the merge of the base");
   const done = write(repo, "done.txt", "done\n", "fix: the merge of the base is resolved");
   const unit = JSON.parse(readFileSync(unitFile, "utf8"));
-  const task = { title: "Mend 1", stages: [], gateSources: {}, lenses: {}, headSha: done, reportSummary: null, blocking: [], attempts: {}, lessons: [], spend: null, fullSuite: { passed: true, head: done } };
+  const task = { title: `Mend 1 in feat/x: resolve the conflicts the merge of origin/main left at ${earlierMerge.slice(0, 7)}`, stages: [], gateSources: {}, lenses: {}, headSha: done, reportSummary: null, blocking: [], attempts: {}, lessons: [], spend: null, fullSuite: { passed: true, head: done } };
   const { baseMerges: _dropped, ...rest } = unit;
   writeFileSync(unitFile, `${JSON.stringify({ ...rest, baseSha: recordedBase === "merge" ? earlierMerge : prHead, commits: [placeholder, done], tasks: [task] }, null, 2)}\n`);
 

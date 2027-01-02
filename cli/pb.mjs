@@ -139,7 +139,7 @@ import { mergeRefOfTask } from "../shared-node/ref-merge-task.mjs";
 import { releasedBySwitch } from "../shared-node/movable.mjs";
 import { pbTypeLine, statedOf, statedType } from "../shared-node/stated-type.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { MEND_CONTEXT, droppedHoldAt, droppedRemedy, restoreNext, PUBLISH_RUN_FILES, baseMoved, baseRefOf, baseTakeInDue, foreignMergeProblem, mergesOf, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, isConflictMendTitle, isSuiteMendTitle, mendTaskEdits, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMendRun, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed, droppedMergeRoute, heldBaseRoute, isRestoreRun, markedFilesAt, restoreRan, restoreStepOf, restoreVerdict } from "../shared-node/unit-end.mjs";
+import { MEND_CONTEXT, droppedHoldAt, droppedRemedy, restoreNext, PUBLISH_RUN_FILES, baseMoved, baseRefOf, baseTakeInDue, foreignMergeProblem, mergesOf, publishTakeInOf, conflictFilesLeft, conflictMarkersLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, isConflictMendTitle, isSuiteMendTitle, mendTaskEdits, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMendRun, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed, droppedMergeRoute, heldBaseRoute, isRestoreRun, markedFilesAt, restoreRan, restoreStepOf, restoreVerdict } from "../shared-node/unit-end.mjs";
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, handedLines, humanCommand, humanLine, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, taskDoneCommand, typedCommand } from "../shared-node/verbs.mjs";
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
@@ -2195,7 +2195,7 @@ function unitForSuite(root) {
 
 function refuseSuiteOnMarkedConflicts(root) {
   const unit = unitForSuite(root);
-  const marked = unit === null ? [] : conflictFilesLeft(root, unit);
+  const marked = unit === null ? [] : conflictMarkersLeft(root, unit);
   if (marked.length > 0) throw new Refusal(`no suite runs on conflict markers: a base merge left them still marked in ${marked.join(", ")}, and no test can judge that code. Nothing was run. Mend them first: ${pbCommand("status --action")} names the step`);
 }
 
@@ -6191,7 +6191,7 @@ function staleOpenStop(root, ledger) {
   const head = headOf(root);
   return staleStop({
     held: ledger.stop, stopHead: ledger.stop.inputs?.head ?? ledger.stage?.inputs?.head ?? null, head, headTree: treeOfCommit(root, head),
-    suites: unitSuites(unit, ledger.tests?.full), clean: remainingFiles(root).length === 0, marked: unit === null ? [] : conflictFilesLeft(root, unit),
+    suites: unitSuites(unit, ledger.tests?.full), clean: remainingFiles(root).length === 0, marked: unit === null ? [] : conflictMarkersLeft(root, unit),
   });
 }
 
@@ -7344,8 +7344,7 @@ function recordMendCommits(root, unit) {
 // silently. Never pb's state or the unit's plan. The repo's hooks and signing run as on any commit.
 // { sha, notes }: sha when it committed; notes carry mendLeft and the generator failures (mendGenerator), if any.
 function commitMend(root, unit) {
-  const open = conflictsLeft(root, unit);
-  if (!inCodeRun(root) || isStageActive(readLedger(ledgerPathOf(root))) || open.some(({ files, unmarked }) => files.length > unmarked.length)) return {};
+  if (!inCodeRun(root) || isStageActive(readLedger(ledgerPathOf(root))) || conflictMarkersLeft(root, unit).length > 0) return {};
   const merge = pendingMendMerge(root, unit);
   if (merge === null) return {};
   const generators = generatorsOf(loadGitConfigOrRefuse(root));
@@ -7357,11 +7356,10 @@ function commitMend(root, unit) {
     ...(left.length > 0 && { mendLeft: { files: left, note: `pb's commit of the base merge's resolution leaves these out: changes made after the resolution was committed. Commit or remove them; if a generator writes them, declare it in .pairingbuddy/git-config.json "generated" (${pbCommand("config propose")} while a run has it pinned)` } }),
     ...(failed.length > 0 && { mendGenerator: { failed: failed.map(failedLine), note: "a generator failed on the resolved sources, so its outputs may be stale: the full suite at the task's end judges the code" } }),
   };
-  // A file kept as the merge left it changes nothing, and the commit is still the Mend's resolution (conflictsLeft).
-  if (commit.length === 0 && open.length === 0) return { notes };
+  if (commit.length === 0) return { notes };
   const context = "the resolution is left uncommitted";
   stageToCommit(root, commit, context);
-  runGit(root, ["commit", "-q", "--allow-empty", "-m", `fix: Resolve the conflicts the base merge left at ${merge.sha.slice(0, 7)}`, "--", ...commit], { context });
+  runGit(root, ["commit", "-q", "-m", `fix: Resolve the conflicts the base merge left at ${merge.sha.slice(0, 7)}`, "--", ...commit], { context });
   return { sha: headOf(root), notes };
 }
 
@@ -7397,7 +7395,7 @@ const failedLine = ({ command, excerpt }) => `${command}: ${excerpt.split("\n").
 function rebuildAfterTakeIn(root, unit, { tookIn = false, settling = false }) {
   const generators = declaredGenerators(root);
   if (generators.length === 0) return { notes: {} };
-  const due = rebuildDue({ generators, marked: unit === null ? 0 : conflictFilesLeft(root, unit).length, clean: remainingFiles(root).length === 0, onBranch: unit === null || currentBranch(root) === unit.branch, tookIn, settling });
+  const due = rebuildDue({ generators, marked: unit === null ? 0 : conflictMarkersLeft(root, unit).length, clean: remainingFiles(root).length === 0, onBranch: unit === null || currentBranch(root) === unit.branch, tookIn, settling });
   if (!due) return { notes: {} };
   const { staged, failed } = rebuildGenerated(root, generators);
   if (staged.length === 0 && failed.length === 0) return { notes: {} };
@@ -7449,7 +7447,7 @@ function takeInWayOf(root, unit, gitConfig) {
 function baselineDue(root, status) {
   if (!inCodeRun(root) || !existsSync(ledgerPathOf(root))) return false;
   const unit = readUnitOrRefuse(root);
-  if (conflictFilesLeft(root, unit).length > 0) return false;
+  if (conflictMarkersLeft(root, unit).length > 0) return false;
   return status === "reconciled" || baselineBehindMerge(root, readLedger(ledgerPathOf(root)), unit);
 }
 

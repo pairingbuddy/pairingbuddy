@@ -9,10 +9,10 @@ import { env, ignorePlan, makeRepo, pb, pushFromSecondClone, rebasedUnitRepo } f
 const outputOf = (result) => result.stderr + result.stdout;
 const git = (repo, ...args) => execFileSync("git", args, { cwd: repo.dir, env: env(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
-const commitFile = (repo, file, content, subject = `write ${file}`, ...flags) => {
+const commitFile = (repo, file, content, subject = `write ${file}`) => {
   writeFileSync(join(repo.dir, file), content);
   git(repo, "add", file);
-  git(repo, "commit", "-q", "-m", subject, ...flags);
+  git(repo, "commit", "-q", "-m", subject);
   return git(repo, "rev-parse", "HEAD");
 };
 
@@ -41,10 +41,8 @@ function ordersOnWidgetMerge(ownFiles = [1, 2, 3].map((n) => [`orders${n}.txt`, 
   git(repo, "checkout", "-q", unit.branch);
   git(repo, "merge", "-q", "--no-ff", "-m", "merge widget-followup", "widget-followup");
   const merge = git(repo, "rev-parse", "HEAD");
-  // Authored before pb repairs the range, as a unit's own work always is: a pick keeps that date (unit-end.mjs mendCommitted).
-  const authored = "--date=2026-12-01T00:00:00";
-  const removeFile = (file, subject) => (git(repo, "rm", "-q", file), git(repo, "commit", "-q", "-m", subject, authored), git(repo, "rev-parse", "HEAD"));
-  const own = ownFiles.map(([file, text], i) => (text === null ? removeFile(file, `orders ${i + 1}`) : commitFile(repo, file, text, `orders ${i + 1}`, authored)));
+  const removeFile = (file, subject) => (git(repo, "rm", "-q", file), git(repo, "commit", "-q", "-m", subject), git(repo, "rev-parse", "HEAD"));
+  const own = ownFiles.map(([file, text], i) => (text === null ? removeFile(file, `orders ${i + 1}`) : commitFile(repo, file, text, `orders ${i + 1}`)));
   const plan = ".pairingbuddy/plan.md";
   writeFileSync(join(repo.dir, plan), "# Plan\n\n## Tasks\n\n### Tracer 1: Orders\n\n#### PR: Orders\n\n- [x] **Orders task**\n\n  Add orders.\n");
   ignorePlan(repo.dir, plan);
