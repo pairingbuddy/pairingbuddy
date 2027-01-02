@@ -3,14 +3,14 @@
 // suite fails at HEAD, or HEAD moved past the approval. Each has one way on, named here for pb status --action, so it never
 // names pb publish while publish would refuse (T11w, 2026-12-12: a Rework answer, a failed suite after a base merge and a
 // stale approval, each with no way on). pb plan next and pb publish share the rules. Node built-ins and git only.
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { PARK, baselineBehind, conflictRoute, mendStep, mendsInRun, takesBaseFirst } from "./auto-route.mjs";
 import { STALL_AFTER, stalled } from "./limits.mjs";
 import { fullRunStanding, suiteAtHead, unitSuites } from "./full-suite.mjs";
-import { remainingFiles } from "./checkpoint.mjs";
+import { gitOr, remainingFiles } from "./checkpoint.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
 import { liveFinalChecks, pendingFinalChecks, unitFinalChecks } from "./final-check-results.mjs";
 import { realFinalChecks } from "./plan-checks.mjs";
@@ -31,14 +31,7 @@ import { rewrittenBranch } from "./approval-carry.mjs";
 import { leftoverText } from "./rename-leftovers.mjs";
 import { existingTaskFor } from "./task-once.mjs";
 import { detectorKeyOf, firesFor } from "./detector-born.mjs";
-
-const gitOr = (root, args) => {
-  try {
-    return execFileSync("git", args, { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  } catch {
-    return null;
-  }
-};
+import { ownRange, refShas } from "./unit.mjs";
 
 const short = (sha) => String(sha).slice(0, 7);
 
@@ -47,6 +40,22 @@ const short = (sha) => String(sha).slice(0, 7);
 export function baseRefOf(root, unit, base = unit.base) {
   const [first, other] = unit.stackedOn?.local === true ? [base, `${remoteOf(root)}/${base}`] : [`${remoteOf(root)}/${base}`, base];
   return unit.stackedOn && base === unit.base && gitOr(root, ["merge-base", "--is-ancestor", first, other]) !== null ? other : first;
+}
+
+// A range's merges: pb's own (refMerges) and those whose merged side (second parent) is on a base bring the base in; every
+// other one ([sha, ...parents]) brings in something pb never saw.
+export function mergesOf(root, range, bases, refMerges = []) {
+  const merges = (gitOr(root, ["rev-list", "--merges", "--parents", ...range]) ?? "").split("\n").filter(Boolean).map((line) => line.split(" "));
+  const bringsBase = ([sha, ...parents]) => refShas(refMerges).includes(sha) || (parents.length === 2 && bases.some((base) => typeof base === "string" && gitOr(root, ["merge-base", "--is-ancestor", parents[1], base]) !== null));
+  return { baseMerges: merges.filter(bringsBase).map(([sha]) => sha).reverse(), foreignMerges: merges.filter((merge) => !bringsBase(merge)) };
+}
+
+// Progress rule 3's one answer to whether the unit's range is fit to publish (pb unit status, run open, publish): no merge
+// of anything but its base, where the unit left it or as it stands. { merges, text } (lead: what did not happen), or null.
+export function foreignMergeProblem(root, unit, lead) {
+  const bases = [unit.baseSha, unit.fixBase, gitOr(root, ["rev-parse", "--verify", "--quiet", baseRefOf(root, unit)])];
+  const merges = typeof unit.baseSha === "string" ? mergesOf(root, ownRange(unit.baseSha, unit.fixBase, unit.refMerges), bases, unit.refMerges).foreignMerges : [];
+  return merges.length === 0 ? null : { merges, text: `the unit's range has a merge of something other than its base (${merges.map(([sha]) => sha).join(", ")}), so ${lead}. Run ${pbCommand("unit status")}: it takes the unit's own commits onto its base, and the merged work leaves the branch` };
 }
 
 // The base's tip as the last fetch left it is no longer where the unit left it (baseSha), whether it moved on or fell back

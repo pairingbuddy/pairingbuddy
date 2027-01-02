@@ -130,6 +130,12 @@ export function keyFitsStep(step, key) {
 
 const runGit = (root, args, options = {}) => spawnSync("git", args, { cwd: unitGitCwd(root), shell: false, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: OUTPUT_MAX_BUFFER, ...options });
 
+// git's output in the unit's checkout, trimmed, or null where git says no.
+export function gitOr(root, args) {
+  const { status, stdout } = runGit(root, args, { stdio: ["ignore", "pipe", "ignore"] });
+  return status === 0 ? stdout.trim() : null;
+}
+
 function git(root, ...args) {
   const { status, stdout, stderr, error } = runGit(root, args);
   if (status !== 0) throw new CheckpointRefused(`git ${args.join(" ")} failed: ${(stderr || error?.message || "").trim()}`);

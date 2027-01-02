@@ -6,11 +6,12 @@
 // declared generators' outputs change none of them, so the change id leaves the outputs out. A green full suite on the
 // HEAD that goes out (H3, shared-node/full-suite.mjs) covers what a base move can break. Title, body, labels,
 // coordination, base and target are compared beside it (gates.mjs staleBindingReason).
-import { spawnSync, execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 
 import { declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
 import { remoteOf } from "./git-files.mjs";
+import { gitOr } from "./checkpoint.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 const short = (sha) => String(sha).slice(0, 7);
@@ -22,14 +23,6 @@ export function changeMoveReason(was, now) {
   if (was.changeId === now.changeId) return null;
   return `${was.headSha === now.headSha ? "" : `HEAD moved from ${short(was.headSha)} to ${short(now.headSha)}: `}the unit's own change is not the one approved`;
 }
-
-const gitOr = (root, args) => {
-  try {
-    return execFileSync("git", args, { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  } catch {
-    return null;
-  }
-};
 
 // The ref the unit's base is read from: the local branch when the unit stacks on a parked unit's local branch, else the
 // remote-tracking ref, else a local branch of that name. Null when none exists.
