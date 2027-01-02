@@ -22,7 +22,7 @@ import { dependencyChainOf } from "./stack.mjs";
 import { isStageActive } from "./stages.mjs";
 import { unitPlanTasks, unitReadyToPublish } from "./next-unit.mjs";
 import { baseTakeInMoves, conflictsPastTasks, suiteMendsSpent, tasksForConflicts } from "./unit-end.mjs";
-import { pbCommand } from "./verbs.mjs";
+import { pbCommand, planStopMessage } from "./verbs.mjs";
 
 const jsonOr = (path, fallback) => {
   try {
@@ -130,16 +130,15 @@ function parkingFactsOf(root, ledger, forced, given, entries, all) {
   const parkedNames = [...facts.map(({ unit }) => unit), ...(active?.waiting && active.unit ? [active.unit] : []), ...skipped];
   const context = { plan, openUnit: active?.waiting ? null : unitFile, parked: parkedNames };
   // No parked unit blocks the plan (principle 4, shared-node/parking.mjs): the next task past the parked units starts.
-  const planNext = units === null ? null : nextPastParked(units, context);
-  return { active, entries: facts, planNext, plan, planProblems, skipped, ...(entries.length === 0 ? {} : { auto }) };
+  const past = units === null ? {} : nextPastParked(units, context);
+  return { active, entries: facts, planNext: past.next ?? null, planStop: past.stop ?? null, plan, planProblems, skipped, ...(entries.length === 0 ? {} : { auto }) };
 }
 
-// The plan's next task past the parked units, stepping past a [HUMAN] task that does not block the rest; null with none.
+// { next, stop }: the plan's next task past the parked units (a [HUMAN] task that blocks nothing stepped past), and its stop.
 function nextPastParked(units, context) {
   const stepped = planStep(units, context);
-  const next = (stepped?.next ? null : stepPastHuman(units, context, stepped?.stop)) ?? stepped?.next ?? null;
-  if (next === null || next === undefined) return null;
-  return { unit: next.unit, title: next.title, chain: dependencyChainOf(units, next.unit).map(({ unit }) => unit) };
+  const next = (stepped.next ? null : stepPastHuman(units, context, stepped.stop)) ?? stepped.next;
+  return { ...stepped, next: next && { unit: next.unit, title: next.title, chain: dependencyChainOf(units, next.unit).map(({ unit }) => unit) } };
 }
 
 const unitsWord = (n) => (n === 1 ? "1 unit" : `${n} units`);
@@ -165,7 +164,7 @@ export function parkingAction(root, ledger, forced = null, options = {}) {
   return said === null ? null : { do: step.do, ...said, action: `${said.action}${note}` };
 }
 
-function stepAction(root, ledger, step, { active, entries, planNext, plan, planProblems = [], skipped = [] }) {
+export function stepAction(root, ledger, step, { active, entries, planNext, planStop = null, plan, planProblems = [], skipped = [] }) {
   const goOn = `then run ${pbCommand("status --action")} and go on.`;
   if (step.do === "park") {
     // pb unit park puts away what the run left uncommitted and leaves the human's own changes where they are.
@@ -181,8 +180,9 @@ function stepAction(root, ledger, step, { active, entries, planNext, plan, planP
     return { holds: false, action: `No unit is open, and the plan has work that does not wait on the human: ${unitsWord(entries.length)} parked for the human stay where they are. Run ${pbCommand(`plan next ${plan}`)}, then open the unit and the run for its next task, "${planNext.title}", as it says, and go on with the plan.` };
   }
   const waiting = [...entries.filter(({ waiting: waits }) => waits), ...skipped.map((unit) => ({ unit, why: "set aside by a skip" }))];
-  const each = waiting.map(({ unit, why }) => `"${unit}"${why ? ` (${why})` : ""}`).join(", ");
   // A plan that does not read is why nothing else is found: the human hears that too, not only the units that wait.
   const broken = planProblems.length === 0 ? "" : ` The plan ${plan} reads with problems, so pb cannot look past them for other work: ${planProblems.slice(0, 3).join("; ")}.`;
-  return { holds: true, action: `${unitsWord(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} on the human, and nothing else in the plan can go on without them: ${each}.${broken} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer them, then end the turn.` };
+  // With none waiting, the one reason is the plan's own: its problems, else what its picker stopped on, else its end.
+  const reason = waiting.length > 0 ? `${unitsWord(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} on the human, and nothing else in the plan can go on without them: ${waiting.map(({ unit, why }) => `"${unit}"${why ? ` (${why})` : ""}`).join(", ")}.${broken}` : broken.trim() || (planStop === null ? `The plan ${plan} is done: no unit in it has work left.` : `${planStopMessage(root, plan, planStop)}\n`);
+  return { holds: true, action: `${reason} Tell the human in plain words; they answer from /pb-questions. Then end the turn.` };
 }

@@ -153,7 +153,7 @@ export function nextUnitStep(root, sessionId) {
   if (plan === null) return null;
   const step = planStepFor(root, plan, null);
   // A plan that reads with problems is no reason for silence: pb plan next names them, and the session reports them.
-  if (step?.problems) return { holds: true, action: `Nothing can go on without the human: the plan ${plan} reads with problems, so pb cannot tell its next task: ${step.problems.slice(0, 3).join("; ")}. Nothing was pushed. Run ${pbCommand(`plan next ${plan}`)} to see them all, tell the human in plain words, and end the turn.` };
+  if (step?.problems) return { holds: true, action: `Nothing can go on without the human: the plan ${plan} reads with problems, so pb cannot tell its next task: ${step.problems.slice(0, 3).join("; ")}. Run ${pbCommand(`plan next ${plan}`)} to see them all, tell the human in plain words, and end the turn.` };
   const next = step?.next;
   if (next == null) return null;
   return { holds: false, action: `${NEXT_UNIT_LEAD} Run ${pbCommand(`plan next ${plan}`)}, then open the run for its next task, "${next.title}", as it says, and go on with the plan.` };

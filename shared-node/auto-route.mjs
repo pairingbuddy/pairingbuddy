@@ -390,7 +390,7 @@ export function pausedOver(run, pause) {
   const hold = { kind: "paused", why: "paused by you" };
   const waits = routeOf(hold) === HARD;
   // A usage limit's hold (pause.mjs limitHold) says why and when it ends; pb status --action lifts it at the reset.
-  const said = typeof pause.why === "string" ? `The run holds: ${pause.why}. No new stage starts. Nothing was pushed. Tell the human that in plain words, then end the turn.` : `The run is ${hold.why}: no new stage starts. Nothing was pushed. Tell the human in plain words that the run is paused and that it goes on when they say go on, then end the turn.`;
+  const said = typeof pause.why === "string" ? `The run holds: ${pause.why}. No new stage starts. Tell the human that in plain words, then end the turn.` : `The run is ${hold.why}: no new stage starts. Tell the human in plain words that the run is paused and that it goes on when they say go on, then end the turn.`;
   return { ...run, paused: true, humanHolds: waits, nothingCanGoOn: waits, action: said };
 }
 
