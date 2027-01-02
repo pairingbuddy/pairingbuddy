@@ -16,7 +16,8 @@ import { liveFinalChecks, pendingFinalChecks, unitFinalChecks } from "./final-ch
 import { realFinalChecks } from "./plan-checks.mjs";
 import { declaredGenerators, generatorsOf, isGeneratedOf } from "./generated-files.mjs";
 import { unitPlanStep, unitPlanTasks, withDeclaredBase } from "./next-unit.mjs";
-import { FINAL_CHECK_CRITERION, answeredQuestions, pendingRework, settleVerb } from "./questions.mjs";
+import { FINAL_CHECK_CRITERION, answeredQuestions, pendingRework } from "./questions.mjs";
+import { honouredVerb } from "./rework-ledger.mjs";
 import { pbTypeLine } from "./stated-type.mjs";
 import { publishTakeIn } from "./publish-take-in.mjs";
 import { limitOf, nestedOf, timedOutText } from "./test-run.mjs";
@@ -168,21 +169,11 @@ function stillMarked(root, file, ref = null) {
   }
 }
 
-// A file one side deleted that the other changed (git's modify/delete conflict, "DU" or "UD"): git leaves the changed copy
-// in the tree and no marker in it, so pb's merge commit kept that copy. It stays open for the Mend while it is still there,
-// so neither side's deletion is undone silently (live, T12c1, 2026-12-17: the merge brought back hooks/solo-progress.mjs,
-// which the unit had deleted; live, 2027-01: it kept two test files the base had deleted, and no Mend saw them).
-function stillThere(root, file, ref = null) {
-  if (ref !== null) return gitOr(root, ["cat-file", "-e", `${ref}:${file}`]) !== null;
-  return existsSync(join(root, file));
-}
-
-// Whether a merge's file is still to mend: a marker in it, or the unit's deletion of it undone.
-const stillOpen = (root, merge, file, ref = null) => stillMarked(root, file, ref) || ((merge.deleted ?? []).includes(file) && stillThere(root, file, ref));
-
-// The files of `git status --porcelain` lines (XY path) one side deleted and the other changed in a stopped merge: "DU",
-// deleted by us, and "UD", deleted by them. Pure.
-export const deletedIn = (lines) => (lines ?? []).map((line) => /^(?:DU|UD) (.+)$/.exec(String(line))).filter((found) => found !== null).map((found) => found[1]);
+// Whether the Mend committed over a merge: a commit on HEAD's (or ref's) line after it, authored no earlier than it (a pick
+// of the unit's own earlier work on top of it keeps its older author date). git leaves a file it could not merge with no
+// marker (a delete/modify, a rename/delete, an add/add: any unmerged code) as one side's copy, and that file stays open
+// until then, kept or deleted (live, 2027-01: the merge kept two test files the base had deleted, and no Mend saw them).
+const mendCommitted = (root, sha, ref) => ((made) => lines(gitOr(root, ["log", "--first-parent", "--format=%at", `${sha}..${ref ?? "HEAD"}`])).some((at) => Number(at) >= made))(Number(gitOr(root, ["log", "-1", "--format=%ct", sha])));
 
 // The files that hold a conflict marker at ref, or in the tree and git's unmerged paths with no ref: read from git, never
 // from a record.
@@ -197,8 +188,8 @@ export function markedFilesAt(root, ref = null) {
 // The files are read from the tree: every file marked now goes to the merge that left its markers on HEAD, the newest
 // merge whose own commit marked it (else the newest whose record names it, else the newest merge), so an older merge
 // whose file a newer merge marked again is never named for it (live, 2026-12-26, T9b: plan next named the Mend of the
-// older merge 2eea606 with the one file of its record, while the newer merge 6acbc13 had left markers in six). A file the
-// unit deleted that the base changed stays open for its merge while it is still there (its deletion undone, no marker).
+// older merge 2eea606 with the one file of its record, while the newer merge 6acbc13 had left markers in six). A recorded
+// file its merge left with no marker stays open for that merge (unmarked) until the Mend commits over it (mendCommitted).
 // A merge HEAD lost (the branch was reset past it) is no longer the unit's.
 export function conflictsLeft(root, unit, { ref = null } = {}) {
   const held = (Array.isArray(unit?.mergeConflicts) ? unit.mergeConflicts : []).filter(({ sha }) => typeof sha !== "string" || gitOr(root, ["merge-base", "--is-ancestor", sha, ref ?? "HEAD"]) !== null);
@@ -215,9 +206,8 @@ export function conflictsLeft(root, unit, { ref = null } = {}) {
   const owners = new Map(marked.map((file) => [file, ownerOf(file)]));
   return held
     .map((merge) => {
-      const undone = (merge.deleted ?? []).filter((file) => !marked.includes(file) && stillThere(root, file, ref));
-      const files = [...marked.filter((file) => owners.get(file) === merge), ...undone];
-      return { ...merge, files, ...(Array.isArray(merge.deleted) ? { deleted: merge.deleted.filter((file) => files.includes(file)) } : {}) };
+      const unmarked = typeof merge.sha !== "string" || mendCommitted(root, merge.sha, ref) ? [] : (merge.files ?? []).filter((file) => !leftBy(merge).includes(file) && !marked.includes(file));
+      return { ...merge, files: [...marked.filter((file) => owners.get(file) === merge), ...unmarked], unmarked };
     })
     .filter((merge) => merge.files.length > 0);
 }
@@ -239,8 +229,8 @@ export const RENAMES_CARRY = "A file the Mend renames or renumbers takes every r
 // merge brought whose old paths the tree still names (rename-leftovers.mjs), [{ from, to, lines }].
 export function conflictMendTask(unitName, k, merge) {
   const title = `Mend ${k} in ${String(unitName).replace(/\s+/g, " ").trim()}: resolve the conflicts the merge of ${merge.target} ${conflictSuffix(merge)}`;
-  const deleted = merge.deleted ?? [];
-  const marked = (merge.files ?? []).filter((file) => !deleted.includes(file));
+  const unmarked = merge.unmarked ?? [];
+  const marked = (merge.files ?? []).filter((file) => !unmarked.includes(file));
   const renamed = Array.isArray(merge.renamed) ? merge.renamed.filter(({ lines }) => Array.isArray(lines) && lines.length > 0) : [];
   const text = [
     `- [ ] **${title}**`,
@@ -248,11 +238,11 @@ export function conflictMendTask(unitName, k, merge) {
     `  **Goal:** The merge of ${merge.target} into the unit (${short(merge.sha)}) left conflicts git could not settle, marked in their files. Resolve each one so the unit keeps both its own change and what ${merge.target} brought in. ${KEEP_BOTH_SIDES} ${RENAMES_CARRY}`,
     "",
     ...(marked.length === 0 ? [] : [`  **Files with conflict markers:** ${marked.join(", ")}.`, ""]),
-    ...(deleted.length === 0 ? [] : [`  ${deletedText(merge.target, deleted)}`, ""]),
+    ...(unmarked.length === 0 ? [] : [`  ${unmarkedText(merge.target, unmarked)}`, ""]),
     ...(renamed.length === 0 ? [] : [`  **Files the merge renamed whose old paths are still named:** ${renamed.map(leftoverText).join("; ")}.`, ""]),
     "  **Acceptance criteria:**",
     ...(marked.length === 0 ? [] : ["  - No conflict marker (<<<<<<<, =======, >>>>>>>) is left in those files."]),
-    ...(deleted.length === 0 ? [] : [`  - ${deleted.join(", ")} ${deleted.length === 1 ? "is" : "are"} deleted again, as one side had ${deleted.length === 1 ? "it" : "them"}.`]),
+    ...(unmarked.length === 0 ? [] : [`  - Each of ${unmarked.join(", ")} is kept or deleted as both sides' intent needs, and the resolution is committed.`]),
     ...(renamed.length === 0 ? [] : ["  - No line still names an old path the merge renamed: each points at its new one."]),
     `  - ${FINAL_CHECK_CRITERION}`,
     "",
@@ -260,9 +250,8 @@ export function conflictMendTask(unitName, k, merge) {
   return { title, text };
 }
 
-// What the mend is told of the files one side deleted that the other changed: the merge kept the changed copy, and the
-// deletion stands; a change in them that is still needed goes where the deleting side moved that code.
-export const deletedText = (target, deleted) => `**Files one side deleted that the other changed, in the merge of ${target}:** ${deleted.join(", ")}. git could not merge a deletion with a change, so the merge kept the changed copy. Delete ${deleted.length === 1 ? "it" : "them"} again, as that side did; if the change in ${deleted.length === 1 ? "it" : "them"} is still needed, carry it to where that side moved that code.`;
+// What the mend is told of the files git could not merge that hold no marker: the merge kept one side's copy (or none).
+export const unmarkedText = (target, files) => `**Files git could not merge that hold no marker, in the merge of ${target}:** ${files.join(", ")}. One side deleted, renamed or added each where the other changed it, so the merge kept one side's copy. Keep or delete each as both sides' intent needs; a change still needed goes to where the other side moved that code. pb counts each resolved once the resolution is committed.`;
 
 // The review of the files resolved by hand in the merges of the base (publish.mjs handResolved), which pb never reviewed:
 // a Mend on the code mend route (its safety net only, with the code mend lenses), whose subject is those files as each
@@ -710,8 +699,8 @@ function takenInRoute(root, ledger, unit) {
   const marked = conflictFilesLeft(root, unit);
   const again = `run ${pbCommand("unit status")}: it commits the resolution if it is not committed yet (pb makes that commit itself, as the run's agents cannot commit), records it as this task's commit and the task's baseline again on the merged code, and only then looks at the base. Then run ${pbCommand("status --action")} again.`;
   if (mendsInRun({ run, marked })) {
-    const deleted = conflictsLeft(root, unit).flatMap((merge) => (merge.deleted ?? []).map((file) => ({ file, target: merge.target })));
-    const told = deleted.length === 0 ? "" : ` ${deletedText(deleted[0].target, [...new Set(deleted.map(({ file }) => file))])}`;
+    const unmarked = conflictsLeft(root, unit).flatMap((merge) => merge.unmarked.map((file) => ({ file, target: merge.target })));
+    const told = unmarked.length === 0 ? "" : ` ${unmarkedText(unmarked[0].target, [...new Set(unmarked.map(({ file }) => file))])}`;
     return `The base merged into this task's branch left conflicts marked in ${marked.join(", ")}. Mend them inside this run before its next stage: resolve every marker, keeping both the task's change and what the base brought in. ${KEEP_BOTH_SIDES}${told} Then ${again}`;
   }
   if (marked.length > 0) return null;
@@ -736,7 +725,7 @@ export function mendCommitsOf(root, ledger, unit) {
 // The files of the pending conflict merge that hold no marker any more and differ from HEAD: a resolution not committed yet.
 export function mendResolvedUncommitted(root, unit) {
   const merge = pendingMendMerge(root, unit);
-  const files = (merge?.files ?? []).filter((file) => merge !== null && !stillOpen(root, merge, file));
+  const files = (merge?.files ?? []).filter((file) => !stillMarked(root, file));
   if (files.length === 0) return [];
   const changed = (gitOr(root, ["diff", "--name-only", "HEAD", "--", ...files]) ?? "").split("\n").filter(Boolean);
   return files.filter((file) => changed.includes(file));
@@ -832,7 +821,7 @@ export function unitEndRoute(root, ledger) {
   if (takeIn !== null) return takeIn;
   const answered = answeredQuestions(unit);
   if (answered.length > 0) {
-    const how = planNext === null ? `settle each: ${answered.map((question) => pbCommand(`question settle ${question.n} --${settleVerb(question) ?? "keep"}`)).join("; ")}` : `run ${planNext}: it lists the answers to settle (${pbCommand("question settle <n> --rework")} when the answer means work already done must change, else --keep), and once they are settled it ends this publish run and names the next task, if there is one`;
+    const how = planNext === null ? `settle each: ${answered.map((question) => pbCommand(`question settle ${question.n} --${honouredVerb(root, unit, question) ?? "keep"}`)).join("; ")}` : `run ${planNext}: it lists the answers to settle (${pbCommand("question settle <n> --rework")} when the answer means work already done must change, else --keep), and once they are settled it ends this publish run and names the next task, if there is one`;
     return `The human answered ${answered.length === 1 ? "a question" : `${answered.length} questions`} set aside for them, and pb never publishes past an answer: ${how}. Then run ${pbCommand("status --action")} again.`;
   }
   const step = unitPlanStep(root, unit);

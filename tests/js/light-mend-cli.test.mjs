@@ -144,7 +144,7 @@ test("a red full suite at the code mend route's safety net goes to the fixer fir
   assert.equal(readLedger(ledgerPath(repo)).taskType, null, "a run sent back on is never put back on the Mend route");
 });
 
-test("a file the unit deleted that the base changed stays open for the Mend until it is deleted again", () => {
+test("a file the unit deleted that the base changed stays open for the Mend until the Mend commits over it", () => {
   const repo = makeRepo({ openTask: false, remote: true });
   writeFileSync(join(repo.dir, "hook.mjs"), "old\n");
   git(repo, "add", "hook.mjs");
@@ -161,10 +161,11 @@ test("a file the unit deleted that the base changed stays open for the Mend unti
   pushFromSecondClone(repo, "hook.mjs", "changed by the base\n");
 
   assert.deepEqual(ok(pb(repo, "unit", "status")).conflictsLeft, ["hook.mjs"], "the deletion undone is a conflict for the Mend");
-  assert.deepEqual(readUnit(repo).mergeConflicts.at(-1).deleted, ["hook.mjs"]);
 
   git(repo, "rm", "-q", "hook.mjs");
-  assert.deepEqual(conflictsLeft(repo.dir, readUnit(repo)), [], "deleted again, it is mended");
+  assert.deepEqual(conflictsLeft(repo.dir, readUnit(repo)).flatMap(({ files }) => files), ["hook.mjs"], "a deletion not committed yet is no Mend's commit");
+  git(repo, "commit", "-q", "-m", "mend: delete the hook again");
+  assert.deepEqual(conflictsLeft(repo.dir, readUnit(repo)), [], "deleted again and committed, it is mended");
 });
 
 test("a test file the base deleted that the unit changed is a conflict the Mend is handed, never kept silently", () => {
@@ -185,12 +186,65 @@ test("a test file the base deleted that the unit changed is a conflict the Mend 
   pushFromSecondClone(repo, "tests/test_a.py", null);
 
   assert.deepEqual(ok(pb(repo, "unit", "status")).conflictsLeft, ["tests/test_a.py"], "the base's deletion undone is a conflict for the Mend");
-  const merge = readUnit(repo).mergeConflicts.at(-1);
-  assert.deepEqual([merge.files, merge.deleted], [["tests/test_a.py"], ["tests/test_a.py"]]);
+  const [merge] = conflictsLeft(repo.dir, readUnit(repo));
+  assert.deepEqual([merge.files, merge.unmarked], [["tests/test_a.py"], ["tests/test_a.py"]]);
   assert.match(conflictMendTask("x", 1, merge).text, /tests\/test_a\.py/, "the Mend is handed the path");
 
   git(repo, "rm", "-q", "tests/test_a.py");
-  assert.deepEqual(conflictsLeft(repo.dir, readUnit(repo)), [], "deleted as the base has it, it is mended");
+  git(repo, "commit", "-q", "-m", "mend: delete the orders test as the base has it");
+  assert.deepEqual(conflictsLeft(repo.dir, readUnit(repo)), [], "deleted as the base has it and committed, it is mended");
+});
+
+// A conflict is closed by the Mend's commit, not by one outcome: the unit's copy kept is a resolution too.
+test("a test file the base deleted that the Mend keeps is closed once pb commits the Mend's resolution", () => {
+  const repo = makeRepo({ openTask: false, remote: true });
+  mkdirSync(join(repo.dir, "tests"), { recursive: true });
+  writeFileSync(join(repo.dir, "tests", "test_a.py"), "def test_orders(): pass\n");
+  git(repo, "add", "tests/test_a.py");
+  git(repo, "commit", "-q", "-m", "an orders test");
+  git(repo, "push", "-q", "origin", "main");
+  ok(pb(repo, "unit", "open", "--type", "chore", "--slug", "x"));
+  writeFileSync(join(repo.dir, "fake.mjs"), "process.exit(0);\n");
+  writeFileSync(join(repo.dir, "tests", "test_a.py"), "def test_orders_total(): pass\n");
+  git(repo, "add", "fake.mjs", "tests/test_a.py");
+  git(repo, "commit", "-q", "-m", "change the orders test");
+  const own = git(repo, "rev-parse", "HEAD");
+  const task = { title: "first", stages: [], gateSources: {}, lenses: {}, headSha: own, reportSummary: null, blocking: [], attempts: {}, lessons: [], spend: null, fullSuite: { passed: true, head: own } };
+  writeFileSync(unitPath(repo), `${JSON.stringify({ ...readUnit(repo), tasks: [task], commits: [own] }, null, 2)}\n`);
+  pushFromSecondClone(repo, "tests/test_a.py", null);
+  assert.deepEqual(ok(pb(repo, "unit", "status")).conflictsLeft, ["tests/test_a.py"]);
+  ok(pb(repo, "run", "open", "--kind", "code"));
+  assert.match(action(repo), /inside this run/);
+
+  ok(pb(repo, "unit", "status"));
+
+  assert.match(git(repo, "log", "-1", "--format=%s"), /^fix: Resolve the conflicts the base merge left at /);
+  assert.equal(readFileSync(join(repo.dir, "tests", "test_a.py"), "utf8"), "def test_orders_total(): pass\n", "the unit's copy is kept");
+  assert.deepEqual(conflictsLeft(repo.dir, readUnit(repo)), [], "kept and committed, it is mended");
+});
+
+// Every unmerged entry git reports is a conflict the Mend gets, whatever its code: a rename on both sides leaves the unit's
+// new path "AU" with no marker in it.
+test("a file git leaves added by us (AU) with no marker is recorded and handed to the Mend", () => {
+  const repo = makeRepo({ openTask: false, remote: true });
+  writeFileSync(join(repo.dir, "orders.txt"), "widget\norders\ntotal\n");
+  git(repo, "add", "orders.txt");
+  git(repo, "commit", "-q", "-m", "orders");
+  git(repo, "push", "-q", "origin", "main");
+  ok(pb(repo, "unit", "open", "--type", "chore", "--slug", "x"));
+  writeFileSync(join(repo.dir, "fake.mjs"), "process.exit(0);\n");
+  git(repo, "add", "fake.mjs");
+  git(repo, "mv", "orders.txt", "orders-v2.txt");
+  git(repo, "commit", "-q", "-m", "rename the orders");
+  const own = git(repo, "rev-parse", "HEAD");
+  const task = { title: "first", stages: [], gateSources: {}, lenses: {}, headSha: own, reportSummary: null, blocking: [], attempts: {}, lessons: [], spend: null, fullSuite: { passed: true, head: own } };
+  writeFileSync(unitPath(repo), `${JSON.stringify({ ...readUnit(repo), tasks: [task], commits: [own] }, null, 2)}\n`);
+  pushFromSecondClone(repo, "orders.txt", null);
+  pushFromSecondClone(repo, "orders-new.txt", "widget\norders\ntotal\n");
+
+  assert.deepEqual(ok(pb(repo, "unit", "status")).conflictsLeft, ["orders-v2.txt"], "the AU path is a conflict for the Mend");
+  const [merge] = conflictsLeft(repo.dir, readUnit(repo));
+  assert.match(conflictMendTask("x", 1, merge).text, /orders-v2\.txt/, "the Mend is handed the path");
 });
 
 test("a run that ends with a generator's current outputs left alone commits them for the unit instead of putting them away", () => {

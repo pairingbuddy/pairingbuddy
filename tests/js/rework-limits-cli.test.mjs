@@ -297,6 +297,18 @@ describe("a rework settled past the ceiling", () => {
     assert.match(repo.plan(), /- \[ \] \*\*Rework 1 in T1a: The orders tests repeat the widget tests/);
   });
 
+  // The line pb names is the line that works: past the ceiling, settle keeps pb's own rework, so plan next names the keep.
+  test("past the ceiling, plan next names the settle line settle honours for pb's own recommended rework", () => {
+    const recommended = { gate: TASK_END, task: "Rework 4 in T1a: x", step: "the final review", ambiguity: "The orders tests repeat the widget tests", options: ["Do as recommended", "Leave it as it is"], act: { answer: "Do as recommended", does: "rework" }, keep: "Leave it as it is", answer: "Do as recommended", answeredBy: "pb" };
+    const repo = makeRepo({ unit: { questions: [recommended, fifthPending] }, ledger: null, rework: fourRounds });
+
+    const out = runPb(repo, ["plan", "next", "docs/plan.md"]);
+    const named = /pb question settle 1 --(\w+)/.exec(out.stdout + out.stderr)?.[0];
+
+    assert.equal(named, "pb question settle 1 --keep", out.stdout + out.stderr);
+    assert.equal(pbJson(runPb(repo, ["question", "settle", "1", "--keep"]).stdout).settled, "keep");
+  });
+
   // The ceiling bounds pb's own repeated attempts, never work the human ordered nor a behaviour change a review declared.
   for (const [who, over] of [["the human's own rework", { answeredBy: undefined, answer: "Rework it" }], ["a declared behaviour change pb answered", { changes: "behaviour" }]]) {
     test(`${who} past five rounds is built`, () => {

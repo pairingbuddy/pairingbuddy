@@ -9,7 +9,8 @@ import { replaceFile, writePlanText } from "./plan-boxes.mjs";
 import { planFileOf } from "./plan-store.mjs";
 import { insertUnit } from "./plan-text.mjs";
 import { REWORK_LEDGER_FILE, projectFileOf } from "./project-store.mjs";
-import { followUpUnitText } from "./rework-limits.mjs";
+import { ceilingReached, followUpUnitText, pendingReworks } from "./rework-limits.mjs";
+import { isOrderedWork, settleVerb } from "./questions.mjs";
 
 export { REWORK_LEDGER_FILE };
 
@@ -44,6 +45,10 @@ export function readReworkLedger(root) {
 const write = (root, units) => replaceFile(pathOf(root), `${JSON.stringify({ units }, null, 2)}\n`);
 
 // The unit's name in the ledger: its plan unit, else its branch.
+// Whether settling the unit's question as a rework keeps it as a doubt instead: pb's own rework past the ceiling.
+export const ceilingKeeps = (root, unit, q) => !isOrderedWork(q) && ceilingReached(chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries, pendingReworks(unit) + 1);
+// The settle verb an answered question names, the one pb question settle honours (a rework the ceiling keeps: keep), or null.
+export const honouredVerb = (root, unit, q) => (settleVerb(q) === "rework" && ceilingKeeps(root, unit, q) ? "keep" : settleVerb(q));
 export const ledgerKeyOf = (unit) => (typeof unit?.unit === "string" && unit.unit !== "" ? unit.unit : String(unit?.branch ?? ""));
 
 // The unit's chain: the entries of the unit it is (or follows), its follow-up's name and the findings it carries.
