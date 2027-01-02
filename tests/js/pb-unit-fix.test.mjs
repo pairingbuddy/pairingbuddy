@@ -92,6 +92,39 @@ describe("unit fix", () => {
     });
   }
 
+  // A published unit's pull request merged with a task left: pb unit fix could not take it, so pb plan next hands the task to
+  // one follow-up unit, names it there, and never names the merged unit again (Progress rules 0 and 3).
+  test("a merged unit's task left goes to one follow-up unit, which plan next names, never the merged unit", () => {
+    const { repo, pbPr } = publishedBranch();
+    git(repo, "switch", "-q", "main");
+    const { plan } = pbJson(pbPr({}, "plan", "new", "Orders").stdout);
+    writeFileSync(join(repo.dir, plan), ["## Tasks", "", "### Tracer 1: Orders", "", "#### PR: Orders", "", `PR: ${FAKE_PR_URL} branch: feat/x`, "", "- [x] **Task 64**", "", "- [ ] **Task 65**", "", "#### PR: Widget", "", "- [ ] **Task 70**", ""].join("\n"));
+
+    const first = pbJson(pbPr({ state: "MERGED" }, "plan", "next", plan).stdout).next;
+    const again = pbJson(pbPr({ state: "MERGED" }, "plan", "next", plan).stdout).next;
+
+    assert.deepEqual([first.unit, first.title], ["Orders follow-up", "Task 65"]);
+    assert.deepEqual(again, first);
+    assert.equal(readFileSync(join(repo.dir, plan), "utf8").match(/Task 65/g).length, 1, "the task moved, no copy left behind");
+    assert.equal(pbPr({}, "unit", "switch", "Orders").code, 1, "the merged unit is no work to take up");
+  });
+
+  // The published take-up checks a branch out as the parked switch does, so it refuses a dirty tree the same way: git would
+  // carry the files to the pull request's branch.
+  test("a dirty tree refuses the published take-up as it refuses a parked switch", () => {
+    const { repo, pbPr } = publishedBranch();
+    git(repo, "switch", "-q", "main");
+    const { plan } = pbJson(pbPr({}, "plan", "new", "Orders").stdout);
+    writeFileSync(join(repo.dir, plan), ["## Tasks", "", "### Tracer 1: Orders", "", "#### PR: Orders", "", `PR: ${FAKE_PR_URL} branch: feat/x`, "", "- [x] **Task 64**", "", "- [ ] **Task 65**", ""].join("\n"));
+    writeFileSync(join(repo.dir, "widget.txt"), "half done\n");
+
+    const taken = pbPr({}, "unit", "switch", "Orders");
+
+    assert.equal(taken.code, 1, taken.stdout);
+    assert.match(taken.stderr, /uncommitted changes.*widget\.txt/);
+    assert.equal(git(repo, "branch", "--show-current"), "main");
+  });
+
   // A stacked PR whose parent branch moved (the PR below it changed): the branch is pushed, so pb takes the parent's new tip
   // in by a merge, never a rebase (auto-route.mjs takeInWay): the PR's own commits keep their shas and nothing is force-pushed.
   test("a fix unit whose PR base moved takes it in by a merge, keeping the PR head where it was", () => {

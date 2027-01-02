@@ -1,6 +1,5 @@
 // Scenario human-task-done: a plan task the human finished by hand (or a run did, without being linked to the plan) has no
-// task record, so `pb plan next` stops on it as hand-ticked. `pb human task done <n>` records it for the open unit as done
-// by the human and ticks its box, so the run goes on. Only a person runs it: the gate refuses pb human from a model.
+// task record. `pb human task done <n>` records it as done by the human and ticks its box, so pb knows it never reviewed it. Only a person runs it: the gate refuses pb human from a model.
 // Never use { skip } here: the JS suite treats skipped tests as failures.
 import "./isolated-tmpdir.mjs";
 import assert from "node:assert/strict";
@@ -39,21 +38,16 @@ function repoWithPlan(firstBox) {
 const openUnit = (repo) => pb(repo, "unit", "open", "--type", "feat", "--slug", "totals", "--plan", "docs/plan.md");
 
 describe("human-task-done", () => {
-  // A box the human ticked by hand stops the unit from opening; once they say the task is done, the unit opens and
-  // plan next goes on to the next task
-  test("task-done-records-a-hand-ticked-task-and-plan-next-goes-on", () => {
+  // A box the human ticked by hand is done as the plan declares (Progress rule 1): the unit opens and plan next names its next
+  // task, with no human line first
+  test("a-hand-ticked-task-holds-nothing-and-plan-next-goes-on", () => {
     const repo = repoWithPlan("[x]");
 
-    const stopped = openUnit(repo);
-    const done = pb(repo, "human", "task", "done", "1", "--plan", "docs/plan.md");
     const opened = openUnit(repo);
     const next = pb(repo, "plan", "next", "docs/plan.md");
 
-    assert.equal(stopped.code, 1, `unit open stops on the hand-ticked task (stderr: ${stopped.stderr})`);
-    assert.match(stopped.stderr, /"I did task 1" in \/pb-questions/, "the stop names the choice that records it");
-    assert.equal(done.code, 0, `task done exit code (stderr: ${done.stderr})`);
-    assert.equal(opened.code, 0, `unit open after task done (stderr: ${opened.stderr})`);
-    assert.equal(next.code, 0, `plan next exit code after task done (stderr: ${next.stderr})`);
+    assert.equal(opened.code, 0, `unit open (stderr: ${opened.stderr})`);
+    assert.equal(next.code, 0, `plan next exit code (stderr: ${next.stderr})`);
     assert.equal(JSON.parse(next.stdout).next.title, "Task 2: Add discounts", "plan next goes on to the next task");
   });
 

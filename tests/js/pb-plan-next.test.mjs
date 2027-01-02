@@ -93,7 +93,7 @@ function finishPlanTaskThroughWorkflow(repo) {
 }
 
 describe("pb-plan-next-cli", () => {
-  // Without --dry-run a stop exits 1 writing nothing: a hand-ticked task and an unpublished unit say so. A fully checked unit with no PR: line is done (pb asks no one) and a unit with a PR: line and nothing left is skipped
+  // Without --dry-run a stop exits 1 writing nothing: an unpublished unit says so. A fully checked unit with no PR: line is done (pb asks no one), a box ticked with no record next to an unticked one is done as the plan declares, so the unticked task is next, and a unit with a PR: line and nothing left is skipped
   test("plan-next-stop-refuses-with-human-command", () => {
     const heading = (name) => ["## Tasks", "", "### Tracer 1: Skeleton", "", `#### PR: ${name}`, ""];
 
@@ -104,7 +104,6 @@ describe("pb-plan-next-cli", () => {
     const tickedRepo = makeRepo({ openTask: false });
     writePlan(tickedRepo, [...heading("Half"), "- [x] **One**", "- [x] **Two**", "- [ ] **Three**", ""].join("\n"));
     writeUnitJson(tickedRepo, "Half", ["One"]);
-    const tickedBefore = snapshot(tickedRepo.dir);
     const ticked = pb(tickedRepo, "plan", "next", "docs/plan.md");
 
     const unpublishedRepo = makeRepo({ openTask: false });
@@ -121,10 +120,8 @@ describe("pb-plan-next-cli", () => {
     assert.equal(legacy.code, 0, `legacy exit code (stderr: ${legacy.stderr})`);
     assert.equal(pbJson(legacy.stdout).next.title, "Three", "the fully checked unit is done, so the next unit's task is next");
     assert.equal(existsSync(join(legacyRepo.dir, ".pairingbuddy", "run", "human-wait.json")), false, "no human is asked to accept it");
-    assert.equal(ticked.code, 1, `hand-ticked exit code (stderr: ${ticked.stderr})`);
-    assert.match(ticked.stderr, /Half/, "hand-ticked stderr names the unit");
-    assert.match(ticked.stderr, /no task record: Two\./, "hand-ticked stderr lists only the task ticked without a record");
-    assert.deepEqual(snapshot(tickedRepo.dir), tickedBefore, "hand-ticked stop writes nothing");
+    assert.equal(ticked.code, 0, `hand-ticked exit code (stderr: ${ticked.stderr})`);
+    assert.deepEqual([pbJson(ticked.stdout).next.unit, pbJson(ticked.stdout).next.title], ["Half", "Three"], "the unit's unticked task is next");
     assert.equal(unpublished.code, 1, `unpublished exit code (stderr: ${unpublished.stderr})`);
     assert.match(unpublished.stderr, /unit "Done"/, "unpublished stderr names the unit");
     assert.match(unpublished.stderr, /done but not published/, "unpublished stderr says the unit is done but not published");
@@ -315,9 +312,10 @@ describe("pb-plan-next-cli", () => {
     assert.deepEqual(snapshot(repo.dir), before, "the human stop writes nothing, solo or not");
   });
 
-  // A hand-ticked unit whose only unticked tasks are [HUMAN] still says a hand-ticked box earns nothing, names the human tasks and prints both options (do them, and the unit is done, or untick the hand-ticked tasks); no one is asked to accept it. Both exit 1 and write nothing
-  test("hand-ticked-stop-prints-human-options-when-only-human-tasks-remain", () => {
-    const unitLines = (tasks) => ["## Tasks", "", "### Tracer 1: Skeleton", "", "#### PR: Release", "", ...tasks, ""];
+  // A box ticked with no record is done as the plan declares (Progress rule 1): a unit whose only unticked tasks are [HUMAN]
+  // stops at the first of them, the human's own, and one with an agent task left names that task. No one is asked to accept it
+  test("a-hand-ticked-unit-stops-only-at-a-human-task-and-names-an-agent-task-left", () => {
+    const unitLines = (tasks) => ["## Tasks", "", "### Tracer 1: Orders", "", "#### PR: Release", "", ...tasks, ""];
     const humanOnly = makeRepo({ openTask: false });
     writePlan(humanOnly, unitLines(["- [x] **Build it**", "- [x] **Wire it**", "- [ ] **[HUMAN] Sign the release**", "- [ ] **[HUMAN] Announce it**"]).join("\n"));
     writeUnitJson(humanOnly, "Release", ["Build it"]);
@@ -325,24 +323,16 @@ describe("pb-plan-next-cli", () => {
     const withAgent = makeRepo({ openTask: false });
     writePlan(withAgent, unitLines(["- [x] **Build it**", "- [x] **Wire it**", "- [ ] **Ship it**", "- [ ] **[HUMAN] Sign the release**"]).join("\n"));
     writeUnitJson(withAgent, "Release", ["Build it"]);
-    const agentBefore = snapshot(withAgent.dir);
 
     const onlyHuman = pb(humanOnly, "plan", "next", "docs/plan.md");
     const agentLeft = pb(withAgent, "plan", "next", "docs/plan.md");
 
     assert.equal(onlyHuman.code, 1, `human-only exit code (stderr: ${onlyHuman.stderr})`);
-    assert.equal(onlyHuman.stdout, "", "human-only prints no next task");
-    assert.match(onlyHuman.stderr, /earns nothing/, "human-only stderr still says a box ticked by hand earns nothing");
-    assert.match(onlyHuman.stderr, /no task record: Wire it\./, `human-only stderr lists only the task ticked without a record as hand-ticked (stderr: ${onlyHuman.stderr})`);
-    assert.ok(onlyHuman.stderr.includes("[HUMAN] Sign the release"), `human-only stderr names the first human task (stderr: ${onlyHuman.stderr})`);
-    assert.ok(onlyHuman.stderr.includes("[HUMAN] Announce it"), `human-only stderr names the second human task (stderr: ${onlyHuman.stderr})`);
-    assert.ok(!onlyHuman.stderr.includes('"Accept"'), `once done the unit is done, with no accept asked (stderr: ${onlyHuman.stderr})`);
-    assert.match(onlyHuman.stderr, /untick Wire it so they run again/, `human-only untick option names only the task ticked without a record (stderr: ${onlyHuman.stderr})`);
-    assert.deepEqual(snapshot(humanOnly.dir), humanBefore, "the human-only stop writes nothing");
-    assert.equal(agentLeft.code, 1, `agent-left exit code (stderr: ${agentLeft.stderr})`);
-    assert.match(agentLeft.stderr, /earns nothing/, "agent-left stderr says a box ticked by hand earns nothing");
-    assert.ok(!agentLeft.stderr.includes('"Accept"'), `agent-left stderr offers no accept (stderr: ${agentLeft.stderr})`);
-    assert.deepEqual(snapshot(withAgent.dir), agentBefore, "the agent-left stop writes nothing");
+    assert.match(onlyHuman.stderr, /next task "\[HUMAN\] Sign the release" is a human task/);
+    assert.doesNotMatch(onlyHuman.stderr, /earns nothing|Accept/);
+    assert.deepEqual(snapshot(humanOnly.dir), humanBefore, "the human stop writes nothing");
+    assert.equal(agentLeft.code, 0, `agent-left exit code (stderr: ${agentLeft.stderr})`);
+    assert.equal(pbJson(agentLeft.stdout).next.title, "Ship it");
   });
 
   // --dry-run exits 0 and each task summary is { title, checked, human }; with one agent and one [HUMAN] task the stop is { reason: "human", unit, title, body } naming the human task plus says, the sentence the refusal prints, next is null, and nothing is written
@@ -391,7 +381,7 @@ describe("pb-plan-next-cli", () => {
     assert.equal(pbJson(next.stdout).next.title, "Task 2", "the next task is the one after the task that ended");
   });
 
-  // In a dry run at a stop, stop.says is the plain sentence the refusal prints for the same plan and state; a hand-ticked unit with only [HUMAN] tasks left carries the options in that sentence
+  // In a dry run at a stop, stop.says is the plain sentence the refusal prints for the same plan and state; a unit with only [HUMAN] tasks left carries the human's choice in that sentence
   test("dry-run-stop-says-equals-refusal-text", () => {
     const repo = makeRepo({ openTask: false });
     writePlan(repo, ["## Tasks", "", "### Tracer 1: Skeleton", "", "#### PR: Release", "", "- [x] **Build it**", "- [x] **Wire it**", "- [ ] **[HUMAN] Sign the release**", ""].join("\n"));
@@ -499,10 +489,10 @@ describe("plan-next-open-run", () => {
     assert.equal(out.stop.unit, "Done", "the stop names the unit");
   });
 
-  // A publish run is only excused for the unpublished stop: any other stop (a hand-ticked box) still refuses with its message, writing nothing
+  // A publish run is only excused for the unpublished stop: any other stop (a [HUMAN] task) still refuses with its message, writing nothing
   test("plan-next-open-publish-run-does-not-hide-other-stops", () => {
     const repo = makeRepo({ ledger: { kind: "publish", taskType: "publish", plan: { path: "", title: "" } } });
-    writePlan(repo, ["## Tasks", "", "### Tracer 1: Skeleton", "", "#### PR: Half", "", "- [x] **One**", "- [x] **Two**", "- [ ] **Three**", ""].join("\n"));
+    writePlan(repo, ["## Tasks", "", "### Tracer 1: Skeleton", "", "#### PR: Half", "", "- [x] **One**", "- [ ] **[HUMAN] Sign it**", ""].join("\n"));
     writeUnitJson(repo, "Half", ["One"]);
     const before = snapshot(repo.dir);
 
@@ -511,7 +501,7 @@ describe("plan-next-open-run", () => {
     assert.equal(result.code, 1, `exit code (stdout: ${result.stdout}, stderr: ${result.stderr})`);
     assert.doesNotMatch(result.stderr, /unexpected failure/, "a deliberate refusal, not the catch-all");
     assert.match(result.stderr, /Half/, "stderr names the unit");
-    assert.match(result.stderr, /no task record: Two\./, "stderr lists the task ticked without a record");
+    assert.match(result.stderr, /"\[HUMAN\] Sign it" is a human task/, "stderr names the human task");
     assert.deepEqual(snapshot(repo.dir), before, "nothing written");
   });
 });

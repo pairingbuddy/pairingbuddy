@@ -114,15 +114,12 @@ describe("evidence reasons", () => {
     assert.doesNotMatch(evidenceRefusals(facts({ unit: { ...facts().unit, tasks: [] }, planBoxes: [] })).join(), /full-suite/);
   });
 
-  test("publish-evidence-exempts-human-boxes: a [HUMAN] plan box needs no task record, an agent box without one still refuses", () => {
-    const built = { ...facts().unit, tasks: [task({ title: "Build it" })] };
+  // A ticked box is the plan's declaration that its task is done (Progress rule 1): a box ticked by hand next to the ones pb
+  // built asks for no record, as a fully ticked unit holds nothing; the unit still needs a record of its own work.
+  test("publish-evidence-takes-a-ticked-box-as-done: a box ticked with no task record refuses nothing", () => {
+    const built = { ...facts().unit, tasks: [task({ title: "Build widget" })] };
 
-    const humanOnly = evidenceRefusals(facts({ unit: built, planBoxes: ["Build it", "Task 2: [HUMAN] Sign it", "[HUMAN] Sign it too"] }));
-    const agentMissing = evidenceRefusals(facts({ unit: built, planBoxes: ["Build it", "Wire it", "[HUMAN] Sign it"] }));
-
-    assert.deepEqual(humanOnly, [], "a bare or numbered [HUMAN] box is not asked for a record");
-    assert.equal(agentMissing.length, 1, "the agent box without a record is refused");
-    assert.match(agentMissing[0], /no task record: Wire it$/, "the refusal names only the agent box");
+    assert.deepEqual(evidenceRefusals(facts({ unit: built, planBoxes: ["Build widget", "Wire orders", "[HUMAN] Sign it"] })), []);
   });
 
   // Progress rule 5: a plan task that never ran is owed work, named as the unit's work left, never a record to demand.

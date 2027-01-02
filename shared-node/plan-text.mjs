@@ -118,6 +118,12 @@ export function removeTask(text, title) {
   return [...lines.slice(0, block.start), ...lines.slice(end)].join("\n");
 }
 
+// The plan text with the tasks titled `titles` taken out, and their markdown, for the unit that takes them on.
+export function takeTasksOut(text, titles) {
+  const lines = text.split("\n");
+  return { text: titles.reduce(removeTask, text), tasks: titles.map((title) => taskBlock(lines, title)).map(({ start, end }) => lines.slice(start, end).join("\n")).join("\n\n") };
+}
+
 // The plan text with line added as the last paragraph of the unticked task titled `title`, so the task reads it whenever
 // it opens. Null when no unticked box has that title.
 export function withTaskLine(text, title, line) {

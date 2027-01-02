@@ -178,9 +178,12 @@ export const followUpPlace = (findings) => (count(findings, "serious") > 0 ? "af
 export const followUpName = (unit) => `${unit} follow-up`;
 const counted = (n) => `${n} ${n === 1 ? "finding" : "findings"}`;
 
-// The follow-up as plan text: one unit under heading (the heading's marks, as "### " or "#### PR: "), stacked on the unit
-// it follows, with one task whose scope is the carried findings, each with its class.
-export function followUpUnitText({ unit, name, heading, findings, reason }) {
+// The follow-up as plan text: one unit under heading (the heading's marks, as "### " or "#### PR: "), stacked on dependsOn
+// (the unit it follows, none for the plan base), holding tasks, the plan's markdown of the tasks it carries: by default one
+// task whose scope is the carried findings, each with its class.
+export const followUpUnitText = ({ unit, name, heading, dependsOn = unit, tasks, ...carried }) =>
+  `${heading.trimEnd()} ${flat(name)}\n\n${dependsOn ? `Depends on: ${flat(dependsOn)}\n\n` : ""}${tasks ?? findingsTask({ unit, ...carried })}\n`;
+function findingsTask({ unit, findings, reason }) {
   const title = `Follow-up of ${flat(unit)}: ${counted(findings.length)} left at the rework limit`;
   const body = [
     `**Goal:** Fix the findings ${flat(unit)}'s reworks left when they reached their limit (${flat(reason)}), and only those.`,
@@ -188,7 +191,7 @@ export function followUpUnitText({ unit, name, heading, findings, reason }) {
     "**Scope:** Only these findings. Anything else you notice goes in the pull request as a note, not into this task. A finding still left at the end of this task's reworks goes to the human's review as a doubt: a follow-up never opens another.",
     `**Acceptance criteria:**\n- Each finding above is fixed.\n- ${FINAL_CHECK_CRITERION}`,
   ].join("\n\n");
-  return `${heading.trimEnd()} ${flat(name)}\n\nDepends on: ${flat(unit)}\n\n- [ ] **${title}**\n\n${body.replace(/^(?=.)/gm, "  ")}\n`;
+  return `- [ ] **${title}**\n\n${body.replace(/^(?=.)/gm, "  ")}`;
 }
 
 // The draft's notes: the follow-up a limit opened, what is left once a follow-up reaches its own, what a follow-up noticed

@@ -643,7 +643,7 @@ test("outside-solo-plan-loop-uses-pb-plan-next-and-run-open-plan: the plan loop 
   sentencesSaying("it follows pb status --action and pb gate eval through the stages and G:task-end", section, /`pb status --action`/, /`pb gate eval`/, /G:task-end/);
   sentencesSaying("then pb task end, then pb plan next again", section, /`pb task end`/, /`pb plan next`/, /again/);
   sentencesSaying("a unit done but not published opens the publish run and publishes as the router does", section, /done but not published/, /`pb run open --kind publish`/, /router/);
-  sentencesSaying("any other refusal is shown to the human and the loop stops", section, /human task/, /hand-ticked/, /stop/);
+  sentencesSaying("any other refusal is shown to the human and the loop stops", section, /human task/, /stop/);
   sentencesSaying("the model never ticks a box or types a pb human command", section, /never/, /tick/, /`pb human`/);
 
   const code = pseudocode();

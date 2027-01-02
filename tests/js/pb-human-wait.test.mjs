@@ -11,11 +11,11 @@ import { makeRepo, pb, writePlan } from "./cli-repo-fixture.mjs";
 
 const waitPath = (repo) => join(repo.dir, ".pairingbuddy", "run", "human-wait.json");
 
-// A unit whose agent tasks are ticked, one by hand, and whose only unticked tasks are [HUMAN]: pb plan next refuses
-// with the lines only the human picks.
+// A unit whose agent tasks are ticked, one by hand, and whose only unticked task is [HUMAN]: pb plan next refuses
+// with the line only the human picks.
 function handTickedRepo() {
   const repo = makeRepo({ openTask: false });
-  writePlan(repo, ["## Tasks", "", "### Tracer 1: Skeleton", "", "#### PR: Release", "", "- [x] **Build it**", "- [x] **Wire it**", "- [ ] **[HUMAN] Sign the release**", ""].join("\n"));
+  writePlan(repo, ["## Tasks", "", "### Tracer 1: Skeleton", "", "#### PR: Release", "", "- [x] **Build it**", "- [x] **Wire it**", "- [ ] **[HUMAN] Sign the release**", "  1. Sign it in the console.", ""].join("\n"));
   mkdirSync(join(repo.dir, ".pairingbuddy", "run"), { recursive: true });
   writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "Release", plan: "docs/plan.md", tasks: [{ title: "Build it" }] }));
   return repo;
@@ -30,9 +30,8 @@ test("a-refusal-that-hands-the-human-a-line-is-kept-with-that-line", () => {
   const wait = JSON.parse(readFileSync(waitPath(repo), "utf8"));
   assert.equal(wait.verb, "plan next");
   assert.equal(wait.message, refused.stderr.trim().replace(/^pb: /, ""));
-  assert.equal(wait.lines.length, 2, JSON.stringify(wait.lines));
-  assert.match(wait.lines[0], /^!.* human task done 'Wire it' --plan docs\/plan\.md$/);
-  assert.match(wait.lines[1], /^!.* human task done '\[HUMAN\] Sign the release' --plan docs\/plan\.md$/);
+  assert.equal(wait.lines.length, 1, JSON.stringify(wait.lines));
+  assert.match(wait.lines[0], /^!.* human task done '\[HUMAN\] Sign the release' --plan docs\/plan\.md$/);
   assert.ok(Number.isFinite(Date.parse(wait.at)));
   assert.equal(existsSync(waitPath(repo)), true);
 });

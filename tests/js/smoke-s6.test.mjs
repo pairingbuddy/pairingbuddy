@@ -170,11 +170,11 @@ for (const [label, over, cause] of [
   });
 }
 
-test("s6-hand-tick-refusal-accepts-pb-plan-next-refusing-the-ticked-box", () => {
-  const refusal = { code: 1, stdout: "", stderr: `pb: unit "${s6.UNIT_A}" has ticked tasks with no task record: ${s6.TASK_1}. A box ticked by hand earns nothing. Nothing was written` };
-  assert.deepEqual(s6.assertHandTickRefused(refusal), { refused: s6.TASK_1 });
-  assert.throws(() => s6.assertHandTickRefused({ code: 0, stdout: "{}", stderr: "" }), SmokeError, "no refusal fails");
-  assert.throws(() => s6.assertHandTickRefused({ ...refusal, stderr: "pb: the plan has format problems" }), SmokeError, "another refusal fails");
+test("s6-hand-tick-done-accepts-pb-plan-next-going-on-to-the-human-task", () => {
+  const stop = { code: 1, stdout: "", stderr: `pb: unit "${s6.UNIT_A}"'s next task "${s6.HUMAN_TASK}" is a human task: only a person does it` };
+  assert.deepEqual(s6.assertHandTickDone(stop), { done: s6.TASK_1 });
+  assert.throws(() => s6.assertHandTickDone({ code: 0, stdout: "{}", stderr: "" }), SmokeError, "no stop fails");
+  assert.throws(() => s6.assertHandTickDone({ ...stop, stderr: "pb: the plan has format problems" }), SmokeError, "another refusal fails");
 });
 
 test("s6-ended-titles-are-the-plan-titles-of-the-task-ends-that-succeeded-in-order", () => {

@@ -51,7 +51,7 @@ import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../sha
 import { UnitRefused, newTaskRecord, newUnit, ownRange, refShas, renderBranch } from "../shared-node/unit.mjs";
 import { ceilingRefusal, ceilingStops, findingPrint, leftNote, openedFromReview, publishDefectDecision, scopeFiles } from "../shared-node/rework-limits.mjs";
 import { defectReworkAnswer, defectsAmbiguity, withDefectsForReview } from "../shared-node/draft-defects.mjs";
-import { chainOf, honouredVerb, readReworkLedger, recordReworkRound, ledgerKeyOf } from "../shared-node/rework-ledger.mjs";
+import { chainOf, closedUnitsFollowedUp, honouredVerb, readReworkLedger, recordReworkRound, ledgerKeyOf } from "../shared-node/rework-ledger.mjs";
 import { pbConfigChanges, withNotes } from "../shared-node/human-queue.mjs";
 import { approvalSummary } from "../shared-node/approval-summary.mjs";
 import { ANSWERED, linkedToStop, questionCounts, stopLink, stopStanding } from "../shared-node/needs-you.mjs";
@@ -69,7 +69,7 @@ import { configDiff } from "../shared-node/config-seen.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
 import { StackRefused, closedParentReason, dependencyChainOf, partParentDoubt, restackAct, stackFor } from "../shared-node/stack.mjs";
 import { renumberPbRepeats, withRenamedTasks } from "../shared-node/task-numbers.mjs";
-import { humanRecorded, unitTakesProblem, humanTaskProblems, letterChainNotices, parsePlan, pendingTasks, planStep, stepPastHumans, taskDone, unitStates } from "../shared-node/plan.mjs";
+import { humanRecorded, unitTakesProblem, humanTaskProblems, letterChainNotices, parsePlan, pendingTasks, planStep, stepPastHumans, taskDone, unitStates, unrecordedTicks } from "../shared-node/plan.mjs";
 import { inFollowUpScope, readsPieces } from "../shared-node/lens-merge.mjs";
 import { unitSummary as unitSummaryForLenses } from "../shared-node/unit-summary.mjs";
 import { clearRunInputs, publishTask, retaskProblem, retaskedLedger, runEndProblem, runTask, stampedTask, taskText, withoutStaleQuestions } from "../shared-node/run-task.mjs";
@@ -557,8 +557,7 @@ function runOpen(args) {
 
   const curated = kind === "code" ? curatedGuidance(root) : null;
   const dir = claimRun({ root, kind, taskType, task, configHash, plan: planned?.plan, guidance: curated && { mode: curated.mode, kept: curated.kept, dropped: curated.dropped } });
-  // A failed write is a disk error that leaves the run unnamed; `pb plan next` then reads its ticked box as hand-ticked
-  // and stops, which is the safe side.
+  // A failed write is a disk error that leaves the run unnamed; its ticked box then reads as done, as any ticked box does.
   if (planned?.namedUnit) writeJsonAtomic(unitPathOf(root), planned.namedUnit);
   if (curated) takeCurated(root, curated, task === null ? "" : taskText(task));
   if (fromReview !== null) markReviewBorn(root, fromReview);
@@ -1301,8 +1300,7 @@ function spikeRunsFor(root, plan, titles) {
 // Whether pb human reopen would rebuild the unit: every ticked task without a record is a spike pb kept on this branch.
 function reopenable(root, plan, titles) {
   try {
-    const { home, file } = planLocation(root, choosePlan({ arg: plan, plans: listPlans(root), verb: "plan next" }).plan);
-    return spikeRunsFor(root, relative(home, file), titles).length > 0;
+    return spikeRunsFor(root, readPlan(plan).ref, titles).length > 0;
   } catch {
     return false;
   }
@@ -1417,8 +1415,8 @@ function cutOffTaskTests(root, path, ledger) {
   return cutDroppedCaseTests(root, path, current).length > 0 ? readLedger(path) : current;
 }
 
-// Rebuilds a plan unit that a spike closed while the unit still had tasks to run: its ticked tasks have no record, so pb plan
-// next reads them as hand-ticked. Each such task must be a spike pb ran on the checked-out branch, kept under reports/runs,
+// Rebuilds a plan unit that a spike closed while the unit still had tasks to run: its ticked tasks have no record
+// (unrecordedTicks). Each such task must be a spike pb ran on the checked-out branch, kept under reports/runs,
 // with all its commits on HEAD; then run/unit.json is written again with those records, as the unit had before the close.
 function humanReopen(args) {
   const plan = flagValue(args, "--plan");
@@ -1427,11 +1425,10 @@ function humanReopen(args) {
   if (existsSync(unitPathOf(root))) throw new Refusal("a unit is already open (run/unit.json exists); nothing was touched");
   if (existsSync(taskDirOf(root))) throw new Refusal("a task is in flight (run/task exists), so no unit can be reopened; nothing was touched");
   const { units, context } = readPlanContext(plan);
-  const { stop } = planStep(units, context);
-  if (stop?.reason !== "hand-ticked") throw new Refusal(`the plan has no unit with ticked tasks missing their record, so there is nothing to reopen; nothing was touched`);
-  const unit = units.find((u) => u.unit === stop.unit);
+  const unit = units.find((each) => pendingTasks(each).length > 0 && unrecordedTicks(each).length > 0);
+  if (unit === undefined) throw new Refusal(`the plan has no unit with ticked tasks missing their record, so there is nothing to reopen; nothing was touched`);
   const branch = branchOf(root);
-  const runs = spikeRunsFor(root, context.plan, stop.tasks);
+  const runs = spikeRunsFor(root, context.plan, unrecordedTicks(unit));
   const baseShas = [...new Set(runs.map(({ baseSha }) => baseSha))];
   if (baseShas.length !== 1) throw new Refusal(`the kept runs name different bases (${baseShas.join(", ")}); nothing was touched`);
   const gitConfig = loadGitConfigOrRefuse(root);
@@ -1447,7 +1444,7 @@ function humanReopen(args) {
   });
   ensureRunRoot(root);
   writeJsonAtomic(unitPathOf(root), record, { exclusive: true });
-  return { ok: true, reopened: unit.unit, branch, base, baseSha: baseShas[0], tasks: stop.tasks };
+  return { ok: true, reopened: unit.unit, branch, base, baseSha: baseShas[0], tasks: unrecordedTicks(unit) };
 }
 
 // Leaves the unit: everything under run/ goes except run/.gitignore. Commits, branch and working tree are not touched.
@@ -2049,11 +2046,13 @@ function humanTask(args) {
   return { ...said, done: "recorded", next: "Tell the session to go on: pb plan next counts this task as done" };
 }
 
-// The parks every reader already reads as lifted (readPlan) lifted in the file too, wherever pb names a plan's next task.
+// The parks every reader already reads as lifted (readPlan) lifted in the file too, wherever pb names a plan's next task, and
+// the tasks left in a unit whose pull request merged or closed handed to its follow-up (closedUnitsFollowedUp).
 function liftParks(plan) {
-  const { realPlan, text } = readPlan(plan);
-  if (text !== readFileSync(realPlan, "utf8")) writePlanText(realPlan, text);
-  return parsePlan(text).units;
+  const { root, realPlan, text } = readPlan(plan);
+  const now = closedUnitsFollowedUp(text, (pr) => tryGh(root, ["pr", "view", "--json", "state", "--", pr])?.state);
+  if (now !== readFileSync(realPlan, "utf8")) writePlanText(realPlan, now);
+  return parsePlan(now).units;
 }
 
 // pb final-check <id> --pass|--fail --note <words>: the result of a final check the session ran itself (a live, paid or manual
@@ -5709,16 +5708,8 @@ function branchWorkNote(root, plan, title) {
   return `\nGit branch work is pb's, not the human's. Write the line Base branch: <name> under the plan's title, and pb creates that branch from the trunk, merges the trunk into it and opens its pull request into the trunk, each once the human approves it in /pb-questions, which shows what it pushes and why. Units then open their pull requests into it. If the task also holds a step only a person can do (an outside system, access, a check), the human does that part; then the human picks ${skip}`;
 }
 
-function planStopMessage(root, plan, { reason, unit, tasks, title, body, humanLeft }) {
+function planStopMessage(root, plan, { reason, unit, title, body }) {
   if (reason === "human") return `unit "${unit}"'s next task "${title}" is a human task: only a person does it, then picks ${taskDoneCommand(root, plan, title)} to tick its box. Nothing was written. Its steps:\n${body}${isBranchWork(title, body) ? branchWorkNote(root, plan, title) : ""}`;
-  if (reason === "hand-ticked") {
-    const doneCommands = tasks.map((title) => taskDoneCommand(root, plan, title)).join(", then ");
-    const ticked = `unit "${unit}" has ticked tasks with no task record: ${tasks.join(", ")}. A box ticked by hand earns nothing. Nothing was written. If the human did the work by hand, or a run did it without the plan, the human records it by picking ${doneCommands}`;
-    // A spike that closed its unit early left these ticks: pb kept its runs, so the human can rebuild the unit from them.
-    const message = reopenable(root, plan, tasks) ? `${ticked}. A spike pb ran closed this unit before its other tasks, and its runs are kept: the human picks ${humanCommand(root, `reopen --plan ${shellWord(plan)}`)}` : ticked;
-    if (humanLeft === undefined) return message;
-    return `${message}. The only unticked tasks are human tasks (${humanLeft.join(", ")}): either do them and pick ${humanLeft.map((title) => taskDoneCommand(root, plan, title)).join(", then ")}, and the unit is done; or untick ${tasks.join(", ")} so they run again`;
-  }
   return `unit "${unit}" is done but not published. Nothing was written: publish it with ${pbCommand("run open --kind publish")}`;
 }
 
@@ -8291,8 +8282,10 @@ function unitOpen(args) {
   if (existsSync(unitPathOf(root))) throw new Refusal("a unit is already open (run/unit.json exists); nothing was touched");
   const planned = plan === null ? null : steppedPlan(plan);
   if (planned && !planned.next) throw new Refusal(`the plan ${plan} has no task left, nothing was touched`);
-  const published = planned?.units.find(({ unit, pr }) => unit === planned.next.unit && pr);
-  if (published) return takeUpPublished(root, { ...published, plan });
+  const nextUnit = planned?.units.find(({ unit }) => unit === planned.next.unit);
+  if (nextUnit?.pr) return takeUpPublished(root, { ...nextUnit, plan });
+  // A unit a spike closed early, its ticks backed by the spike runs kept on this branch, is rebuilt from them: pb decides.
+  if (nextUnit && unrecordedTicks(nextUnit).length > 0 && reopenable(root, plan, unrecordedTicks(nextUnit))) return humanReopen(["--plan", plan]);
   if (planned) assertPlanBase(root, plan);
   const planBase = planned?.context.planBase?.branch;
   const gitConfig = loadGitConfigOrRefuse(root);
@@ -8789,11 +8782,11 @@ async function unitSwitch(args) {
   const [name] = args;
   const root = toplevel();
   const entry = parkedEntryNamed(root, name);
+  refuseOn(unitSwitchProblem(root, entry?.id ?? name));
   const published = entry === null ? publishedWithWork(root, unitByName(root, name)?.unit ?? name) : null;
   if (published) return takeUpPublished(root, published, existsSync(unitPathOf(root)) ? parkOpenUnit(root).parked : undefined);
   if (entry === null) throw new Refusal(`no parked unit is ${name}; ${pbCommand("status --action")} names the one to take up. Nothing was touched`);
   const { id } = entry;
-  refuseOn(unitSwitchProblem(root, id));
   // A unit queued before it opened has no run and no branch: taking it up only takes it out of the queue, and pb plan next
   // then names its next task.
   if (entry.branch === null || entry.branch === undefined) {

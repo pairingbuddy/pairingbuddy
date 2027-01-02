@@ -102,15 +102,15 @@ const ONE_UNIT_PER_STATE = [
 // The open unit is Done, with a record of its one task, so only it can read as unpublished (pull request not opened yet).
 const OPEN_UNIT_DONE = JSON.stringify({ unit: 'Done', plan: PLAN_PATH, tracer: 'Tracer 3: Done', branch: 'feat/done', base: 'main', baseSha: 'abc123', tasks: [{ title: 'Task 4: Built' }], commits: [] })
 
-test('each unit shows the state unitStates gives it: to do, hand-ticked, unpublished, published, accepted or legacy', HEAVY, async ($, on) => {
+test('each unit shows the state unitStates gives it: to do (a box ticked by hand next to one left too), unpublished, published, accepted or legacy', HEAVY, async ($, on) => {
   const lines = await showPlan($, on, ONE_UNIT_PER_STATE, { '.pairingbuddy/run/unit.json': OPEN_UNIT_DONE })
 
-  expect(lines, 'every unit row ends with the state unitStates gives that unit, each state shown once').toEqual([
+  expect(lines, 'every unit row ends with the state unitStates gives that unit').toEqual([
     'PLAN     Tracer 1: Fresh',
     '           ○ unit · to do',
     '             ○ Task 1: Start',
     '         Tracer 2: Halfway',
-    '           ○ unit · hand-ticked',
+    '           ○ unit · to do',
     '             ✓ Task 2: Ticked by hand',
     '             ○ Task 3: Still to do',
     '         Tracer 3: Done',

@@ -74,19 +74,19 @@ export function readUnitPlanTasks(root, unitFile) {
   return parsePlan(planTextNow(root, planFileOf(root, unitFile.plan))).units.find(({ unit }) => unit === unitFile.unit)?.tasks ?? [];
 }
 
-// The labels of the plan boxes under the unit's heading, and planUnticked, the unticked ones (pb task end ticks an agent
-// box, a person ticks a human one). Both are null with no plan, no heading to go by, or no such heading;
+// planUnticked: the labels of the plan boxes under the unit's heading still unticked (pb task end ticks an agent box, a
+// person ticks a human one), null with no plan, no heading to go by, or no such heading;
 // planProblem says when the plan cannot be read. planHandDone names the tasks the human recorded with pb human task done.
 export function unitPlanFacts(root, unit) {
-  if (typeof unit.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string" || unit.unit === "") return { planBoxes: null, planUnticked: null, planProblem: null };
+  if (typeof unit.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string" || unit.unit === "") return { planUnticked: null, planProblem: null };
   try {
     const tasks = readUnitPlanTasks(root, unit);
     // A task the human skipped or pb set aside, and a merge task pb ran itself (pb unit merge), needs no record and no tick.
     const skipped = new Set(tasks.filter((task) => task.skipped === true || (task.mergedByPb === true && task.checked === true)).map(({ title }) => title));
     const boxes = boxesUnder(planTextNow(root, planFileOf(root, unit.plan)), unit.unit)?.filter(({ label }) => !skipped.has(label));
-    return { planBoxes: boxes?.map(({ label }) => label) ?? null, planUnticked: boxes?.filter(({ ticked }) => !ticked).map(({ label }) => label) ?? null, planHandDone: handDoneTitles(tasks), planProblem: null };
+    return { planUnticked: boxes?.filter(({ ticked }) => !ticked).map(({ label }) => label) ?? null, planHandDone: handDoneTitles(tasks), planProblem: null };
   } catch (e) {
-    return { planBoxes: null, planUnticked: null, planProblem: `the plan ${unit.plan} cannot be read: ${e.code ?? e.message}` };
+    return { planUnticked: null, planProblem: `the plan ${unit.plan} cannot be read: ${e.code ?? e.message}` };
   }
 }
 
