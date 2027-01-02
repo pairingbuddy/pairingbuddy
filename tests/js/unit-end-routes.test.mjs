@@ -412,28 +412,28 @@ const mendTitle = (repo) => {
   return { task: ledger.task.split("\n\n")[0], plan: ledger.plan.title, taskJson: JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "task.json"), "utf8")).description };
 };
 
-// A merge is closed only by its own Mend ending (conflictsLeft), so a Mend never moves onto a newer merge while its own is open.
-test("a Mend the plan wrote for an earlier merge opens its run naming that merge, which stays open under a newer one", () => {
+test("a Mend the plan wrote for an earlier merge opens its run naming the merge whose conflicts are open now", () => {
   const { repo } = markedUnit();
-  const earlier = json(pb(repo, "plan", "next", PLAN_PATH)).next.title;
-  newerMerge(repo);
+  const stale = json(pb(repo, "plan", "next", PLAN_PATH)).next.title;
+  const fresh = newerMerge(repo);
 
   json(pb(repo, "run", "open", "--kind", "code", "--plan", PLAN_PATH));
 
-  assert.deepEqual(mendTitle(repo), { task: earlier, plan: earlier, taskJson: earlier });
-  assert.ok(readFileSync(planFile(repo), "utf8").includes(`- [ ] **${earlier}**`));
+  assert.deepEqual(mendTitle(repo), { task: fresh, plan: fresh, taskJson: fresh });
+  const plan = readFileSync(planFile(repo), "utf8");
+  assert.ok(plan.includes(`- [ ] **${fresh}**`) && !plan.includes(stale), plan);
 });
 
-test("a newer conflict merge under an open Mend run leaves its task on the merge it was opened for at pb unit status", () => {
+test("a newer conflict merge under an open Mend run renames its task to that merge at pb unit status", () => {
   const { repo } = markedUnit();
-  const earlier = json(pb(repo, "plan", "next", PLAN_PATH)).next.title;
+  json(pb(repo, "plan", "next", PLAN_PATH));
   json(pb(repo, "run", "open", "--kind", "code", "--plan", PLAN_PATH));
-  newerMerge(repo);
+  const fresh = newerMerge(repo);
 
   pb(repo, "unit", "status");
 
-  assert.deepEqual(mendTitle(repo), { task: earlier, plan: earlier, taskJson: earlier });
-  assert.ok(readFileSync(planFile(repo), "utf8").includes(`- [ ] **${earlier}**`));
+  assert.deepEqual(mendTitle(repo), { task: fresh, plan: fresh, taskJson: fresh });
+  assert.ok(readFileSync(planFile(repo), "utf8").includes(`- [ ] **${fresh}**`));
 });
 
 test("conflicts still marked after the tasks that tried them stalled are the human's to decide, and no further task is added", () => {
@@ -446,8 +446,8 @@ test("conflicts still marked after the tasks that tried them stalled are the hum
   assert.equal(readFileSync(planFile(repo), "utf8"), before, "no further task");
 });
 
-// Markers gone declare nothing: the Mend is the step that says its merge is resolved (Progress rule 1).
-test("a Mend still to do whose markers are gone stays in the plan at plan next", () => {
+// Live, 2026-12-26 (T9b): Mend 3 stayed in the plan and ran on markers Mend 4 had already resolved.
+test("a Mend still to do whose markers are gone leaves the plan at plan next", () => {
   const { repo } = markedUnit();
   const mend = json(pb(repo, "plan", "next", PLAN_PATH)).next.title;
   writeFileSync(join(repo.dir, "same.txt"), "ours\ntheirs\n");
@@ -455,8 +455,7 @@ test("a Mend still to do whose markers are gone stays in the plan at plan next",
 
   pb(repo, "plan", "next", PLAN_PATH);
 
-  assert.ok(readFileSync(planFile(repo), "utf8").includes(`- [ ] **${mend}**`), "the Mend still runs");
-  assert.doesNotMatch(statusAction(repo), /marked in ,|marked in  /, "no empty file list is named");
+  assert.ok(!readFileSync(planFile(repo), "utf8").includes(mend), "the Mend is retired");
 });
 
 // Live, 2026-12-26 (T9b): plan next named a Mend for the older merge with the one file of its record, while the newer merge
@@ -481,14 +480,25 @@ test("a file a newer merge marked again is that merge's Mend, which lists every 
   assert.match(readFileSync(planFile(repo), "utf8"), /\*\*Files with conflict markers:\*\* other\.txt, same\.txt\./);
 });
 
-test("conflicts resolved once their Mend ended need nothing more: status goes back to the unit end", () => {
+test("resolved conflicts need nothing more: no task, and status goes back to the unit end", () => {
   const { repo } = markedUnit();
   writeFileSync(join(repo.dir, "same.txt"), "ours\ntheirs\n");
   git(repo, "commit", "-q", "-am", "resolve");
-  const done = `Mend 1 in Export: resolve the conflicts the merge of origin/main left at ${readUnitRecord(repo).mergeConflicts[0].sha.slice(0, 7)}`;
-  addTask(repo, `- [x] **${done}**`);
-  const record = readUnitRecord(repo);
-  changeUnit(repo, { tasks: [...record.tasks, { ...record.tasks.at(-1), title: done, headSha: headOf(repo.dir) }] });
+  assert.doesNotMatch(withoutPaths(statusAction(repo)), /conflicts/);
+});
+
+// A file git left with no marker cannot show its resolution in the tree: the human declares it with the verb that records a
+// task they did themselves, as the Mend's own end does (conflictsLeft, Progress rule 1).
+test("an unmarked conflict holds until the human records its Mend as done by hand", () => {
+  const { repo } = markedUnit();
+  changeUnit(repo, { mergeConflicts: [{ ...readUnitRecord(repo).mergeConflicts[0], files: ["same.txt", "orders.txt"] }] });
+  writeFileSync(join(repo.dir, "same.txt"), "ours\ntheirs\n");
+  git(repo, "commit", "-q", "-am", "resolve the widget");
+  const mend = json(pb(repo, "plan", "next", PLAN_PATH)).next.title;
+  assert.match(statusAction(repo), /orders\.txt/);
+
+  json(pb(repo, "human", "task", "done", mend, "--plan", PLAN_PATH));
+
   assert.doesNotMatch(withoutPaths(statusAction(repo)), /conflicts/);
 });
 

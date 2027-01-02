@@ -182,10 +182,9 @@ export function markedFilesAt(root, ref = null) {
 // The files are read from the tree: every file marked now goes to the merge that left its markers on HEAD, the newest
 // merge whose own commit marked it (else the newest whose record names it, else the newest merge), so an older merge
 // whose file a newer merge marked again is never named for it (live, 2026-12-26, T9b: plan next named the Mend of the
-// older merge 2eea606 with the one file of its record, while the newer merge 6acbc13 had left markers in six); a recorded
-// file it left with no marker (delete/modify, rename, add/add) is listed as unmarked. A merge is closed only by the step that
-// resolves it (Progress rule 1): its Mend task ended, with no marker at the head it recorded in the merge's files. Never by
-// a commit, a date or the tree (live, 2027-01: the merge kept two test files the base had deleted, and no Mend saw them).
+// older merge 2eea606 with the one file of its record, while the newer merge 6acbc13 had left markers in six). A marked file
+// is resolved once the tree holds none, whoever removed it (Progress rule 2); one left unmarked (delete/modify, rename,
+// add/add) cannot show it, so a done task, the Mend's end or `pb human task done`, declares its merge (Progress rule 1).
 // A merge HEAD lost (the branch was reset past it) is no longer the unit's.
 export function conflictsLeft(root, unit, { ref = null } = {}) {
   const held = (Array.isArray(unit?.mergeConflicts) ? unit.mergeConflicts : []).filter(({ sha }) => typeof sha !== "string" || gitOr(root, ["merge-base", "--is-ancestor", sha, ref ?? "HEAD"]) !== null);
@@ -200,10 +199,11 @@ export function conflictsLeft(root, unit, { ref = null } = {}) {
   };
   const ownerOf = (file) => newestFirst.find((merge) => leftBy(merge).includes(file)) ?? newestFirst.find((merge) => (merge.files ?? []).includes(file)) ?? newestFirst[0];
   const owners = new Map(marked.map((file) => [file, ownerOf(file)]));
-  const mended = (merge) => (unit.tasks ?? []).some(({ title, headSha }) => typeof headSha === "string" && existingTaskFor({ tasks: [{ title }] }, { merge }) !== null && !markedFilesAt(root, headSha).some((file) => [...leftBy(merge), ...(merge.files ?? [])].includes(file)));
-  return held.filter((merge) => !mended(merge)).map((merge) => {
-    const unmarked = (merge.files ?? []).filter((file) => !leftBy(merge).includes(file) && !marked.includes(file));
-    return { ...merge, files: [...marked.filter((file) => owners.get(file) === merge), ...unmarked], unmarked };
+  const declared = tasksForConflicts(root, unit).filter(({ checked }) => checked);
+  return held.flatMap((merge) => {
+    const unmarked = existingTaskFor({ tasks: declared }, { merge }) !== null ? [] : (merge.files ?? []).filter((file) => !leftBy(merge).includes(file) && !marked.includes(file));
+    const files = [...marked.filter((file) => owners.get(file) === merge), ...unmarked];
+    return files.length > 0 ? [{ ...merge, files, unmarked }] : [];
   });
 }
 
@@ -514,7 +514,7 @@ export function conflictMendAction(root, unit, { inPublishRun = false } = {}) {
   const { hold, tasks, route } = found;
   const files = hold.files.join(", ");
   const planNext = planNextOf(unit);
-  const lead = `The unit's merge of its base left conflicts ${files === "" ? "no Mend task has ended for yet" : `marked in ${files}`}`;
+  const lead = `The unit's merge of its base left conflicts marked in ${files}`;
   if (route.do === PARK) return `${lead}, after the tasks that tried to resolve them made no progress, so the unit is not ready to publish and the human decides. Tell the human in plain words and end the turn; once the markers are gone, run ${pbCommand("status --action")} again.`;
   if (route.do === "plan-next") return `${lead}, so the unit is not ready to publish. Run ${planNext}: it adds a task to the unit that resolves them${inPublishRun ? ", ends this publish run" : ""} and names that task; open its run as it says.`;
   if (route.do === "unit-status") return `${lead}, so the unit is not ready to publish. Run ${pbCommand("unit status")}: it ends this publish run (pb's own: nothing was pushed) and names the task that resolves them; open its run as it says.`;

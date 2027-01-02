@@ -102,10 +102,9 @@ function twoMerges() {
   git("init", "-q", "-b", "main");
   commit({ "a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n" }, "base");
   const older = commit({ "a.txt": marked("a") }, "older merge, conflicts left marked");
-  const mended = commit({ "a.txt": "a mended\n" }, "Mend 1");
+  commit({ "a.txt": "a mended\n" }, "Mend 1");
   const newer = commit({ "a.txt": marked("a2"), "b.txt": marked("b") }, "newer merge, conflicts left marked");
-  const mergeConflicts = [{ sha: older, target: "origin/main", files: ["a.txt"] }, { sha: newer, target: "origin/feat/one", files: ["b.txt"] }];
-  const unit = { unit: "T9b", mergeConflicts, tasks: [{ title: conflictMendTask("T9b", 1, mergeConflicts[0]).title, headSha: mended }] };
+  const unit = { unit: "T9b", mergeConflicts: [{ sha: older, target: "origin/main", files: ["a.txt"] }, { sha: newer, target: "origin/feat/one", files: ["b.txt"] }] };
   return { dir, git, commit, older, newer, unit };
 }
 
@@ -123,11 +122,10 @@ describe("conflictsLeft reads the markers from the tree", () => {
     assert.equal(conflictNeedingTask(dir, unit, [done, open]), null, "the newer merge's Mend is open: nothing is added");
   });
 
-  test("the newer merge's Mend ended with no marker left, no merge is left to mend", () => {
-    const { dir, commit, newer, unit } = twoMerges();
-    const head = commit({ "a.txt": "a both\n", "b.txt": "b both\n" }, "Mend 3");
-    const mend = { title: conflictMendTask("T9b", 3, unit.mergeConflicts[1]).title, headSha: head };
-    assert.deepEqual(conflictsLeft(dir, { ...unit, tasks: [...unit.tasks, mend] }), []);
+  test("no marker left, no merge is left to mend", () => {
+    const { dir, commit, unit } = twoMerges();
+    commit({ "a.txt": "a both\n", "b.txt": "b both\n" }, "Mend 3");
+    assert.deepEqual(conflictsLeft(dir, unit), []);
   });
 
   test("a merge whose one Mend is done and still marked is the human's", () => {
@@ -138,8 +136,9 @@ describe("conflictsLeft reads the markers from the tree", () => {
   });
 });
 
-// A conflict is closed by the step that resolves it, its Mend task, never guessed from dates or commits (Progress rule 1):
-// once that task has ended (its record holds its head) with no marker left at that head in the conflict's files.
+// One rule by what each kind of file can show. A marked file is resolved when HEAD holds no marker in it, whoever committed
+// that (Progress rule 2); a file git left with no marker cannot show its resolution, so it is resolved once the Mend of its
+// merge is done, the step that declares it (Progress rule 1).
 function ordersConflict() {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "task-once-mend-")));
   dirs.push(dir);
@@ -160,7 +159,14 @@ function ordersConflict() {
   return { dir, git, commit, merge, unit, mendEnded };
 }
 
-describe("conflictsLeft: a conflict is closed when its Mend task ends with no marker left", () => {
+describe("conflictsLeft: a marked file closes at HEAD, an unmarked one when its Mend is done", () => {
+  test("a marked conflict resolved by a normal commit closes with no Mend task", () => {
+    const { dir, commit, merge, unit } = ordersConflict();
+    commit({ "widget.txt": "widget both\n" }, "orders 1 resolves the widget");
+
+    assert.deepEqual(conflictsLeft(dir, { ...unit, mergeConflicts: [{ ...merge, files: ["widget.txt"] }] }), []);
+  });
+
   test("an unmarked conflict stays open through own commits picked on top and a base take-in, and closes when the Mend ends", () => {
     const { dir, git, commit, unit, mendEnded } = ordersConflict();
     commit({ "widget.txt": "widget both\n" }, "orders 1, picked again on top");
@@ -169,26 +175,29 @@ describe("conflictsLeft: a conflict is closed when its Mend task ends with no ma
     const moved = commit({ "total.txt": "total\n" }, "the base moved");
     git("checkout", "-q", "main");
     git("merge", "-q", "--no-ff", "-m", "take the base in", moved);
-    const head = git("rev-parse", "HEAD");
 
     assert.deepEqual(conflictsLeft(dir, unit).map(({ files, unmarked }) => ({ files, unmarked })), [{ files: ["orders.txt"], unmarked: ["orders.txt"] }]);
-    assert.deepEqual(conflictsLeft(dir, mendEnded(head)), []);
+    assert.deepEqual(conflictsLeft(dir, mendEnded(git("rev-parse", "HEAD"))), []);
   });
 
-  test("a marked conflict resolved in the tree stays open until its Mend ends, and closes with no marker at the Mend's head", () => {
+  test("a Mend that ends with a marker left keeps only that file open, and a human commit removing it closes the merge", () => {
     const { dir, commit, merge, mendEnded } = ordersConflict();
-    const unit = { ...mendEnded(null), tasks: [], mergeConflicts: [{ ...merge, files: ["widget.txt"] }] };
-    const head = commit({ "widget.txt": "widget both\n" }, "resolved in the run");
+    const unit = mendEnded(merge.sha);
+    assert.deepEqual(conflictsLeft(dir, unit).map(({ files }) => files), [["widget.txt"]]);
 
-    assert.deepEqual(conflictsLeft(dir, unit).map(({ sha }) => sha), [merge.sha], "no Mend has ended yet");
-    const ended = { ...unit, tasks: [{ title: conflictMendTask("orders", 1, merge).title, headSha: head }] };
-    assert.deepEqual(conflictsLeft(dir, ended), []);
+    commit({ "widget.txt": "widget by hand\n" }, "the human resolves the widget");
+
+    assert.deepEqual(conflictsLeft(dir, unit), []);
   });
 
-  test("a Mend that ends with a marker still there leaves its conflict open", () => {
-    const { dir, merge, mendEnded } = ordersConflict();
+  test("no merge is ever open with no file in it", () => {
+    const { dir, commit, merge, unit, mendEnded } = ordersConflict();
+    commit({ "widget.txt": "widget both\n" }, "orders 1 resolves the widget");
+    const newer = commit({ "widget.txt": "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> origin/main\n" }, "newer merge marks the widget again");
+    const both = { ...unit, mergeConflicts: [{ ...merge, files: ["widget.txt"] }, { sha: newer, target: "origin/main", files: ["widget.txt"] }] };
 
-    assert.deepEqual(conflictsLeft(dir, mendEnded(merge.sha)).map(({ files }) => files), [["widget.txt", "orders.txt"]]);
+    for (const state of [both, mendEnded(merge.sha)]) assert.ok(conflictsLeft(dir, state).every(({ files }) => files.length > 0));
+    assert.deepEqual(conflictsLeft(dir, both).map(({ sha }) => sha), [newer]);
   });
 });
 

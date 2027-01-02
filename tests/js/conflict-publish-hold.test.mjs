@@ -22,11 +22,3 @@ test("a merge left for its resolving task holds publish, with its files and the 
   assert.deepEqual(hold.merges.map(({ sha }) => sha), ["abcdef1234"]);
   assert.match(hold.reason, /abcdef1/);
 });
-
-test("a merge whose markers are gone holds publish until its Mend ends, and names no empty file list", () => {
-  const hold = conflictPublishHold({ markedFiles: [], pendingMerges: [{ sha: "abcdef1234", target: "origin/main", files: [] }] });
-
-  assert.match(hold.reason, /the merge of origin\/main at abcdef1/);
-  assert.match(hold.reason, /Mend/);
-  assert.doesNotMatch(hold.reason, /left in ,|left in {2}/);
-});

@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readLedger, updateLedger } from "../../shared-node/ledger.mjs";
 import { failingIdsInTask } from "../../shared-node/handoffs.mjs";
-import { conflictMendTask, conflictNeedingTask, conflictsLeft } from "../../shared-node/unit-end.mjs";
+import { conflictMendTask, conflictsLeft } from "../../shared-node/unit-end.mjs";
 import { env, makeRepo, pb, pushFromSecondClone } from "./cli-repo-fixture.mjs";
 
 const outputOf = (result) => result.stderr + result.stdout;
@@ -86,11 +86,9 @@ test("a run that waits at G:type on a code conflict's Mend goes on along the cod
   assert.equal(ledger.needsHuman, null);
 });
 
-// Its merge is open until this Mend ends (conflictsLeft), so the Mend is never moved onto the newer merge, which gets its own.
-test("a running Mend keeps the merge it was opened for while a newer merge marks more: the newer merge needs its own Mend", () => {
+test("a run no stage started yet takes the route of the merge it mends now: a newer merge with code takes the code mend route", () => {
   const repo = unitWithConflictIn("README.md");
   ok(pb(repo, "run", "open", "--kind", "code"));
-  const opened = readLedger(ledgerPath(repo)).task;
   writeFileSync(join(repo.dir, "app.mjs"), "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> origin/main\n");
   git(repo, "add", "app.mjs");
   git(repo, "commit", "-q", "--no-verify", "-m", "merge again with conflicts marked");
@@ -101,8 +99,8 @@ test("a running Mend keeps the merge it was opened for while a newer merge marks
   pb(repo, "unit", "status");
 
   const ledger = readLedger(ledgerPath(repo));
-  assert.equal(ledger.task, opened);
-  assert.equal(conflictNeedingTask(repo.dir, readUnit(repo), [{ title: opened.split("\n\n")[0], checked: false }])?.sha, sha);
+  assert.match(ledger.task, new RegExp(`left at ${sha.slice(0, 7)}`));
+  assert.equal(ledger.taskType, "code_mend");
 });
 
 test("a red full suite at the light route's final check hands the task to the full route, starting at intake", () => {
