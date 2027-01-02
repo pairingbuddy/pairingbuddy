@@ -51,11 +51,11 @@ import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../sha
 import { UnitRefused, newTaskRecord, newUnit, ownRange, refShas, renderBranch } from "../shared-node/unit.mjs";
 import { ceilingRefusal, ceilingStops, findingPrint, leftNote, openedFromReview, publishDefectDecision, scopeFiles } from "../shared-node/rework-limits.mjs";
 import { defectReworkAnswer, defectsAmbiguity, withDefectsForReview } from "../shared-node/draft-defects.mjs";
-import { chainOf, readReworkLedger, recordReworkRound, ledgerKeyOf } from "../shared-node/rework-ledger.mjs";
+import { chainOf, honouredVerb, readReworkLedger, recordReworkRound, ledgerKeyOf } from "../shared-node/rework-ledger.mjs";
 import { pbConfigChanges, withNotes } from "../shared-node/human-queue.mjs";
 import { approvalSummary } from "../shared-node/approval-summary.mjs";
 import { ANSWERED, linkedToStop, questionCounts, stopLink, stopStanding } from "../shared-node/needs-you.mjs";
-import { QuestionRefused, addQuestions, keptDoubts, taskTitle, answerAct, answeredQuestions, rejudgeQuestions, settleQuestion, settleVerb, markLikelySettled } from "../shared-node/questions.mjs";
+import { QuestionRefused, addQuestions, keptDoubts, taskTitle, answerAct, answeredQuestions, rejudgeQuestions, settleQuestion, markLikelySettled } from "../shared-node/questions.mjs";
 import { isKnownConfig, putBack, recordConfigChange } from "../shared-node/config-known.mjs";
 import { dropDrafts, holdDraft, readDrafts, recordDraft } from "../shared-node/drafts.mjs";
 import { unitCandidates, unitNamed } from "../shared-node/unit-names.mjs";
@@ -139,7 +139,7 @@ import { mergeRefOfTask } from "../shared-node/ref-merge-task.mjs";
 import { releasedBySwitch } from "../shared-node/movable.mjs";
 import { pbTypeLine, statedOf, statedType } from "../shared-node/stated-type.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { MEND_CONTEXT, droppedHoldAt, droppedRemedy, restoreNext, PUBLISH_RUN_FILES, baseMoved, baseRefOf, baseTakeInDue, foreignMergeProblem, mergesOf, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, isConflictMendTitle, isSuiteMendTitle, mendTaskEdits, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, deletedIn, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMendRun, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed, droppedMergeRoute, heldBaseRoute, isRestoreRun, markedFilesAt, restoreRan, restoreStepOf, restoreVerdict } from "../shared-node/unit-end.mjs";
+import { MEND_CONTEXT, droppedHoldAt, droppedRemedy, restoreNext, PUBLISH_RUN_FILES, baseMoved, baseRefOf, baseTakeInDue, foreignMergeProblem, mergesOf, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, isConflictMendTitle, isSuiteMendTitle, mendTaskEdits, mendRouteFor, mendTaskType, nothingToMendAt, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, nextMendNumber, mendTask, runForBase, baselineBehindMerge, suiteMendsDone, CODE_MEND_TYPE, isMendRun, isMergeReviewTitle, mergeReviewDue, mergeReviewTask, mergesNeedingReview, reviewedMergesOf, withMendReviewedMerges, withMergeReviewed, droppedMergeRoute, heldBaseRoute, isRestoreRun, markedFilesAt, restoreRan, restoreStepOf, restoreVerdict } from "../shared-node/unit-end.mjs";
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, handedLines, humanCommand, humanLine, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, taskDoneCommand, typedCommand } from "../shared-node/verbs.mjs";
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
@@ -5794,7 +5794,8 @@ function answersToSettle(root) {
   if (!unitIsOpen(root)) return [];
   rejudgeUnitAtHead(root);
   // An answer that asks pb to act names the one settle that carries it out, never a choice of --keep.
-  return answeredQuestions(readUnit(root)).map((q) => ({ n: q.n, task: q.task, question: q.ambiguity, answer: q.answer, ...(settleVerb(q) === null ? {} : { settle: `pb question settle ${q.n} --${settleVerb(q)}` }) }));
+  const unit = readUnit(root);
+  return answeredQuestions(unit).map((q) => ({ n: q.n, task: q.task, question: q.ambiguity, answer: q.answer, ...(honouredVerb(root, unit, q) === null ? {} : { settle: `pb question settle ${q.n} --${honouredVerb(root, unit, q)}` }) }));
 }
 
 // A Depends on line the plan gained after a unit on no stack opened (a stacked one follows its line: withDeclaredBase),
@@ -7343,7 +7344,8 @@ function recordMendCommits(root, unit) {
 // silently. Never pb's state or the unit's plan. The repo's hooks and signing run as on any commit.
 // { sha, notes }: sha when it committed; notes carry mendLeft and the generator failures (mendGenerator), if any.
 function commitMend(root, unit) {
-  if (!inCodeRun(root) || isStageActive(readLedger(ledgerPathOf(root))) || conflictFilesLeft(root, unit).length > 0) return {};
+  const open = conflictsLeft(root, unit);
+  if (!inCodeRun(root) || isStageActive(readLedger(ledgerPathOf(root))) || open.some(({ files, unmarked }) => files.length > unmarked.length)) return {};
   const merge = pendingMendMerge(root, unit);
   if (merge === null) return {};
   const generators = generatorsOf(loadGitConfigOrRefuse(root));
@@ -7355,10 +7357,11 @@ function commitMend(root, unit) {
     ...(left.length > 0 && { mendLeft: { files: left, note: `pb's commit of the base merge's resolution leaves these out: changes made after the resolution was committed. Commit or remove them; if a generator writes them, declare it in .pairingbuddy/git-config.json "generated" (${pbCommand("config propose")} while a run has it pinned)` } }),
     ...(failed.length > 0 && { mendGenerator: { failed: failed.map(failedLine), note: "a generator failed on the resolved sources, so its outputs may be stale: the full suite at the task's end judges the code" } }),
   };
-  if (commit.length === 0) return { notes };
+  // A file kept as the merge left it changes nothing, and the commit is still the Mend's resolution (conflictsLeft).
+  if (commit.length === 0 && open.length === 0) return { notes };
   const context = "the resolution is left uncommitted";
   stageToCommit(root, commit, context);
-  runGit(root, ["commit", "-q", "-m", `fix: Resolve the conflicts the base merge left at ${merge.sha.slice(0, 7)}`, "--", ...commit], { context });
+  runGit(root, ["commit", "-q", "--allow-empty", "-m", `fix: Resolve the conflicts the base merge left at ${merge.sha.slice(0, 7)}`, "--", ...commit], { context });
   return { sha: headOf(root), notes };
 }
 
@@ -8011,9 +8014,6 @@ function settleStoppedMerge(root, unit, target, { before, failed }) {
   if (mend.length === 0 && committedKeptMerge(root, unit, target, { kept, taken, generators, baseSide })) return undoOwnDroppedMerge(root, unit, before);
   // A refused commit put every marker back: all the files are the Mend's.
   const files = mend.length === 0 ? conflicted : mend;
-  // A file one side deleted that the other changed: the add below keeps the changed copy, so the record names the deletion
-  // and the Mend deletes it again (unit-end.mjs conflictsLeft).
-  const deleted = deletedIn((tryGit(root, ["status", "--porcelain", "--", ...files]) ?? "").split("\n")).filter((file) => files.includes(file));
   stageToCommit(root, conflicted, "the merge is left in progress");
   runGit(root, ["commit", "--no-verify", "--allow-empty", "-q", "-F", "-"], { input: `Merge ${target} into ${unit.branch}, conflicts left marked for the unit's next task\n\nMarked: ${files.join(", ")}`, context: "the merge is left in progress" });
   const sha = headOf(root);
@@ -8021,7 +8021,7 @@ function settleStoppedMerge(root, unit, target, { before, failed }) {
   const renamed = typeof before === "string" ? renameLeftovers(root, renamesBetween(root, before, sha)) : [];
   const current = readUnitOrRefuse(root);
   // at: when, so publish caps the take-ins that leave a Mend from base movement alone (publish-take-in.mjs).
-  writeJsonAtomic(unitPathOf(root), { ...current, mergeConflicts: [...(current.mergeConflicts ?? []), { sha, target, files, ...(deleted.length === 0 ? {} : { deleted }), ...(renamed.length === 0 ? {} : { renamed }), at: new Date().toISOString() }] });
+  writeJsonAtomic(unitPathOf(root), { ...current, mergeConflicts: [...(current.mergeConflicts ?? []), { sha, target, files, ...(renamed.length === 0 ? {} : { renamed }), at: new Date().toISOString() }] });
   freshenMendTasks(root);
 }
 

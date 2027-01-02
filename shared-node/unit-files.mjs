@@ -1,7 +1,7 @@
 // Closing a unit on disk (D19): the I/O half of the unit rules in unit.mjs, which stays pure. Node built-ins, and the pure questions list.
 import { planFileOf } from "./plan-store.mjs";
 import { appendGuidance } from "./gates.mjs";
-import { addQuestions, taskTitle, answerQuestion, answerAct, ceilingNote, closeLikelySettled, isHumanAnswer, isOrderedWork, openQuestions, QuestionRefused, reworkParts, reworkTask, reworkTitles, settleQuestion } from "./questions.mjs";
+import { addQuestions, taskTitle, answerQuestion, answerAct, ceilingNote, closeLikelySettled, isHumanAnswer, openQuestions, QuestionRefused, reworkParts, reworkTask, reworkTitles, settleQuestion } from "./questions.mjs";
 import { withSkipped, writePlanText } from "./plan-boxes.mjs";
 import { parsePlan } from "./plan.mjs";
 import { knownTaskTitles, nextTaskNumber } from "./task-numbers.mjs";
@@ -13,9 +13,9 @@ import { publishTask } from "./run-task.mjs";
 import { changesOf } from "./auto-route.mjs";
 import { parkInputs } from "./auto-loop.mjs";
 import { kindOf, withNotes, withProposals } from "./human-queue.mjs";
-import { chainOf, ledgerKeyOf, readReworkLedger } from "./rework-ledger.mjs";
+import { ceilingKeeps, chainOf, ledgerKeyOf, readReworkLedger } from "./rework-ledger.mjs";
 import { PROJECT_RUN_FILES, PROPOSALS_FILE, projectFileOf } from "./project-store.mjs";
-import { ceilingReached, ceilingStops, pendingReworks } from "./rework-limits.mjs";
+import { ceilingStops } from "./rework-limits.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -282,7 +282,7 @@ export function settleQuestionInUnit(root, n, how, { unitPath: path = join(root,
     writeJson(path, settleQuestion(unit, n, "rework", existing));
     return { settled: "rework", task: existing, existing: true };
   }
-  if (!isOrderedWork(question) && ceilingReached(chainOf(readReworkLedger(root), ledgerKeyOf(unit)).entries, pendingReworks(unit) + 1)) {
+  if (ceilingKeeps(root, unit, question)) {
     writeJson(path, withNotes(settleQuestion(unit, n, "keep"), [{ gate: question.gate, task: question.task, note: ceilingNote(question.ambiguity) }]));
     return { settled: "keep", ceiling: true };
   }
